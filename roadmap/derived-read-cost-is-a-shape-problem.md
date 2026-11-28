@@ -993,6 +993,16 @@ static method needs no holder.
     the element's grain, extending `graphitron_field_first_key` and `graphitron_join_path_key_move`,
     where E's first-key work started stating a key per written element, and the sort key's hop reads
     it as it reads a `key:` element's.
+  * **A path key joins through the generated path class** `open`. An order method reads a key down
+    a path as a correlated scalar subquery over its hops, a probe per sorted row at a root. jOOQ
+    renders the same key as a join when it is read off the generated path class
+    (`new LanguagePath(film, Keys.FILM_ORIGINAL_LANGUAGE_ID_FKEY, null).NAME`), which the spike showed
+    in a root, a multiset and a scalar subquery. The class's name is the consumer's
+    `GeneratorStrategy`'s, so it is captured, not spelled from a formula: no relation states a
+    table's path class or path methods today, and which family captures them is open for Alf and
+    Filip. The swap stays inside the order method, its signature over the generated table class
+    unchanged, so no caller changes with it. FS main writes no `path:` order, so it serves sakila
+    and later schemas.
   * **A narrowed inline list is emitted from the store** `open`.
     An inline list an argument besides its `@orderBy` or a `@condition` narrows is the census's
     `NARROWED_LIST` line: the multiset renders no filter yet. It reads the conditions and the
