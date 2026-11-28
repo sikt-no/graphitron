@@ -2227,11 +2227,6 @@ stores. On 2026-11-28, of the 318 views and rule files, 46 hold a block wider th
 12 at eight, 4 at nine, 5 at ten, 4 at eleven and 4 at twelve. `ViewComplexityTest` holds the
 ceiling, at twelve today, and it falls a batch at a time, never by an exception.
 
-* **The enum constant missing arms are six wide, claimed by D** `open`. The arms of
-  `graphitron_occurrence_producer_entry_defect_rule` raising `ENUM_CONSTANT_MISSING`, eleven wide,
-  read the enum value's bound name from `graphitron_enum_value.runtime_name` and how a call parameter
-  takes its argument from `graphitron_occurrence_call_parameter.extraction` and `value_class`, both
-  ruled by Alf on 2026-11-28, so the service and routine arms become one.
 * **The wide arms of the deepest entry-defect rules are six wide** `open`. The arms that split into
   the costliest files of the held depth-seven batch: `REREAD_OF_DELETED_ROWS` in the producer rule,
   `NODE_ID_LANDS_ON_TABLE`, the written pair and the whole-to-slot arms in the node id landing rule,
@@ -2240,11 +2235,13 @@ ceiling, at twelve today, and it falls a batch at a time, never by an exception.
 * **The rules twelve wide are six wide** `open`. The occurrence node id shape rule and the
   participant, routine write and service return entry-defect rules.
 * **The rules nine to eleven wide are six wide** `open`. The 13 rules from the binding extraction
-  and producer lift rules down to the path need argument member claim.
+  and producer lift rules down to the path need argument member claim. The producer rule's input member
+  arm, seven wide once it read the stored bound name, wants of a write slot what the call parameter
+  now states: how a member takes its value and the class it takes.
 * **The rules eight wide are six wide** `open`. The 12, among them the entry defect site view every
   reader of a defect goes through.
 * **The rules seven wide are six wide** `open`. The 17, the costliest to prepare block for block.
-* **The gate holds every rule at six tables** `blocked`, on "The enum constant missing arms are six wide, claimed by D" and "The wide arms of the deepest entry-defect rules are six wide" and "The rules twelve wide are six wide" and "The rules nine to eleven wide are six wide" and "The rules eight wide are six wide" and "The rules seven wide are six wide".
+* **The gate holds every rule at six tables** `blocked`, on "The wide arms of the deepest entry-defect rules are six wide" and "The rules twelve wide are six wide" and "The rules nine to eleven wide are six wide" and "The rules eight wide are six wide" and "The rules seven wide are six wide".
   `ViewComplexityTest`'s join ceiling is 6, in the commit that narrows the last rule above it.
 
 ### The store knows whether an artifact can go stale `open`

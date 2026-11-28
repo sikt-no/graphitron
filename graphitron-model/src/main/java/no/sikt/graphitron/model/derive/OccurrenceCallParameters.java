@@ -72,11 +72,12 @@ public final class OccurrenceCallParameters {
         dsl.insertInto(c)
             .columns(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.CALL_KIND, c.POSITION, c.PARAMETER_NAME, c.FILL,
                 c.LANDING_COORDINATE, c.CONTEXT_KEY, c.SESSION_MEMBER, c.RECORD_SOURCE_NAME, c.RECORD_SCHEMA,
-                c.RECORD_TABLE, c.TOUCHED_AT, c.RECORD_SOURCE_REF, c.RECORD_SCHEMA_REF, c.RECORD_TABLE_REF)
+                c.RECORD_TABLE, c.TOUCHED_AT, c.RECORD_SOURCE_REF, c.RECORD_SCHEMA_REF, c.RECORD_TABLE_REF,
+                c.EXTRACTION, c.VALUE_CLASS)
             .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.CALL, r.CALL_KIND, r.POSITION, r.PARAMETER_NAME,
                     r.FILL, r.LANDING_COORDINATE, r.CONTEXT_KEY, r.SESSION_MEMBER, r.RECORD_SOURCE_NAME,
                     r.RECORD_SCHEMA, r.RECORD_TABLE, val(touchedAt, c.TOUCHED_AT), r.RECORD_SOURCE_NAME,
-                    r.RECORD_SCHEMA, r.RECORD_TABLE)
+                    r.RECORD_SCHEMA, r.RECORD_TABLE, r.EXTRACTION, r.VALUE_CLASS)
                 .from(r)
                 .where(r.GRAPH_NAME.eq(graph)))
             .onConflict(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.POSITION)
@@ -94,6 +95,8 @@ public final class OccurrenceCallParameters {
             .set(c.RECORD_SOURCE_REF, excluded(c.RECORD_SOURCE_REF))
             .set(c.RECORD_SCHEMA_REF, excluded(c.RECORD_SCHEMA_REF))
             .set(c.RECORD_TABLE_REF, excluded(c.RECORD_TABLE_REF))
+            .set(c.EXTRACTION, excluded(c.EXTRACTION))
+            .set(c.VALUE_CLASS, excluded(c.VALUE_CLASS))
             .execute();
         pairs(dsl, graph, touchedAt, "SERVICE");
         bindings(dsl, graph, touchedAt, "SERVICE");
@@ -140,6 +143,8 @@ public final class OccurrenceCallParameters {
             .set(c.RECORD_SOURCE_REF, excluded(c.RECORD_SOURCE_REF))
             .set(c.RECORD_SCHEMA_REF, excluded(c.RECORD_SCHEMA_REF))
             .set(c.RECORD_TABLE_REF, excluded(c.RECORD_TABLE_REF))
+            .set(c.EXTRACTION, (String) null)
+            .set(c.VALUE_CLASS, (String) null)
             .execute();
         bindings(dsl, graph, touchedAt, "WRITE");
     }
@@ -161,9 +166,9 @@ public final class OccurrenceCallParameters {
         var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
         dsl.insertInto(c)
             .columns(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.CALL_KIND, c.POSITION, c.PARAMETER_NAME, c.FILL,
-                c.LANDING_COORDINATE, c.TOUCHED_AT)
+                c.LANDING_COORDINATE, c.TOUCHED_AT, c.EXTRACTION, c.VALUE_CLASS)
             .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.CALL, r.CALL_KIND, r.POSITION, r.PARAMETER_NAME,
-                    r.FILL, r.LANDING_COORDINATE, val(touchedAt, c.TOUCHED_AT))
+                    r.FILL, r.LANDING_COORDINATE, val(touchedAt, c.TOUCHED_AT), r.EXTRACTION, r.VALUE_CLASS)
                 .from(r)
                 .where(r.GRAPH_NAME.eq(graph)))
             .onConflict(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.POSITION)
@@ -175,6 +180,8 @@ public final class OccurrenceCallParameters {
             .set(c.CONTEXT_KEY, (String) null)
             .set(c.SESSION_MEMBER, (String) null)
             .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT))
+            .set(c.EXTRACTION, excluded(c.EXTRACTION))
+            .set(c.VALUE_CLASS, excluded(c.VALUE_CLASS))
             .execute();
         pairs(dsl, graph, touchedAt, "ROUTINE");
         bindings(dsl, graph, touchedAt, "ROUTINE");
@@ -293,18 +300,20 @@ public final class OccurrenceCallParameters {
         dsl.insertInto(c)
             .columns(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.CALL_KIND, c.POSITION, c.PARAMETER_NAME, c.FILL,
                 c.LANDING_COORDINATE, c.CONTEXT_KEY, c.SESSION_MEMBER, c.RECORD_SOURCE_NAME, c.RECORD_SCHEMA,
-                c.RECORD_TABLE, c.TOUCHED_AT, c.RECORD_SOURCE_REF, c.RECORD_SCHEMA_REF, c.RECORD_TABLE_REF)
+                c.RECORD_TABLE, c.TOUCHED_AT, c.RECORD_SOURCE_REF, c.RECORD_SCHEMA_REF, c.RECORD_TABLE_REF,
+                c.EXTRACTION, c.VALUE_CLASS)
             .select(dsl
                 .select(r.GRAPH_NAME, r.COORDINATE, r.CALL, r.CALL_KIND, r.POSITION, r.PARAMETER_NAME, r.FILL,
                     r.LANDING_COORDINATE, r.CONTEXT_KEY, r.SESSION_MEMBER, st.SOURCE_NAME, st.TABLE_SCHEMA,
                     st.TABLE_NAME, val(touchedAt, c.TOUCHED_AT), st.SOURCE_NAME, st.TABLE_SCHEMA,
-                    st.TABLE_NAME)
+                    st.TABLE_NAME, mp.EXTRACTION, coalesce(mp.ELEMENT_CLASS, mp.ERASED_CLASS, mp.PARAMETER_TYPE))
                 .from(rule)
                 // The fills of the method the call pinned.
                 .join(made).on(made.GRAPH_NAME.eq(r.GRAPH_NAME), made.COORDINATE.eq(r.COORDINATE),
                     made.CALL.eq(r.CALL), made.METHOD_DESCRIPTOR.eq(r.METHOD_DESCRIPTOR))
                 .join(o).on(o.GRAPH_NAME.eq(r.GRAPH_NAME), o.COORDINATE.eq(r.COORDINATE))
-                // The table, in the graph's catalog, whose generated record an argument's parameter takes.
+                // The parameter an argument is coerced into, and the table, in the graph's catalog, whose
+                // generated record it takes.
                 .leftJoin(mp).on(mp.SOURCE_NAME.eq(made.METHOD_SOURCE_NAME),
                     mp.CLASS_NAME.eq(made.METHOD_CLASS_NAME), mp.METHOD_NAME.eq(made.METHOD_NAME),
                     mp.DESCRIPTOR.eq(made.METHOD_DESCRIPTOR), mp.POSITION.eq(r.POSITION),
@@ -328,6 +337,8 @@ public final class OccurrenceCallParameters {
             .set(c.RECORD_SOURCE_REF, excluded(c.RECORD_SOURCE_REF))
             .set(c.RECORD_SCHEMA_REF, excluded(c.RECORD_SCHEMA_REF))
             .set(c.RECORD_TABLE_REF, excluded(c.RECORD_TABLE_REF))
+            .set(c.EXTRACTION, excluded(c.EXTRACTION))
+            .set(c.VALUE_CLASS, excluded(c.VALUE_CLASS))
             .execute();
     }
 

@@ -1,5 +1,6 @@
 # The enum value part relation read in steps, over one file. The first reading anchors each value
-# of an authored enum at its coordinate, with its position and the docstring its author wrote.
+# of an authored enum at its coordinate, with its position, the docstring its author wrote and the
+# name it is bound by, its @field(name:) where it has one.
 # Containment, the bundled directive vocabulary declaring enums of its own.
 
 extend type Query { rated: FactAnchor }
@@ -7,5 +8,5 @@ extend type Query { rated: FactAnchor }
 enum Rating {
   G
   "Parental guidance."
-  PG
+  PG @field(name: "PARENTAL")
 }

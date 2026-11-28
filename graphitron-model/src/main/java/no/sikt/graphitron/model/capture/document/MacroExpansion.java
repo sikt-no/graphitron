@@ -705,16 +705,18 @@ public final class MacroExpansion {
         var authored = GRAPHITRON_ENUM_VALUE_AUTHORED;
         var t = GRAPHITRON_ENUM_VALUE;
         dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.VALUE_NAME, t.ORDINAL, t.DESCRIPTION)
+            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.VALUE_NAME, t.ORDINAL, t.DESCRIPTION, t.RUNTIME_NAME)
             .select(dsl
                 .select(authored.GRAPH_NAME, authored.TYPE_NAME, authored.VALUE_NAME,
-                    authored.ORDINAL, mintedDescription(authored.DESCRIPTION, authored.NOTE))
+                    authored.ORDINAL, mintedDescription(authored.DESCRIPTION, authored.NOTE),
+                    authored.RUNTIME_NAME)
                 .from(authored)
                 .where(authored.GRAPH_NAME.eq(graphName)))
             .onConflict(t.GRAPH_NAME, t.TYPE_NAME, t.VALUE_NAME)
             .doUpdate()
             .set(t.ORDINAL, excluded(t.ORDINAL))
             .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
+            .set(t.RUNTIME_NAME, excluded(t.RUNTIME_NAME))
             .execute();
     }
 

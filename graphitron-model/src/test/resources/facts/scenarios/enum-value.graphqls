@@ -6,9 +6,9 @@ extend schema @withFacts(docs: [
   {path: "shapes/enum-value/a-t0", as: "enum-value.a"}])
 
 extend schema @assertContains(relation: "graphitron_enum_value", rows: """
-  type_name, value_name, coordinate, ordinal, description
-  Rating,    G,          Rating.G,   0,
-  Rating,    PG,         Rating.PG,  1,       Parental guidance.
+  type_name, value_name, coordinate, ordinal, description,       runtime_name
+  Rating,    G,          Rating.G,   0,       ,                  G
+  Rating,    PG,         Rating.PG,  1,       Parental guidance., PARENTAL
   """)
 
 extend schema @tick(ms: 60000)

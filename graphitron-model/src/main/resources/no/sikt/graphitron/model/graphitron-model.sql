@@ -3548,6 +3548,7 @@ CREATE TABLE graphitron_enum_value (
   coordinate  VARCHAR GENERATED ALWAYS AS (type_name || '.' || value_name) NOT NULL,
   ordinal     INT     NOT NULL,
   description VARCHAR,
+  runtime_name VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, type_name, value_name),
   UNIQUE (graph_name, coordinate),
   FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_type (graph_name, type_name),
@@ -3560,6 +3561,7 @@ COMMENT ON COLUMN graphitron_enum_value.value_name IS 'the value''s name within 
 COMMENT ON COLUMN graphitron_enum_value.coordinate IS 'this row as graphitron_element spells it, Type.VALUE. Generated from the key columns beside it, so nothing writes it; the foreign key into graphitron_element is what holds that relation''s spelling to this one';
 COMMENT ON COLUMN graphitron_enum_value.ordinal IS 'the value''s position in the effective enum, as graphql_enum_value numbers it';
 COMMENT ON COLUMN graphitron_enum_value.description IS 'the docstring the generator emits: authored, with its file''s configured note appended, which mints it; display material, never a dimension';
+COMMENT ON COLUMN graphitron_enum_value.runtime_name IS 'the name the value is bound by: the name its @field(name:) writes, else its own. A value a service or routine takes as a Java enum is handed Enum.valueOf of it, and a value a column holds is this string. For example KnownMood { GLAD @field(name: ""SAD"") } has runtime_name SAD at KnownMood.GLAD';
 
 CREATE TABLE graphitron_argument (
   graph_name        VARCHAR NOT NULL,
@@ -4227,11 +4229,17 @@ COMMENT ON VIEW graphitron_field_minted IS 'One of the two sets graphitron_field
 -- COMMENT ON COLUMN graphitron_field_minted.note IS 'on a rewritten carrier, the note its file''s entry configures, which the anchor appends to the description, minting the one the generator emits; NULL where none is configured';
 
 CREATE VIEW graphitron_enum_value_authored (graph_name, type_name, value_name, coordinate,
-                                            ordinal, description, note) AS
+                                            ordinal, description, note, runtime_name) AS
 SELECT v.graph_name, v.type_name, v.value_name, v.type_name || '.' || v.value_name, v.ordinal,
-       v.description, s.description_note
+       v.description, s.description_note, COALESCE(b.name_ref, v.value_name)
   FROM graphql_enum_value v
-  LEFT JOIN store_graph_source_input s ON s.graph_name = v.graph_name AND s.source_name = v.source_name;
+  LEFT JOIN store_graph_source_input s ON s.graph_name = v.graph_name AND s.source_name = v.source_name
+  LEFT JOIN graphql_directive_application da
+    ON da.graph_name = v.graph_name AND da.coordinate = v.type_name || '.' || v.value_name
+   AND da.directive_name = 'field' AND da.ordinal = 0
+  LEFT JOIN graphitron_ast_binding_entry b
+    ON b.graph_name = da.graph_name AND b.source_name = da.source_name
+   AND b.source_line = da.source_line AND b.source_column = da.source_column;
 COMMENT ON VIEW graphitron_enum_value_authored IS 'The one set graphitron_enum_value is filled from: an enum value an author declared, with the note its file configures. For example the G in enum Rating { G PG }.';
 -- COMMENT ON COLUMN graphitron_enum_value_authored.graph_name IS 'the owning graph''s partition, carried from the transcription';
 -- COMMENT ON COLUMN graphitron_enum_value_authored.type_name IS 'the enum, as the author spelled it';
@@ -4240,6 +4248,7 @@ COMMENT ON VIEW graphitron_enum_value_authored IS 'The one set graphitron_enum_v
 -- COMMENT ON COLUMN graphitron_enum_value_authored.ordinal IS 'the value''s position, carried from graphql_enum_value';
 -- COMMENT ON COLUMN graphitron_enum_value_authored.description IS 'the docstring the author wrote, or nothing';
 -- COMMENT ON COLUMN graphitron_enum_value_authored.note IS 'the note its file''s entry configures, which the anchor appends to the description, minting the one the generator emits; NULL where none is configured';
+-- COMMENT ON COLUMN graphitron_enum_value_authored.runtime_name IS 'the name its @field(name:) writes, else the value''s own'
 
 CREATE VIEW graphitron_argument_authored (graph_name, type_name, field_name, argument_name,
                                           coordinate, ordinal, type_sdl, named_type, non_null,
@@ -15399,10 +15408,11 @@ COMMENT ON COLUMN graphitron_occurrence_producer_service.touched_at IS 'the read
 -- parameter takes, itself or as its element type.
 CREATE VIEW graphitron_occurrence_call_parameter_rule
   (graph_name, coordinate, call, call_kind, position, parameter_name, fill, landing_coordinate,
-   context_key, session_member, record_source_name, record_schema, record_table) AS
+   context_key, session_member, record_source_name, record_schema, record_table, extraction,
+   value_class) AS
 SELECT f.graph_name, f.coordinate, f.call, m.call_kind, f.position, f.parameter_name, f.fill,
        f.landing_coordinate, f.context_key, f.session_member, rt.table_source_name, rt.table_schema,
-       rt.table_name
+       rt.table_name, mp.extraction, COALESCE(mp.element_class, mp.erased_class, mp.parameter_type)
   FROM graphitron_occurrence_call_candidate_fill f
   JOIN graphitron_occurrence_call_method m
     ON m.graph_name = f.graph_name AND m.coordinate = f.coordinate AND m.call = f.call
@@ -15450,6 +15460,8 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   record_source_ref  VARCHAR,
   record_schema_ref  VARCHAR,
   record_table_ref   VARCHAR,
+  extraction         VARCHAR,
+  value_class        VARCHAR,
   PRIMARY KEY (graph_name, coordinate, call, position),
   -- The call it fills, of whatever kind, so a fill cannot outlive it.
   FOREIGN KEY (graph_name, coordinate, call, call_kind)
@@ -15477,6 +15489,10 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   CHECK (record_source_ref IS NULL OR record_source_ref = record_source_name),
   CHECK (record_schema_ref IS NULL OR record_schema_ref = record_schema),
   CHECK (record_table_ref IS NULL OR record_table_ref = record_table),
+  -- How an argument is coerced into the parameter is stated for an argument only, the two together.
+  CHECK (extraction IN ('DIRECT', 'ENUM_VALUE_OF')),
+  CHECK (extraction IS NULL OR fill = 'ARGUMENT'),
+  CHECK ((extraction IS NULL) = (value_class IS NULL)),
   -- What a PARAMETER binding references, so only a parameter an argument supplies can be bound.
   UNIQUE (graph_name, coordinate, call, position, call_kind, fill)
 );
@@ -15497,6 +15513,8 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_table IS 'on ARGUM
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_source_ref IS 'the catalog half of the record table''s sql_table key, nullable so the table''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_schema_ref IS 'the schema half of the record table''s key, equal to record_schema while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
+COMMENT ON COLUMN graphitron_occurrence_call_parameter.extraction IS 'how the argument an ARGUMENT fill takes is coerced into the parameter: ENUM_VALUE_OF where the parameter takes a Java enum and the value is handed Enum.valueOf of its bound name, DIRECT otherwise. Stated once, by the rule the fill is written from: from the method parameter the call pinned (code_method_parameter.extraction), or, for a root routine, where the parameter takes one value of a class the graph read that declares enum constants. graphitron_occurrence_binding_extraction_rule and the enum defect read it here. NULL for every other fill, and for a write''s arguments, which no Java parameter receives';
+COMMENT ON COLUMN graphitron_occurrence_call_parameter.value_class IS 'the class the argument is coerced into, beside extraction: the method parameter''s element class where it takes many, else its erased class, else its declared type for a primitive, or a routine parameter''s element class. For example a parameter declared List<Mood> has value_class Mood';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- An argument or input field binds the call parameter its value supplies: one row per occurrence and
@@ -17339,12 +17357,7 @@ SELECT b.graph_name, b.coordinate, b.bound,
              AND EXISTS (SELECT 1 FROM graphitron_occurrence_built_class bc
                           WHERE bc.graph_name = b.graph_name AND bc.coordinate = b.coordinate) THEN 'BUILT'
             WHEN sp.delivery = 'MANY' THEN 'LIST_TO_ARRAY'
-            WHEN mp.extraction = 'ENUM_VALUE_OF' THEN 'ENUM_CONSTANT'
-            WHEN EXISTS (SELECT 1 FROM code_graph_class g
-                           JOIN code_enum_constant k
-                             ON k.source_name = g.source_name AND k.class_name = g.class_name
-                          WHERE g.graph_name = b.graph_name AND g.class_name = sp.element_class
-                            AND sp.delivery = 'DIRECT') THEN 'ENUM_CONSTANT'
+            WHEN cp.extraction = 'ENUM_VALUE_OF' THEN 'ENUM_CONSTANT'
             ELSE 'AS_SENT' END,
        COALESCE(al.trailing_name, kn.column_name)
   FROM graphitron_occurrence_binding_parameter b
@@ -17370,12 +17383,10 @@ SELECT b.graph_name, b.coordinate, b.bound,
   LEFT JOIN graphitron_occurrence_node_id kn
     ON kn.graph_name = lk.graph_name AND kn.coordinate = lk.landing_coordinate AND kn.bound = lk.bound
    AND kn.position = lk.position
-  LEFT JOIN graphitron_occurrence_call_method cm
-    ON cm.graph_name = b.graph_name AND cm.coordinate = b.call_coordinate AND cm.call = b.call
-  LEFT JOIN code_method_parameter mp
-    ON mp.source_name = cm.method_source_name AND mp.class_name = cm.method_class_name
-   AND mp.method_name = cm.method_name AND mp.descriptor = cm.method_descriptor
-   AND mp.position = b.position
+  -- How the call parameter takes its argument, as the stage writing it stated.
+  LEFT JOIN graphitron_occurrence_call_parameter cp
+    ON cp.graph_name = b.graph_name AND cp.coordinate = b.call_coordinate AND cp.call = b.call
+   AND cp.position = b.position
   LEFT JOIN graphitron_occurrence_producer_routine pr
     ON pr.graph_name = b.graph_name AND pr.coordinate = b.call_coordinate AND b.call_kind = 'ROUTINE'
   LEFT JOIN sql_routine_parameter sp
@@ -17672,9 +17683,19 @@ COMMENT ON VIEW graphitron_occurrence_routine_call_rule IS 'One row the routine 
 -- name. A parameter an entry names but lands nowhere is the entry's defect, so it falls back to no
 -- name. A root has no row for $source, so an argument is all a parameter can take.
 CREATE VIEW graphitron_occurrence_routine_parameter_rule
-  (graph_name, coordinate, call, call_kind, position, parameter_name, fill, landing_coordinate) AS
+  (graph_name, coordinate, call, call_kind, position, parameter_name, fill, landing_coordinate,
+   extraction, value_class) AS
+-- A parameter taking one value of a class the graph read that declares enum constants is handed
+-- Enum.valueOf of the argument; any other takes it as sent.
 SELECT pr.graph_name, pr.coordinate, 'producer', 'ROUTINE', sp.position, sp.jooq_name, 'ARGUMENT',
-       COALESCE(l.landing_coordinate, a.coordinate)
+       COALESCE(l.landing_coordinate, a.coordinate),
+       CASE WHEN sp.delivery = 'DIRECT'
+             AND EXISTS (SELECT 1 FROM code_graph_class g
+                           JOIN code_enum_constant k
+                             ON k.source_name = g.source_name AND k.class_name = g.class_name
+                          WHERE g.graph_name = pr.graph_name AND g.class_name = sp.element_class)
+            THEN 'ENUM_VALUE_OF' ELSE 'DIRECT' END,
+       sp.element_class
   FROM graphitron_occurrence_producer_routine pr
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = pr.graph_name AND p.coordinate = pr.coordinate AND p.start = 'ROOT'
@@ -24294,73 +24315,31 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE it.type_kind = 'INPUT_OBJECT'
 UNION ALL
--- A GraphQL enum value a service parameter or input member takes as a constant of a Java enum that
--- declares none of its name, at the parameter's field or the member's input field: the value is
--- handed Enum.valueOf of its runtime name, its @field(name:) or else its own, which throws. Judged
--- only where the graph read the enum class and it declares constants, so a class the census did not
--- read flags nothing. The detail is the first such value, by coordinate.
+-- A GraphQL enum value a service or root routine parameter takes as a constant of a Java enum that
+-- declares none of its name, at the parameter's field: the value is handed Enum.valueOf of its
+-- bound name, its @field(name:) or else its own, which throws. The call parameter states that it
+-- takes the value so and the class it takes, for a service from the method parameter and for a
+-- routine where the parameter's class is an enum the graph read. Judged only where the graph read
+-- the enum class and it declares constants, so a class the census did not read flags nothing. The
+-- detail is the first such value, by coordinate.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
        'ENUM_CONSTANT_MISSING', MIN(v.coordinate), 'occurrence-producers'
   FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence_call_method cm
-    ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call
-  JOIN code_method_parameter mp
-    ON mp.source_name = cm.method_source_name AND mp.class_name = cm.method_class_name
-   AND mp.method_name = cm.method_name AND mp.descriptor = cm.method_descriptor AND mp.position = cp.position
-  JOIN graphitron_occurrence lo ON lo.graph_name = cp.graph_name AND lo.coordinate = cp.landing_coordinate
   JOIN graphitron_occurrence_input_type it
-    ON it.graph_name = lo.graph_name AND it.coordinate = lo.coordinate AND it.type_kind = 'ENUM'
-  JOIN code_graph_class g
-    ON g.graph_name = cp.graph_name AND g.class_name = COALESCE(mp.element_class, mp.erased_class)
+    ON it.graph_name = cp.graph_name AND it.coordinate = cp.landing_coordinate AND it.type_kind = 'ENUM'
+  JOIN code_graph_class g ON g.graph_name = cp.graph_name AND g.class_name = cp.value_class
   JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
-  LEFT JOIN graphql_directive_application da
-    ON da.graph_name = v.graph_name AND da.coordinate = v.coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
-  LEFT JOIN graphitron_ast_binding_entry b
-    ON b.graph_name = da.graph_name AND b.source_name = da.source_name
-   AND b.source_line = da.source_line AND b.source_column = da.source_column
   JOIN graphitron_occurrence co ON co.graph_name = cp.graph_name AND co.coordinate = cp.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = co.graph_name AND el.coordinate = co.element_coordinate
- WHERE cp.call_kind = 'SERVICE' AND cp.fill = 'ARGUMENT' AND mp.extraction = 'ENUM_VALUE_OF'
+ WHERE cp.call_kind IN ('SERVICE', 'ROUTINE') AND cp.fill = 'ARGUMENT' AND cp.extraction = 'ENUM_VALUE_OF'
    AND EXISTS (SELECT 1 FROM code_enum_constant k0
                 WHERE k0.source_name = g.source_name AND k0.class_name = g.class_name)
    AND NOT EXISTS (SELECT 1 FROM code_enum_constant k
                     WHERE k.source_name = g.source_name AND k.class_name = g.class_name
-                      AND k.constant_name = COALESCE(b.name_ref, v.value_name))
+                      AND k.constant_name = v.runtime_name)
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
--- The same at a root routine's parameter the binding extraction takes as an enum's constant, the
--- class the parameter's binding type names.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'ENUM_CONSTANT_MISSING', MIN(v.coordinate), 'occurrence-producers'
-  FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence_producer_routine pr
-    ON pr.graph_name = cp.graph_name AND pr.coordinate = cp.coordinate
-  JOIN sql_routine_parameter sp
-    ON sp.source_name = pr.routine_source_name AND sp.table_schema = pr.table_schema
-   AND sp.routine_name = pr.routine_name AND sp.position = cp.position
-  JOIN graphitron_occurrence lo ON lo.graph_name = cp.graph_name AND lo.coordinate = cp.landing_coordinate
-  JOIN graphitron_occurrence_input_type it
-    ON it.graph_name = lo.graph_name AND it.coordinate = lo.coordinate AND it.type_kind = 'ENUM'
-  JOIN code_graph_class g ON g.graph_name = cp.graph_name AND g.class_name = sp.element_class
-   AND sp.delivery = 'DIRECT'
-  JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
-  LEFT JOIN graphql_directive_application da
-    ON da.graph_name = v.graph_name AND da.coordinate = v.coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
-  LEFT JOIN graphitron_ast_binding_entry b
-    ON b.graph_name = da.graph_name AND b.source_name = da.source_name
-   AND b.source_line = da.source_line AND b.source_column = da.source_column
-  JOIN graphitron_occurrence co ON co.graph_name = cp.graph_name AND co.coordinate = cp.coordinate
-  JOIN graphql_ast_element_entry el ON el.graph_name = co.graph_name AND el.coordinate = co.element_coordinate
- WHERE cp.call_kind = 'ROUTINE' AND cp.fill = 'ARGUMENT'
-   AND EXISTS (SELECT 1 FROM code_enum_constant k0
-                WHERE k0.source_name = g.source_name AND k0.class_name = g.class_name)
-   AND NOT EXISTS (SELECT 1 FROM code_enum_constant k
-                    WHERE k.source_name = g.source_name AND k.class_name = g.class_name
-                      AND k.constant_name = COALESCE(b.name_ref, v.value_name))
- GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
-UNION ALL
+-- The same at an input member a service's input object takes as a Java enum, at the input field.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
        'ENUM_CONSTANT_MISSING', MIN(v.coordinate), 'occurrence-producers'
   FROM graphitron_occurrence_binding_member m
@@ -24374,19 +24353,13 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN code_graph_class g
     ON g.graph_name = m.graph_name AND g.class_name = COALESCE(ws.element_class, ws.erased_class)
   JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
-  LEFT JOIN graphql_directive_application da
-    ON da.graph_name = v.graph_name AND da.coordinate = v.coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
-  LEFT JOIN graphitron_ast_binding_entry b
-    ON b.graph_name = da.graph_name AND b.source_name = da.source_name
-   AND b.source_line = da.source_line AND b.source_column = da.source_column
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE m.stated_by = 'SERVICE'
    AND EXISTS (SELECT 1 FROM code_enum_constant k0
                 WHERE k0.source_name = g.source_name AND k0.class_name = g.class_name)
    AND NOT EXISTS (SELECT 1 FROM code_enum_constant k
                     WHERE k.source_name = g.source_name AND k.class_name = g.class_name
-                      AND k.constant_name = COALESCE(b.name_ref, v.value_name))
+                      AND k.constant_name = v.runtime_name)
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- A node fetcher with no argument it decodes, at the field's declaration: a query-root field
