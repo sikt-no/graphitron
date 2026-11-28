@@ -27186,26 +27186,26 @@ COMMENT ON COLUMN graphitron_order_input.sort_field_name IS 'the field typed as 
 COMMENT ON COLUMN graphitron_order_input.direction_field_name IS 'the other enum field, which picks the direction a choice is read in; the fields are told apart by type, not name';
 COMMENT ON COLUMN graphitron_order_input.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
--- The orders a table-bound list or connection can be read in, at its occurrence and each table its
--- binding reads: the default, a @defaultOrder written on the field or, where none is, the table's
--- primary key; and each choice a client may make through an @orderBy argument, one per value of the
--- argument's sort enum carrying @order or the deprecated @index. The surface is the one the decode
--- read, where exactly one is written; an application writing none or several states no order. A
--- routine writing a plural identifying mutation answers its function's rows, which have no order of
--- their own: its default is the one written, its names resolved on the function's result by the
--- rules below, and never the primary key of the table the field reads, which says nothing of the
--- order the routine hands its rows back in.
-CREATE VIEW graphitron_occurrence_order_rule
-  (graph_name, coordinate, bound, choice, kind, argument_coordinate, read_source_name, read_schema,
-   read_table) AS
-SELECT written.graph_name, written.coordinate, written.bound, written.choice, written.kind,
-       written.argument_coordinate,
+-- The orders the occurrences are read in, each stated once: one row per written order, or the primary
+-- key a list with no @defaultOrder falls back to, and the table its names resolve against, whichever
+-- occurrences read it. Written before the occurrence orders, which reference it, from the same
+-- inputs their rule reads: the applications at each plural field and at the values of its @orderBy
+-- argument's sort enum, and the table each is read against. A written order is named by the
+-- coordinate it is written at; the primary-key order nobody wrote is the table's own, one per table,
+-- named by its constraint (Alf, 2026-11-28). What it sorts by is the application's surface, INDEX for
+-- an @index, PRIMARY_KEY for the order nobody wrote.
+CREATE VIEW graphitron_order_rule
+  (graph_name, order_kind, choice, read_source_name, read_schema, read_table, application_directive,
+   application_ordinal, surface, direction) AS
+SELECT DISTINCT written.graph_name, written.order_kind, written.order_choice,
        COALESCE(fn.source_name, bt.table_source_name), COALESCE(fn.table_schema, bt.table_schema),
-       COALESCE(fn.table_name, bt.table_name)
+       COALESCE(fn.table_name, bt.table_name), written.application_directive, written.application_ordinal,
+       written.surface,
+       written.direction
   FROM (
     SELECT t.graph_name, t.coordinate, t.bound, o.element_coordinate, 'DEFAULT',
            oe.surface, oe.direction,
-           da.coordinate, da.directive_name, da.ordinal, CAST(NULL AS VARCHAR)
+           da.coordinate, da.directive_name, da.ordinal, CAST(NULL AS VARCHAR), 'WRITTEN', da.coordinate
       FROM graphitron_occurrence_binding_table t
       JOIN graphitron_occurrence o
         ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
@@ -27219,9 +27219,9 @@ SELECT written.graph_name, written.coordinate, written.bound, written.choice, wr
      WHERE EXISTS (SELECT 1 FROM graphitron_field_many m
                 WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
     UNION ALL
-    SELECT t.graph_name, t.coordinate, t.bound, o.element_coordinate, 'DEFAULT', 'IMPLICIT_PRIMARY_KEY',
+    SELECT t.graph_name, t.coordinate, t.bound, o.element_coordinate, 'DEFAULT', 'PRIMARY_KEY',
            CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS INT),
-           CAST(NULL AS VARCHAR)
+           CAST(NULL AS VARCHAR), 'PRIMARY_KEY', pk.constraint_name
       FROM graphitron_occurrence_binding_table t
       JOIN graphitron_occurrence o
         ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
@@ -27245,7 +27245,7 @@ SELECT written.graph_name, written.coordinate, written.bound, written.choice, wr
     UNION ALL
     SELECT t.graph_name, t.coordinate, t.bound, ev.coordinate, 'CHOICE',
            oe.surface, oe.direction,
-           da.coordinate, da.directive_name, da.ordinal, k.coordinate
+           da.coordinate, da.directive_name, da.ordinal, k.coordinate, 'WRITTEN', da.coordinate
       FROM graphitron_occurrence_binding_table t
       JOIN graphitron_occurrence o
         ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
@@ -27270,7 +27270,7 @@ SELECT written.graph_name, written.coordinate, written.bound, written.choice, wr
                       AND ob.directive_name = 'orderBy')
     UNION ALL
     SELECT t.graph_name, t.coordinate, t.bound, ev.coordinate, 'CHOICE', 'INDEX', CAST(NULL AS VARCHAR),
-           da.coordinate, da.directive_name, da.ordinal, k.coordinate
+           da.coordinate, da.directive_name, da.ordinal, k.coordinate, 'WRITTEN', da.coordinate
       FROM graphitron_occurrence_binding_table t
       JOIN graphitron_occurrence o
         ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
@@ -27297,7 +27297,177 @@ SELECT written.graph_name, written.coordinate, written.bound, written.choice, wr
                         WHERE d.graph_name = ev.graph_name AND d.coordinate = ev.coordinate
                           AND d.directive_name = 'order')
   ) written (graph_name, coordinate, bound, choice, kind, surface, direction, application_coordinate,
-             application_directive, application_ordinal, argument_coordinate)
+             application_directive, application_ordinal, argument_coordinate, order_kind, order_choice)
+  JOIN graphitron_occurrence_binding_table bt
+    ON bt.graph_name = written.graph_name AND bt.coordinate = written.coordinate AND bt.bound = written.bound
+  -- A routine writing a plural identifying mutation answers its function's rows, so its orders read the
+  -- function's result: the one place an order's table is decided.
+  LEFT JOIN graphitron_occurrence_input_order io
+    ON io.graph_name = written.graph_name AND io.coordinate = written.coordinate
+   AND io.declared_by = 'WRITE_SHAPE'
+  LEFT JOIN graphitron_occurrence_producer_routine pr
+    ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
+  LEFT JOIN sql_table fn
+    ON fn.source_name = pr.routine_source_name AND fn.table_schema = pr.table_schema
+   AND fn.table_name = pr.routine_name AND fn.table_type = 'FUNCTION'
+ WHERE written.surface IS NOT NULL;
+COMMENT ON VIEW graphitron_order_rule IS 'One row the order rule computes, in the shape graphitron_order stores: the rule itself, evaluated on demand rather than read off disk. For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order, which is the name every reader spells.';
+
+CREATE TABLE graphitron_order (
+  graph_name            VARCHAR   NOT NULL,
+  order_kind            VARCHAR   NOT NULL,
+  choice                VARCHAR   NOT NULL,
+  read_source_name      VARCHAR   NOT NULL,
+  read_schema           VARCHAR   NOT NULL,
+  read_table            VARCHAR   NOT NULL,
+  application_directive VARCHAR,
+  application_ordinal   INT,
+  surface               VARCHAR   NOT NULL,
+  direction             VARCHAR,
+  touched_at            TIMESTAMP NOT NULL,
+  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table),
+  -- What the index subtype references, so only an INDEX order has one.
+  UNIQUE (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface),
+  -- The application the order is written in and the table it is read against are what the order is,
+  -- not sources it aggregates, so it goes with either; the occurrences it is derived from are
+  -- reclaimed by the stage's sweep instead.
+  FOREIGN KEY (graph_name, choice, application_directive, application_ordinal)
+    REFERENCES graphitron_directive_application (graph_name, coordinate, directive_name, ordinal)
+    ON DELETE CASCADE,
+  FOREIGN KEY (read_source_name, read_schema, read_table)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
+  CHECK (order_kind IN ('WRITTEN', 'PRIMARY_KEY')),
+  CHECK (surface IN ('PRIMARY_KEY', 'INDEX', 'FIELDS')),
+  CHECK (direction IN ('ASC', 'DESC')),
+  CHECK ((order_kind = 'PRIMARY_KEY') = (application_directive IS NULL)),
+  CHECK (order_kind = 'WRITTEN' OR surface = 'PRIMARY_KEY'),
+  CHECK ((application_directive IS NULL) = (application_ordinal IS NULL))
+);
+COMMENT ON TABLE graphitron_order IS 'One order read against one table: one row per written @defaultOrder, @order or @index and table its names resolve against, and one per table whose primary key a list with no @defaultOrder falls back to, whichever occurrences read it. For example FilmSort.TITLE read against public.film is one order however many fields take FilmSort, and Query.films and Query.filmRows with no @defaultOrder both read the one order film_pkey of public.film.';
+COMMENT ON COLUMN graphitron_order.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_order.order_kind IS 'WRITTEN, an order an author wrote, a @defaultOrder, @order or @index, or PRIMARY_KEY, the order of the table''s primary key a list with no @defaultOrder falls back to, one per table (Alf, 2026-11-28)';
+COMMENT ON COLUMN graphitron_order.choice IS 'the order''s name, completing the key with the kind: for a WRITTEN order the coordinate it is written at, a field''s for its @defaultOrder, an enum value''s for a choice; for the PRIMARY_KEY order the primary key constraint''s name';
+COMMENT ON COLUMN graphitron_order.read_source_name IS 'the catalog source of the table the order''s names resolve against';
+COMMENT ON COLUMN graphitron_order.read_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_order.read_table IS 'the table the order''s names, keys and index resolve against, completing the key: the table a field reads, or a plural routine write''s function table';
+COMMENT ON COLUMN graphitron_order.application_directive IS 'the directive the order is written in, defaultOrder, order or index, at the choice''s coordinate; null exactly for the PRIMARY_KEY order, which nobody wrote';
+COMMENT ON COLUMN graphitron_order.application_ordinal IS 'the application''s ordinal at the choice''s coordinate, null with the directive';
+COMMENT ON COLUMN graphitron_order.surface IS 'what the order sorts by: PRIMARY_KEY, the table''s primary key, written primaryKey: true or the order nobody wrote; INDEX, a database index''s columns; FIELDS, the elements written';
+COMMENT ON COLUMN graphitron_order.direction IS 'the direction a @defaultOrder application writes for the whole order, which each fields element''s own overrides; null where none is written, on an @order or @index choice, which declares no such argument, and on the PRIMARY_KEY order, each key read ascending';
+COMMENT ON COLUMN graphitron_order.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
+
+-- The orders a table-bound list or connection can be read in, at its occurrence and each table its
+-- binding reads: the default, a @defaultOrder written on the field or, where none is, the table's
+-- primary key; and each choice a client may make through an @orderBy argument, one per value of the
+-- argument's sort enum carrying @order or the deprecated @index. The surface is the one the decode
+-- read, where exactly one is written; an application writing none or several states no order. A
+-- routine writing a plural identifying mutation answers its function's rows, which have no order of
+-- their own: its default is the one written, its names resolved on the function's result by the
+-- rules below, and never the primary key of the table the field reads, which says nothing of the
+-- order the routine hands its rows back in.
+CREATE VIEW graphitron_occurrence_order_rule
+  (graph_name, coordinate, bound, choice, kind, argument_coordinate, order_kind, order_choice,
+   read_source_name, read_schema, read_table) AS
+SELECT written.graph_name, written.coordinate, written.bound, written.choice, written.kind,
+       written.argument_coordinate, written.order_kind, written.order_choice,
+       COALESCE(fn.source_name, bt.table_source_name), COALESCE(fn.table_schema, bt.table_schema),
+       COALESCE(fn.table_name, bt.table_name)
+  FROM (
+    SELECT t.graph_name, t.coordinate, t.bound, o.element_coordinate, 'DEFAULT',
+           oe.surface, oe.direction,
+           da.coordinate, da.directive_name, da.ordinal, CAST(NULL AS VARCHAR), 'WRITTEN', da.coordinate
+      FROM graphitron_occurrence_binding_table t
+      JOIN graphitron_occurrence o
+        ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
+      JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+      JOIN graphitron_directive_application da
+        ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
+       AND da.directive_name = 'defaultOrder' AND da.ordinal = 0
+      JOIN graphitron_ast_order_entry oe
+        ON oe.graph_name = da.graph_name AND oe.source_name = da.source_name
+       AND oe.source_line = da.source_line AND oe.source_column = da.source_column
+     WHERE EXISTS (SELECT 1 FROM graphitron_field_many m
+                WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
+    UNION ALL
+    SELECT t.graph_name, t.coordinate, t.bound, o.element_coordinate, 'DEFAULT', 'PRIMARY_KEY',
+           CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS INT),
+           CAST(NULL AS VARCHAR), 'PRIMARY_KEY', pk.constraint_name
+      FROM graphitron_occurrence_binding_table t
+      JOIN graphitron_occurrence o
+        ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
+      JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+      JOIN sql_primary_key pk
+        ON pk.source_name = t.table_source_name AND pk.table_schema = t.table_schema
+       AND pk.table_name = t.table_name
+     WHERE EXISTS (SELECT 1 FROM graphitron_field_many m
+                WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
+       AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
+                        WHERE d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
+                          AND d.directive_name = 'defaultOrder')
+       AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_input_order io
+                          JOIN graphitron_occurrence_producer_routine pr
+                            ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
+                          JOIN sql_table ft
+                            ON ft.source_name = pr.routine_source_name AND ft.table_schema = pr.table_schema
+                           AND ft.table_name = pr.routine_name AND ft.table_type = 'FUNCTION'
+                         WHERE io.graph_name = t.graph_name AND io.coordinate = t.coordinate
+                           AND io.declared_by = 'WRITE_SHAPE')
+    UNION ALL
+    SELECT t.graph_name, t.coordinate, t.bound, ev.coordinate, 'CHOICE',
+           oe.surface, oe.direction,
+           da.coordinate, da.directive_name, da.ordinal, k.coordinate, 'WRITTEN', da.coordinate
+      FROM graphitron_occurrence_binding_table t
+      JOIN graphitron_occurrence o
+        ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
+      JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+      JOIN graphitron_occurrence k
+        ON k.graph_name = o.graph_name AND k.parent_coordinate = o.coordinate AND k.kind = 'FIELD_ARGUMENT'
+      JOIN graphitron_argument ga ON ga.graph_name = k.graph_name AND ga.coordinate = k.element_coordinate
+      JOIN graphitron_order_input oi ON oi.graph_name = ga.graph_name AND oi.type_name = ga.named_type
+      JOIN graphitron_field s
+        ON s.graph_name = oi.graph_name AND s.type_name = oi.type_name AND s.field_name = oi.sort_field_name
+      JOIN graphitron_enum_value ev ON ev.graph_name = s.graph_name AND ev.type_name = s.named_type
+      JOIN graphitron_directive_application da
+        ON da.graph_name = ev.graph_name AND da.coordinate = ev.coordinate
+       AND da.directive_name = 'order' AND da.ordinal = 0
+      JOIN graphitron_ast_order_entry oe
+        ON oe.graph_name = da.graph_name AND oe.source_name = da.source_name
+       AND oe.source_line = da.source_line AND oe.source_column = da.source_column
+     WHERE EXISTS (SELECT 1 FROM graphitron_field_many m
+                WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
+       AND EXISTS (SELECT 1 FROM graphitron_directive_application ob
+                    WHERE ob.graph_name = ga.graph_name AND ob.coordinate = ga.coordinate
+                      AND ob.directive_name = 'orderBy')
+    UNION ALL
+    SELECT t.graph_name, t.coordinate, t.bound, ev.coordinate, 'CHOICE', 'INDEX', CAST(NULL AS VARCHAR),
+           da.coordinate, da.directive_name, da.ordinal, k.coordinate, 'WRITTEN', da.coordinate
+      FROM graphitron_occurrence_binding_table t
+      JOIN graphitron_occurrence o
+        ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
+      JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+      JOIN graphitron_occurrence k
+        ON k.graph_name = o.graph_name AND k.parent_coordinate = o.coordinate AND k.kind = 'FIELD_ARGUMENT'
+      JOIN graphitron_argument ga ON ga.graph_name = k.graph_name AND ga.coordinate = k.element_coordinate
+      JOIN graphitron_order_input oi ON oi.graph_name = ga.graph_name AND oi.type_name = ga.named_type
+      JOIN graphitron_field s
+        ON s.graph_name = oi.graph_name AND s.type_name = oi.type_name AND s.field_name = oi.sort_field_name
+      JOIN graphitron_enum_value ev ON ev.graph_name = s.graph_name AND ev.type_name = s.named_type
+      JOIN graphitron_directive_application da
+        ON da.graph_name = ev.graph_name AND da.coordinate = ev.coordinate
+       AND da.directive_name = 'index' AND da.ordinal = 0
+      JOIN graphitron_ast_index_entry ie
+        ON ie.graph_name = da.graph_name AND ie.source_name = da.source_name
+       AND ie.source_line = da.source_line AND ie.source_column = da.source_column
+     WHERE EXISTS (SELECT 1 FROM graphitron_field_many m
+                WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
+       AND EXISTS (SELECT 1 FROM graphitron_directive_application ob
+                    WHERE ob.graph_name = ga.graph_name AND ob.coordinate = ga.coordinate
+                      AND ob.directive_name = 'orderBy')
+       AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
+                        WHERE d.graph_name = ev.graph_name AND d.coordinate = ev.coordinate
+                          AND d.directive_name = 'order')
+  ) written (graph_name, coordinate, bound, choice, kind, surface, direction, application_coordinate,
+             application_directive, application_ordinal, argument_coordinate, order_kind, order_choice)
   JOIN graphitron_occurrence_binding_table bt
     ON bt.graph_name = written.graph_name AND bt.coordinate = written.coordinate AND bt.bound = written.bound
   -- A routine writing a plural identifying mutation answers its function's rows, so its orders read the
@@ -27326,11 +27496,17 @@ CREATE TABLE graphitron_occurrence_order (
   choice        VARCHAR   NOT NULL,
   kind          VARCHAR   NOT NULL,
   argument_coordinate    VARCHAR,
+  order_kind             VARCHAR   NOT NULL,
+  order_choice           VARCHAR   NOT NULL,
   read_source_name       VARCHAR   NOT NULL,
   read_schema            VARCHAR   NOT NULL,
   read_table             VARCHAR   NOT NULL,
   touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound, choice),
+  -- The order the occurrence reads, written before it from the same inputs.
+  FOREIGN KEY (graph_name, order_kind, order_choice, read_source_name, read_schema, read_table)
+    REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
+    ON DELETE CASCADE,
   -- The table the order's names resolve against, so an order cannot outlive the table it reads.
   FOREIGN KEY (read_source_name, read_schema, read_table)
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
@@ -27350,88 +27526,22 @@ COMMENT ON COLUMN graphitron_occurrence_order.bound IS 'the table the field read
 COMMENT ON COLUMN graphitron_occurrence_order.choice IS 'the coordinate the order is stated at, completing the key: the field''s own declared coordinate for its default, written or not, and the enum value''s for a choice. Which application it is written in, what it sorts by and in which direction are graphitron_order''s, at the choice and the table read';
 COMMENT ON COLUMN graphitron_occurrence_order.kind IS 'DEFAULT, the order the field is read in when the client asks for none, or CHOICE, one the client selects through the @orderBy argument';
 COMMENT ON COLUMN graphitron_occurrence_order.argument_coordinate IS 'the @orderBy argument occurrence a CHOICE is picked through, beneath the field occurrence, for example Query.films(order:); null exactly for a DEFAULT';
+COMMENT ON COLUMN graphitron_occurrence_order.order_kind IS 'the kind of the order the occurrence reads, as graphitron_order keys it: WRITTEN, or PRIMARY_KEY for the order of the table a list with no @defaultOrder falls back to';
+COMMENT ON COLUMN graphitron_occurrence_order.order_choice IS 'the name of the order the occurrence reads, as graphitron_order keys it: the choice for a written order, the primary key constraint''s name for the order nobody wrote';
 COMMENT ON COLUMN graphitron_occurrence_order.read_source_name IS 'the catalog source of the table the order''s names resolve against';
 COMMENT ON COLUMN graphitron_occurrence_order.read_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_order.read_table IS 'the table the order''s names, keys and index resolve against, which with the choice names the graphitron_order this occurrence reads it in: the table the field reads, bound''s, but for a routine behind a plural identifying mutation, graphitron_occurrence_input_order''s WRITE_SHAPE, the routine''s function table, whose result the order keeps';
 COMMENT ON COLUMN graphitron_occurrence_order.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
--- The orders the occurrences are read in, each stated once: one row per written order, or the primary
--- key a list with no @defaultOrder falls back to, and the table its names resolve against, whichever
--- occurrences read it. Derived from the occurrence orders stored earlier in the stage, which decide which
--- application each occurrence reads; nothing references between the two, so an order no occurrence names
--- any more goes by the sweep, its keys with it by cascade. What it sorts by is the application's surface,
--- INDEX for an @index, the implicit primary key where nothing is written.
-CREATE VIEW graphitron_order_rule
-  (graph_name, choice, read_source_name, read_schema, read_table, application_directive, application_ordinal,
-   surface, direction) AS
-SELECT DISTINCT r.graph_name, r.choice, r.read_source_name, r.read_schema, r.read_table,
-       COALESCE(od.directive_name, ix.directive_name), COALESCE(od.ordinal, ix.ordinal),
-       CASE WHEN od.directive_name IS NOT NULL THEN oe.surface
-            WHEN ix.directive_name IS NOT NULL THEN 'INDEX'
-            ELSE 'IMPLICIT_PRIMARY_KEY' END,
-       oe.direction
-  FROM graphitron_occurrence_order r
-  -- The application written at the choice's coordinate: a field's @defaultOrder or an enum value's
-  -- @order, else the enum value's @index, else none, the primary key no author wrote. The occurrence
-  -- rows are those whose application states one surface, so the one found here is the one they read.
-  LEFT JOIN graphitron_directive_application od
-    ON od.graph_name = r.graph_name AND od.coordinate = r.choice
-   AND od.directive_name IN ('defaultOrder', 'order') AND od.ordinal = 0
-  LEFT JOIN graphitron_ast_order_entry oe
-    ON oe.graph_name = od.graph_name AND oe.source_name = od.source_name
-   AND oe.source_line = od.source_line AND oe.source_column = od.source_column
-  LEFT JOIN graphitron_directive_application ix
-    ON ix.graph_name = r.graph_name AND ix.coordinate = r.choice AND od.directive_name IS NULL
-   AND ix.directive_name = 'index' AND ix.ordinal = 0;
-COMMENT ON VIEW graphitron_order_rule IS 'One row the order rule computes, in the shape graphitron_order stores: the rule itself, evaluated on demand rather than read off disk. For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order, which is the name every reader spells.';
-
-CREATE TABLE graphitron_order (
-  graph_name            VARCHAR   NOT NULL,
-  choice                VARCHAR   NOT NULL,
-  read_source_name      VARCHAR   NOT NULL,
-  read_schema           VARCHAR   NOT NULL,
-  read_table            VARCHAR   NOT NULL,
-  application_directive VARCHAR,
-  application_ordinal   INT,
-  surface               VARCHAR   NOT NULL,
-  direction             VARCHAR,
-  touched_at            TIMESTAMP NOT NULL,
-  PRIMARY KEY (graph_name, choice, read_source_name, read_schema, read_table),
-  -- What the index subtype references, so only an INDEX order has one.
-  UNIQUE (graph_name, choice, read_source_name, read_schema, read_table, surface),
-  -- The application the order is written in and the table it is read against are what the order is,
-  -- not sources it aggregates, so it goes with either; the occurrences it is derived from are
-  -- reclaimed by the stage's sweep instead.
-  FOREIGN KEY (graph_name, choice, application_directive, application_ordinal)
-    REFERENCES graphitron_directive_application (graph_name, coordinate, directive_name, ordinal)
-    ON DELETE CASCADE,
-  FOREIGN KEY (read_source_name, read_schema, read_table)
-    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
-  CHECK (surface IN ('PRIMARY_KEY', 'INDEX', 'FIELDS', 'IMPLICIT_PRIMARY_KEY')),
-  CHECK (direction IN ('ASC', 'DESC')),
-  CHECK ((surface = 'IMPLICIT_PRIMARY_KEY') = (application_directive IS NULL)),
-  CHECK ((application_directive IS NULL) = (application_ordinal IS NULL))
-);
-COMMENT ON TABLE graphitron_order IS 'One order stated at a coordinate, read against one table: one row per written @defaultOrder, @order or @index, or the primary key a list with no @defaultOrder falls back to, and table its names resolve against, whichever occurrences read it. For example FilmSort.TITLE read against public.film is one order however many fields take FilmSort, and Query.films with no @defaultOrder is read in public.film''s implicit primary key order.';
-COMMENT ON COLUMN graphitron_order.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_order.choice IS 'the coordinate the order is stated at: a field''s declared coordinate for its default, written or not, an enum value''s for a choice; the coordinate of the application wherever one is written';
-COMMENT ON COLUMN graphitron_order.read_source_name IS 'the catalog source of the table the order''s names resolve against';
-COMMENT ON COLUMN graphitron_order.read_schema IS 'that table''s schema';
-COMMENT ON COLUMN graphitron_order.read_table IS 'the table the order''s names, keys and index resolve against, completing the key: the table a field reads, or a plural routine write''s function table';
-COMMENT ON COLUMN graphitron_order.application_directive IS 'the directive the order is written in, defaultOrder, order or index, at the choice''s coordinate; null exactly for IMPLICIT_PRIMARY_KEY, which nobody wrote';
-COMMENT ON COLUMN graphitron_order.application_ordinal IS 'the application''s ordinal at the choice''s coordinate, null with the directive';
-COMMENT ON COLUMN graphitron_order.surface IS 'what the order sorts by: PRIMARY_KEY, the table''s primary key, primaryKey: true written; INDEX, a database index''s columns; FIELDS, the elements written; IMPLICIT_PRIMARY_KEY, the primary key a list with no @defaultOrder falls back to, which no author wrote';
-COMMENT ON COLUMN graphitron_order.direction IS 'the direction a @defaultOrder application writes for the whole order, which each fields element''s own overrides; null where none is written, on an @order or @index choice, which declares no such argument, and on the implicit primary key, each read ascending';
-COMMENT ON COLUMN graphitron_order.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- The index an INDEX order sorts by: the one of the table the list reads whose name the application's
 -- index spelling meets, folded by case. An order whose index the table does not have has no row here,
 -- which ELEMENT_UNRESOLVED reports; the sort keys read the index's columns from this row. A plural
 -- routine write's order is read on the function's result, which has no index, so it has none.
 CREATE VIEW graphitron_order_index_rule
-  (graph_name, choice, read_source_name, read_schema, read_table, surface, index_source_name, index_schema, index_table,
+  (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface, index_source_name, index_schema, index_table,
    index_name) AS
-SELECT DISTINCT r.graph_name, r.choice, r.read_source_name, r.read_schema, r.read_table, r.surface, ix.source_name,
+SELECT DISTINCT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, r.surface, ix.source_name,
        ix.table_schema, ix.table_name, ix.index_name
   FROM graphitron_order r
   LEFT JOIN graphitron_directive_application ra
@@ -27458,6 +27568,7 @@ COMMENT ON VIEW graphitron_order_index_rule IS 'One row the order index rule com
 
 CREATE TABLE graphitron_order_index (
   graph_name        VARCHAR   NOT NULL,
+  order_kind VARCHAR NOT NULL,
   choice            VARCHAR   NOT NULL,
   read_source_name VARCHAR NOT NULL,
   read_schema      VARCHAR NOT NULL,
@@ -27468,15 +27579,16 @@ CREATE TABLE graphitron_order_index (
   index_table       VARCHAR   NOT NULL,
   index_name        VARCHAR   NOT NULL,
   touched_at        TIMESTAMP NOT NULL,
-  PRIMARY KEY (graph_name, choice, read_source_name, read_schema, read_table),
-  FOREIGN KEY (graph_name, choice, read_source_name, read_schema, read_table, surface)
-    REFERENCES graphitron_order (graph_name, choice, read_source_name, read_schema, read_table, surface) ON DELETE CASCADE,
+  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table),
+  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface)
+    REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface) ON DELETE CASCADE,
   FOREIGN KEY (index_source_name, index_schema, index_table, index_name)
     REFERENCES sql_index (source_name, table_schema, table_name, index_name) ON DELETE CASCADE,
   CHECK (surface = 'INDEX')
 );
 COMMENT ON TABLE graphitron_order_index IS 'The database index an order sorts by: one row per INDEX order and table it is read against. For example Film.actorsByIndex reads public.actor by default in the order of its index idx_actor_last_name.';
 COMMENT ON COLUMN graphitron_order_index.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_order_index.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
 COMMENT ON COLUMN graphitron_order_index.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
 COMMENT ON COLUMN graphitron_order_index.read_source_name IS 'the catalog source of the table the order is read against';
 COMMENT ON COLUMN graphitron_order_index.read_schema IS 'that table''s schema';
@@ -27496,9 +27608,9 @@ COMMENT ON COLUMN graphitron_order_index.touched_at IS 'the reading that last wr
 -- plural routine write's order is read on the function's result, which has no primary key, so a
 -- primaryKey: true there states no key and ORDER_PRIMARY_KEY_MISSING refuses it.
 CREATE VIEW graphitron_order_sort_key_rule
-  (graph_name, choice, read_source_name, read_schema, read_table, position, kind, direction, collation) AS
+  (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind, direction, collation) AS
 -- A primary key's columns, in its order.
-SELECT r.graph_name, r.choice, r.read_source_name, r.read_schema, r.read_table, cc.position, 'COLUMN',
+SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, cc.position, 'COLUMN',
        COALESCE(r.direction, 'ASC'), CAST(NULL AS VARCHAR)
   FROM graphitron_order r
   JOIN sql_primary_key pk
@@ -27507,14 +27619,14 @@ SELECT r.graph_name, r.choice, r.read_source_name, r.read_schema, r.read_table, 
   JOIN sql_constraint_column cc
     ON cc.source_name = pk.source_name AND cc.table_schema = pk.table_schema
    AND cc.table_name = pk.table_name AND cc.constraint_name = pk.constraint_name
- WHERE r.surface IN ('PRIMARY_KEY', 'IMPLICIT_PRIMARY_KEY')
+ WHERE r.surface = 'PRIMARY_KEY'
 UNION ALL
 -- The order's index's columns, in its order.
-SELECT r.graph_name, r.choice, r.read_source_name, r.read_schema, r.read_table, ic.position, 'COLUMN',
+SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, ic.position, 'COLUMN',
        COALESCE(r.direction, 'ASC'), CAST(NULL AS VARCHAR)
   FROM graphitron_order r
   JOIN graphitron_order_index oi
-    ON oi.graph_name = r.graph_name AND oi.choice = r.choice AND oi.read_source_name = r.read_source_name
+    ON oi.graph_name = r.graph_name AND oi.order_kind = r.order_kind AND oi.choice = r.choice AND oi.read_source_name = r.read_source_name
    AND oi.read_schema = r.read_schema AND oi.read_table = r.read_table
   JOIN sql_index_column ic
     ON ic.source_name = oi.index_source_name AND ic.table_schema = oi.index_schema
@@ -27522,7 +27634,7 @@ SELECT r.graph_name, r.choice, r.read_source_name, r.read_schema, r.read_table, 
 UNION ALL
 -- The elements written naming a column, each by the shape the decode decided, in its own direction
 -- or the order's.
-SELECT r.graph_name, r.choice, r.read_source_name, r.read_schema, r.read_table, fe.position, fe.shape,
+SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, fe.position, fe.shape,
        COALESCE(fe.direction, r.direction, 'ASC'), fe.collate
   FROM graphitron_order r
   LEFT JOIN graphitron_directive_application ra
@@ -27542,6 +27654,7 @@ COMMENT ON VIEW graphitron_order_sort_key_rule IS 'One row the sort key rule com
 
 CREATE TABLE graphitron_order_sort_key (
   graph_name VARCHAR   NOT NULL,
+  order_kind VARCHAR NOT NULL,
   choice     VARCHAR   NOT NULL,
   read_source_name VARCHAR NOT NULL,
   read_schema      VARCHAR NOT NULL,
@@ -27551,17 +27664,18 @@ CREATE TABLE graphitron_order_sort_key (
   direction  VARCHAR   NOT NULL,
   collation  VARCHAR,
   touched_at TIMESTAMP NOT NULL,
-  PRIMARY KEY (graph_name, choice, read_source_name, read_schema, read_table, position),
+  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
   -- What each subtype references, so a subtype row can only hang under a key of its own kind.
-  UNIQUE (graph_name, choice, read_source_name, read_schema, read_table, position, kind),
-  FOREIGN KEY (graph_name, choice, read_source_name, read_schema, read_table)
-    REFERENCES graphitron_order (graph_name, choice, read_source_name, read_schema, read_table) ON DELETE CASCADE,
+  UNIQUE (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind),
+  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
+    REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table) ON DELETE CASCADE,
   CHECK (kind IN ('COLUMN', 'PATH')),
   CHECK (direction IN ('ASC', 'DESC')),
   CHECK (position >= 0)
 );
 COMMENT ON TABLE graphitron_order_sort_key IS 'One key an order sorts by: one row per order, table it is read against, and position in it, the supertype of the column a key reads. For example Query.films ordered by its default sorts by film_id ascending at position 0, a COLUMN key.';
 COMMENT ON COLUMN graphitron_order_sort_key.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_order_sort_key.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
 COMMENT ON COLUMN graphitron_order_sort_key.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
 COMMENT ON COLUMN graphitron_order_sort_key.read_source_name IS 'the catalog source of the table the order is read against';
 COMMENT ON COLUMN graphitron_order_sort_key.read_schema IS 'that table''s schema';
@@ -27574,6 +27688,7 @@ COMMENT ON COLUMN graphitron_order_sort_key.touched_at IS 'the reading that last
 
 CREATE TABLE graphitron_order_sort_key_hop (
   graph_name             VARCHAR   NOT NULL,
+  order_kind VARCHAR NOT NULL,
   choice                 VARCHAR   NOT NULL,
   read_source_name VARCHAR NOT NULL,
   read_schema      VARCHAR NOT NULL,
@@ -27593,9 +27708,9 @@ CREATE TABLE graphitron_order_sort_key_hop (
   to_table               VARCHAR   NOT NULL,
   to_one                 BOOLEAN   NOT NULL,
   touched_at             TIMESTAMP NOT NULL,
-  PRIMARY KEY (graph_name, choice, read_source_name, read_schema, read_table, position, hop),
-  FOREIGN KEY (graph_name, choice, read_source_name, read_schema, read_table, position)
-    REFERENCES graphitron_order_sort_key (graph_name, choice, read_source_name, read_schema, read_table, position) ON DELETE CASCADE,
+  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, hop),
+  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position)
+    REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position) ON DELETE CASCADE,
   FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
     REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
   CHECK (direction IN ('FORWARD', 'BACKWARD')),
@@ -27603,6 +27718,7 @@ CREATE TABLE graphitron_order_sort_key_hop (
 );
 COMMENT ON TABLE graphitron_order_sort_key_hop IS 'One hop of a sort key''s path: one row per sort key and hop, the foreign key its element names, the way it runs, the tables it joins and whether it reaches one row. For example Store.films ordered by the name of each film''s original language hops once, forward along film_original_language_id_fkey from film to language, to-one.';
 COMMENT ON COLUMN graphitron_order_sort_key_hop.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_order_sort_key_hop.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
 COMMENT ON COLUMN graphitron_order_sort_key_hop.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
 COMMENT ON COLUMN graphitron_order_sort_key_hop.read_source_name IS 'the catalog source of the table the order is read against';
 COMMENT ON COLUMN graphitron_order_sort_key_hop.read_schema IS 'that table''s schema';
@@ -27630,8 +27746,8 @@ COMMENT ON COLUMN graphitron_order_sort_key_hop.touched_at IS 'the reading that 
 -- written a hop at a time, the rule reading the hop before from the table it feeds. An element naming a
 -- table and no key is no hop here, until its key is inferred at the element.
 CREATE VIEW graphitron_order_sort_key_hop_rule
-  (graph_name, choice, read_source_name, read_schema, read_table, position, hop, constraint_source_name, constraint_schema, constraint_table, constraint_name, direction, from_source_name, from_schema, from_table, to_source_name, to_schema, to_table, to_one) AS
-SELECT x.graph_name, x.choice, x.read_source_name, x.read_schema, x.read_table, x.position, x.hop, rc.source_name, rc.table_schema,
+  (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, hop, constraint_source_name, constraint_schema, constraint_table, constraint_name, direction, from_source_name, from_schema, from_table, to_source_name, to_schema, to_table, to_one) AS
+SELECT x.graph_name, x.order_kind, x.choice, x.read_source_name, x.read_schema, x.read_table, x.position, x.hop, rc.source_name, rc.table_schema,
        rc.table_name, rc.constraint_name,
        CASE WHEN x.forward THEN 'FORWARD' ELSE 'BACKWARD' END,
        x.from_source_name, x.from_schema, x.from_table,
@@ -27640,7 +27756,7 @@ SELECT x.graph_name, x.choice, x.read_source_name, x.read_schema, x.read_table, 
        CASE WHEN x.forward THEN rc.referenced_table ELSE rc.table_name END,
        rr.to_one
   FROM (
-    SELECT k.graph_name, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, e.position AS hop,
+    SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, e.position AS hop,
            pek.constraint_source_name, pek.constraint_schema, pek.constraint_table, pek.constraint_name,
            CASE WHEN e.position = 0 THEN r.read_source_name ELSE p.to_source_name END AS from_source_name,
            CASE WHEN e.position = 0 THEN r.read_schema ELSE p.to_schema END AS from_schema,
@@ -27651,7 +27767,7 @@ SELECT x.graph_name, x.choice, x.read_source_name, x.read_schema, x.read_table, 
                  AND p.to_table = pek.constraint_table END AS forward
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
-    ON r.graph_name = k.graph_name AND r.choice = k.choice AND r.read_source_name = k.read_source_name
+    ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
    AND r.read_schema = k.read_schema AND r.read_table = k.read_table
   JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
@@ -27667,7 +27783,7 @@ SELECT x.graph_name, x.choice, x.read_source_name, x.read_schema, x.read_table, 
         ON pek.graph_name = e.graph_name AND pek.source_name = e.source_name
        AND pek.source_line = e.source_line AND pek.source_column = e.source_column
       LEFT JOIN graphitron_order_sort_key_hop p
-        ON p.graph_name = k.graph_name AND p.choice = k.choice AND p.read_source_name = k.read_source_name
+        ON p.graph_name = k.graph_name AND p.order_kind = k.order_kind AND p.choice = k.choice AND p.read_source_name = k.read_source_name
    AND p.read_schema = k.read_schema AND p.read_table = k.read_table AND p.position = k.position AND p.hop = e.position - 1
      WHERE k.kind = 'PATH' AND (e.position = 0 OR p.hop IS NOT NULL)
        -- An order reading a function's result, a plural routine write's, which a path leaves; that
@@ -27717,12 +27833,12 @@ COMMENT ON VIEW graphitron_order_sort_key_hop_rule IS 'One row the sort key hop 
 -- hop to-one and no element carrying a condition. A path short of that lands nowhere, and is refused
 -- by what stops it.
 CREATE VIEW graphitron_order_sort_key_landing_rule
-  (graph_name, choice, read_source_name, read_schema, read_table, position, kind, to_source_name, to_schema, to_table) AS
-SELECT k.graph_name, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, h.to_source_name, h.to_schema,
+  (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind, to_source_name, to_schema, to_table) AS
+SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, h.to_source_name, h.to_schema,
        h.to_table
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
-    ON r.graph_name = k.graph_name AND r.choice = k.choice AND r.read_source_name = k.read_source_name
+    ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
    AND r.read_schema = k.read_schema AND r.read_table = k.read_table
   LEFT JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
@@ -27732,21 +27848,21 @@ SELECT k.graph_name, k.choice, k.read_source_name, k.read_schema, k.read_table, 
    AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
    AND fe.position = k.position
   JOIN graphitron_order_sort_key_hop h
-    ON h.graph_name = k.graph_name AND h.choice = k.choice AND h.read_source_name = k.read_source_name
+    ON h.graph_name = k.graph_name AND h.order_kind = k.order_kind AND h.choice = k.choice AND h.read_source_name = k.read_source_name
    AND h.read_schema = k.read_schema AND h.read_table = k.read_table AND h.position = k.position
  WHERE k.kind = 'PATH'
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_hop l
-                    WHERE l.graph_name = h.graph_name AND l.choice = h.choice AND l.read_source_name = h.read_source_name
+                    WHERE l.graph_name = h.graph_name AND l.order_kind = h.order_kind AND l.choice = h.choice AND l.read_source_name = h.read_source_name
    AND l.read_schema = h.read_schema AND l.read_table = h.read_table AND l.position = h.position AND l.hop > h.hop)
    AND NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_element_entry e
                     WHERE e.graph_name = fe.graph_name AND e.source_name = fe.source_name
                       AND e.application_line = fe.source_line AND e.application_column = fe.source_column
                       AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_hop eh
-                                       WHERE eh.graph_name = k.graph_name AND eh.choice = k.choice AND eh.read_source_name = k.read_source_name
+                                       WHERE eh.graph_name = k.graph_name AND eh.order_kind = k.order_kind AND eh.choice = k.choice AND eh.read_source_name = k.read_source_name
    AND eh.read_schema = k.read_schema AND eh.read_table = k.read_table
                                          AND eh.position = k.position AND eh.hop = e.position))
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_hop m
-                    WHERE m.graph_name = k.graph_name AND m.choice = k.choice AND m.read_source_name = k.read_source_name
+                    WHERE m.graph_name = k.graph_name AND m.order_kind = k.order_kind AND m.choice = k.choice AND m.read_source_name = k.read_source_name
    AND m.read_schema = k.read_schema AND m.read_table = k.read_table AND m.position = k.position AND NOT m.to_one)
    AND NOT EXISTS (SELECT 1 FROM graphitron_ast_reference_element_entry ce
                      JOIN graphitron_ast_reference_condition_step_entry c
@@ -27765,6 +27881,7 @@ COMMENT ON VIEW graphitron_order_sort_key_landing_rule IS 'One row the sort key 
 
 CREATE TABLE graphitron_order_sort_key_landing (
   graph_name     VARCHAR   NOT NULL,
+  order_kind VARCHAR NOT NULL,
   choice         VARCHAR   NOT NULL,
   read_source_name VARCHAR NOT NULL,
   read_schema      VARCHAR NOT NULL,
@@ -27775,10 +27892,10 @@ CREATE TABLE graphitron_order_sort_key_landing (
   to_schema      VARCHAR   NOT NULL,
   to_table       VARCHAR   NOT NULL,
   touched_at     TIMESTAMP NOT NULL,
-  PRIMARY KEY (graph_name, choice, read_source_name, read_schema, read_table, position),
+  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
   -- On the key rather than its last hop, whose rows each reading clears and writes anew.
-  FOREIGN KEY (graph_name, choice, read_source_name, read_schema, read_table, position, kind)
-    REFERENCES graphitron_order_sort_key (graph_name, choice, read_source_name, read_schema, read_table, position, kind)
+  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
+    REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
     ON DELETE CASCADE,
   FOREIGN KEY (to_source_name, to_schema, to_table)
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
@@ -27786,6 +27903,7 @@ CREATE TABLE graphitron_order_sort_key_landing (
 );
 COMMENT ON TABLE graphitron_order_sort_key_landing IS 'The table a PATH sort key''s whole path lands on: one row per such key whose every element is a to-one hop and none carries a condition. For example Store.films ordered by the name of each film''s original language lands on public.language.';
 COMMENT ON COLUMN graphitron_order_sort_key_landing.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_order_sort_key_landing.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
 COMMENT ON COLUMN graphitron_order_sort_key_landing.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
 COMMENT ON COLUMN graphitron_order_sort_key_landing.read_source_name IS 'the catalog source of the table the order is read against';
 COMMENT ON COLUMN graphitron_order_sort_key_landing.read_schema IS 'that table''s schema';
@@ -27798,14 +27916,14 @@ COMMENT ON COLUMN graphitron_order_sort_key_landing.to_table IS 'the table the p
 COMMENT ON COLUMN graphitron_order_sort_key_landing.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE VIEW graphitron_order_sort_key_column_rule
-  (graph_name, choice, read_source_name, read_schema, read_table, position, kind, table_source_name, table_schema, table_name,
+  (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind, table_source_name, table_schema, table_name,
    column_name) AS
 -- A primary key's column at the key's position.
-SELECT k.graph_name, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, cc.source_name, cc.table_schema,
+SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, cc.source_name, cc.table_schema,
        cc.table_name, cc.column_name
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
-    ON r.graph_name = k.graph_name AND r.choice = k.choice AND r.read_source_name = k.read_source_name
+    ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
    AND r.read_schema = k.read_schema AND r.read_table = k.read_table
   JOIN sql_primary_key pk
     ON pk.source_name = r.read_source_name AND pk.table_schema = r.read_schema
@@ -27814,14 +27932,14 @@ SELECT k.graph_name, k.choice, k.read_source_name, k.read_schema, k.read_table, 
     ON cc.source_name = pk.source_name AND cc.table_schema = pk.table_schema
    AND cc.table_name = pk.table_name AND cc.constraint_name = pk.constraint_name
    AND cc.position = k.position
- WHERE k.kind = 'COLUMN' AND r.surface IN ('PRIMARY_KEY', 'IMPLICIT_PRIMARY_KEY')
+ WHERE k.kind = 'COLUMN' AND r.surface = 'PRIMARY_KEY'
 UNION ALL
 -- The order's index's column at the key's position.
-SELECT k.graph_name, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, ic.source_name, ic.table_schema,
+SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, ic.source_name, ic.table_schema,
        ic.table_name, ic.column_name
   FROM graphitron_order_sort_key k
   JOIN graphitron_order_index oi
-    ON oi.graph_name = k.graph_name AND oi.choice = k.choice AND oi.read_source_name = k.read_source_name
+    ON oi.graph_name = k.graph_name AND oi.order_kind = k.order_kind AND oi.choice = k.choice AND oi.read_source_name = k.read_source_name
    AND oi.read_schema = k.read_schema AND oi.read_table = k.read_table
   JOIN sql_index_column ic
     ON ic.source_name = oi.index_source_name AND ic.table_schema = oi.index_schema
@@ -27832,11 +27950,11 @@ UNION ALL
 -- table the field reads, or a plural routine write's function table, whose result's own columns state
 -- the order it keeps, a column of the table the field reads being unable to say which element of the
 -- input a row answers.
-SELECT k.graph_name, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, sp.source_name, sp.table_schema,
+SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, sp.source_name, sp.table_schema,
        sp.table_name, sp.column_name
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
-    ON r.graph_name = k.graph_name AND r.choice = k.choice AND r.read_source_name = k.read_source_name
+    ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
    AND r.read_schema = k.read_schema AND r.read_table = k.read_table
   LEFT JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
@@ -27851,14 +27969,14 @@ SELECT k.graph_name, k.choice, k.read_source_name, k.read_schema, k.read_table, 
  WHERE k.kind = 'COLUMN' AND r.surface = 'FIELDS'
 UNION ALL
 -- A path key's column, its name spelled as a column of the table its whole path lands on.
-SELECT k.graph_name, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, sp.source_name, sp.table_schema,
+SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, sp.source_name, sp.table_schema,
        sp.table_name, sp.column_name
   FROM graphitron_order_sort_key k
   JOIN graphitron_order_sort_key_landing l
-    ON l.graph_name = k.graph_name AND l.choice = k.choice AND l.read_source_name = k.read_source_name
+    ON l.graph_name = k.graph_name AND l.order_kind = k.order_kind AND l.choice = k.choice AND l.read_source_name = k.read_source_name
    AND l.read_schema = k.read_schema AND l.read_table = k.read_table AND l.position = k.position AND l.kind = k.kind
   JOIN graphitron_order r
-    ON r.graph_name = k.graph_name AND r.choice = k.choice AND r.read_source_name = k.read_source_name
+    ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
    AND r.read_schema = k.read_schema AND r.read_table = k.read_table
   LEFT JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
@@ -27882,6 +28000,7 @@ COMMENT ON VIEW graphitron_order_sort_key_column_rule IS 'One row the sort key c
 
 CREATE TABLE graphitron_order_sort_key_column (
   graph_name        VARCHAR   NOT NULL,
+  order_kind VARCHAR NOT NULL,
   choice            VARCHAR   NOT NULL,
   read_source_name VARCHAR NOT NULL,
   read_schema      VARCHAR NOT NULL,
@@ -27893,9 +28012,9 @@ CREATE TABLE graphitron_order_sort_key_column (
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
   touched_at        TIMESTAMP NOT NULL,
-  PRIMARY KEY (graph_name, choice, read_source_name, read_schema, read_table, position),
-  FOREIGN KEY (graph_name, choice, read_source_name, read_schema, read_table, position, kind)
-    REFERENCES graphitron_order_sort_key (graph_name, choice, read_source_name, read_schema, read_table, position, kind)
+  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
+  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
+    REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
     ON DELETE CASCADE,
   FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
     REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
@@ -27903,6 +28022,7 @@ CREATE TABLE graphitron_order_sort_key_column (
 );
 COMMENT ON TABLE graphitron_order_sort_key_column IS 'The column a sort key reads: one row per COLUMN key, a column of the list''s own table, and per PATH key whose path resolves, the column where it lands. For example Query.films ordered by its default reads film_id of public.film at position 0.';
 COMMENT ON COLUMN graphitron_order_sort_key_column.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_order_sort_key_column.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
 COMMENT ON COLUMN graphitron_order_sort_key_column.choice IS 'the coordinate the order is stated at, as graphitron_order keys it';
 COMMENT ON COLUMN graphitron_order_sort_key_column.read_source_name IS 'the catalog source of the table the order is read against';
 COMMENT ON COLUMN graphitron_order_sort_key_column.read_schema IS 'that table''s schema';
@@ -27915,11 +28035,10 @@ COMMENT ON COLUMN graphitron_order_sort_key_column.table_name IS 'the table';
 COMMENT ON COLUMN graphitron_order_sort_key_column.column_name IS 'the column, as the catalog spells it: a primary key''s or an index''s own, or the one a written name reaches through sql_column_spelling';
 COMMENT ON COLUMN graphitron_order_sort_key_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
--- The keys identifying a row of the one table a list or a looked-up single child reads, ranked: its
--- primary key, the node key of the type it returns where that type's table is its own, and each unique
--- key none of whose columns admits NULL, in the order the generated model enumerates them. The best
--- ranked is the row key an order is completed with; a single child's lookup keys must cover one. A
--- read over several tables is completed by none. Stated at the occurrence
+-- The keys identifying a row of the one table a looked-up single child reads, ranked: its primary key,
+-- the node key of the type it returns where that type's table is its own, and each unique key none of
+-- whose columns admits NULL, in the order the generated model enumerates them; the child's lookup keys
+-- must cover one. An order's completion is the order's own, graphitron_order_completion. Stated at the occurrence
 -- rather than the table because the ranking includes the node key of the type the occurrence returns,
 -- a type-grain fact, so the pick is only decided where table and type meet; whether a unique key
 -- identifies a row is the key's own, sql_constraint.identifies_row.
@@ -27935,10 +28054,8 @@ SELECT t.graph_name, t.coordinate, t.bound, -2, cc.position, 'PRIMARY_KEY', pk.c
   JOIN sql_constraint_column cc
     ON cc.source_name = pk.source_name AND cc.table_schema = pk.table_schema
    AND cc.table_name = pk.table_name AND cc.constraint_name = pk.constraint_name
- WHERE (EXISTS (SELECT 1 FROM graphitron_occurrence_order r
-                 WHERE r.graph_name = t.graph_name AND r.coordinate = t.coordinate AND r.bound = t.bound)
-        OR EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key l
-                    WHERE l.graph_name = t.graph_name AND l.coordinate = t.coordinate AND l.bound = t.bound))
+ WHERE EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key l
+                WHERE l.graph_name = t.graph_name AND l.coordinate = t.coordinate AND l.bound = t.bound)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_table x
                     WHERE x.graph_name = t.graph_name AND x.coordinate = t.coordinate AND x.bound <> t.bound)
 UNION ALL
@@ -27953,10 +28070,8 @@ SELECT t.graph_name, t.coordinate, t.bound, -1, nk.position, 'NODE_KEY', nk.type
     ON nk.graph_name = ft.graph_name AND nk.type_name = ft.target_type_name
    AND nk.table_source_name = t.table_source_name AND nk.table_schema = t.table_schema
    AND nk.table_name = t.table_name
- WHERE (EXISTS (SELECT 1 FROM graphitron_occurrence_order r
-                 WHERE r.graph_name = t.graph_name AND r.coordinate = t.coordinate AND r.bound = t.bound)
-        OR EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key l
-                    WHERE l.graph_name = t.graph_name AND l.coordinate = t.coordinate AND l.bound = t.bound))
+ WHERE EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key l
+                WHERE l.graph_name = t.graph_name AND l.coordinate = t.coordinate AND l.bound = t.bound)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_table x
                     WHERE x.graph_name = t.graph_name AND x.coordinate = t.coordinate AND x.bound <> t.bound)
 UNION ALL
@@ -27970,10 +28085,8 @@ SELECT t.graph_name, t.coordinate, t.bound, c.key_position, cc.position, 'UNIQUE
     ON cc.source_name = c.source_name AND cc.table_schema = c.table_schema
    AND cc.table_name = c.table_name AND cc.constraint_name = c.constraint_name
  WHERE c.key_position IS NOT NULL AND c.identifies_row
-   AND (EXISTS (SELECT 1 FROM graphitron_occurrence_order r
-                 WHERE r.graph_name = t.graph_name AND r.coordinate = t.coordinate AND r.bound = t.bound)
-        OR EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key l
-                    WHERE l.graph_name = t.graph_name AND l.coordinate = t.coordinate AND l.bound = t.bound))
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key l
+                WHERE l.graph_name = t.graph_name AND l.coordinate = t.coordinate AND l.bound = t.bound)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_table x
                     WHERE x.graph_name = t.graph_name AND x.coordinate = t.coordinate AND x.bound <> t.bound);
 COMMENT ON VIEW graphitron_occurrence_identifying_key_column_rule IS 'One row the identifying key column rule computes, in the shape graphitron_occurrence_identifying_key_column stores: the rule itself, evaluated on demand rather than read off disk. For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_occurrence_identifying_key_column, which is the name every reader spells.';
@@ -28010,7 +28123,7 @@ CREATE TABLE graphitron_occurrence_identifying_key_column (
   CHECK (key_kind IN ('PRIMARY_KEY', 'NODE_KEY', 'UNIQUE_KEY')),
   CHECK ((key_kind = 'PRIMARY_KEY') = (rank = -2) AND (key_kind = 'NODE_KEY') = (rank = -1))
 );
-COMMENT ON TABLE graphitron_occurrence_identifying_key_column IS 'One column of one key identifying a row of the one table a list or connection occurrence reads: one row per occurrence, table, key and position in the key. For example Query.films reads public.film, identified by film_pkey''s film_id.';
+COMMENT ON TABLE graphitron_occurrence_identifying_key_column IS 'One column of one key identifying a row of the one table a looked-up single child reads: one row per occurrence, table, key and position in the key. For example Film.language looked up by its keys reads public.language, identified by language_pkey''s language_id.';
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.coordinate IS 'the list or connection field occurrence, reading one table only';
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.bound IS 'the table it reads, as its TABLE binding spells it';
@@ -28024,97 +28137,139 @@ COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.table_name IS 'th
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.column_name IS 'the column, as the catalog spells it';
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
--- The row key's columns an order does not list, completing it so it identifies a row: the default, and
--- each choice the client picks. An order whose own-table columns list an identifying key in full is complete as written, a key read down
--- a path counting for nothing. The columns follow the written keys in the row
--- key's order and the direction of the last written key, so a uniform order stays uniform. A plural
--- routine write's order is the routine's result's, which the table the field reads has no key of, so
--- it is completed by nothing.
-CREATE VIEW graphitron_occurrence_sort_key_completion_rule
-  (graph_name, coordinate, bound, choice, position, direction, table_source_name, table_schema, table_name,
+-- The row key's columns an order does not list, completing it so it identifies a row, decided once per
+-- order and table it is read against (Alf, 2026-11-28): the table's primary key, else the first unique
+-- key none of whose columns admits NULL, in the order the generated model enumerates them. An order
+-- whose own-table columns list the primary key or such a unique key in full is complete as written, a
+-- key read down a path counting for nothing; a type's node key completes nothing. The columns follow the
+-- written keys in the row key's order and the direction of the last written key, so a uniform order
+-- stays uniform. A plural routine write's order is read on its function's result, which has no key, so
+-- it is completed by nothing. A read over several tables appends each participant's whole primary key
+-- instead, which its reader takes from the catalog.
+CREATE VIEW graphitron_order_completion_rule
+  (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, direction,
    column_name) AS
-SELECT r.graph_name, r.coordinate, r.bound, r.choice, rk.position, last.direction, rk.table_source_name,
-       rk.table_schema, rk.table_name, rk.column_name
-  FROM graphitron_occurrence_order r
-  -- Keys of the table the order reads: a plural routine write's order reads its function's result,
-  -- which no key of the table the field reads identifies, so it is completed by nothing.
-  JOIN graphitron_occurrence_identifying_key_column rk
-    ON rk.graph_name = r.graph_name AND rk.coordinate = r.coordinate AND rk.bound = r.bound
-   AND rk.table_source_name = r.read_source_name AND rk.table_schema = r.read_schema
-   AND rk.table_name = r.read_table
+-- The primary key.
+SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, rk.position,
+       last.direction, rk.column_name
+  FROM graphitron_order r
+  JOIN sql_primary_key pk
+    ON pk.source_name = r.read_source_name AND pk.table_schema = r.read_schema AND pk.table_name = r.read_table
+  JOIN sql_constraint_column rk
+    ON rk.source_name = pk.source_name AND rk.table_schema = pk.table_schema
+   AND rk.table_name = pk.table_name AND rk.constraint_name = pk.constraint_name
   JOIN graphitron_order_sort_key last
-    ON last.graph_name = r.graph_name AND last.choice = r.choice AND last.read_source_name = r.read_source_name
-   AND last.read_schema = r.read_schema AND last.read_table = r.read_table
-   -- The row key: no better ranked key identifies the table's rows.
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_key_column b
-                    WHERE b.graph_name = rk.graph_name AND b.coordinate = rk.coordinate AND b.bound = rk.bound
-                      AND b.rank < rk.rank)
-   -- The last key written.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key k
-                    WHERE k.graph_name = last.graph_name AND k.choice = last.choice AND k.read_source_name = last.read_source_name
-   AND k.read_schema = last.read_schema AND k.read_table = last.read_table AND k.position > last.position)
-   -- A column the order does not list.
+    ON last.graph_name = r.graph_name AND last.order_kind = r.order_kind AND last.choice = r.choice
+   AND last.read_source_name = r.read_source_name AND last.read_schema = r.read_schema
+   AND last.read_table = r.read_table
+ WHERE NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key k
+                    WHERE k.graph_name = last.graph_name AND k.order_kind = last.order_kind AND k.choice = last.choice
+                      AND k.read_source_name = last.read_source_name AND k.read_schema = last.read_schema
+                      AND k.read_table = last.read_table AND k.position > last.position)
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_column c
-                    WHERE c.graph_name = r.graph_name AND c.choice = r.choice AND c.read_source_name = r.read_source_name
-   AND c.read_schema = r.read_schema AND c.read_table = r.read_table AND c.kind = 'COLUMN' AND c.column_name = rk.column_name
-                      AND c.table_name = rk.table_name AND c.table_schema = rk.table_schema
-                      AND c.table_source_name = rk.table_source_name)
-   -- No identifying key all of whose columns the order lists.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_key_column ik
-                    WHERE ik.graph_name = r.graph_name AND ik.coordinate = r.coordinate AND ik.bound = r.bound
-                      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_identifying_key_column ic
-                                       WHERE ic.graph_name = ik.graph_name AND ic.coordinate = ik.coordinate
-                                         AND ic.bound = ik.bound AND ic.rank = ik.rank
+                    WHERE c.graph_name = r.graph_name AND c.order_kind = r.order_kind AND c.choice = r.choice
+                      AND c.read_source_name = r.read_source_name AND c.read_schema = r.read_schema
+                      AND c.read_table = r.read_table AND c.kind = 'COLUMN' AND c.column_name = rk.column_name
+                      AND c.table_source_name = rk.source_name AND c.table_schema = rk.table_schema
+                      AND c.table_name = rk.table_name)
+   AND NOT EXISTS (SELECT 1 FROM sql_constraint ik
+                    WHERE ik.source_name = r.read_source_name AND ik.table_schema = r.read_schema
+                      AND ik.table_name = r.read_table
+                      AND ik.identifies_row
+                      AND NOT EXISTS (SELECT 1 FROM sql_constraint_column ic
+                                       WHERE ic.source_name = ik.source_name AND ic.table_schema = ik.table_schema
+                                         AND ic.table_name = ik.table_name AND ic.constraint_name = ik.constraint_name
                                          AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_column c
-                                                          WHERE c.graph_name = r.graph_name AND c.choice = r.choice AND c.read_source_name = r.read_source_name
-   AND c.read_schema = r.read_schema AND c.read_table = r.read_table AND c.kind = 'COLUMN'
-                                                            AND c.column_name = ic.column_name
-                                                            AND c.table_name = ic.table_name
+                                                          WHERE c.graph_name = r.graph_name AND c.order_kind = r.order_kind
+                                                            AND c.choice = r.choice AND c.read_source_name = r.read_source_name
+                                                            AND c.read_schema = r.read_schema AND c.read_table = r.read_table
+                                                            AND c.kind = 'COLUMN' AND c.column_name = ic.column_name
+                                                            AND c.table_source_name = ic.source_name
                                                             AND c.table_schema = ic.table_schema
-                                                            AND c.table_source_name = ic.table_source_name)));
-COMMENT ON VIEW graphitron_occurrence_sort_key_completion_rule IS 'One row the sort key completion rule computes, in the shape graphitron_occurrence_sort_key_completion stores: the rule itself, evaluated on demand rather than read off disk. For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_occurrence_sort_key_completion, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.graph_name';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.coordinate IS 'the coordinate of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.coordinate';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.bound IS 'the bound of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.bound';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.choice IS 'the choice of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.choice';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.position IS 'the position of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.position';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.direction IS 'the direction of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.direction';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.table_source_name IS 'the table_source_name of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.table_source_name';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.table_schema IS 'the table_schema of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.table_schema';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.table_name IS 'the table_name of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.table_name';
--- COMMENT ON COLUMN graphitron_occurrence_sort_key_completion_rule.column_name IS 'the column_name of a row of this rule, which the stage writes into graphitron_occurrence_sort_key_completion.column_name';
+                                                            AND c.table_name = ic.table_name)))
+UNION ALL
+-- The first unique key none of whose columns admits NULL, where the table has no primary key.
+SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, rk.position,
+       last.direction, rk.column_name
+  FROM graphitron_order r
+  JOIN sql_constraint uk
+    ON uk.source_name = r.read_source_name AND uk.table_schema = r.read_schema AND uk.table_name = r.read_table
+   AND uk.constraint_type = 'UNIQUE' AND uk.key_position IS NOT NULL
+  JOIN sql_constraint_column rk
+    ON rk.source_name = uk.source_name AND rk.table_schema = uk.table_schema
+   AND rk.table_name = uk.table_name AND rk.constraint_name = uk.constraint_name
+  JOIN graphitron_order_sort_key last
+    ON last.graph_name = r.graph_name AND last.order_kind = r.order_kind AND last.choice = r.choice
+   AND last.read_source_name = r.read_source_name AND last.read_schema = r.read_schema
+   AND last.read_table = r.read_table
+ WHERE NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key k
+                    WHERE k.graph_name = last.graph_name AND k.order_kind = last.order_kind AND k.choice = last.choice
+                      AND k.read_source_name = last.read_source_name AND k.read_schema = last.read_schema
+                      AND k.read_table = last.read_table AND k.position > last.position)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_column c
+                    WHERE c.graph_name = r.graph_name AND c.order_kind = r.order_kind AND c.choice = r.choice
+                      AND c.read_source_name = r.read_source_name AND c.read_schema = r.read_schema
+                      AND c.read_table = r.read_table AND c.kind = 'COLUMN' AND c.column_name = rk.column_name
+                      AND c.table_source_name = rk.source_name AND c.table_schema = rk.table_schema
+                      AND c.table_name = rk.table_name)
+   AND NOT EXISTS (SELECT 1 FROM sql_constraint ik
+                    WHERE ik.source_name = r.read_source_name AND ik.table_schema = r.read_schema
+                      AND ik.table_name = r.read_table
+                      AND ik.identifies_row
+                      AND NOT EXISTS (SELECT 1 FROM sql_constraint_column ic
+                                       WHERE ic.source_name = ik.source_name AND ic.table_schema = ik.table_schema
+                                         AND ic.table_name = ik.table_name AND ic.constraint_name = ik.constraint_name
+                                         AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_column c
+                                                          WHERE c.graph_name = r.graph_name AND c.order_kind = r.order_kind
+                                                            AND c.choice = r.choice AND c.read_source_name = r.read_source_name
+                                                            AND c.read_schema = r.read_schema AND c.read_table = r.read_table
+                                                            AND c.kind = 'COLUMN' AND c.column_name = ic.column_name
+                                                            AND c.table_source_name = ic.source_name
+                                                            AND c.table_schema = ic.table_schema
+                                                            AND c.table_name = ic.table_name)))
+   -- No primary key, and no better placed unique key none of whose columns admits NULL.
+   AND NOT EXISTS (SELECT 1 FROM sql_primary_key npk
+                    WHERE npk.source_name = r.read_source_name AND npk.table_schema = r.read_schema
+                      AND npk.table_name = r.read_table)
+   AND uk.identifies_row
+   AND NOT EXISTS (SELECT 1 FROM sql_constraint bk
+                    WHERE bk.source_name = uk.source_name AND bk.table_schema = uk.table_schema
+                      AND bk.table_name = uk.table_name AND bk.constraint_type = 'UNIQUE'
+                      AND bk.key_position < uk.key_position
+                      AND bk.identifies_row);
+COMMENT ON VIEW graphitron_order_completion_rule IS 'One row the order completion rule computes, in the shape graphitron_order_completion stores: the rule itself, evaluated on demand rather than read off disk. For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order_completion, which is the name every reader spells.';
 
-CREATE TABLE graphitron_occurrence_sort_key_completion (
-  graph_name        VARCHAR   NOT NULL,
-  coordinate        VARCHAR   NOT NULL,
-  bound             VARCHAR   NOT NULL,
-  choice            VARCHAR   NOT NULL,
-  position          INT       NOT NULL,
-  direction         VARCHAR   NOT NULL,
-  table_source_name VARCHAR   NOT NULL,
-  table_schema      VARCHAR   NOT NULL,
-  table_name        VARCHAR   NOT NULL,
-  column_name       VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
-  PRIMARY KEY (graph_name, coordinate, bound, choice, position),
-  FOREIGN KEY (graph_name, coordinate, bound, choice)
-    REFERENCES graphitron_occurrence_order (graph_name, coordinate, bound, choice) ON DELETE CASCADE,
-  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+CREATE TABLE graphitron_order_completion (
+  graph_name       VARCHAR   NOT NULL,
+  order_kind       VARCHAR   NOT NULL,
+  choice           VARCHAR   NOT NULL,
+  read_source_name VARCHAR   NOT NULL,
+  read_schema      VARCHAR   NOT NULL,
+  read_table       VARCHAR   NOT NULL,
+  position         INT       NOT NULL,
+  direction        VARCHAR   NOT NULL,
+  column_name      VARCHAR   NOT NULL,
+  touched_at       TIMESTAMP NOT NULL,
+  PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
+  FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
+    REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
+    ON DELETE CASCADE,
+  FOREIGN KEY (read_source_name, read_schema, read_table, column_name)
     REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
-  CHECK (direction IN ('ASC', 'DESC'))
+  CHECK (direction IN ('ASC', 'DESC')),
+  CHECK (position >= 0)
 );
-COMMENT ON TABLE graphitron_occurrence_sort_key_completion IS 'One row-key column an order is completed with after its written keys, so the order identifies a row: one row per order and position in the row key. For example Film.actors ordered by last_name is completed with actor_id, ascending as last_name is.';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.coordinate IS 'the list or connection field occurrence';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.bound IS 'the table it reads';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.choice IS 'the order completed, as graphitron_occurrence_order keys it';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.position IS 'the column''s place in the row key, completing the key; the columns follow every written key in this order, a listed one leaving a gap';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.direction IS 'the direction of the order''s last written key, so a uniform order stays uniform and a client''s direction reverses these with the rest';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.table_source_name IS 'the catalog source of the column''s table';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.table_schema IS 'the table''s schema';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.table_name IS 'the table';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.column_name IS 'the column, as the catalog spells it';
-COMMENT ON COLUMN graphitron_occurrence_sort_key_completion.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
+COMMENT ON TABLE graphitron_order_completion IS 'One row-key column an order is completed with after its written keys, so the order identifies a row: one row per order, table it is read against, and position in the row key. For example FilmSort.TITLE read against public.film is completed with film_id, ascending as title is, however many fields read it.';
+COMMENT ON COLUMN graphitron_order_completion.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_order_completion.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';
+COMMENT ON COLUMN graphitron_order_completion.choice IS 'the order''s name, as graphitron_order keys it';
+COMMENT ON COLUMN graphitron_order_completion.read_source_name IS 'the catalog source of the table the order is read against';
+COMMENT ON COLUMN graphitron_order_completion.read_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_order_completion.read_table IS 'the table the order is read against, whose key completes it';
+COMMENT ON COLUMN graphitron_order_completion.position IS 'the column''s place in the row key, completing the key; the columns follow every written key in this order, a listed one leaving a gap';
+COMMENT ON COLUMN graphitron_order_completion.direction IS 'the direction of the order''s last written key, so a uniform order stays uniform and a client''s direction reverses these with the rest';
+COMMENT ON COLUMN graphitron_order_completion.column_name IS 'the read table''s column, as the catalog spells it';
+COMMENT ON COLUMN graphitron_order_completion.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 -- What an ordering cannot state: a primary key a table does not have, a plural routine write's
@@ -28155,14 +28310,14 @@ SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 
    AND ie.source_line = ra.source_line AND ie.source_column = ra.source_column
  WHERE r.surface = 'INDEX'
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_index oi
-                    WHERE oi.graph_name = r.graph_name AND oi.choice = r.choice AND oi.read_source_name = r.read_source_name
+                    WHERE oi.graph_name = r.graph_name AND oi.order_kind = r.order_kind AND oi.choice = r.choice AND oi.read_source_name = r.read_source_name
    AND oi.read_schema = r.read_schema AND oi.read_table = r.read_table)
 UNION ALL
 SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column, 'COLUMN_UNRESOLVED',
        fe.name_ref, 'occurrence-orderings'
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
-    ON r.graph_name = k.graph_name AND r.choice = k.choice AND r.read_source_name = k.read_source_name
+    ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
    AND r.read_schema = k.read_schema AND r.read_table = k.read_table
   LEFT JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
@@ -28173,7 +28328,7 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
    AND fe.position = k.position
  WHERE k.kind = 'COLUMN' AND r.surface = 'FIELDS'
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_column c
-                    WHERE c.graph_name = k.graph_name AND c.choice = k.choice AND c.read_source_name = k.read_source_name
+                    WHERE c.graph_name = k.graph_name AND c.order_kind = k.order_kind AND c.choice = k.choice AND c.read_source_name = k.read_source_name
    AND c.read_schema = k.read_schema AND c.read_table = k.read_table AND c.position = k.position)
 UNION ALL
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_INPUT_SHAPE',
@@ -28207,8 +28362,9 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
        CAST(NULL AS VARCHAR), 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order gor
-    ON gor.graph_name = r.graph_name AND gor.choice = r.choice AND gor.read_source_name = r.read_source_name
-   AND gor.read_schema = r.read_schema AND gor.read_table = r.read_table
+    ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice
+   AND gor.read_source_name = r.read_source_name AND gor.read_schema = r.read_schema
+   AND gor.read_table = r.read_table
   LEFT JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
    AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
@@ -28276,45 +28432,49 @@ UNION ALL
 -- An order over a read whose rows are several tables', the participants' sort keys differing in count,
 -- or at one position in the column's database or bound Java type: the branches sort together by
 -- position, so each position takes one type, though the columns' names may differ. An order that is
--- each participant's own primary key on every one is the keys', not compared here.
+-- each participant's own primary key on every one is the keys', not compared here. Each participant's
+-- whole primary key follows the written keys (Alf, 2026-11-28), and those keys are compared by
+-- PARTICIPANT_KEYS_DIFFER_IN_ARITY and PARTICIPANT_KEYS_DIFFER_IN_TYPE, so the completed keys line up
+-- wherever both pass.
 SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ORDER_POSITIONS_DISAGREE',
        r.coordinate, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order gor
-    ON gor.graph_name = r.graph_name AND gor.choice = r.choice AND gor.read_source_name = r.read_source_name
-   AND gor.read_schema = r.read_schema AND gor.read_table = r.read_table
+    ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice
+   AND gor.read_source_name = r.read_source_name AND gor.read_schema = r.read_schema
+   AND gor.read_table = r.read_table
   JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
    AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
   JOIN graphitron_occurrence_order s
-    ON s.graph_name = r.graph_name AND s.coordinate = r.coordinate AND s.choice = r.choice
+    ON s.graph_name = r.graph_name AND s.coordinate = r.coordinate AND s.order_kind = r.order_kind AND s.choice = r.choice
    AND s.bound <> r.bound
   -- What each participant's order sorts by, the order's own.
   JOIN graphitron_order ro
-    ON ro.graph_name = r.graph_name AND ro.choice = r.choice AND ro.read_source_name = r.read_source_name
+    ON ro.graph_name = r.graph_name AND ro.order_kind = r.order_kind AND ro.choice = r.order_choice AND ro.read_source_name = r.read_source_name
    AND ro.read_schema = r.read_schema AND ro.read_table = r.read_table
   JOIN graphitron_order so
-    ON so.graph_name = s.graph_name AND so.choice = s.choice AND so.read_source_name = s.read_source_name
+    ON so.graph_name = s.graph_name AND so.order_kind = s.order_kind AND so.choice = s.order_choice AND so.read_source_name = s.read_source_name
    AND so.read_schema = s.read_schema AND so.read_table = s.read_table
  WHERE (ro.surface <> 'PRIMARY_KEY' OR so.surface <> 'PRIMARY_KEY')
    AND ((SELECT COUNT(*) FROM graphitron_order_sort_key k
-          WHERE k.graph_name = r.graph_name AND k.choice = r.choice AND k.read_source_name = r.read_source_name
+          WHERE k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table)
         <> (SELECT COUNT(*) FROM graphitron_order_sort_key k
-             WHERE k.graph_name = s.graph_name AND k.choice = s.choice AND k.read_source_name = s.read_source_name
+             WHERE k.graph_name = s.graph_name AND k.order_kind = s.order_kind AND k.choice = s.order_choice AND k.read_source_name = s.read_source_name
    AND k.read_schema = s.read_schema AND k.read_table = s.read_table)
      OR EXISTS (SELECT 1 FROM graphitron_order_sort_key_column a
                   JOIN sql_column ca
                     ON ca.source_name = a.table_source_name AND ca.table_schema = a.table_schema
                    AND ca.table_name = a.table_name AND ca.column_name = a.column_name
                   JOIN graphitron_order_sort_key_column b
-                    ON b.graph_name = s.graph_name AND b.choice = s.choice
+                    ON b.graph_name = s.graph_name AND b.order_kind = s.order_kind AND b.choice = s.order_choice
                    AND b.read_source_name = s.read_source_name AND b.read_schema = s.read_schema
                    AND b.read_table = s.read_table AND b.position = a.position
                   JOIN sql_column cb
                     ON cb.source_name = b.table_source_name AND cb.table_schema = b.table_schema
                    AND cb.table_name = b.table_name AND cb.column_name = b.column_name
-                 WHERE a.graph_name = r.graph_name AND a.choice = r.choice AND a.read_source_name = r.read_source_name
+                 WHERE a.graph_name = r.graph_name AND a.order_kind = r.order_kind AND a.choice = r.order_choice AND a.read_source_name = r.read_source_name
    AND a.read_schema = r.read_schema AND a.read_table = r.read_table
                    AND (ca.database_type IS DISTINCT FROM cb.database_type
                         OR ca.binding_type IS DISTINCT FROM cb.binding_type)))
@@ -28380,7 +28540,7 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
        CAST(NULL AS VARCHAR), 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
-    ON k.graph_name = r.graph_name AND k.choice = r.choice AND k.read_source_name = r.read_source_name
+    ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
@@ -28409,7 +28569,7 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
        h.constraint_name, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
-    ON k.graph_name = r.graph_name AND k.choice = r.choice AND k.read_source_name = r.read_source_name
+    ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
@@ -28421,7 +28581,7 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
    AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
    AND fe.position = k.position
   JOIN graphitron_order_sort_key_hop h
-    ON h.graph_name = k.graph_name AND h.choice = k.choice AND h.read_source_name = k.read_source_name
+    ON h.graph_name = k.graph_name AND h.order_kind = k.order_kind AND h.choice = k.choice AND h.read_source_name = k.read_source_name
    AND h.read_schema = k.read_schema AND h.read_table = k.read_table AND h.position = k.position
  WHERE NOT h.to_one
 UNION ALL
@@ -28431,7 +28591,7 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
        pek.constraint_name, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
-    ON k.graph_name = r.graph_name AND k.choice = r.choice AND k.read_source_name = r.read_source_name
+    ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
@@ -28451,10 +28611,10 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
  WHERE k.kind = 'PATH'
    AND (e.position = 0
         OR EXISTS (SELECT 1 FROM graphitron_order_sort_key_hop p
-                    WHERE p.graph_name = k.graph_name AND p.choice = k.choice AND p.read_source_name = k.read_source_name
+                    WHERE p.graph_name = k.graph_name AND p.order_kind = k.order_kind AND p.choice = k.choice AND p.read_source_name = k.read_source_name
    AND p.read_schema = k.read_schema AND p.read_table = k.read_table AND p.position = k.position AND p.hop = e.position - 1))
    AND NOT EXISTS (SELECT 1 FROM graphitron_order_sort_key_hop h
-                    WHERE h.graph_name = k.graph_name AND h.choice = k.choice AND h.read_source_name = k.read_source_name
+                    WHERE h.graph_name = k.graph_name AND h.order_kind = k.order_kind AND h.choice = k.choice AND h.read_source_name = k.read_source_name
    AND h.read_schema = k.read_schema AND h.read_table = k.read_table AND h.position = k.position AND h.hop = e.position)
    -- An order reading a function's result, a plural routine write's, which a path leaves; that
    -- refusal is ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN's, at the field.
@@ -28467,10 +28627,10 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
        l.to_schema || '.' || l.to_table, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
-    ON k.graph_name = r.graph_name AND k.choice = r.choice AND k.read_source_name = r.read_source_name
+    ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table
   JOIN graphitron_order_sort_key_landing l
-    ON l.graph_name = k.graph_name AND l.choice = k.choice AND l.read_source_name = k.read_source_name
+    ON l.graph_name = k.graph_name AND l.order_kind = k.order_kind AND l.choice = k.choice AND l.read_source_name = k.read_source_name
    AND l.read_schema = k.read_schema AND l.read_table = k.read_table AND l.position = k.position AND l.kind = k.kind
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
@@ -28496,7 +28656,7 @@ SELECT fe.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KE
        MIN(k.kind), 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
-    ON k.graph_name = r.graph_name AND k.choice = r.choice AND k.read_source_name = r.read_source_name
+    ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
    AND k.read_schema = r.read_schema AND k.read_table = r.read_table
   -- A LEFT JOIN so the order drives the plan, which an inner join lets H2 reorder into a partition read
   -- (RulePlanGateTest); inner in effect, the fields entry below matching no missing application.
@@ -31484,8 +31644,9 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
        'ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN', fe.name_ref, 'occurrence-depth-defects'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order gor
-    ON gor.graph_name = r.graph_name AND gor.choice = r.choice AND gor.read_source_name = r.read_source_name
-   AND gor.read_schema = r.read_schema AND gor.read_table = r.read_table
+    ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice
+   AND gor.read_source_name = r.read_source_name AND gor.read_schema = r.read_schema
+   AND gor.read_table = r.read_table
   -- The order reads a function's result, which only a plural routine write's does.
   JOIN sql_table ft
     ON ft.source_name = r.read_source_name AND ft.table_schema = r.read_schema
@@ -33117,7 +33278,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-orderings', 'graphitron_order_sort_key_hop'),
   ('occurrence-orderings', 'graphitron_order_sort_key_landing'),
   ('occurrence-orderings', 'graphitron_occurrence_identifying_key_column'),
-  ('occurrence-orderings', 'graphitron_occurrence_sort_key_completion'),
+  ('occurrence-orderings', 'graphitron_order_completion'),
   ('occurrence-bindings', 'graphitron_entry_defect'),
   ('occurrence-bindings', 'graphitron_occurrence_binding'),
   ('occurrence-bindings', 'graphitron_occurrence_column'),
@@ -33485,7 +33646,7 @@ INSERT INTO meta_stage_rule VALUES
   ('occurrence-orderings', 'graphitron_order_sort_key_hop', 'graphitron_order_sort_key_hop_rule'),
   ('occurrence-orderings', 'graphitron_order_sort_key_landing', 'graphitron_order_sort_key_landing_rule'),
   ('occurrence-orderings', 'graphitron_occurrence_identifying_key_column', 'graphitron_occurrence_identifying_key_column_rule'),
-  ('occurrence-orderings', 'graphitron_occurrence_sort_key_completion', 'graphitron_occurrence_sort_key_completion_rule'),
+  ('occurrence-orderings', 'graphitron_order_completion', 'graphitron_order_completion_rule'),
   ('occurrence-orderings', 'graphitron_order_input', 'graphitron_order_input_rule'),
   ('occurrence-orderings', 'graphitron_sort_enum', 'graphitron_sort_enum_rule'),
   ('occurrence-overrides', 'graphitron_occurrence_overridden', 'graphitron_occurrence_overridden_rule'),
@@ -34144,18 +34305,15 @@ INSERT INTO meta_grain VALUES
   ('occurrence-order',
    'one order one list or connection occurrence can be read in at one table it reads, in one graph',
    'graph_name, coordinate, bound, choice', 'sdl'),
-  ('occurrence-sort-key',
-   'one key at one position of one order of one list or connection occurrence, in one graph',
-   'graph_name, coordinate, bound, choice, position', 'sdl'),
   ('order',
-   'one order stated at one coordinate and read against one table, in one graph',
-   'graph_name, choice, read_source_name, read_schema, read_table', 'sdl'),
+   'one order, written at a coordinate or the table''s own primary key, read against one table, in one graph',
+   'graph_name, order_kind, choice, read_source_name, read_schema, read_table', 'sdl'),
   ('order-sort-key',
    'one key at one position of one order read against one table, in one graph',
-   'graph_name, choice, read_source_name, read_schema, read_table, position', 'sdl'),
+   'graph_name, order_kind, choice, read_source_name, read_schema, read_table, position', 'sdl'),
   ('order-sort-key-hop',
    'one hop of the path one sort key reads its column through, in one graph',
-   'graph_name, choice, read_source_name, read_schema, read_table, position, hop', 'sdl'),
+   'graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, hop', 'sdl'),
   ('occurrence-identifying-key',
    'one column of one key identifying a row of the one table a list or connection occurrence reads, in one graph',
    'graph_name, coordinate, bound, rank, position', 'sdl'),
@@ -36618,9 +36776,9 @@ INSERT INTO meta_relation VALUES
    'For example the occurrence-lookup-keys stage inserts this view''s rows for one graph into graphitron_occurrence_input_order, which is the name every reader spells.',
    'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order', 'order', 'graphitron',
-   'One order stated at a coordinate, read against one table: one row per written @defaultOrder, @order or @index, or the primary key a list with no @defaultOrder falls back to, and table its names resolve against, whichever occurrences read it.',
-   'For example FilmSort.TITLE read against public.film is one order however many fields take FilmSort, and Query.films with no @defaultOrder is read in public.film''s implicit primary key order.',
-   'An order''s keys are a fact about the written order resolved against one table, so they are stated once here, and every occurrence reading the order reaches them through its choice and the table it reads, rather than each occurrence restating them. The anchor of the order family: derived from the occurrence orders stored earlier in the stage, which decide which application each occurrence reads, so the population has one producer; nothing references between the two, and an order no occurrence names any more goes by the sweep, its keys with it by cascade. Written by the occurrence-orderings stage after the occurrence orders and before the order''s index and keys.'),
+   'One order read against one table: one row per written @defaultOrder, @order or @index and table its names resolve against, and one per table whose primary key a list with no @defaultOrder falls back to, whichever occurrences read it.',
+   'For example FilmSort.TITLE read against public.film is one order however many fields take FilmSort, and Query.films and Query.filmRows with no @defaultOrder both read the one order film_pkey of public.film.',
+   'An order''s keys are a fact about the order resolved against one table, so they are stated once here, and every occurrence reading the order references it rather than restating them. Keyed by its kind and name (Alf, 2026-11-28): a WRITTEN order by the coordinate it is written at, the PRIMARY_KEY order nobody wrote by its constraint, one per table. The anchor of the order family: written by the occurrence-orderings stage before the occurrence orders that reference it, from the same inputs their rule reads, and before the order''s index and keys; marked and swept, its keys and its occurrences going with it by cascade.'),
   ('graphitron_order_rule', 'order', 'graphitron',
    'One row the order rule computes, in the shape graphitron_order stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order, which is the name every reader spells.',
@@ -36636,7 +36794,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_order', 'occurrence-order', 'graphitron',
    'One order a table-bound list or connection can be read in: one row per field occurrence, table it reads, and order, the default and each choice its @orderBy argument offers.',
    'For example Query.films reads public.film by default in primary-key order, and with an @orderBy over FilmSort also in each of FilmSort.TITLE and FilmSort.FILM_ID.',
-   'A list''s multiset orders its rows as the walk''s ordering did, so what it orders by is stated at the occurrence, where the table its names resolve against is the binding''s: the default a @defaultOrder writes or the primary key it falls back to, and one choice per value of the sort enum an @orderBy argument offers, so a reader renders the runtime switch off rows. Read off the one ordering decode @defaultOrder and @order share, joined to the application by its position. Written by the occurrence-orderings stage after occurrence-lookup-keys, marked and swept. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
+   'A list''s multiset orders its rows as the walk''s ordering did, so what it orders by is stated at the occurrence, where the table its names resolve against is the binding''s: the default a @defaultOrder writes or the primary key it falls back to, and one choice per value of the sort enum an @orderBy argument offers, so a reader renders the runtime switch off rows, each referencing the graphitron_order it reads. Read off the one ordering decode @defaultOrder and @order share, joined to the application by its position. Written by the occurrence-orderings stage after graphitron_order, marked and swept. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
   ('graphitron_occurrence_order_rule', 'occurrence-order', 'graphitron',
    'One row the order rule computes, in the shape graphitron_occurrence_order stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_occurrence_order, which is the name every reader spells.',
@@ -36650,20 +36808,20 @@ INSERT INTO meta_relation VALUES
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order_sort_key, which is the name every reader spells.',
    'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_identifying_key_column', 'occurrence-identifying-key', 'graphitron',
-   'One column of one key identifying a row of the one table a list or connection occurrence reads: one row per occurrence, table, key and position in the key.',
-   'For example Query.films reads public.film, identified by film_pkey''s film_id.',
-   'What an order is completed with, decided once at the occurrence: the primary key, the node key of the type the list returns, and each unique key whose columns refuse NULL, ranked, the best the row key. The completion rule reads it, and a single child''s lookup keys must cover one of its keys, so the precedence is stated in one place; a unique key''s columns refusing NULL is a join over the captured catalog, stated here rather than anchored.'),
+   'One column of one key identifying a row of the one table a looked-up single child reads: one row per occurrence, table, key and position in the key.',
+   'For example Film.language looked up by its keys reads public.language, identified by language_pkey''s language_id.',
+   'The keys a single child''s lookup keys must cover one of, decided at the occurrence: the primary key, the node key of the type the child returns, and each unique key whose columns refuse NULL. An order''s completion is decided per order instead, in graphitron_order_completion, where the node key completes nothing; a unique key''s columns refusing NULL is a join over the captured catalog, stated here rather than anchored.'),
   ('graphitron_occurrence_identifying_key_column_rule', 'occurrence-identifying-key', 'graphitron',
    'One row the identifying key column rule computes, in the shape graphitron_occurrence_identifying_key_column stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_occurrence_identifying_key_column, which is the name every reader spells.',
    'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
-  ('graphitron_occurrence_sort_key_completion', 'occurrence-sort-key', 'graphitron',
-   'One row-key column an order is completed with after its written keys, so the order identifies a row: one row per order and position in the row key.',
-   'For example Film.actors ordered by last_name is completed with actor_id, ascending as last_name is.',
-   'The keys an order owes for identifying a row, stated beside the written ones rather than among them, so the written keys stay the decode''s alone and each relation is written by one rule. Written after the written keys'' columns it reads.'),
-  ('graphitron_occurrence_sort_key_completion_rule', 'occurrence-sort-key', 'graphitron',
-   'One row the sort key completion rule computes, in the shape graphitron_occurrence_sort_key_completion stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_occurrence_sort_key_completion, which is the name every reader spells.',
+  ('graphitron_order_completion', 'order-sort-key', 'graphitron',
+   'One row-key column an order is completed with after its written keys, so the order identifies a row: one row per order, table it is read against, and position in the row key.',
+   'For example FilmSort.TITLE read against public.film is completed with film_id, ascending as title is, however many fields read it.',
+   'The keys an order owes for identifying a row, stated beside the written ones rather than among them, so the written keys stay the decode''s alone and each relation is written by one rule. Decided once per order and table (Alf, 2026-11-28): the primary key, else the first unique key sql_constraint.identifies_row marks, and no node key. Written after the written keys'' columns it reads.'),
+  ('graphitron_order_completion_rule', 'order-sort-key', 'graphitron',
+   'One row the order completion rule computes, in the shape graphitron_order_completion stores: the rule itself, evaluated on demand rather than read off disk.',
+   'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order_completion, which is the name every reader spells.',
    'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order_sort_key_hop', 'order-sort-key-hop', 'graphitron',
    'One hop of a sort key''s path: one row per sort key and hop, the foreign key its element names, the way it runs, the tables it joins and whether it reaches one row.',

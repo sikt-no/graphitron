@@ -58,6 +58,8 @@ The maximum covers connections only. A plain list field with a `first:` argument
 [#cursor-encoding]
 == Cursor encoding is part of the public contract
 
+A connection ordered by its table's primary key, with no `@orderBy` argument, keeps its cursors' bytes across Graphitron upgrades, so a client resumes from a cursor it stored however long ago; an integration's event feed, such as sis's `studenthendelser`, is one. Other cursors may change in a release whose notes say so, and a client holding one restarts from the first page.
+
 A cursor names one row's position in the active order: the values of the order's columns for that row, written as a JSON array with one element per column in order and no whitespace, then encoded as URL-safe Base64 without padding. Each element is the column's database value, so a column with a jOOQ converter contributes its database type's value, not the converted one. The column's SQL type decides how it is written:
 
 * SQL `NULL`: `null`.

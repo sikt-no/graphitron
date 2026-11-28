@@ -869,8 +869,8 @@ public final class RoutineWriteQuery {
             .from(io)
             .join(pr).on(pr.GRAPH_NAME.eq(io.GRAPH_NAME), pr.COORDINATE.eq(io.COORDINATE))
             .join(r).on(r.GRAPH_NAME.eq(io.GRAPH_NAME), r.COORDINATE.eq(io.COORDINATE), r.KIND.eq("DEFAULT"))
-            .join(k).on(k.GRAPH_NAME.eq(r.GRAPH_NAME), k.CHOICE.eq(r.CHOICE), k.READ_SOURCE_NAME.eq(r.READ_SOURCE_NAME), k.READ_SCHEMA.eq(r.READ_SCHEMA), k.READ_TABLE.eq(r.READ_TABLE))
-            .join(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.CHOICE.eq(k.CHOICE), kc.READ_SOURCE_NAME.eq(k.READ_SOURCE_NAME), kc.READ_SCHEMA.eq(k.READ_SCHEMA), kc.READ_TABLE.eq(k.READ_TABLE), kc.POSITION.eq(k.POSITION),
+            .join(k).on(k.GRAPH_NAME.eq(r.GRAPH_NAME), k.ORDER_KIND.eq(r.ORDER_KIND), k.CHOICE.eq(r.ORDER_CHOICE), k.READ_SOURCE_NAME.eq(r.READ_SOURCE_NAME), k.READ_SCHEMA.eq(r.READ_SCHEMA), k.READ_TABLE.eq(r.READ_TABLE))
+            .join(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.ORDER_KIND.eq(k.ORDER_KIND), kc.CHOICE.eq(k.CHOICE), kc.READ_SOURCE_NAME.eq(k.READ_SOURCE_NAME), kc.READ_SCHEMA.eq(k.READ_SCHEMA), kc.READ_TABLE.eq(k.READ_TABLE), kc.POSITION.eq(k.POSITION),
                 kc.TABLE_SOURCE_NAME.eq(pr.ROUTINE_SOURCE_NAME), kc.TABLE_SCHEMA.eq(pr.TABLE_SCHEMA),
                 kc.TABLE_NAME.eq(pr.ROUTINE_NAME))
             .join(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),

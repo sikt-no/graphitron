@@ -3703,6 +3703,15 @@ not surviving the harvest, so they are recorded here as they land rather than fo
 
 ## Retired vocabulary
 
+**An order's completion per occurrence, and the implicit primary key per field** (2026-11-28).
+`graphitron_occurrence_sort_key_completion` with its `_rule` view and the grain `occurrence-sort-key`,
+and the surface `IMPLICIT_PRIMARY_KEY`. An order is completed once per order and table it is read
+against, in `graphitron_order_completion`, by the primary key or else the first unique key
+`sql_constraint.identifies_row` marks, a node key completing nothing; the order a list with no
+`@defaultOrder` falls back to is one per table, `graphitron_order.order_kind` `PRIMARY_KEY` named
+by its constraint, sorting by `PRIMARY_KEY`. `graphitron_occurrence_identifying_key_column` is the
+lookups' alone.
+
 **An order's keys per occurrence** (2026-11-27). `graphitron_occurrence_order_index`,
 `graphitron_occurrence_sort_key`, `graphitron_occurrence_sort_key_hop`,
 `graphitron_occurrence_sort_key_landing` and `graphitron_occurrence_sort_key_column`, each with its

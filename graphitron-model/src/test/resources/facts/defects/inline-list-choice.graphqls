@@ -32,20 +32,20 @@ type Query {
 }
 
 extend schema @expectEquals(relation: "graphitron_occurrence_order", where: "coordinate = 'Category.filmsChosen'", rows: """
-  choice,               kind,    argument_coordinate
-  Category.filmsChosen, DEFAULT,
-  FilmSort.LENGTH,      CHOICE,  Category.filmsChosen(order:)
-  FilmSort.NAME_C,      CHOICE,  Category.filmsChosen(order:)
-  FilmSort.TITLE,       CHOICE,  Category.filmsChosen(order:)
+  choice,               kind,    argument_coordinate,          order_kind,  order_choice
+  Category.filmsChosen, DEFAULT,                              , PRIMARY_KEY, film_pkey
+  FilmSort.LENGTH,      CHOICE,  Category.filmsChosen(order:), WRITTEN,     FilmSort.LENGTH
+  FilmSort.NAME_C,      CHOICE,  Category.filmsChosen(order:), WRITTEN,     FilmSort.NAME_C
+  FilmSort.TITLE,       CHOICE,  Category.filmsChosen(order:), WRITTEN,     FilmSort.TITLE
   """)
 
 extend schema @expectEquals(relation: "graphitron_order",
-    where: "choice IN ('Category.filmsChosen', 'FilmSort.LENGTH', 'FilmSort.NAME_C', 'FilmSort.TITLE')", rows: """
-  choice,               surface
-  Category.filmsChosen, IMPLICIT_PRIMARY_KEY
-  FilmSort.LENGTH,      FIELDS
-  FilmSort.NAME_C,      FIELDS
-  FilmSort.TITLE,       FIELDS
+    where: "choice IN ('film_pkey', 'FilmSort.LENGTH', 'FilmSort.NAME_C', 'FilmSort.TITLE')", rows: """
+  order_kind,  choice,          surface
+  PRIMARY_KEY, film_pkey,       PRIMARY_KEY
+  WRITTEN,     FilmSort.LENGTH, FIELDS
+  WRITTEN,     FilmSort.NAME_C, FIELDS
+  WRITTEN,     FilmSort.TITLE,  FIELDS
   """)
 # What each @order field list says, as written: an element per position in the order the author wrote
 # them, each element's own fields beside it.

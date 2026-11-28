@@ -24,8 +24,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_LANDING_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SORT_KEY_COMPLETION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SORT_KEY_COMPLETION_RULE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT_RULE;
@@ -44,9 +44,10 @@ import static org.jooq.impl.DSL.val;
  *
  * <p>After {@link OccurrenceLookupKeys}, reading only what {@link OccurrenceBindings} and the stages
  * before it wrote: the table a list's binding reads and the catalog. Each relation is written after the one its rule reads, the argument shapes before the
- * orders their choices are, each occurrence's orders before the orders they name, stated once, an
- * order before its keys, a key before its column, and the
- * keys identifying a list's rows before the completion that reads them and the written columns. A
+ * orders their choices are, the orders, each stated once, before the
+ * occurrences' orders that reference them, an order before its keys, a key before its column, the
+ * keys identifying a looked-up child's rows after them, and an order's completion after the written
+ * columns it reads. A
  * sort key's path is written a hop at a time after the keys, the table a whole path lands on after
  * its hops, and the column it lands on with the columns the other keys read, after that.
  */
@@ -58,8 +59,8 @@ public final class OccurrenceOrderings {
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         replace(dsl, GRAPHITRON_SORT_ENUM, GRAPHITRON_SORT_ENUM_RULE, graph, touchedAt);
         replace(dsl, GRAPHITRON_ORDER_INPUT, GRAPHITRON_ORDER_INPUT_RULE, graph, touchedAt);
-        replace(dsl, GRAPHITRON_OCCURRENCE_ORDER, GRAPHITRON_OCCURRENCE_ORDER_RULE, graph, touchedAt);
         replace(dsl, GRAPHITRON_ORDER, GRAPHITRON_ORDER_RULE, graph, touchedAt);
+        replace(dsl, GRAPHITRON_OCCURRENCE_ORDER, GRAPHITRON_OCCURRENCE_ORDER_RULE, graph, touchedAt);
         replace(dsl, GRAPHITRON_ORDER_INDEX, GRAPHITRON_ORDER_INDEX_RULE, graph, touchedAt);
         replace(dsl, GRAPHITRON_ORDER_SORT_KEY, GRAPHITRON_ORDER_SORT_KEY_RULE, graph, touchedAt);
         hops(dsl, graph, touchedAt);
@@ -69,8 +70,7 @@ public final class OccurrenceOrderings {
             touchedAt);
         replace(dsl, GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN, GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN_RULE,
             graph, touchedAt);
-        replace(dsl, GRAPHITRON_OCCURRENCE_SORT_KEY_COMPLETION, GRAPHITRON_OCCURRENCE_SORT_KEY_COMPLETION_RULE, graph,
-            touchedAt);
+        replace(dsl, GRAPHITRON_ORDER_COMPLETION, GRAPHITRON_ORDER_COMPLETION_RULE, graph, touchedAt);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.ORDERINGS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.READ_ORDERS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.SORT_KEY_PATHS);

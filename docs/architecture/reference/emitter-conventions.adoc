@@ -293,6 +293,8 @@ primary key, then the participant's type name, so the order is deterministic acr
 the cursor records which participant it belongs to; `ORDER_POSITIONS_DISAGREE` compares these
 completed keys (Alf, 2026-11-28: "I said we append the pk from the participants table so we get
 deterministic order. Which participant a cursor belongs to should be encoded in the cursor.").
-Cursors of integration event feeds, such as sis's `studenthendelser`, must keep their bytes across
-such changes; other cursors need not stay stable for long, so an ordering fix may change them
-(Alf, 2026-11-28).
+A connection ordered by its table's primary key with no `@orderBy` argument keeps its cursor bytes
+across such changes, which covers the integration event feeds such as sis's `studenthendelser`;
+other cursors may change in a release whose notes say so (Alf, 2026-11-28: "If we don't break what
+FS is currently doing then we're good. Ordering by PK with no user options for ordering is what
+must be stable.").

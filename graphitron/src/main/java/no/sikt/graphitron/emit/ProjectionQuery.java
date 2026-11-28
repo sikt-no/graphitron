@@ -29,7 +29,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_HOP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SORT_KEY_COMPLETION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
@@ -355,8 +355,8 @@ public final class ProjectionQuery {
                 oi.DIRECTION_FIELD_NAME, k.DIRECTION, k.COLLATION, kc.TABLE_SOURCE_NAME, kc.TABLE_SCHEMA,
                 kc.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.NULLABLE, r.CHOICE, k.POSITION, k.KIND)
             .from(r)
-            .join(k).on(k.GRAPH_NAME.eq(r.GRAPH_NAME), k.CHOICE.eq(r.CHOICE), k.READ_SOURCE_NAME.eq(r.READ_SOURCE_NAME), k.READ_SCHEMA.eq(r.READ_SCHEMA), k.READ_TABLE.eq(r.READ_TABLE))
-            .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.CHOICE.eq(k.CHOICE), kc.READ_SOURCE_NAME.eq(k.READ_SOURCE_NAME), kc.READ_SCHEMA.eq(k.READ_SCHEMA), kc.READ_TABLE.eq(k.READ_TABLE), kc.POSITION.eq(k.POSITION))
+            .join(k).on(k.GRAPH_NAME.eq(r.GRAPH_NAME), k.ORDER_KIND.eq(r.ORDER_KIND), k.CHOICE.eq(r.ORDER_CHOICE), k.READ_SOURCE_NAME.eq(r.READ_SOURCE_NAME), k.READ_SCHEMA.eq(r.READ_SCHEMA), k.READ_TABLE.eq(r.READ_TABLE))
+            .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.ORDER_KIND.eq(k.ORDER_KIND), kc.CHOICE.eq(k.CHOICE), kc.READ_SOURCE_NAME.eq(k.READ_SOURCE_NAME), kc.READ_SCHEMA.eq(k.READ_SCHEMA), kc.READ_TABLE.eq(k.READ_TABLE), kc.POSITION.eq(k.POSITION))
             .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
                 c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
             .leftJoin(ev).on(ev.GRAPH_NAME.eq(r.GRAPH_NAME), ev.COORDINATE.eq(r.CHOICE), r.KIND.eq("CHOICE"))
@@ -388,19 +388,24 @@ public final class ProjectionQuery {
 
         // The row-key columns completing an order, after its written keys: they identify the row, so
         // none sorts its nulls apart. A choice's are keyed by its value, the default's by null.
-        var sc = GRAPHITRON_OCCURRENCE_SORT_KEY_COMPLETION;
+        var sc = GRAPHITRON_ORDER_COMPLETION;
+        var other = GRAPHITRON_OCCURRENCE_ORDER.as("other_bound");
         var completions = new LinkedHashMap<List<String>, List<SortKey>>();
         store.dsl()
-            .select(sc.COORDINATE, ev.VALUE_NAME, sc.DIRECTION, sc.TABLE_SOURCE_NAME, sc.TABLE_SCHEMA,
-                sc.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME)
-            .from(sc)
-            .join(r).on(r.GRAPH_NAME.eq(sc.GRAPH_NAME), r.COORDINATE.eq(sc.COORDINATE), r.BOUND.eq(sc.BOUND),
-                r.CHOICE.eq(sc.CHOICE))
-            .join(c).on(c.SOURCE_NAME.eq(sc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(sc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(sc.TABLE_NAME), c.COLUMN_NAME.eq(sc.COLUMN_NAME))
+            .select(r.COORDINATE, ev.VALUE_NAME, sc.DIRECTION, sc.READ_SOURCE_NAME, sc.READ_SCHEMA,
+                sc.READ_TABLE, c.COLUMN_NAME, c.JOOQ_NAME)
+            .from(r)
+            .join(sc).on(sc.GRAPH_NAME.eq(r.GRAPH_NAME), sc.ORDER_KIND.eq(r.ORDER_KIND), sc.CHOICE.eq(r.ORDER_CHOICE),
+                sc.READ_SOURCE_NAME.eq(r.READ_SOURCE_NAME), sc.READ_SCHEMA.eq(r.READ_SCHEMA),
+                sc.READ_TABLE.eq(r.READ_TABLE))
+            .join(c).on(c.SOURCE_NAME.eq(sc.READ_SOURCE_NAME), c.TABLE_SCHEMA.eq(sc.READ_SCHEMA),
+                c.TABLE_NAME.eq(sc.READ_TABLE), c.COLUMN_NAME.eq(sc.COLUMN_NAME))
             .leftJoin(ev).on(ev.GRAPH_NAME.eq(r.GRAPH_NAME), ev.COORDINATE.eq(r.CHOICE), r.KIND.eq("CHOICE"))
-            .where(sc.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(sc.COORDINATE, sc.CHOICE, sc.POSITION)
+            // A read over several tables appends each participant's whole primary key instead.
+            .where(r.GRAPH_NAME.eq(store.graphName()), org.jooq.impl.DSL.notExists(org.jooq.impl.DSL.selectOne()
+                .from(other).where(other.GRAPH_NAME.eq(r.GRAPH_NAME), other.COORDINATE.eq(r.COORDINATE),
+                    other.BOUND.ne(r.BOUND))))
+            .orderBy(r.COORDINATE, r.CHOICE, sc.POSITION)
             .forEach(row -> completions.computeIfAbsent(java.util.Arrays.asList(row.value1(), row.value2()),
                     x -> new ArrayList<>())
                 .add(new SortKey(column(row.value4(), row.value5(), row.value6(), row.value7(), row.value8()),
@@ -535,7 +540,7 @@ public final class ProjectionQuery {
                 h.FROM_TABLE, h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE, sch.TABLES_CLASS_FQN, t.JOOQ_NAME, pairs)
             .from(h)
             // The occurrences reading the order the hop belongs to.
-            .join(od).on(od.GRAPH_NAME.eq(h.GRAPH_NAME), od.CHOICE.eq(h.CHOICE), od.READ_SOURCE_NAME.eq(h.READ_SOURCE_NAME), od.READ_SCHEMA.eq(h.READ_SCHEMA), od.READ_TABLE.eq(h.READ_TABLE))
+            .join(od).on(od.GRAPH_NAME.eq(h.GRAPH_NAME), od.ORDER_KIND.eq(h.ORDER_KIND), od.ORDER_CHOICE.eq(h.CHOICE), od.READ_SOURCE_NAME.eq(h.READ_SOURCE_NAME), od.READ_SCHEMA.eq(h.READ_SCHEMA), od.READ_TABLE.eq(h.READ_TABLE))
             .join(t).on(t.SOURCE_NAME.eq(h.TO_SOURCE_NAME), t.TABLE_SCHEMA.eq(h.TO_SCHEMA), t.TABLE_NAME.eq(h.TO_TABLE))
             .join(sch).on(sch.SOURCE_NAME.eq(t.SOURCE_NAME), sch.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(h.GRAPH_NAME.eq(store.graphName()))
