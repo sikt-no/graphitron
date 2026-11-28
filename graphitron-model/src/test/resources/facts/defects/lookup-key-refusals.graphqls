@@ -70,3 +70,14 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", rows: 
   Query.filmByKey,  public.film, Query.filmByKey(film_id:),  public.film, COLUMN,   0,                -1
   Query.filmsById,  public.film, Query.filmsById(id:),       public.film, NODE_ID,  0,                -1
   """)
+
+# Whether a key identifies a row, anchored on the key: the primary key always, a unique key where no
+# column of it admits NULL, and a foreign key never asked. stint_badge's unique person_id admits NULL,
+# so it identifies nothing.
+extend schema @assertContains(relation: "sql_constraint", rows: """
+  table_name,  constraint_name,           constraint_type, identifies_row
+  stint,       stint_person_from_key,     UNIQUE,          TRUE
+  stint_badge, stint_badge_pkey,          PRIMARY KEY,     TRUE
+  stint_badge, stint_badge_person_id_key, UNIQUE,          FALSE
+  stint_badge, stint_badge_person_fkey,   FOREIGN KEY,
+  """)

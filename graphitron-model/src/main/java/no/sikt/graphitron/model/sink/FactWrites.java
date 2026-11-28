@@ -132,8 +132,9 @@ final class FactWrites {
                          t.CONSTRAINT_TYPE,
                          t.JOOQ_NAME,
                          t.KEY_POSITION,
+                         t.IDENTIFIES_ROW,
                          t.TOUCHED_AT)
-                .values(markers(8)))
+                .values(markers(9)))
                 .onDuplicateKeyIgnore());
         for (TableRecord<?> row : rows) {
             batch = batch.bind(row.get(t.SOURCE_NAME),
@@ -143,6 +144,7 @@ final class FactWrites {
                                row.get(t.CONSTRAINT_TYPE),
                                row.get(t.JOOQ_NAME),
                                row.get(t.KEY_POSITION),
+                               row.get(t.IDENTIFIES_ROW),
                                row.get(t.TOUCHED_AT));
         }
         batch.execute();

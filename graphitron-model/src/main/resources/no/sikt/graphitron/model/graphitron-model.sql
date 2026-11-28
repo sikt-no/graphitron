@@ -5703,6 +5703,7 @@ CREATE TABLE sql_constraint (
   constraint_type VARCHAR NOT NULL,
   jooq_name       VARCHAR,
   key_position    INT,
+  identifies_row  BOOLEAN,
   table_schema_upper    VARCHAR GENERATED ALWAYS AS (UPPER(table_schema)),
   constraint_name_upper VARCHAR GENERATED ALWAYS AS (UPPER(constraint_name)),
   jooq_name_upper       VARCHAR GENERATED ALWAYS AS (UPPER(jooq_name)),
@@ -5712,11 +5713,13 @@ CREATE TABLE sql_constraint (
   -- sql_primary_key can reference a constraint of one form and no other.
   UNIQUE (source_name, table_schema, table_name, constraint_name, constraint_type),
   FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name),
-  CHECK (constraint_type IN ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY'))
+  CHECK (constraint_type IN ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY')),
+  CHECK (constraint_type <> 'FOREIGN KEY' OR identifies_row IS NULL)
 );
 COMMENT ON TABLE sql_constraint IS 'One named constraint of one table. For example film_pkey on public.film, of type PRIMARY KEY, at its position in the table''s uniqueness enumeration.';
 COMMENT ON COLUMN sql_constraint.jooq_name IS 'the generated Keys-class constant name for this constraint, which is what an author types in @reference(key:). Resolved by reference identity over the Keys class''s fields rather than by any formula over the constraint name, so a name colliding across schemas cannot mis-resolve; that resolution needs the live key on the codegen classpath and is unrecoverable afterwards. Null when the constraint resolves to no constant, which is a fact and not a failure: a generated model need not carry a Keys class, and a key with no constant is one nobody can name. Nullable where sql_table.jooq_name and sql_column.jooq_name are not, because a table and a column always have a generated Java name and a constraint need not.';
 COMMENT ON COLUMN sql_constraint.key_position IS 'where this constraint sits in the table''s uniqueness enumeration, jOOQ''s Table.getKeys() order with the primary key folded in, counting from zero. Captured rather than derived because the order is the generated model''s and nothing in the constraint''s own name or columns recovers it. It exists because a consumer picking one row-identifying key out of several has to pick the one the generator picks, and the generator walks this enumeration; without the position a relation ranking candidate keys would have to invent a tiebreaker among unique keys, and an invented precedence that happens to agree today is the kind of second answer that diverges silently later. Null on a FOREIGN KEY row, which is not in this enumeration at all: absence here means the constraint identifies no row rather than that its position is unknown.';
+COMMENT ON COLUMN sql_constraint.identifies_row IS 'whether the key identifies a row of its table: TRUE for the primary key and for a unique key none of whose columns admits NULL, FALSE for a unique key one of whose columns does, NULL for a foreign key. Written by the catalog gatherer''s anchoring from the key''s columns and sql_column''s nullability, after capture writes the key without it, so an order''s completion and a lookup''s keys read it rather than restating the join';
 COMMENT ON COLUMN sql_constraint.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
 COMMENT ON COLUMN sql_constraint.table_schema IS 'SQL schema the table lives in';
 COMMENT ON COLUMN sql_constraint.table_name IS 'SQL table name';
@@ -27918,9 +27921,8 @@ COMMENT ON COLUMN graphitron_order_sort_key_column.touched_at IS 'the reading th
 -- ranked is the row key an order is completed with; a single child's lookup keys must cover one. A
 -- read over several tables is completed by none. Stated at the occurrence
 -- rather than the table because the ranking includes the node key of the type the occurrence returns,
--- a type-grain fact, so the pick is only decided where table and type meet; the table-grain half, a
--- primary key and the unique keys whose columns refuse NULL, is a join over the captured catalog the
--- rule states itself rather than a stored catalog fact (Alf, 2026-11-15).
+-- a type-grain fact, so the pick is only decided where table and type meet; whether a unique key
+-- identifies a row is the key's own, sql_constraint.identifies_row.
 CREATE VIEW graphitron_occurrence_identifying_key_column_rule
   (graph_name, coordinate, bound, rank, position, key_kind, key_name, table_source_name, table_schema,
    table_name, column_name) AS
@@ -27967,14 +27969,7 @@ SELECT t.graph_name, t.coordinate, t.bound, c.key_position, cc.position, 'UNIQUE
   JOIN sql_constraint_column cc
     ON cc.source_name = c.source_name AND cc.table_schema = c.table_schema
    AND cc.table_name = c.table_name AND cc.constraint_name = c.constraint_name
- WHERE c.key_position IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM sql_constraint_column nc
-                     JOIN sql_column col
-                       ON col.source_name = nc.source_name AND col.table_schema = nc.table_schema
-                      AND col.table_name = nc.table_name AND col.column_name = nc.column_name
-                    WHERE nc.source_name = c.source_name AND nc.table_schema = c.table_schema
-                      AND nc.table_name = c.table_name AND nc.constraint_name = c.constraint_name
-                      AND col.nullable)
+ WHERE c.key_position IS NOT NULL AND c.identifies_row
    AND (EXISTS (SELECT 1 FROM graphitron_occurrence_order r
                  WHERE r.graph_name = t.graph_name AND r.coordinate = t.coordinate AND r.bound = t.bound)
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key l
@@ -37535,7 +37530,7 @@ INSERT INTO meta_relation VALUES
   ('sql_constraint', 'table-constraint', 'jooq',
    'One named constraint of one table.',
    'For example film_pkey on public.film, of type PRIMARY KEY, at its position in the table''s uniqueness enumeration.',
-   'The supertype: one row per constraint whatever its form, discriminated as the standard''s TABLE_CONSTRAINTS is, so a form the walk does not yet read arrives as a further type value rather than as a new relation. It also carries the two facts nothing else can supply: the Keys-class constant an author types in @reference(key:), which only the codegen classpath resolves, and the position the generated model enumerates its keys in, which is the order a consumer picking one row-identifying key has to pick along.'),
+   'The supertype: one row per constraint whatever its form, discriminated as the standard''s TABLE_CONSTRAINTS is, so a form the walk does not yet read arrives as a further type value rather than as a new relation. It also carries the two facts nothing else can supply: the Keys-class constant an author types in @reference(key:), which only the codegen classpath resolves, and the position the generated model enumerates its keys in, which is the order a consumer picking one row-identifying key has to pick along. Every key is captured, primary, unique and foreign (Alf, 2026-11-28: "All keys (pk, uk and fks) must be captured."), and whether a primary or unique key identifies a row is anchored on it, so each reader asking it reads one column.'),
   ('sql_constraint_column', 'constraint-column', 'jooq',
    'One position in one constraint''s column list, naming the column that sits there.',
    'For example position 0 of film_actor''s primary key, naming actor_id.',
