@@ -2193,9 +2193,10 @@ stage inserted from one view. A rule splits into files its stage runs in turn, a
 table, which is also how a rule still a view leaves the schema. `ViewComplexityTest` holds the
 ceiling, and it falls only when the rules above it are split, never by an exception.
 
-* **The entry-defect rules are one file per code** `open`. The 37 deeper than three, then the rest,
-  each split into a file per code or small family in its stage's folder, the ceiling lowered as each
-  batch lands.
+* **The entry-defect rules are one file per code** `blocked`, on "The wide arms of the deepest entry-defect rules are six wide".
+  The 37 deeper than three, then the rest, each split into a file per code or small family in its
+  stage's folder, the ceiling lowered as each batch lands. A wide arm is narrowed before it is split
+  off, since as a file of its own it pays the whole join search.
 * **The other rules deeper than three are one file per arm** `open`. The 11 whose arms each state
   one kind of row, a reach round's starting sets or a binding's ways to its table among them, split
   per arm in their stage's folder.
@@ -2214,6 +2215,37 @@ ceiling, and it falls only when the rules above it are split, never by an except
   fix.
 * **The gate holds every rule at one UNION** `blocked`, on "The entry-defect rules are one file per code" and "The other rules deeper than three are one file per arm" and "The producer lift rule stores what its arms share" and "The occurrence node id rule stores what its arms share" and "The join path step rule stores what its arms share" and "The rules two or three deep are split".
   `ViewComplexityTest`'s ceiling is 1, in the commit that splits the last rule above it.
+
+### Every rule joins at most six tables `open`
+
+A rule joins at most six tables in any one `SELECT`, a view or CTE it names counting as one (Alf,
+2026-11-28, `fact-model.adoc` § grain). Preparing statements is most of what a capture costs, and H2
+searches every join order of a block up to seven inputs, 5,040 at seven, where six costs 720: the
+same join prepared in 4.6 ms at six tables and 20.7 at seven (R1131 step 27). The chain a wide rule
+re-joins is a fact nobody stored, so a rule narrows by reading it from a relation an earlier stage
+stores. On 2026-11-28, of the 318 views and rule files, 46 hold a block wider than six: 17 at seven,
+12 at eight, 4 at nine, 5 at ten, 4 at eleven and 4 at twelve. `ViewComplexityTest` holds the
+ceiling, at twelve today, and it falls a batch at a time, never by an exception.
+
+* **The enum constant missing arms are six wide, claimed by D** `open`. The arms of
+  `graphitron_occurrence_producer_entry_defect_rule` raising `ENUM_CONSTANT_MISSING`, eleven wide,
+  read the enum value's bound name from `graphitron_enum_value.runtime_name` and how a call parameter
+  takes its argument from `graphitron_occurrence_call_parameter.extraction` and `value_class`, both
+  ruled by Alf on 2026-11-28, so the service and routine arms become one.
+* **The wide arms of the deepest entry-defect rules are six wide** `open`. The arms that split into
+  the costliest files of the held depth-seven batch: `REREAD_OF_DELETED_ROWS` in the producer rule,
+  `NODE_ID_LANDS_ON_TABLE`, the written pair and the whole-to-slot arms in the node id landing rule,
+  and `SERVICE_KEY_OFF_OBJECT_UNSUPPORTED` in the depth rule. Each paid the whole join search as a
+  statement of its own, which is why that batch made a capture slower.
+* **The rules twelve wide are six wide** `open`. The occurrence node id shape rule and the
+  participant, routine write and service return entry-defect rules.
+* **The rules nine to eleven wide are six wide** `open`. The 13 rules from the binding extraction
+  and producer lift rules down to the path need argument member claim.
+* **The rules eight wide are six wide** `open`. The 12, among them the entry defect site view every
+  reader of a defect goes through.
+* **The rules seven wide are six wide** `open`. The 17, the costliest to prepare block for block.
+* **The gate holds every rule at six tables** `blocked`, on "The enum constant missing arms are six wide, claimed by D" and "The wide arms of the deepest entry-defect rules are six wide" and "The rules twelve wide are six wide" and "The rules nine to eleven wide are six wide" and "The rules eight wide are six wide" and "The rules seven wide are six wide".
+  `ViewComplexityTest`'s join ceiling is 6, in the commit that narrows the last rule above it.
 
 ### The store knows whether an artifact can go stale `open`
 
