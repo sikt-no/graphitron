@@ -8,7 +8,6 @@ import no.sikt.graphitron.command.TenantStrategy;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.Ordering;
-import no.sikt.graphitron.command.ReservedAliases;
 import no.sikt.graphitron.command.ResultShape;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -169,12 +168,6 @@ public final class RootLauncherRenderer {
                     fanOutNarrowing, carrierDsl, connections, argHelpers));
             case LaunchSource.PivotAggregate pivot ->
                 builder.addCode(BatchedRowsFragments.pivotBody(row, pivot, batchedDslDeclaration, argHelpers));
-            case LaunchSource.KeyedLookup lookup -> {
-                String tableLocal = TableLocal.name(lookup.table());
-                builder.addCode(TableLocal.declare(lookup.table()));
-                builder.addCode(conditionStatement(row, tableLocal));
-                builder.addCode(lookupBody(row, lookup, tableLocal));
-            }
             case LaunchSource.ProjectedReentry projected -> builder.addCode(
                 ReentryRowsFragments.projectedBody(row, projected, batchedDslDeclaration));
             case LaunchSource.DiscriminatedReentry discriminated -> builder.addCode(
@@ -231,13 +224,7 @@ public final class RootLauncherRenderer {
                     yield ParameterizedTypeName.get(LIST, ClassName.get(Object.class));
                 }
                 yield switch (row.result()) {
-                    // The keyed lookup is the one list arm that does not hand back its fetch:
-                    // it scatters into one slot per input key, and a slot for an unmatched key
-                    // holds null, which a jOOQ Result does not carry.
-                    case ResultShape.RecordList ignored2 ->
-                        row.source() instanceof LaunchSource.KeyedLookup
-                            ? ParameterizedTypeName.get(LIST, RECORD)
-                            : RESULT_OF_RECORD;
+                    case ResultShape.RecordList ignored2 -> RESULT_OF_RECORD;
                     case ResultShape.SingleRecord ignored2 -> RECORD;
                     case ResultShape.Connection connection ->
                         ConnectionConstruction.classOf(className(connection.helper()),
@@ -535,70 +522,6 @@ public final class RootLauncherRenderer {
             }
         }
         code.addStatement("$T $L = $L", TABLE_WILDCARD, sourceLocal, joined.unindent().build());
-        return code.build();
-    }
-
-    /**
-     * The keyed-lookup arm: the input-rows helper builds the typed {@code Row[]} off the field's
-     * arguments (a same-class private the launcher calls unqualified, its ref minted beside the
-     * launcher's own), the empty-input short-circuit returns the empty result with no statement
-     * issued, and the VALUES derived table joins the anchor on
-     * {@link LookupRows#onCondition}'s per-key-column equality. The WHERE stays the condition local, the same glue-or-neutral fold every
-     * condition-bearing arm chains.
-     *
-     * <p>The list arm delivers one output slot per input key, null where the key matched no row,
-     * which is the lookup's whole point: the caller reads position {@code i} as the answer for
-     * key {@code i}. A join alone cannot do that, since an unmatched key contributes no row and
-     * silently shortens the result, so the derived table's {@code idx} rides the select list as
-     * {@code __idx__} and {@code scatterLookupByIdx} places each row at its key's position. That
-     * scatter is also what carries the input ordering, so the arm needs no {@code ORDER BY}.
-     *
-     * <p>The single arm needs none of it: one key has one slot, and an unmatched key is the
-     * {@code null} that {@code fetchOne} already returns. It shares the other single arms'
-     * {@link #singleRecordBody}.
-     */
-    private static CodeBlock lookupBody(LauncherCommand row, LaunchSource.KeyedLookup lookup,
-            String tableLocal) {
-        String fieldName = row.coordinate().getFieldName();
-        String alias = LookupRows.inputTableAlias(fieldName);
-        var mapping = lookup.mapping();
-        boolean isList = row.result() instanceof ResultShape.RecordList;
-        var code = CodeBlock.builder();
-        code.addStatement("$T rows = $L(env, $L)",
-            LookupRows.rowArrayType(mapping, fieldName), lookup.inputRows().methodName(), tableLocal);
-        code.add(isList
-            ? CodeBlock.of("if (rows.length == 0) return $T.of();\n", LIST)
-            : CodeBlock.of("if (rows.length == 0) return null;\n"));
-        code.addStatement("$T input = $T.values(rows).as($L)",
-            LookupRows.inputTableType(mapping, fieldName), DSL,
-            LookupRows.aliasArgs(mapping, alias, fieldName));
-        var projection = ProjectionCall.fromLauncher(className(lookup.projection()), tableLocal, row);
-        if (row.result() instanceof ResultShape.SingleRecord) {
-            return code.add(singleRecordBody(projection, select -> CodeBlock.builder()
-                .add("dsl\n")
-                .indent()
-                .add(".select($L)\n", select)
-                .add(".from($L)\n", tableLocal)
-                .add(".join(input).on($L)\n", LookupRows.onCondition(mapping, tableLocal, "input", fieldName))
-                .add(".where(condition)\n")
-                .add(".fetchOne()")
-                .unindent()
-                .build())).build();
-        }
-        code.addStatement("$T<$T<?>> selectFields = new $T<>($L)", LIST, FIELD, ARRAY_LIST, projection);
-        // Through ReservedAliases, not a literal: this is the writer half of the
-        // writer-alias-equals-reader-alias invariant that SplitRowsMethodEmitter's scatter
-        // helper reads back.
-        code.addStatement("selectFields.add(input.field($S).as($S))", "idx", ReservedAliases.IDX);
-        code.add("$T flat = dsl\n", RESULT_OF_RECORD)
-            .indent()
-            .add(".select(selectFields)\n")
-            .add(".from($L)\n", tableLocal)
-            .add(".join(input).on($L)\n", LookupRows.onCondition(mapping, tableLocal, "input", fieldName))
-            .add(".where(condition)\n")
-            .add(".fetch();\n")
-            .unindent();
-        code.addStatement("return scatterLookupByIdx(flat, rows.length)");
         return code.build();
     }
 

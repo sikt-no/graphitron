@@ -87,7 +87,7 @@ public final class LauncherCommands {
         NONE,
         /** A DML write's reentry companion re-select ({@code reentryRows<Field>}). */
         DML_REENTRY,
-        /** A root catalog launch ({@code launcher<Field>} / {@code lookup<Field>}). */
+        /** A root catalog launch ({@code launcher<Field>}). */
         ROOT_CATALOG,
         /** A batched child's catalog re-query ({@code rows<Field>}). */
         BATCHED_CHILD_CATALOG
@@ -167,7 +167,6 @@ public final class LauncherCommands {
             Map.entry(LaunchSource.AnchorTable.class, Invocation.Direct.class),
             Map.entry(LaunchSource.RoutineChain.class, Invocation.Direct.class),
             Map.entry(LaunchSource.DiscriminatedTable.class, Invocation.Direct.class),
-            Map.entry(LaunchSource.KeyedLookup.class, Invocation.Direct.class),
             Map.entry(LaunchSource.CorrelatedChain.class, Invocation.Batched.class),
             Map.entry(LaunchSource.CorrelatedLookupChain.class, Invocation.Batched.class),
             Map.entry(LaunchSource.DiscriminatedCorrelatedChain.class, Invocation.Batched.class),
@@ -232,7 +231,7 @@ public final class LauncherCommands {
                         && no.sikt.graphitron.emit.RootReadEmitter.renders(emitted)) {
                     continue;
                 }
-                rows.add(switch (verdict) {
+                var launcher = switch (verdict) {
                     case NONE -> throw new IllegalStateException("unreachable: NONE is filtered above");
                     case DML_REENTRY -> dmlRowOf(schema, requireDmlCarrier(field), units);
                     case ROOT_CATALOG -> roots.get(field.qualifiedName())
@@ -240,7 +239,10 @@ public final class LauncherCommands {
                         ? storeRootRow(emitted, units)
                         : rootCatalogRow(schema, field, conditions, units, facets.get(field.qualifiedName()));
                     case BATCHED_CHILD_CATALOG -> batchedChildRow(schema, field, conditions, units);
-                });
+                };
+                if (launcher != null) {
+                    rows.add(launcher);
+                }
             }
         }
         var carrierDsl = schema.tenantScopes() instanceof TenantScopes.Configured
@@ -497,13 +499,13 @@ public final class LauncherCommands {
                     yield routineRow(qtf, chain, whereOf(qtf, conditions),
                         facetPlanOf(schema, qtf, conditions, units, facets), units);
                 }
-                var mapping = keyedLookupOf(
-                    schema.operationMembersOf(qtf.parentTypeName(), qtf.name()));
-                yield mapping != null
-                    ? lookupRow(qtf, mapping, whereOf(qtf.parentTypeName(), qtf.name(), conditions), units)
-                    : row(qtf, whereOf(qtf, conditions), units,
-                        facetPlanOf(schema, qtf, conditions, units, facets),
-                        tenancyOf(schema, qtf, units));
+                // A root lookup launches through no row; the store renders or refuses it.
+                if (keyedLookupOf(schema.operationMembersOf(qtf.parentTypeName(), qtf.name())) != null) {
+                    yield null;
+                }
+                yield row(qtf, whereOf(qtf, conditions), units,
+                    facetPlanOf(schema, qtf, conditions, units, facets),
+                    tenancyOf(schema, qtf, units));
             }
             case QueryField.QueryTableInterfaceField qtif -> interfaceRow(qtif,
                 schema.joinedTableReprojectionOf(qtif.returnType().returnTypeName()),
@@ -722,15 +724,16 @@ public final class LauncherCommands {
             if (verdict == Launch.NONE || verdict == Launch.DML_REENTRY) {
                 continue;
             }
-            rows.add(switch (field) {
+            var launcher = switch (field) {
                 case QueryField.QueryTableField qtf -> {
                     if (qtf.routine() instanceof RoutineResolution.Chain chain) {
                         yield routineRow(qtf, chain, glueFromFilters(qtf, units), null, units);
                     }
-                    var mapping = keyedLookupOf(OperationMembers.membersOf(qtf));
-                    yield mapping != null
-                        ? lookupRow(qtf, mapping, glueFromFilters(qtf, units), units)
-                        : row(qtf, glueFromFilters(qtf, units), units, null, new TenantStrategy.Single());
+                    // A root lookup launches through no row; the store renders or refuses it.
+                    if (keyedLookupOf(OperationMembers.membersOf(qtf)) != null) {
+                        yield null;
+                    }
+                    yield row(qtf, glueFromFilters(qtf, units), units, null, new TenantStrategy.Single());
                 }
                 // The residence split is a classified-schema fact; a schema-free assembly's
                 // joined participants carry no base slice and no detail fields, the same
@@ -761,7 +764,10 @@ public final class LauncherCommands {
                     + field.qualifiedName() + "' received a launch verdict but has no"
                     + " schema-free production arm here; the membership predicate and this"
                     + " payload dispatch have drifted");
-            });
+            };
+            if (launcher != null) {
+                rows.add(launcher);
+            }
         }
         return new LauncherRelation(rows, carrierDsl, connections);
     }
@@ -800,34 +806,6 @@ public final class LauncherCommands {
         return new GlueCall(units.conditionMethod(parentTypeName, fieldName),
             no.sikt.graphitron.rewrite.model.WhereFilter.anyReadRequestContext(filters),
             no.sikt.graphitron.rewrite.model.WhereFilter.anyReadSession(filters));
-    }
-
-    /**
-     * A {@code @lookupKey} row: the source arm carries the anchor, the terminus projection, the
-     * borrowed key mapping (whose VALUES rows the emitted input-rows helper builds; its ref is
-     * minted here through the same formula the helper emission reads) and entails the input
-     * ordering, so the list shape's ordering slot is absent. The cardinality is the
-     * coordinate's own, through {@link #cardinalityShape}: a scalar key with a single return
-     * answers one record or {@code null}, never a one-slot list. The launcher unit keeps the
-     * pre-seam {@code lookup<Field>} name through its own minting scheme. Always direct; never
-     * a connection (both classifier-rejected pairs, backstopped on the command).
-     */
-    private static LauncherCommand lookupRow(QueryField.QueryTableField qtf,
-            no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping mapping, GlueCall where,
-            GeneratedUnits units) {
-        var owner = units.fetchers(qtf.parentTypeName());
-        return new LauncherCommand(
-            units.lookupMethod(qtf.parentTypeName(), qtf.name()),
-            FieldCoordinates.coordinates(qtf.parentTypeName(), qtf.name()),
-            new LaunchSource.KeyedLookup(qtf.returnType().table(),
-                units.typeClass(qtf.returnType().returnTypeName()),
-                mapping,
-                units.inputRowsMethod(owner, qtf.name())),
-            where,
-            new Invocation.Direct(),
-            new TenantStrategy.Single(),
-            cardinalityShape(qtf, () -> null),
-            units.selectionOccurrences());
     }
 
     private static LauncherCommand row(QueryField.QueryTableField qtf, GlueCall where, GeneratedUnits units,
@@ -1156,7 +1134,7 @@ public final class LauncherCommands {
     /**
      * The {@code @lookupKey} batched child's row: {@code CorrelatedChain}'s facts plus the
      * borrowed key mapping and the input-rows helper ref (minted here through the same formula
-     * the helper emission reads, the root lookup's division). The result derives from the
+     * the helper emission reads). The result derives from the
      * per-key cardinality capability like the plain sibling's, but the one-record-per-key cell
      * has no batched-lookup emission (the legacy emitter paired a {@code Record}-valued loader
      * with a list-shaped rows method there, which does not compile), so production fails loud
@@ -1450,11 +1428,7 @@ public final class LauncherCommands {
     /**
      * The names the covered family may mint for {@code field}, none for a non-member: a total
      * switch over the launch verdict, reading only the naming schemes (never conditions or
-     * tenancy, which a name census does not need). A root lookup mints both its names: the
-     * {@code lookup<Field>} the walk renders it as where the store holds it back, and the launcher
-     * method RootReadEmitter renders its body as where the store states it whole. The census asks
-     * no store, so it names both and a collision with either is caught. The lookup fork is a member
-     * read (the lookup member's presence), so no leaf identity participates in the census either.
+     * tenancy, which a name census does not need).
      */
     private static List<no.sikt.graphitron.command.UnitMethodRef> mintedMethodsOf(
             GraphitronSchema schema, GraphitronField field, GeneratedUnits units) {
@@ -1462,12 +1436,7 @@ public final class LauncherCommands {
             case NONE -> List.of();
             case DML_REENTRY ->
                 List.of(units.reentryRowsMethod(field.parentTypeName(), field.name()));
-            case ROOT_CATALOG ->
-                hasKind(schema.operationMembersOf(field.parentTypeName(), field.name()),
-                        OperationMember.Kind.LOOKUP)
-                    ? List.of(units.lookupMethod(field.parentTypeName(), field.name()),
-                        units.launcherMethod(field.parentTypeName(), field.name()))
-                    : List.of(units.launcherMethod(field.parentTypeName(), field.name()));
+            case ROOT_CATALOG -> List.of(units.launcherMethod(field.parentTypeName(), field.name()));
             case BATCHED_CHILD_CATALOG -> List.of(units.rowsMethod(field.parentTypeName(), field.name()));
         };
     }
@@ -1607,10 +1576,6 @@ public final class LauncherCommands {
      */
     public static boolean orderIsEntailedBySource(LaunchSource source) {
         return switch (source) {
-            // Input order is carried by the scatter onto the keys' slots, so there is no order to
-            // sort by; the result shape's own javadoc states this. The leaf does resolve an
-            // ordering here (the target table's primary key), and the row is right to drop it.
-            case LaunchSource.KeyedLookup ignored -> true;
             // The re-projection's ORDER BY idx scatter re-keys the rows to the upstream source
             // order, which for a DML write's returned keys is itself defined. It is not defined for a routine write's key capture, whose
             // step-two re-fetch sorts by nothing; that shape's exemption goes when the re-fetch

@@ -401,66 +401,6 @@ class RootLauncherRendererTest {
             .containsExactly("org.jooq.DSLContext", "graphql.schema.DataFetchingEnvironment");
     }
 
-    // ===== the keyed-lookup source arm =====
-
-    private static LauncherCommand lookupRow(GlueCall where) {
-        var filmIdCol = col("film_id", "FILM_ID", "java.lang.Integer");
-        var mapping = new no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping(
-            List.of(new no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping.LookupArg.ScalarLookupArg(
-                "film_id", filmIdCol,
-                new no.sikt.graphitron.rewrite.model.CallSiteExtraction.Direct(), true)),
-            filmTable(List.of(filmIdCol)));
-        return new LauncherCommand(
-            UNITS.lookupMethod("Query", "filmById"),
-            FieldCoordinates.coordinates("Query", "filmById"),
-            new LaunchSource.KeyedLookup(filmTable(List.of(filmIdCol)),
-                UNITS.typeClass("Film"), mapping,
-                UNITS.inputRowsMethod(UNITS.fetchers("Query"), "filmById")),
-            where, new Invocation.Direct(), new TenantStrategy.Single(), list(null), UNITS.selectionOccurrences());
-    }
-
-    @Test
-    void keyedLookupSource_preSeamUnitNameAndTheLauncherSignature() {
-        var m = render(lookupRow(null));
-        assertThat(m.name()).isEqualTo("lookupFilmById");
-        assertThat(m.returnType().toString())
-            .as("the list lookup scatters into one slot per key, and a slot for an unmatched key "
-                + "holds null, which a jOOQ Result does not carry")
-            .isEqualTo("java.util.List<org.jooq.Record>");
-        assertThat(m.parameters()).extracting(p -> p.type().toString())
-            .containsExactly("org.jooq.DSLContext", "graphql.schema.DataFetchingEnvironment");
-    }
-
-    @Test
-    void keyedLookupSource_valuesJoinAndTheEmptyInputShortCircuit() {
-        var body = body(lookupRow(null));
-        assertThat(body)
-            .as("the input-rows helper is a same-class call through the minted ref")
-            .contains("rows = filmByIdInputRows(env, filmTable)");
-        assertThat(body).contains("if (rows.length == 0) return java.util.List.of();");
-        assertThat(body)
-            .as("the VALUES derived table is labelled over the mapping's key columns")
-            .contains(".values(rows).as(\"filmByIdInput\", \"idx\", \"film_id\")");
-        assertThat(body)
-            .as("the WHERE stays the condition local")
-            .contains(".where(condition)")
-            .contains(".fetch();");
-    }
-
-    @Test
-    void keyedLookupSource_connectionPairIsUnrepresentable() {
-        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                new LauncherCommand(
-                    UNITS.lookupMethod("Query", "filmById"),
-                    FieldCoordinates.coordinates("Query", "filmById"),
-                    lookupRow(null).source(),
-                    null, new Invocation.Direct(), new TenantStrategy.Single(),
-                    new ResultShape.Connection(pkDesc(), 100,
-                        UNITS.connectionHelper(), null), UNITS.selectionOccurrences()))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("never paginates");
-    }
-
     /**
      * The store's answer for the two connection coordinates these rows render, stated as the value
      * the renderer reads; which answer the store gives a field is pinned over a fact document by

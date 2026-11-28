@@ -672,10 +672,6 @@ public final class PlanCompileGraph {
                     precise(owner, lookup.inputRows().owner());
                 }
                 case LaunchSource.PivotAggregate pivot -> precise(owner, pivot.projection());
-                case LaunchSource.KeyedLookup keyed -> {
-                    precise(owner, keyed.projection());
-                    precise(owner, keyed.inputRows().owner());
-                }
                 case LaunchSource.DiscriminatedCorrelatedChain chain ->
                     addDiscriminatedEdges(owner, chain.discriminated());
                 case LaunchSource.DiscriminatedTable discriminated ->

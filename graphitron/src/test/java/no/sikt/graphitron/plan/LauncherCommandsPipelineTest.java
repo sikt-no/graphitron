@@ -470,7 +470,6 @@ class LauncherCommandsPipelineTest {
                 plain: [Film!]!
                 connectionShaped: [Film!]! @asConnection @defaultOrder(primaryKey: true)
                 facetedConnection(filter: FilmFacetFilter): [Film!]! @asConnection @defaultOrder(primaryKey: true)
-                lookupShaped(film_id: [Int!] @lookupKey): [Film!]!
                 search: [Searchable!]!
             }
             """);
@@ -481,23 +480,11 @@ class LauncherCommandsPipelineTest {
         // Every covered coordinate mints a row (the migration dial is gone; the one
         // membership-and-production switch is total); the fact-excluded polymorphic root
         // mints nothing, forever.
-        assertThat(relation.rows()).hasSize(4);
+        assertThat(relation.rows()).hasSize(3);
         assertThat(relation.rowFor("Query", "plain")).isPresent();
         assertThat(relation.rowFor("Query", "connectionShaped")).isPresent();
         assertThat(relation.rowFor("Query", "facetedConnection")).isPresent();
-        assertThat(relation.rowFor("Query", "lookupShaped")).isPresent();
         assertThat(relation.rowFor("Query", "search")).isEmpty();
-
-        // The lookup row: the pre-seam unit name through its own minting scheme, the borrowed
-        // key mapping and the input-rows ref on the source arm, and an absent ordering slot
-        // (the input order is source-entailed, never classifier-derived).
-        var lookup = relation.rowFor("Query", "lookupShaped").orElseThrow();
-        assertThat(lookup.unit().methodName()).isEqualTo("lookupLookupShaped");
-        var keyed = (no.sikt.graphitron.command.LaunchSource.KeyedLookup) lookup.source();
-        assertThat(keyed.table().sameTable("film")).isTrue();
-        assertThat(keyed.projection().fqcn()).isEqualTo(DEFAULT_OUTPUT_PACKAGE + ".types.Film");
-        assertThat(keyed.inputRows().methodName()).isEqualTo("lookupShapedInputRows");
-        assertThat(((ResultShape.RecordList) lookup.result()).ordering()).isNull();
 
         // The faceted row's plan: the base fragment plus one entry per facet, glue refs into the
         // condition relation's masked variants, decode data borrowed off the model spec; the

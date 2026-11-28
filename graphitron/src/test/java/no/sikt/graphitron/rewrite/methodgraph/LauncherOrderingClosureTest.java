@@ -55,8 +55,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li><b>The exemption's membership</b>: the arms carrying an absent slot in this corpus are
  *       exactly the arms the production switch exempts, so an arm that quietly stops projecting its
  *       ordering fails here rather than being absorbed by an exemption written for a different
- *       shape. It pins arm membership and not the leaf's spec: a keyed lookup's leaf does resolve a
- *       primary-key ordering, and the row is right to drop it.</li>
+ *       shape. It pins arm membership and not the leaf's spec.</li>
  * </ul>
  */
 @PipelineTier
@@ -66,14 +65,13 @@ class LauncherOrderingClosureTest {
 
     /**
      * A corpus carrying one coordinate per launcher family that can return a list, so no leg below
-     * passes for want of rows: an ordered root, a keyed-lookup root, a batched child with a
+     * passes for want of rows: an ordered root, a batched child with a
      * client-supplied ordering, a batched child with a fixed one, and a DML insert whose reentry
      * companion re-selects a list of written rows.
      */
     private static final String SCHEMA = """
         type Query {
           films: [Film!]! @defaultOrder(primaryKey: true)
-          filmById(film_id: [ID] @lookupKey): [Film]!
           filmsOrdered(order: FilmOrderBy @orderBy): [Film!]! @defaultOrder(primaryKey: true)
         }
 

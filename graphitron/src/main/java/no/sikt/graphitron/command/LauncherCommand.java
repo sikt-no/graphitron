@@ -112,9 +112,9 @@ public record LauncherCommand(
                 "a discriminated-interface launcher runs single-tenant; got "
                 + tenancy.getClass().getSimpleName());
         }
-        // The batched lookup child mirrors the keyed-lookup root's pair: the fan-out ladder
-        // rejects @tenantFanOut with @lookupKey (fanning breaks one-row-per-key), and the
-        // resolver/validator pair rejects the connection return on both lookup arms.
+        // The batched lookup child runs single-tenant and never paginates: @tenantFanOut with
+        // @lookupKey is refused (fanning breaks one-row-per-key), and so is the connection
+        // return on a lookup.
         if (source instanceof LaunchSource.CorrelatedLookupChain) {
             if (!(tenancy instanceof TenantStrategy.Single)) {
                 throw new IllegalArgumentException(
@@ -142,21 +142,6 @@ public record LauncherCommand(
                 throw new IllegalArgumentException(
                     "a batched-pivot launcher answers one record per key (the pivot"
                     + " invariant); got " + result.getClass().getSimpleName());
-            }
-        }
-        // A keyed lookup runs single-tenant and never paginates: the fan-out ladder rejects
-        // @tenantFanOut with @lookupKey (fanning breaks one-row-per-key), and the classifier
-        // rejects the connection return ("lookup fields must not return a connection").
-        if (source instanceof LaunchSource.KeyedLookup) {
-            if (!(tenancy instanceof TenantStrategy.Single)) {
-                throw new IllegalArgumentException(
-                    "a keyed-lookup launcher runs single-tenant; got "
-                    + tenancy.getClass().getSimpleName());
-            }
-            if (result instanceof ResultShape.Connection) {
-                throw new IllegalArgumentException(
-                    "a keyed-lookup launcher never paginates; the classifier rejects the"
-                    + " connection return on @lookupKey fields");
             }
         }
         // The reentry arms and the ReturningKeyed delivery imply each other in both directions:

@@ -5,7 +5,6 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.rewrite.ArgumentRef;
 import no.sikt.graphitron.rewrite.TestFixtures;
-import no.sikt.graphitron.rewrite.model.BodyParam;
 import no.sikt.graphitron.rewrite.model.LookupResolution;
 import no.sikt.graphitron.rewrite.model.RoutineResolution;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
@@ -18,7 +17,6 @@ import no.sikt.graphitron.rewrite.model.SqlDialectFamily;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.JoinStep;
-import no.sikt.graphitron.rewrite.model.LookupMapping;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.model.ParticipantCorrelation;
@@ -141,103 +139,6 @@ class TypeFetcherGeneratorTest {
     // No per-variant isNotStub tests here:
     // GeneratorCoverageTest.everyGraphitronFieldLeafHasAKnownDispatchStatus's four-way partition
     // guarantees any leaf in IMPLEMENTED_LEAVES or the producer-derived projected bucket does not route through stub(f).
-
-    // ===== the lookup-keyed QueryTableField =====
-
-    private static GraphitronField lookupQueryField(String name, List<BodyParam> bodyParams) {
-        var returnType = tableBoundFilm(nonNullList());
-        // @lookupKey args live on LookupMapping; the fixture synthesises each ScalarLookupArg
-        // from a single-column BodyParam row.
-        var args = bodyParams.stream()
-            .map(bp -> {
-                if (bp instanceof BodyParam.Eq eq) {
-                    return (LookupMapping.ColumnMapping.LookupArg) new LookupMapping.ColumnMapping.LookupArg.ScalarLookupArg(
-                        eq.name(), eq.column(), eq.extraction(), false);
-                }
-                if (bp instanceof BodyParam.In in) {
-                    return (LookupMapping.ColumnMapping.LookupArg) new LookupMapping.ColumnMapping.LookupArg.ScalarLookupArg(
-                        in.name(), in.column(), in.extraction(), true);
-                }
-                throw new IllegalStateException("Unsupported BodyParam shape in test fixture: " + bp.getClass());
-            })
-            .toList();
-        return new QueryField.QueryTableField("Query", name, null, returnType,
-            List.of(), new OrderBySpec.None(), null,
-            new no.sikt.graphitron.rewrite.model.LookupResolution.Keyed(
-                new LookupMapping.ColumnMapping(args, FILM_TABLE)), RoutineResolution.None.INSTANCE);
-    }
-
-    private static BodyParam listKeyParam(String name, String javaName, String javaType) {
-        return new BodyParam.In(name, col(name, javaName, javaType), javaType, false,
-            new CallSiteExtraction.Direct());
-    }
-
-    private static BodyParam scalarKeyParam(String name, String javaName, String javaType) {
-        return new BodyParam.Eq(name, col(name, javaName, javaType), javaType, false,
-            new CallSiteExtraction.Direct());
-    }
-
-    private static BodyParam listIdKeyParam(String name, String javaName, String javaType) {
-        return new BodyParam.In(name, col(name, javaName, javaType), javaType, false,
-            new CallSiteExtraction.JooqConvert(javaName));
-    }
-
-    @Test
-    void queryLookupField_dataFetcher_returnsSlotPerKeyList() {
-        var field = lookupQueryField("filmById", List.of(listKeyParam("film_id", "FILM_ID", "java.lang.Integer")));
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "filmById").returnType().toString())
-            .as("one slot per input key, null where the key matched no row, which a jOOQ Result "
-                + "cannot carry")
-            .isEqualTo("graphql.execution.DataFetcherResult<java.util.List<org.jooq.Record>>");
-    }
-
-    @Test
-    void queryLookupField_dataFetcher_hasEnvParameter() {
-        var field = lookupQueryField("filmById", List.of(listKeyParam("film_id", "FILM_ID", "java.lang.Integer")));
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "filmById").parameters())
-            .extracting(p -> p.type().toString())
-            .containsExactly("graphql.schema.DataFetchingEnvironment");
-    }
-
-    @Test
-    void queryLookupField_hasLookupRowsMethod() {
-        var field = lookupQueryField("filmById", List.of(listKeyParam("film_id", "FILM_ID", "java.lang.Integer")));
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(spec.methodSpecs()).extracting(MethodSpec::name).contains("lookupFilmById");
-    }
-
-    @Test
-    void queryLookupField_rowsMethod_returnsSlotPerKeyList() {
-        var field = lookupQueryField("filmById", List.of(listKeyParam("film_id", "FILM_ID", "java.lang.Integer")));
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "lookupFilmById").returnType().toString())
-            .isEqualTo("java.util.List<org.jooq.Record>");
-    }
-
-    @Test
-    void queryLookupField_rowsMethod_takesTheEntryAcquiredDslAndEnv() {
-        // The lookup launcher joined the seam's contract: the entry point owns connection
-        // acquisition (one divination, at the entry) and the unit takes the resolved dsl.
-        var field = lookupQueryField("filmById", List.of(listKeyParam("film_id", "FILM_ID", "java.lang.Integer")));
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        assertThat(method(spec, "lookupFilmById").parameters())
-            .extracting(p -> p.type().toString())
-            .containsExactly("org.jooq.DSLContext", "graphql.schema.DataFetchingEnvironment");
-    }
-
-    @Test
-    void queryLookupField_idListKey_bindsViaColumnDataTypeInInputRowsHelper() {
-        var field = lookupQueryField("filmById", List.of(listIdKeyParam("film_id", "FILM_ID", "java.lang.Integer")));
-        var spec = TypeFetcherGenerator.generateTypeSpec("Query", null, List.of(field));
-        // Intentional body-content assertion; no structural equivalent. The input-rows helper
-        // binds via DSL.val(value, table.FILM_ID.getDataType()) so jOOQ's own Converter coerces
-        // GraphQL String args to the column's Java type at bind time. Execution tier covers the
-        // end-to-end behaviour; the emitter call is asserted here for faster diagnosis of
-        // regressions inside LookupRows.
-        assertThat(method(spec, "filmByIdInputRows").code().toString()).contains("getDataType()");
-    }
 
     // ===== @splitQuery TableField =====
 

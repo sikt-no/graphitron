@@ -91,11 +91,6 @@ import java.util.Set;
  *   <li>{@link QueryField.QueryTableField} — {@code public static} method taking
  *       {@code DataFetchingEnvironment}, returning {@code Result<Record>} or {@code Record},
  *       wired by method reference.</li>
- *   <li>a lookup-keyed {@link QueryField.QueryTableField} additionally splits into a thin
- *       data fetcher (named after the field, e.g. {@code filmById}) delegating to a rows
- *       method (e.g. {@code lookupFilmById}) which performs the actual SQL. The rows method
- *       is callable independently (e.g. by Apollo Federation {@code _entities}
- *       resolution).</li>
  *   <li>All other field types — stub throwing {@link UnsupportedOperationException}.</li>
  * </ul>
  *
@@ -789,7 +784,6 @@ public class TypeFetcherGenerator {
         // filter sites that decode a @nodeId argument lift a per-class private static helper through
         // it. collectInto co-locates construct and drain onto this class's builder so a lifted
         // helper can never be silently dropped.
-        boolean[] lookupScatterNeeded = new boolean[1];
         CompositeDecodeHelperRegistry.collectInto(builder, outputPackage, registry -> {
         // The same collector the service slot emitter reads, so a @nodeId argument's decode and a
         // filter's decode of the same node type share one lifted body.
@@ -820,7 +814,8 @@ public class TypeFetcherGenerator {
                 }
                 case QueryField.QueryTableField qtf -> {
                     // Row-presence dispatch for the rest: the launcher producer mints a row for every
-                    // QueryTableField coordinate the store does not render whole, so absence is a drift bug.
+                    // QueryTableField coordinate the store does not render whole but a lookup, which the
+                    // store renders or refuses, so absence is a drift bug.
                     var launcherRow = launchers.rowFor(qtf.parentTypeName(), qtf.name())
                         .orElseThrow(() -> new IllegalStateException(
                             "Graphitron generator bug (root launcher dispatch): root coordinate '"
@@ -832,25 +827,6 @@ public class TypeFetcherGenerator {
                         .render(launcherRow, launchers.carrierDsl(), ctx.connections(), CodeBlock.of(""),
                             TenantDslEmitter.fanOutNarrowing(ctx, launcherRow, outputPackage),
                             ctx.argPathHelpers(), ctx.projectedKeyHost()));
-                    // The keyed-lookup row additionally owns a VALUES-building input-rows
-                    // helper; the row's source arm is the fork, the same shape the batched
-                    // rows renderer reads, so no leaf identity and no schema participate.
-                    if (launcherRow.source()
-                            instanceof no.sikt.graphitron.command.LaunchSource.KeyedLookup keyedLookup) {
-                        var lookupTableClass = GeneratorUtils.ResolvedTableNames
-                            .of(keyedLookup.table(), qtf.returnType().returnTypeName(), outputPackage)
-                            .jooqTableClass();
-                        builder.addMethod(no.sikt.graphitron.render.LookupRows.buildInputRowsMethod(
-                            keyedLookup.mapping(), keyedLookup.inputRows().methodName(),
-                            lookupTableClass, no.sikt.graphitron.render.LookupRows.ArgSource.ENV,
-                            qtf.name(), outputPackage));
-                        // A list-returning lookup scatters its flat join into one slot per key.
-                        // Gated on the list arm because the single arm has one slot by
-                        // construction, and emitted once per class however many lookups it holds.
-                        if (launcherRow.result() instanceof no.sikt.graphitron.command.ResultShape.RecordList) {
-                            lookupScatterNeeded[0] = true;
-                        }
-                    }
                 }
                 case ChildField.BatchedTableField btf -> {
                     // One fetcher builder for both source shapes: the stored
@@ -1229,10 +1205,6 @@ public class TypeFetcherGenerator {
 
         for (var sortKey : sortKeyMethods.entrySet()) {
             builder.addMethod(no.sikt.graphitron.render.SortKeyFragments.method(sortKey.getKey(), sortKey.getValue(), outputPackage));
-        }
-
-        if (lookupScatterNeeded[0]) {
-            builder.addMethod(SplitRowsMethodEmitter.buildScatterLookupByIdxHelper());
         }
 
         // Emit list-shape scatterByIdx helper whenever any plain-list-cardinality Split* or

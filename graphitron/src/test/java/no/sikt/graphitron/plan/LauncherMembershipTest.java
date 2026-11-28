@@ -31,8 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @PipelineTier
 class LauncherMembershipTest {
 
-    // Every launch family in one fixture: the four root catalog shapes (plain table, routine
-    // chain, discriminated interface, keyed lookup), the four batched child shapes (plain
+    // Every launch family in one fixture: the three root catalog shapes (plain table, routine
+    // chain, discriminated interface), the four batched child shapes (plain
     // split, split lookup at list-per-key cardinality, split pivot, discriminated interface at
     // list cardinality), and all four reentry-carrying DML return arms. The Boolean DELETE is
     // the deliberate non-member witness: present in the model, no row.
@@ -74,7 +74,6 @@ class LauncherMembershipTest {
         input FilmKeyInput { filmId: Int! @field(name: "film_id") }
         type Query {
           films: [Film!]!
-          filmById(film_id: [ID] @lookupKey): [Film!]!
           content: Content
           tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!]!
             @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr", argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
@@ -88,9 +87,9 @@ class LauncherMembershipTest {
         }
         """;
 
-    /** The 12 minting coordinates the fixture exercises, pinned so the fixture stays honest. */
+    /** The 11 minting coordinates the fixture exercises, pinned so the fixture stays honest. */
     private static final List<String> EXPECTED_COVERED = List.of(
-        "Query.films", "Query.filmById", "Query.content", "Query.tilganger",
+        "Query.films", "Query.content", "Query.tilganger",
         "Film.titleTextsSplit", "Film.actorsSplit", "Film.languages", "Film.contents",
         "Mutation.createFilm", "Mutation.createFilms",
         "Mutation.createContent", "Mutation.createContents");
@@ -199,7 +198,7 @@ class LauncherMembershipTest {
             .toList();
         assertThat(expected)
             .as("the fixture must exercise every non-DML launch family member")
-            .hasSize(8);
+            .hasSize(7);
         assertThat(relation.rows())
             .extracting(r -> r.coordinate().getTypeName() + "." + r.coordinate().getFieldName())
             .containsExactlyInAnyOrderElementsOf(expected);

@@ -121,10 +121,9 @@ public sealed interface LaunchSource {
     /**
      * A batched {@code @lookupKey} child: {@link CorrelatedChain}'s topology narrowed further by
      * the {@code @lookupKey} VALUES derived table joined against the terminal on
-     * {@link #mapping}'s key columns. Carries what neither sibling alone can:
-     * {@link KeyedLookup} holds the mapping and {@link #inputRows} ref but no hop chain;
-     * {@link CorrelatedChain} holds the chain but no key mapping. The division mirrors the
-     * root's: key arguments ride the mapping's VALUES rows (built by the emitted
+     * {@link #mapping}'s key columns. Carries what {@link CorrelatedChain} cannot, a key mapping
+     * beside the chain; a root lookup's keys are {@link no.sikt.graphitron.emit.RootQuery.LookupArg}s
+     * read off the store. Key arguments ride the mapping's VALUES rows (built by the emitted
      * {@link #inputRows} helper, whose ref is minted beside the row's own), never the WHERE
      * slot. An empty lookup input short-circuits to per-key empty results before any SQL,
      * arm-entailed like the {@code idx} scatter column.
@@ -206,27 +205,6 @@ public sealed interface LaunchSource {
             Objects.requireNonNull(pivotTable, "pivotTable");
             Objects.requireNonNull(projection, "projection");
             Objects.requireNonNull(correlation, "correlation");
-        }
-    }
-
-    /**
-     * A {@code @lookupKey} root: the anchor {@link #table} joined to the input VALUES derived
-     * table over the mapping's key columns, projected through the one {@link #projection} unit's
-     * {@code $project}. The key arguments ride {@link #mapping}'s VALUES rows (built by the
-     * emitted {@link #inputRows} helper, whose ref is minted beside the launcher's own), never
-     * the WHERE slot, which stays purely condition glue for the coordinate's non-key filters.
-     * The composition is input-ordered by the derived table's {@code idx} column, a
-     * source-entailed ordering (the lookup's one-row-per-input-key contract), so the result
-     * shape's ordering slot stays absent, the same division that keeps the discriminated arm's
-     * {@code IN} restriction off the WHERE slot.
-     */
-    record KeyedLookup(TableRef table, UnitRef projection, LookupMapping.ColumnMapping mapping,
-            UnitMethodRef inputRows) implements LaunchSource {
-        public KeyedLookup {
-            Objects.requireNonNull(table, "table");
-            Objects.requireNonNull(projection, "projection");
-            Objects.requireNonNull(mapping, "mapping");
-            Objects.requireNonNull(inputRows, "inputRows");
         }
     }
 

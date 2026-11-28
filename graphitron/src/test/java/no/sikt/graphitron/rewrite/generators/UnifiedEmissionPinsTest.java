@@ -70,9 +70,9 @@ class UnifiedEmissionPinsTest {
         // command row. This pin is the skeleton pin's successor with a live failure mode
         // (asserting zero RowsMethodSkeleton calls after its deletion could never fail again):
         // it counts the render call sites in the generators package. Current sites (6), all in
-        // TypeFetcherGenerator: the two root arms (table and interface; the lookup fold merged
-        // the keyed-lookup root onto the table arm, and the routine fold merged the
-        // routine-sourced root there too, the fork living in the launcher row's source arm),
+        // TypeFetcherGenerator: the two root arms (table and interface; the routine fold merged
+        // the routine-sourced root onto the table arm, the fork living in the launcher row's
+        // source arm),
         // the three child arms (batched table with the keyed-lookup fork inside, batched pivot,
         // batched discriminated interface), and the DML reentry companion's one shared
         // write-arm call (emitReentry; the projected and discriminated arms converge on it, so
