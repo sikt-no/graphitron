@@ -1,0 +1,63 @@
+"Orders read as generated methods over their tables: a film's choices by title, by length descending (a column admitting null), by its original language's name down a path, and by title collated; its default, the table's own primary key; a default over two columns in their own directions; and the choices over a table whose order columns the database writes in a cursor, an array and a time with fractions of a second."
+type Film @table(name: "film") {
+    filmId: Int! @field(name: "film_id")
+    title: String
+}
+
+input FilmOrderBy {
+    field:     FilmSort!
+    direction: SortDirection
+}
+
+enum FilmSort {
+    TITLE             @order(fields: [{name: "title"}])
+    LENGTH_DESC       @order(fields: [{name: "length", direction: DESC}])
+    ORIGINAL_LANGUAGE @order(fields: [{name: "name", path: [{key: "film_original_language_id_fkey"}]}])
+    TITLE_C           @order(fields: [{name: "title", collate: "C"}])
+}
+
+type SortValue @table(name: "cursor_sort_value") {
+    rowId: Int! @field(name: "row_id")
+}
+
+input SortValueOrderBy {
+    field:     SortValueSort!
+    direction: SortDirection
+}
+
+enum SortValueSort {
+    NUMBERS @order(fields: [{name: "numbers"}])
+    AT_TIME @order(fields: [{name: "at_time"}])
+}
+
+type Query {
+    films(order: FilmOrderBy @orderBy): [Film!]!
+    filmsByRate: [Film!]! @defaultOrder(fields: [{name: "rental_rate", direction: DESC}, {name: "title"}])
+    sortValues(order: SortValueOrderBy @orderBy): [SortValue!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_order", where: "read_table IN ('film', 'cursor_sort_value')", rows: """
+  order_kind,  choice,                     read_table,        surface
+  PRIMARY_KEY, film_pkey,                  film,              PRIMARY_KEY
+  WRITTEN,     FilmSort.TITLE,             film,              FIELDS
+  WRITTEN,     FilmSort.LENGTH_DESC,       film,              FIELDS
+  WRITTEN,     FilmSort.ORIGINAL_LANGUAGE, film,              FIELDS
+  WRITTEN,     FilmSort.TITLE_C,           film,              FIELDS
+  WRITTEN,     Query.filmsByRate,          film,              FIELDS
+  PRIMARY_KEY, cursor_sort_value_pkey,     cursor_sort_value, PRIMARY_KEY
+  WRITTEN,     SortValueSort.NUMBERS,      cursor_sort_value, FIELDS
+  WRITTEN,     SortValueSort.AT_TIME,      cursor_sort_value, FIELDS
+  """)
+
+extend schema @expectEquals(relation: "graphitron_order_completion", where: "read_table IN ('film', 'cursor_sort_value')", rows: """
+  choice,                     read_table,        position, direction, column_name
+  FilmSort.TITLE,             film,              0,        ASC,       film_id
+  FilmSort.LENGTH_DESC,       film,              0,        DESC,      film_id
+  FilmSort.ORIGINAL_LANGUAGE, film,              0,        ASC,       film_id
+  FilmSort.TITLE_C,           film,              0,        ASC,       film_id
+  Query.filmsByRate,          film,              0,        ASC,       film_id
+  SortValueSort.NUMBERS,      cursor_sort_value, 0,        ASC,       row_id
+  SortValueSort.AT_TIME,      cursor_sort_value, 0,        ASC,       row_id
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")
