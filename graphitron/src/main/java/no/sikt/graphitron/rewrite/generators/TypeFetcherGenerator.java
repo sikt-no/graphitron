@@ -296,7 +296,7 @@ public class TypeFetcherGenerator {
             ? (no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Surface)
                 new no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Surface.Fixed()
             : new no.sikt.graphitron.rewrite.model.PolymorphicOrdering.Surface.Argument(argument.name(),
-                argument.inputType(), argument.nonNull(), false, argument.sortField(),
+                argument.inputType(), argument.nonNull(), argument.sortField(),
                 argument.directionField());
         return new no.sikt.graphitron.rewrite.model.PolymorphicOrdering(participants, surface, key, slots, named,
             base);
@@ -4853,8 +4853,7 @@ public class TypeFetcherGenerator {
      * helper.
      *
      * <p>The helper reads the {@code @orderBy} argument from {@code env}, dispatches over the
-     * sort-field name via a switch expression (single arg) or accumulates into a list (list arg),
-     * and returns an {@code OrderByResult}. Fetcher bodies call this helper instead of
+     * sort-field name via a switch expression, and returns an {@code OrderByResult}. Fetcher bodies call this helper instead of
      * inlining the dispatch logic.
      *
      * <p>The aliased table instance is a parameter rather than a locally-declared Table, so
@@ -4884,12 +4883,7 @@ public class TypeFetcherGenerator {
             .addParameter(names.jooqTableClass(), tableLocal);
 
         var baseExpr = buildBaseReturnExpr(arg.base(), tableLocal, outputPackage, sortKeys);
-        switch (arg.composition()) {
-            case OrderBySpec.Composition.Single single ->
-                builder.addCode(buildSingleArgOrderByBody(arg, baseExpr, tableLocal, outputPackage, sortKeys));
-            case OrderBySpec.Composition.Sequence sequence ->
-                builder.addCode(buildListArgOrderByBody(arg, sequence.completion(), baseExpr, tableLocal, outputPackage, sortKeys));
-        }
+        builder.addCode(buildSingleArgOrderByBody(arg, baseExpr, tableLocal, outputPackage, sortKeys));
 
         return builder.build();
     }
@@ -4961,129 +4955,6 @@ public class TypeFetcherGenerator {
         code.add("default -> $L;\n", baseExpr);
         code.unindent();
         code.add("};\n");
-        return code.build();
-    }
-
-    /**
-     * Builds the body for an orderBy helper where the argument is a list of maps
-     * ({@code List<Map<String, Object>>}).
-     *
-     * <pre>{@code
-     * List<Map<String, Object>> orderArgs = env.getArgument("order");
-     * if (orderArgs == null || orderArgs.isEmpty()) return List.of(table.FILM_ID.asc());
-     * var parts = new ArrayList<SortField<?>>();
-     * for (var entry : orderArgs) {
-     *     String f = (String) entry.get("field");
-     *     String d = (String) entry.get("direction");
-     *     switch (f) {
-     *         case "TITLE" -> parts.add("DESC".equals(d) ? table.TITLE.desc() : table.TITLE.asc());
-     *     }
-     * }
-     * return parts;
-     * }</pre>
-     *
-     * <p>Under {@link OrderBySpec.SequenceCompletion.AppendRowKey} the composed sequence is made to
-     * identify a row after the loop, since only the request knows which values it concatenated:
-     * see {@link #buildRowKeyCompletion}.
-     */
-    private static CodeBlock buildListArgOrderByBody(OrderBySpec.Argument arg, OrderBySpec.SequenceCompletion completion,
-                                                     CodeBlock baseExpr, String srcAlias, String outputPackage,
-                                                     java.util.function.IntFunction<String> sortKeys) {
-        var code = CodeBlock.builder();
-        var JOOQ_FIELD = ClassName.get("org.jooq", "Field");
-        var WILDCARD_FIELD = ParameterizedTypeName.get(JOOQ_FIELD,
-            com.palantir.javapoet.WildcardTypeName.subtypeOf(Object.class));
-        var orderByResultClass = ClassName.get(
-            outputPackage + ".util", OrderByResultClassGenerator.CLASS_NAME);
-        code.addStatement("$T<$T<$T, $T>> orderArgs = env.getArgument($S)",
-            LIST, MAP, String.class, Object.class, arg.name());
-        code.add("if (orderArgs == null || orderArgs.isEmpty()) return $L;\n", baseExpr);
-        code.addStatement("$T<$T<?>> sortParts = new $T<>()", ARRAY_LIST, SORT_FIELD, ARRAY_LIST);
-        code.addStatement("$T<$T> colParts = new $T<>()", ARRAY_LIST, WILDCARD_FIELD, ARRAY_LIST);
-        code.add("for ($T<$T, $T> entry : orderArgs) {\n", MAP, String.class, Object.class);
-        code.indent();
-        code.addStatement("$T f = ($T) entry.get($S)", String.class, String.class, arg.sortFieldName());
-        code.addStatement("$T d = ($T) entry.get($S)", String.class, String.class, arg.directionFieldName());
-        code.add("switch (f) {\n");
-        code.indent();
-        for (var namedOrder : arg.namedOrders()) {
-            var cols = namedOrder.order().entries();
-            code.add("case $S -> {\n", namedOrder.name());
-            code.indent();
-            for (var col : cols) {
-                code.addStatement("sortParts.add($L)", no.sikt.graphitron.render.OrderByFragments.sortTerm(
-                    no.sikt.graphitron.render.OrderByFragments.sortExpression(col, srcAlias, sortKeys),
-                    col.direction(), col.nullable(),
-                    namedOrder.order().uniformAsc() ? CodeBlock.of("$S.equals(d)", "DESC") : null));
-                code.addStatement("colParts.add($L)",
-                    no.sikt.graphitron.render.OrderByFragments.cursorColumn(col, srcAlias, sortKeys));
-            }
-            code.unindent();
-            code.add("}\n");
-        }
-        code.unindent();
-        code.add("}\n");
-        code.unindent();
-        code.add("}\n");
-        if (completion instanceof OrderBySpec.SequenceCompletion.AppendRowKey append) {
-            code.add(buildRowKeyCompletion(append, baseExpr, srcAlias));
-        }
-        code.addStatement("return new $T(sortParts, colParts)", orderByResultClass);
-        return code.build();
-    }
-
-    /**
-     * The post-loop block that makes a composed list-valued ordering identify a row. Column names
-     * are compared by {@code Field.getName()}, as {@code ConnectionHelper.pageRequest} merges its
-     * extra fields. When the composed columns contain no identifying key in full, the row-key
-     * columns they lack follow, sorted like the last composed part, so a uniform direction stays
-     * uniform and a runtime {@code direction:} carries over to the key. A request whose values
-     * contributed no column at all falls back to the base ordering, as an empty argument does.
-     * The appended key states no null placement even after a {@code NULLS LAST} part: a row key
-     * never holds {@code NULL} (see {@link no.sikt.graphitron.rewrite.OrderByResolver#rowIdentity}).
-     *
-     * <pre>{@code
-     * if (sortParts.isEmpty()) return <base>;
-     * Set<String> orderedNames = new HashSet<>();
-     * for (Field<?> orderedColumn : colParts) orderedNames.add(orderedColumn.getName());
-     * if (!(orderedNames.contains("film_id"))) {
-     *     SortOrder lastOrder = sortParts.get(sortParts.size() - 1).getOrder();
-     *     if (!orderedNames.contains("film_id")) { sortParts.add(table.FILM_ID.sort(lastOrder)); colParts.add(table.FILM_ID); }
-     * }
-     * }</pre>
-     */
-    private static CodeBlock buildRowKeyCompletion(OrderBySpec.SequenceCompletion.AppendRowKey append,
-                                                   CodeBlock baseExpr, String srcAlias) {
-        var setType = ClassName.get("java.util", "Set");
-        var hashSetType = ClassName.get("java.util", "HashSet");
-        var sortOrderType = ClassName.get("org.jooq", "SortOrder");
-        var wildcardField = ParameterizedTypeName.get(ClassName.get("org.jooq", "Field"),
-            com.palantir.javapoet.WildcardTypeName.subtypeOf(Object.class));
-        var code = CodeBlock.builder();
-        code.add("if (sortParts.isEmpty()) return $L;\n", baseExpr);
-        code.addStatement("$T<$T> orderedNames = new $T<>()", setType, String.class, hashSetType);
-        code.add("for ($T orderedColumn : colParts) orderedNames.add(orderedColumn.getName());\n", wildcardField);
-        var identified = CodeBlock.builder();
-        for (int k = 0; k < append.identifyingKeys().size(); k++) {
-            if (k > 0) identified.add(" || ");
-            var key = append.identifyingKeys().get(k);
-            if (key.size() == 1) {
-                identified.add("orderedNames.contains($S)", key.getFirst().sqlName());
-            } else {
-                identified.add("orderedNames.containsAll($T.of($L))", LIST, key.stream()
-                    .map(column -> CodeBlock.of("$S", column.sqlName()))
-                    .collect(CodeBlock.joining(", ")));
-            }
-        }
-        code.beginControlFlow("if (!($L))", identified.build());
-        code.addStatement("$T lastOrder = sortParts.get(sortParts.size() - 1).getOrder()", sortOrderType);
-        for (var column : append.rowKey()) {
-            code.beginControlFlow("if (!orderedNames.contains($S))", column.sqlName());
-            code.addStatement("sortParts.add($L.$L.sort(lastOrder))", srcAlias, column.javaName());
-            code.addStatement("colParts.add($L.$L)", srcAlias, column.javaName());
-            code.endControlFlow();
-        }
-        code.endControlFlow();
         return code.build();
     }
 

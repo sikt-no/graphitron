@@ -108,8 +108,7 @@ class RootOrderArgumentParityTest {
             .map(e -> new OrderBySpec.NamedOrder(e.getKey(), LauncherCommands.fixedOf(e.getValue(), ordinal)))
             .toList();
         var base = LauncherCommands.fixedOf(root.order(), ordinal);
-        return new OrderBySpec.Argument(choice.argument(), choice.inputType(), choice.nonNull(),
-            new OrderBySpec.Composition.Single(named),
+        return new OrderBySpec.Argument(choice.argument(), choice.inputType(), choice.nonNull(), named,
             choice.sortField(), choice.directionField(), base.entries().isEmpty() ? new OrderBySpec.None() : base);
     }
 
@@ -124,7 +123,7 @@ class RootOrderArgumentParityTest {
             out.add("not an argument: " + spec);
             return out;
         }
-        out.add(argument.name() + " " + argument.typeName() + " " + argument.nonNull() + " " + argument.list()
+        out.add(argument.name() + " " + argument.typeName() + " " + argument.nonNull()
             + " " + argument.sortFieldName() + " " + argument.directionFieldName());
         argument.namedOrders().forEach(named -> out.add("named " + named.name() + " " + fixedShape(named.order())));
         out.add("base " + (argument.base() instanceof OrderBySpec.Fixed fixed ? fixedShape(fixed) : argument.base()));

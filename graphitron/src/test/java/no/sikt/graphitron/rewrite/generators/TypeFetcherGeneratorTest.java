@@ -330,7 +330,7 @@ class TypeFetcherGeneratorTest {
             "TITLE",
             new OrderBySpec.Fixed(List.of(new OrderBySpec.ColumnOrderEntry(filmIdCol, null, OrderBySpec.SortDirection.ASC, false)), true));
         var orderBy = new OrderBySpec.Argument(
-            "order", "FilmOrder", false, new OrderBySpec.Composition.Single(List.of(namedOrder)),
+            "order", "FilmOrder", false, List.of(namedOrder),
             "field", "direction", base);
         return new QueryField.QueryTableField("Query", fieldName, null,
             TestFixtures.tableBoundFilm(TestFixtures.nonNullList()),

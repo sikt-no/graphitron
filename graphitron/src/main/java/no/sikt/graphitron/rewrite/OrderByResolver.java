@@ -60,11 +60,10 @@ import static no.sikt.graphitron.rewrite.BuildContext.baseTypeName;
  *
  * <p>On a single-table connection the resolver also makes the order identify a row, because a
  * keyset seek from a cursor steps over every row that ties with the cursor's row on all sort
- * columns. It decides the table's {@link RowIdentity} once, completes every static order against
- * it ({@link #complete}), and leaves a list-valued {@code @orderBy} argument's completion to the
- * generated helper ({@link OrderBySpec.SequenceCompletion.AppendRowKey}), since only the request
- * knows the composed sequence. Plain lists are not completed (no cursor, so a tie never drops a
- * row), and neither are multitable participants, whose fold appends its own key slots.
+ * columns. It decides the table's {@link RowIdentity} once and completes every order against it
+ * ({@link #complete}), each of an {@code @orderBy} argument's named orders included. Plain lists
+ * are not completed (no cursor, so a tie never drops a row), and neither are multitable
+ * participants, whose fold appends its own key slots.
  */
 final class OrderByResolver {
 
@@ -707,21 +706,12 @@ final class OrderByResolver {
         if (baseResolved instanceof Resolved.Rejected r) return r;
         OrderBySpec baseSpec = ((Resolved.Ok) baseResolved).spec();
         var keyed = identity.orElse(null) instanceof RowIdentity.Keyed k ? k : null;
-        OrderBySpec.Composition composition;
-        if (ob.list()) {
-            // The request composes a sequence of values, so the key goes after the sequence, not
-            // after each value; the generated helper does it once the sequence is known.
-            composition = new OrderBySpec.Composition.Sequence(namedOrders, keyed == null
-                ? new OrderBySpec.SequenceCompletion.None()
-                : new OrderBySpec.SequenceCompletion.AppendRowKey(keyed.rowKey(), keyed.identifyingKeys()));
-        } else {
-            composition = new OrderBySpec.Composition.Single(keyed == null
-                ? namedOrders
-                : namedOrders.stream()
-                    .map(named -> new OrderBySpec.NamedOrder(named.name(), complete(named.order(), keyed)))
-                    .toList());
-        }
-        return new Resolved.Ok(new OrderBySpec.Argument(ob.name(), ob.typeName(), ob.nonNull(), composition,
+        List<OrderBySpec.NamedOrder> completedOrders = keyed == null
+            ? namedOrders
+            : namedOrders.stream()
+                .map(named -> new OrderBySpec.NamedOrder(named.name(), complete(named.order(), keyed)))
+                .toList();
+        return new Resolved.Ok(new OrderBySpec.Argument(ob.name(), ob.typeName(), ob.nonNull(), completedOrders,
             ob.sortFieldName(), ob.directionFieldName(), baseSpec));
     }
 }

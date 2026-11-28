@@ -96,7 +96,7 @@ class MultiTableOrderingLoweringTest {
         var ordering = orderingOf(field);
 
         assertThat(ordering.surface()).isEqualTo(new PolymorphicOrdering.Surface.Argument(
-            "orderBy", "OccupantOrderBy", false, false, "field", "direction"));
+            "orderBy", "OccupantOrderBy", false, "field", "direction"));
         assertThat(ordering.slots())
             .as("last_name serves LAST_NAME, NAME_DESC, the base and STORE_THEN_NAME from one slot;"
                 + " store_id is the second")

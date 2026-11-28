@@ -119,7 +119,6 @@ public record PolymorphicOrdering(
             String name,
             String typeName,
             boolean nonNull,
-            boolean list,
             String sortFieldName,
             String directionFieldName
         ) implements Surface {}

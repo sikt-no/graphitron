@@ -1112,7 +1112,7 @@ class FieldBuilder {
         var base = foldOrder(null, perParticipantBase, slots, failures);
         if (!failures.isEmpty() || base == null) return Optional.empty();
         return Optional.of(new PolymorphicOrdering(participants,
-            new PolymorphicOrdering.Surface.Argument(arg.name(), arg.typeName(), arg.nonNull(), arg.list(),
+            new PolymorphicOrdering.Surface.Argument(arg.name(), arg.typeName(), arg.nonNull(),
                 arg.sortFieldName(), arg.directionFieldName()),
             key, slots, named, base));
     }

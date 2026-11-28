@@ -1629,7 +1629,6 @@ class GraphitronSchemaBuilderTest {
             """,
             schema -> {
                 var arg = (OrderBySpec.Argument) rootOrder(schema, "films");
-                assertThat(arg.composition()).isInstanceOf(OrderBySpec.Composition.Single.class);
                 assertThat(arg.namedOrders()).extracting(OrderBySpec.NamedOrder::name).containsExactly("RATE", "ID");
                 assertThat(orderedColumns(arg.namedOrders().get(0).order()))
                     .containsExactly("rental_rate ASC", "film_id ASC");

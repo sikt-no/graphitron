@@ -2336,9 +2336,8 @@ public final class MultiTablePolymorphicEmitter {
      * converter rides the cursor decode and the seek binds the database type; the classifier's
      * agreement rules are what make that one column's type right for every branch. The key fields and {@code __typename} follow the author's columns as
      * the deterministic tiebreaker, and flip with a runtime {@code direction:} exactly where the
-     * order itself does
-     * (a uniformly ascending order under a single-valued argument), so a descending request is the
-     * exact reverse of an ascending one, ties included. Collation is carried on the model and, as
+     * order itself does (a uniformly ascending order), so a descending request is the exact
+     * reverse of an ascending one, ties included. Collation is carried on the model and, as
      * on every other ordering path, not emitted.
      */
     private static MethodSpec buildOrderingHelper(TypeFetcherEmissionContext ctx, String parentTypeName,
@@ -2351,14 +2350,13 @@ public final class MultiTablePolymorphicEmitter {
         int keyArity = keyTypingColumns(ordering).size();
         builder.addCode(declareKeyFields(ctx, keyTypingColumns(ordering)));
         builder.addCode(declareTieField());
-        var fieldWildcard = ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class));
         for (var slot : ordering.slots()) {
             builder.addCode(typedFieldDeclaration(ctx, slotLocal(slot), slotAlias(slot), slot.typingColumn()));
         }
         var base = orderResultExpr(ordering.base(), null, resultClass, ordering.slots(), keyArity);
         switch (ordering.surface()) {
             case PolymorphicOrdering.Surface.Fixed _ -> builder.addStatement("return $L", base);
-            case PolymorphicOrdering.Surface.Argument arg when !arg.list() -> {
+            case PolymorphicOrdering.Surface.Argument arg -> {
                 builder.addStatement("$T<$T, $T> orderArg = env.getArgument($S)", MAP, String.class, Object.class, arg.name());
                 builder.addCode("if (orderArg == null) return $L;\n", base);
                 builder.addStatement("$T field = ($T) orderArg.get($S)", String.class, String.class, arg.sortFieldName());
@@ -2373,37 +2371,6 @@ public final class MultiTablePolymorphicEmitter {
                 builder.addCode("$<");
                 builder.addCode("};\n");
             }
-            case PolymorphicOrdering.Surface.Argument arg -> {
-                // A list-valued argument carries one direction per element, so there is no single
-                // direction to reverse: the tiebreakers stay ascending.
-                builder.addStatement("$T<$T<$T, $T>> orderArgs = env.getArgument($S)",
-                    LIST, MAP, String.class, Object.class, arg.name());
-                builder.addCode("if (orderArgs == null || orderArgs.isEmpty()) return $L;\n", base);
-                builder.addStatement("$T<$T<?>> sortParts = new $T<>()", ARRAY_LIST, SORT_FIELD, ARRAY_LIST);
-                builder.addStatement("$T<$T> colParts = new $T<>()", ARRAY_LIST, fieldWildcard, ARRAY_LIST);
-                builder.beginControlFlow("for ($T<$T, $T> entry : orderArgs)", MAP, String.class, Object.class);
-                builder.addStatement("boolean desc = $S.equals(entry.get($S))", "DESC", arg.directionFieldName());
-                builder.addCode("switch (($T) entry.get($S)) {\n", String.class, arg.sortFieldName());
-                builder.addCode("$>");
-                for (var order : ordering.namedOrders()) {
-                    builder.addCode("case $S -> {\n$>", order.name());
-                    var flip = order.uniformAsc() ? CodeBlock.of("desc") : null;
-                    for (var part : orderedParts(order, flip, false, ordering.slots(), keyArity)) {
-                        builder.addStatement("sortParts.add($L)", part.sort());
-                        builder.addStatement("colParts.add($L)", part.column());
-                    }
-                    builder.addCode("$<}\n");
-                }
-                builder.addCode("default -> { }\n");
-                builder.addCode("$<");
-                builder.addCode("}\n");
-                builder.endControlFlow();
-                for (var local : keyAndTieLocals(keyArity)) {
-                    builder.addStatement("sortParts.add($L.asc())", local);
-                    builder.addStatement("colParts.add($L)", local);
-                }
-                builder.addStatement("return new $T(sortParts, colParts)", resultClass);
-            }
         }
         return builder.build();
     }
@@ -2416,15 +2383,15 @@ public final class MultiTablePolymorphicEmitter {
     private record OrderedPart(CodeBlock sort, CodeBlock column) {}
 
     /**
-     * The sort terms of one declared order, optionally followed by the key-field /
-     * {@code __typename} tiebreakers. {@code flip} is the runtime-descending expression when the
+     * The sort terms of one declared order, followed by the key-field / {@code __typename}
+     * tiebreakers. {@code flip} is the runtime-descending expression when the
      * order is flipped by a runtime direction, else {@code null}. A declared slot sorts through
      * {@link no.sikt.graphitron.render.OrderByFragments#sortTerm}, so a nullable one sorts
      * {@code NULLS LAST}; the key and {@code __typename} tiebreakers are never {@code NULL} and state
      * no null placement.
      */
     private static List<OrderedPart> orderedParts(PolymorphicOrdering.SlotOrder order, CodeBlock flip,
-            boolean withTiebreakers, List<PolymorphicOrdering.Slot> slots, int keyArity) {
+            List<PolymorphicOrdering.Slot> slots, int keyArity) {
         var parts = new ArrayList<OrderedPart>();
         switch (order) {
             case PolymorphicOrdering.SlotOrder.OnSlots onSlots -> {
@@ -2433,11 +2400,9 @@ public final class MultiTablePolymorphicEmitter {
                     parts.add(new OrderedPart(no.sikt.graphitron.render.OrderByFragments.sortTerm(CodeBlock.of("$L", local),
                         entry.direction(), slots.get(entry.slotOrdinal()).nullable(), flip), CodeBlock.of("$L", local)));
                 }
-                if (withTiebreakers) {
-                    for (int i = 0; i < keyArity; i++) {
-                        parts.add(new OrderedPart(sortTerm(keyLocal(i), OrderBySpec.SortDirection.ASC, flip),
-                            CodeBlock.of("$L", keyLocal(i))));
-                    }
+                for (int i = 0; i < keyArity; i++) {
+                    parts.add(new OrderedPart(sortTerm(keyLocal(i), OrderBySpec.SortDirection.ASC, flip),
+                        CodeBlock.of("$L", keyLocal(i))));
                 }
             }
             case PolymorphicOrdering.SlotOrder.OnPrimaryKey key -> {
@@ -2447,10 +2412,8 @@ public final class MultiTablePolymorphicEmitter {
                 }
             }
         }
-        if (withTiebreakers) {
-            parts.add(new OrderedPart(sortTerm("tieField", OrderBySpec.SortDirection.ASC, flip),
-                CodeBlock.of("tieField")));
-        }
+        parts.add(new OrderedPart(sortTerm("tieField", OrderBySpec.SortDirection.ASC, flip),
+            CodeBlock.of("tieField")));
         return parts;
     }
 
@@ -2465,7 +2428,7 @@ public final class MultiTablePolymorphicEmitter {
      */
     private static CodeBlock orderResultExpr(PolymorphicOrdering.SlotOrder order, CodeBlock flip,
             ClassName resultClass, List<PolymorphicOrdering.Slot> slots, int keyArity) {
-        var parts = orderedParts(order, order.uniformAsc() ? flip : null, true, slots, keyArity);
+        var parts = orderedParts(order, order.uniformAsc() ? flip : null, slots, keyArity);
         var sorts = CodeBlock.join(parts.stream().map(OrderedPart::sort).toList(), ", ");
         var cols = CodeBlock.join(parts.stream().map(OrderedPart::column).toList(), ", ");
         return CodeBlock.of("new $T($T.of($L), $T.of($L))", resultClass, LIST, sorts, LIST, cols);
