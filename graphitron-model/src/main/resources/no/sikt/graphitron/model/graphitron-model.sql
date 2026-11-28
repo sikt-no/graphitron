@@ -13065,14 +13065,29 @@ UNION ALL
 -- configures: the marker reads every tenant the request may see with a statement graphitron writes,
 -- and a service is one call on one connection, which no frame runs once per tenant yet. Refused so
 -- the marker is never taken as a route a service does not run on.
+-- And one on a field with a @lookupKey argument, root or child alike, TENANT_FAN_OUT_ON_LOOKUP: a
+-- lookup answers one row per key, and read once per tenant it answers up to one per tenant per key.
+-- Keyed on the argument rather than the LOOKUP producer, which a table-bound child of a record-backed
+-- parent is too. One arm for both, the rule's chain being as deep as it may nest.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'TENANT_FAN_OUT_ON_SERVICE', CAST(NULL AS VARCHAR), 'fetchers'
+       CASE WHEN EXISTS (SELECT 1 FROM graphitron_producer p
+                          WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
+                            AND p.field_name = f.field_name AND p.kind = 'SERVICE')
+            THEN 'TENANT_FAN_OUT_ON_SERVICE' ELSE 'TENANT_FAN_OUT_ON_LOOKUP' END,
+       CAST(NULL AS VARCHAR), 'fetchers'
   FROM graphitron_directive_application da
   JOIN graphitron_field f
     ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
-  JOIN graphitron_producer p
-    ON p.graph_name = f.graph_name AND p.type_name = f.type_name AND p.field_name = f.field_name
- WHERE da.directive_name = 'tenantFanOut' AND p.kind = 'SERVICE'
+ WHERE da.directive_name = 'tenantFanOut'
+   AND (EXISTS (SELECT 1 FROM graphitron_producer p
+                 WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
+                   AND p.field_name = f.field_name AND p.kind = 'SERVICE')
+        OR EXISTS (SELECT 1 FROM graphitron_argument a
+                     JOIN graphitron_directive_application k
+                       ON k.graph_name = a.graph_name AND k.coordinate = a.coordinate
+                      AND k.directive_name = 'lookupKey'
+                    WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
+                      AND a.field_name = f.field_name))
 UNION ALL
 -- A paginated return on an insert, update or delete, at its @mutation: the write's rows are re-read
 -- by the keys it returned, which is not a page, as a @routine write's are.
@@ -26929,9 +26944,10 @@ COMMENT ON VIEW graphitron_field_target_entry_defect_rule IS 'One row the field 
 -- What a @lookupKey the keys above cannot state, at the application: a node id of a node on another
 -- table than the list reads, as the argument itself, or as a field of the input object it takes whose
 -- path's one foreign key does not carry every key position back to the list's table, either narrowing
--- by nothing; and a node id the keys do state, read off an input object's field, on a list below the
--- root, whose read does not decode it yet; and keys the list states but cannot join, more key columns
--- than a typed row holds.
+-- by nothing; an argument of a root lookup that binds no key of the table it reads at all; and a node
+-- id the keys do state, read off an input object's field, on a list below the root, whose read does
+-- not decode it yet; and keys the list states but cannot join, more key columns than a typed row
+-- holds.
 CREATE VIEW graphitron_occurrence_lookup_key_entry_defect_rule
   (graph_name, source_name, source_line, source_column, code, detail, stage) AS
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
@@ -26963,6 +26979,44 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE NOT EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
                     WHERE lk.graph_name = t.graph_name AND lk.coordinate = t.coordinate
                       AND lk.bound = t.bound AND lk.key_coordinate = i.coordinate)
+UNION ALL
+-- A @lookupKey argument of a root lookup that states no key at all, at the application: neither the
+-- argument nor any field of the input object it takes binds a column or a node id of the table the
+-- lookup reads, so the lookup would narrow by fewer keys than were written, or by none. Each argument
+-- is judged alone, so one missing among several keys is refused as all of them are. Read on the
+-- field's one table: a return over several tables is LOOKUP_KEY_ON_UNBOUND_TYPE's, and a node id of
+-- another table's node LOOKUP_KEY_OFF_TABLE's above. The detail is the table the lookup reads.
+SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
+       'LOOKUP_KEY_UNBOUND', t.bound, 'occurrence-lookup-keys'
+  FROM graphitron_occurrence_producer p
+  JOIN graphitron_occurrence_producer_result r ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
+  JOIN graphitron_occurrence_binding_table t
+    ON t.graph_name = r.graph_name AND t.coordinate = r.coordinate
+   AND t.table_source_name = r.table_source_name AND t.table_schema = r.table_schema
+   AND t.table_name = r.table_name
+  JOIN graphitron_occurrence k
+    ON k.graph_name = t.graph_name AND k.parent_coordinate = t.coordinate AND k.kind = 'FIELD_ARGUMENT'
+  JOIN graphql_directive_application da
+    ON da.graph_name = k.graph_name AND da.coordinate = k.element_coordinate
+   AND da.directive_name = 'lookupKey'
+ WHERE p.kind = 'LOOKUP' AND p.start = 'ROOT'
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
+                    WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
+                      AND x.recognized_by = 'TABLE')
+   -- No key of the argument's, itself or a field under it.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_lookup_key lk
+                     JOIN graphitron_occurrence ko
+                       ON ko.graph_name = lk.graph_name AND ko.coordinate = lk.key_coordinate
+                    WHERE lk.graph_name = t.graph_name AND lk.coordinate = t.coordinate
+                      AND lk.bound = t.bound AND ko.argument_coordinate = k.coordinate)
+   -- Not LOOKUP_KEY_OFF_TABLE's: no node id of another table at the argument or a field of it.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n
+                    WHERE n.graph_name = k.graph_name AND n.coordinate = k.coordinate AND n.bound <> t.bound)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence i
+                     JOIN graphitron_occurrence_node_id n
+                       ON n.graph_name = i.graph_name AND n.coordinate = i.coordinate AND n.bound <> t.bound
+                    WHERE i.graph_name = k.graph_name AND i.parent_coordinate = k.coordinate
+                      AND i.kind = 'INPUT_FIELD')
 UNION ALL
 -- A node id read off a field of the input object a @lookupKey argument takes, on a list below the
 -- root, at the application: a child's read hands the id to its one key column undecoded, or decodes
@@ -27001,11 +27055,11 @@ SELECT w.graph_name, w.source_name, w.source_line, w.source_column,
  GROUP BY w.graph_name, w.source_name, w.source_line, w.source_column
 UNION ALL
 -- A root @lookupKey read whose records are rows of no one table, at the field: a union or an
--- interface whose participants are told apart by their tables, or a type bound to no table. A lookup
--- narrows one table's rows by columns of it, and such a return has no one table for the keys to be
--- columns of. A node fetcher reads its rows by the id's type instead, a connection is
--- LOOKUP_KEY_ON_CONNECTION's, and a return whose participants a discriminator tells apart
--- LOOKUP_DISCRIMINATED_UNSUPPORTED's. The detail is the type returned.
+-- interface whose participants are told apart by their tables, an interface naming a @table of its
+-- own among them, or a type bound to no table. A lookup narrows one table's rows by columns of it,
+-- and such a return has no one table for the keys to be columns of. A node fetcher reads its rows by
+-- the id's type instead, a connection is LOOKUP_KEY_ON_CONNECTION's, and a return whose participants
+-- a discriminator tells apart LOOKUP_DISCRIMINATED_UNSUPPORTED's. The detail is the type returned.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
        'LOOKUP_KEY_ON_UNBOUND_TYPE', f.named_type, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer p
@@ -27014,7 +27068,11 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE p.kind = 'LOOKUP' AND p.start = 'ROOT'
-   AND r.table_name IS NULL AND (r.shape IS NULL OR r.shape <> 'CONNECTION')
+   AND (r.table_name IS NULL
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
+                    WHERE x.graph_name = p.graph_name AND x.coordinate = p.coordinate
+                      AND x.recognized_by = 'TABLE'))
+   AND (r.shape IS NULL OR r.shape <> 'CONNECTION')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
                     WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
@@ -34751,11 +34809,13 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('LOOKUP_KEY_NOT_IDENTIFYING', 'error', 'GRAPHITRON', 'GRAPHITRON_LOOKUP_KEY_NOT_IDENTIFYING',
    'A field below the root returning one table-bound object is looked up by keys that cover no key identifying a row of its table, its primary key or a unique key whose columns refuse NULL, so several rows could match the one value it returns: key it by such a key, or return a list.'),
   ('LOOKUP_KEY_ON_UNBOUND_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_LOOKUP_KEY_ON_UNBOUND_TYPE',
-   'A query-root field with a @lookupKey argument returns a type whose rows are those of no one table, a union or an interface whose participants are on tables of their own, or a type with no @table, and a lookup narrows one table''s rows by columns of it: return a @table type, or drop @lookupKey and filter the rows instead.'),
+   'A query-root field with a @lookupKey argument returns a type whose rows are those of no one table, a union or an interface whose participants are on tables of their own, even one naming a @table of its own, or a type with no @table, and a lookup narrows one table''s rows by columns of it: return a @table type, or drop @lookupKey and filter the rows instead.'),
   ('LOOKUP_DISCRIMINATED_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_LOOKUP_DISCRIMINATED_UNSUPPORTED',
    'A query-root field with a @lookupKey argument returns an interface whose participants a discriminator tells apart on its table, and the lookup handing each keyed row to its participant is not generated yet: drop @lookupKey and filter the rows instead, or look the rows up through a field returning one participant.'),
   ('LOOKUP_KEY_OFF_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_LOOKUP_KEY_OFF_TABLE',
    'A @lookupKey argument is a node id of a node on another table than the one the field reads, or takes an input object with such a field that no one foreign key from the field''s table carries back to its columns, so it unpacks into no key of the field''s rows and there is nothing for it to narrow by: drop @lookupKey, which leaves the id a filter through the foreign key, put the id in an input object the field''s table points from, or key on the field''s own node.'),
+  ('LOOKUP_KEY_UNBOUND', 'error', 'GRAPHITRON', 'GRAPHITRON_LOOKUP_KEY_UNBOUND',
+   'A @lookupKey argument of a query-root field binds no column or node id of the table the field reads, itself or through a field of the input object it takes, so the lookup would narrow by fewer keys than were written: name a column of that table with @field(name:), key the argument on the table''s own node with @nodeId, or drop @lookupKey and filter by the argument instead.'),
   ('LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED',
    'A @lookupKey argument on a field below the root takes an input object with a node id field, and a lookup below the root does not decode such an id yet, so its read would hand the id to the key column undecoded: take the node id as a top-level @nodeId argument, or key on a column, until child lookups decode it.'),
   ('LOOKUP_KEY_TOO_WIDE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_LOOKUP_KEY_TOO_WIDE_UNSUPPORTED',
@@ -34950,6 +35010,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A child @service under a global table reads a tenant''s rows by a key landing on the tenant column, so its parents would be grouped by the tenant each names, which is not generated for a service yet: read the rows with a field graphitron fetches, or move the service under a type whose rows a tenant holds.'),
   ('TENANT_FAN_OUT_ON_SERVICE', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_FAN_OUT_ON_SERVICE',
    'A @tenantFanOut marks a field a @service answers: the marker reads every tenant the request may see with a statement graphitron writes, and a service is called once, on one connection, which is not generated once per tenant yet. Remove the marker, or read the rows with a field graphitron fetches and mark that.'),
+  ('TENANT_FAN_OUT_ON_LOOKUP', 'error', 'GRAPHITRON', 'GRAPHITRON_TENANT_FAN_OUT_ON_LOOKUP',
+   'A @tenantFanOut marks a field with a @lookupKey argument: a lookup answers one row per key it is given, and read once per tenant the request may see it answers up to one row per tenant per key. Remove the marker, or drop @lookupKey and filter the rows by the argument instead.'),
   ('SESSION_PROJECTION_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SESSION_PROJECTION_PATH_UNSUPPORTED',
    'A table-bound type whose fields read the session through a @condition is selected by a node fetcher, the entity dispatch or the fetch of a multi-table or discriminated interface or union, and the generated read of a type whose projection reads the session does not hand it the connection yet on this path: reach the type through a field returning it, or read the session-reading field by a query of its own.'),
   ('TENANT_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_TENANT_SITE_UNSUPPORTED',

@@ -1,0 +1,5 @@
+Reported at the `@tenantFanOut` on a field with a xref:directives/lookupKey.adoc[`@lookupKey`] argument, a root field or one under an object.
+
+A lookup answers one row per key it is given. xref:directives/tenantFanOut.adoc[`@tenantFanOut`] reads every tenant the request may see, so each key could match a row in every tenant and the field would answer up to one row per tenant per key.
+
+*Instead.* Remove the marker, or drop `@lookupKey` and filter the rows by the argument, which a fan-out reads in every tenant. xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping] covers how a field is routed.

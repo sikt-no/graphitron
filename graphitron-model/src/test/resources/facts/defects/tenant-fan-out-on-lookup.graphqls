@@ -1,0 +1,33 @@
+# @tenantFanOut on a field with a @lookupKey argument, under the tenant column film_id: a lookup answers
+# one row per key it is given, and read once per tenant the request may see it answers up to one row
+# per tenant per key, so each such marker is refused at the marker, at the root and below it alike.
+# Query.fannedByTitle looks films up by title; Language.fannedFilmsByTitle narrows a language's films
+# by title, a child read inline whose producer is no lookup, so the refusal follows the argument.
+#
+# The near miss draws nothing: Language.films is fanned out and narrowed by no key.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Film @table(name: "film") {
+  title: String
+}
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+  fannedFilmsByTitle(title: [String!] @lookupKey @field(name: "title")): [Film]
+    @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+}
+
+type Query {
+  languages: [Language!]!
+  fannedByTitle(title: [String] @lookupKey @field(name: "title")): [Film] @tenantFanOut
+}
+
+# Each marker on a field a key narrows, and not the near miss.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'TENANT_FAN_OUT_ON_LOOKUP'", rows: """
+  code,                     coordinate
+  TENANT_FAN_OUT_ON_LOOKUP, Query.fannedByTitle
+  TENANT_FAN_OUT_ON_LOOKUP, Language.fannedFilmsByTitle
+  """)

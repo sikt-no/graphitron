@@ -98,7 +98,7 @@ public final class RootQuery {
 
     /** Why a root's fetcher is not emitted from the store yet. */
     public enum Reason {
-        /** Its rows may be several types', told apart by the table each is a row of, and it is a lookup over them. */
+        /** Its rows may be several types', and the store states no read of them it generates. */
         POLYMORPHIC,
         /**
          * Its rows are told apart by a discriminator, and a participant on a detail table of its own reads
@@ -612,11 +612,23 @@ public final class RootQuery {
                 : null;
             if (routine != null && routine.reason() != null) reason = routine.reason();
             else if (told != null && told.reason() != null) reason = told.reason();
-            // A discriminated lookup joins its keys' rows on the shared table, a source of its own.
-            else if (told != null && "LOOKUP".equals(at.kind())) reason = Reason.POLYMORPHIC;
+            // A discriminated lookup would join its keys' rows on the shared table, which the store
+            // refuses as LOOKUP_DISCRIMINATED_UNSUPPORTED.
+            else if (told != null && "LOOKUP".equals(at.kind())) {
+                throw new IllegalStateException("Graphitron generator bug (root lookup): the store states "
+                    + at.coordinate() + " a lookup of participants a discriminator tells apart, which"
+                    + " LOOKUP_DISCRIMINATED_UNSUPPORTED refuses");
+            }
             else if (at.table() == null || at.returnType() == null
                 || !(connection || routineRead || Boolean.TRUE.equals(row.value16()))
                 || !(connection || "RECORD_LIST".equals(at.shape()) || "SINGLE_RECORD".equals(at.shape()))) {
+                // A lookup returning a table type produces that table's records, a list or one; the
+                // store refuses a lookup returning anything else.
+                if ("LOOKUP".equals(at.kind()) && Boolean.TRUE.equals(row.value16())) {
+                    throw new IllegalStateException("Graphitron generator bug (root lookup): the store states "
+                        + at.coordinate() + " a lookup of " + at.returnType() + " producing " + at.shape()
+                        + ", where a lookup of a table type produces a list of its records or one");
+                }
                 reason = Reason.NOT_ONE_TABLE;
             }
             // A read across a tenant's tables and global ones is held back; a tenant's read the store
@@ -624,8 +636,15 @@ public final class RootQuery {
             else if ("ACROSS".equals(row.value12())) reason = Reason.TENANTED;
             else if ("TENANT".equals(row.value12()) && row.value20() == null) reason = Reason.TENANT_FAN_OUT;
             else if (Boolean.TRUE.equals(row.value13())) reason = Reason.PIVOT;
-            else if ("LOOKUP".equals(at.kind())) reason = lookups.getOrDefault(at.coordinate(), new Keys(List.of(),
-                Reason.NOT_ONE_TABLE)).reason();
+            // A lookup has no order of its own to hold it back: its list follows its keys, which the
+            // store refuses it without.
+            else if ("LOOKUP".equals(at.kind())) {
+                if (!lookups.containsKey(at.coordinate())) {
+                    throw new IllegalStateException("Graphitron generator bug (root lookup): the store states "
+                        + at.coordinate() + " a lookup and no key of it, where a @lookupKey argument binding no"
+                        + " key is refused as LOOKUP_KEY_UNBOUND");
+                }
+            }
             else if (Boolean.TRUE.equals(row.value15())) reason = Reason.SORT_KEY_NOT_A_COLUMN;
             else if (connection && !orders.containsKey(at.coordinate()) && !choices.containsKey(at.coordinate())) {
                 reason = Reason.NO_ORDER;
@@ -642,12 +661,17 @@ public final class RootQuery {
             // A routine read's rows are on the table its last step reaches, else on the routine's result.
             var table = routine != null ? routine.terminal() : tableRef(store, at.source(), at.schema(), at.table());
             var faceted = Boolean.TRUE.equals(row.value11()) ? facets.get(at.coordinate()) : List.<Facet>of();
+            boolean lookup = "LOOKUP".equals(at.kind());
+            if (lookup && table == null) {
+                throw new IllegalStateException("Graphitron generator bug (root lookup): the store states "
+                    + at.coordinate() + " a lookup of " + at.schema() + "." + at.table()
+                    + ", a table with no generated class, which the lookup's keys are read against");
+            }
             if (table == null || faceted == null) {
                 out.put(at.coordinate(), new NotYet(at.coordinate(), Reason.NOT_ONE_TABLE));
                 continue;
             }
             boolean list = connection || "RECORD_LIST".equals(at.shape());
-            boolean lookup = "LOOKUP".equals(at.kind());
             Integer pageSize = !connection ? null
                 : row.value18() != null ? row.value18() : ConnectionDefaults.defaultPageSize(maxPageSize);
             var bound = routine != null ? routine.terminalBound() : at.schema() + "." + at.table();
@@ -661,7 +685,7 @@ public final class RootQuery {
             }
             out.put(at.coordinate(), new Emitted(at.coordinate(), at.parentType(), at.fieldName(), at.returnType(),
                 table, list, list && !lookup ? orders.getOrDefault(at.coordinate(), List.of()) : List.of(),
-                signature, lookup ? lookups.get(at.coordinate()).keys() : List.of(),
+                signature, lookup ? lookups.get(at.coordinate()) : List.of(),
                 // A lookup has no order of its own: its list follows its keys.
                 lookup ? null : choices.get(at.coordinate()),
                 pageSize, told == null ? null : told.discriminated(), faceted,
@@ -815,8 +839,14 @@ public final class RootQuery {
         var graph = store.graphName();
         String coordinate = at.coordinate();
         boolean connection = pageSize != null;
-        if ("LOOKUP".equals(at.kind())
-                || !(connection || "RECORD_LIST".equals(at.shape()) || "SINGLE_RECORD".equals(at.shape()))) {
+        // A lookup over participants told apart by their tables has no one table for its keys, which
+        // the store refuses as LOOKUP_KEY_ON_UNBOUND_TYPE.
+        if ("LOOKUP".equals(at.kind())) {
+            throw new IllegalStateException("Graphitron generator bug (root lookup): the store states "
+                + coordinate + " a lookup over participants told apart by their tables, which"
+                + " LOOKUP_KEY_ON_UNBOUND_TYPE refuses");
+        }
+        if (!(connection || "RECORD_LIST".equals(at.shape()) || "SINGLE_RECORD".equals(at.shape()))) {
             return new NotYet(coordinate, Reason.POLYMORPHIC);
         }
         var x = GRAPHITRON_OCCURRENCE_PARTICIPANT;
@@ -1408,28 +1438,13 @@ public final class RootQuery {
     }
 
     /**
-     * A root lookup's keys in key order, none where the store does not state them whole, and the reason
-     * it holds the lookup back, {@code null} where it does not.
-     */
-    private record Keys(List<LookupArg> keys, Reason reason) {}
-
-    /** Each root lookup's keys the store states whole, by occurrence. */
-    static Map<String, List<LookupArg>> statedLookupKeys(StoreHandle store) {
-        var out = new LinkedHashMap<String, List<LookupArg>>();
-        lookups(store).forEach((coordinate, keys) -> {
-            if (!keys.keys().isEmpty()) out.put(coordinate, keys.keys());
-        });
-        return out;
-    }
-
-    /**
      * Each root lookup's keys, an argument at a time in declaration order: a scalar {@code @lookupKey}
      * argument binding a column of the field's own table, an input object whose key fields each bind
      * one or are a node id decoded to its node's key columns and landing on the field's table, or a
-     * node id decoded to its node's key columns there. A lookup the store states no whole keys for
-     * keeps none.
+     * node id decoded to its node's key columns there. Every key is stated whole: the store refuses a
+     * lookup with a key it cannot state, so one it states in part is a generator bug.
      */
-    private static Map<String, Keys> lookups(StoreHandle store) {
+    static Map<String, List<LookupArg>> lookups(StoreHandle store) {
         var lk = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         var ko = GRAPHITRON_OCCURRENCE.as("ko");
@@ -1440,8 +1455,6 @@ public final class RootQuery {
         var c = SQL_COLUMN;
         var decodes = lookupDecodes(store);
         var keys = new LinkedHashMap<String, List<LookupArg>>();
-        var held = new LinkedHashMap<String, Reason>();
-        var broken = new java.util.HashSet<String>();
         store.dsl()
             .select(lk.COORDINATE, lk.KEY_KIND, lk.FIELD_ORDINAL, field(lk.KEY_BOUND.eq(lk.BOUND)), a.ARGUMENT_NAME,
                 a.IS_LIST, ko.NAME, lk.KEY_COORDINATE, cv.CONVERSION, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE,
@@ -1465,9 +1478,9 @@ public final class RootQuery {
                 // An input object's node id lands on the field's table through the columns its decode
                 // states, wherever its node is; every other key binds a column of the field's own table.
                 if (!(nodeId && field) && !Boolean.TRUE.equals(row.value4())) {
-                    held.putIfAbsent(coordinate, Reason.NOT_ONE_TABLE);
-                    broken.add(coordinate);
-                    return;
+                    throw new IllegalStateException("Graphitron generator bug (lookup key): the store states "
+                        + row.value8() + " a key of " + coordinate + " bound off the lookup's table, which the"
+                        + " lookup key rule admits only for an input object's node id; the two have drifted");
                 }
                 var args = keys.computeIfAbsent(coordinate, k -> new ArrayList<>());
                 String argument = row.value5();
@@ -1476,9 +1489,9 @@ public final class RootQuery {
                 if (nodeId) {
                     var decode = decodes.get(List.of(coordinate, row.value8()));
                     if (decode == null) {
-                        held.putIfAbsent(coordinate, Reason.NOT_ONE_TABLE);
-                        broken.add(coordinate);
-                        return;
+                        throw new IllegalStateException("Graphitron generator bug (lookup key): the store states "
+                            + row.value8() + " a node id key of " + coordinate + " and no decode of it, which a node"
+                            + " with a type id on a table with a generated class has");
                     }
                     if (!field) {
                         args.add(new LookupArg.NodeId(argument, list, decode.decode()));
@@ -1487,9 +1500,9 @@ public final class RootQuery {
                     key = new FieldKey.NodeId(row.value7(), decode.decode(), decode.targetColumns());
                 } else {
                     if (row.value10() == null || row.value9() == null) {
-                        held.putIfAbsent(coordinate, Reason.NOT_ONE_TABLE);
-                        broken.add(coordinate);
-                        return;
+                        throw new IllegalStateException("Graphitron generator bug (lookup key): the store states "
+                            + row.value8() + " a column key of " + coordinate + " and no conversion of its"
+                            + " value onto the column");
                     }
                     var column = new ColumnRef(row.value10(), row.value11(), row.value12(), row.value13());
                     if (!field) {
@@ -1507,10 +1520,8 @@ public final class RootQuery {
                     args.add(new LookupArg.Fields(argument, list, List.of(key)));
                 }
             });
-        var out = new LinkedHashMap<String, Keys>();
-        keys.forEach((coordinate, list) -> out.put(coordinate,
-            new Keys(broken.contains(coordinate) ? List.of() : List.copyOf(list), held.get(coordinate))));
-        held.forEach((coordinate, reason) -> out.putIfAbsent(coordinate, new Keys(List.of(), reason)));
+        var out = new LinkedHashMap<String, List<LookupArg>>();
+        keys.forEach((coordinate, list) -> out.put(coordinate, List.copyOf(list)));
         return out;
     }
 

@@ -1,8 +1,9 @@
 # What a @lookupKey asks that no key can state: a lookup on a field returning a connection, which
 # pages where the keys answer one row each; a lookup on a field below the root returning one value by
-# a column that identifies no row, which several rows could match; and a node id argument of a node on
-# another table than the field reads, which unpacks into no key of its rows. Each is refused at the
-# application. Beside them the near misses: a single child looked up by its table's primary key, a
+# a column that identifies no row, which several rows could match; a node id argument of a node on
+# another table than the field reads, which unpacks into no key of its rows; and a root key binding no
+# column of the field's table at all, which the lookup would leave out of its keys. Each is refused at
+# the application. Beside them the near misses: a single child looked up by its table's primary key, a
 # single-valued lookup at the root and a node id of the field's own node, all keys; an input object's
 # node id of another table's node, carried back through the foreign key, is a key too, stated in
 # scenarios/inline-list-lookup-key.
@@ -31,6 +32,10 @@ type Query {
     filmsPaged(film_id: [Int] @lookupKey @field(name: "film_id")): [Film] @asConnection
 
     customersByStore(store: [ID] @nodeId(typeName: "Store") @lookupKey): [Customer]
+    # film_id is a key; language names a column of language, the table its path ends at, and none of
+    # film's, so it would narrow nothing.
+    filmsByKeyAndLanguage(film_id: [Int] @lookupKey @field(name: "film_id"),
+        language: [String] @lookupKey @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])): [Film]
 
     filmByKey(film_id: Int! @lookupKey @field(name: "film_id")): Film
     filmsById(id: [ID] @nodeId(typeName: "Film") @lookupKey): [Film]
@@ -56,9 +61,10 @@ type AddressRow @table(name: "address") {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
   source_line, code,                       detail
-  26,          LOOKUP_KEY_NOT_IDENTIFYING, public.film
-  31,          LOOKUP_KEY_ON_CONNECTION,
-  33,          LOOKUP_KEY_OFF_TABLE,       public.store
+  27,          LOOKUP_KEY_NOT_IDENTIFYING, public.film
+  32,          LOOKUP_KEY_ON_CONNECTION,
+  34,          LOOKUP_KEY_OFF_TABLE,       public.store
+  38,          LOOKUP_KEY_UNBOUND,         public.film
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", rows: """
@@ -68,6 +74,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_lookup_key", rows: 
   Film.sequelByTitle, public.film, Film.sequelByTitle(title:), public.film, COLUMN, 0,              -1
   Query.filmsPaged, public.film, Query.filmsPaged(film_id:), public.film, COLUMN,   0,                -1
   Query.filmByKey,  public.film, Query.filmByKey(film_id:),  public.film, COLUMN,   0,                -1
+  Query.filmsByKeyAndLanguage, public.film, Query.filmsByKeyAndLanguage(film_id:), public.film, COLUMN, 0, -1
   Query.filmsById,  public.film, Query.filmsById(id:),       public.film, NODE_ID,  0,                -1
   """)
 

@@ -12,8 +12,9 @@
 #
 # A lookup narrows one table's rows by columns of it. Query.filmsByKey looks films up by film_id, the
 # near miss; Query.castByKey returns the union, whose participants are on two tables, and
-# Query.summariesByKey a type with no @table: each LOOKUP_KEY_ON_UNBOUND_TYPE, at the field, naming
-# the type returned. Query.contentByKey looks up the interface a discriminator tells apart on content,
+# Query.summariesByKey a type with no @table, and Query.creditsByKey an interface naming a @table of
+# its own whose participants are still told apart by their tables: each LOOKUP_KEY_ON_UNBOUND_TYPE, at
+# the field, naming the type returned. Query.contentByKey looks up the interface a discriminator tells apart on content,
 # which is not generated yet: LOOKUP_DISCRIMINATED_UNSUPPORTED. Query.content reads the same interface
 # with no lookup, the near miss.
 #
@@ -45,6 +46,10 @@ type Actor @table(name: "actor") {
 union Cast = Film | Actor
 
 type Summary { title: String }
+
+interface Credit @table(name: "film") { lastUpdate: String @field(name: "last_update") }
+type FilmCredit implements Credit @table(name: "film") { lastUpdate: String @field(name: "last_update") }
+type ActorCredit implements Credit @table(name: "actor") { lastUpdate: String @field(name: "last_update") }
 
 interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
   contentId: Int!    @field(name: "CONTENT_ID")
@@ -105,6 +110,7 @@ type Query {
   filmsByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Film!]!
   castByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Cast!]!
   summariesByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Summary!]!
+  creditsByKey(film_id: [Int!] @lookupKey @field(name: "film_id")): [Credit!]!
   content: [Content!]!
   contentByKey(contentId: [Int!] @lookupKey @field(name: "content_id")): [Content!]!
 
@@ -124,6 +130,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Query.castByKey,           LOOKUP_KEY_ON_UNBOUND_TYPE,             Cast
   Query.castByLanguage,      SORT_KEY_ACROSS_PARTICIPANTS,           PATH
   Query.contentByKey,        LOOKUP_DISCRIMINATED_UNSUPPORTED,       Content
+  Query.creditsByKey,        LOOKUP_KEY_ON_UNBOUND_TYPE,             Credit
   Query.summariesByKey,      LOOKUP_KEY_ON_UNBOUND_TYPE,             Summary
   Query.translations,        PIVOT_AT_ROOT,                          Query.translations
   """)

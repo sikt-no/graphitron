@@ -28,7 +28,7 @@ class RootLookupKeysTest {
 
     @BeforeAll
     static void read() {
-        stated = FACTS.read("scenarios/inline-list-lookup-key", graph -> RootQuery.statedLookupKeys(graph.handle()));
+        stated = FACTS.read("scenarios/inline-list-lookup-key", graph -> RootQuery.lookups(graph.handle()));
     }
 
     @Test
