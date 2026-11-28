@@ -2202,10 +2202,10 @@ stage inserted from one view. A rule splits into files its stage runs in turn, a
 table, which is also how a rule still a view leaves the schema. `ViewComplexityTest` holds the
 ceiling, and it falls only when the rules above it are split, never by an exception.
 
-* **The entry-defect rules are one file per code** `blocked`, on "The wide arms of the deepest entry-defect rules are six wide".
-  The 37 deeper than three, then the rest, each split into a file per code or small family in its
-  stage's folder, the ceiling lowered as each batch lands. A wide arm is narrowed before it is split
-  off, since as a file of its own it pays the whole join search.
+* **The entry-defect rules are one file per code** `open`. The 37 deeper than three, then the rest,
+  each split into a file per code or small family in its stage's folder, the ceiling lowered as each
+  batch lands. A wide arm is narrowed before it is split off, since as a file of its own it pays the
+  whole join search.
 * **The other rules deeper than three are one file per arm** `open`. The 11 whose arms each state
   one kind of row, a reach round's starting sets or a binding's ways to its table among them, split
   per arm in their stage's folder.
@@ -2236,11 +2236,6 @@ stores. On 2026-11-28, of the 318 views and rule files, 46 hold a block wider th
 12 at eight, 4 at nine, 5 at ten, 4 at eleven and 4 at twelve. `ViewComplexityTest` holds the
 ceiling, at twelve today, and it falls a batch at a time, never by an exception.
 
-* **The wide arms of the deepest entry-defect rules are six wide** `open`. The arms that split into
-  the costliest files of the held depth-seven batch: `REREAD_OF_DELETED_ROWS` in the producer rule,
-  `NODE_ID_LANDS_ON_TABLE`, the written pair and the whole-to-slot arms in the node id landing rule,
-  and `SERVICE_KEY_OFF_OBJECT_UNSUPPORTED` in the depth rule. Each paid the whole join search as a
-  statement of its own, which is why that batch made a capture slower.
 * **The rules twelve wide are six wide** `open`. The occurrence node id shape rule and the
   participant, routine write and service return entry-defect rules.
 * **The rules nine to eleven wide are six wide** `open`. The 13 rules from the binding extraction
@@ -2250,7 +2245,7 @@ ceiling, at twelve today, and it falls a batch at a time, never by an exception.
 * **The rules eight wide are six wide** `open`. The 12, among them the entry defect site view every
   reader of a defect goes through.
 * **The rules seven wide are six wide** `open`. The 17, the costliest to prepare block for block.
-* **The gate holds every rule at six tables** `blocked`, on "The wide arms of the deepest entry-defect rules are six wide" and "The rules twelve wide are six wide" and "The rules nine to eleven wide are six wide" and "The rules eight wide are six wide" and "The rules seven wide are six wide".
+* **The gate holds every rule at six tables** `blocked`, on "The rules twelve wide are six wide" and "The rules nine to eleven wide are six wide" and "The rules eight wide are six wide" and "The rules seven wide are six wide".
   `ViewComplexityTest`'s join ceiling is 6, in the commit that narrows the last rule above it.
 
 ### The store knows whether an artifact can go stale `open`

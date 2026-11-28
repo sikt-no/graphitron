@@ -22622,10 +22622,8 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
-  JOIN graphitron_node n
-    ON n.graph_name = cl.graph_name AND n.type_name = cl.named
   JOIN graphitron_tabletype nt
-    ON nt.graph_name = n.graph_name AND nt.type_name = n.type_name
+    ON nt.graph_name = cl.graph_name AND nt.type_name = cl.named
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate
   JOIN graphitron_path p
@@ -22635,6 +22633,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
     ON jp.graph_name = p.graph_name AND jp.coordinate = p.coordinate
    AND jp.target_type = p.target_type
  WHERE cl.kind = 'NODE_ID' AND da.source_line IS NOT NULL
+   AND EXISTS (SELECT 1 FROM graphitron_node n WHERE n.graph_name = cl.graph_name AND n.type_name = cl.named)
    AND NOT (jp.target_source_name = nt.table_source_name AND jp.target_schema = nt.table_schema
             AND jp.target_table = nt.table_name)
  GROUP BY da.graph_name, da.source_name, da.source_line, da.source_column
@@ -22653,10 +22652,8 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
-  JOIN graphitron_node n
-    ON n.graph_name = cl.graph_name AND n.type_name = cl.named
   JOIN graphitron_tabletype nt
-    ON nt.graph_name = n.graph_name AND nt.type_name = n.type_name
+    ON nt.graph_name = cl.graph_name AND nt.type_name = cl.named
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate
   JOIN graphitron_path p
@@ -22665,6 +22662,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
     ON jp.graph_name = p.graph_name AND jp.coordinate = p.coordinate
    AND jp.target_type = p.target_type
  WHERE cl.kind = 'NODE_ID' AND da.source_line IS NOT NULL
+   AND EXISTS (SELECT 1 FROM graphitron_node n WHERE n.graph_name = cl.graph_name AND n.type_name = cl.named)
    AND NOT (jp.target_source_name = nt.table_source_name AND jp.target_schema = nt.table_schema
             AND jp.target_table = nt.table_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application dc
@@ -22717,26 +22715,27 @@ UNION ALL
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
        'NODE_ID_LANDS_ON_TABLE', MIN(bc.record_schema || '.' || bc.record_table), 'occurrence-builds'
-  FROM graphitron_occurrence_node_id_slot s
-  JOIN graphitron_occurrence_node_id_slot_record sr
-    ON sr.graph_name = s.graph_name AND sr.coordinate = s.coordinate AND sr.class_name = s.slot
+  FROM graphitron_occurrence_node_id_slot_record sr
   JOIN graphitron_occurrence_built_class bc
     ON bc.graph_name = sr.graph_name AND bc.coordinate = sr.parent_coordinate
    AND bc.class_name = sr.class_name
   JOIN graphitron_occurrence_node_id k
-    ON k.graph_name = s.graph_name AND k.coordinate = s.coordinate AND k.position = 0
-  JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
+    ON k.graph_name = sr.graph_name AND k.coordinate = sr.coordinate AND k.position = 0
+  JOIN graphitron_occurrence o ON o.graph_name = sr.graph_name AND o.coordinate = sr.coordinate
   LEFT JOIN graphitron_directive_application da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   LEFT JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
- WHERE COALESCE(da.source_line, el.source_line) IS NOT NULL AND s.slot_shape <> 'MISMATCH'
+ WHERE COALESCE(da.source_line, el.source_line) IS NOT NULL
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_slot s
+                WHERE s.graph_name = sr.graph_name AND s.coordinate = sr.coordinate AND s.slot = sr.class_name
+                  AND s.slot_shape <> 'MISMATCH')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
                     WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
                       AND k2.bound <> k.bound)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
-                    WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate AND d.slot = s.slot)
+                    WHERE d.graph_name = sr.graph_name AND d.coordinate = sr.coordinate AND d.slot = sr.class_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_path p
                      JOIN graphitron_join_path jp
                        ON jp.graph_name = p.graph_name AND jp.coordinate = p.coordinate
@@ -24310,14 +24309,16 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
     ON o.graph_name = pp.graph_name AND o.parent_coordinate = pp.coordinate
   JOIN graphitron_occurrence_producer cp
     ON cp.graph_name = o.graph_name AND cp.coordinate = o.coordinate
-  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
-  JOIN graphitron_tabletype b
-    ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
   JOIN graphql_ast_element_entry el
-    ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
+    ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE pp.kind = 'DELETE' AND cp.start = 'CHILD' AND cp.kind IN ('SELECT', 'LOOKUP')
+   AND EXISTS (SELECT 1 FROM graphitron_field f
+                 JOIN graphitron_field_target ft
+                   ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name
+                  AND ft.field_name = f.field_name
+                 JOIN graphitron_tabletype b
+                   ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
+                WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate)
 UNION ALL
 -- An input object reached again inside itself under a class a call builds, at the input field that
 -- reaches it again: the occurrences stop there, so building the class would drop the nested value
@@ -24368,16 +24369,15 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence o ON o.graph_name = m.graph_name AND o.coordinate = m.coordinate
   JOIN graphitron_occurrence_input_type it
     ON it.graph_name = o.graph_name AND it.coordinate = o.coordinate AND it.type_kind = 'ENUM'
-  JOIN code_graph_class g
-    ON g.graph_name = m.graph_name AND g.class_name = COALESCE(ws.element_class, ws.erased_class)
   JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE m.stated_by = 'SERVICE'
-   AND EXISTS (SELECT 1 FROM code_enum_constant k0
-                WHERE k0.source_name = g.source_name AND k0.class_name = g.class_name)
-   AND NOT EXISTS (SELECT 1 FROM code_enum_constant k
-                    WHERE k.source_name = g.source_name AND k.class_name = g.class_name
-                      AND k.constant_name = v.runtime_name)
+   AND EXISTS (SELECT 1 FROM code_graph_class g
+                 JOIN code_enum_constant k0 ON k0.source_name = g.source_name AND k0.class_name = g.class_name
+                WHERE g.graph_name = m.graph_name AND g.class_name = COALESCE(ws.element_class, ws.erased_class)
+                  AND NOT EXISTS (SELECT 1 FROM code_enum_constant k
+                                   WHERE k.source_name = g.source_name AND k.class_name = g.class_name
+                                     AND k.constant_name = v.runtime_name))
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- A node fetcher with no argument it decodes, at the field's declaration: a query-root field
@@ -30474,8 +30474,7 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
        'SERVICE_KEY_OFF_OBJECT_UNSUPPORTED', mp.element_class, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
-  JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-  JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
+  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
   JOIN graphitron_occurrence_call_parameter cp
     ON cp.graph_name = p.graph_name AND cp.coordinate = p.coordinate AND cp.fill = 'SOURCE'
   JOIN graphitron_occurrence_call_method cm
@@ -30487,8 +30486,10 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
    AND REGEXP_LIKE(mp.element_class, '^org\.jooq\.(Record|Row)[0-9]+$')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift l
                     WHERE l.graph_name = p.graph_name AND l.coordinate = p.coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
-                    WHERE tt.graph_name = f.graph_name AND tt.type_name = f.type_name)
+   AND EXISTS (SELECT 1 FROM graphitron_field f
+                WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
+                                   WHERE tt.graph_name = f.graph_name AND tt.type_name = f.type_name))
 UNION ALL
 -- A child @service on a type with no table under which the batch has no key, no lift stated for it,
 -- at the field's definition, the code by what the method takes and what the parent holds: under a
