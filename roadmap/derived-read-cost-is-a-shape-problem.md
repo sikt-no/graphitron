@@ -2245,7 +2245,15 @@ ceiling, at twelve today, and it falls a batch at a time, never by an exception.
 * **The rules eight wide are six wide** `open`. The 12, among them the entry defect site view every
   reader of a defect goes through.
 * **The rules seven wide are six wide** `open`. The 17, the costliest to prepare block for block.
-* **The gate holds every rule at six tables** `blocked`, on "The rules twelve wide are six wide" and "The rules nine to eleven wide are six wide" and "The rules eight wide are six wide" and "The rules seven wide are six wide".
+* **Whether an id is under an override or a lookup key is stored once** `open`. The node id landing
+  rule writes "not under an override or @lookupKey", the overridden relation and the hop to a
+  lookup key, four times; a fact several arms build on is stored by the stage that owns it.
+* **A path's join path is stored at its occurrence** `open`. `graphitron_path` joined to
+  `graphitron_join_path` on the target type recurs three times in the node id landing rule, and
+  each reader pays both inputs.
+* **Whether a field's type is a table is stored once** `open`. The field, its target and the table
+  type are joined to ask it in the producer and fetcher rules alike.
+* **The gate holds every rule at six tables** `blocked`, on "Whether an id is under an override or a lookup key is stored once" and "A path's join path is stored at its occurrence" and "Whether a field's type is a table is stored once" and "The rules twelve wide are six wide" and "The rules nine to eleven wide are six wide" and "The rules eight wide are six wide" and "The rules seven wide are six wide".
   `ViewComplexityTest`'s join ceiling is 6, in the commit that narrows the last rule above it.
 
 ### The store knows whether an artifact can go stale `open`
