@@ -2429,7 +2429,7 @@ CREATE TABLE graphitron_ast_argmapping_pair_entry (
   path_index     INT,
   root_name     VARCHAR GENERATED ALWAYS AS (REGEXP_REPLACE(bound_to, '\..*$', '')),
   head_path     VARCHAR GENERATED ALWAYS AS
-                  (CASE WHEN POSITION('.', bound_to) = 0 THEN NULL
+                  (CASE WHEN POSITION('.' IN bound_to) = 0 THEN NULL
                         ELSE REGEXP_REPLACE(bound_to, '\.[^.]*$', '') END),
   tail_name     VARCHAR GENERATED ALWAYS AS (REGEXP_REPLACE(bound_to, '^.*\.', '')),
   tail_name_upper VARCHAR GENERATED ALWAYS AS (UPPER(REGEXP_REPLACE(bound_to, '^.*\.', ''))),
@@ -4431,17 +4431,17 @@ CREATE TABLE graphitron_occurrence (
   element_coordinate_ref VARCHAR,
   -- The ancestors, each a function of the coordinate's grammar rather than a fact a writer states.
   parent_coordinate      VARCHAR GENERATED ALWAYS AS (CASE
-    WHEN POSITION('(', coordinate) = 0 THEN
+    WHEN POSITION('(' IN coordinate) = 0 THEN
       CASE WHEN CHAR_LENGTH(coordinate) - CHAR_LENGTH(REPLACE(coordinate, '.', '')) > 1
            THEN REGEXP_REPLACE(coordinate, '\.[^.]+$', '') END
-    WHEN POSITION('.', SUBSTRING(coordinate, POSITION('(', coordinate))) = 0
-      THEN SUBSTRING(coordinate, 1, POSITION('(', coordinate) - 1)
+    WHEN POSITION('.' IN SUBSTRING(coordinate, POSITION('(' IN coordinate))) = 0
+      THEN SUBSTRING(coordinate, 1, POSITION('(' IN coordinate) - 1)
     ELSE REGEXP_REPLACE(coordinate, '\.[^.]+:\)$', ':)') END),
   field_coordinate       VARCHAR GENERATED ALWAYS AS (CASE
-    WHEN POSITION('(', coordinate) = 0 THEN coordinate
-    ELSE SUBSTRING(coordinate, 1, POSITION('(', coordinate) - 1) END),
+    WHEN POSITION('(' IN coordinate) = 0 THEN coordinate
+    ELSE SUBSTRING(coordinate, 1, POSITION('(' IN coordinate) - 1) END),
   argument_coordinate    VARCHAR GENERATED ALWAYS AS (CASE
-    WHEN POSITION('(', coordinate) = 0 THEN NULL
+    WHEN POSITION('(' IN coordinate) = 0 THEN NULL
     ELSE REGEXP_REPLACE(coordinate, '\(([^.:]+)[.:].*$', '($1:)') END),
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -4684,8 +4684,8 @@ CREATE TABLE graphitron_argmapping_pair (
     (CHAR_LENGTH(REGEXP_REPLACE(bound_to, '^\$result\.', '')) - CHAR_LENGTH(REPLACE(REGEXP_REPLACE(bound_to, '^\$result\.', ''), '.', '')) + 1) NOT NULL,
   path_head      VARCHAR   GENERATED ALWAYS AS (REGEXP_REPLACE(REGEXP_REPLACE(bound_to, '^\$result\.', ''), '\..*$', '')) NOT NULL,
   path_rest      VARCHAR   GENERATED ALWAYS AS
-    (CASE WHEN POSITION('.', REGEXP_REPLACE(bound_to, '^\$result\.', '')) = 0 THEN ''
-          ELSE SUBSTRING(REGEXP_REPLACE(bound_to, '^\$result\.', ''), POSITION('.', REGEXP_REPLACE(bound_to, '^\$result\.', '')) + 1) END) NOT NULL,
+    (CASE WHEN POSITION('.' IN REGEXP_REPLACE(bound_to, '^\$result\.', '')) = 0 THEN ''
+          ELSE SUBSTRING(REGEXP_REPLACE(bound_to, '^\$result\.', ''), POSITION('.' IN REGEXP_REPLACE(bound_to, '^\$result\.', '')) + 1) END) NOT NULL,
   source_name    VARCHAR   NOT NULL,
   source_line    INT       NOT NULL,
   source_column  INT       NOT NULL,
@@ -4857,8 +4857,8 @@ CREATE VIEW graphitron_argmapping_step_next_rule
 SELECT s.graph_name, s.coordinate, s.directive_name, s.ordinal, s.owner, s.target_kind, s.target_name,
        s.call_coordinate,
        s.consumed + 1, s.bound_to, s.segments,
-       CASE WHEN POSITION('.', s.rest) = 0 THEN ''
-            ELSE SUBSTRING(s.rest, POSITION('.', s.rest) + 1) END,
+       CASE WHEN POSITION('.' IN s.rest) = 0 THEN ''
+            ELSE SUBSTRING(s.rest, POSITION('.' IN s.rest) + 1) END,
        o.coordinate, s.repeats_own_name, s.consumed, s.touched_at
   FROM graphitron_argmapping_step s
   JOIN graphitron_occurrence o
@@ -4870,8 +4870,8 @@ UNION ALL
 SELECT s.graph_name, s.coordinate, s.directive_name, s.ordinal, s.owner, s.target_kind, s.target_name,
        s.call_coordinate,
        s.consumed + 1, s.bound_to, s.segments,
-       CASE WHEN POSITION('.', s.rest) = 0 THEN ''
-            ELSE SUBSTRING(s.rest, POSITION('.', s.rest) + 1) END,
+       CASE WHEN POSITION('.' IN s.rest) = 0 THEN ''
+            ELSE SUBSTRING(s.rest, POSITION('.' IN s.rest) + 1) END,
        o.coordinate, s.repeats_own_name, s.consumed, s.touched_at
   FROM graphitron_argmapping_step s
   JOIN graphitron_occurrence o
@@ -4882,8 +4882,8 @@ UNION ALL
 SELECT s.graph_name, s.coordinate, s.directive_name, s.ordinal, s.owner, s.target_kind, s.target_name,
        s.call_coordinate,
        s.consumed + 1, s.bound_to, s.segments,
-       CASE WHEN POSITION('.', s.rest) = 0 THEN ''
-            ELSE SUBSTRING(s.rest, POSITION('.', s.rest) + 1) END,
+       CASE WHEN POSITION('.' IN s.rest) = 0 THEN ''
+            ELSE SUBSTRING(s.rest, POSITION('.' IN s.rest) + 1) END,
        o.coordinate, s.repeats_own_name, s.consumed, s.touched_at
   FROM graphitron_argmapping_step s
   JOIN graphitron_occurrence so ON so.graph_name = s.graph_name AND so.coordinate = s.step_coordinate
@@ -8507,7 +8507,7 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
          'CONTEXT_SITE_UNSUPPORTED', p.bound_to
     FROM graphitron_ast_argmapping_pair_entry p
    WHERE p.target_kind = 'NAME' AND p.bound_to LIKE '$context.%'
-     AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.', SUBSTRING(p.bound_to, 10)) = 0
+     AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.' IN SUBSTRING(p.bound_to, 10)) = 0
      AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site s
                       WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
                         AND s.source_line = p.source_line AND s.source_column = p.source_column
@@ -8523,7 +8523,7 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
     FROM graphitron_ast_argmapping_pair_entry p
    WHERE p.bound_to LIKE '$context.%'
      AND (p.target_kind <> 'NAME' OR CHAR_LENGTH(p.bound_to) = 9
-          OR POSITION('.', SUBSTRING(p.bound_to, 10)) > 0)
+          OR POSITION('.' IN SUBSTRING(p.bound_to, 10)) > 0)
   UNION ALL
   (
   -- $scope.<member> naming no member of the field's scope. The detail is the member written.
@@ -8725,7 +8725,7 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
        'CONTEXT_SITE_UNSUPPORTED', p.bound_to
   FROM graphitron_ast_argmapping_pair_entry p
  WHERE p.target_kind = 'NAME' AND p.bound_to LIKE '$context.%'
-   AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.', SUBSTRING(p.bound_to, 10)) = 0
+   AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.' IN SUBSTRING(p.bound_to, 10)) = 0
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site s
                     WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
                       AND s.source_line = p.source_line AND s.source_column = p.source_column
@@ -8741,7 +8741,7 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
   FROM graphitron_ast_argmapping_pair_entry p
  WHERE p.bound_to LIKE '$context.%'
    AND (p.target_kind <> 'NAME' OR CHAR_LENGTH(p.bound_to) = 9
-        OR POSITION('.', SUBSTRING(p.bound_to, 10)) > 0)
+        OR POSITION('.' IN SUBSTRING(p.bound_to, 10)) > 0)
 UNION ALL
 (
 -- $scope.<member> naming no member of the field's scope. The detail is the member written.
@@ -8794,7 +8794,7 @@ WITH written (graph_name, coordinate, directive_name, ordinal, owner, parameter_
       ON s.graph_name = p.graph_name AND s.source_name = p.source_name
      AND s.source_line = p.source_line AND s.source_column = p.source_column
    WHERE p.target_kind = 'NAME' AND p.bound_to LIKE '$context.%'
-     AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.', SUBSTRING(p.bound_to, 10)) = 0
+     AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.' IN SUBSTRING(p.bound_to, 10)) = 0
      AND EXISTS (SELECT 1 FROM graphitron_code_reference r
                   WHERE r.graph_name = s.graph_name AND r.coordinate = s.coordinate
                     AND r.directive_name = s.directive_name AND r.ordinal = s.ordinal
@@ -13533,9 +13533,9 @@ CREATE VIEW graphitron_outbox_target_rule
    payload_kind) AS
 WITH named (graph_name, namespace_part, name_part) AS (
   SELECT b.graph_name,
-         CASE WHEN POSITION('.', b.table_name) = 0 THEN CAST(NULL AS VARCHAR)
+         CASE WHEN POSITION('.' IN b.table_name) = 0 THEN CAST(NULL AS VARCHAR)
               ELSE REGEXP_REPLACE(b.table_name, '\..*$', '') END,
-         CASE WHEN POSITION('.', b.table_name) = 0 THEN b.table_name
+         CASE WHEN POSITION('.' IN b.table_name) = 0 THEN b.table_name
               ELSE REGEXP_REPLACE(b.table_name, '^[^.]*\.', '') END
     FROM store_graph_outbox b
    WHERE b.table_name IS NOT NULL AND b.function_name IS NULL
@@ -13668,9 +13668,9 @@ CREATE VIEW graphitron_outbox_routine_target_rule
    payload_position, payload_kind) AS
 WITH named (graph_name, namespace_part, name_part) AS (
   SELECT b.graph_name,
-         CASE WHEN POSITION('.', b.function_name) = 0 THEN CAST(NULL AS VARCHAR)
+         CASE WHEN POSITION('.' IN b.function_name) = 0 THEN CAST(NULL AS VARCHAR)
               ELSE REGEXP_REPLACE(b.function_name, '\..*$', '') END,
-         CASE WHEN POSITION('.', b.function_name) = 0 THEN b.function_name
+         CASE WHEN POSITION('.' IN b.function_name) = 0 THEN b.function_name
               ELSE REGEXP_REPLACE(b.function_name, '^[^.]*\.', '') END
     FROM store_graph_outbox b
    WHERE b.function_name IS NOT NULL AND b.table_name IS NULL
@@ -14124,7 +14124,7 @@ CREATE TABLE graphitron_occurrence_binding_member (
   bound             VARCHAR   NOT NULL,
   kind              VARCHAR   NOT NULL,
   parent_coordinate VARCHAR   NOT NULL,
-  class_name        VARCHAR GENERATED ALWAYS AS (SUBSTRING(bound, 1, POSITION('#', bound) - 1)) NOT NULL,
+  class_name        VARCHAR GENERATED ALWAYS AS (SUBSTRING(bound, 1, POSITION('#' IN bound) - 1)) NOT NULL,
   slot_source_name  VARCHAR   NOT NULL,
   slot_method_name  VARCHAR   NOT NULL,
   slot_descriptor   VARCHAR   NOT NULL,
@@ -14158,7 +14158,7 @@ CREATE TABLE graphitron_occurrence_binding_member (
   CHECK (record_table_ref IS NULL OR record_table_ref = record_table),
   CHECK (kind = 'MEMBER'),
   -- The member a bound names follows its class and a '#', which class_name is generated from.
-  CHECK (POSITION('#', bound) > 0)
+  CHECK (POSITION('#' IN bound) > 0)
 );
 COMMENT ON TABLE graphitron_occurrence_binding_member IS 'The member of the class an input object is built into that an input field fills: one row per MEMBER binding. For example Mutation.assignFilmRecordList(in:).films fills FilmRecordListAssignment#films, the record component at position 0 of its canonical constructor.';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.graph_name IS 'the owning graph''s partition, carried from the binding';
@@ -14919,7 +14919,7 @@ SELECT p.graph_name, p.coordinate, p.call, p.method_source_name, p.method_class_
                  WHERE ar.graph_name = a.graph_name AND ar.type_name = a.named_type
                    AND (ar.arrival_kind = 'EXACT' AND ar.arrival_class = p.element
                         OR ar.arrival_kind = 'ANY_NON_JDK'
-                           AND POSITION('.', p.element) > 0 AND p.element NOT LIKE 'java.%'))
+                           AND POSITION('.' IN p.element) > 0 AND p.element NOT LIKE 'java.%'))
         OR (p.parameter_name IS NOT NULL
             AND (a.kind = 'INPUT_OBJECT'
                  OR (a.kind = 'SCALAR' AND a.java_class IS NULL))
@@ -17309,7 +17309,7 @@ SELECT a.graph_name, a.coordinate, a.slot, a.kind, a.stated_by, a.call_coordinat
             WHEN EXISTS (SELECT 1 FROM graphitron_type_arrival ar
                           WHERE ar.graph_name = a.graph_name AND ar.type_name = a.type_name
                             AND ar.arrival_kind = 'UNTYPED' AND ar.arrival_class = a.element_class) THEN 'UNTYPED'
-            WHEN POSITION('.', a.element_class) > 0 AND a.element_class NOT LIKE 'java.%'
+            WHEN POSITION('.' IN a.element_class) > 0 AND a.element_class NOT LIKE 'java.%'
              AND EXISTS (SELECT 1 FROM graphitron_type_arrival ar
                           WHERE ar.graph_name = a.graph_name AND ar.type_name = a.type_name
                             AND ar.arrival_kind = 'ANY_NON_JDK') THEN 'ANY_NON_JDK' END
@@ -18863,7 +18863,7 @@ SELECT r.graph_name, r.coordinate, r.ordinal, r.key_name, r.origin, r.position,
          AND nt.node_type_name IS NOT NULL AND nt.key_is_primary)
      OR (r.origin = 'MESSAGE' AND r.bound_to LIKE '$result.%' AND w.kind IS NOT NULL
          AND m.outcome = 'SUCCESS'
-         AND POSITION('.', SUBSTRING(r.bound_to, 9)) = 0
+         AND POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0
          AND ((nid.coordinate IS NOT NULL AND nt.node_type_name IS NOT NULL AND nt.key_is_primary)
               OR (nid.coordinate IS NULL AND tc.column_name IS NOT NULL AND w.kind <> 'DELETE')))
      OR (r.bound_to LIKE '$scope.%'
@@ -21865,7 +21865,7 @@ SELECT v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
        COALESCE(da.source_column, el.source_column), v.code,
        MIN(v.place_name), 'occurrence-builds'
   FROM (SELECT s.graph_name, o.element_coordinate,
-               SUBSTRING(sm.bound, POSITION('#', sm.bound) + 1) AS place_name,
+               SUBSTRING(sm.bound, POSITION('#' IN sm.bound) + 1) AS place_name,
                CASE WHEN s.slot_shape = 'MISMATCH' THEN 'NODE_ID_SLOT_SHAPE_MISMATCH'
                     WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
                                   WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate
@@ -28238,12 +28238,12 @@ UNION ALL
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_CHOICE_ON_INLINE_LIST',
        CAST(NULL AS VARCHAR), 'occurrence-orderings'
   FROM graphitron_occurrence_order r
-  JOIN graphitron_order go
-    ON go.graph_name = r.graph_name AND go.choice = r.choice AND go.read_source_name = r.read_source_name
-   AND go.read_schema = r.read_schema AND go.read_table = r.read_table
+  JOIN graphitron_order gor
+    ON gor.graph_name = r.graph_name AND gor.choice = r.choice AND gor.read_source_name = r.read_source_name
+   AND gor.read_schema = r.read_schema AND gor.read_table = r.read_table
   LEFT JOIN graphitron_directive_application ra
-    ON ra.graph_name = r.graph_name AND ra.coordinate = go.choice
-   AND ra.directive_name = go.application_directive AND ra.ordinal = go.application_ordinal
+    ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
+   AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
   JOIN graphitron_occurrence k
     ON k.graph_name = r.graph_name AND k.parent_coordinate = r.coordinate AND k.kind = 'FIELD_ARGUMENT'
   JOIN graphql_directive_application da
@@ -28312,12 +28312,12 @@ UNION ALL
 SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ORDER_POSITIONS_DISAGREE',
        r.coordinate, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
-  JOIN graphitron_order go
-    ON go.graph_name = r.graph_name AND go.choice = r.choice AND go.read_source_name = r.read_source_name
-   AND go.read_schema = r.read_schema AND go.read_table = r.read_table
+  JOIN graphitron_order gor
+    ON gor.graph_name = r.graph_name AND gor.choice = r.choice AND gor.read_source_name = r.read_source_name
+   AND gor.read_schema = r.read_schema AND gor.read_table = r.read_table
   JOIN graphitron_directive_application ra
-    ON ra.graph_name = r.graph_name AND ra.coordinate = go.choice
-   AND ra.directive_name = go.application_directive AND ra.ordinal = go.application_ordinal
+    ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
+   AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
   JOIN graphitron_occurrence_order s
     ON s.graph_name = r.graph_name AND s.coordinate = r.coordinate AND s.choice = r.choice
    AND s.bound <> r.bound
@@ -31515,22 +31515,22 @@ UNION ALL
 SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
        'ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN', fe.name_ref, 'occurrence-depth-defects'
   FROM graphitron_occurrence_order r
-  JOIN graphitron_order go
-    ON go.graph_name = r.graph_name AND go.choice = r.choice AND go.read_source_name = r.read_source_name
-   AND go.read_schema = r.read_schema AND go.read_table = r.read_table
+  JOIN graphitron_order gor
+    ON gor.graph_name = r.graph_name AND gor.choice = r.choice AND gor.read_source_name = r.read_source_name
+   AND gor.read_schema = r.read_schema AND gor.read_table = r.read_table
   -- The order reads a function's result, which only a plural routine write's does.
   JOIN sql_table ft
     ON ft.source_name = r.read_source_name AND ft.table_schema = r.read_schema
    AND ft.table_name = r.read_table AND ft.table_type = 'FUNCTION'
   JOIN graphitron_directive_application ra
-    ON ra.graph_name = r.graph_name AND ra.coordinate = go.choice
-   AND ra.directive_name = go.application_directive AND ra.ordinal = go.application_ordinal
+    ON ra.graph_name = r.graph_name AND ra.coordinate = gor.choice
+   AND ra.directive_name = gor.application_directive AND ra.ordinal = gor.application_ordinal
   JOIN graphitron_ast_order_field_entry fe
     ON fe.graph_name = r.graph_name AND fe.source_name = ra.source_name
    AND fe.application_line = ra.source_line AND fe.application_column = ra.source_column
   JOIN graphitron_occurrence o ON o.graph_name = r.graph_name AND o.coordinate = r.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
- WHERE r.kind = 'DEFAULT' AND go.surface = 'FIELDS' AND fe.shape = 'PATH';
+ WHERE r.kind = 'DEFAULT' AND gor.surface = 'FIELDS' AND fe.shape = 'PATH';
 COMMENT ON VIEW graphitron_occurrence_routine_write_entry_defect_rule IS 'One row the routine write defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example occurrence-depth-defects inserts this view''s rows for one graph into graphitron_entry_defect, a Mutation @routine whose record field is lifted along no path out of the function''s result giving one ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED row at the field.';
 
 CREATE VIEW graphitron_occurrence_source_rule (graph_name, coordinate, kind, rule) AS

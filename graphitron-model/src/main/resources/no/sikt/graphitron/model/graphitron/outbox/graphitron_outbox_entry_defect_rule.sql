@@ -2,9 +2,9 @@
 -- table it names is found through the catalog's folded-name index.
 WITH named (graph_name, name_upper, schema_upper) AS (
   SELECT b.graph_name,
-         UPPER(CASE WHEN POSITION('.', b.table_name) = 0 THEN b.table_name
+         UPPER(CASE WHEN POSITION('.' IN b.table_name) = 0 THEN b.table_name
                     ELSE REGEXP_REPLACE(b.table_name, '^[^.]*\.', '') END),
-         CASE WHEN POSITION('.', b.table_name) = 0 THEN CAST(NULL AS VARCHAR)
+         CASE WHEN POSITION('.' IN b.table_name) = 0 THEN CAST(NULL AS VARCHAR)
               ELSE UPPER(REGEXP_REPLACE(b.table_name, '\..*$', '')) END
     FROM store_graph_outbox b
    WHERE b.table_name IS NOT NULL

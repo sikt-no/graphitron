@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.test.FactStores;
+import no.sikt.graphitron.model.test.StageRuleFiles;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
@@ -32,9 +33,10 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * How hard every view in the fact schema is for H2 to plan, measured from the DDL alone and written
- * to {@code target/view-complexity/} on every build: {@code views.tsv}, one row per view, and
- * {@code arms.tsv}, one row per top-level {@code UNION} arm of each.
+ * How hard every view in the fact schema and every stage's rule file is for H2 to plan, measured
+ * from their text alone and written to {@code target/view-complexity/} on every build:
+ * {@code views.tsv}, one row per view or rule file, a file named by its gatherer, stage and rule,
+ * and {@code arms.tsv}, one row per top-level {@code UNION} arm of each.
  *
  * <p>The measures follow what H2's planner does with a statement. It plans each query block, the
  * top-level select of an arm and every subquery inside it, on its own. Within a block it searches
@@ -51,11 +53,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * whole, it is a ranking with misses.
  *
  * <p>The views are read with jOOQ's parser. A view whose body is a {@code VALUES} list is named as
- * such, having no plan to weigh. An arm the parser refuses is named with its reason rather than
- * skipped, so no view leaves the report without saying why. The open-source jOOQ query model does not
- * expose a select's later {@code UNION} arms, so a view's text is split at its top-level
- * {@code UNION}s, a leading {@code WITH} carried onto every arm, and each arm parsed alone; if that
- * split ever mis-reads a view, the arms it produces fail to parse and are named here.
+ * such, having no plan to weigh. Every other arm must parse, since an arm the parser refuses has no
+ * measures and would pass both ceilings unweighed; the build fails naming it and the parser's reason.
+ * The open-source jOOQ query model does not expose a select's later {@code UNION} arms, so a view's
+ * text is split at its top-level {@code UNION}s, a leading {@code WITH} carried onto every arm, and
+ * each arm parsed alone; if that split ever mis-reads a view, the arms it produces fail to parse and
+ * are named here.
  *
  * <p>{@code views.tsv} also carries each view's union nesting depth, which is gated: no view nests a
  * union deeper than {@value #MAX_UNION_DEPTH}. H2 parses a chain of set operations left-deep, one level
@@ -65,6 +68,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * adds its own depth beneath its place in the chain, and a union inside a subquery or a CTE counts
  * where it sits. The bound and the remedies, a rule split into its natural families or a long view's
  * arms bracketed as a balanced tree, are the fact model's views section.
+ *
+ * <p>The widest block, {@code maxInputs}, is gated too: no query block of a view or rule file has more
+ * than {@value #MAX_JOIN_WIDTH} inputs, a view or CTE it names counting as one. The ceiling falls a
+ * batch at a time toward six. The weight above makes a block of eight look cheaper than one of seven,
+ * and it is, but only because H2's bounded search stops early; six is the widest block it searches
+ * whole at a cost that does not dominate a prepare. The bound and the remedy, storing the chain a rule
+ * re-joins, are the fact model's views section.
  */
 class ViewComplexityTest {
 
@@ -84,6 +94,9 @@ class ViewComplexityTest {
     /** The deepest a view's unions may nest. */
     static final int MAX_UNION_DEPTH = 7;
 
+    /** The most inputs one query block of a view or rule file may join. */
+    static final int MAX_JOIN_WIDTH = 12;
+
     private static List<String> views;
     private static List<Arm> arms;
     private static Map<String, Integer> unionDepths;
@@ -96,6 +109,10 @@ class ViewComplexityTest {
             if (view.matches()) {
                 bodies.put(view.group(1).toLowerCase(Locale.ROOT), view.group(2));
             }
+        }
+        for (var file : StageRuleFiles.all()) {
+            bodies.put(file.gatherer() + "/" + file.stage() + "/" + file.rule(),
+                file.text().replaceAll("(?m)--[^\\n]*$", "").strip());
         }
         views = List.copyOf(bodies.keySet());
         unionDepths = new LinkedHashMap<>();
@@ -125,11 +142,31 @@ class ViewComplexityTest {
         var reported = new LinkedHashSet<String>();
         arms.forEach(arm -> reported.add(arm.view()));
         assertThat(reported).as("views with at least one arm in the report").containsExactlyElementsOf(views);
-        assertThat(arms).as("an arm the parser refused carries its reason")
-            .filteredOn(arm -> arm.kind().equals("unparsed"))
-            .allSatisfy(arm -> assertThat(arm.reason()).isNotBlank());
         assertThat(Files.readAllLines(REPORT.resolve("views.tsv"))).as("the view report's rows")
             .hasSize(views.size() + 1);
+    }
+
+    @Test
+    @DisplayName("every arm of every view and rule file parses, so none passes a ceiling unweighed")
+    void everyArmParses() {
+        assertThat(arms)
+            .as("arms jOOQ's parser refuses: write POSITION(x IN y) rather than POSITION(x, y), which it"
+                + " mis-reads when an IN list follows, and alias no table go, which it reads as a batch"
+                + " separator")
+            .filteredOn(arm -> arm.kind().equals("unparsed"))
+            .extracting(arm -> arm.view() + " arm " + arm.index() + ": " + arm.reason())
+            .isEmpty();
+    }
+
+    @Test
+    @DisplayName("no query block of a view or rule file joins more inputs than the ceiling")
+    void noBlockJoinsMoreInputsThanTheCeiling() {
+        assertThat(arms)
+            .as("arms with a query block wider than " + MAX_JOIN_WIDTH + " inputs: capture the chain the"
+                + " rule re-joins, so it reads one relation where it joined several")
+            .filteredOn(arm -> arm.maxInputs() > MAX_JOIN_WIDTH)
+            .extracting(arm -> arm.view() + " arm " + arm.index() + " joins " + arm.maxInputs())
+            .isEmpty();
     }
 
     @Test
