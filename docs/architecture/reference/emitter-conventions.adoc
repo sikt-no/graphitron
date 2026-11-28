@@ -279,3 +279,20 @@ in SQL or bound Java type (`ORDER_POSITIONS_DISAGREE`). No untyped ordering path
 walk's renderers are gone. A list of orders the client composes at run time is refused rather than
 typed (Alf, 2026-11-27: the list form of `@orderBy` is a bug, not a feature). The cursor's bytes
 are untouched by any of this: they stay the public contract the manual states.
+
+An order's tiebreak is decided once per order and table it is read against, not per occurrence
+(Alf, 2026-11-28): the read table's primary key, else a unique key none of whose columns admits
+`NULL`, appended after the written keys unless they already list the primary key or such a unique
+key. A type's node key no longer completes an order, so two fields reading one order over one table
+share one completion and one method. The order a list falls back on where it writes none is the
+table's own: one order per table, kind `PRIMARY_KEY` and named by the primary-key constraint
+(`film_pkey`), beside the written orders, kind `WRITTEN` and named by the coordinate they are
+written at; `graphitron_order` is keyed by kind, name and table, and an occurrence references the
+order it reads (Alf, 2026-11-28). A read over several tables appends each participant's whole
+primary key, then the participant's type name, so the order is deterministic across the union and
+the cursor records which participant it belongs to; `ORDER_POSITIONS_DISAGREE` compares these
+completed keys (Alf, 2026-11-28: "I said we append the pk from the participants table so we get
+deterministic order. Which participant a cursor belongs to should be encoded in the cursor.").
+Cursors of integration event feeds, such as sis's `studenthendelser`, must keep their bytes across
+such changes; other cursors need not stay stable for long, so an ordering fix may change them
+(Alf, 2026-11-28).
