@@ -48,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * what tells a row the sweep kept from one a later reading wrote again. {@code @withConfiguration}
  * is a step too: each capture runs under the last one stated above it.
  */
+@ReadsWholePopulation
 class FactExpectationTest {
 
     /**

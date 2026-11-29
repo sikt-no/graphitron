@@ -198,11 +198,12 @@ class FactGraphsTest {
     @Test
     @DisplayName("inline schemas over one catalog and classpath boot no stores beyond the population's for it")
     void inlineSchemasShareThePopulationsStores() {
-        long before = FactGraphs.boots();
+        // Counted for the key alone: the population's captures boot other keys' stores meanwhile.
+        long before = FactGraphs.population().inlineBoots(null, List.of());
         for (int i = 0; i < 3 * FactGraphs.SHARDS_PER_CATALOG; i++) {
             FACTS.readInline("fixture", INLINE_SDL, null, graph -> null);
         }
-        assertThat(FactGraphs.boots() - before).as("at most one boot per store of the key")
+        assertThat(FactGraphs.population().inlineBoots(null, List.of()) - before).as("at most one boot per store of the key")
             .isLessThanOrEqualTo(FactGraphs.SHARDS_PER_CATALOG);
     }
 

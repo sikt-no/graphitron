@@ -39,8 +39,10 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_WRITE_STAGE;
@@ -85,7 +87,9 @@ import static org.jooq.impl.DSL.lower;
  * {@linkplain ClasspathFixtures fixture} their document names or the corpus: a relation keyed by no
  * graph (the catalog and classpath families) holds every row its store's captures wrote, so keeping
  * one catalog and one classpath per store keeps those rows the same in every store a graph can land
- * in, whichever classes ran first.
+ * in, whichever classes ran first. A store's lock is fair, so a class asking for one graph waits for
+ * the capture in progress rather than for a whole warm, which would otherwise take the lock back
+ * between its graphs ahead of every waiter.
  * The count is a constant rather than read from {@code junit-platform.properties}, which a module
  * may or may not see.
  *
@@ -100,11 +104,16 @@ import static org.jooq.impl.DSL.lower;
  * graph goes in under a name of its own, into the store a document of the same catalog and classpath
  * would land in, so inline schemas cost no stores beyond the documents' own; it is kept apart from
  * the documents' graphs, which the population's checks iterate. The capture and the read hold the
- * store's monitor, so two inline schemas never share its writing connection at once. A store an
+ * store's lock, so two inline schemas never share its writing connection at once. A store an
  * inline schema boots first takes a {@linkplain #BALLAST ballast graph} before it, so a read that
  * forgets to filter on its graph meets rows that are not its own on every run. The system property
  * {@value #INLINE_PROPERTY} set to {@code false} captures each inline schema into a fresh store
  * instead, for a measurement.
+ *
+ * <p><b>Warming ahead.</b> A run holding a class that reads the whole population starts capturing
+ * every document as the run starts ({@link WholePopulationLast}), on threads of its own, so the
+ * classes running before it read their graphs from a store that is filling rather than idle, and
+ * the classes reading it all, which run last, find it filled or nearly so.
  *
  * <p><b>Lifetime.</b> One population per test JVM, so a static helper with no extension context of
  * its own reaches the same stores a class does, through {@link #inline()}. The first class that
@@ -190,9 +199,9 @@ public final class FactGraphs implements AutoCloseable {
         population.warm(population.paths());
         var handed = new java.util.HashSet<String>();
         for (var shard : population.shards.values()) {
-            synchronized (shard) {
+            shard.locked(() -> {
                 if (shard.store == null || shard.graphs.isEmpty()) {
-                    continue;
+                    return null;
                 }
                 var fresh = new java.util.TreeMap<String, List<Object>>();
                 shard.statements.forEach((sql, binds) -> {
@@ -201,7 +210,8 @@ public final class FactGraphs implements AutoCloseable {
                     }
                 });
                 body.accept(shard.store.dsl(), fresh);
-            }
+                return null;
+            });
         }
     }
 
@@ -265,6 +275,48 @@ public final class FactGraphs implements AutoCloseable {
         return BOOTS.get();
     }
 
+    /**
+     * How many stores this population has opened for inline graphs of {@code catalog} and
+     * {@code classpath}: a count no capture under another key moves, whatever runs beside it.
+     */
+    long inlineBoots(CatalogInput catalog, List<ClasspathEntry> classpath) {
+        var key = inlineKeyOf("", catalog, classpath);
+        return bootsByKey.entrySet().stream()
+            .filter(e -> e.getKey().catalog().equals(key.catalog()) && e.getKey().classpath().equals(key.classpath()))
+            .mapToLong(e -> e.getValue().get())
+            .sum();
+    }
+
+    private final Map<ShardKey, AtomicLong> bootsByKey = new ConcurrentHashMap<>();
+
+    /** Whether this JVM has started warming its population. */
+    private static final java.util.concurrent.atomic.AtomicBoolean WARMING =
+        new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Set once the population closes, so a warm still running stops at its next graph. */
+    private volatile boolean closed;
+
+    /**
+     * Starts capturing every document on a daemon thread and returns at once. A failure is left to
+     * the class that asks for the graph: its own read captures it again and fails where it can say
+     * which test it was.
+     */
+    static void warmInBackground() {
+        if (!WARMING.compareAndSet(false, true)) {
+            return;
+        }
+        var population = shared();
+        var warming = new Thread(() -> {
+            try {
+                population.warm(population.paths());
+            } catch (RuntimeException ignored) {
+                // The reader asking for the graph captures it and fails there.
+            }
+        }, "fact-graphs-warm");
+        warming.setDaemon(true);
+        warming.start();
+    }
+
     /** Every plain document's path, in folder then name order. */
     Set<String> paths() {
         return new TreeSet<>(documents.keySet());
@@ -284,7 +336,7 @@ public final class FactGraphs implements AutoCloseable {
     private Shard shardOf(String path, CorpusDocuments.Document document) {
         var key = new ShardKey(FactDocuments.catalogPackage(document, fixture),
             FactDocuments.classpathFixture(document), Math.floorMod(path.hashCode(), SHARDS_PER_CATALOG));
-        return shards.computeIfAbsent(key, ignored -> new Shard());
+        return shards.computeIfAbsent(key, Shard::new);
     }
 
     /** Captures every graph in {@code paths} not yet captured, each store's on a thread of its own. */
@@ -299,8 +351,14 @@ public final class FactGraphs implements AutoCloseable {
         }
         try (var pool = Executors.newFixedThreadPool(Math.max(1, byShard.size()))) {
             var pending = new ArrayList<Future<?>>();
-            byShard.forEach((shard, members) -> pending.add(pool.submit(() ->
-                members.forEach(path -> shard.ensure(path, documents.get(path))))));
+            byShard.forEach((shard, members) -> pending.add(pool.submit(() -> {
+                for (var path : members) {
+                    if (closed) {
+                        return;
+                    }
+                    shard.ensure(path, documents.get(path));
+                }
+            })));
             for (var future : pending) {
                 future.get();
             }
@@ -320,6 +378,7 @@ public final class FactGraphs implements AutoCloseable {
 
     @Override
     public void close() {
+        closed = true;
         synchronized (FactGraphs.class) {
             if (shared == this) {
                 shared = null;
@@ -420,8 +479,8 @@ public final class FactGraphs implements AutoCloseable {
      * kept.
      */
     private <T> T holding(ShardKey key, Function<Shard, T> capture) {
-        var shard = shards.computeIfAbsent(key, ignored -> new Shard());
-        synchronized (shard) {
+        var shard = shards.computeIfAbsent(key, Shard::new);
+        return shard.locked(() -> {
             try {
                 return capture.apply(shard);
             } catch (RuntimeException | Error failure) {
@@ -437,7 +496,7 @@ public final class FactGraphs implements AutoCloseable {
                 }
                 throw failure;
             }
-        }
+        });
     }
 
     /** Whether {@code failure} came out of the database rather than out of the test's own code. */
@@ -549,9 +608,11 @@ public final class FactGraphs implements AutoCloseable {
     /** A relation one stage wrote, its name in lower case as meta_stage_write spells it. */
     public record StageWrite(String stage, String relation) {}
 
-    /** One store and the graphs captured into it, every write under this object's lock. */
+    /** One store and the graphs captured into it, every write under its fair lock. */
     private final class Shard {
 
+        private final ShardKey key;
+        private final ReentrantLock lock = new ReentrantLock(true);
         private GraphitronModelStore store;
         private Path home;
         /** Inline graphs held beside the documents', which the population's checks do not iterate. */
@@ -563,6 +624,20 @@ public final class FactGraphs implements AutoCloseable {
 
         /** Each statement text this store's document captures ran, with the binds it first ran with. */
         private final Map<String, List<Object>> statements = new ConcurrentHashMap<>();
+
+        Shard(ShardKey key) {
+            this.key = key;
+        }
+
+        /** Runs {@code body} holding the store, after every thread that asked for it first. */
+        <T> T locked(Supplier<T> body) {
+            lock.lock();
+            try {
+                return body.get();
+            } finally {
+                lock.unlock();
+            }
+        }
 
         /** {@code dsl}, recording into {@link #statements} what it executes. */
         private DSLContext recording(DSLContext dsl) {
@@ -577,50 +652,52 @@ public final class FactGraphs implements AutoCloseable {
             return dsl.configuration().deriveAppending(new org.jooq.impl.DefaultExecuteListenerProvider(listener)).dsl();
         }
 
-        synchronized CapturedSchema ensure(String path, CorpusDocuments.Document document) {
-            var schema = graphs.get(path);
-            if (schema != null) {
+        CapturedSchema ensure(String path, CorpusDocuments.Document document) {
+            return locked(() -> {
+                var schema = graphs.get(path);
+                if (schema != null) {
+                    return schema;
+                }
+                boot();
+                // The scenario run: its renders captured into this store as a build reads a folder,
+                // under the configuration its own file states, and each claim checked as it arrives.
+                var scenario = Scenario.load(path);
+                var keyed = FactDocuments.catalogPackage(document, fixture);
+                var keyedClasspath = FactDocuments.classpathFixture(document);
+                var verification = new Verification(path);
+                var built = new CapturedSchema[1];
+                var dsl = recording(store.dsl());
+                scenario.run(directory.resolve(path), (folder, at, first, stated) -> {
+                        var texts = stated.isEmpty() ? List.<String>of() : List.of(stated);
+                        var catalog = FactDocuments.StatedConfiguration.catalog(texts, fixture);
+                        if (!Optional.ofNullable(catalog).map(CatalogInput::jooqPackage).equals(keyed)) {
+                            throw new IllegalArgumentException(path + " changes its catalog between steps;"
+                                + " a scenario keeps the catalog its first configuration names");
+                        }
+                        built[0] = CapturedStore.captureFolder(dsl, folder, path, catalog,
+                            FactDocuments.classpath(path, keyedClasspath, stated, classpath),
+                            FactDocuments.StatedConfiguration.of(texts),
+                            FactDocuments.StatedConfiguration.fileAnnotations(texts), at, !first);
+                        // The graph keeps its latest capture's stage writes alone, so each step's are
+                        // gathered as it finishes.
+                        var w = STORE_GRAPH_WRITE_STAGE;
+                        store.dsl().selectDistinct(w.STAGE_NAME, lower(w.TABLE_NAME)).from(w)
+                            .where(w.GRAPH_NAME.eq(path))
+                            .fetch(row -> new StageWrite(row.value1(), row.value2()))
+                            .forEach(stageWrites::add);
+                    },
+                    // A claim's own statements are the check's rather than the capture's, so they
+                    // go unrecorded.
+                    claim -> verification.check(store.dsl(), claim));
+                if (built[0] == null) {
+                    throw new IllegalStateException(path + " renders nothing to capture");
+                }
+                schema = built[0];
+                graphs.put(path, schema);
+                verifications.put(path, verification);
+                captures.merge(path, 1, Integer::sum);
                 return schema;
-            }
-            boot();
-            // The scenario run: its renders captured into this store as a build reads a folder, under
-            // the configuration its own file states, and each claim checked as it arrives.
-            var scenario = Scenario.load(path);
-            var keyed = FactDocuments.catalogPackage(document, fixture);
-            var keyedClasspath = FactDocuments.classpathFixture(document);
-            var verification = new Verification(path);
-            var built = new CapturedSchema[1];
-            var dsl = recording(store.dsl());
-            scenario.run(directory.resolve(path), (folder, at, first, stated) -> {
-                    var texts = stated.isEmpty() ? List.<String>of() : List.of(stated);
-                    var catalog = FactDocuments.StatedConfiguration.catalog(texts, fixture);
-                    if (!Optional.ofNullable(catalog).map(CatalogInput::jooqPackage).equals(keyed)) {
-                        throw new IllegalArgumentException(path + " changes its catalog between steps;"
-                            + " a scenario keeps the catalog its first configuration names");
-                    }
-                    built[0] = CapturedStore.captureFolder(dsl, folder, path, catalog,
-                        FactDocuments.classpath(path, keyedClasspath, stated, classpath),
-                        FactDocuments.StatedConfiguration.of(texts),
-                        FactDocuments.StatedConfiguration.fileAnnotations(texts), at, !first);
-                    // The graph keeps its latest capture's stage writes alone, so each step's are
-                    // gathered as it finishes.
-                    var w = STORE_GRAPH_WRITE_STAGE;
-                    store.dsl().selectDistinct(w.STAGE_NAME, lower(w.TABLE_NAME)).from(w)
-                        .where(w.GRAPH_NAME.eq(path))
-                        .fetch(row -> new StageWrite(row.value1(), row.value2()))
-                        .forEach(stageWrites::add);
-                },
-                // A claim's own statements are the check's rather than the capture's, so they go
-                // unrecorded.
-                claim -> verification.check(store.dsl(), claim));
-            if (built[0] == null) {
-                throw new IllegalStateException(path + " renders nothing to capture");
-            }
-            schema = built[0];
-            graphs.put(path, schema);
-            verifications.put(path, verification);
-            captures.merge(path, 1, Integer::sum);
-            return schema;
+            });
         }
 
         /**
@@ -628,56 +705,65 @@ public final class FactGraphs implements AutoCloseable {
          * first if this is its first graph. Every inline graph has a name of its own, so nothing is
          * captured twice.
          */
-        synchronized CapturedSchema ensureInline(String graphName, Path folder, String stem,
-                                                 String sdl, CatalogInput catalog,
-                                                 List<ClasspathEntry> classpath,
-                                                 SubjectConfig configuration, Path ballastFolder) {
-            if (graphs.isEmpty() && inlineGraphs.isEmpty()) {
-                boot();
-                CapturedStore.captureInline(store.dsl(), ballastFolder, BALLAST, BALLAST, BALLAST_SDL,
-                    catalog, classpath);
-                inlineGraphs.add(BALLAST);
-            }
-            var schema = CapturedStore.captureInline(store.dsl(), folder, stem, graphName, sdl,
-                catalog, classpath, configuration);
-            inlineGraphs.add(graphName);
-            return schema;
+        CapturedSchema ensureInline(String graphName, Path folder, String stem,
+                                    String sdl, CatalogInput catalog,
+                                    List<ClasspathEntry> classpath,
+                                    SubjectConfig configuration, Path ballastFolder) {
+            return locked(() -> {
+                if (graphs.isEmpty() && inlineGraphs.isEmpty()) {
+                    boot();
+                    CapturedStore.captureInline(store.dsl(), ballastFolder, BALLAST, BALLAST, BALLAST_SDL,
+                        catalog, classpath);
+                    inlineGraphs.add(BALLAST);
+                }
+                var schema = CapturedStore.captureInline(store.dsl(), folder, stem, graphName, sdl,
+                    catalog, classpath, configuration);
+                inlineGraphs.add(graphName);
+                return schema;
+            });
         }
 
         /** Captures a whole run's {@code ctx} under {@code graph}, as {@link #ensureInline} does SDL. */
-        synchronized CapturedSchema ensureRun(GraphIdentity graph, RunContext ctx, CatalogInput catalog,
-                                              Path ballastFolder) {
-            if (graphs.isEmpty() && inlineGraphs.isEmpty()) {
-                boot();
-                CapturedStore.captureInline(store.dsl(), ballastFolder, BALLAST, BALLAST, BALLAST_SDL,
-                    catalog, ctx.classpathRoots());
-                inlineGraphs.add(BALLAST);
-            }
-            var schema = GraphitronStore.capture(store, graph, SubjectConfig.of(ctx),
-                CatalogInput.declaredOn(catalog, ctx.classpathRoots()), ctx.codegenLoader());
-            inlineGraphs.add(graph.name());
-            return schema;
+        CapturedSchema ensureRun(GraphIdentity graph, RunContext ctx, CatalogInput catalog,
+                                 Path ballastFolder) {
+            return locked(() -> {
+                if (graphs.isEmpty() && inlineGraphs.isEmpty()) {
+                    boot();
+                    CapturedStore.captureInline(store.dsl(), ballastFolder, BALLAST, BALLAST, BALLAST_SDL,
+                        catalog, ctx.classpathRoots());
+                    inlineGraphs.add(BALLAST);
+                }
+                var schema = GraphitronStore.capture(store, graph, SubjectConfig.of(ctx),
+                    CatalogInput.declaredOn(catalog, ctx.classpathRoots()), ctx.codegenLoader());
+                inlineGraphs.add(graph.name());
+                return schema;
+            });
         }
 
-        synchronized boolean holdsInline(String graphName) {
-            return inlineGraphs.contains(graphName);
+        boolean holdsInline(String graphName) {
+            return locked(() -> inlineGraphs.contains(graphName));
         }
 
         /** Whether the store still runs a statement. */
-        synchronized boolean answers() {
-            if (store == null) {
-                return true;
-            }
-            try {
-                store.dsl().selectOne().fetch();
-                return true;
-            } catch (RuntimeException e) {
-                return false;
-            }
+        boolean answers() {
+            return locked(() -> {
+                if (store == null) {
+                    return true;
+                }
+                try {
+                    store.dsl().selectOne().fetch();
+                    return true;
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            });
         }
 
-        synchronized void shutDown() {
-            store.dsl().execute("SHUTDOWN");
+        void shutDown() {
+            locked(() -> {
+                store.dsl().execute("SHUTDOWN");
+                return null;
+            });
         }
 
         /** Opens the store on first use, on disk under a home of its own. */
@@ -688,6 +774,7 @@ public final class FactGraphs implements AutoCloseable {
             home = storeHome();
             store = FactStores.fileBacked(home, StoreUse.POPULATION);
             BOOTS.incrementAndGet();
+            bootsByKey.computeIfAbsent(key, ignored -> new AtomicLong()).incrementAndGet();
             // Every statement the store runs, captures and reads alike, kept by its text for the
             // checks over what the population's captures ran; room for every distinct text a
             // shard sees, so none is evicted before those checks read it.
@@ -695,46 +782,51 @@ public final class FactGraphs implements AutoCloseable {
             store.dsl().execute("SET QUERY_STATISTICS TRUE");
         }
 
-        synchronized Map<String, Verification> verifications() {
-            return new LinkedHashMap<>(verifications);
+        Map<String, Verification> verifications() {
+            return locked(() -> new LinkedHashMap<>(verifications));
         }
 
-        synchronized int captures(String path) {
-            return captures.getOrDefault(path, 0);
+        int captures(String path) {
+            return locked(() -> captures.getOrDefault(path, 0));
         }
 
-        synchronized Set<StageWrite> stageWrites() {
-            return new LinkedHashSet<>(stageWrites);
+        Set<StageWrite> stageWrites() {
+            return locked(() -> new LinkedHashSet<>(stageWrites));
         }
 
-        synchronized Set<String> graphs() {
-            return new LinkedHashSet<>(graphs.keySet());
+        Set<String> graphs() {
+            return locked(() -> new LinkedHashSet<>(graphs.keySet()));
         }
 
-        synchronized StoreReader reader() {
-            return store.reader(new ReadBudget.Unbounded());
+        StoreReader reader() {
+            return locked(() -> store.reader(new ReadBudget.Unbounded()));
         }
 
         /** An inline store's own reader, used only by the capture that has borrowed the store. */
         private StoreReader inlineReader;
 
-        synchronized StoreReader inlineReader() {
-            if (inlineReader == null) {
-                inlineReader = reader();
-            }
-            return inlineReader;
+        StoreReader inlineReader() {
+            return locked(() -> {
+                if (inlineReader == null) {
+                    inlineReader = reader();
+                }
+                return inlineReader;
+            });
         }
 
-        synchronized void close() {
-            if (inlineReader != null) {
-                inlineReader.close();
-            }
-            if (store != null) {
-                store.close();
-            }
-            if (home != null) {
-                deleteTree(home);
-            }
+        void close() {
+            locked(() -> {
+                if (inlineReader != null) {
+                    inlineReader.close();
+                }
+                if (store != null) {
+                    store.close();
+                }
+                if (home != null) {
+                    deleteTree(home);
+                }
+                return null;
+            });
         }
     }
 

@@ -2,6 +2,7 @@ package no.sikt.graphitron.model.sink;
 
 import no.sikt.graphitron.model.Public;
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.ReadsWholePopulation;
 import org.jooq.TableOptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>As wide as the documents: a branch no document's binds take is a plan nobody ran.
  */
+@ReadsWholePopulation
 class GraphKeyedScanGateTest {
 
     /**

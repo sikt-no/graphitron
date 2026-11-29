@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.ReadsWholePopulation;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -24,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * ({@link FactGraphs.Reader#statementTexts}), so no upsert is missed for being spelled somewhere
  * this gate does not look, nor for being reached only by a shape one document states.
  */
+@ReadsWholePopulation
 class UpsertKeyGateTest {
 
     @RegisterExtension

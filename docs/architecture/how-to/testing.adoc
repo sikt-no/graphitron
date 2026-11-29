@@ -373,7 +373,7 @@ There is a harness per subject, and a structural guard (`StoreFixtureGuardTest`)
 
 | What the store holds for an example, and what a reader makes of it, a relation's algebra included
 | `FactGraphs` (`graphitron-model` test-jar), the default
-| A fact document's graph, captured once for the run whichever test asks first and handed over through a connection that can only select: `FactGraphs.reader()` as an extension, then `read(path, graph -> ...)`. A view's rows are claimed in the document that draws them; a check constraint is claimed by the document whose example would break it.
+| A fact document's graph, captured once for the run whichever test asks first and handed over through a connection that can only select: `FactGraphs.reader()` as an extension, then `read(path, graph -> ...)`. A view's rows are claimed in the document that draws them; a check constraint is claimed by the document whose example would break it. A class that reads every document's graph carries `@ReadsWholePopulation`, which runs it after every other class and starts capturing the population as the run starts.
 
 | The store's lifetime alone
 | `FactStores` (`graphitron-model` test-jar)

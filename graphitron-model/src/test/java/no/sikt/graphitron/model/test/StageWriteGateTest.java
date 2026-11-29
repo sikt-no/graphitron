@@ -26,6 +26,7 @@ import static org.jooq.impl.DSL.table;
  * delete does; it removes what this reading did not find, and a stage that sweeps a relation
  * declares it.
  */
+@ReadsWholePopulation
 class StageWriteGateTest {
 
     @RegisterExtension

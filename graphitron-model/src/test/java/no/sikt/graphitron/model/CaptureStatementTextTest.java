@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model;
 
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.ReadsWholePopulation;
 import no.sikt.graphitron.model.test.Scenario;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * statement would carry that day; a timestamp literal of any day is refused too, the wall clock's
  * included.
  */
+@ReadsWholePopulation
 class CaptureStatementTextTest {
 
     @RegisterExtension

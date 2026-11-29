@@ -3,6 +3,7 @@ package no.sikt.graphitron.model.derive;
 import no.sikt.graphitron.model.Public;
 import no.sikt.graphitron.model.sink.WriteTimes;
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.ReadsWholePopulation;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -86,6 +87,7 @@ import static org.jooq.impl.DSL.when;
  * every graph's rows on the heap. Each also says the population gave it something to compare, since
  * an invariant over nothing passes all the same.
  */
+@ReadsWholePopulation
 class CapturedGraphInvariantsTest {
 
     @RegisterExtension

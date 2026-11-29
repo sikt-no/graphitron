@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.ReadsWholePopulation;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,7 @@ import static org.jooq.impl.DSL.table;
  * a comparison between two empty relations passes while asserting nothing, and one over a single
  * arm passes while asserting a fraction of the rule.
  */
+@ReadsWholePopulation
 public class StageAnswerAgreementTest {
 
     @RegisterExtension

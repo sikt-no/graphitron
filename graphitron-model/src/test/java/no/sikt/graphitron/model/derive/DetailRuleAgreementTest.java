@@ -2,6 +2,7 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.ReadsWholePopulation;
 import no.sikt.graphitron.model.test.StageRuleFiles;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
@@ -48,6 +49,7 @@ import static org.jooq.impl.DSL.select;
  * <p>Compared on the defect's key: the graph, the written position and the code. A detail row
  * carries more, an entry's position or a member, which is what makes several rows detail one defect.
  */
+@ReadsWholePopulation
 public class DetailRuleAgreementTest {
 
     @RegisterExtension
