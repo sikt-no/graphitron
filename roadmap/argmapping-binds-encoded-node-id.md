@@ -27,17 +27,17 @@ The marker is explicit because the Java type cannot decide: a `String` parameter
 ## Plan
 
 1. **Grammar.** `encoded(<path>)` is a value of an `argMapping` pair, wrapping a path that ends on a `@nodeId` argument or input field. Captured beside the existing pairs (`GraphitronArgMappingPairs`, `graphitron_argmapping_pair` / `graphitron_argmapping_step`) as a flag on the pair, not a new relation. The LSP's `argMapping` parser and completions (`graphitron-lsp` `ArgMapping`, `ArgMappingCompletions`) learn the form.
-2. **Extraction.** The bound parameter's extraction is a new kind in `graphitron_occurrence_binding_extraction`, `NODE_ID_ENCODED`, stated by the rule that states `NODE_ID_RECORD` today: the value is the argument's wire string, unchanged. A list-valued `@nodeId` under `encoded(...)` binds the list of strings.
-3. **Refusals.**
-   - `encoded(...)` around a path not ending on a `@nodeId`: refused, the marker only means something for an id.
-   - The parameter's type is not `String` (a `List<String>` for a list, a text type for a routine parameter): refused, naming the expected type.
-   - Path steps past the id inside `encoded(...)` (`encoded(input.sakId.sak_id)`): refused, a column is the decoded form.
-4. **Emission.** The store-side binding renderers read the new kind and pass the argument's value as read from the environment, before decoding; nothing is emitted through the walk.
-5. **Docs.** `docs/manual/reference/directives/service.adoc` and `routine.adoc` (the `argMapping` sections) and `nodeId.adoc` gain the form, and the rule that a node id reaches a parameter only decoded or as a named column gains its third, explicit form.
+2. **Out of the node-id slot, at the one rule that defines it.** `graphitron_occurrence_node_id_slot_parameter_rule` leaves out a fill whose pair is `encoded(...)`. Every slot-keyed rule and defect reads that slot, so the parameter stops being a node-id slot everywhere at once: no `NODE_ID_RECORD` extraction, and no `NODE_ID_COLUMN_UNNAMED`, `NODE_ID_KEY_ARITY_EXCEEDS_SLOT` or other slot-keyed refusal on it.
+3. **`AS_SENT`, not a new kind.** Out of the slot, `graphitron_occurrence_binding_extraction_rule` already gives the parameter `AS_SENT`, the value as it arrives, and the renderers already read that off the environment unchanged (`RootReadEmitter.argumentReads`, `ArgumentReads.value`): for a `@nodeId` argument that is the string the client sent. The rule's comment and `graphitron_occurrence_binding_extraction.extraction`'s column comment, which say a node id is never as sent, cite this ruling instead, and `NODE_ID_COLUMN_UNNAMED`'s guidance (which says to drop `@nodeId` to pass the id as sent) points at `encoded(...)`.
+4. **Refusals.** The parameter's type is judged by the value-slot fit that already judges every value that is no node id (`graphitron_occurrence_value_slot`, `graphitron_type_arrival`): an `encoded(...)` pair is admitted there as no node id, so a parameter whose class an `ID` (or a list of them) does not arrive as is `PARAMETER_MISMATCH` at a `@service`, and the routine fit's own mismatch at a `@routine`. Two refusals are new, both on the pair, in `graphitron_argmapping_pair_defect`:
+   - `encoded(...)` around a path not ending on a `@nodeId`: the marker only means something for an id.
+   - steps past the id inside it (`encoded(input.sakId.sak_id)`): a column is the decoded form.
+5. **Emission.** None new: `AS_SENT` is already rendered by the store-side binding renderers. The test proves the string arrives unchanged.
+6. **Docs.** `docs/manual/reference/directives/service.adoc` and `routine.adoc` (the `argMapping` sections) and `nodeId.adoc` gain the form, and the rule that a node id reaches a parameter only decoded or as a named column gains its third, explicit form.
 
 ## Tests
 
-- A fact document with a `@service` binding `encoded(...)` and the decoded record of the same argument, pinning both extraction rows; the three refusals as defect rows.
+- A fact document with a `@service` binding `encoded(...)` and the decoded record of the same argument, pinning `AS_SENT` beside `NODE_ID_RECORD` for the same argument and no slot-keyed defect on the encoded parameter; the two pair refusals and a `PARAMETER_MISMATCH` for an encoded id at an `Integer` parameter as defect rows.
 - An execution test: the service receives the exact string the client sent and the decoded record, for a single id and a list.
 - The same for a `@routine` with a `varchar` parameter.
 
