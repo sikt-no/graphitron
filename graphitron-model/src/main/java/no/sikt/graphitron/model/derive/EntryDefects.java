@@ -47,9 +47,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ROUTE_ENTRY_
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_METHOD_BINDING_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FIELD_READ_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_MEMBER_FILL_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARAMETER_BUILD_ENTRY_DEFECT_RULE;
@@ -172,15 +169,15 @@ public final class EntryDefects {
      * deeper than seven.
      */
     public static final Rule BINDINGS =
-        new Rule("occurrence-bindings", GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_binding_entry_defect_rule");
 
     /** An @externalField's or a @condition's method that its binding cannot call. */
     public static final Rule METHOD_BINDINGS =
-        new Rule("occurrence-bindings", GRAPHITRON_OCCURRENCE_METHOD_BINDING_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_method_binding_entry_defect_rule");
 
     /** What a field reads where it is bound that graphitron does not read yet. */
     public static final Rule FIELD_READS =
-        new Rule("occurrence-bindings", GRAPHITRON_OCCURRENCE_FIELD_READ_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_field_read_entry_defect_rule");
 
     /** The written orderings' and lookup keys' defects, judged by the field targets. */
     public static final Rule FIELD_TARGETS =

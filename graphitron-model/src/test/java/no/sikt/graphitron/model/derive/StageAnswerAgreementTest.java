@@ -59,8 +59,6 @@ public class StageAnswerAgreementTest {
      */
     public record Stage(String target, List<String> ruleViews) {}
 
-    private static final String ONE_RELATION = "A rule view's rows are exactly one relation's";
-
     private static final String WALK = "The join path steps are their rule's rows";
 
     /**
@@ -69,8 +67,6 @@ public class StageAnswerAgreementTest {
      * one its rules compute, but not every row of the view is the table's. The list only shrinks.
      */
     public static final Map<String, String> FILTERED_IN_JAVA = Map.of(
-        // The fills of the method a call pinned, by a join in Java; an ambiguous overload pins none.
-        "graphitron_occurrence_call_parameter graphitron_occurrence_condition_parameter_rule", ONE_RELATION,
         // The claims of the needs the walk reaches.
         "graphitron_join_path_claimed graphitron_join_path_claimed_rule", WALK);
 
@@ -125,7 +121,7 @@ public class StageAnswerAgreementTest {
             for (Stage stage : stages(dsl)) {
                 boolean walked = WALK_WRITTEN.contains(stage.target());
                 var columns = sharedColumns(dsl, stage);
-                var held = held(dsl, stage, columns);
+                var held = held(dsl, stage, columns, comparedKinds(dsl, stage, graphs));
                 for (var graph : graphs) {
                     for (var view : stage.ruleViews()) {
                         String pair = stage.target() + " " + view;
@@ -324,11 +320,38 @@ public class StageAnswerAgreementTest {
     }
 
     /**
+     * The kinds a relation split between stages by a kind column is compared over, keyed by that
+     * column: those its rule views yield in some graph of the store. A stage writing its kinds from
+     * rule files of its own states them in no view, so no view compares those rows; they are its
+     * rule files'. Null where the relation is not split by kind, or a view carries no kind column,
+     * and every row is compared.
+     */
+    private static Map.Entry<String, Set<String>> comparedKinds(DSLContext dsl, Stage stage, Set<String> graphs) {
+        var column = dsl.selectDistinct(META_STAGE_WRITE_KIND.KIND_COLUMN).from(META_STAGE_WRITE_KIND)
+            .where(META_STAGE_WRITE_KIND.RELATION_NAME.eq(stage.target())).fetch(META_STAGE_WRITE_KIND.KIND_COLUMN);
+        if (column.size() != 1 || stage.ruleViews().stream().anyMatch(view -> columns(dsl, view).stream()
+                .noneMatch(c -> c.getName().equalsIgnoreCase(column.get(0))))) {
+            return null;
+        }
+        var kinds = new TreeSet<String>();
+        for (var view : stage.ruleViews()) {
+            for (var graph : graphs) {
+                kinds.addAll(dsl.selectDistinct(field(name(column.get(0).toUpperCase()), String.class))
+                    .from(table(name(view.toUpperCase()))).where(inGraph(dsl, view, graph))
+                    .fetch(0, String.class));
+            }
+        }
+        return Map.entry(column.get(0).toUpperCase(), kinds);
+    }
+
+    /**
      * The table's rows for a graph, over {@code columns}: where its rows name the stage that wrote
-     * them, only those the rule views' stages wrote.
+     * them, only those the rule views' stages wrote, and where it is split by kind, only the
+     * {@code kinds} its views yield.
      */
     private static java.util.function.Function<String, org.jooq.Select<org.jooq.Record>> held(
-            DSLContext dsl, Stage stage, List<org.jooq.Field<Object>> columns) {
+            DSLContext dsl, Stage stage, List<org.jooq.Field<Object>> columns,
+            Map.Entry<String, Set<String>> kinds) {
         // A stage column naming meta_stage rows, as the defects' does; graphitron_claim's names the
         // writing class instead, and is compared whole.
         boolean staged = columns(dsl, stage.target()).stream().anyMatch(c -> c.getName().equals("STAGE"))
@@ -339,7 +362,9 @@ public class StageAnswerAgreementTest {
         var stages = staged ? ruleStages(dsl, stage.target()) : Set.<String>of();
         return graph -> select(columns).from(table(name(stage.target().toUpperCase())))
             .where(inGraph(dsl, stage.target(), graph))
-            .and(staged ? field(name("STAGE"), String.class).in(stages) : org.jooq.impl.DSL.noCondition());
+            .and(staged ? field(name("STAGE"), String.class).in(stages) : org.jooq.impl.DSL.noCondition())
+            .and(kinds == null ? org.jooq.impl.DSL.noCondition()
+                : field(name(kinds.getKey()), String.class).in(kinds.getValue()));
     }
 
     private static org.jooq.Select<org.jooq.Record> computed(DSLContext dsl, String target, String view,

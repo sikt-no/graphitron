@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
  * parent's row, the vouchers, the {@code @externalField} expressions and their calls, the tables and
  * the {@code @condition}
  * calls applied to them and what each condition method takes, each over the whole graph from its rule
- * view, then swept; and last which
+ * file in the stage's folder, then swept; and last which
  * projection reads each field occurrence, a depth at a time, and the table-bound types whose
  * projection reads the session, a pass at a time until one adds nothing.
  *

@@ -23,9 +23,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_ENTRY_D
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_CONTEXT_KEY_ENTRY_DEFECT_PAIR_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_CONTEXT_KEY_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_MEMBER_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_MEMBER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_ENTRY_DEFECT_PAIR_RULE;
@@ -64,6 +62,24 @@ public class DetailRuleAgreementTest {
      */
     private static final no.sikt.graphitron.model.tables.GraphitronEntryDefect OUTBOX_ROW =
         no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT.as(OUTBOX_ALIAS);
+
+    /** The alias the occurrence-bindings stage's defect rule's text is read under. */
+    private static final String BINDINGS_ALIAS = "b";
+
+    /** That rule's columns, the defect table's, read through its alias. */
+    private static final no.sikt.graphitron.model.tables.GraphitronEntryDefect BINDINGS_ROW =
+        no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT.as(BINDINGS_ALIAS);
+
+    /** The alias the occurrence-bindings stage's key column rule's text is read under. */
+    private static final String KEY_COLUMN_ALIAS = "k";
+
+    /**
+     * That rule's columns, the key column table's, read through its alias. The rule writes only under
+     * a defect the stage raised, so as a view holds it, every graph's rows, it details the stored
+     * defects of its code.
+     */
+    private static final no.sikt.graphitron.model.tables.GraphitronEntryDefectKeyColumn KEY_COLUMN_ROW =
+        no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN.as(KEY_COLUMN_ALIAS);
 
     /**
      * A detail rule and the stage rule copying it: each one's defect key, graph, file, line, column
@@ -145,19 +161,15 @@ public class DetailRuleAgreementTest {
                 GRAPHITRON_TABLE_TYPE_ENTRY_DEFECT_RULE.CODE),
             GRAPHITRON_TABLE_TYPE_ENTRY_DEFECT_RULE.CODE.in("DISCRIMINATOR_MISSING",
                 "TABLE_INTERFACE_PARTICIPANT_UNBOUND")),
-        new Copy(GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN_RULE,
-            List.of(GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN_RULE.GRAPH_NAME,
-                GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN_RULE.SOURCE_NAME,
-                GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN_RULE.SOURCE_LINE,
-                GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN_RULE.SOURCE_COLUMN,
-                GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN_RULE.CODE),
-            GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE,
-            List.of(GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE.GRAPH_NAME,
-                GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE.SOURCE_NAME,
-                GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE.SOURCE_LINE,
-                GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE.SOURCE_COLUMN,
-                GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE.CODE),
-            GRAPHITRON_OCCURRENCE_BINDING_ENTRY_DEFECT_RULE.CODE.eq("ARGMAPPING_KEY_COLUMN_UNRESOLVED")),
+        new Copy(org.jooq.impl.DSL.table("(\n" + StageRuleFiles.viewText(RuleText.of("graphitron",
+                "occurrence-bindings", "graphitron_entry_defect_key_column_rule")) + "\n)").as(KEY_COLUMN_ALIAS),
+            List.of(KEY_COLUMN_ROW.GRAPH_NAME, KEY_COLUMN_ROW.SOURCE_NAME, KEY_COLUMN_ROW.SOURCE_LINE,
+                KEY_COLUMN_ROW.SOURCE_COLUMN, KEY_COLUMN_ROW.CODE),
+            org.jooq.impl.DSL.table("(\n" + StageRuleFiles.viewText(RuleText.of("graphitron",
+                "occurrence-bindings", "graphitron_occurrence_binding_entry_defect_rule")) + "\n)").as(BINDINGS_ALIAS),
+            List.of(BINDINGS_ROW.GRAPH_NAME, BINDINGS_ROW.SOURCE_NAME, BINDINGS_ROW.SOURCE_LINE,
+                BINDINGS_ROW.SOURCE_COLUMN, BINDINGS_ROW.CODE),
+            BINDINGS_ROW.CODE.eq("ARGMAPPING_KEY_COLUMN_UNRESOLVED")),
         new Copy(GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_MEMBER_RULE,
             List.of(GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_MEMBER_RULE.GRAPH_NAME,
                 GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_MEMBER_RULE.SOURCE_NAME,

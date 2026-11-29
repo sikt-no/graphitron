@@ -1,19 +1,17 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_RULE;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Writes {@code graphitron_occurrence_column}: the column each scalar occurrence reads or binds where
- * its path lands, from the rule view beside it, under a {@code COLUMN} row of
+ * its path lands, from the stage's rule files, under a {@code COLUMN} row of
  * {@code graphitron_occurrence_binding}, marked and swept.
  *
  * <p>A step of {@link OccurrenceBindings}, after {@link OccurrenceDepths}' needs and join paths, whose
@@ -25,42 +23,21 @@ public final class OccurrenceColumns {
 
     private OccurrenceColumns() {}
 
-    /** States the column bindings of the occurrences. */
+    /**
+     * States the column bindings of the occurrences: the {@code COLUMN} bindings from
+     * {@code graphitron_occurrence_column_binding_rule}, then the columns under them from
+     * {@code graphitron_occurrence_column_rule}, both the stage's rule files and one query.
+     */
     public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var o = GRAPHITRON_OCCURRENCE;
         var b = GRAPHITRON_OCCURRENCE_BINDING;
+        RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND),
+            List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT),
+            "graphitron", "occurrence-bindings", "graphitron_occurrence_column_binding_rule", graph, touchedAt);
         var c = GRAPHITRON_OCCURRENCE_COLUMN;
-        var r = GRAPHITRON_OCCURRENCE_COLUMN_RULE;
-        dsl.insertInto(b)
-            .columns(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT)
-            .select(dsl
-                .select(r.GRAPH_NAME, r.COORDINATE, r.BOUND, r.KIND, val(touchedAt, b.TOUCHED_AT))
-                .from(r)
-                .join(o).on(o.GRAPH_NAME.eq(r.GRAPH_NAME), o.COORDINATE.eq(r.COORDINATE))
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onConflict(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND)
-            .doUpdate()
-            .set(b.TOUCHED_AT, excluded(b.TOUCHED_AT))
-            .execute();
-        dsl.insertInto(c)
-            .columns(c.GRAPH_NAME, c.COORDINATE, c.BOUND, c.KIND, c.TABLE_SOURCE_NAME,
-                c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME, c.MATCHED_BY, c.TOUCHED_AT)
-            .select(dsl
-                .select(r.GRAPH_NAME, r.COORDINATE, r.BOUND, r.KIND, r.TABLE_SOURCE_NAME,
-                    r.TABLE_SCHEMA, r.TABLE_NAME, r.COLUMN_NAME, r.MATCHED_BY,
-                    val(touchedAt, c.TOUCHED_AT))
-                .from(r)
-                .join(o).on(o.GRAPH_NAME.eq(r.GRAPH_NAME), o.COORDINATE.eq(r.COORDINATE))
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onConflict(c.GRAPH_NAME, c.COORDINATE, c.BOUND)
-            .doUpdate()
-            .set(c.TABLE_SOURCE_NAME, excluded(c.TABLE_SOURCE_NAME))
-            .set(c.TABLE_SCHEMA, excluded(c.TABLE_SCHEMA))
-            .set(c.TABLE_NAME, excluded(c.TABLE_NAME))
-            .set(c.COLUMN_NAME, excluded(c.COLUMN_NAME))
-            .set(c.MATCHED_BY, excluded(c.MATCHED_BY))
-            .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.BOUND),
+            List.of(c.GRAPH_NAME, c.COORDINATE, c.BOUND, c.KIND, c.TABLE_SOURCE_NAME, c.TABLE_SCHEMA, c.TABLE_NAME,
+                c.COLUMN_NAME, c.MATCHED_BY, c.TOUCHED_AT),
+            "graphitron", "occurrence-bindings", "graphitron_occurrence_column_rule", graph, touchedAt);
     }
 
     /** Deletes the COLUMN bindings this reading did not mark, the subtype rows under them by the cascade. */

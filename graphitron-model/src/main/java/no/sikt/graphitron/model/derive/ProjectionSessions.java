@@ -1,19 +1,18 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION_RULE;
-import static org.jooq.impl.DSL.notExists;
-import static org.jooq.impl.DSL.selectDistinct;
-import static org.jooq.impl.DSL.selectOne;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Writes {@code graphitron_tabletype_session}, the table-bound types whose projection reads the
- * executing connection's session, from the one-step rule view beside it until a pass adds nothing.
+ * executing connection's session, from the stage's one-step rule file
+ * {@code graphitron_tabletype_session_rule}, which writes only the types the relation does not yet
+ * hold, until a pass adds nothing.
  *
  * <p>The graph's rows are cleared first rather than marked and swept: the rule marks a type that calls
  * one the relation holds, so a mark an older reading left could hold itself up through a cycle of
@@ -31,19 +30,11 @@ public final class ProjectionSessions {
     /** States the graph's table-bound types whose projection reads the session. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var t = GRAPHITRON_TABLETYPE_SESSION;
-        var r = GRAPHITRON_TABLETYPE_SESSION_RULE;
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).execute();
-        var held = GRAPHITRON_TABLETYPE_SESSION.as("held");
         int written;
         do {
-            written = dsl.insertInto(t)
-                .columns(t.GRAPH_NAME, t.TYPE_NAME, t.TOUCHED_AT)
-                .select(selectDistinct(r.GRAPH_NAME, r.TYPE_NAME, val(touchedAt, t.TOUCHED_AT))
-                    .from(r)
-                    .where(r.GRAPH_NAME.eq(graph))
-                    .and(notExists(selectOne().from(held)
-                        .where(held.GRAPH_NAME.eq(r.GRAPH_NAME), held.TYPE_NAME.eq(r.TYPE_NAME)))))
-                .execute();
+            written = RuleText.write(dsl, t, List.of(), List.of(t.GRAPH_NAME, t.TYPE_NAME, t.TOUCHED_AT),
+                "graphitron", "occurrence-bindings", "graphitron_tabletype_session_rule", graph, touchedAt);
         } while (written > 0);
     }
 }
