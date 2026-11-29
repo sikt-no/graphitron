@@ -58,15 +58,20 @@ public final class GraphClasses {
     public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var target = CODE_GRAPH_CLASS;
         var rule = CODE_GRAPH_CLASS_RULE;
+        // Each row written once, as no record: the reachabilities below raise the records and the
+        // classes reaching an unread name, and leave the rest as written.
         dsl.insertInto(target)
-            .columns(target.GRAPH_NAME, target.CLASS_NAME, target.SOURCE_NAME, target.TOUCHED_AT)
+            .columns(target.GRAPH_NAME, target.CLASS_NAME, target.SOURCE_NAME, target.IS_JOOQ_RECORD,
+                target.UNREAD_SUPERTYPE_NAME, target.TOUCHED_AT)
             .select(dsl
-                .select(rule.GRAPH_NAME, rule.CLASS_NAME, rule.SOURCE_NAME,
-                    val(touchedAt, target.TOUCHED_AT))
+                .select(rule.GRAPH_NAME, rule.CLASS_NAME, rule.SOURCE_NAME, inline(false),
+                    inline((String) null), val(touchedAt, target.TOUCHED_AT))
                 .from(rule)
                 .where(rule.GRAPH_NAME.eq(graph)))
             .onDuplicateKeyUpdate()
             .set(target.SOURCE_NAME, excluded(target.SOURCE_NAME))
+            .set(target.IS_JOOQ_RECORD, inline(false))
+            .set(target.UNREAD_SUPERTYPE_NAME, (String) null)
             .set(target.TOUCHED_AT, excluded(target.TOUCHED_AT))
             .execute();
         dsl.deleteFrom(target)
@@ -86,19 +91,15 @@ public final class GraphClasses {
      * record, then, among the rest, the classes reaching a name the graph does not read. Each round
      * reaches only the classes naming what the round before settled, through the edges by supertype
      * name, so the work follows the records and the unread chains rather than the graph's classes.
-     * A round only ever sets a flag that was unset or lowers a name, so it terminates on any edge
-     * set, a cycle a broken classpath could hold included; the round limit is the guard should that
-     * ever fail. Recomputed whole on every capture, as the names it reads are.
+     * Every row arrives written FALSE, with no unread name, so a class neither reachability reaches
+     * is never written again. A round only ever raises a FALSE or lowers a name, so it terminates on
+     * any edge set, a cycle a broken classpath could hold included; the round limit is the guard
+     * should that ever fail. Recomputed whole on every capture, as the names it reads are.
      */
     private static void jooqRecords(DSLContext dsl, String graph) {
         var c = CODE_GRAPH_CLASS;
         var p = CODE_GRAPH_CLASS.as("p");
         var e = CODE_CLASS_DECLARED_SUPERTYPE;
-        dsl.update(c)
-            .set(c.IS_JOOQ_RECORD, (Boolean) null)
-            .set(c.UNREAD_SUPERTYPE_NAME, (String) null)
-            .where(c.GRAPH_NAME.eq(graph))
-            .execute();
         dsl.update(c)
             .set(c.IS_JOOQ_RECORD, inline(true))
             .where(c.GRAPH_NAME.eq(graph))
@@ -111,7 +112,7 @@ public final class GraphClasses {
         var frontier = List.of(JOOQ_RECORD);
         for (int rounds = 0; !frontier.isEmpty(); rounds++) {
             guard("is_jooq_record", rounds);
-            var reached = namingAny(dsl, graph, frontier, c.IS_JOOQ_RECORD.isNull());
+            var reached = namingAny(dsl, graph, frontier, c.IS_JOOQ_RECORD.isFalse());
             if (!reached.isEmpty()) {
                 dsl.update(c)
                     .set(c.IS_JOOQ_RECORD, inline(true))
@@ -130,12 +131,15 @@ public final class GraphClasses {
             .where(e.SOURCE_NAME.eq(c.SOURCE_NAME))
             .and(e.CLASS_NAME.eq(c.CLASS_NAME))
             .and(e.SUPERTYPE_NAME.notLike(PLATFORM_ONLY)));
-        var lowerable = c.IS_JOOQ_RECORD.isNull().and(least.isNotNull())
+        // Not a record: written FALSE, or NULL once a round gave it an unread name.
+        var unsettled = c.IS_JOOQ_RECORD.isFalse().or(c.IS_JOOQ_RECORD.isNull());
+        var lowerable = unsettled.and(least.isNotNull())
             .and(c.UNREAD_SUPERTYPE_NAME.isNull().or(least.lt(c.UNREAD_SUPERTYPE_NAME)));
         // One pass over the graph's classes settles every class naming an unread name itself; after
         // it a class's name can only lower where a supertype's did, so each later round reaches only
         // the classes naming one the round before touched, and stops when none lowers.
         dsl.update(c)
+            .set(c.IS_JOOQ_RECORD, (Boolean) null)
             .set(c.UNREAD_SUPERTYPE_NAME, least)
             .where(c.GRAPH_NAME.eq(graph))
             .and(lowerable)
@@ -146,8 +150,9 @@ public final class GraphClasses {
             .fetch(c.CLASS_NAME);
         for (int rounds = 0; !touched.isEmpty(); rounds++) {
             guard("unread_supertype_name", rounds);
-            var reached = namingAny(dsl, graph, touched, c.IS_JOOQ_RECORD.isNull());
+            var reached = namingAny(dsl, graph, touched, unsettled);
             int lowered = reached.isEmpty() ? 0 : dsl.update(c)
+                .set(c.IS_JOOQ_RECORD, (Boolean) null)
                 .set(c.UNREAD_SUPERTYPE_NAME, least)
                 .where(c.GRAPH_NAME.eq(graph))
                 .and(c.CLASS_NAME.eq(any(val(reached.toArray(String[]::new)))))
@@ -155,12 +160,6 @@ public final class GraphClasses {
                 .execute();
             touched = lowered == 0 ? List.of() : reached;
         }
-        dsl.update(c)
-            .set(c.IS_JOOQ_RECORD, inline(false))
-            .where(c.GRAPH_NAME.eq(graph))
-            .and(c.IS_JOOQ_RECORD.isNull())
-            .and(c.UNREAD_SUPERTYPE_NAME.isNull())
-            .execute();
     }
 
     /**
