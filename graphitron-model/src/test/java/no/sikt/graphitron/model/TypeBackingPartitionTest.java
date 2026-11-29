@@ -40,6 +40,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * is not read again, so whichever graph reads an entry first writes the rows every later graph
  * reads. Those rows have to be what the entry declares, whatever was read beside it, or a graph read
  * first decides what the ones after it answer.
+ *
+ * <p>So the partition cases capture into a store of their own: they put graphs of several classpaths
+ * in one store, in an order they choose, which the population, one classpath per store, never does
+ * (testing.adoc, "Keep a store of your own only for a reason"). The entry's own rows are read off
+ * the population, whose store for the corpus-and-library graph holds that classpath's graphs alone.
  */
 class TypeBackingPartitionTest {
 
@@ -70,15 +75,12 @@ class TypeBackingPartitionTest {
     @DisplayName("what the store holds for an entry read beside others is what it holds read alone")
     void anEntrysRowsAreTheEntrysAlone() {
         var library = ClasspathFixtures.entries("library-named").getFirst().path().toString();
-        var jooq = CatalogInput.of(TestRunContext.of());
-        try (var captured = CapturedStore.ownStoreOfDocument(tmp, BOTH, "both", jooq,
-                ClasspathCorpus.entries())) {
-            assertThat(declared(captured.dsl(), library))
-                .as("the library's entry read after the corpus, against the library read alone")
-                .isNotEmpty()
-                .containsExactlyInAnyOrderElementsOf(FACTS.read(NAMED,
-                    alone -> declared(alone.handle().dsl(), library)));
-        }
+        List<String> afterTheCorpus = FACTS.read(BOTH, both -> declared(both.handle().dsl(), library));
+        assertThat(afterTheCorpus)
+            .as("the library's entry read after the corpus, against the library read alone")
+            .isNotEmpty()
+            .containsExactlyInAnyOrderElementsOf(FACTS.read(NAMED,
+                alone -> declared(alone.handle().dsl(), library)));
     }
 
     /** Captures {@code graphs} into one store in the order given, and compares each to itself alone. */
