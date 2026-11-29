@@ -62,8 +62,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>{@code views.tsv} also carries each view's union nesting depth, which is gated: no view nests a
  * union deeper than {@value #MAX_UNION_DEPTH}. H2 parses a chain of set operations left-deep, one level
- * per operator, and every level is a parsed statement holding the tokens of every arm beneath it, so
- * a deep chain costs heap with the square of its depth in every session that holds the view's plan.
+ * per operator, and plans and caches the statement whole, so a long chain is one large statement in
+ * every session that holds its plan.
  * The depth is counted as H2 builds it: a chain of n arms nests n - 1 deep, an operand in brackets
  * adds its own depth beneath its place in the chain, and a union inside a subquery or a CTE counts
  * where it sits. The bound and the remedies, a rule split into its natural families or a long view's

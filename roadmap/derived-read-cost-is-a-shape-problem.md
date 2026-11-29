@@ -2195,7 +2195,7 @@ files to them meanwhile, as `fact-model.adoc` § grain states.
 
 A deep union needs a stated reason, and none has been given, so every stage rule is divided until it
 is at most one `UNION` deep (Alf, 2026-11-27, `fact-model.adoc` § grain): a rule is a statement H2
-parses, plans and caches whole, and a union chain costs heap with the square of its depth. On
+parses, plans and caches whole, the heap a cached statement holds growing with its nesting. On
 2026-11-27, of 276 rules, 137 hold no union, 38 one, 50 two or three, and 51 four to seven, 37 of
 those entry-defect rules whose arms are one per code they raise, put in one statement only because a
 stage inserted from one view. A rule splits into files its stage runs in turn, all writing the same
