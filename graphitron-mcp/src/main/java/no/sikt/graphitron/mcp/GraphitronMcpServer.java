@@ -36,6 +36,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 import static no.sikt.graphitron.model.Tables.BUILD_WARNING_STALE_MODULE;
 
@@ -166,15 +167,13 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * advertised and refuse per call, because an empty answer from a missing store would read
      * as a clean schema.
      *
-     * <p>The handle carries the session's one live {@code DSLContext} and the graph whose partition
-     * this server reads, and the caller owns it: {@code DevMojo} opens the store once and closes it
-     * at cleanup. This server never opens the persisted file itself, which could silently be a
-     * different store than the one the session writes. Sharing the writer's connection is safe for a
-     * tool whose answer is one query, this server being turn-based, and stops being safe for one
-     * whose answer is several: a nested transaction on the writer's connection is a savepoint rather
-     * than a boundary. So the caller mints a {@link StoreReader} too, and the tools that assemble an
-     * answer from several relations read through that instead. The reader is the caller's to close,
-     * for the same reason the handle is.
+     * <p>The handle carries a {@code DSLContext} and the graph whose partition this server reads,
+     * and the caller owns it. This server never opens the persisted file itself, which could
+     * silently be a different store than the one the session writes. The handle's connection is
+     * used from this server's request threads as it stands, so it must be one nothing else uses
+     * meanwhile; a store some other thread is writing is served through the form below instead.
+     * The tools that assemble an answer from several relations read through {@code storeReader}.
+     * Both are the caller's to close.
      */
     public GraphitronMcpServer(
         InetSocketAddress address,
@@ -201,14 +200,43 @@ public final class GraphitronMcpServer implements AutoCloseable {
         ExecuteTool.Config executeConfig, StoreHandle storeHandle, StoreReader storeReader,
         StoreConsole.Coordinates consoleCoordinates
     ) throws IOException {
+        this(address, embedderWarm, docsWarm, ragConfig, executeConfig, Handles.fixed(storeHandle),
+            storeHandle == null ? null : storeHandle.graphName(), storeReader, consoleCoordinates);
+    }
+
+    /**
+     * The form for a store another thread writes, as {@code DevMojo}'s rounds do: every tool reads
+     * {@code graphName}'s partition through {@code handleReader}, a connection of its own, one read
+     * transaction per call. A tool sharing the writer's connection would share its transaction,
+     * seeing a round's uncommitted rows, and use one JDBC connection from two threads at once.
+     * {@code handleReader} and {@code storeReader} are separate readers so a tool that reads
+     * through both never nests one read inside another on one connection. Both are the caller's to
+     * close.
+     */
+    public GraphitronMcpServer(
+        InetSocketAddress address,
+        AsyncWarm<Embedder> embedderWarm, AsyncWarm<DocsIndex> docsWarm, RagConfig ragConfig,
+        ExecuteTool.Config executeConfig, String graphName, StoreReader handleReader,
+        StoreReader storeReader, StoreConsole.Coordinates consoleCoordinates
+    ) throws IOException {
+        this(address, embedderWarm, docsWarm, ragConfig, executeConfig,
+            Handles.reading(handleReader, graphName), graphName, storeReader, consoleCoordinates);
+    }
+
+    private GraphitronMcpServer(
+        InetSocketAddress address,
+        AsyncWarm<Embedder> embedderWarm, AsyncWarm<DocsIndex> docsWarm, RagConfig ragConfig,
+        ExecuteTool.Config executeConfig, Handles handles, String graphName, StoreReader storeReader,
+        StoreConsole.Coordinates consoleCoordinates
+    ) throws IOException {
         this.docsSearchTool = new DocsSearchTool(embedderWarm, docsWarm);
         // The index reads the census itself, through the reader the host minted: the store is where a
         // capture lands, so reading it per observation is what makes the ranking current. The reader
         // rather than the handle because the corpus is two queries, and the graph name off the handle,
         // so the index exists only once both have arrived.
         this.catalogSearchIndex = (embedderWarm != null && ragConfig != null
-            && storeHandle != null && storeReader != null)
-            ? new CatalogSearchIndex(storeReader, storeHandle.graphName(), embedderWarm, ragConfig)
+            && graphName != null && storeReader != null)
+            ? new CatalogSearchIndex(storeReader, graphName, embedderWarm, ragConfig)
             : null;
 
         // The ambient instructions string is composed rather than one fixed resource, mirroring the
@@ -233,12 +261,12 @@ public final class GraphitronMcpServer implements AutoCloseable {
         // (the one conditional entry, the execute tool, is present exactly when a dev database is
         // configured), so they stay false even though the tools and resource read live state.
         var tools = new java.util.ArrayList<>(List.of(
-            statusTool(storeHandle),
-            catalogTablesTool(storeHandle), catalogDescribeTool(storeHandle, storeReader),
-            codeTool(storeHandle, storeReader),
-            schemaTool(storeHandle, storeReader), diagnosticsTool(storeHandle),
-            diagnosticsAggregateTool(storeHandle),
-            docsSearchTool.specification(), catalogSearchTool(storeHandle, storeReader),
+            statusTool(handles),
+            catalogTablesTool(handles), catalogDescribeTool(handles, storeReader),
+            codeTool(handles, storeReader),
+            schemaTool(handles, storeReader), diagnosticsTool(handles),
+            diagnosticsAggregateTool(handles),
+            docsSearchTool.specification(), catalogSearchTool(handles, storeReader),
             storeConsoleTool(consoleCoordinates)));
         if (executeConfig != null) {
             tools.add(new ExecuteTool(executeConfig).specification());
@@ -250,7 +278,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
                 .prompts(false).tools(false).resources(false, false).build())
             .prompts(aboutPrompt(aboutText))
             .tools(tools)
-            .resources(directivesResource(storeHandle))
+            .resources(directivesResource(handles))
             .build();
 
         this.httpServer = new Server();
@@ -364,7 +392,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * counts (tables, references, diagnostics) are deliberately out of scope: the structured tools
      * own those wire schemas.
      */
-    private static McpServerFeatures.SyncToolSpecification statusTool(StoreHandle storeHandle) {
+    private static McpServerFeatures.SyncToolSpecification statusTool(Handles handles) {
         // The (name, inputSchema) builder overload is the non-deprecated entry point; the explicit
         // empty object schema is the no-argument input the MCP spec requires every tool to carry.
         var tool = McpSchema.Tool.builder("status", Map.of("type", "object", "properties", Map.of(
@@ -391,8 +419,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> statusResult(storeHandle,
-                McpWire.booleanArg(request.arguments(), "allGraphs")))
+            .callHandler((exchange, request) -> handles.with(store -> statusResult(store,
+                McpWire.booleanArg(request.arguments(), "allGraphs")),
+                expired -> DiagnosticFacets.outOfBudget("status", expired)))
             .build();
     }
 
@@ -495,7 +524,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * {@code (schema, name)} ordering, with a {@code nextCursor} until the last page, so the
      * ordering the page is drawn in is the cursor rather than an offset into it.
      */
-    private static McpServerFeatures.SyncToolSpecification catalogTablesTool(StoreHandle storeHandle) {
+    private static McpServerFeatures.SyncToolSpecification catalogTablesTool(Handles handles) {
         var tool = McpSchema.Tool.builder("catalog.tables", Map.of(
                 "type", "object",
                 "properties", Map.of(
@@ -518,7 +547,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> catalogTablesResult(storeHandle, request.arguments()))
+            .callHandler((exchange, request) -> handles.with(store ->
+                catalogTablesResult(store, request.arguments()),
+                expired -> DiagnosticFacets.outOfBudget("catalog.tables", expired)))
             .build();
     }
 
@@ -574,7 +605,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * and the handle being what says which module's catalog it would have described.
      */
     private static McpServerFeatures.SyncToolSpecification catalogDescribeTool(
-        StoreHandle store, StoreReader reader
+        Handles handles, StoreReader reader
     ) {
         var tool = McpSchema.Tool.builder("catalog.describe", Map.of(
                 "type", "object",
@@ -596,7 +627,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> catalogDescribeResult(store, reader, request.arguments()))
+            .callHandler((exchange, request) -> handles.with(store ->
+                catalogDescribeResult(store, reader, request.arguments()),
+                expired -> DiagnosticFacets.outOfBudget("catalog.describe", expired)))
             .build();
     }
 
@@ -723,7 +756,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * partition the census read is confined to, and a connection two statements can share.
      */
     private static McpServerFeatures.SyncToolSpecification codeTool(
-        StoreHandle store, StoreReader reader
+        Handles handles, StoreReader reader
     ) {
         var tool = McpSchema.Tool.builder("code", Map.of(
                 "type", "object",
@@ -757,7 +790,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> codeResult(store, reader, request.arguments()))
+            .callHandler((exchange, request) -> handles.with(store ->
+                codeResult(store, reader, request.arguments()),
+                expired -> DiagnosticFacets.outOfBudget("code", expired)))
             .build();
     }
 
@@ -884,7 +919,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * behind the answer are without deciding whether there is one.
      */
     private static McpServerFeatures.SyncToolSpecification schemaTool(
-        StoreHandle storeHandle, StoreReader storeReader
+        Handles handles, StoreReader storeReader
     ) {
         var tool = McpSchema.Tool.builder("schema", Map.of(
                 "type", "object",
@@ -910,7 +945,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
             .callHandler((exchange, request) ->
-                SchemaView.schemaResult(storeHandle, storeReader, request.arguments()))
+                handles.with(store -> SchemaView.schemaResult(store, storeReader, request.arguments()),
+                    expired -> DiagnosticFacets.outOfBudget("schema", expired)))
             .build();
     }
 
@@ -924,7 +960,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * {@code where} filter shares {@code diagnostics.aggregate}'s dimension vocabulary and
      * null-safe translation, so an aggregate group's key is this tool's exact drill-down.
      */
-    private static McpServerFeatures.SyncToolSpecification diagnosticsTool(StoreHandle storeHandle) {
+    private static McpServerFeatures.SyncToolSpecification diagnosticsTool(Handles handles) {
         var tool = McpSchema.Tool.builder("diagnostics", Map.of(
                 "type", "object",
                 "properties", Map.of(
@@ -960,7 +996,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
             .callHandler((exchange, request) ->
-                DiagnosticsTool.diagnosticsResult(storeHandle, request.arguments()))
+                handles.with(store -> DiagnosticsTool.diagnosticsResult(store, request.arguments()),
+                    expired -> DiagnosticFacets.outOfBudget("diagnostics", expired)))
             .build();
     }
 
@@ -973,7 +1010,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * documentation cannot drift from the enum.
      */
     private static McpServerFeatures.SyncToolSpecification diagnosticsAggregateTool(
-        StoreHandle storeHandle
+        Handles handles
     ) {
         var tool = McpSchema.Tool.builder("diagnostics.aggregate", Map.of(
                 "type", "object",
@@ -1018,7 +1055,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
             .callHandler((exchange, request) ->
-                DiagnosticFacets.aggregateResult(storeHandle, request.arguments()))
+                handles.with(store -> DiagnosticFacets.aggregateResult(store, request.arguments()),
+                    expired -> DiagnosticFacets.outOfBudget("diagnostics.aggregate", expired)))
             .build();
     }
 
@@ -1037,7 +1075,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * description.
      */
     private McpServerFeatures.SyncToolSpecification catalogSearchTool(
-        StoreHandle store, StoreReader reader
+        Handles handles, StoreReader reader
     ) {
         var tool = McpSchema.Tool.builder("catalog.search", Map.of(
                 "type", "object",
@@ -1061,7 +1099,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
             .callHandler((exchange, request) ->
-                catalogSearchResult(catalogSearchIndex, store, reader, request.arguments()))
+                handles.with(
+                    store -> catalogSearchResult(catalogSearchIndex, store, reader, request.arguments()),
+                    expired -> DiagnosticFacets.outOfBudget("catalog.search", expired)))
             .build();
     }
 
@@ -1225,10 +1265,44 @@ public final class GraphitronMcpServer implements AutoCloseable {
      * is shape, not state. Re-reads reflect the latest capture; a store holding no definitions
      * reports that rather than answering with a partial vocabulary.
      */
-    private static McpServerFeatures.SyncResourceSpecification directivesResource(StoreHandle storeHandle) {
+    private static McpServerFeatures.SyncResourceSpecification directivesResource(Handles handles) {
         return new McpServerFeatures.SyncResourceSpecification(
             DirectivesResource.resource(),
-            (exchange, request) -> DirectivesResource.read(storeHandle));
+            (exchange, request) -> handles.with(DirectivesResource::read, expired -> {
+                throw new IllegalStateException("the directives read ran out of its budget on " + expired.sql());
+            }));
+    }
+
+    /**
+     * How a tool reaches the store for one call: a handle the caller fixed, or {@code null} where
+     * there is no store, which the tools refuse; or a handle over a reader's own connection, in one
+     * read transaction per call, for a store another thread writes.
+     */
+    interface Handles {
+
+        /** {@code body} over the call's handle, or {@code expired} where its read ran out of budget. */
+        <T> T with(Function<StoreHandle, T> body, Function<StoreAnswer.OutOfBudget<T>, T> expired);
+
+        static Handles fixed(StoreHandle handle) {
+            return new Handles() {
+                @Override
+                public <T> T with(Function<StoreHandle, T> body, Function<StoreAnswer.OutOfBudget<T>, T> expired) {
+                    return body.apply(handle);
+                }
+            };
+        }
+
+        static Handles reading(StoreReader reader, String graphName) {
+            return new Handles() {
+                @Override
+                public <T> T with(Function<StoreHandle, T> body, Function<StoreAnswer.OutOfBudget<T>, T> expired) {
+                    return switch (reader.read(dsl -> body.apply(new StoreHandle(dsl, graphName)))) {
+                        case StoreAnswer.Answered<T> answered -> answered.value();
+                        case StoreAnswer.OutOfBudget<T> out -> expired.apply(out);
+                    };
+                }
+            };
+        }
     }
 
     /**

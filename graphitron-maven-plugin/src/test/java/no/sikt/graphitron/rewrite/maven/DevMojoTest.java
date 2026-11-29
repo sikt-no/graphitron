@@ -26,12 +26,15 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -829,6 +832,99 @@ class DevMojoTest {
         binding.claims = claims;
         binding.allowClaimsOverride = allowClaimsOverride;
         return binding;
+    }
+
+    /**
+     * Rounds over the session's store take turns. Each corpus's watcher runs its round on a thread
+     * of its own, and every round writes through the store's one connection, so a classpath round
+     * and a save's round left to overlap share one transaction: the classpath round's class-file
+     * sweep deleted the nested {@code $...Path} classes the save's round had just admitted, and the
+     * save's round failed on their read slots, round after round while saves and builds kept
+     * overlapping. Here the classpath round is held open and a save's round fired beside it.
+     */
+    @Test
+    void roundsOverTheSessionStoreTakeTurns(@TempDir Path basedir) throws Exception {
+        Path schema = basedir.resolve("schema.graphqls");
+        Files.writeString(schema, """
+            type Film @table(name: "film") { title: String }
+            type Query { film: Film }
+            """);
+        var ctx = jooqContextFor(basedir, schema).withClasspathRoots(
+            List.of(no.sikt.graphitron.model.config.ClasspathEntry.project(catalogClasses(basedir.resolve("classes")))));
+
+        try (var store = FactStores.inMemory()) {
+            var mojo = new DevMojo();
+            var log = new CapturingLog();
+            mojo.setLog(log);
+            mojo.sessionStore = store;
+            mojo.reportFacts = FactWriters.reportFacts(store.dsl(), "DevMojoTest", basedir);
+            var classpathHeld = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var regenerateStarted = new CountDownLatch(1);
+            mojo.roundStarted = name -> {
+                if (name.equals("classpath")) {
+                    classpathHeld.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                } else if (name.equals("regenerate")) {
+                    regenerateStarted.countDown();
+                }
+            };
+
+            var classpath = new Thread(() -> mojo.classpathPass(ctx, new Workspace()), "classpath-round");
+            classpath.start();
+            assertThat(classpathHeld.await(30, TimeUnit.SECONDS)).as("the classpath round started").isTrue();
+            var regenerate = new Thread(() -> mojo.regeneratePass(ctx, new Workspace()), "regenerate-round");
+            regenerate.start();
+            assertThat(regenerateStarted.await(1, TimeUnit.SECONDS))
+                .as("a save's round waits while the classpath round holds the store")
+                .isFalse();
+            release.countDown();
+            classpath.join(TimeUnit.MINUTES.toMillis(2));
+            regenerate.join(TimeUnit.MINUTES.toMillis(2));
+
+            assertThat(regenerateStarted.getCount()).as("and runs once it is done").isZero();
+            assertThat(log.errors).as("neither round failed").isEmpty();
+            assertThat(log.warnings).as("neither round failed").noneMatch(line -> line.contains("failed"));
+            var c = no.sikt.graphitron.model.Tables.CODE_CLASS;
+            assertThat(store.dsl().fetchExists(c, c.CLASS_NAME.endsWith("$FilmPath")))
+                .as("the nested path class both rounds read is held after them")
+                .isTrue();
+        }
+    }
+
+    /**
+     * The test catalog's class files copied under {@code target}: a classpath entry of jOOQ
+     * classes, nested {@code $...Path} classes among them, without the rest of the jar they ship in.
+     */
+    private static Path catalogClasses(Path target) throws Exception {
+        var location = Path.of(no.sikt.graphitron.rewrite.test.jooq.DefaultCatalog.class
+            .getProtectionDomain().getCodeSource().getLocation().toURI());
+        var catalog = "no/sikt/graphitron/rewrite/test/jooq";
+        if (Files.isDirectory(location)) {
+            copyTree(location.resolve(catalog), target.resolve(catalog));
+        } else {
+            try (var jar = FileSystems.newFileSystem(location)) {
+                copyTree(jar.getPath(catalog), target.resolve(catalog));
+            }
+        }
+        return target;
+    }
+
+    private static void copyTree(Path from, Path to) throws java.io.IOException {
+        try (var paths = Files.walk(from)) {
+            for (var path : paths.toList()) {
+                var copy = to.resolve(from.relativize(path).toString());
+                if (Files.isDirectory(path)) {
+                    Files.createDirectories(copy);
+                } else {
+                    Files.copy(path, copy);
+                }
+            }
+        }
     }
 
     /**

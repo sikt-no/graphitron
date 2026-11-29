@@ -11,8 +11,10 @@ import java.util.concurrent.TimeUnit;
  * so a stream of events fired closer than the window apart fires the task exactly once after
  * the burst settles.
  *
- * <p>Single-threaded by design: the watch loop is the only producer, and serialising trigger
- * runs is what gives the watch goal its no-overlap guarantee.
+ * <p>Single-threaded by design: the watch loop is the only producer, and one thread runs this
+ * executor's tasks one after another. That orders one corpus's triggers and nothing else: the dev
+ * loop keeps one executor per corpus it watches, so tasks of two executors run at once unless
+ * their own bodies take turns, as the dev loop's rounds do.
  */
 public final class DebounceExecutor implements AutoCloseable {
 

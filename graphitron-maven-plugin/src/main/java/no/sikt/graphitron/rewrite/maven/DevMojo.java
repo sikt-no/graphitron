@@ -71,6 +71,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
@@ -355,6 +356,15 @@ public class DevMojo extends AbstractRewriteMojo {
     // a capture's lock timeout be settings of one session instead of two. Package-private so
     // DevMojoTest can inject an in-memory store.
     GraphitronModelStore sessionStore;
+    // One round at a time over sessionStore. Its one connection is one H2 session and so one
+    // transaction, and each corpus's watcher runs its round on a debounce thread of its own, so two
+    // rounds left to overlap share the transaction: one round's class-file sweep deletes the rows
+    // the other just wrote, and either's commit or rollback lands on the other's work. Every round
+    // takes this, and so does every other writer of the store outside one; reentrant, since a
+    // round's compile report writes too.
+    private final ReentrantLock rounds = new ReentrantLock();
+    // Told each round's name as it starts holding rounds: DevMojoTest's view of whether two overlap.
+    Consumer<String> roundStarted = name -> {};
     // Every pass's capture, over sessionStore: the session opens one store and each pass writes
     // into the one its readers are on, so a round is written and read through one database rather
     // than through a database of the pass's own that H2 happened to alias onto the same file.
@@ -367,6 +377,11 @@ public class DevMojo extends AbstractRewriteMojo {
     // needs a transaction of its own rather than a savepoint inside the writer's. Minted and closed
     // beside lspStore; null for the bare mojos, exactly as that one is.
     StoreReader mcpStore;
+    // The MCP server's reader for its tools whose answer is one query, a connection of its own
+    // rather than the writer's: a tool on the writer's connection shares a running round's
+    // transaction from another thread. Apart from mcpStore so a tool reading through both never
+    // nests one read in another on one connection. Minted and closed beside it.
+    StoreReader mcpHandles;
     // The session's fact-store SQL console, or null when it is off (the default) or could not open.
     // A debug affordance, so it degrades: a console that will not open costs the developer a tool
     // and never the session. Closed ahead of the store in cleanup(), the link connection it holds
@@ -557,6 +572,7 @@ public class DevMojo extends AbstractRewriteMojo {
         // carry two transactions: the language server's reads and an MCP tool's would otherwise
         // serialize behind each other for no better cause than sharing a socket.
         this.mcpStore = sessionStore.reader(MCP_READ_BUDGET);
+        this.mcpHandles = sessionStore.reader(MCP_READ_BUDGET);
         if (initial.classified()) {
             // The round classified, so it has findings worth replaying. The facts go in before the
             // enqueue: a recalculation replays what this round wrote about each open file.
@@ -577,7 +593,7 @@ public class DevMojo extends AbstractRewriteMojo {
             bindServer(workspace, saveListener,
                 new RagConfig(resolveRagCacheDirectory(initialCtx.basedir())),
                 buildExecuteToolConfig(initialCtx),
-                new StoreHandle(sessionStore.dsl(), initialCtx.graphName()), mcpStore,
+                initialCtx.graphName(), mcpHandles, mcpStore,
                 coordinatesOf(storeConsoleHandle));
         } catch (MojoExecutionException e) {
             // A bind failure is the one path out of this method that never reaches cleanup(), so the
@@ -661,7 +677,7 @@ public class DevMojo extends AbstractRewriteMojo {
     }
 
     private void bindServer(Workspace workspace, Consumer<String> saveListener, RagConfig ragConfig,
-        ExecuteTool.Config executeConfig, StoreHandle storeHandle, StoreReader storeReader,
+        ExecuteTool.Config executeConfig, String graphName, StoreReader handleReader, StoreReader storeReader,
         StoreConsole.Coordinates consoleCoordinates)
         throws MojoExecutionException {
         try {
@@ -700,7 +716,7 @@ public class DevMojo extends AbstractRewriteMojo {
         try {
             this.mcpServer = new GraphitronMcpServer(
                 new InetSocketAddress(LOOPBACK_HOST, mcpPort), embedderWarm, docsWarm, ragConfig,
-                executeConfig, storeHandle, storeReader, consoleCoordinates);
+                executeConfig, graphName, handleReader, storeReader, consoleCoordinates);
         } catch (IOException e) {
             // The partial-startup unwind must reach the warms too, not just the LSP socket: warm
             // cleanup otherwise lives only in cleanup() (the normal Ctrl+C stop), which this exception
@@ -1066,32 +1082,34 @@ public class DevMojo extends AbstractRewriteMojo {
      *                 seed is not, the line after it already reporting how many roots were walked
      */
     private void refreshSourceFacts(RunContext ctx, boolean announce) {
-        try {
-            if (announce) {
-                getLog().info(
-                    "graphitron:dev: source change detected; refreshing goto-definition positions");
-                announce(JAVA_SOURCE_CORPUS);
+        oneRound("source", () -> {
+            try {
+                if (announce) {
+                    getLog().info(
+                        "graphitron:dev: source change detected; refreshing goto-definition positions");
+                    announce(JAVA_SOURCE_CORPUS);
+                }
+                // Declared, then dated, then walked, in that order and never another: the fold has to
+                // exist before a save can land on it, and the instant has to precede the walk whose
+                // parse is a read of the same content the rows describe.
+                JavaSourceFacts.Round round = null;
+                if (javaSourceFacts != null) {
+                    javaSourceFacts.register(ctx.compileSourceRoots());
+                    var readAt = javaSourceFacts.beginPass();
+                    var walk = sourceWalker.walkFiles(ctx.compileSourceRoots());
+                    round = javaSourceFacts.refresh(ctx.compileSourceRoots(), walk, readAt);
+                } else {
+                    sourceWalker.walkFiles(ctx.compileSourceRoots());
+                }
+                if (announce && round != null) {
+                    getLog().info("graphitron:dev: " + round.report());
+                }
+                reportStaleModules(ctx.graphName());
+            } catch (RuntimeException e) {
+                getLog().warn("graphitron:dev: source-position refresh failed; keeping previous: "
+                    + e.getMessage());
             }
-            // Declared, then dated, then walked, in that order and never another: the fold has to
-            // exist before a save can land on it, and the instant has to precede the walk whose
-            // parse is a read of the same content the rows describe.
-            JavaSourceFacts.Round round = null;
-            if (javaSourceFacts != null) {
-                javaSourceFacts.register(ctx.compileSourceRoots());
-                var readAt = javaSourceFacts.beginPass();
-                var walk = sourceWalker.walkFiles(ctx.compileSourceRoots());
-                round = javaSourceFacts.refresh(ctx.compileSourceRoots(), walk, readAt);
-            } else {
-                sourceWalker.walkFiles(ctx.compileSourceRoots());
-            }
-            if (announce && round != null) {
-                getLog().info("graphitron:dev: " + round.report());
-            }
-            reportStaleModules(ctx.graphName());
-        } catch (RuntimeException e) {
-            getLog().warn("graphitron:dev: source-position refresh failed; keeping previous: "
-                + e.getMessage());
-        }
+        });
     }
 
     private void regenerate(Workspace workspace) {
@@ -1114,81 +1132,103 @@ public class DevMojo extends AbstractRewriteMojo {
      * decides.
      */
     void regeneratePass(RunContext ctx, Workspace workspace) {
-        getLog().info(banner("regenerate"));
-        var started = LocalDateTime.now();
-        announce(SDL_CORPUS);
-        var round = runGeneratorPass(ctx, "regenerate");
-        reportSlowestStatements(ctx.graphName(), started);
-        // A clean regen produces the writer's delta + this schema's compile graph; recompile
-        // just the affected sub-closure into the exclusive dir. A failed regen leaves the last
-        // good .class in place (nothing to recompile from), matching the generate-only path.
-        if (round.generated() && incrementalCompiler != null && lastGeneration != null) {
-            var gen = lastGeneration;
-            var outcome = incrementalCompiler.recompile(
-                gen.result().emittedUnits(), gen.result().changedUnits(), gen.graph());
-            reportCompile(outcome, "recompile");
-        }
-        // Null before startSchemaWatcher has run, which an editor save arriving over the LSP can
-        // beat: the save listener is wired at bindServer, a few lines earlier. Nothing to register
-        // a new root with yet, and the watcher resolves its own roots when it starts.
-        if (schemaWatcher != null) {
-            Set<Path> schemaRoots = resolveSchemaRoots(ctx);
-            for (Path root : schemaRoots) {
-                try {
-                    schemaWatcher.addRoot(root);
-                } catch (IOException e) {
-                    getLog().warn("graphitron:dev: failed to register new watch root "
-                        + root + ": " + e.getMessage());
-                }
+        oneRound("regenerate", () -> {
+            getLog().info(banner("regenerate"));
+            var started = LocalDateTime.now();
+            announce(SDL_CORPUS);
+            var round = runGeneratorPass(ctx, "regenerate");
+            reportSlowestStatements(ctx.graphName(), started);
+            // A clean regen produces the writer's delta + this schema's compile graph; recompile
+            // just the affected sub-closure into the exclusive dir. A failed regen leaves the last
+            // good .class in place (nothing to recompile from), matching the generate-only path.
+            if (round.generated() && incrementalCompiler != null && lastGeneration != null) {
+                var gen = lastGeneration;
+                var outcome = incrementalCompiler.recompile(
+                    gen.result().emittedUnits(), gen.result().changedUnits(), gen.graph());
+                reportCompile(outcome, "recompile");
             }
-            // The scope follows the roots. A root this round added is watched from here on, and a
-            // corpus whose registered scope still named the old set would drop every mark under it:
-            // the watcher would report the change and the comparison would refuse to hear it,
-            // leaving files under a new root trusted while they moved.
-            registerCorpus(SDL_CORPUS, schemaRoots);
-        }
-        // The round's own diagnostics, from the pass that produced them, whether or not it emitted:
-        // a validation-rejected round has a report and publishes it. A read that refused has none,
-        // having written its own verdict to the store on the way through, and the last round's
-        // report is withheld rather than left on lines this version has moved.
-        if (round.output() != null) {
-            writeReportFacts(round.output().walkErrors(), round.output().warnings());
-        } else {
-            reportFacts.withhold();
-        }
-        workspace.markAllForRecalculation();
+            // Null before startSchemaWatcher has run, which an editor save arriving over the LSP can
+            // beat: the save listener is wired at bindServer, a few lines earlier. Nothing to register
+            // a new root with yet, and the watcher resolves its own roots when it starts.
+            if (schemaWatcher != null) {
+                Set<Path> schemaRoots = resolveSchemaRoots(ctx);
+                for (Path root : schemaRoots) {
+                    try {
+                        schemaWatcher.addRoot(root);
+                    } catch (IOException e) {
+                        getLog().warn("graphitron:dev: failed to register new watch root "
+                            + root + ": " + e.getMessage());
+                    }
+                }
+                // The scope follows the roots. A root this round added is watched from here on, and a
+                // corpus whose registered scope still named the old set would drop every mark under it:
+                // the watcher would report the change and the comparison would refuse to hear it,
+                // leaving files under a new root trusted while they moved.
+                registerCorpus(SDL_CORPUS, schemaRoots);
+            }
+            // The round's own diagnostics, from the pass that produced them, whether or not it emitted:
+            // a validation-rejected round has a report and publishes it. A read that refused has none,
+            // having written its own verdict to the store on the way through, and the last round's
+            // report is withheld rather than left on lines this version has moved.
+            if (round.output() != null) {
+                writeReportFacts(round.output().walkErrors(), round.output().warnings());
+            } else {
+                reportFacts.withhold();
+            }
+            workspace.markAllForRecalculation();
+        });
     }
 
     private void onClasspathChange(Workspace workspace) {
         getLog().info("graphitron:dev: classpath change detected; re-running the round");
         announce(CLASSPATH_CORPUS);
         try {
-            var started = LocalDateTime.now();
-            withCodegenScope(ctx -> {
-                try {
-                    var output = capturedGenerator(ctx).buildOutput();
-                    reportSlowestStatements(ctx.graphName(), started);
-                    writeReportFacts(output.walkErrors(), output.warnings());
-                    workspace.markAllForRecalculation();
-                    reportStaleModules(ctx.graphName());
-                    // A consumer .class changed: a generated unit that compiles against it may now be
-                    // stale. The compile graph carries only generated→generated edges (no
-                    // generated→consumer edge to walk), so invalidate conservatively by recompiling the
-                    // whole cached generated tree.
-                    if (incrementalCompiler != null && lastGeneration != null) {
-                        var outcome = incrementalCompiler.compileAll(lastGeneration.result().emittedUnits());
-                        reportCompile(outcome, "recompile (consumer classpath change)");
-                    }
-                } catch (RuntimeException e) {
-                    // Bad schema mid-edit: republish diagnostics, the refused read having written
-                    // its own verdict. The next save will re-trigger.
-                    getLog().warn("graphitron:dev: classpath round failed: " + e.getMessage());
-                    reportFacts.withhold();
-                    workspace.markAllForRecalculation();
-                }
-            });
+            withCodegenScope(ctx -> classpathPass(ctx, workspace));
         } catch (MojoExecutionException e) {
             getLog().error("graphitron:dev: classpath round failed (context)", e);
+        }
+    }
+
+    /**
+     * One classpath change's round, inside a live codegen scope: the pass re-run for what moved on
+     * the classpath, its diagnostics published and the generated tree recompiled against it.
+     * Package-private so {@code DevMojoTest} can drive it beside a save's round.
+     */
+    void classpathPass(RunContext ctx, Workspace workspace) {
+        oneRound("classpath", () -> {
+            var started = LocalDateTime.now();
+            try {
+                var output = capturedGenerator(ctx).buildOutput();
+                reportSlowestStatements(ctx.graphName(), started);
+                writeReportFacts(output.walkErrors(), output.warnings());
+                workspace.markAllForRecalculation();
+                reportStaleModules(ctx.graphName());
+                // A consumer .class changed: a generated unit that compiles against it may now be
+                // stale. The compile graph carries only generated→generated edges (no
+                // generated→consumer edge to walk), so invalidate conservatively by recompiling the
+                // whole cached generated tree.
+                if (incrementalCompiler != null && lastGeneration != null) {
+                    var outcome = incrementalCompiler.compileAll(lastGeneration.result().emittedUnits());
+                    reportCompile(outcome, "recompile (consumer classpath change)");
+                }
+            } catch (RuntimeException e) {
+                // Bad schema mid-edit: republish diagnostics, the refused read having written
+                // its own verdict. The next save will re-trigger.
+                getLog().warn("graphitron:dev: classpath round failed: " + e.getMessage());
+                reportFacts.withhold();
+                workspace.markAllForRecalculation();
+            }
+        });
+    }
+
+    /** Runs {@code body} as the session's one round in progress, after any round already running. */
+    private void oneRound(String name, Runnable body) {
+        rounds.lock();
+        try {
+            roundStarted.accept(name);
+            body.run();
+        } finally {
+            rounds.unlock();
         }
     }
 
@@ -1270,8 +1310,9 @@ public class DevMojo extends AbstractRewriteMojo {
      *
      * <p>One store for the session, opened by the session. The language server, the MCP reader and
      * the generator are all on it, which is the point rather than a hazard: they share a process,
-     * none of them holds a transaction, and the only thing they can disagree about is how recently
-     * they looked.
+     * and the only thing they can disagree about is how recently they looked. The writers do hold
+     * transactions, a capture its whole round's, all on the store's one connection, so the rounds
+     * that write take turns rather than overlap ({@link #oneRound}).
      */
     private GraphitronModelStore storeFor(RunContext ctx) {
         if (sessionStore != null) {
@@ -1485,7 +1526,12 @@ public class DevMojo extends AbstractRewriteMojo {
     void reportCompile(CompileOutcome outcome, String label) {
         var round = outcome.round();
         if (compileFacts != null) {
-            compileFacts.write(round);
+            rounds.lock();
+            try {
+                compileFacts.write(round);
+            } finally {
+                rounds.unlock();
+            }
         }
         if (round.success()) {
             getLog().info("graphitron:dev: " + label + " compiled "
@@ -1526,6 +1572,9 @@ public class DevMojo extends AbstractRewriteMojo {
         }
         if (mcpStore != null) {
             mcpStore.close();
+        }
+        if (mcpHandles != null) {
+            mcpHandles.close();
         }
         // Before the store, and after the servers: the capture port. Ordinarily this gives back
         // nothing, the port having been lent the store below rather than opening one. It has
