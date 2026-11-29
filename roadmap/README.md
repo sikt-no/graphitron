@@ -43,6 +43,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
+| `R1217` | An argMapping binds a node id as sent with encoded(...) | Spec | 2026-11-30 | [plan](argmapping-binds-encoded-node-id.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
 | `R797` | Pull diagnostics, so a client can ask, cancel, and be told to ask again | Spec | 2026-08-21 | [plan](pull-diagnostics-so-a-client-can-ask-and-cancel.md) |
@@ -569,6 +570,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1004` [**Read consumer method signatures from classfiles so an unrelated sibling method cannot fail reflection**](reflect-consumer-signatures-from-classfiles.md) — Backlog, architecture
 - `R402` [**Retire the ValueShape to synthetic CallSiteExtraction.InputBean round-trip in the bean-helper queue**](retire-bean-helper-queue-valueshape-roundtrip.md) — Backlog, structural
 - `R837` [**A jOOQ record with no table cannot be a @service input parameter**](table-less-jooq-record-input.md) — Spec, feature
+- `R1217` [**An argMapping binds a node id as sent with encoded(...)**](argmapping-binds-encoded-node-id.md) — Spec, feature
 - `R555` [**Deprecate @externalField: fold the computed-field shape into @service**](deprecate-externalfield-fold-into-service.md) — Ready, cleanup
 - `R657` [**List-cardinality accessor keys on the @service path**](list-cardinality-service-batch-key.md) — Backlog, feature
 - `R54` [**Rename @externalField (parallel-support, deprecation, migration)**](rename-externalfield-directive.md) — Backlog, cleanup
