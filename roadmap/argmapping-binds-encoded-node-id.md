@@ -1,7 +1,7 @@
 ---
 id: R1217
 title: "An argMapping binds a node id as sent with encoded(...)"
-status: Spec
+status: Ready
 bucket: feature
 priority: 5
 theme: service
@@ -52,3 +52,5 @@ Question 1 holds: a `@service` or `@routine` can take one `@nodeId` argument twi
 3. **The type refusal may already exist.** Once the parameter is no node-id slot, an `ID` argument reaching a parameter is fitted by the value-slot rules (`graphitron_occurrence_value_slot`, `graphitron_type_arrival`), which already refuse a parameter whose class nothing arriving fits. Plan step 3's second refusal ("not `String`") should be that fit's verdict and name its defect, or say why the fit does not cover it; a check of its own beside it is a second judgement of one question.
 
 Ready once the plan says which kind the parameter takes and where an encoded pair leaves the node-id slot and its defects.
+
+Round 2 (session_01WkW2JEx1vP9zaxfdD1U8o5), 2026-11-30: sign off. The encoded pair leaves the node-id slot at the one rule that defines it, takes the existing `AS_SENT`, and is typed by the value-slot fit's `PARAMETER_MISMATCH`, which the routine fit raises too; only the two pair refusals are new. Non-blocking: if the value-slot fit or its mismatch rules exclude node ids by a test other than the slot relation, step 4's "admitted there as no node id" adjusts that test as well.
