@@ -14,8 +14,8 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 
 | ID | Item | Status | Updated | Plan |
 |---|---|---|---|---|
+| `R1214` | The dev loop's watcher rounds take turns on the session store | Ready | 2026-11-29 | [plan](dev-rounds-share-one-transaction.md) |
 | `R876` | Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject | In Progress | 2026-11-12 <sub>created 2026-08-28</sub> | [plan](derived-read-cost-is-a-shape-problem.md) |
-| `R1214` | The dev loop's watcher rounds take turns on the session store | In Review | 2026-11-29 | [plan](dev-rounds-share-one-transaction.md) |
 | `R857` | A dev round refreshes what the edit touched <sub>blocked by: [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)</sub> | Spec | 2026-09-04 <sub>created 2026-08-27</sub> | [plan](refresh-what-the-edit-touched.md) |
 | `R923` | A grain declares its corpora, so a cross-corpus grain can say so | Spec | 2026-09-05 | [plan](grain-declares-its-corpora.md) |
 | `R1211` | A node id the tenant slot cannot decode answers a client error on a tenant-routed service, not a NullPointerException | Spec | 2026-11-26 | [plan](tenant-slot-refused-node-id-client-error.md) |
@@ -789,7 +789,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 ### tooling
 
 - `R616` [**Landed-note SHA citations die when a branch is rebased before its gate**](collapsed-plan-sha-citations.md) — Backlog, process
-- `R1214` [**The dev loop's watcher rounds take turns on the session store**](dev-rounds-share-one-transaction.md) — In Review, bug
+- `R1214` [**The dev loop's watcher rounds take turns on the session store**](dev-rounds-share-one-transaction.md) — Ready, bug
 - `R1157` [**A Done entry that leads with prose escapes the board-or-changelog check and the revive retraction**](changelog-prose-first-entries-escape-the-invariant.md) — Backlog, bug
 - `R857` [**A dev round refreshes what the edit touched**](refresh-what-the-edit-touched.md) — Spec, dx, blocked by [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)
 - `R776` [**An agent cannot run SQL against the fact store, only the queries we anticipated**](store-query-mcp-tool.md) — Spec, dx
