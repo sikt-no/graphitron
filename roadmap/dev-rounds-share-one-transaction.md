@@ -18,6 +18,10 @@ The session store has one connection, which is one H2 session and so one transac
 
 The fix: every round, the compile-facts write beside them included, takes one lock before it writes, and the comments on the store and on the debounce executor say what holds. A `DevMojoTest` case holds a classpath round open over a catalog with nested path classes, fires a save's round beside it, and checks that the save's round waits, that neither fails, and that the nested class is held after both.
 
+The MCP server had the same fault from the other side. No tool writes, but its tools queried through the writer's connection, from the server's own request threads, so a call during a round shared the round's transaction. The fix moves them onto a reader of their own: the dev loop mints `mcpHandles` beside the reader the multi-query tools already used, so no tool nests one read in another on one connection, and `GraphitronMcpServer`, given a graph name and that reader, runs each call in one read transaction over a handle on the reader's connection, a read past its budget answering as a tool result. `ReadingHandlesTest` holds a writer's transaction open with a row in it and checks that a tool's read beside it neither waits nor sees the row, and sees it once committed. The javadocs on `GraphQLRewriteGenerator`'s constructor and on `StoreReader` that called sharing the writer's connection safe now say what holds.
+
+Shipped at a878c8e9d3.
+
 Landed on Alf's go 2026-11-29 as a critical regression; Spec→Ready review waived, In Review→Done review owed.
 
 ## Reviewer findings

@@ -24,8 +24,9 @@ import java.util.function.Function;
  *
  * <p>Its own connection rather than the writer's. The store's {@code DSLContext} is single-threaded
  * by construction and a capture holds it for a whole transaction, so a reader sharing it would
- * either block behind the round or interleave with it; the only reason that has been safe so far is
- * that the MCP server is turn-based, which a language server is not.
+ * either block behind the round or interleave with it, reading its rows before they commit. A
+ * turn-based server is no exception: its turns come on its own threads, beside the writer's rounds
+ * rather than between them, so the MCP server reads through readers of its own too.
  *
  * <p>{@link #read} is the only door, and it is a transaction. A handler assembling an answer from
  * several queries would otherwise see one commit for its first query and the next for its second,

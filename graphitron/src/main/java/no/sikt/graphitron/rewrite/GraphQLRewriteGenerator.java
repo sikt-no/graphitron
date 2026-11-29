@@ -124,9 +124,11 @@ public class GraphQLRewriteGenerator {
      * and by the time this runs the facts are there, including on the paths where a stage refused
      * the author's document.
      *
-     * <p>Sharing the store with the language server and the MCP reader is the ordinary case rather
-     * than a hazard: they are in one process, none of them holds a transaction, and what they
-     * disagree about is only how recently they looked.
+     * <p>Sharing the store with the language server and the MCP server is the ordinary case rather
+     * than a hazard: they are in one process, and what they disagree about is only how recently
+     * they looked. The writers do hold transactions, a capture its whole round's, on the store's
+     * one connection, so the dev loop's rounds take turns on it and its readers read through
+     * connections of their own.
      */
     public GraphQLRewriteGenerator(RunContext ctx, StoreHandle store, CapturedSchema schemas) {
         this.ctx = ctx;
