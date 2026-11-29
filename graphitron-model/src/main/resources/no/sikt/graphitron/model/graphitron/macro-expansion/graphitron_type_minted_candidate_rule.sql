@@ -3,7 +3,8 @@
 -- and the coinage is its projection. The arm is in the key because one carrier can coin one name
 -- through two arms: connectionName: "PageInfo" names the connection after the page info the same
 -- carrier states, under two descriptions.
-SELECT DISTINCT graph_name, type_name, carrier_coordinate, arm, description
+SELECT DISTINCT graph_name, type_name, carrier_coordinate, arm, description,
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM (SELECT graph_name, connection_name AS type_name, coordinate AS carrier_coordinate,
                'CONNECTION' AS arm, 'A connection to a list of items.' AS description
           FROM graphitron_connection_carrier
@@ -29,3 +30,4 @@ SELECT DISTINCT graph_name, type_name, carrier_coordinate, arm, description
           JOIN graphitron_connection_carrier c
             ON c.graph_name = f.graph_name AND c.type_name = f.type_name
            AND c.field_name = f.field_name) m
+ WHERE graph_name = ?1

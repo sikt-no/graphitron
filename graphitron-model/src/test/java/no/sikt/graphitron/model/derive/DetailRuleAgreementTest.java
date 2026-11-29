@@ -2,6 +2,7 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.StageRuleFiles;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -54,7 +55,10 @@ public class DetailRuleAgreementTest {
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    /** The outbox rule's columns, which are the defect table's, read through the rule's alias. */
+    /**
+     * The outbox rule's columns, which are the defect table's, read through the rule's alias over its
+     * text as a view holds it, every graph's rows.
+     */
     private static final no.sikt.graphitron.model.tables.GraphitronEntryDefect OUTBOX_ROW =
         no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT.as(RuleText.ALIAS);
 
@@ -119,7 +123,8 @@ public class DetailRuleAgreementTest {
                 GRAPHITRON_OUTBOX_ENTRY_DEFECT_PAIR_RULE.SOURCE_LINE,
                 GRAPHITRON_OUTBOX_ENTRY_DEFECT_PAIR_RULE.SOURCE_COLUMN,
                 GRAPHITRON_OUTBOX_ENTRY_DEFECT_PAIR_RULE.CODE),
-            EntryDefects.OUTBOX.view(),
+            org.jooq.impl.DSL.table("(\n" + StageRuleFiles.viewText(RuleText.of("graphitron", "outbox",
+                "graphitron_outbox_entry_defect_rule")) + "\n)").as(RuleText.ALIAS),
             List.of(OUTBOX_ROW.GRAPH_NAME, OUTBOX_ROW.SOURCE_NAME, OUTBOX_ROW.SOURCE_LINE,
                 OUTBOX_ROW.SOURCE_COLUMN, OUTBOX_ROW.CODE),
             OUTBOX_ROW.CODE.eq("ARGMAPPING_SOURCE_MISFIT")),

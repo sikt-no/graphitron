@@ -19,8 +19,9 @@ SELECT f.graph_name, f.type_name, f.field_name, f.ordinal,
                   AND mark.source_line = fc.source_line
                   AND mark.source_column = fc.source_column
                   AND d.name = 'reference') AS reference_bound,
-       fc.source_name, fc.source_line, fc.source_column
-  -- The field's first @asFacet, and the name its first @field binds. AS source_column
+       fc.source_name, fc.source_line, fc.source_column,
+       CAST(?2 AS TIMESTAMP) AS touched_at
+  -- The field's first @asFacet, and the name its first @field binds.
   FROM graphql_directive_application fc
   JOIN graphql_field_element fe
     ON fe.graph_name = fc.graph_name AND fe.coordinate = fc.coordinate
@@ -36,7 +37,7 @@ SELECT f.graph_name, f.type_name, f.field_name, f.ordinal,
   JOIN graphitron_ast_binding_entry fb
     ON fb.graph_name = fa.graph_name AND fb.source_name = fa.source_name
    AND fb.source_line = fa.source_line AND fb.source_column = fa.source_column
- WHERE fc.directive_name = 'asFacet' AND fc.ordinal = 0
+ WHERE f.graph_name = ?1 AND (fc.directive_name = 'asFacet' AND fc.ordinal = 0
    AND NOT f.non_null
    AND f.named_type <> 'ID'
    AND NOT EXISTS (SELECT 1 FROM graphql_type leaf
@@ -70,4 +71,4 @@ SELECT f.graph_name, f.type_name, f.field_name, f.ordinal,
                       AND mark.source_name = fc.source_name
                       AND mark.source_line = fc.source_line
                       AND mark.source_column = fc.source_column
-                      AND d.name IN ('condition', 'nodeId'))
+                      AND d.name IN ('condition', 'nodeId')))

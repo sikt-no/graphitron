@@ -1,23 +1,33 @@
 package no.sikt.graphitron.model.rules;
 
-import org.jooq.Record;
-import org.jooq.Table;
+import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.QueryPart;
 import org.jooq.impl.DSL;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * A stage's rule as SQL text, which is the stage's own implementation and not model: a file
  * {@code <gatherer>/<stage>/<rule>.sql} under {@value #ROOT} on this module's classpath, read by the
- * stage that runs it and by nothing else. The stage runs the text as a derived table, its columns
- * named as the table the stage writes names them, and writes every column explicitly on both sides,
- * the table aliased to read them: {@code insertInto(T, T.F1, ...).select(r.F1, ...)
- * .from(RuleText.table(gatherer, stage, rule))} with {@code r = T.as(RuleText.ALIAS)}. The text runs
- * as written, never parsed into jOOQ's model.
+ * stage that runs it and by nothing else. The text is the query its stage writes from, unwrapped:
+ * {@link #write} names the target's columns explicitly and appends the text, which runs as written,
+ * never parsed into jOOQ's model. A derived table around it would be one more query H2 keeps a copy
+ * of its tokens for in every cached write.
+ *
+ * <p>The text filters every arm by the graph, {@code ?1}, and ends each select list with the
+ * reading's instant, {@code ?2}, the target's mark. Its select list names the target's columns in
+ * the order its stage lists them. An arm that names no {@code ?1} would read every graph, so writing
+ * from such a text fails.
  *
  * <p>A rule not yet moved is still a view in {@code graphitron-model.sql}; the stage reading it names
  * its generated table as before.
@@ -27,12 +37,32 @@ public final class RuleText {
     /** The classpath directory the gatherers' folders live in. */
     public static final String ROOT = "/no/sikt/graphitron/model/";
 
-    /** The alias a rule's derived table carries, which {@code T.as(ALIAS)} reads its columns through. */
-    public static final String ALIAS = "r";
+    /**
+     * The configuration key a store's handle sets to have every rule's output columns checked
+     * against its stage's column list on the rule's first write in this JVM. Off in production,
+     * where the check would prepare each rule twice; the test harness sets it on every store.
+     */
+    public static final String VERIFY_SHAPES = "graphitron.verifyRuleShapes";
 
     private static final ConcurrentHashMap<String, String> TEXTS = new ConcurrentHashMap<>();
 
+    private static final Set<String> VERIFIED = ConcurrentHashMap.newKeySet();
+
+    private static final Set<String> FILTERED = ConcurrentHashMap.newKeySet();
+
     private RuleText() {}
+
+    /**
+     * The rule as a derived table under {@link #ALIAS}, the shape a stage not yet written unnested
+     * still reads; its text is bracketed on lines of its own, so a line comment closing it cannot
+     * swallow the bracket.
+     */
+    public static org.jooq.Table<org.jooq.Record> table(String gatherer, String stage, String rule) {
+        return DSL.table("(\n" + of(gatherer, stage, rule) + "\n)").as(ALIAS);
+    }
+
+    /** The alias {@link #table} gives a rule, which {@code T.as(ALIAS)} reads its columns through. */
+    public static final String ALIAS = "r";
 
     /**
      * The rule's text, from its stage's folder.
@@ -45,21 +75,169 @@ public final class RuleText {
     }
 
     /**
-     * The rule as a derived table under {@link #ALIAS}. The text is bracketed on lines of its own,
-     * so a line comment closing it cannot swallow the bracket.
+     * Writes the rows {@code rule} yields into {@code target}: {@code MERGE INTO target (columns)
+     * KEY (key)} followed by the rule's text, or {@code INSERT INTO} where {@code key} is empty and
+     * nothing the rule yields can already be there. {@code parameters} bind {@code ?1}, {@code ?2}
+     * and on, the graph and the reading's instant first.
+     *
+     * @return the rows written
+     * @throws IllegalStateException where an arm of the rule names no {@code ?1}, or where the store
+     *         checks rule shapes and the rule's output columns are not {@code columns}, name for name
+     *         and in order
      */
-    public static Table<Record> table(String gatherer, String stage, String rule) {
-        return DSL.table("(\n" + of(gatherer, stage, rule) + "\n)").as(ALIAS);
+    public static int write(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                            List<? extends Field<?>> columns, String gatherer, String stage, String rule,
+                            Object... parameters) {
+        String path = gatherer + "/" + stage + "/" + rule;
+        String text = templated(filtered(path, of(gatherer, stage, rule)));
+        QueryPart[] values = new QueryPart[parameters.length];
+        for (int i = 0; i < parameters.length; i++) {
+            values[i] = DSL.val(parameters[i]);
+        }
+        if (Boolean.TRUE.equals(dsl.configuration().data(VERIFY_SHAPES))
+                && VERIFIED.add(path + " " + names(columns))) {
+            verify(dsl, path, text, columns, values);
+        }
+        String head = (key.isEmpty() ? "insert into " : "merge into ") + dsl.render(target)
+            + " (" + quoted(dsl, columns) + ")"
+            + (key.isEmpty() ? "" : " key (" + quoted(dsl, key) + ")");
+        return dsl.query(head + "\n" + text, values).execute();
+    }
+
+    /**
+     * The text, once each arm of it is seen to name {@code ?1}: an arm that does not reads every
+     * graph's rows.
+     */
+    private static String filtered(String path, String text) {
+        if (FILTERED.add(path)) {
+            var arms = arms(text);
+            for (int i = 0; i < arms.size(); i++) {
+                if (!templated(arms.get(i)).contains("{0}")) {
+                    FILTERED.remove(path);
+                    throw new IllegalStateException("rule " + path + " arm " + i + " names no ?1: an arm"
+                        + " filters by the graph, or it reads every graph's rows");
+                }
+            }
+        }
+        return text;
+    }
+
+    /** The rule's output columns against the stage's list, read off a run that yields no row. */
+    private static void verify(DSLContext dsl, String path, String text, List<? extends Field<?>> columns,
+                               QueryPart[] values) {
+        var yielded = dsl.resultQuery("select * from (\n" + text + "\n) q where 1 = 0", values)
+            .fetch().fields();
+        var got = new ArrayList<String>();
+        for (var field : yielded) {
+            got.add(field.getName().toUpperCase(Locale.ROOT));
+        }
+        if (!got.equals(names(columns))) {
+            throw new IllegalStateException("rule " + path + " yields " + got + " where its stage writes "
+                + names(columns) + "; a rule's select list names its target's columns in its stage's order");
+        }
+    }
+
+    private static List<String> names(List<? extends Field<?>> fields) {
+        return fields.stream().map(f -> f.getName().toUpperCase(Locale.ROOT)).toList();
+    }
+
+    private static String quoted(DSLContext dsl, List<? extends Field<?>> fields) {
+        return fields.stream().map(f -> dsl.render(DSL.name(f.getName()))).collect(Collectors.joining(", "));
+    }
+
+    /**
+     * The text with each {@code ?n} outside a string literal or a comment written as jOOQ's
+     * {@code {n-1}}, so the parameters bind through the template and the statement stays one jOOQ
+     * runs and times.
+     */
+    static String templated(String text) {
+        var out = new StringBuilder(text.length());
+        int i = 0;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            if (c == '\'') {
+                int end = i + 1;
+                while (end < text.length()) {
+                    if (text.charAt(end) == '\'') {
+                        if (end + 1 < text.length() && text.charAt(end + 1) == '\'') {
+                            end += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    end++;
+                }
+                out.append(text, i, Math.min(end + 1, text.length()));
+                i = end + 1;
+            } else if (c == '-' && text.startsWith("--", i)) {
+                int end = text.indexOf('\n', i);
+                end = end < 0 ? text.length() : end;
+                out.append(text, i, end);
+                i = end;
+            } else if (c == '?' && i + 1 < text.length() && Character.isDigit(text.charAt(i + 1))) {
+                int end = i + 1;
+                while (end < text.length() && Character.isDigit(text.charAt(end))) {
+                    end++;
+                }
+                out.append('{').append(Integer.parseInt(text.substring(i + 1, end)) - 1).append('}');
+                i = end;
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    /** The text's top-level arms, split at each {@code UNION} outside brackets, strings and comments. */
+    static List<String> arms(String text) {
+        var arms = new ArrayList<String>();
+        var upper = text.toUpperCase(Locale.ROOT);
+        int depth = 0;
+        int start = 0;
+        int i = 0;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            if (c == '\'') {
+                i = text.indexOf('\'', i + 1);
+                i = i < 0 ? text.length() : i + 1;
+                continue;
+            }
+            if (c == '-' && text.startsWith("--", i)) {
+                int end = text.indexOf('\n', i);
+                i = end < 0 ? text.length() : end;
+                continue;
+            }
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+            } else if (depth == 0 && upper.startsWith("UNION", i) && boundary(text, i - 1)
+                && boundary(text, i + 5)) {
+                arms.add(text.substring(start, i));
+                start = i + 5;
+            }
+            i++;
+        }
+        arms.add(text.substring(start));
+        return arms;
+    }
+
+    private static boolean boundary(String text, int at) {
+        return at < 0 || at >= text.length()
+            || !(Character.isLetterOrDigit(text.charAt(at)) || text.charAt(at) == '_');
     }
 
     private static String read(String path) {
+        String text;
         try (InputStream in = RuleText.class.getResourceAsStream(ROOT + path)) {
             if (in == null) {
                 throw new IllegalStateException("no rule file " + ROOT + path + " on the classpath");
             }
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8).strip();
+            text = new String(in.readAllBytes(), StandardCharsets.UTF_8).strip();
         } catch (IOException e) {
             throw new UncheckedIOException("could not read " + ROOT + path, e);
         }
+        return text;
     }
 }

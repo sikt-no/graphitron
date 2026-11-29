@@ -2,6 +2,7 @@ package no.sikt.graphitron.model.boot;
 
 import no.sikt.graphitron.model.boot.StoreReaper.Reaped;
 import no.sikt.graphitron.model.catalog.GraphPartition;
+import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.sink.WriteTimes;
 import org.h2.jdbcx.JdbcDataSource;
 import org.jooq.DSLContext;
@@ -446,6 +447,17 @@ public final class GraphitronModelStore implements AutoCloseable {
         } catch (IOException | RuntimeException e) {
             // Nothing a caller could do, and nothing correctness depends on.
         }
+    }
+
+    /**
+     * This handle, set to check every rule's output columns against its stage's column list on the
+     * rule's first write in this JVM, through {@link RuleText#VERIFY_SHAPES}. The test harness sets it
+     * on every store it opens, so a rule whose select list drifts from its stage fails every capture;
+     * a production handle leaves it off, the check costing a second prepare of each rule.
+     */
+    public GraphitronModelStore verifyingRuleShapes() {
+        dsl.configuration().data(RuleText.VERIFY_SHAPES, Boolean.TRUE);
+        return this;
     }
 
     /**

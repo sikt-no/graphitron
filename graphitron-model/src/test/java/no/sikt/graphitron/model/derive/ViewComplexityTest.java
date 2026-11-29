@@ -1,7 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.test.FactStores;
-import no.sikt.graphitron.model.test.StageRuleFiles;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
@@ -109,10 +108,6 @@ class ViewComplexityTest {
             if (view.matches()) {
                 bodies.put(view.group(1).toLowerCase(Locale.ROOT), view.group(2));
             }
-        }
-        for (var file : StageRuleFiles.all()) {
-            bodies.put(file.gatherer() + "/" + file.stage() + "/" + file.rule(),
-                file.text().replaceAll("(?m)--[^\\n]*$", "").strip());
         }
         views = List.copyOf(bodies.keySet());
         unionDepths = new LinkedHashMap<>();

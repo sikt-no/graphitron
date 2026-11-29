@@ -48,6 +48,8 @@ SELECT p.graph_name, p.coordinate,
          -- After every tag the author wrote, in the order of the sites the tags come from: one site
          -- at its own position, a union's sites at their merge ordinals.
          + p.site_order AS ordinal,
-       '"' || p.tag || '"' AS value_sdl
+       '"' || p.tag || '"' AS value_sdl,
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM applied p
   JOIN graphitron_element e ON e.graph_name = p.graph_name AND e.coordinate = p.coordinate
+ WHERE p.graph_name = ?1

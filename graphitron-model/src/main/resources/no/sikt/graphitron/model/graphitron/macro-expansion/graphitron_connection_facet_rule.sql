@@ -30,5 +30,7 @@ SELECT k.graph_name, k.type_name, k.field_name,
                     AND b.field_name = k.field_name
                     AND (b.argument_ordinal, b.facet_ordinal) < (k.argument_ordinal, k.facet_ordinal)) AS INT) AS position,
        k.filter_argument_name, k.facet_type_name, k.facet_field_name, k.column_name, k.value_type_name,
-       k.value_nullable, k.source_name, k.source_line, k.source_column
+       k.value_nullable, k.source_name, k.source_line, k.source_column,
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM kept k
+ WHERE k.graph_name = ?1

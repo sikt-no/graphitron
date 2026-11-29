@@ -6,6 +6,7 @@ import org.jooq.Field;
 import org.jooq.Table;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ASSERT_TYPE_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
@@ -115,15 +116,31 @@ public final class EntryDefects {
     private EntryDefects() {}
 
     /**
-     * One stage's rule: the {@code meta_stage} row that raises what {@code view} emits and runs its
-     * writer, and the rule, a view or its text as {@link RuleText#table} hands it back, which has
-     * {@code graphitron_entry_defect}'s columns but the mark, its stage column naming that stage.
+     * One stage's rule: the {@code meta_stage} row that raises what it emits and runs its writer, and
+     * the rule, a view with {@code graphitron_entry_defect}'s columns but the mark, its stage column
+     * naming that stage, or a file in the stage's folder, {@code rule}, whose select list names
+     * {@link #FILE_COLUMNS} in that order.
      */
-    public record Rule(String stage, Table<?> view) {}
+    public record Rule(String stage, Table<?> view, String gatherer, String rule) {
+
+        public Rule(String stage, Table<?> view) {
+            this(stage, view, null, null);
+        }
+
+        /** A rule that is a file in {@code gatherer}'s folder for {@code stage}. */
+        static Rule file(String gatherer, String stage, String rule) {
+            return new Rule(stage, null, gatherer, rule);
+        }
+    }
+
+    /** The columns a file rule's select list names, in order, the mark last. */
+    static final List<Field<?>> FILE_COLUMNS = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
+        GRAPHITRON_ENTRY_DEFECT.SOURCE_NAME, GRAPHITRON_ENTRY_DEFECT.SOURCE_LINE,
+        GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, GRAPHITRON_ENTRY_DEFECT.DETAIL,
+        GRAPHITRON_ENTRY_DEFECT.STAGE, GRAPHITRON_ENTRY_DEFECT.TOUCHED_AT);
 
     /** The outbox stage's rule. */
-    public static final Rule OUTBOX =
-        new Rule("outbox", RuleText.table("graphitron", "outbox", "graphitron_outbox_entry_defect_rule"));
+    public static final Rule OUTBOX = Rule.file("graphitron", "outbox", "graphitron_outbox_entry_defect_rule");
 
     /**
      * The call defects' rule, {@link OccurrenceProducers}: a root routine's parameter nothing fills, and
@@ -398,6 +415,12 @@ public final class EntryDefects {
      * has run.
      */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime readAt, Rule rule) {
+        if (rule.rule() != null) {
+            var d = GRAPHITRON_ENTRY_DEFECT;
+            RuleText.write(dsl, d, List.of(d.GRAPH_NAME, d.SOURCE_NAME, d.SOURCE_LINE, d.SOURCE_COLUMN,
+                d.CODE, d.STAGE), FILE_COLUMNS, rule.gatherer(), rule.stage(), rule.rule(), graphName, readAt);
+            return;
+        }
         var target = GRAPHITRON_ENTRY_DEFECT;
         var view = rule.view();
         // The rule's columns are the defect table's, read through the name the rule goes by.

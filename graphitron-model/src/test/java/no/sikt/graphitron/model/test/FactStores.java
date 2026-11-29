@@ -88,7 +88,7 @@ public final class FactStores {
      */
     public static GraphitronModelStore inMemory(StoreUse use) {
         countBoot();
-        return GraphitronModelStore.open(use);
+        return GraphitronModelStore.open(use).verifyingRuleShapes();
     }
 
     /**
@@ -108,7 +108,7 @@ public final class FactStores {
     /** A persisted store as {@link #fileBacked(Path)} hands back, for the use {@code use} names. */
     public static GraphitronModelStore fileBacked(Path home, StoreUse use) {
         countBoot();
-        return GraphitronModelStore.openAt(home, use);
+        return GraphitronModelStore.openAt(home, use).verifyingRuleShapes();
     }
 
     /**
@@ -122,8 +122,9 @@ public final class FactStores {
      * already lost the spelling by the time a column has a type.
      *
      * <p>Each stage's rule files are appended as the view each once was, {@code CREATE VIEW <rule>
-     * AS <text>;}: a rule is its stage's own and no part of the model, but H2 parses and plans its
-     * text as it did the view's, so a gate over how a statement is written reads the rules too.
+     * AS <text>;}, the text as {@link StageRuleFiles#viewText} holds it: a rule is its stage's own and
+     * no part of the model, but H2 parses and plans its text as it did the view's, so a gate over how
+     * a statement is written reads the rules too.
      */
     public static String schemaText() {
         String ddl;
@@ -139,7 +140,8 @@ public final class FactStores {
         }
         var text = new StringBuilder(ddl);
         for (var file : StageRuleFiles.all()) {
-            text.append("\n\nCREATE VIEW ").append(file.rule()).append(" AS\n").append(file.text())
+            text.append("\n\nCREATE VIEW ").append(file.rule()).append(" AS\n")
+                .append(StageRuleFiles.viewText(file.text()))
                 .append(";\n");
         }
         return text.toString();

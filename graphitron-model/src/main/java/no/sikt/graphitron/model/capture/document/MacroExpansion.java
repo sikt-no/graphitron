@@ -10,8 +10,6 @@ import org.jooq.Table;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.stream.Stream;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CARRIER_DIRECTIVE;
@@ -415,40 +413,19 @@ public final class MacroExpansion {
     private static final String STAGE = "macro-expansion";
 
     /**
-     * One stored relation written from its rule: every row the rule answers for the graph upserted
-     * with the reading's instant, the columns outside the key brought up to date, and the graph's
-     * rows carrying another instant swept. {@code columns} are the target's the rule states, every
-     * one but the mark and the columns the database generates, named on both sides: the rule's text
-     * runs as a derived table under {@link RuleText#ALIAS}, its columns read through the target
-     * aliased to it.
+     * One stored relation written from its rule: every row the rule answers for the graph merged on
+     * the target's primary key with the reading's instant, and the graph's rows carrying another
+     * instant swept. {@code columns} are the target's the rule states, every one but the mark and the
+     * columns the database generates, in the order the rule's select list names them.
      */
     private static void store(DSLContext dsl, String graphName, LocalDateTime touchedAt,
                               Table<?> target, String rule, Field<?>... columns) {
         Field<String> graph = target.field("GRAPH_NAME", String.class);
         Field<LocalDateTime> touched = target.field("TOUCHED_AT", LocalDateTime.class);
-        var key = target.getPrimaryKey().getFields();
-        var r = target.as(RuleText.ALIAS);
-        var selected = new ArrayList<Field<?>>();
-        for (Field<?> column : columns) {
-            selected.add(r.field(column));
-        }
-        selected.add(val(touchedAt, touched));
         var all = new ArrayList<Field<?>>(Arrays.asList(columns));
         all.add(touched);
-        var updates = new LinkedHashMap<Field<?>, Field<?>>();
-        Stream.concat(Arrays.stream(columns).filter(c -> !key.contains(c)), Stream.of(touched))
-            .forEach(c -> updates.put(c, excluded(c)));
-        dsl.insertInto(target)
-            .columns(all)
-            .select(dsl.select(selected)
-                .from(RuleText.table(GATHERER, STAGE, rule))
-                .where(r.field(graph).eq(graphName)))
-            // Matching on the primary key alone: a target with a unique key beside it would
-            // otherwise match on either, scanning every graph's rows.
-            .onConflict(key)
-            .doUpdate()
-            .set(updates)
-            .execute();
+        RuleText.write(dsl, target, target.getPrimaryKey().getFields(), all, GATHERER, STAGE, rule,
+            graphName, touchedAt);
         dsl.deleteFrom(target)
             .where(graph.eq(graphName))
             .and(touched.ne(touchedAt))

@@ -173,9 +173,10 @@ payload_invalid (graph_name, source_name, source_line, source_column, position, 
 -- An @outbox that is not on a field writing a table with @mutation, nor on a mutation field a
 -- @service answers: no write, no message. A field no occurrence reaches writes nothing either.
 SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_NOT_A_WRITE' AS code,
-       CAST(NULL AS VARCHAR) AS detail, 'outbox' AS stage
+       CAST(NULL AS VARCHAR) AS detail, 'outbox' AS stage,
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_outbox_message m
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write w
+ WHERE m.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_write w
                     WHERE w.graph_name = m.graph_name AND w.coordinate = m.occurrence_coordinate_ref)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer op
                      JOIN graphitron_field f
@@ -184,16 +185,17 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_NOT_
                        ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
                       AND ro.operation = 'MUTATION'
                     WHERE op.graph_name = m.graph_name AND op.coordinate = m.occurrence_coordinate_ref
-                      AND op.kind = 'SERVICE')
+                      AND op.kind = 'SERVICE'))
 UNION ALL
 -- An @outbox in a build that configures no outbox target. The configuration has no SDL position, so
 -- the fault is reported at every @outbox it leaves without one.
 SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_NO_TARGET',
-       CAST(NULL AS VARCHAR), 'outbox'
+       CAST(NULL AS VARCHAR), 'outbox',
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_outbox_message m
- WHERE NOT EXISTS (SELECT 1 FROM store_graph_outbox b
+ WHERE m.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM store_graph_outbox b
                     WHERE b.graph_name = m.graph_name
-                      AND (b.table_name IS NOT NULL OR b.function_name IS NOT NULL))
+                      AND (b.table_name IS NOT NULL OR b.function_name IS NOT NULL)))
 UNION ALL
 -- A configured target that does not resolve, reported at every @outbox it serves, the detail naming
 -- why: a role graphitron does not fill, a table with no id or with a column no one fills, or a name
@@ -254,7 +256,8 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_TARG
                                               AND x.role = 'payload'), 'payload'))))
                    || ' is NOT NULL with no default, and graphitron fills only the type and the payload'
             ELSE '<table> ' || b.table_name || ' is not one table of the jOOQ catalog with a type column'
-                 || ' and a payload column that is JSON, JSONB or text' END, 'outbox'
+                 || ' and a payload column that is JSON, JSONB or text' END, 'outbox',
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_outbox_message m
   JOIN store_graph_outbox b ON b.graph_name = m.graph_name
   -- The first role the configuration binds that graphitron does not fill.
@@ -272,27 +275,29 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_TARG
                 AND (n.schema_upper IS NULL OR st.table_schema_upper = n.schema_upper)
               GROUP BY n.graph_name
              HAVING COUNT(*) = 1) tn ON tn.graph_name = m.graph_name
- WHERE (b.table_name IS NOT NULL OR b.function_name IS NOT NULL)
+ WHERE m.graph_name = ?1 AND ((b.table_name IS NOT NULL OR b.function_name IS NOT NULL)
    AND ((b.table_name IS NOT NULL AND b.function_name IS NOT NULL)
         OR ro.role IS NOT NULL
         OR (b.function_name IS NULL
             AND NOT EXISTS (SELECT 1 FROM graphitron_outbox_target t WHERE t.graph_name = m.graph_name))
         OR (b.table_name IS NULL
             AND NOT EXISTS (SELECT 1 FROM graphitron_outbox_routine_target t
-                             WHERE t.graph_name = m.graph_name)))
+                             WHERE t.graph_name = m.graph_name))))
 UNION ALL
 -- Two @outbox with one event, at each of the two.
-SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_DUPLICATE_EVENT', m.event, 'outbox'
+SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_DUPLICATE_EVENT', m.event, 'outbox',
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_outbox_message m
- WHERE EXISTS (SELECT 1 FROM graphitron_outbox_message o
+ WHERE m.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_outbox_message o
                 WHERE o.graph_name = m.graph_name AND o.event = m.event
-                  AND (o.coordinate <> m.coordinate OR o.ordinal <> m.ordinal))
+                  AND (o.coordinate <> m.coordinate OR o.ordinal <> m.ordinal)))
 UNION ALL
 -- A key bound twice in one mapping, or also a key of the common payload: one row per @outbox, the
 -- first offending key as written; the author fixes it and the next one is reported.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'OUTBOX_KEY_CONFLICT', d.key_name, 'outbox'
+SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'OUTBOX_KEY_CONFLICT', d.key_name, 'outbox',
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM key_conflict d
- WHERE NOT EXISTS (SELECT 1 FROM key_conflict e
+ WHERE d.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM key_conflict e
                     WHERE e.graph_name = d.graph_name AND e.source_name = d.source_name
                       AND e.source_line = d.source_line AND e.source_column = d.source_column
                       AND (e.position < d.position
@@ -301,20 +306,23 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'OUTBOX_KEY_
                                     OR (e.site_source_name = d.site_source_name
                                         AND (e.site_line < d.site_line
                                              OR (e.site_line = d.site_line
-                                                 AND e.site_column < d.site_column)))))))
+                                                 AND e.site_column < d.site_column))))))))
 UNION ALL
 -- The configured common payload's faults, reported at every @outbox: a key it names twice, or an
 -- entry no message could carry.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'OUTBOX_PAYLOAD_INVALID',
-       d.key_name || ': ' || d.bound_to, 'outbox'
+       d.key_name || ': ' || d.bound_to, 'outbox',
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM payload_invalid d
- WHERE NOT EXISTS (SELECT 1 FROM payload_invalid e
+ WHERE d.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM payload_invalid e
                     WHERE e.graph_name = d.graph_name AND e.source_name = d.source_name
                       AND e.source_line = d.source_line AND e.source_column = d.source_column
-                      AND e.position < d.position)
+                      AND e.position < d.position))
 UNION ALL
 -- Each string one of whose entries a rule above refuses, once per code; the entries are
 -- graphitron_outbox_entry_defect_pair_rule's rows, written under it.
 SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR), 'outbox'
+       CAST(NULL AS VARCHAR), 'outbox',
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM pair_defect d
+ WHERE d.graph_name = ?1

@@ -1,4 +1,5 @@
-SELECT c.graph_name, c.type_name, c.kind, e.named_type AS edge_type_name
+SELECT c.graph_name, c.type_name, c.kind, e.named_type AS edge_type_name,
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_type c
   JOIN graphitron_field e
     ON e.graph_name = c.graph_name AND e.type_name = c.type_name AND e.field_name = 'edges'
@@ -6,4 +7,4 @@ SELECT c.graph_name, c.type_name, c.kind, e.named_type AS edge_type_name
     ON et.graph_name = e.graph_name AND et.type_name = e.named_type AND et.kind = 'OBJECT'
   JOIN graphitron_field n
     ON n.graph_name = et.graph_name AND n.type_name = et.type_name AND n.field_name = 'node'
- WHERE c.kind = 'OBJECT'
+ WHERE c.graph_name = ?1 AND (c.kind = 'OBJECT')
