@@ -28,11 +28,11 @@ import static org.jooq.impl.DSL.table;
  * store the fact documents' captures filled.
  *
  * <p>The oracle a conversion rests on. A stage moves who evaluates a rule and when, and its whole
- * safety argument is that it moves nothing else; {@code EXCEPT} in both directions between the
- * table and the rule view is that argument as a query. It is a standing assertion rather than a
- * one-commit check because the rule survives the conversion: as long as both relations exist the
- * comparison is runnable, which is the property that keeping the rule a stored view buys and
- * moving its text into the stage would spend.
+ * safety argument is that it moves nothing else; the difference in both directions between the
+ * table's rows and the rule view's is that argument, each side fetched once and compared as sets.
+ * It is a standing assertion rather than a one-commit check because the rule survives the
+ * conversion: as long as both relations exist the comparison is runnable, which is the property that
+ * keeping the rule a stored view buys and moving its text into the stage would spend.
  *
  * <p>Both directions, because they fail differently and each on its own is half an oracle. Rows in
  * the table and not in the rule are rows a previous capture left behind, which is what an appending
@@ -113,54 +113,166 @@ public class StageAnswerAgreementTest {
             .where(META_STAGE_RULE.RELATION_NAME.eq(target)).fetch(META_STAGE_RULE.STAGE_NAME));
     }
 
-    @Test
-    @DisplayName("every stage-written table holds exactly its rules' rows, both directions")
-    void everyStageAgreesWithTheRuleItInsertsFrom() {
+    /**
+     * What one pass over the population found, for every case here: each rule view's rows and each
+     * table's are fetched once per graph, or once per store where they hold no graph, and the
+     * agreement, the rule views reached and the kinds they yield are all read off those rows.
+     */
+    private record Survey(List<String> disagreements, Set<String> stillDisagreeing, Set<String> views,
+                          Set<String> populated, List<org.jooq.Record3<String, String, String>> rules,
+                          Map<String, Set<String>> declared, Map<String, Set<String>> observed,
+                          Set<String> stating) {}
+
+    private static Survey survey;
+
+    private static synchronized Survey survey() {
+        if (survey == null) {
+            survey = surveyed();
+        }
+        return survey;
+    }
+
+    private static Survey surveyed() {
         var disagreements = new ArrayList<String>();
         // The listed entries that still disagree somewhere; one that agrees everywhere is stale.
         var stillDisagreeing = new HashSet<String>();
+        var views = new TreeSet<String>();
+        var populated = new HashSet<String>();
+        var rules = new ArrayList<org.jooq.Record3<String, String, String>>();
+        var declared = new TreeMap<String, Set<String>>();
+        var kindColumns = new TreeMap<String, String>();
+        var observed = new TreeMap<String, Set<String>>();
+        var stating = new TreeSet<String>();
         eachReading((graphs, dsl) -> {
-            for (Stage stage : stages(dsl)) {
-                boolean walked = WALK_WRITTEN.contains(stage.target());
-                var columns = sharedColumns(dsl, stage);
-                var held = held(dsl, stage, columns, comparedKinds(dsl, stage, graphs));
-                for (var graph : graphs) {
+            if (rules.isEmpty()) {
+                rules.addAll(dsl.select(META_STAGE_RULE.STAGE_NAME, META_STAGE_RULE.RELATION_NAME,
+                    META_STAGE_RULE.RULE_VIEW).from(META_STAGE_RULE).fetch());
+                dsl.selectFrom(META_STAGE_WRITE_KIND).fetch().forEach(k -> {
+                    var key = k.getStageName() + " " + k.getRelationName();
+                    declared.computeIfAbsent(key, x -> new TreeSet<>()).add(k.getKind());
+                    kindColumns.put(key, k.getKindColumn());
+                });
+            }
+            var stages = stages(dsl);
+            stages.forEach(stage -> views.addAll(stage.ruleViews()));
+            // Each rule view stating its stage's kind column, with that column.
+            var kinded = new ArrayList<Map.Entry<String, String>>();
+            for (var rule : rules) {
+                var column = kindColumns.get(rule.value1() + " " + rule.value2());
+                // A view of a relation split by kind that states no kind column is split by what it
+                // joins, which its stage filters on, and is held to the kinds where that is stated.
+                if (column == null || columns(dsl, rule.value3()).stream()
+                        .noneMatch(c -> c.getName().equalsIgnoreCase(column))) {
+                    continue;
+                }
+                stating.add(rule.value3());
+                kinded.add(Map.entry(rule.value3(), column.toUpperCase()));
+            }
+            var shared = new java.util.HashMap<String, List<org.jooq.Field<Object>>>();
+            var helds = new java.util.HashMap<String,
+                java.util.function.Function<String, org.jooq.Select<org.jooq.Record>>>();
+            for (var stage : stages) {
+                shared.put(stage.target(), sharedColumns(dsl, stage));
+                helds.put(stage.target(), held(dsl, stage, shared.get(stage.target()),
+                    comparedKinds(dsl, stage, graphs)));
+            }
+            // A relation keyed by no graph is the store's whole, fetched once for every graph.
+            var storeWide = new java.util.HashMap<String, org.jooq.Result<org.jooq.Record>>();
+            for (var graph : graphs) {
+                var graphRows = new java.util.HashMap<String, org.jooq.Result<org.jooq.Record>>();
+                java.util.function.Function<String, org.jooq.Result<org.jooq.Record>> rowsOf = view ->
+                    (graphed(dsl, view) ? graphRows : storeWide).computeIfAbsent(view, v ->
+                        dsl.selectFrom(table(name(v.toUpperCase()))).where(inGraph(dsl, v, graph)).fetch());
+                for (var view : views) {
+                    if (rowsOf.apply(view).isNotEmpty()) {
+                        populated.add(view);
+                    }
+                }
+                for (var kind : kinded) {
+                    var kinds = observed.computeIfAbsent(kind.getKey(), x -> new TreeSet<>());
+                    rowsOf.apply(kind.getKey()).forEach(r -> kinds.add(String.valueOf(r.get(kind.getValue()))));
+                }
+                for (var stage : stages) {
+                    boolean walked = WALK_WRITTEN.contains(stage.target());
+                    var columns = shared.get(stage.target());
+                    var required = required(dsl, stage.target());
+                    var held = rowSet(dsl.fetch(helds.get(stage.target()).apply(graph)), columns, Set.of());
+                    var union = new HashSet<List<Object>>();
                     for (var view : stage.ruleViews()) {
                         String pair = stage.target() + " " + view;
-                        var rows = dsl.selectFrom(computed(dsl, stage.target(), view, columns, graph)
-                            .except(held.apply(graph))).fetch();
+                        var computed = rowSet(rowsOf.apply(view), columns, required);
+                        union.addAll(computed);
+                        var missing = new ArrayList<>(computed);
+                        missing.removeAll(held);
                         if (walked || FILTERED_IN_JAVA.containsKey(pair)) {
-                            if (rows.isNotEmpty()) {
+                            if (!missing.isEmpty()) {
                                 stillDisagreeing.add(walked ? stage.target() : pair);
                             }
                             continue;
                         }
-                        rows.forEach(row -> disagreements.add(view + " computes a row "
-                            + stage.target() + " does not hold (" + graph + "): " + row));
+                        missing.forEach(row -> disagreements.add(view + " computes a row "
+                            + stage.target() + " does not hold (" + graph + "): " + described(columns, row)));
                     }
-                    var union = stage.ruleViews().stream()
-                        .<org.jooq.Select<org.jooq.Record>>map(view -> computed(dsl, stage.target(), view, columns, graph))
-                        .reduce((left, right) -> left.union(right)).orElseThrow();
-                    var extra = dsl.selectFrom(held.apply(graph).except(union)).fetch();
+                    var extra = new ArrayList<>(held);
+                    extra.removeAll(union);
                     if (walked) {
-                        if (extra.isNotEmpty()) {
+                        if (!extra.isEmpty()) {
                             stillDisagreeing.add(stage.target());
                         }
                         continue;
                     }
                     extra.forEach(row -> disagreements.add(stage.target() + " holds a row no rule"
-                        + " of " + stage.ruleViews() + " computes (" + graph + "): " + row));
+                        + " of " + stage.ruleViews() + " computes (" + graph + "): " + described(columns, row)));
                 }
             }
         });
-        assertThat(disagreements)
+        return new Survey(disagreements, stillDisagreeing, views, populated, rules, declared, observed, stating);
+    }
+
+    /**
+     * {@code rows} over {@code columns}, those with a value in every {@code required} one, each value
+     * as SQL compares it: an integer as wide as any other, so a count a view computes as a
+     * {@code BIGINT} meets the {@code INT} its table stores it in, as {@code EXCEPT} meets them.
+     */
+    private static Set<List<Object>> rowSet(org.jooq.Result<? extends org.jooq.Record> rows,
+                                            List<org.jooq.Field<Object>> columns, Set<String> required) {
+        var set = new HashSet<List<Object>>();
+        rows:
+        for (var row : rows) {
+            var values = new ArrayList<Object>(columns.size());
+            for (var column : columns) {
+                var value = row.get(column.getName());
+                if (value == null && required.contains(column.getName())) {
+                    continue rows;
+                }
+                values.add(value instanceof Number number
+                    ? new java.math.BigDecimal(number.toString()).stripTrailingZeros() : value);
+            }
+            set.add(values);
+        }
+        return set;
+    }
+
+    private static String described(List<org.jooq.Field<Object>> columns, List<Object> row) {
+        var parts = new ArrayList<String>();
+        for (int i = 0; i < columns.size(); i++) {
+            parts.add(columns.get(i).getName().toLowerCase() + "=" + row.get(i));
+        }
+        return String.join(", ", parts);
+    }
+
+    @Test
+    @DisplayName("every stage-written table holds exactly its rules' rows, both directions")
+    void everyStageAgreesWithTheRuleItInsertsFrom() {
+        var found = survey();
+        assertThat(found.disagreements())
             .as("a table's row its rules do not compute is a previous capture's row the stage did"
                 + " not clear, or one written twice; a rule's row its table lacks is one the stage"
                 + " did not write")
             .isEmpty();
         var stale = new TreeSet<String>(FILTERED_IN_JAVA.keySet());
         stale.addAll(WALK_WRITTEN);
-        stale.removeAll(stillDisagreeing);
+        stale.removeAll(found.stillDisagreeing());
         assertThat(stale)
             .as("listed debt that now agrees with its rules everywhere: remove this entry, the lists only"
                 + " shrink")
@@ -175,22 +287,8 @@ public class StageAnswerAgreementTest {
     @Test
     @DisplayName("every stage's rule view yields rows")
     void noStageIsComparedOverAnEmptyRelation() {
-        var views = new TreeSet<String>();
-        var populated = new HashSet<String>();
-        eachReading((graphs, dsl) -> {
-            stages(dsl).forEach(stage -> views.addAll(stage.ruleViews()));
-            for (var view : views) {
-                for (var graph : graphs) {
-                    if (populated.contains(view)) {
-                        break;
-                    }
-                    if (dsl.fetchExists(table(name(view.toUpperCase())), inGraph(dsl, view, graph))) {
-                        populated.add(view);
-                    }
-                }
-            }
-        });
-        assertThat(views.stream().filter(view -> !populated.contains(view)).toList())
+        var found = survey();
+        assertThat(found.views().stream().filter(view -> !found.populated().contains(view)).toList())
             .as("stage rules no fact document reaches; add a document that reaches one")
             .isEmpty();
     }
@@ -204,55 +302,24 @@ public class StageAnswerAgreementTest {
     @Test
     @DisplayName("every rule view a stage inserts a shared relation from yields only the stage's declared kinds")
     void everyStageWritesOnlyTheKindsItDeclares() {
-        var rules = new ArrayList<org.jooq.Record3<String, String, String>>();
-        var declared = new TreeMap<String, Set<String>>();
-        var columns = new TreeMap<String, String>();
-        var observed = new TreeMap<String, Set<String>>();
-        var stating = new TreeSet<String>();
-        eachReading((graphs, dsl) -> {
-            if (rules.isEmpty()) {
-                rules.addAll(dsl.select(META_STAGE_RULE.STAGE_NAME, META_STAGE_RULE.RELATION_NAME,
-                    META_STAGE_RULE.RULE_VIEW).from(META_STAGE_RULE).fetch());
-                dsl.selectFrom(META_STAGE_WRITE_KIND).fetch().forEach(k -> {
-                    var key = k.getStageName() + " " + k.getRelationName();
-                    declared.computeIfAbsent(key, x -> new TreeSet<>()).add(k.getKind());
-                    columns.put(key, k.getKindColumn());
-                });
-            }
-            for (var rule : rules) {
-                var column = columns.get(rule.value1() + " " + rule.value2());
-                // A view of a relation split by kind that states no kind column is split by what it
-                // joins, which its stage filters on, and is held to the kinds where that is stated.
-                if (column == null || columns(dsl, rule.value3()).stream()
-                        .noneMatch(c -> c.getName().equalsIgnoreCase(column))) {
-                    continue;
-                }
-                stating.add(rule.value3());
-                var kinds = observed.computeIfAbsent(rule.value3(), x -> new TreeSet<>());
-                for (var graph : graphs) {
-                    kinds.addAll(dsl.selectDistinct(field(name(column.toUpperCase()), String.class))
-                        .from(table(name(rule.value3().toUpperCase()))).where(inGraph(dsl, rule.value3(), graph))
-                        .fetch(0, String.class));
-                }
-            }
-        });
+        var found = survey();
         var violations = new ArrayList<String>();
-        for (var rule : rules) {
-            if (!stating.contains(rule.value3())) {
+        for (var rule : found.rules()) {
+            if (!found.stating().contains(rule.value3())) {
                 continue;
             }
             // A view several stages insert one relation from, each filtering its own kinds, yields
             // the kinds they declare together.
             var together = new TreeSet<String>();
             var sharers = new TreeSet<String>();
-            for (var other : rules) {
+            for (var other : found.rules()) {
                 if (other.value2().equals(rule.value2()) && other.value3().equals(rule.value3())) {
-                    together.addAll(declared.getOrDefault(other.value1() + " " + other.value2(), Set.of()));
+                    together.addAll(found.declared().getOrDefault(other.value1() + " " + other.value2(), Set.of()));
                     sharers.add(other.value1());
                 }
             }
             violations.addAll(undeclared(String.join(" and ", sharers), rule.value2(), rule.value3(),
-                observed.getOrDefault(rule.value3(), Set.of()), together));
+                found.observed().getOrDefault(rule.value3(), Set.of()), together));
         }
         assertThat(violations)
             .as("a stage writing a kind it does not declare reads past another stage's rows unrefused;"
@@ -297,7 +364,7 @@ public class StageAnswerAgreementTest {
      * loop so one statement's text repeats with only the graph bound, and the session's plan cache
      * keeps it planned.
      */
-    private void eachReading(java.util.function.BiConsumer<Set<String>, DSLContext> body) {
+    private static void eachReading(java.util.function.BiConsumer<Set<String>, DSLContext> body) {
         FACTS.warm(FACTS.paths());
         FACTS.eachStore((dsl, graphs) -> {
             body.accept(graphs, dsl);
@@ -369,12 +436,6 @@ public class StageAnswerAgreementTest {
                 : field(name(kinds.getKey()), String.class).in(kinds.getValue()));
     }
 
-    private static org.jooq.Select<org.jooq.Record> computed(DSLContext dsl, String target, String view,
-                                                            List<org.jooq.Field<Object>> columns, String graph) {
-        return select(columns).from(table(name(view.toUpperCase()))).where(inGraph(dsl, view, graph))
-            .and(projection(dsl, target, columns));
-    }
-
     /**
      * The rows of a rule view its table can hold: those whose values are set in every compared column
      * the table declares {@code NOT NULL}. A subtype's payload is such a column, so a subtype written
@@ -383,16 +444,21 @@ public class StageAnswerAgreementTest {
      */
     public static org.jooq.Condition projection(DSLContext dsl, String target,
                                                 List<org.jooq.Field<Object>> columns) {
-        var required = REQUIRED.computeIfAbsent(target, ignored -> new TreeSet<>(dsl.select(field(name("COLUMN_NAME"), String.class))
+        var required = required(dsl, target);
+        return columns.stream()
+            .filter(column -> required.contains(column.getName()))
+            .map(org.jooq.Field::isNotNull)
+            .reduce(org.jooq.impl.DSL.noCondition(), org.jooq.Condition::and);
+    }
+
+    /** {@code target}'s {@code NOT NULL} columns. */
+    private static Set<String> required(DSLContext dsl, String target) {
+        return REQUIRED.computeIfAbsent(target, ignored -> new TreeSet<>(dsl.select(field(name("COLUMN_NAME"), String.class))
             .from(table(name("INFORMATION_SCHEMA", "COLUMNS")))
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("TABLE_NAME"), String.class).eq(target.toUpperCase()))
             .and(field(name("IS_NULLABLE"), String.class).eq("NO"))
             .fetch(0, String.class)));
-        return columns.stream()
-            .filter(column -> required.contains(column.getName()))
-            .map(org.jooq.Field::isNotNull)
-            .reduce(org.jooq.impl.DSL.noCondition(), org.jooq.Condition::and);
     }
 
     /**
@@ -406,9 +472,14 @@ public class StageAnswerAgreementTest {
      * read once for every graph, the code family's, holds no graph and is compared whole.
      */
     private static org.jooq.Condition inGraph(DSLContext dsl, String relation, String graph) {
-        return columns(dsl, relation).stream().anyMatch(c -> c.getName().equals("GRAPH_NAME"))
+        return graphed(dsl, relation)
             ? field(name("GRAPH_NAME"), String.class).eq(graph)
             : org.jooq.impl.DSL.noCondition();
+    }
+
+    /** Whether {@code relation} is partitioned by graph. */
+    private static boolean graphed(DSLContext dsl, String relation) {
+        return columns(dsl, relation).stream().anyMatch(c -> c.getName().equals("GRAPH_NAME"));
     }
 
     /** The rule's own columns, in its order: what a comparison with its table is over. */
