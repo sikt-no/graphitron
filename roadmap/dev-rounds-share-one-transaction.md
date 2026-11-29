@@ -1,7 +1,7 @@
 ---
 id: R1214
 title: "The dev loop's watcher rounds take turns on the session store"
-status: Ready
+status: In Review
 bucket: bug
 priority: 1
 theme: tooling
@@ -20,7 +20,7 @@ The fix: every round, the compile-facts write beside them included, takes one lo
 
 The MCP server had the same fault from the other side. No tool writes, but its tools queried through the writer's connection, from the server's own request threads, so a call during a round shared the round's transaction. The fix moves them onto a reader of their own: the dev loop mints `mcpHandles` beside the reader the multi-query tools already used, so no tool nests one read in another on one connection, and `GraphitronMcpServer`, given a graph name and that reader, runs each call in one read transaction over a handle on the reader's connection, a read past its budget answering as a tool result. `ReadingHandlesTest` holds a writer's transaction open with a row in it and checks that a tool's read beside it neither waits nor sees the row, and sees it once committed. The javadocs on `GraphQLRewriteGenerator`'s constructor and on `StoreReader` that called sharing the writer's connection safe now say what holds.
 
-Shipped at a878c8e9d3.
+Shipped at a878c8e9d3, the review's prose follow-up at d7e7c989d8.
 
 Landed on Alf's go 2026-11-29 as a critical regression; Spec→Ready review waived, In Review→Done review owed.
 
