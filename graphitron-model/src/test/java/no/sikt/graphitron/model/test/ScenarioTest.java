@@ -90,7 +90,7 @@ class ScenarioTest {
     }
 
     @Test
-    @DisplayName("files rendered at one clock time are dated in the order they were written")
+    @DisplayName("files rendered at one clock time are dated in the order they were written, and the next step reads later")
     void writeOrderWithinAnInstant() throws IOException {
         var run = run("scenarios/s", Map.of(
             "scenarios/s", """
@@ -104,8 +104,10 @@ class ScenarioTest {
         var times = run.captures().getLast().times();
         assertThat(times.get("shapes/a")).isEqualTo(Scenario.T0);
         assertThat(times.get("shapes/b")).isAfter(times.get("shapes/a"));
-        assertThat(times.get("scenarios/s")).isAfter(times.get("shapes/b"))
-            .isBefore(Scenario.T0.plusMillis(1));
+        assertThat(times.get("scenarios/s"))
+            .as("the next step, which nothing ticked before, reads a millisecond on")
+            .isAfter(Scenario.T0.plusMillis(1))
+            .isBefore(Scenario.T0.plusMillis(2));
     }
 
     @Test

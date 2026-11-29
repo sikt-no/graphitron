@@ -279,13 +279,20 @@ public final class CapturedStore implements AutoCloseable {
                                               CatalogInput fixture, List<ClasspathEntry> classpath) {
         var built = new CapturedSchema[1];
         var keyed = FactDocuments.at(path).flatMap(FactDocuments::classpathFixture);
+        // A document's clock starts at the scenario's origin every run; in a store that already read
+        // the graph, its readings are moved on past the last one, each reading taking an instant of
+        // its own.
+        var g = no.sikt.graphitron.model.Tables.STORE_GRAPH;
+        var last = dsl.select(g.LAST_CAPTURED).from(g).where(g.GRAPH_NAME.eq(graphName)).fetchOne(g.LAST_CAPTURED);
+        var shift = last == null ? java.time.Duration.ZERO
+            : java.time.Duration.between(Scenario.T0, last.toInstant(ZoneOffset.UTC)).plusMillis(1);
         Scenario.load(path).run(folder, (rendered, at, first, stated) -> {
                 var texts = stated.isEmpty() ? List.<String>of() : List.of(stated);
                 built[0] = captureFolder(dsl, rendered, graphName,
                     FactDocuments.StatedConfiguration.catalog(texts, fixture),
                     FactDocuments.classpath(path, keyed, stated, classpath),
                     FactDocuments.StatedConfiguration.of(texts),
-                    FactDocuments.StatedConfiguration.fileAnnotations(texts), at, !first);
+                    FactDocuments.StatedConfiguration.fileAnnotations(texts), at.plus(shift), !first);
             },
             claim -> { });
         if (built[0] == null) {
@@ -655,10 +662,6 @@ public final class CapturedStore implements AutoCloseable {
      * classpath as rows rather than name one to read. There is one writer now and the promise is
      * whole: what a fixture holds is what the pass writes, or the pass did not write it.
      *
-     * <p>The anchor first, then the pass. {@link ModelCapture#writeGraph} states the row every
-     * other relation hangs a key on, and a fixture driving the gatherers itself owes it before any
-     * of them rather than spelling the upsert a second time.
-     *
      * <p>Each graph names its own files rather than matching a pattern under the directory: the
      * arms capturing a second graph write its file beside the first, and a glob would hand each
      * graph the other's source.
@@ -705,7 +708,6 @@ public final class CapturedStore implements AutoCloseable {
                                                 List<ClasspathEntry> classpath, LocalDateTime readAt,
                                                 SubjectConfig configuration) {
         FactStores.countCapture(dsl);
-        ModelCapture.writeGraph(dsl, new GraphIdentity(graphName, directory), readAt);
         // The pass, and the whole of the capture: it writes the graph row, the catalog, the
         // classpath families where there is a classpath, every document family, and runs the
         // derivations at its tail.

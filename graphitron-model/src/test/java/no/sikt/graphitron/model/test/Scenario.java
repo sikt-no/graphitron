@@ -63,7 +63,8 @@ import java.util.stream.Stream;
  *       is written, so a {@code @withFacts} above them is in the folder before them.</li>
  *   <li>{@code @tick(ms:)} moves the clock, which starts at {@link #T0}; every file a step renders
  *       is dated at the clock's time, a microsecond after the file before it at the same time, so
- *       reading order follows writing order.</li>
+ *       reading order follows writing order. A step nothing ticked before since the last capture
+ *       moves it a millisecond on its own, every reading taking an instant of its own.</li>
  *   <li>A document with nothing to render, claims or configuration alone or an emptied version,
  *       writes no file and takes away the earlier version of its own; its step is still a reading,
  *       at that time, of the files that stand.</li>
@@ -201,6 +202,8 @@ public final class Scenario {
         private Instant clock = T0;
         private long written;
         private int captures;
+        /** The clock the last capture read at, so a step nothing ticked before still reads later. */
+        private Instant capturedAt;
         private String configuration = "";
 
         Run(Path folder, Execute execute, Verify verify) {
@@ -256,6 +259,10 @@ public final class Scenario {
 
         /** Renders one step's sources into the folder, then captures it. */
         private void step(Map<String, Source> sources) {
+            // Each step is a reading, and a store sweeps by a reading's instant, so no two read at one.
+            if (capturedAt != null && !clock.isAfter(capturedAt)) {
+                clock = capturedAt.plusMillis(1);
+            }
             var registry = new TypeDefinitionRegistry();
             for (var source : sources.values()) {
                 var composed = compose(source);
@@ -275,6 +282,7 @@ public final class Scenario {
                     rendered.put(source.name(), composed.definitions());
                 }
             }
+            capturedAt = clock;
             execute.capture(folder, clock, captures++ == 0, configuration);
         }
 

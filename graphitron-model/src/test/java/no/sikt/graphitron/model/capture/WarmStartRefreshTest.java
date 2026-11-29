@@ -43,6 +43,7 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_EXTENSION;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.table;
 import no.sikt.graphitron.model.run.GraphIdentity;
@@ -413,6 +414,35 @@ class WarmStartRefreshTest {
             assertThat(dated.value3())
                 .as("and dated with the round's own instant, not the moment the row was written")
                 .isEqualTo(readAt);
+        }
+    }
+
+    /**
+     * A reading dated no later than its graph's last is refused. Every relation sweeps what a
+     * reading did not mark by its instant, so a second reading at the first's instant took the
+     * first's rows for its own: a source the second no longer read kept its applications beside the
+     * new ones, and a stage meeting both refused the merge, or, where nothing met them, they stayed.
+     */
+    @Test
+    @DisplayName("a reading dated no later than its graph's last is refused")
+    void aReadingReusingTheLastInstantIsRefused(@TempDir Path tmp) {
+        var readAt = LocalDateTime.now().minusMinutes(1).withNano(0);
+        try (var store = GraphitronModelStore.openAt(tmp.resolve("store"))) {
+            ModelCapture.capture(store.dsl(), graph(tmp), SubjectConfig.none(), List.of(), null, readAt);
+
+            assertThatThrownBy(() -> ModelCapture.capture(store.dsl(), graph(tmp), SubjectConfig.none(),
+                    List.of(), null, readAt))
+                .as("the same instant again")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no later than its last reading");
+            assertThatThrownBy(() -> ModelCapture.capture(store.dsl(), graph(tmp), SubjectConfig.none(),
+                    List.of(), null, readAt.minusSeconds(1)))
+                .as("an earlier one")
+                .isInstanceOf(IllegalStateException.class);
+            assertThatCode(() -> ModelCapture.capture(store.dsl(), graph(tmp), SubjectConfig.none(),
+                    List.of(), null, readAt.plusSeconds(1)))
+                .as("a later one reads as ever")
+                .doesNotThrowAnyException();
         }
     }
 

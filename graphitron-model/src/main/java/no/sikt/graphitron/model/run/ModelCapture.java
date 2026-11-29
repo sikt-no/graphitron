@@ -71,6 +71,7 @@ public final class ModelCapture {
                                          List<ClasspathEntry> classpath, ClassLoader loader,
                                          LocalDateTime readAt, StageProgress progress,
                                          Observation observation) {
+        refuseReusedInstant(dsl, graph.name(), readAt);
         writeGraph(dsl, graph, readAt);
         Progress.started(dsl, graph.name(), Progress.CAPTURE);
         boolean configured = StoreEntries.write(dsl, graph.name(), config, classpath, readAt);
@@ -175,6 +176,23 @@ public final class ModelCapture {
         var emitted = EmittedRegistry.derive(composed.registry(), new StoreHandle(dsl, graph.name()));
         return new CapturedSchema(written, Optional.of(SchemaAssembly.of(emitted.registry())),
             emitted.narrowings());
+    }
+
+    /**
+     * Refuses a reading of {@code graph} dated no later than its last. Every relation sweeps the
+     * rows a reading did not mark by their instant, so a reading sharing its last one's instant
+     * takes that reading's rows for its own and keeps the ones it no longer states, and an earlier
+     * one marks rows a later reading already holds as older than they are. The instant is the
+     * caller's to choose, and a caller choosing one twice is a bug in that caller.
+     */
+    private static void refuseReusedInstant(DSLContext dsl, String graph, LocalDateTime readAt) {
+        var t = STORE_GRAPH;
+        var last = dsl.select(t.LAST_CAPTURED).from(t).where(t.GRAPH_NAME.eq(graph)).fetchOne(t.LAST_CAPTURED);
+        if (last != null && !readAt.isAfter(last)) {
+            throw new IllegalStateException("Graphitron generator bug (capture): graph " + graph
+                + " is read at " + readAt + ", no later than its last reading at " + last
+                + "; every relation sweeps by a reading's instant, so each reading takes one after the last");
+        }
     }
 
     /**
