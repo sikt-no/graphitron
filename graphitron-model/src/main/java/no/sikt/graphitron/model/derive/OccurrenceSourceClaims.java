@@ -34,18 +34,26 @@ public final class OccurrenceSourceClaims {
 
     private OccurrenceSourceClaims() {}
 
-    /** One rule: its name, the kind it claims, and the view stating it. */
-    private record Rule(String name, String kind, String stage) {
-        /**
-         * The rule's text as a derived table, its file named after the rule in the folder of the stage
-         * its precedence row says owns it, so a rule filed under another stage fails to load.
-         */
-        Table<?> text() {
+    /**
+     * One rule: its name, the kind it claims, the stage its precedence row says owns it, and its
+     * priority there. Its two files sit in that stage's folder, so a rule filed under another stage
+     * fails to load: the claim's, and the detail's, whose query the claim's is with the select list
+     * cut to the claim's columns.
+     */
+    private record Rule(String name, String kind, String stage, int priority) {
+
+        /** The claim's file. */
+        String claim() {
             var snake = new StringBuilder();
             for (char c : name.toCharArray()) {
                 snake.append(Character.isUpperCase(c) ? "_" + Character.toLowerCase(c) : String.valueOf(c));
             }
-            return RuleText.table("graphitron", stage, "graphitron_occurrence_source_claim_" + snake + "_rule");
+            return "graphitron_occurrence_source_claim_" + snake + "_rule";
+        }
+
+        /** The detail's file: the tables or the class the claim names. */
+        String detail() {
+            return claim().replaceFirst("_rule$", "_" + kind.toLowerCase(java.util.Locale.ROOT) + "_rule");
         }
     }
 
@@ -58,8 +66,8 @@ public final class OccurrenceSourceClaims {
     /** The rules {@code stage} owns, as {@code graphitron_occurrence_source_precedence} states them. */
     private static List<Rule> rules(DSLContext dsl, String stage) {
         var p = GRAPHITRON_OCCURRENCE_SOURCE_PRECEDENCE;
-        return dsl.select(p.RULE, p.KIND).from(p).where(p.OWNER_STAGE.eq(stage)).orderBy(p.PRIORITY)
-            .fetch(r -> new Rule(r.value1(), r.value2(), stage));
+        return dsl.select(p.RULE, p.KIND, p.PRIORITY).from(p).where(p.OWNER_STAGE.eq(stage)).orderBy(p.PRIORITY)
+            .fetch(r -> new Rule(r.value1(), r.value2(), stage, r.value3()));
     }
 
     /**
@@ -119,54 +127,32 @@ public final class OccurrenceSourceClaims {
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
     }
 
-    /** One rule's claims, at {@code depth} or for the whole graph where it is null, supertype first. */
+    /**
+     * One rule's claims, at {@code depth} or for the whole graph where it is null, the claim first
+     * and then its detail, which references it: H2 defers no constraint. Each file filters by the
+     * graph, {@code ?1}, marks with {@code ?2}, carries the rule's priority as {@code ?3}, and a rule
+     * written a depth at a time reads the depth as {@code ?4}.
+     */
     private static void write(DSLContext dsl, String graph, Integer depth, LocalDateTime touchedAt, Rule rule) {
-        var v = rule.text();
+        Object[] parameters = depth == null
+            ? new Object[] {graph, touchedAt, rule.priority()}
+            : new Object[] {graph, touchedAt, rule.priority(), depth};
         var c = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM;
-        var p = GRAPHITRON_OCCURRENCE_SOURCE_PRECEDENCE;
-        // The rule's columns are the claim's, and a table or object claim's beside them, read
-        // through each table aliased to the rule's text.
-        var r = c.as(RuleText.ALIAS);
-        var scope = r.GRAPH_NAME.eq(graph)
-            .and(OccurrenceProducers.atDepth(r.GRAPH_NAME, r.COORDINATE, depth));
-        // The rule's priority, carried on each claim so the one taking effect is found without it.
-        dsl.insertInto(c)
-            .columns(c.GRAPH_NAME, c.COORDINATE, c.RULE, c.KIND, c.PRIORITY, c.TOUCHED_AT)
-            .select(selectDistinct(r.GRAPH_NAME, r.COORDINATE, r.RULE, r.KIND, p.PRIORITY,
-                    val(touchedAt, c.TOUCHED_AT))
-                .from(v).join(p).on(p.RULE.eq(r.RULE)).where(scope))
-            .onConflict(c.GRAPH_NAME, c.COORDINATE, c.RULE)
-            .doUpdate()
-            .set(c.KIND, excluded(c.KIND))
-            .set(c.PRIORITY, excluded(c.PRIORITY))
-            .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.RULE),
+            List.of(c.GRAPH_NAME, c.COORDINATE, c.RULE, c.KIND, c.PRIORITY, c.TOUCHED_AT),
+            "graphitron", rule.stage(), rule.claim(), parameters);
         if (rule.kind().equals("TABLE")) {
             var t = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE;
-            var rt = t.as(RuleText.ALIAS);
-            dsl.insertInto(t)
-                .columns(t.GRAPH_NAME, t.COORDINATE, t.RULE, t.KIND, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA,
-                    t.TABLE_NAME, t.TOUCHED_AT)
-                .select(selectDistinct(rt.GRAPH_NAME, rt.COORDINATE, rt.RULE, rt.KIND, rt.TABLE_SOURCE_NAME,
-                        rt.TABLE_SCHEMA, rt.TABLE_NAME, val(touchedAt, t.TOUCHED_AT))
-                    .from(v).where(scope))
-                .onConflict(t.GRAPH_NAME, t.COORDINATE, t.RULE, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME)
-                .doUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .execute();
+            RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.RULE, t.TABLE_SOURCE_NAME,
+                    t.TABLE_SCHEMA, t.TABLE_NAME),
+                List.of(t.GRAPH_NAME, t.COORDINATE, t.RULE, t.KIND, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA,
+                    t.TABLE_NAME, t.TOUCHED_AT),
+                "graphitron", rule.stage(), rule.detail(), parameters);
         } else {
             var b = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT;
-            var rb = b.as(RuleText.ALIAS);
-            dsl.insertInto(b)
-                .columns(b.GRAPH_NAME, b.COORDINATE, b.RULE, b.KIND, b.CLASS_NAME, b.TOUCHED_AT)
-                .select(selectDistinct(rb.GRAPH_NAME, rb.COORDINATE, rb.RULE, rb.KIND, rb.CLASS_NAME,
-                        val(touchedAt, b.TOUCHED_AT))
-                    .from(v).where(scope))
-                .onConflict(b.GRAPH_NAME, b.COORDINATE, b.RULE)
-                .doUpdate()
-                .set(b.CLASS_NAME, excluded(b.CLASS_NAME))
-                .set(b.TOUCHED_AT, excluded(b.TOUCHED_AT))
-                .execute();
+            RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.RULE),
+                List.of(b.GRAPH_NAME, b.COORDINATE, b.RULE, b.KIND, b.CLASS_NAME, b.TOUCHED_AT),
+                "graphitron", rule.stage(), rule.detail(), parameters);
         }
     }
 

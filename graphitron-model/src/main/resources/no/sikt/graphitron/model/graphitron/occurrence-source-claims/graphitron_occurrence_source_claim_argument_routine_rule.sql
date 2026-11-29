@@ -1,4 +1,6 @@
-SELECT DISTINCT o.graph_name, o.coordinate, 'argumentRoutine' AS rule, 'TABLE' AS kind, rr.table_source_name, rr.table_schema, rr.table_name
+SELECT DISTINCT o.graph_name, o.coordinate, 'argumentRoutine' AS rule, 'TABLE' AS kind,
+       CAST(?3 AS INTEGER) AS priority,
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence p ON p.graph_name = o.graph_name AND p.coordinate = o.parent_coordinate AND p.depth = 0
   JOIN graphitron_field pf ON pf.graph_name = p.graph_name AND pf.coordinate = p.element_coordinate
@@ -6,6 +8,6 @@ SELECT DISTINCT o.graph_name, o.coordinate, 'argumentRoutine' AS rule, 'TABLE' A
   JOIN graphitron_routine_result rr
     ON rr.graph_name = pf.graph_name AND rr.type_name = pf.type_name AND rr.field_name = pf.field_name
  -- A return a table is bound to steps on from the result to that table, whose rows are filtered.
- WHERE o.kind = 'FIELD_ARGUMENT'
+ WHERE o.graph_name = ?1 AND (o.kind = 'FIELD_ARGUMENT'
    AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
-                    WHERE tt.graph_name = rr.graph_name AND tt.type_name = rr.target_type_name)
+                    WHERE tt.graph_name = rr.graph_name AND tt.type_name = rr.target_type_name))

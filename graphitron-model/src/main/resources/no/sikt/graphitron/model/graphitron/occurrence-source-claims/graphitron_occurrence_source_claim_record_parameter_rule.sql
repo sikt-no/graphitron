@@ -1,4 +1,6 @@
-SELECT DISTINCT o.graph_name, o.coordinate, 'recordParameter' AS rule, 'TABLE' AS kind, bc.record_source_name AS table_source_name, bc.record_schema AS table_schema, bc.record_table AS table_name
+SELECT DISTINCT o.graph_name, o.coordinate, 'recordParameter' AS rule, 'TABLE' AS kind,
+       CAST(?3 AS INTEGER) AS priority,
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_built_class bc
     ON bc.graph_name = o.graph_name AND bc.coordinate = o.coordinate AND bc.stated_by = 'SERVICE'
@@ -9,4 +11,4 @@ SELECT DISTINCT o.graph_name, o.coordinate, 'recordParameter' AS rule, 'TABLE' A
            AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
                         WHERE c.graph_name = o.graph_name AND c.landing_coordinate = o.coordinate
                           AND c.call_kind = 'SERVICE' AND c.record_table IS NOT NULL))
- WHERE o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
+ WHERE o.graph_name = ?1 AND (o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD'))

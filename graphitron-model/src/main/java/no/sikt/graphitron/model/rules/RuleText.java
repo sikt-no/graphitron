@@ -53,18 +53,6 @@ public final class RuleText {
     private RuleText() {}
 
     /**
-     * The rule as a derived table under {@link #ALIAS}, the shape a stage not yet written unnested
-     * still reads; its text is bracketed on lines of its own, so a line comment closing it cannot
-     * swallow the bracket.
-     */
-    public static org.jooq.Table<org.jooq.Record> table(String gatherer, String stage, String rule) {
-        return DSL.table("(\n" + of(gatherer, stage, rule) + "\n)").as(ALIAS);
-    }
-
-    /** The alias {@link #table} gives a rule, which {@code T.as(ALIAS)} reads its columns through. */
-    public static final String ALIAS = "r";
-
-    /**
      * The rule's text, from its stage's folder.
      *
      * @throws IllegalStateException where the stage's folder holds no such file, a stage naming a
