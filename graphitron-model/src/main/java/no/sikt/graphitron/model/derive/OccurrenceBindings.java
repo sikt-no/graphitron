@@ -55,6 +55,9 @@ public final class OccurrenceBindings {
         OccurrenceFilterTerms.sweep(dsl, graph, touchedAt);
         // The scope of each root read, off the table bindings this reading alone now holds.
         OccurrenceReadScopes.derive(dsl, graph, touchedAt);
+        // The conditions a field's filter applies for its row inputs, each over the need it lands
+        // by, once the conditions and the row inputs hold this reading's rows alone.
+        OccurrenceFilterConditions.derive(dsl, graph, touchedAt);
         // What each condition method takes, once the conditions and their fills hold this reading's
         // rows alone.
         OccurrenceConditionSignatures.derive(dsl, graph, touchedAt);
@@ -68,6 +71,7 @@ public final class OccurrenceBindings {
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.BINDINGS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.METHOD_BINDINGS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FIELD_READS);
+        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FILTER_CONDITIONS);
         EntryDefectKeyColumns.derive(dsl, graph, touchedAt, EntryDefects.BINDINGS.stage());
     }
 }

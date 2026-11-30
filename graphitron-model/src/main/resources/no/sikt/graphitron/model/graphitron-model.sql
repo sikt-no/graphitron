@@ -11222,6 +11222,8 @@ CREATE TABLE graphitron_path_need_table (
   landing_schema_ref   VARCHAR,
   landing_table_ref    VARCHAR,
   PRIMARY KEY (graph_name, coordinate, target_type),
+  -- What a subtype holding a copy of the start references, so the copy cannot disagree with it.
+  UNIQUE (graph_name, coordinate, target_type, start_source_name, start_schema, start_table),
   -- The need it details, pinned to the kind that starts on a table.
   FOREIGN KEY (graph_name, coordinate, target_type, start_kind)
     REFERENCES graphitron_path_need (graph_name, coordinate, target_type, start_kind)
@@ -24660,6 +24662,40 @@ COMMENT ON COLUMN graphitron_occurrence_condition_signature.takes_context IS 'wh
 COMMENT ON COLUMN graphitron_occurrence_condition_signature.takes_session IS 'whether the method takes the statement''s DSLContext, a @condition applied there filling a parameter from the session or one of its members';
 COMMENT ON COLUMN graphitron_occurrence_condition_signature.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
+CREATE TABLE graphitron_occurrence_filter_condition (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  target_type       VARCHAR   NOT NULL,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  bound             VARCHAR   NOT NULL,
+  touched_at        TIMESTAMP NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, target_type),
+  -- The need it is, a subtype on the need's key, its row table held to the need's start.
+  FOREIGN KEY (graph_name, coordinate, target_type, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_path_need_table (graph_name, coordinate, target_type, start_source_name,
+                                           start_schema, start_table) ON DELETE CASCADE,
+  -- The row input whose need it is, on the table the field's rows are on.
+  FOREIGN KEY (graph_name, coordinate, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_occurrence_row_input (graph_name, coordinate, table_source_name, table_schema,
+                                                table_name) ON DELETE CASCADE,
+  -- The row input's own @condition applied where the need lands.
+  FOREIGN KEY (graph_name, coordinate, bound)
+    REFERENCES graphitron_occurrence_condition (graph_name, coordinate, bound) ON DELETE CASCADE
+);
+-- It carries no join: the steps that reach the condition's table are the need's own, in
+-- graphitron_join_path_step, read by the need's key. Do not add step columns here.
+COMMENT ON TABLE graphitron_occurrence_filter_condition IS 'A row input''s path need, from a table the field''s rows are on, that lands where the row input''s own @condition is applied: one row per need. For example a customer filter field with @reference to address and its own @condition is one row on customer, applied at public.address.';
+COMMENT ON COLUMN graphitron_occurrence_filter_condition.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_filter_condition.coordinate IS 'the argument or input-field occurrence carrying the @condition, a row input of its field';
+COMMENT ON COLUMN graphitron_occurrence_filter_condition.target_type IS 'the type of the need the condition is reached over; with the coordinate the key, the need''s own';
+COMMENT ON COLUMN graphitron_occurrence_filter_condition.table_source_name IS 'the catalog entry of the table the field''s rows are on, the need''s start; with the schema and the name a sql_table key';
+COMMENT ON COLUMN graphitron_occurrence_filter_condition.table_schema IS 'the row table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_filter_condition.table_name IS 'the row table, the need''s start';
+COMMENT ON COLUMN graphitron_occurrence_filter_condition.bound IS 'the condition applied, as graphitron_occurrence_condition spells its bound: the table the need lands on, or for a node id no path reaches the node''s table, its call applied to the row table itself';
+COMMENT ON COLUMN graphitron_occurrence_filter_condition.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
+
 
 
 
@@ -31031,6 +31067,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_read_scope'),
   ('occurrence-bindings', 'graphitron_occurrence_row_input'),
   ('occurrence-bindings', 'graphitron_occurrence_filter_term'),
+  ('occurrence-bindings', 'graphitron_occurrence_filter_condition'),
   ('occurrence-bindings', 'graphitron_field_cross_column'),
   ('occurrence-bindings', 'graphitron_interface_shared_field'),
   ('occurrence-bindings', 'graphitron_occurrence_projection'),
@@ -32009,6 +32046,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-filter-term',
    'one argument or input-field occurrence one field occurrence''s filter compares, at one table its rows are on, in one graph',
    'graph_name, coordinate, table_source_name, table_schema, table_name', 'sdl'),
+  ('occurrence-filter-condition',
+   'one path need of one argument or input-field occurrence read under one field occurrence''s rows, landing where its own @condition is applied, in one graph',
+   'graph_name, coordinate, target_type', 'sdl'),
   ('occurrence-row-input',
    'one argument or input-field occurrence read under one field occurrence''s rows and not taken by its call, at one table its rows are on, in one graph',
    'graph_name, coordinate, table_source_name, table_schema, table_name', 'sdl'),
@@ -32760,6 +32800,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A code reference names a method the directive cannot call: an @externalField''s method must be static, take exactly one jOOQ table and return an org.jooq.Field.'),
   ('EXTERNAL_FIELD_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_EXTERNAL_FIELD_PATH_UNSUPPORTED',
    'An @externalField on a field that also writes a @reference path is not supported yet: the method takes the table the field''s values are rows of, and an expression at the path''s end is not bound. Remove the @reference and reach the joined table inside the method.'),
+  ('FILTER_CONDITION_PATHS_DIVERGE', 'error', 'GRAPHITRON', 'GRAPHITRON_FILTER_CONDITION_PATHS_DIVERGE',
+   'An argument or input field carrying its own @condition reaches the table the condition is applied at by different paths for different types of one field''s rows, which @referenceFor on an input under a single-table interface can write, and the condition is called once over one path: give every type the same path, or drop the @referenceFor.'),
   ('LIST_ELEMENT_PATHS_DIFFER', 'error', 'UNSUPPORTED', 'GRAPHITRON_LIST_ELEMENT_PATHS_DIFFER',
    'Fields of one element of a list of input objects a filter compares reach their columns over different paths, and the element is compared as one row over the one path its fields share: give the element''s fields one path, or filter the other fields outside the list.'),
   ('PARAMETER_TYPE_UNSPELLED', 'error', 'UNSUPPORTED', 'GRAPHITRON_PARAMETER_TYPE_UNSPELLED',
@@ -33534,6 +33576,10 @@ INSERT INTO meta_relation VALUES
    'A row input a field''s filter compares, binding a column or a node id, per table the field''s rows are on.',
    'For example Query.films(filter.title:) is one term of Query.films on film, where Query.films(filter:) and Query.films(orderBy:) are none.',
    'Whether an occurrence is compared, stated once as a subtype of graphitron_occurrence_row_input: the condition and the term defects each join it and keep their own exceptions, a @lookupKey and an override among them, rather than each deriving it again.'),
+  ('graphitron_occurrence_filter_condition', 'occurrence-filter-condition', 'graphitron',
+   'A row input''s path need, from a table the field''s rows are on, that lands where the row input''s own @condition is applied: one row per need.',
+   'For example a customer filter field with @reference to address and its own @condition is one row on customer, applied at public.address.',
+   'Which condition calls a field''s filter applies for its row inputs, stated once for the condition read and the condition signature rule, rather than each spelling the applied-call predicate. A subtype of graphitron_path_need_table on the need''s key, the condition sibling of graphitron_occurrence_filter_term; it names the need a condition is reached over and stores no join, the steps being the need''s own. Written by occurrence-bindings once the conditions are written and swept.'),
   ('graphitron_field_cross_column', 'field-cross-column', 'graphitron',
    'A scalar field of a table-bound type read one step off its own table: one row per such field.',
    'For example FilmContent.rating, a column of film reached from content over content_film_id_fkey, while FilmContent.title, a column of content itself, has no row.',

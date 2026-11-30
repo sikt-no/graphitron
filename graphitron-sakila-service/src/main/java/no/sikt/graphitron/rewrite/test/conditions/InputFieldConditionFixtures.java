@@ -1,6 +1,9 @@
 package no.sikt.graphitron.rewrite.test.conditions;
 
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Address;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.City;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Content;
+import no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.CustomerRecord;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Customer;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film;
 import no.sikt.graphitron.rewrite.test.jooq.public_.tables.FilmsForActor;
@@ -231,6 +234,71 @@ public final class InputFieldConditionFixtures {
             return DSL.noCondition();
         }
         return table.field(Film.FILM.TITLE).startsWith(titlePrefix);
+    }
+
+    /**
+     * An input field's {@code @condition(override: true)} over a {@code @reference} path to
+     * {@code address}, the field naming no column: the sis shape, a flag the method owns. True keeps
+     * customers whose address is in Alberta, false those whose address is elsewhere; the method is
+     * not called where the flag is absent.
+     */
+    public static Condition addressInAlberta(Address address, Boolean inAlberta) {
+        return Boolean.TRUE.equals(inAlberta) ? address.DISTRICT.eq("Alberta") : address.DISTRICT.ne("Alberta");
+    }
+
+    /**
+     * An argument's {@code @condition(override: true)} over a {@code @reference} path to
+     * {@code address}, the argument naming no column, taking the table as any table: the predicate
+     * reads {@code address.district} off the table handed in, so a method handed the row's own
+     * {@code customer} table fails rather than compiling and passing.
+     */
+    public static Condition addressInDistrict(Table<?> table, String inDistrict) {
+        return java.util.Objects.requireNonNull(table.field(Address.ADDRESS.DISTRICT),
+            "handed a table with no district column").eq(inDistrict);
+    }
+
+    /**
+     * An input field's {@code @condition(override: true)} over a two-step {@code @reference} path,
+     * {@code customer} to {@code address} to {@code city}: customers whose address's city is named
+     * {@code cityName}.
+     */
+    public static Condition cityNamed(City city, String cityName) {
+        return city.CITY_.eq(cityName);
+    }
+
+    /**
+     * An input field's own {@code @condition} over a to-many {@code @reference} path, from
+     * {@code address} to the customers living there: the resident is inactive. Beside the field's
+     * implicit comparison, both must hold on the same resident.
+     */
+    public static Condition residentInactive(no.sikt.graphitron.rewrite.test.jooq.public_.tables.Customer customer,
+                                             String firstName) {
+        return customer.ACTIVEBOOL.isFalse();
+    }
+
+    /**
+     * The node-id sibling of {@link #residentInactive}: the resident a node id names over a to-many
+     * path from {@code address}, whose own {@code @condition} takes the decoded record.
+     */
+    public static Condition residentInactiveById(no.sikt.graphitron.rewrite.test.jooq.public_.tables.Customer customer,
+                                                 CustomerRecord residentId) {
+        return customer.ACTIVEBOOL.isFalse();
+    }
+
+    /**
+     * An argument's {@code @condition(override: true)} on a field whose rows are the single-table
+     * interface over {@code content}: content whose title starts with the prefix.
+     */
+    public static Condition contentTitlePrefix(Content content, String contentPrefix) {
+        return contentPrefix == null ? DSL.noCondition() : content.TITLE.startsWith(contentPrefix);
+    }
+
+    /**
+     * An input field's {@code @condition(override: true)} over {@code content_film_id_fkey} from that
+     * interface's table: content of a film whose title starts with the prefix.
+     */
+    public static Condition contentFilmTitlePrefix(Film film, String filmPrefix) {
+        return film.TITLE.startsWith(filmPrefix);
     }
 
 }

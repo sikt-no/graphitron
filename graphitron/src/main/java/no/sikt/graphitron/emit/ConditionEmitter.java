@@ -63,9 +63,13 @@ import java.util.regex.Pattern;
  * elements of the fields each gives, a field an element leaves out placing no constraint. Its fields
  * share one path, so a reached list compares inside one {@code EXISTS} over it.
  *
- * <p>A {@code @condition} a node id applies to the table it identifies is called on that table,
- * aliased per call, inside a correlated {@code EXISTS} over the node id's join path from the
- * condition's table, and only where the node id is present. A parameter a node id fills takes the
+ * <p>A {@code @condition} on an argument or input field whose path reaches another table, a node
+ * id's to the table it identifies among them, is called on that table, aliased per call, inside a
+ * correlated {@code EXISTS} over the path from the condition's table, and only where the occurrence
+ * carries a value: not absent, not null and, for a list, not empty. Where the occurrence also
+ * compares a column or a node id over that path, the comparison and the call share the one
+ * {@code EXISTS}, so both hold on the same row the path reaches. A {@code @condition} applied at the
+ * condition's own table is called whatever the value. A parameter a node id fills takes the
  * decoded key in the shape the store states at it: the node's record, a {@code RecordN} or
  * {@code RowN} of the key, or the one key column a pair projects; {@code null} where the id is absent.
  *
@@ -192,7 +196,7 @@ public final class ConditionEmitter {
                 return new Result.NotYet(reason.get(), group.getKey());
             }
         }
-        for (var call : row.calls()) {
+        for (var call : calls(row, plain)) {
             var reason = reasonFor(call, builds, decodes);
             if (reason.isPresent()) {
                 return new Result.NotYet(reason.get(), call.coordinate());
@@ -236,6 +240,7 @@ public final class ConditionEmitter {
                     ? (term.present() ? CodeBlock.of("!$L.isEmpty()", local)
                         : CodeBlock.of("$L != null && !$L.isEmpty()", local, local))
                     : (term.present() ? null : CodeBlock.of("$L != null", local));
+                compare = withCall(compare, term, method, helpers, name, alias, counter, runtime, row, builds, decodes);
                 var predicate = hops.isEmpty() ? compare : reached(term.steps(), hops, compare);
                 adds.addStatement(guard == null ? CodeBlock.of("conditions.add($L)", predicate)
                     : CodeBlock.of("if ($L) conditions.add($L)", guard, predicate));
@@ -271,6 +276,7 @@ public final class ConditionEmitter {
                 compare = CodeBlock.of("$L.eq($L)", column, local);
                 guard = term.present() ? null : CodeBlock.of("$L != null", local);
             }
+            compare = withCall(compare, term, method, helpers, name, alias, counter, runtime, row, builds, decodes);
             var predicate = hops.isEmpty() ? compare : reached(term.steps(), hops, compare);
             if (guard == null) {
                 adds.addStatement("conditions.add($L)", predicate);
@@ -281,7 +287,7 @@ public final class ConditionEmitter {
         for (var elements : listed.values()) {
             list(method, adds, helpers, name, row, elements, locals, counter, tableAliases, columnValues);
         }
-        if (row.calls().stream().flatMap(call -> call.fills().stream())
+        if (calls(row, plain).stream().flatMap(call -> call.fills().stream())
                 .anyMatch(fill -> "ARGUMENT".equals(fill.fill()) && !fill.landingNodeId()
                     && !"ENUM_VALUE_OF".equals(fill.extraction())
                     && javaType(fill.parameterType()).orElseThrow() instanceof ParameterizedTypeName)) {
@@ -289,40 +295,78 @@ public final class ConditionEmitter {
                 .addMember("value", "$S", "unchecked").build());
         }
         for (var call : row.calls()) {
-            // A call a node id applies to the table it identifies is called on that table, reached
-            // over the node id's join path and aliased per call.
-            // A node id with no path from the row's table is an override applied to the row's own
-            // table, the node id's key handed to it: with no route, a call that is no override is
-            // NODE_ID_LANDS_ON_TABLE's.
-            boolean onNode = "NODE_ID".equals(call.bindingKind());
-            var hops = onNode && !call.steps().isEmpty()
-                ? hops(method, call.steps(), fresh(call.path().names().getLast(), locals), tableAliases)
-                : List.<String>of();
-            var alias = hops.isEmpty() ? "table" : hops.getLast();
-            // The session is asked for by the field, not the occurrence: the method is one per field,
-            // its occurrences under several parents rendering it alike.
-            var arguments = new ArrayList<CodeBlock>();
-            for (var fill : call.fills()) {
-                arguments.add(argument(method, helpers, name, call, fill, alias, counter, runtime,
-                    row.parentType() + "." + row.fieldName(), builds, decodes));
-            }
-            var invoke = CodeBlock.of("$T.$L($L)", ClassName.bestGuess(call.className()), call.methodName(),
-                CodeBlock.join(arguments, ", "));
-            if (!onNode) {
-                adds.addStatement("conditions.add($L)", invoke);
+            // A call applied where its occurrence's need from the row's table lands is called on that
+            // table, reached over the need's steps and aliased per call, and only where the
+            // occurrence carries a value: an absent filter must not drop the rows the path reaches
+            // none for. One applied at the row's own table is called whatever the value, but a node
+            // id's no path reaches the node's table with, applied there, only where the id is given.
+            var hops = call.steps().isEmpty() ? List.<String>of()
+                : hops(method, call.steps(), fresh(call.path().names().getLast(), locals), tableAliases);
+            var invoke = invoke(method, helpers, name, call, hops.isEmpty() ? "table" : hops.getLast(), counter,
+                runtime, row, builds, decodes);
+            if (!hops.isEmpty()) {
+                var guard = presence(call.path(), counter);
+                var applied = reached(call.steps(), hops, invoke);
+                adds.addStatement(guard == null ? CodeBlock.of("conditions.add($L)", applied)
+                    : CodeBlock.of("if ($L) conditions.add($L)", guard, applied));
+            } else if ("NODE_ID".equals(call.bindingKind()) && !call.path().present()) {
+                adds.addStatement("if ($L != null) conditions.add($L)", read(call.path().names(), counter), invoke);
             } else {
-                var applied = hops.isEmpty() ? invoke : reached(call.steps(), hops, invoke);
-                if (call.path().present()) {
-                    adds.addStatement("conditions.add($L)", applied);
-                } else {
-                    adds.addStatement("if ($L != null) conditions.add($L)", read(call.path().names(), counter), applied);
-                }
+                adds.addStatement("conditions.add($L)", invoke);
             }
         }
         method.addStatement("$T<$T> conditions = new $T<>()", LIST, CONDITION, ARRAY_LIST);
         method.addCode(adds.build());
         method.addStatement("return $T.and(conditions)", DSL);
         return new Result.Emitted(method.build(), helpers);
+    }
+
+    /** The calls the row applies: those standing alone and those its terms share an {@code EXISTS} with. */
+    private static List<ConditionQuery.Call> calls(ConditionQuery.Row row, List<ConditionQuery.Term> plain) {
+        var out = new ArrayList<>(row.calls());
+        plain.forEach(term -> term.call().ifPresent(out::add));
+        return out;
+    }
+
+    /**
+     * A term's comparison, and its occurrence's own call where the read paired the two over one need's
+     * steps, the call handed the table the comparison is on, so both hold on the same row.
+     */
+    private static CodeBlock withCall(CodeBlock compare, ConditionQuery.Term term, MethodSpec.Builder method,
+                                      List<MethodSpec> helpers, String name, String alias, int[] counter,
+                                      FillEmitter.Runtime runtime, ConditionQuery.Row row,
+                                      Map<BuildQuery.Root, BuildQuery.Result> builds, NodeIdDecodeQuery decodes) {
+        if (term.call().isEmpty()) return compare;
+        var invoke = invoke(method, helpers, name, term.call().get(), alias, counter, runtime, row, builds, decodes);
+        return CodeBlock.of("$T.and($L, $L)", DSL, compare, invoke);
+    }
+
+    /** A call of an authored condition, its table parameter handed {@code alias}. */
+    private static CodeBlock invoke(MethodSpec.Builder method, List<MethodSpec> helpers, String name,
+                                    ConditionQuery.Call call, String alias, int[] counter, FillEmitter.Runtime runtime,
+                                    ConditionQuery.Row row, Map<BuildQuery.Root, BuildQuery.Result> builds,
+                                    NodeIdDecodeQuery decodes) {
+        // The session is asked for by the field, not the occurrence: the method is one per field,
+        // its occurrences under several parents rendering it alike.
+        var arguments = new ArrayList<CodeBlock>();
+        for (var fill : call.fills()) {
+            arguments.add(argument(method, helpers, name, call, fill, alias, counter, runtime,
+                row.parentType() + "." + row.fieldName(), builds, decodes));
+        }
+        return CodeBlock.of("$T.$L($L)", ClassName.bestGuess(call.className()), call.methodName(),
+            CodeBlock.join(arguments, ", "));
+    }
+
+    /**
+     * Whether a value is given: not absent, not null, and for a list not empty; {@code null} where
+     * every step of its path is declared non-null and it always is.
+     */
+    private static CodeBlock presence(ConditionQuery.ArgumentPath path, int[] counter) {
+        if (path.present()) return null;
+        var read = read(path.names(), counter);
+        if (!path.lists().contains(path.names().size() - 1)) return CodeBlock.of("$L != null", read);
+        var l = "l" + ++counter[0];
+        return CodeBlock.of("$L instanceof $T<?> $L && !$L.isEmpty()", read, LIST, l, l);
     }
 
     /**
@@ -501,10 +545,8 @@ public final class ConditionEmitter {
      */
     private static Optional<Reason> reasonFor(ConditionQuery.Call call, Map<BuildQuery.Root, BuildQuery.Result> builds,
                                               NodeIdDecodeQuery decodes) {
-        if ("NODE_ID".equals(call.bindingKind())) {
-            if (call.path() == null) return Optional.of(Reason.AUTHORED_NODE_ID);
-            requireJoinable(call.coordinate(), call.steps());
-        }
+        if ("NODE_ID".equals(call.bindingKind()) && call.path() == null) return Optional.of(Reason.AUTHORED_NODE_ID);
+        requireJoinable(call.coordinate(), call.steps());
         for (var fill : call.fills()) {
             switch (fill.fill()) {
                 case "TABLE" -> { }
@@ -681,8 +723,9 @@ public final class ConditionEmitter {
     /**
      * Where a node id term's id decodes to: onto the condition's own table where the store states that
      * decode, the node's own key there or the one foreign key referencing it, so an id whose path is a
-     * single step over that key compares on the table itself; otherwise onto the node's own key on the
-     * table its path lands on, reached over the path's steps. Empty where neither decode is stated: the
+     * single step over that key compares on the table itself, unless it shares an {@code EXISTS} with
+     * its occurrence's call; otherwise onto the node's own key on the table its path lands on, reached
+     * over the path's steps. Empty where neither decode is stated: the
      * path lands off the node's table, or there is no path and the node is on another table.
      */
     private static Optional<Onto> decodeOnto(ConditionQuery.Row row, ConditionQuery.Term term,
@@ -692,7 +735,10 @@ public final class ConditionEmitter {
             return Optional.empty();
         }
         var bound = decodes.bounds(term.coordinate()).getFirst();
-        if (term.steps().size() <= 1 && term.steps().stream().allMatch(step -> step.method() == null)
+        // A term sharing its EXISTS with its occurrence's call compares where the call is applied,
+        // the node's own key on the table the path lands on.
+        if (term.call().isEmpty() && term.steps().size() <= 1
+                && term.steps().stream().allMatch(step -> step.method() == null)
                 && decodes.resolve(term.coordinate(), bound, Optional.of(row.table().recordClassName()))
                     instanceof NodeIdDecodeQuery.Resolution.Resolved own) {
             return Optional.of(new Onto(own.decode(), true));

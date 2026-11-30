@@ -4128,6 +4128,49 @@ class GraphitronSchemaBuilderTest {
         assertThat(filmsColumnBindings(sdl)).isEmpty();
     }
 
+    /**
+     * The {@code @reference} sibling of the case above: an input field with a path, no column
+     * matching its name on the table the path reaches, and its own {@code @condition(override: true)}
+     * is admitted as {@link InputField.ConditionOwnedField}. The method owns the predicate, called on
+     * the table the path reaches; the store holds the path and renders the call.
+     */
+    @Test
+    void referenceInput_overrideTrueWithoutMatchingColumn_classifiesAsConditionOwnedField() {
+        var schema = build("""
+            input FilmInput {
+              languageName: String @reference(path: [{key: "film_language_id_fkey"}])
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "inputRefCondition"}, override: true)
+            }
+            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
+            type Query { films(in: FilmInput): [Film!]! }
+            """);
+        assertThat(schema.field("Query", "films")).isNotInstanceOf(UnclassifiedField.class);
+        assertThat(schema.diagnostics()).noneMatch(d -> "FilmInput.languageName".equals(d.coordinate()));
+        var f = (QueryField.QueryTableField) schema.field("Query", "films");
+        assertThat(f.filters()).noneMatch(GeneratedConditionFilter.class::isInstance);
+    }
+
+    /**
+     * The override is still the gate on a {@code @reference} input field: without it, a column
+     * miss on the table the path reaches keeps today's refusal.
+     */
+    @Test
+    void referenceInput_overrideFalseWithoutMatchingColumn_stillFailsTheBuild() {
+        var schema = build("""
+            input FilmInput {
+              languageName: String @reference(path: [{key: "film_language_id_fkey"}])
+                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "inputRefCondition"})
+            }
+            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
+            type Query { films(in: FilmInput): [Film!]! }
+            """);
+        var refused = (UnclassifiedField) schema.field("Query", "films");
+        assertThat(refused.reason()).contains("plain input type 'FilmInput'", "1 input field could not be resolved");
+        assertThat(TestSchemaHelper.diagnosticMessages(schema))
+            .contains("FilmInput.languageName: ")
+            .contains("reachable via @reference path");
+    }
+
     private static final String SAKSKODE_OVERRIDE =
         "@condition(condition: {className: \"no.sikt.graphitron.rewrite.TestConditionStub\","
         + " method: \"sakskodeCondition\"}, override: true)";

@@ -185,6 +185,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id",
   Query.filmsByPickedLanguages(pick.languageIds:),  public.language, 0, EXPLICIT_TYPE_NAME, LanguageNode, language_id
   Query.projectNotesByProject(filter.projectId:),   public.project,  0, EXPLICIT_TYPE_NAME, Project,      org_id
   Query.projectNotesByProject(filter.projectId:),   public.project,  1, EXPLICIT_TYPE_NAME, Project,      project_id
+  Query.addressesByResidentId(filter.residentId:),  public.customer, 0, EXPLICIT_TYPE_NAME, Resident,     customer_id
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_column",
@@ -206,6 +207,11 @@ extend schema @expectEquals(relation: "graphitron_occurrence_column",
   Query.filmsByLengthAndTitlePrefix(length:), public.film, length,     SQL_NAME
   Query.filmsByTitleOverridden(title:),      public.film, title,        SQL_NAME
   Query.filmsByTitleBean(by.title:),         public.film, title,        SQL_NAME
+  Query.addressesByResident(filter.firstName:),         public.customer, first_name, SQL_NAME
+  Query.addressesByResidentOverride(filter.firstName:), public.customer, first_name, SQL_NAME
+  Query.customersByAddressArgument(addressId:),         public.address,  address_id, SQL_NAME
+  Query.customersByAddressBoth(filter.addressId:),      public.address,  address_id, SQL_NAME
+  Query.customersByAddressOverride(filter.addressId:),  public.address,  address_id, SQL_NAME
   """)
 
 # Every unwritten one reaches its column over an empty path, as does each input object it is read
@@ -249,6 +255,28 @@ extend schema @expectEquals(relation: "graphitron_path",
   Query.filmsByTitleBean(by.title:),         Film,        JOIN, EMPTY
   Query.filmsByTitleBean(by:),               Film,        JOIN, EMPTY
   Query.filmsByTitle(title:),                Film,        JOIN, EMPTY
+  Query.addressesByResident(filter.firstName:),         Address,      JOIN, WRITTEN
+  Query.addressesByResident(filter:),                   Address,      JOIN, EMPTY
+  Query.addressesByResidentId(filter.residentId:),      Address,      JOIN, WRITTEN
+  Query.addressesByResidentId(filter:),                 Address,      JOIN, EMPTY
+  Query.addressesByResidentOverride(filter.firstName:), Address,      JOIN, WRITTEN
+  Query.addressesByResidentOverride(filter:),           Address,      JOIN, EMPTY
+  Query.contentBy(contentPrefix:),                      FilmContent,  JOIN, EMPTY
+  Query.contentBy(contentPrefix:),                      ShortContent, JOIN, EMPTY
+  Query.contentBy(filter.filmPrefix:),                  FilmContent,  JOIN, WRITTEN
+  Query.contentBy(filter.filmPrefix:),                  ShortContent, JOIN, WRITTEN
+  Query.contentBy(filter:),                             FilmContent,  JOIN, EMPTY
+  Query.contentBy(filter:),                             ShortContent, JOIN, EMPTY
+  Query.customersByAddressArgument(addressId:),         Customer,     JOIN, WRITTEN
+  Query.customersByAddressBoth(filter.addressId:),      Customer,     JOIN, WRITTEN
+  Query.customersByAddressBoth(filter:),                Customer,     JOIN, EMPTY
+  Query.customersByAddressFlag(filter.inAlberta:),      Customer,     JOIN, WRITTEN
+  Query.customersByAddressFlag(filter:),                Customer,     JOIN, EMPTY
+  Query.customersByAddressOverride(filter.addressId:),  Customer,     JOIN, WRITTEN
+  Query.customersByAddressOverride(filter:),            Customer,     JOIN, EMPTY
+  Query.customersByCityName(filter.cityName:),          Customer,     JOIN, WRITTEN
+  Query.customersByCityName(filter:),                   Customer,     JOIN, EMPTY
+  Query.customersInDistrict(inDistrict:),               Customer,     JOIN, WRITTEN
   """)
 
 # A @condition's bean is built from its input object as a service's is, its member matched on the
@@ -290,4 +318,151 @@ extend schema @expectEquals(relation: "graphitron_ast_input_value_condition_entr
   66,          projectNameAtlas,         TRUE
   106,         filmTitlePrefixCondition, TRUE
   110,         filmTitlePrefixCondition, TRUE
+  350,         addressDistrictAlberta,   TRUE
+  357,         addressDistrictAlberta,
+  364,         addressInAlberta,         TRUE
+  371,         cityNamed,                TRUE
+  378,         residentInactive,
+  385,         residentInactive,         TRUE
+  392,         residentInactiveById,
+  414,         contentFilmTitlePrefix,   TRUE
+  424,         addressDistrictAlberta,   TRUE
+  431,         addressInDistrict,        TRUE
+  440,         contentTitlePrefix,       TRUE
+  """)
+
+# An argument's or input field's own @condition over a @reference path is called on the table the
+# path reaches, applied over the need the path is, which graphitron_occurrence_filter_condition
+# names: with a column or without one, overriding or not, over one step, two, or a reverse key to
+# many rows. Without the override the column's comparison and the method share the one EXISTS, so
+# both hold on the same row the path reaches.
+
+type Address @table(name: "address") {
+    district: String
+}
+
+type Resident implements Node @table(name: "customer") @node(typeId: "R") {
+    id: ID!
+}
+
+input AddressOverrideFilter {
+    addressId: Int @field(name: "address_id") @reference(path: [{key: "customer_address_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "addressDistrictAlberta"}, override: true)
+}
+
+input AddressBothFilter {
+    addressId: Int @field(name: "address_id") @reference(path: [{key: "customer_address_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "addressDistrictAlberta"})
+}
+
+input AddressFlagFilter {
+    inAlberta: Boolean @reference(path: [{key: "customer_address_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "addressInAlberta"}, override: true)
+}
+
+input CityNameFilter {
+    cityName: String @reference(path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "cityNamed"}, override: true)
+}
+
+input ResidentFilter {
+    firstName: String @field(name: "first_name") @reference(path: [{key: "customer_address_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "residentInactive"})
+}
+
+input ResidentOverrideFilter {
+    firstName: String @field(name: "first_name") @reference(path: [{key: "customer_address_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "residentInactive"}, override: true)
+}
+
+input ResidentIdFilter {
+    residentId: ID @nodeId(typeName: "Resident") @reference(path: [{key: "customer_address_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "residentInactiveById"})
+}
+
+# A field whose rows are a single-table interface reaches its table once per member, so a row
+# input's @condition is one need per member, landing on one table by the same steps: one predicate,
+# the method called once.
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+    contentId: Int! @field(name: "CONTENT_ID")
+}
+
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+    contentId: Int! @field(name: "CONTENT_ID")
+}
+
+type ShortContent implements Content @table(name: "content") @discriminator(value: "SHORT") {
+    contentId: Int! @field(name: "CONTENT_ID")
+}
+
+input ContentFilmFilter {
+    filmPrefix: String @reference(path: [{key: "content_film_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "contentFilmTitlePrefix"}, override: true)
+}
+
+extend type Query {
+    customersByAddressOverride(filter: AddressOverrideFilter): [Customer!]!
+    customersByAddressBoth(filter: AddressBothFilter): [Customer!]!
+    customersByAddressArgument(
+        addressId: Int @field(name: "address_id") @reference(path: [{key: "customer_address_id_fkey"}])
+            @condition(condition: {
+                className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+                method: "addressDistrictAlberta"}, override: true)
+    ): [Customer!]!
+    customersByAddressFlag(filter: AddressFlagFilter): [Customer!]!
+    customersInDistrict(
+        inDistrict: String @reference(path: [{key: "customer_address_id_fkey"}])
+            @condition(condition: {
+                className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+                method: "addressInDistrict"}, override: true)
+    ): [Customer!]!
+    customersByCityName(filter: CityNameFilter): [Customer!]!
+    addressesByResident(filter: ResidentFilter): [Address!]!
+    addressesByResidentOverride(filter: ResidentOverrideFilter): [Address!]!
+    addressesByResidentId(filter: ResidentIdFilter): [Address!]!
+    contentBy(
+        contentPrefix: String @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "contentTitlePrefix"}, override: true),
+        filter: ContentFilmFilter
+    ): [Content!]!
+}
+
+# Each row input's condition, applied where its need from the field's table lands, and over which
+# need: one per member type for the single-table interface, and a plain argument's at the field's
+# own table.
+extend schema @expectEquals(relation: "graphitron_occurrence_filter_condition", rows: """
+  coordinate,                                              target_type,  table_name, bound
+  Query.addressesByResident(filter.firstName:),            Address,      address,    public.customer
+  Query.addressesByResidentId(filter.residentId:),         Address,      address,    public.customer
+  Query.addressesByResidentOverride(filter.firstName:),    Address,      address,    public.customer
+  Query.contentBy(contentPrefix:),                         FilmContent,  content,    public.content
+  Query.contentBy(contentPrefix:),                         ShortContent, content,    public.content
+  Query.contentBy(filter.filmPrefix:),                     FilmContent,  content,    public.film
+  Query.contentBy(filter.filmPrefix:),                     ShortContent, content,    public.film
+  Query.customersByAddressArgument(addressId:),            Customer,     customer,   public.address
+  Query.customersByAddressBoth(filter.addressId:),         Customer,     customer,   public.address
+  Query.customersByAddressFlag(filter.inAlberta:),         Customer,     customer,   public.address
+  Query.customersByAddressOverride(filter.addressId:),     Customer,     customer,   public.address
+  Query.customersByCityName(filter.cityName:),             Customer,     customer,   public.city
+  Query.customersInDistrict(inDistrict:),                  Customer,     customer,   public.address
+  Query.filmsByLengthAndTitlePrefix(titlePrefix:),         Film,         film,       public.film
+  Query.filmsByTitlePrefix(titlePrefix:),                  Film,         film,       public.film
+  Query.projectNotesByProject(filter.projectId:),          ProjectNote,  project_note, public.project
   """)

@@ -99,7 +99,9 @@ at N call sites classifies N times, once per resolved table.
 Classification is cheap; reclassification is simpler than caching, and a
 per-site cache would complicate invalidation without a measured need. A
 field that resolves on no column of a consumer's table is a classify-time
-rejection naming that consumer's table.
+rejection naming that consumer's table, unless the field's own
+`@condition(override: true)` owns its predicate, with or without a
+`@reference` path.
 
 *Shared per-field classifier.* `BuildContext.classifyInputField(field,
 parentTypeName, tableRef, expandingTypes, errors) -> InputFieldResolution`

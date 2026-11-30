@@ -125,6 +125,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_list_element_defect
   LIST_ELEMENT_NOT_ONE_VALUE, Query.filmsByCellFilter(filter.cells.lengths:)
   LIST_ELEMENT_NOT_ONE_VALUE, Query.filmsByCells(cells.lengths:)
   LIST_ELEMENT_CONDITION,     Query.filmsUnderOverride(filter.cells.titlePrefix:)
+  LIST_ELEMENT_CONDITION,     Query.filmsByLanguageConditionCells(cells.name:)
   LIST_ELEMENT_PATHS_DIFFER,  Query.filmsByMixedCells(cells.length:)
   LIST_ELEMENT_PATHS_DIFFER,  Query.filmsByMixedCells(cells.languageName:)
   LIST_ELEMENT_PATHS_DIFFER,  Query.filmsByLanguageKeyCells(cells.languageName:)
@@ -141,4 +142,23 @@ extend schema @expectEquals(relation: "graphitron_occurrence_overridden",
   Query.filmsUnderOverride(filter.cells.titlePrefix:)
   Query.filmsUnderOverride(filter.cells:)
   Query.filmsUnderOverride(filter:)
+  """)
+
+# The rule is no @condition on an element, whether or not a path reaches the table it is applied
+# at: FilmLanguageConditionCell.name, over film_language_id_fkey with its own overriding
+# @condition, is LIST_ELEMENT_CONDITION too.
+input FilmLanguageConditionCell {
+    name: String @reference(path: [{key: "film_language_id_fkey"}])
+        @condition(condition: {
+            className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+            method: "languageNameStartsWith"}, override: true)
+}
+
+extend type Query {
+    filmsByLanguageConditionCells(cells: [FilmLanguageConditionCell]): [Film!]!
+}
+
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                   coordinate
+  LIST_ELEMENT_CONDITION, FilmLanguageConditionCell.name
   """)

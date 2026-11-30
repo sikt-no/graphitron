@@ -127,7 +127,9 @@ class ConditionEmitterExecutionTest {
             "filmsByNodeIds", "filmActorsByNodeIds", "inventoriesByFilm", "filmsByRating", "filmsByTitlePrefix",
             "filmsByLengthAndTitlePrefix", "filmsByTitleOverridden", "customersSeen", "filmsByTitleBean",
             "projectNotesByProject", "filmsByOptionalLanguage", "filmsByLanguages", "filmsByLanguagesWithOriginal",
-            "filmsByPickedLanguages");
+            "filmsByPickedLanguages", "customersByAddressOverride", "customersByAddressBoth",
+            "customersByAddressArgument", "customersByAddressFlag", "customersInDistrict", "customersByCityName",
+            "addressesByResident", "addressesByResidentOverride", "addressesByResidentId", "contentBy");
     }
 
     @Test
@@ -375,6 +377,135 @@ class ConditionEmitterExecutionTest {
         var customer = Tables.CUSTOMER;
         return TestDatabase.dsl().select(customer.CUSTOMER_ID).from(customer).where(condition).orderBy(customer.CUSTOMER_ID)
             .fetch(customer.CUSTOMER_ID);
+    }
+
+    private static Condition on(String name, org.jooq.Table<?> table, Map<String, Object> args) throws Exception {
+        return (Condition) conditions.get(name).invoke(null, table, args);
+    }
+
+    private static List<Integer> customersBy(String name, Map<String, Object> args) throws Exception {
+        return customers(on(name, Tables.CUSTOMER, args));
+    }
+
+    private static List<Integer> addresses(Condition condition) {
+        var address = Tables.ADDRESS;
+        return TestDatabase.dsl().select(address.ADDRESS_ID).from(address).where(condition).orderBy(address.ADDRESS_ID)
+            .fetch(address.ADDRESS_ID);
+    }
+
+    private static List<Integer> addressesBy(String name, Map<String, Object> args) throws Exception {
+        return addresses(on(name, Tables.ADDRESS, args));
+    }
+
+    /** The customers whose address is in Alberta, which addressDistrictAlberta keeps. */
+    private static List<Integer> inAlberta() {
+        return customers(Tables.CUSTOMER.ADDRESS_ID.in(DSL.select(Tables.ADDRESS.ADDRESS_ID).from(Tables.ADDRESS)
+            .where(Tables.ADDRESS.DISTRICT.eq("Alberta"))));
+    }
+
+    @Test
+    @DisplayName("an input field's overriding @condition over a @reference path is called on the table the path reaches, whatever column it names")
+    void authoredOverAPathWithAColumn() throws Exception {
+        assertThat(customersBy("customersByAddressOverride", args("filter", args("addressId", 2))))
+            .isNotEmpty().isEqualTo(inAlberta());
+        assertThat(customersBy("customersByAddressOverride", args("filter", args("addressId", null))))
+            .isEqualTo(customers(DSL.noCondition()));
+        assertThat(customersBy("customersByAddressOverride", args("filter", args())))
+            .isEqualTo(customers(DSL.noCondition()));
+        assertThat(customersBy("customersByAddressArgument", args("addressId", 2))).isEqualTo(inAlberta());
+        assertThat(customersBy("customersByAddressArgument", args())).isEqualTo(customers(DSL.noCondition()));
+    }
+
+    @Test
+    @DisplayName("without the override, the comparison and the method share one EXISTS over the path")
+    void authoredBesideTheComparisonOverAPath() throws Exception {
+        var address = Tables.ADDRESS;
+        assertThat(customersBy("customersByAddressBoth", args("filter", args("addressId", 1))))
+            .isNotEmpty().isEqualTo(customers(Tables.CUSTOMER.ADDRESS_ID.in(DSL.select(address.ADDRESS_ID)
+                .from(address).where(address.ADDRESS_ID.eq(1), address.DISTRICT.eq("Alberta")))));
+        assertThat(customersBy("customersByAddressBoth", args("filter", args("addressId", 2)))).isEmpty();
+        assertThat(customersBy("customersByAddressBoth", args("filter", args("addressId", null))))
+            .isEqualTo(customers(DSL.noCondition()));
+        var emitted = ((ConditionEmitter.Result.Emitted) results.get("Query.customersByAddressBoth")).method().toString();
+        assertThat(emitted.split("\\.exists\\(", -1)).as("one EXISTS").hasSize(2);
+    }
+
+    @Test
+    @DisplayName("an input field naming no column, its overriding @condition owning the predicate, filters over the path")
+    void authoredOverAPathWithNoColumn() throws Exception {
+        assertThat(customersBy("customersByAddressFlag", args("filter", args("inAlberta", true))))
+            .isNotEmpty().isEqualTo(inAlberta());
+        assertThat(customersBy("customersByAddressFlag", args("filter", args("inAlberta", false))))
+            .isNotEmpty().doesNotContainAnyElementsOf(inAlberta());
+        assertThat(customersBy("customersByAddressFlag", args("filter", args("inAlberta", null))))
+            .isEqualTo(customers(DSL.noCondition()));
+        assertThat(customersBy("customersByAddressFlag", args())).isEqualTo(customers(DSL.noCondition()));
+    }
+
+    @Test
+    @DisplayName("an argument naming no column hands its method the table the path reaches, not the row's own")
+    void authoredOnAnArgumentOverAPath() throws Exception {
+        var address = Tables.ADDRESS;
+        assertThat(customersBy("customersInDistrict", args("inDistrict", "Lazio")))
+            .isNotEmpty().isEqualTo(customers(Tables.CUSTOMER.ADDRESS_ID.in(DSL.select(address.ADDRESS_ID)
+                .from(address).where(address.DISTRICT.eq("Lazio")))));
+        assertThat(customersBy("customersInDistrict", args())).isEqualTo(customers(DSL.noCondition()));
+    }
+
+    @Test
+    @DisplayName("a path over two keys hands the method the table at its end")
+    void authoredOverTwoKeys() throws Exception {
+        var address = Tables.ADDRESS;
+        var city = Tables.CITY;
+        assertThat(customersBy("customersByCityName", args("filter", args("cityName", "Rome"))))
+            .isNotEmpty().isEqualTo(customers(Tables.CUSTOMER.ADDRESS_ID.in(DSL.select(address.ADDRESS_ID)
+                .from(address).join(city).on(city.CITY_ID.eq(address.CITY_ID)).where(city.CITY_.eq("Rome")))));
+        assertThat(customersBy("customersByCityName", args("filter", args()))).isEqualTo(customers(DSL.noCondition()));
+    }
+
+    @Test
+    @DisplayName("over a path to many rows, the comparison and the method hold on the same row, not on two")
+    void authoredBesideTheComparisonOverAPathToMany() throws Exception {
+        // Address 1 houses Mary, active, and Barbara, inactive: the method holds on one resident and
+        // Mary's name on another, so the address is not selected for Mary.
+        assertThat(addressesBy("addressesByResident", args("filter", args("firstName", "Mary")))).isEmpty();
+        assertThat(addressesBy("addressesByResident", args("filter", args("firstName", "Barbara")))).containsExactly(1);
+        assertThat(addressesBy("addressesByResident", args("filter", args()))).isEqualTo(addresses(DSL.noCondition()));
+        var customer = Tables.CUSTOMER;
+        assertThat(addressesBy("addressesByResidentOverride", args("filter", args("firstName", "Mary"))))
+            .isNotEmpty().isEqualTo(addresses(Tables.ADDRESS.ADDRESS_ID.in(DSL.select(customer.ADDRESS_ID)
+                .from(customer).where(customer.ACTIVEBOOL.isFalse()))));
+        assertThat(addressesBy("addressesByResidentOverride", args("filter", args())))
+            .isEqualTo(addresses(DSL.noCondition()));
+    }
+
+    @Test
+    @DisplayName("a node id's own @condition over a path to many rows holds on the row the id names")
+    void authoredBesideANodeIdOverAPathToMany() throws Exception {
+        assertThat(addressesBy("addressesByResidentId", args("filter", args("residentId", id("R", 1))))).isEmpty();
+        assertThat(addressesBy("addressesByResidentId", args("filter", args("residentId", id("R", 4)))))
+            .containsExactly(1);
+        assertThat(addressesBy("addressesByResidentId", args("filter", args()))).isEqualTo(addresses(DSL.noCondition()));
+    }
+
+    @Test
+    @DisplayName("on a single-table interface, a row input's method is called once though each member has a need")
+    void authoredOnceForSeveralNeeds() throws Exception {
+        var content = Tables.CONTENT;
+        var emitted = ((ConditionEmitter.Result.Emitted) results.get("Query.contentBy")).method().toString();
+        assertThat(emitted.split("contentFilmTitlePrefix\\(", -1)).hasSize(2);
+        assertThat(emitted.split("contentTitlePrefix\\(", -1)).hasSize(2);
+        assertThat(contentBy(on("contentBy", content, args("contentPrefix", "ACE"))))
+            .isNotEmpty().isEqualTo(contentBy(content.TITLE.startsWith("ACE")));
+        assertThat(contentBy(on("contentBy", content, args("filter", args("filmPrefix", "ACA")))))
+            .isNotEmpty().isEqualTo(contentBy(content.FILM_ID.in(DSL.select(FILM.FILM_ID).from(FILM)
+                .where(FILM.TITLE.startsWith("ACA")))));
+    }
+
+    private static List<Integer> contentBy(Condition condition) {
+        var content = Tables.CONTENT;
+        return TestDatabase.dsl().select(content.CONTENT_ID).from(content).where(condition)
+            .orderBy(content.CONTENT_ID).fetch(content.CONTENT_ID);
     }
 
     @Test

@@ -109,3 +109,4 @@ extend schema @expectEquals(relation: "graphitron_occurrence_column_conversion",
   coordinate,             bound,       conversion
   Query.filmsBy(rating:), public.film, DIRECT
   """)
+

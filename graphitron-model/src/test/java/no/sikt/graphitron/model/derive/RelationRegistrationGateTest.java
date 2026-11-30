@@ -325,6 +325,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_read_scope", Arm.DERIVED);
         registrations.put("graphitron_occurrence_row_input", Arm.DERIVED);
         registrations.put("graphitron_occurrence_filter_term", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_filter_condition", Arm.DERIVED);
         registrations.put("graphitron_occurrence_condition_signature", Arm.DERIVED);
         registrations.put("graphitron_field_cross_column", Arm.DERIVED);
         registrations.put("graphitron_interface_shared_field", Arm.DERIVED);

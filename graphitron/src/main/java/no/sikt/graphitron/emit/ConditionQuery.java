@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
@@ -46,6 +47,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FILTER_TERM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FILTER_CONDITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
@@ -99,14 +101,18 @@ public final class ConditionQuery {
      * which a node id decodes into, the list occurrences above it it is read once per element of,
      * and for a node id binding the row's own table, the type id of the node it binds there, which an
      * id must carry to be decoded on that table; and the facet whose filter value it is, {@code null}
-     * where it is no facet's.
+     * where it is no facet's; and the occurrence's own {@code @condition} where it is applied over the
+     * same need's steps, which the term and the call then share one {@code EXISTS} over, so both hold
+     * on the same row the path reaches.
      */
     public record Term(String coordinate, ArgumentPath path, Column column, String conversion,
                        int nodeIdBindings, boolean lookupKey, String origin, List<Step> steps,
-                       String landingRecordClass, List<ListAbove> lists, String ownTypeId, String facet) {
+                       String landingRecordClass, List<ListAbove> lists, String ownTypeId, String facet,
+                       Optional<Call> call) {
         public Term {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(path, "path");
+            Objects.requireNonNull(call, "call");
             steps = List.copyOf(steps);
             lists = List.copyOf(lists);
         }
@@ -207,12 +213,13 @@ public final class ConditionQuery {
     }
 
     /**
-     * One {@code @condition} applied to the row's table: the occurrence it is written on and its kind,
-     * the kind of binding the table is to it, the class and method it calls, and what fills each of the
-     * method's parameters in position order, {@code UNFILLED} where nothing does; the occurrence's path
-     * of names from its argument, none for a field's own; and for a call a node id applies to the table
-     * it identifies, the steps the node id's join path takes from the row's table to that table, none
-     * where the store states no such path.
+     * One {@code @condition} a field's filter applies on the row's table: the occurrence it is written
+     * on and its kind, the kind of binding the table it is applied at is to it, the class and method it
+     * calls, and what fills each of the method's parameters in position order, {@code UNFILLED} where
+     * nothing does; the occurrence's path of names from its argument, none for a field's own; and the
+     * steps the occurrence's need takes from the row's table to the table it is applied at, as
+     * {@code graphitron_occurrence_filter_condition} names the need, none where it is applied at the
+     * row's table itself.
      */
     public record Call(String coordinate, String occurrenceKind, String bindingKind, String className,
                        String methodName, List<Fill> fills, ArgumentPath path, List<Step> steps) {
@@ -228,7 +235,8 @@ public final class ConditionQuery {
      * has a condition method: the occurrence, the table's bound name as the binding spells it, what it
      * produces where it produces anything, the table, the generated terms in
      * coordinate order but those an {@code override: true} suppresses, the {@code @condition} calls
-     * applied there in coordinate order, a condition on a node id's table among them, and whether a
+     * applied there in coordinate order but those its terms share an {@code EXISTS} with, a row
+     * input's reached over its need's steps, and whether a
      * call reads the request context or the session, which the emitted
      * method then takes; and the field the occurrence is of, its declaring type and name, and the
      * participant type the table is the rows of where the field's rows may be several types' told
@@ -274,7 +282,8 @@ public final class ConditionQuery {
                        String origin, String targetType, String landingRecordClass, List<ListAbove> lists,
                        String ownTypeId) {}
 
-    private record Applied(Call call, boolean override) {}
+    /** A call as read, with the need it is reached over, {@code null} for the field's own. */
+    private record Applied(Call call, boolean override, String targetType) {}
 
     /** Each argument and input-field occurrence's path from its argument down, by coordinate. */
     private static Map<String, ArgumentPath> argumentPaths(StoreHandle store) {
@@ -478,34 +487,23 @@ public final class ConditionQuery {
                 .where(mp.SOURCE_NAME.eq(cm.METHOD_SOURCE_NAME), mp.CLASS_NAME.eq(cm.METHOD_CLASS_NAME),
                     mp.METHOD_NAME.eq(cm.METHOD_NAME), mp.DESCRIPTOR.eq(cm.METHOD_DESCRIPTOR))
                 .orderBy(mp.POSITION));
-        // A call a node id applies to the table it identifies: the target type of the node id's join
-        // path from the row's table, where that path lands on the node id's table.
-        var cpn = GRAPHITRON_PATH_NEED_TABLE.as("cpn");
-        var cjp = GRAPHITRON_JOIN_PATH.as("cjp");
-        var cn = GRAPHITRON_OCCURRENCE_NODE_ID.as("cn");
-        var callTargets = multiset(
-            selectDistinct(cpn.TARGET_TYPE)
-                .from(cpn)
-                .join(cjp).on(cjp.GRAPH_NAME.eq(cpn.GRAPH_NAME), cjp.COORDINATE.eq(cpn.COORDINATE),
-                    cjp.TARGET_TYPE.eq(cpn.TARGET_TYPE))
-                .where(cpn.GRAPH_NAME.eq(cc.GRAPH_NAME), cpn.COORDINATE.eq(cc.COORDINATE), cb.KIND.eq("NODE_ID"),
-                    cpn.START_SOURCE_NAME.eq(rbSource), cpn.START_SCHEMA.eq(rbSchema), cpn.START_TABLE.eq(rbTable),
-                    exists(selectOne().from(cn).where(cn.GRAPH_NAME.eq(cc.GRAPH_NAME), cn.COORDINATE.eq(cc.COORDINATE),
-                        cn.BOUND.eq(cc.BOUND), cn.TABLE_SOURCE_NAME.eq(cjp.TARGET_SOURCE_NAME),
-                        cn.TABLE_SCHEMA.eq(cjp.TARGET_SCHEMA), cn.TABLE_NAME.eq(cjp.TARGET_TABLE))))
-                .orderBy(cpn.TARGET_TYPE))
-            .convertFrom(r -> r.map(org.jooq.Record1::value1));
+        // A row input's call is applied where its need from the row's table lands, as
+        // graphitron_occurrence_filter_condition states it, one row per need; the field's own by key.
+        var fc = GRAPHITRON_OCCURRENCE_FILTER_CONDITION;
         var calls = multiset(
             select(cc.COORDINATE, co.KIND, cc.OVERRIDE_WRITTEN, cb.KIND, cm.METHOD_CLASS_NAME, cm.METHOD_NAME, fills,
-                    callTargets)
+                    fc.TARGET_TYPE, cc.BOUND)
                 .from(cc)
                 .join(co).on(co.GRAPH_NAME.eq(cc.GRAPH_NAME), co.COORDINATE.eq(cc.COORDINATE))
                 .join(cb).on(cb.GRAPH_NAME.eq(cc.GRAPH_NAME), cb.COORDINATE.eq(cc.COORDINATE), cb.BOUND.eq(cc.BOUND))
                 .join(cm).on(cm.GRAPH_NAME.eq(cc.GRAPH_NAME), cm.COORDINATE.eq(cc.COORDINATE), cm.CALL.eq(cc.CALL))
+                .leftJoin(fc).on(fc.GRAPH_NAME.eq(cc.GRAPH_NAME), fc.COORDINATE.eq(cc.COORDINATE),
+                    fc.BOUND.eq(cc.BOUND), fc.TABLE_SOURCE_NAME.eq(rbSource), fc.TABLE_SCHEMA.eq(rbSchema),
+                    fc.TABLE_NAME.eq(rbTable))
                 .where(cc.GRAPH_NAME.eq(rbGraph),
-                    coalesce(co.FIELD_COORDINATE, co.COORDINATE).eq(rbCoordinate),
-                    cc.BOUND.eq(rbBound).or(cb.KIND.eq("NODE_ID")))
-                .orderBy(cc.COORDINATE));
+                    cc.COORDINATE.eq(rbCoordinate).and(cc.BOUND.eq(rbBound))
+                        .or(co.FIELD_COORDINATE.eq(rbCoordinate).and(fc.COORDINATE.isNotNull())))
+                .orderBy(cc.COORDINATE, fc.TARGET_TYPE));
 
         var sig = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
         var out = new ArrayList<Row>();
@@ -526,30 +524,53 @@ public final class ConditionQuery {
             .where(rbGraph.eq(store.graphName()))
             .orderBy(rbCoordinate, rt.TABLE_NAME)
             .forEach(r -> {
-                var applied = r.value9().map(k -> new Applied(new Call(k.value1(), k.value2(), k.value4(),
-                    k.value5(), k.value6(), k.value7().map(x -> new Fill(x.value1(), x.value2(), x.value3(),
+                // Several needs of one row input landing on one table from the row's are one
+                // predicate, FILTER_CONDITION_PATHS_DIVERGE refusing needs that reach it by different
+                // steps: the first by target type is kept, so the method is called once.
+                var seen = new HashSet<List<String>>();
+                var applied = new ArrayList<Applied>();
+                for (var k : r.value9()) {
+                    var filled = k.value7().map(x -> new Fill(x.value1(), x.value2(), x.value3(),
                         x.value4(), x.value5(), x.value5() == null ? null : paths.get(x.value5()), x.value6(),
                         Boolean.TRUE.equals(x.value7()), x.value8(), x.value9(), x.value10(),
-                        Boolean.TRUE.equals(x.value11()), x.value12())),
-                    paths.get(k.value1()),
-                    k.value8().size() == 1 ? steps.getOrDefault(List.of(k.value1(), k.value8().getFirst()), List.of())
-                        : List.of()),
-                    Boolean.TRUE.equals(k.value3())));
+                        Boolean.TRUE.equals(x.value11()), x.value12()));
+                    if (!seen.add(List.of(k.value1(), k.value9()))) continue;
+                    var reached = k.value8() == null ? List.<Step>of()
+                        : steps.getOrDefault(List.of(k.value1(), k.value8()), List.of());
+                    applied.add(new Applied(new Call(k.value1(), k.value2(), k.value4(), k.value5(), k.value6(),
+                        filled, paths.get(k.value1()), reached), Boolean.TRUE.equals(k.value3()), k.value8()));
+                }
                 // An override: true written on a condition suppresses the terms at its occurrence and
                 // under it, read as written.
                 var overriding = applied.stream().filter(Applied::override).map(x -> x.call().coordinate()).toList();
-                var written = r.value8().stream()
+                var raws = r.value8().stream()
                     .map(t -> new Raw(t.value1(), t.value2() == null ? null : new Column(t.value9(), t.value2(),
                         t.value3(), t.value4()), t.value5(), t.value6() == null ? 0 : t.value6(),
                         Boolean.TRUE.equals(t.value7()), t.value8(), t.value10(), t.value11(), t.value12(),
                         t.value13()))
                     .filter(raw -> overriding.stream().noneMatch(at -> under(raw.coordinate(), at, parents)))
+                    .toList();
+                // A term and its occurrence's own call reached over the same need's steps are paired,
+                // one EXISTS holding both; the call is then not repeated among the row's calls, and
+                // the occurrence's terms over its other needs, the same predicate, are dropped.
+                var paired = new java.util.HashMap<String, Applied>();
+                for (var a : applied) {
+                    if (a.targetType() == null || a.call().steps().isEmpty()) continue;
+                    if (raws.stream().anyMatch(raw -> raw.coordinate().equals(a.call().coordinate())
+                            && a.targetType().equals(raw.targetType()) && raw.lists().isEmpty())) {
+                        paired.put(a.call().coordinate(), a);
+                    }
+                }
+                var written = raws.stream()
+                    .filter(raw -> !paired.containsKey(raw.coordinate())
+                        || paired.get(raw.coordinate()).targetType().equals(raw.targetType()))
                     .map(raw -> new Term(raw.coordinate(), paths.get(raw.coordinate()), raw.column(), raw.conversion(),
                         raw.nodeIdBindings(), raw.lookupKey(), raw.origin(),
                         steps.getOrDefault(List.of(raw.coordinate(), String.valueOf(raw.targetType())), List.of()),
-                        raw.landingRecordClass(), raw.lists(), raw.ownTypeId(), facets.get(raw.coordinate())))
+                        raw.landingRecordClass(), raw.lists(), raw.ownTypeId(), facets.get(raw.coordinate()),
+                        Optional.ofNullable(paired.get(raw.coordinate())).map(Applied::call)))
                     .toList();
-                var made = applied.stream().map(Applied::call).toList();
+                var made = applied.stream().filter(a -> !paired.containsValue(a)).map(Applied::call).toList();
                 out.add(new Row(r.value1(), r.value10(), r.value2(),
                     new LiftQuery.Table(r.value3(), r.value4(), r.value5(), r.value6(), r.value7()), written, made,
                     r.value14(), r.value15(),

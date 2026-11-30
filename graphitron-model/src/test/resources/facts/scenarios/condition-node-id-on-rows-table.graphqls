@@ -38,3 +38,14 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_shape",
   coordinate,                            bound,        decode_shape
   Query.filmsWithActors(filter.actors:), public.actor, OWN_RECORD
   """)
+
+# The need from film lands back on film, and the call bound at actor is applied to film itself.
+extend schema @expectEquals(relation: "graphitron_occurrence_filter_condition", rows: """
+  coordinate,                            target_type, table_name, bound
+  Query.filmsWithActors(filter.actors:), Film,        film,       public.actor
+  """)
+
+extend schema @expectEquals(relation: "graphitron_path_need_table", where: "coordinate = 'Query.filmsWithActors(filter.actors:)'", rows: """
+  coordinate,                            target_type, start_table, landing_table
+  Query.filmsWithActors(filter.actors:), Film,        film,        film
+  """)

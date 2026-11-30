@@ -179,6 +179,10 @@ public final class EntryDefects {
     public static final Rule FIELD_READS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_field_read_entry_defect_rule");
 
+    /** A row input's @condition its needs reach by different steps, which the read cannot choose between. */
+    public static final Rule FILTER_CONDITIONS =
+        Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_filter_condition_entry_defect_rule");
+
     /** The written orderings' and lookup keys' defects, judged by the field targets. */
     public static final Rule FIELD_TARGETS =
         new Rule("field-targets", GRAPHITRON_FIELD_TARGET_ENTRY_DEFECT_RULE);

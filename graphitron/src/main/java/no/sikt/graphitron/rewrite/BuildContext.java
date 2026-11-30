@@ -3204,6 +3204,17 @@ class BuildContext {
                         false, cond, direct,
                         writeBound(field, resolvedTable, List.of(col), direct)));
                 })
+                .or(() -> {
+                    // Column miss under the field's own @condition(override: true): the method owns
+                    // the predicate, called on the table the path reaches, and the field names no
+                    // column. The carrier carries no path; the store holds it and renders the call.
+                    var written = readConditionDirective(field);
+                    if (written == null || !written.override()) return Optional.empty();
+                    return buildInputFieldCondition(field, parentTypeName, name, conditionFailures)
+                        .map(cond -> new InputFieldResolution.Resolved(new InputField.ConditionOwnedField(
+                            parentTypeName, name, locationOf(field), typeName, nonNull, list,
+                            cond, Optional.empty())));
+                })
                 .orElseGet(() -> unresolved(field, name, Rejection.unknownColumn(
                     "no column '" + columnName + "' reachable via @reference path",
                     columnName,
