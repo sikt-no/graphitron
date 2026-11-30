@@ -881,6 +881,33 @@ parallelises a module's tests is priced against that before it is tried.
         holds many graphs plans from its oldest graphs.
       - Is there a heap ceiling for a test fork?
       - Does "no string parsing in a rule" earn a gate?
+31. **Analysing a changed table costs the same whatever the store holds.** Done 2026-11-30, at
+    `c8eca32f28`. Step 16's per-table `ANALYZE TABLE` read H2's default sample of 10,000 rows, a
+    prefix in key order, and in a store holding many graphs every changed table reaches it, so the
+    analysis grew with the store. It now reads 1,000 (`ModelCapture.ANALYZE_SAMPLE`); the keys lead
+    with the graph, so a prefix of either size sees the first graphs only and the smaller costs no
+    plan quality. One instrumented population warm each, one session, quiet machine:
+    - base `06baf29798`: warm 788.7 s, main-store capture 716.6 s, `ANALYZE` 208.5 s (86 to 642 ms
+      a capture, first tenth of the warm to last), anchor stages 274.8 s;
+    - a 1,000-row sample: warm 639.8 s, main-store capture 569.8 s, `ANALYZE` 61.7 s (60 to 160
+      ms), anchor stages 284.8 s.
+    - Measured first and lost: analysing a changed table only once its rows had doubled or halved
+      since its last analysis, recorded per table. `ANALYZE` dropped out, but the anchor stages,
+      planned over statistics from a smaller store, went from 274.8 to 501.0 s, already twice as
+      slow in the warm's first tenth, and main-store capture rose to 774.5 s.
+
+32. **A file-backed store reuses the space it frees at once.** Held 2026-11-30, at `5a9e494eb8` on
+    `d/store-retention`, unlanded (filed as R1216 and folded in here). H2 keeps a freed chunk for
+    45 s by default so a crash can fall back to the last commit; a fact store is rebuilt rather than
+    recovered, so `RETENTION_TIME=0` on every file-backed store gives that window up.
+    - Population warm, largest store at peak: 4,429 MB with the default, 2,292 MB with retention 0
+      (-48%); all stores 5,038 against 2,786 MB. Warm time 774.8 against 783.6 s.
+    - Dev loop, one document recaptured 30 times: the file grows 85 to 190 MB with the default and
+      stays at 74 to 79 MB; both compact to 9 MB.
+    - Held for its time: `CapturedGraphInvariantsTest` alone ran 7% slower in both orders on a quiet
+      machine (754.4 against 814.1 s, then 782.4 against 834.3 s). Taking the churn out at its source
+      came first (step 28, and `code_graph_class` written once); the size is to be measured again
+      at H2's default retention before this is weighed again.
 
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
