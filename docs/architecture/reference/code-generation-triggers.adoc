@@ -159,7 +159,11 @@ rules], and a rule changes in the same commit as its code and that page.
 * Without `@reference` an input's path is `EMPTY`: a nested input is the same row, unnested into
   the bound record.
 * On an input that filters, a written path is a join in the condition, a correlated `EXISTS`,
-  single- or multi-hop by the output rules. On an input that fills a record, `@reference` goes with
+  single- or multi-hop by the output rules. An input's own comparison and its own `@condition`
+  method, reached over that one path, share one `EXISTS` and hold on the same far-side row, whatever
+  binds the input, a node id's included: on a to-many path, two `EXISTS` would let the comparison and
+  the method be satisfied by different rows, and the input states one path, not two (Filip,
+  2026-11-30). On an input that fills a record, `@reference` goes with
   `@nodeId` only, since a jOOQ record does not nest; anywhere else it is a defect.
 * `@nodeId(typeName:)` is bound to its node's table, so it always has a path from the bound table
   to it, inferred exactly as between two table-bound output types: one foreign key, either direction,
