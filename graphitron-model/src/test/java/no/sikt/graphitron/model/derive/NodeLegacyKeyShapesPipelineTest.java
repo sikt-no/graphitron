@@ -1,44 +1,35 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.jooq.ColumnRef;
-import no.sikt.graphitron.model.test.CapturedStore;
-import no.sikt.graphitron.model.test.CatalogInput;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
+import java.util.List;
 
-import no.sikt.graphitron.model.test.TestRunContext;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Legacy node key shapes from real SDL over the real catalog: what {@link StoreLegacyKeyShapes}
+ * Legacy node key shapes from real documents over the real catalog: what {@link StoreLegacyKeyShapes}
  * assembles for the encoder to emit from. Which shapes anchor and which rule each broken one breaks
  * is the node-legacy-key fact documents'; what stands here is that the read carries everything an
  * emitted conversion spells, the table constants it qualifies the columns through and the pick it
- * makes.
+ * makes. It reads two of those documents off the population: {@code scenarios/node-legacy-key-shapes}
+ * for a shape the schema states and a node with none, {@code scenarios/node-legacy-key-catalog} for
+ * one a table class states.
  */
 class NodeLegacyKeyShapesPipelineTest {
 
-    private static final String GRAPH = CapturedStore.GRAPH;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    @TempDir
-    Path tmp;
+    private static final String SCHEMA_STATED = "scenarios/node-legacy-key-shapes";
 
-    private static final String NODE = "interface Node { id: ID! }\n";
+    private static final String CATALOG_STATED = "scenarios/node-legacy-key-catalog";
 
     @Test
     void aSchemaStatedShapeIsReadWithItsColumnsTableAndPick() {
-        var shapes = read(NODE + """
-            type InventoryItem implements Node @table(name: "inventory")
-                @node(keyColumns: ["inventory_id"], legacyKeyColumns: ["store_id", "inventory_id", "last_update"]) {
-              id: ID!
-            }
-            type Query { items: [InventoryItem!]! }
-            """);
-
-        assertThat(shapes.shapes()).singleElement().satisfies(shape -> {
-            assertThat(shape.typeId()).isEqualTo("InventoryItem");
+        assertThat(shapesOf(SCHEMA_STATED, "InventoryItem")).singleElement().satisfies(shape -> {
             assertThat(shape.columns()).extracting(ColumnRef::sqlName)
                 .containsExactly("store_id", "inventory_id", "last_update");
             assertThat(shape.columns()).extracting(ColumnRef::javaName)
@@ -52,13 +43,7 @@ class NodeLegacyKeyShapesPipelineTest {
 
     @Test
     void aCatalogStatedShapeIsReadUnderTheTablesTypeId() {
-        var shapes = read(NODE + """
-            type LegacyKeyed implements Node @table(name: "node_legacy_keyed") { id: ID! @nodeId }
-            type Query { keyed: [LegacyKeyed!]! }
-            """);
-
-        assertThat(shapes.shapes()).singleElement().satisfies(shape -> {
-            assertThat(shape.typeId()).isEqualTo("NodeLegacyKeyed");
+        assertThat(shapesOf(CATALOG_STATED, "NodeLegacyKeyed")).singleElement().satisfies(shape -> {
             assertThat(shape.columns()).extracting(ColumnRef::sqlName).containsExactly("era", "id");
             assertThat(shape.keptAt()).containsExactly(1);
         });
@@ -66,19 +51,13 @@ class NodeLegacyKeyShapesPipelineTest {
 
     @Test
     void aTypeIdWithNoShapeReadsNothing() {
-        assertThat(read(NODE + """
-            type Film implements Node @table(name: "film") @node { id: ID! }
-            type Query { films: [Film!]! }
-            """).shapes()).isEmpty();
+        assertThat(shapesOf(SCHEMA_STATED, "Plain")).isEmpty();
     }
 
-    private StoreLegacyKeyShapes.Shapes read(String sdl) {
-        try (var store = CapturedStore.ofCatalog(tmp, GRAPH, sdl, jooq())) {
-            return StoreLegacyKeyShapes.read(store.dsl(), GRAPH);
-        }
-    }
-
-    private static CatalogInput jooq() {
-        return CatalogInput.of(TestRunContext.of());
+    /** The shapes the document's graph reads under {@code typeId}. */
+    private static List<StoreLegacyKeyShapes.LegacyKeyShape> shapesOf(String document, String typeId) {
+        return FACTS.read(document, graph -> StoreLegacyKeyShapes.read(graph.handle().dsl(),
+                graph.handle().graphName()))
+            .shapes().stream().filter(shape -> shape.typeId().equals(typeId)).toList();
     }
 }
