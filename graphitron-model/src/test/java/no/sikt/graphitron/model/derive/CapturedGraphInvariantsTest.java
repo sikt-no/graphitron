@@ -329,39 +329,33 @@ class CapturedGraphInvariantsTest {
     }
 
     /**
-     * The wrapping decode agrees with the type expression it was read from, on a field and an
-     * argument alike: an outermost {@code !} is {@code non_null}, a leading {@code [} is
-     * {@code is_list}, and the named type is a substring of the expression. Deeper interior
-     * structure is out of a LIKE's reach and stays the decode's own business.
+     * The non-null decode agrees with the type expression it was read from, on a field and an
+     * argument alike: an outermost {@code !} is {@code non_null}. The list depth and the named type
+     * are the tables' own checks; this one waits on {@code non_null} becoming a column generated from
+     * the expression, which is what a column equal to a rendering of its row is.
      */
     @Test
-    @DisplayName("the wrapping decode agrees with the captured type expression, on fields and arguments")
-    void wrappingDecodeAgreesWithTypeSdl() {
+    @DisplayName("the non-null decode agrees with the captured type expression, on fields and arguments")
+    void nonNullDecodeAgreesWithTypeSdl() {
         var f = GRAPHQL_FIELD;
         var a = GRAPHQL_ARGUMENT;
         var disagreeing = new ArrayList<String>();
         int[] decoded = {0, 0};
-        eachGraph((dsl, graph) -> {
-            decoded[0] += dsl.fetchCount(f, f.GRAPH_NAME.eq(graph));
-            decoded[1] += dsl.fetchCount(a, a.GRAPH_NAME.eq(graph));
-            dsl.select(f.TYPE_NAME, f.FIELD_NAME, f.TYPE_SDL).from(f)
-                .where(f.GRAPH_NAME.eq(graph),
-                    f.NON_NULL.ne(f.TYPE_SDL.like("%!"))
-                        .or(f.IS_LIST.ne(f.TYPE_SDL.like("[%")))
-                        .or(f.TYPE_SDL.contains(f.NAMED_TYPE).isFalse()))
+        eachStore(dsl -> {
+            decoded[0] += dsl.fetchCount(f);
+            decoded[1] += dsl.fetchCount(a);
+            dsl.select(f.GRAPH_NAME, f.TYPE_NAME, f.FIELD_NAME, f.TYPE_SDL).from(f)
+                .where(f.NON_NULL.ne(f.TYPE_SDL.like("%!")))
                 .fetch()
-                .forEach(row -> disagreeing.add(graph + " field " + row.intoList()));
-            dsl.select(a.TYPE_NAME, a.FIELD_NAME, a.ARGUMENT_NAME, a.TYPE_SDL).from(a)
-                .where(a.GRAPH_NAME.eq(graph),
-                    a.NON_NULL.ne(a.TYPE_SDL.like("%!"))
-                        .or(a.IS_LIST.ne(a.TYPE_SDL.like("[%")))
-                        .or(a.TYPE_SDL.contains(a.NAMED_TYPE).isFalse()))
+                .forEach(row -> disagreeing.add("field " + row.intoList()));
+            dsl.select(a.GRAPH_NAME, a.TYPE_NAME, a.FIELD_NAME, a.ARGUMENT_NAME, a.TYPE_SDL).from(a)
+                .where(a.NON_NULL.ne(a.TYPE_SDL.like("%!")))
                 .fetch()
-                .forEach(row -> disagreeing.add(graph + " argument " + row.intoList()));
+                .forEach(row -> disagreeing.add("argument " + row.intoList()));
         });
         assertThat(decoded[0]).as("the documents declare fields, so this pins something").isPositive();
         assertThat(decoded[1]).as("the documents declare arguments, so this pins something").isPositive();
-        assertThat(disagreeing).as("fields and arguments whose decode contradicts type_sdl").isEmpty();
+        assertThat(disagreeing).as("fields and arguments whose non_null contradicts type_sdl").isEmpty();
     }
 
     /**

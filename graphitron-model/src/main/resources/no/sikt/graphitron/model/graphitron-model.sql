@@ -1304,6 +1304,10 @@ CREATE TABLE graphql_field (
   CHECK (declaration_source_ref IS NULL OR declaration_source_ref = source_name),
   CHECK (declaration_line_ref IS NULL OR declaration_line_ref = declaration_line),
   CHECK (declaration_column_ref IS NULL OR declaration_column_ref = declaration_column),
+  -- The wrapping decode is the type expression's: a leading [ is a list, and the named type is
+  -- written inside it. Deeper interior structure is out of a LIKE's reach.
+  CHECK ((list_depth > 0) = (type_sdl LIKE '[%')),
+  CHECK (POSITION(named_type IN type_sdl) > 0),
   CHECK (is_list OR item_non_null IS NULL),
   FOREIGN KEY (site_graph_ref, site_source_ref, site_line_ref, site_column_ref)
     REFERENCES graphql_ast_entry (graph_name, source_name, source_line, source_column)
@@ -1369,6 +1373,10 @@ CREATE TABLE graphql_argument (
   PRIMARY KEY (graph_name, type_name, field_name, argument_name),
   FOREIGN KEY (graph_name, type_name, field_name, argument_name)
     REFERENCES graphql_argument_element (graph_name, type_name, field_name, argument_name) ON DELETE CASCADE,
+  -- The wrapping decode is the type expression's: a leading [ is a list, and the named type is
+  -- written inside it. Deeper interior structure is out of a LIKE's reach.
+  CHECK ((list_depth > 0) = (type_sdl LIKE '[%')),
+  CHECK (POSITION(named_type IN type_sdl) > 0),
   CHECK (is_list OR item_non_null IS NULL),
   FOREIGN KEY (site_graph_ref, site_source_ref, site_line_ref, site_column_ref)
     REFERENCES graphql_ast_entry (graph_name, source_name, source_line, source_column)
