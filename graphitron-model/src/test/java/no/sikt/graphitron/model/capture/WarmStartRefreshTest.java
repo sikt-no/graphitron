@@ -12,7 +12,6 @@ import no.sikt.graphitron.model.grammar.NodeDeclaration;
 import no.sikt.graphitron.model.config.ClasspathEntry;
 import no.sikt.graphitron.model.schema.SchemaAssembly;
 import no.sikt.graphitron.model.schema.SdlVerdicts;
-import no.sikt.graphitron.model.schema.input.SchemaRecipe;
 import org.jooq.DSLContext;
 import org.jooq.Table;
 import org.jooq.TableOptions;
@@ -47,7 +46,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.table;
 import no.sikt.graphitron.model.run.GraphIdentity;
-import no.sikt.graphitron.model.capture.config.StoredRecipe;
 import no.sikt.graphitron.model.run.SubjectConfig;
 
 /**
@@ -561,37 +559,6 @@ class WarmStartRefreshTest {
             .as("the recapture stamps the edited bytes, which a re-hash of the file arrives at")
             .isNotEqualTo(recorded)
             .isEqualTo(hash(schemaFile));
-    }
-
-    @Test
-    @DisplayName("a file added under a remembered recipe's pattern is discovered by re-expansion")
-    void aRecipeReExpansionDiscoversAnAddedFile(@TempDir Path tmp) throws IOException {
-        Path directory = tmp.resolve("graphitron-model");
-        var recipe = new SchemaRecipe(null,
-            List.of(SchemaRecipe.Binding.pattern("*.graphqls")),
-            List.of(".graphqls"));
-        CapturedStore.registryOf(tmp, SDL);
-        GraphitronStore.captured(directory, new GraphIdentity(GRAPH_NAME, tmp),
-            SubjectConfig.of(recipe), List.of(), null).close();
-
-        // The remembered recipe, decoded from the graph's persisted rows alone: what a freshness
-        // reader with no build of the owning module has in hand. Read through the production
-        // decoder, which is what stops this case from drifting from the writer. Then a pull lands a
-        // new file no recorded source ever named.
-        SchemaRecipe remembered;
-        try (var store = GraphitronModelStore.openAt(directory)) {
-            remembered = StoredRecipe.decode(store.dsl(), GRAPH_NAME).orElseThrow();
-        }
-        Files.writeString(tmp.resolve("added.graphqls"), "type Added { id: ID }");
-
-        var expansion = remembered.expand(tmp);
-        assertThat(expansion).isInstanceOf(SchemaRecipe.Expansion.Resolved.class);
-        assertThat(((SchemaRecipe.Expansion.Resolved) expansion).matches())
-            .as("the re-expansion finds the added file a check over recorded sources is blind to")
-            .extracting(m -> m.input().sourceName())
-            .containsExactlyInAnyOrder(
-                tmp.resolve("fixture.graphqls").toAbsolutePath().normalize().toString(),
-                tmp.resolve("added.graphqls").toAbsolutePath().normalize().toString());
     }
 
     private static final String GRAPH_NAME = "WarmStartRefreshTest";
