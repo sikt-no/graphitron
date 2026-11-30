@@ -1,0 +1,10 @@
+# Two @service references, each written on a line as long as the other's, so the second reading,
+# which swaps the lines, puts each reference where the other was written while both stay under the
+# field they were written on.
+
+type Film @table(name: "film") { title: String }
+
+extend type Query {
+  filmsOne(ids: [Int!]!): [Film!]! @service(service: {className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService", method: "filmsByService"})
+  filmsTwo(ids: [Int!]!): [Film!]! @service(service: {className: "no.sikt.graphitron.rewrite.test.services.SampleQueryService", method: "filmsByService"})
+}

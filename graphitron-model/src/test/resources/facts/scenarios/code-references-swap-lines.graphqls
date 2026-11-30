@@ -1,0 +1,50 @@
+# code-references-swap-lines, read in steps: each @withFacts writes the files of one reading, the
+# clock moving between readings, and the claims after it check what that reading left.
+#
+# Two code references that swap lines in one edit each land on the position the other held, while
+# both stay alive under the field they were written on. The written references are keyed by
+# position, so the second reading's rows collide with the first's at both positions; the resolved
+# references are keyed by the application and the names they were written under, and hold where
+# each was written only as a locator, so both move in one reading and neither waits for the other.
+# A capture that throws fails the document; a row left behind, or not marked by the second reading,
+# fails the claims after it.
+#
+# Query.filmsOne and Query.filmsTwo each write a @service reference to the same method, on lines of
+# the same length so the swap puts each reference exactly where the other was; their ids argument
+# binds the method's parameter. Film is the table the method's records belong to.
+
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/code-references-swap-lines/a-t0", as: "code-references-swap-lines.a"}])
+
+extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", rows: """
+  source_line, source_column, class_name,                                                 method,         argument_name, touched_at
+  8,           54,            no.sikt.graphitron.rewrite.test.services.SampleQueryService, filmsByService, service,       1000000000
+  9,           54,            no.sikt.graphitron.rewrite.test.services.SampleQueryService, filmsByService, service,       1000000000
+  """)
+
+# filmsOne's reference is written on line 8, filmsTwo's on line 9.
+extend schema @expectEquals(relation: "graphitron_code_reference", rows: """
+  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, method_name,    touched_at
+  Query.filmsOne, service,        0,       service, ROOT, 8,           54,            filmsByService, 1000000000
+  Query.filmsTwo, service,        0,       service, ROOT, 9,           54,            filmsByService, 1000000000
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/code-references-swap-lines/a-t60", as: "code-references-swap-lines.a"}])
+
+# Both positions are written again, by the other reference.
+extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", rows: """
+  source_line, source_column, class_name,                                                 method,         argument_name, touched_at
+  8,           54,            no.sikt.graphitron.rewrite.test.services.SampleQueryService, filmsByService, service,       1000000060
+  9,           54,            no.sikt.graphitron.rewrite.test.services.SampleQueryService, filmsByService, service,       1000000060
+  """)
+
+# Each field's reference has moved to the line the other's held.
+extend schema @expectEquals(relation: "graphitron_code_reference", rows: """
+  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, method_name,    touched_at
+  Query.filmsOne, service,        0,       service, ROOT, 9,           54,            filmsByService, 1000000060
+  Query.filmsTwo, service,        0,       service, ROOT, 8,           54,            filmsByService, 1000000060
+  """)

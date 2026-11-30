@@ -1,0 +1,16 @@
+# A path and a handlers list, each holding one entry. The second reading writes a new entry in front
+# of each, so the new one takes the place and the position the old one held, and the old one moves
+# one place on and further right. Place's table is written on a line of its own so the second
+# reading can start the path from another table without moving the field the path is written on.
+
+type Place
+  @table(name: "address")
+{
+  city: City @reference(path: [{key: "address_city_id_fkey"}])
+}
+
+type City @table(name: "city") { cityId: Int @field(name: "city_id") }
+
+type DbErr @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+
+extend type Query { places: [Place!]! }

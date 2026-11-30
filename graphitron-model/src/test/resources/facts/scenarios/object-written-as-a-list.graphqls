@@ -1,0 +1,69 @@
+# object-written-as-a-list, read in steps: each @withFacts writes the files of one reading, the clock
+# moving between readings, and the claims after it check what that reading left.
+#
+# A value written as one object where a list is expected is a list of that one object, and a second
+# reading that writes the same value as a list moves the element one column right while it stays the
+# first under the same application. The rows keyed by where the element was written must give way
+# to the rows of where it is written now, in one reading over a store that holds the first's: a
+# relation keyed by the element's place collides with the stale row, one keyed by its position
+# would keep it beside the new one. A capture that throws fails the document; a row left behind, or
+# not marked by the second reading, fails the claims after it.
+#
+# Film.language carries the @reference path, the relations of the path's element (its place and the
+# foreign key it names) being what moves; Language is the table the path lands on. DbErr carries the
+# @error handlers list, its handler entry and the class backing it being what moves. The query root
+# reaches Film.
+
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/object-written-as-a-list/a-t0", as: "object-written-as-a-list.a"}])
+
+# The path's one element, written as an object at 7:39.
+extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
+  place, element_line, element_column, touched_at
+  0,     7,            39,             1000000000
+  """)
+
+extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
+  source_line, source_column, constraint_table, constraint_name,       matched_by, touched_at
+  7,           39,            film,             film_language_id_fkey, SQL_NAME,   1000000000
+  """)
+
+# The handler, written as an object at 12:29.
+extend schema @expectEquals(relation: "graphitron_ast_error_handler_entry", rows: """
+  source_line, source_column, position, handler,  touched_at
+  12,          29,            0,        DATABASE, 1000000000
+  """)
+
+extend schema @expectEquals(relation: "graphitron_error_handler_source", rows: """
+  source_line, source_column, kind,  class_name,            touched_at
+  12,          29,            CLASS, java.sql.SQLException, 1000000000
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/object-written-as-a-list/a-t60", as: "object-written-as-a-list.a"}])
+
+# The element is still the path's first, one column on, and the row the first reading wrote at
+# 7:39 is gone.
+extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
+  place, element_line, element_column, touched_at
+  0,     7,            40,             1000000060
+  """)
+
+extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
+  source_line, source_column, constraint_table, constraint_name,       matched_by, touched_at
+  7,           40,            film,             film_language_id_fkey, SQL_NAME,   1000000060
+  """)
+
+# The handler is still the application's first, one column on.
+extend schema @expectEquals(relation: "graphitron_ast_error_handler_entry", rows: """
+  source_line, source_column, position, handler,  touched_at
+  12,          30,            0,        DATABASE, 1000000060
+  """)
+
+extend schema @expectEquals(relation: "graphitron_error_handler_source", rows: """
+  source_line, source_column, kind,  class_name,            touched_at
+  12,          30,            CLASS, java.sql.SQLException, 1000000060
+  """)

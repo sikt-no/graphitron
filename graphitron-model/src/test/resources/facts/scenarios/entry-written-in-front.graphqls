@@ -1,0 +1,73 @@
+# entry-written-in-front, read in steps: each @withFacts writes the files of one reading, the clock
+# moving between readings, and the claims after it check what that reading left.
+#
+# An entry written in front of its siblings takes the place, and the position, the first of them
+# held, and moves each of them one place on and onto a position of its own. Entries keyed by where
+# they were written, carrying their application and place as a key of their own, have to give way
+# to each other in one reading over a store that holds the first reading's rows: the new entry
+# collides with the old one on both keys. A capture that throws fails the document; a row left
+# behind, or not marked by the second reading, fails the claims after it.
+#
+# Place.city carries the @reference path, its elements' places and the foreign keys they name being
+# what moves; Place's table changes at the second reading only so the hop written in front reaches
+# the address the old hop starts from. City is the table the path lands on. DbErr carries the
+# @error handlers list, its handler entries and the classes backing them being what moves. The query
+# root reaches Place.
+
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/entry-written-in-front/a-t0", as: "entry-written-in-front.a"}])
+
+# One element, at 9:32.
+extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
+  place, element_line, element_column, touched_at
+  0,     9,            32,             1000000000
+  """)
+
+extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
+  source_line, source_column, constraint_table, constraint_name,      matched_by, touched_at
+  9,           32,            address,          address_city_id_fkey, SQL_NAME,   1000000000
+  """)
+
+# One handler, at 14:30.
+extend schema @expectEquals(relation: "graphitron_ast_error_handler_entry", rows: """
+  source_line, source_column, position, handler,  touched_at
+  14,          30,            0,        DATABASE, 1000000000
+  """)
+
+extend schema @expectEquals(relation: "graphitron_error_handler_source", rows: """
+  source_line, source_column, kind,  class_name,            touched_at
+  14,          30,            CLASS, java.sql.SQLException, 1000000000
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/entry-written-in-front/a-t60", as: "entry-written-in-front.a"}])
+
+# The hop written in front is first, at 9:32 where the old hop was; the old hop is second, at 9:67.
+extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
+  place, element_line, element_column, touched_at
+  0,     9,            32,             1000000060
+  1,     9,            67,             1000000060
+  """)
+
+# The key named at 9:32 is the new hop's; the old hop's key moved with it.
+extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
+  source_line, source_column, constraint_table, constraint_name,          matched_by, touched_at
+  9,           32,            customer,         customer_address_id_fkey, SQL_NAME,   1000000060
+  9,           67,            address,          address_city_id_fkey,     SQL_NAME,   1000000060
+  """)
+
+# The GENERIC handler is first, at 14:30 where the DATABASE one was; the DATABASE one is second.
+extend schema @expectEquals(relation: "graphitron_ast_error_handler_entry", rows: """
+  source_line, source_column, position, handler,  touched_at
+  14,          30,            0,        GENERIC,  1000000060
+  14,          133,           1,        DATABASE, 1000000060
+  """)
+
+extend schema @expectEquals(relation: "graphitron_error_handler_source", rows: """
+  source_line, source_column, kind,  class_name,                                                          touched_at
+  14,          30,            CLASS, no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException, 1000000060
+  14,          133,           CLASS, java.sql.SQLException,                                               1000000060
+  """)

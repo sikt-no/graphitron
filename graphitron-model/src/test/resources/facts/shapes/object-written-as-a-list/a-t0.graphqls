@@ -1,0 +1,14 @@
+# A path and a handlers list, each written as one object, the form a list argument reads as a list
+# of that one object. The second reading writes both as lists, which moves each element one column
+# right while it stays the first under the same application.
+
+type Film @table(name: "film") {
+  title: String
+  language: Language @reference(path: {key: "film_language_id_fkey"})
+}
+
+type Language @table(name: "language") { name: String }
+
+type DbErr @error(handlers: {handler: DATABASE}) { path: [String!]! message: String! }
+
+extend type Query { films: [Film!]! }

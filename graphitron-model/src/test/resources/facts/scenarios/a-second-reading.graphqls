@@ -16,6 +16,16 @@ extend schema @assertContains(relation: "graphql_type", rows: """
   Ephemeral, OBJECT, 1000000000
   """)
 
+# The graph's claim on every jar of its classpath is dated by the instant the reading began, not
+# the moment its row was written: a later date would read as current for changes that landed while
+# the reading ran.
+extend schema @expectEquals(relation: "store_graph_source", where: """
+  source_name LIKE '%.jar'
+  """, rows: """
+  read_at
+  1000000000
+  """)
+
 extend schema @tick(ms: 60000)
 
 extend schema @withFacts(docs: [

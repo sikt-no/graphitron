@@ -1,0 +1,16 @@
+# The second reading starts Place at the customer table and writes the hop to the address in front
+# of the hop to the city, and a GENERIC handler in front of the DATABASE one. Each new entry is
+# written where the old one was, at its place; each old one is the second now, further right. The
+# field and the @error application have not moved.
+
+type Place
+  @table(name: "customer")
+{
+  city: City @reference(path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}])
+}
+
+type City @table(name: "city") { cityId: Int @field(name: "city_id") }
+
+type DbErr @error(handlers: [{handler: GENERIC, className: "no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException"}, {handler: DATABASE}]) { path: [String!]! message: String! }
+
+extend type Query { places: [Place!]! }

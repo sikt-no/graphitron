@@ -1,0 +1,14 @@
+# The second reading writes the path and the handlers as lists of the one element each held, on the
+# lines the first reading wrote them: each element is the same and still the first, one column
+# further right.
+
+type Film @table(name: "film") {
+  title: String
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Language @table(name: "language") { name: String }
+
+type DbErr @error(handlers: [{handler: DATABASE}]) { path: [String!]! message: String! }
+
+extend type Query { films: [Film!]! }
