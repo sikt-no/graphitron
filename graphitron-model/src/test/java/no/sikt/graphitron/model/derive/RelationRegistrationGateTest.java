@@ -210,8 +210,8 @@ class RelationRegistrationGateTest {
         // over every fact document, and CaptureCommitsAsItGoesTest one that stops partway.
         registrations.put("store_graph_progress", Arm.UNSHADOWED);
         // How long the capture spent writing each table, the run's own record as well.
-        // CapturedGraphInvariantsTest pins it over every fact document's graph, and
-        // minted-element-sweep claims that each of its readings keeps its own rows.
+        // CapturedGraphInvariantsTest pins it over every fact document's graph, and WriteTimesTest
+        // that a graph keeps its latest capture's rows alone.
         registrations.put("store_graph_write", Arm.UNSHADOWED);
         registrations.put("store_graph_write_stage", Arm.UNSHADOWED);
         registrations.put("store_graph_read", Arm.UNSHADOWED);
