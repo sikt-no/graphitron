@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,12 +36,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * from the row counts it sees and a store of a dozen rows plans differently from sis; at this size
  * its plans match a sis capture's.
  */
+@org.junit.jupiter.api.TestMethodOrder(org.junit.jupiter.api.MethodOrderer.OrderAnnotation.class)
 class RulePlanGateTest {
 
-    @TempDir
-    Path tmp;
-
-    /** The capture the two read-only cases share; the case that drops indexes captures its own. */
+    /**
+     * The capture every case reads; the case that drops indexes runs last and drops them here, the
+     * store being this class's alone and read by no case after it.
+     */
     private static CapturedStore shared;
 
     @BeforeAll
@@ -105,19 +105,19 @@ class RulePlanGateTest {
      * served. The third, the federation imports, was a join order the plan does not show.
      */
     @Test
+    @org.junit.jupiter.api.Order(Integer.MAX_VALUE)
     @DisplayName("a lookup index dropped is a partition read the gate names")
     void aMissingLookupIndexFails() {
-        withScaledStore(dsl -> {
-            dsl.execute("DROP INDEX graphql_ast_element_entry_coordinate_ix");
-            assertThat(keys(unexplainedReads(dsl)))
-                .as("a field's declaration looked up by coordinate")
-                .contains("GRAPHITRON_MACRO_EXPANSION_ENTRY_DEFECT_RULE GRAPHQL_AST_ELEMENT_ENTRY");
-            dsl.execute("DROP INDEX sql_constraint_name_upper_ix");
-            dsl.execute("DROP INDEX sql_constraint_jooq_name_upper_ix");
-            assertThat(keys(unexplainedReads(dsl)))
-                .as("a written key met by its folded name")
-                .contains("GRAPHITRON_PATH_ELEMENT_KEY_RULE SQL_CONSTRAINT");
-        });
+        var dsl = shared.dsl();
+        dsl.execute("DROP INDEX graphql_ast_element_entry_coordinate_ix");
+        assertThat(keys(unexplainedReads(dsl)))
+            .as("a field's declaration looked up by coordinate")
+            .contains("GRAPHITRON_MACRO_EXPANSION_ENTRY_DEFECT_RULE GRAPHQL_AST_ELEMENT_ENTRY");
+        dsl.execute("DROP INDEX sql_constraint_name_upper_ix");
+        dsl.execute("DROP INDEX sql_constraint_jooq_name_upper_ix");
+        assertThat(keys(unexplainedReads(dsl)))
+            .as("a written key met by its folded name")
+            .contains("GRAPHITRON_PATH_ELEMENT_KEY_RULE SQL_CONSTRAINT");
     }
 
     private static List<String> unexplained(DSLContext dsl) {
@@ -152,12 +152,6 @@ class RulePlanGateTest {
 
     private static String describe(PartitionRead read) {
         return read.rule() + " reads " + read.table() + ", " + read.how();
-    }
-
-    private void withScaledStore(Consumer<DSLContext> body) {
-        try (var store = scaled(tmp)) {
-            body.accept(store.dsl());
-        }
     }
 
     private static CapturedStore scaled(Path directory) {
