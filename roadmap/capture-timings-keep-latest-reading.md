@@ -1,7 +1,7 @@
 ---
 id: R1218
 title: "A graph keeps only its latest capture's timings"
-status: Backlog
+status: In Review
 bucket: bug
 priority: 1
 theme: dev-loop
@@ -35,3 +35,5 @@ writes, a stepped scenario's earlier steps included, to hold each stage to the r
 `meta_stage_write` declares. That is a question about the code rather than about the store's history,
 so the test population gathers each step's stage writes as the step finishes and the gate reads that
 union; production keeps one reading per graph.
+
+Landed on Alf's go 2026-11-30, built green (resume from graphitron-model on 510a0ed159, invoker 13/0); Spec→Ready review waived, In Review→Done review owed.
