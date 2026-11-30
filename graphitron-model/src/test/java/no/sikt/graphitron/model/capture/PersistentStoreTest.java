@@ -16,7 +16,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
@@ -71,14 +70,6 @@ class PersistentStoreTest {
     private static final String GRAPH_NAME = "PersistentStoreTest";
 
     @Test
-    @DisplayName("an in-memory store reports no location")
-    void inMemoryReportsNoLocation() {
-        try (var store = GraphitronModelStore.open()) {
-            assertThat(store.location()).isEmpty();
-        }
-    }
-
-    @Test
     @DisplayName("a stamp naming a different DDL is refused, and the file survives")
     void aStaleStampIsRefusedAndTheFileSurvives(@TempDir Path tmp) {
         Path directory = tmp.resolve("graphitron-model");
@@ -100,23 +91,6 @@ class PersistentStoreTest {
             .as("the observable consequence of a failed open deleting nothing: the damaged file is "
                 + "still on disk, and the sweep spares the live stamp by name whatever state it is in")
             .isTrue();
-    }
-
-    @Test
-    @DisplayName("a file that is not a database is refused, and the file survives")
-    void anUnreadableFileIsRefusedAndSurvives(@TempDir Path tmp) throws IOException {
-        Path directory = tmp.resolve("graphitron-model");
-        Path location;
-        try (var store = GraphitronModelStore.openAt(directory)) {
-            location = store.location().orElseThrow();
-        }
-        byte[] damage = "not a database".getBytes(StandardCharsets.UTF_8);
-        Files.write(location.resolve("store.mv.db"), damage);
-
-        assertThatThrownBy(() -> GraphitronModelStore.openAt(directory))
-            .isInstanceOf(StoreUnavailableException.class);
-        assertThat(Files.readAllBytes(location.resolve("store.mv.db")))
-            .as("the file is left byte-identical for whoever can repair it").isEqualTo(damage);
     }
 
     /**

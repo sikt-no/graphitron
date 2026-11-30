@@ -79,7 +79,8 @@ class GraphitronModelStoreTest {
         Path live = Files.createDirectories(home.resolve(liveSegment));
         // A file at the stamped path that H2 cannot open at all: the arm that refuses and leaves
         // the file strictly alone, which a hand-moved or hand-damaged store is the real cause of.
-        Files.write(live.resolve("store.mv.db"), new byte[] {1, 2, 3, 4, 5, 6, 7, 8});
+        byte[] damage = {1, 2, 3, 4, 5, 6, 7, 8};
+        Files.write(live.resolve("store.mv.db"), damage);
         // Three surplus stamps, so the retention has one to give up: the live directory occupies a
         // retained slot whether or not this run could open it.
         surplusStoreDirectory(home, "a", Instant.now().minusSeconds(300));
@@ -92,9 +93,10 @@ class GraphitronModelStoreTest {
         assertThat(home.resolve("c"))
             .as("the oldest surplus stamp went anyway, the sweep running ahead of the open")
             .doesNotExist();
-        assertThat(live.resolve("store.mv.db"))
-            .as("the live stamp is spared by name, damaged or not")
-            .exists();
+        assertThat(Files.readAllBytes(live.resolve("store.mv.db")))
+            .as("the live stamp is spared by name, damaged or not, its file left byte-identical for"
+                + " whoever can repair it")
+            .isEqualTo(damage);
     }
 
     @Test
