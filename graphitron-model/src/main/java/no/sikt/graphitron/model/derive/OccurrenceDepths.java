@@ -46,6 +46,9 @@ public final class OccurrenceDepths {
         if (deepest != null) {
             for (int depth = 0; depth <= deepest; depth++) {
                 OccurrenceSources.writeDepth(dsl, graph, depth, touchedAt);
+                // The depth's sources are whole, so a table a type no longer names goes before the
+                // depth's needs are claimed off its occurrences' source tables.
+                OccurrenceSources.sweep(dsl, graph, depth, touchedAt);
                 OccurrenceLifts.writeCandidates(dsl, graph, depth, touchedAt);
                 PathNeeds.writeDepth(dsl, graph, depth, touchedAt);
                 AccessorPaths.writeDepth(dsl, graph, depth, touchedAt);
@@ -70,10 +73,15 @@ public final class OccurrenceDepths {
         dsl.deleteFrom(reader).where(reader.GRAPH_NAME.eq(graph), reader.TOUCHED_AT.ne(touchedAt)).execute();
     }
 
-    /** Sweeps the stage's relations for the occurrences at {@code depth}, or for all where it is null. */
+    /**
+     * Sweeps the stage's relations for the occurrences at {@code depth}, or for all where it is null;
+     * a depth's sources went as soon as they were written.
+     */
     private static void sweep(DSLContext dsl, String graph, Integer depth, LocalDateTime touchedAt) {
         OccurrenceLifts.sweepCandidates(dsl, graph, depth, touchedAt);
-        OccurrenceSources.sweep(dsl, graph, depth, touchedAt);
+        if (depth == null) {
+            OccurrenceSources.sweep(dsl, graph, null, touchedAt);
+        }
         PathNeeds.sweep(dsl, graph, depth, touchedAt);
         Paths.sweep(dsl, graph, depth, touchedAt);
         Steps.sweep(dsl, graph, depth, touchedAt);
