@@ -1,7 +1,7 @@
 ---
 id: R1220
 title: "@nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns"
-status: Spec
+status: Ready
 bucket: feature
 priority: 4
 theme: nodeid
@@ -59,3 +59,5 @@ Question 1 holds: a `@table` type's field can hand out the node id another subgr
 3. **`keyColumns:` is a list, and the capture step says only "beside the existing entries".** `graphitron_ast_node_id_entry` holds one row per application with `node_type_ref`. Say whether `typeId:` is a column there and the key columns an entry relation of their own, keyed by position, as the other list arguments' entries are; the resolution step ("like any column reference") then names the relation it resolves into.
 
 Ready once the plan names the relation a foreign binding is stated in, what is emitted to encode it, and how the key-column list is captured.
+
+Round 2 (session_01WkW2JEx1vP9zaxfdD1U8o5), 2026-11-30: sign off. The binding is stated in two sibling relations, graphitron_occurrence_foreign_node_id and its key columns by position, written by the stage that writes graphitron_occurrence_node_id, so no reader of the local key shape meets a missing node; the encoding is a helper per foreign typeId and key shape, which NodeIdEncoderQuery reads and NodeIdHelperNames names, on the codec the per-type helpers use; typeId is a column of the entry beside node_type_ref under a CHECK, and the key columns a positional entry relation of their own.
