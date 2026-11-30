@@ -194,3 +194,21 @@ Question 2 fails on two points. Each is a decision the implementer would have to
    - **Open for Alf or Filip:** no `docs/architecture/` page says whether the old two-`EXISTS` node-id semantics was intended. The architect flagged that as theirs to rule on, and the spec takes the merge.
 
 The store-capture claims ("for all five, `graphitron_occurrence_condition` holds the call at `bound = public.address`") rest on the author's probe. This review did not rerun it. What the review checked is that `OccurrenceConditions` writes a condition for each table its occurrence binds, which is consistent with the probe.
+
+### Round 2: Spec → Ready, revisions requested (session_01FY5UvuxTzfUu17pw5gmonF, 2026-11-30)
+
+Question 1 passes. When this lands, an argument or input field with a `@reference` path and its own `@condition` has that method called on the table the path reaches, inside an `EXISTS` over the path. Under `override: true` the field needs no column, and the build stops refusing an input field that names none. Without the override, the comparison and the method must hold on the same far-side row. A sis upgrade past `f34cef0` then keeps its 101 method calls instead of silently swapping them for comparisons against placeholder columns. Both round-1 findings are answered: the predicate now has one owner, a stored relation, and the read pairs a term with its call by key.
+
+Question 2 fails on one point, in the grain of the new relation.
+
+1. **`graphitron_occurrence_filter_condition`'s key does not determine its `target_type`. The rule as written yields two rows for one key on a field whose target is a single-table interface (question 2).** The spec puts `bound` in the key because a node id can land on several node tables from one row table, and keeps `target_type` a NOT NULL non-key column, "the need the call is reached over". That assumes one need per row input, row table and landing. `PathNeeds` does not give that. For a field whose target is an interface or a union, the needs are one per member: `graphitron_path_need_claim_field_member_rule` for a field, and `graphitron_path_need_claim_argument_member_rule` or `_argument_copy_rule` for its arguments. For a single-table interface every member's need starts on the interface's table and lands there. So for an argument of a field like sakila's `allContent: [Content!]!` that carries its own `@condition`, the rule's landing equality matches the call at `public.content` once for `FilmContent` and once for `ShortContent`, under one `(coordinate, row table, bound)`. `RuleText.write` is a `MERGE ... KEY`, so this would not fail: it would keep whichever row came last, with a grain sentence that the rows do not honour. The same holds for a `@reference` path on such an argument, where each member's need writes its own copy of the path. This also reaches the read. The pairing key is `(occurrence, row table, target_type)`, and the `terms` multiset already yields one term per need on such a field, so how the relation resolves the tie decides what pairs with what. No fact document or sakila field pins this shape today, so neither the build nor the planned tests would catch it.
+
+   To satisfy this, say which grain the relation has and what follows for the readers. Two options:
+   - Put `target_type` in the key, and say how `ConditionQuery` keeps the method from being called once per need. The signature rule's `GROUP BY` already collapses the duplicates.
+   - Keep the key, and say which need the rule picks where several land on one `bound`, and why that choice is sound. The steps are per need, so "they share steps" has to hold, not be assumed.
+
+   Either way, add the single-table interface shape to the store scenario's claims.
+
+Non-blocking:
+- Every class, method, relation, rule file, test, fixture, doc page, section and neighbouring item the spec names exists under that name. "registered in `RelationRegistrationGateTest` as the rule view's derived arm" means registering the relation name as `Arm.DERIVED`, as `graphitron_occurrence_filter_term` is.
+- The Goal's list-element exception ("a shape the check under the emitter rule finds working on trunk") leaves the defect's scope open until that check is run. That is acceptable as a check-first instruction, but the commit that lands the defect should record the outcome of the check.
