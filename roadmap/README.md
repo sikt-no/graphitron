@@ -22,7 +22,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R776` | An agent cannot run SQL against the fact store, only the queries we anticipated | Spec | 2026-08-21 | [plan](store-query-mcp-tool.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
-| `R1213` | A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column | Spec | 2026-11-27 | [plan](reference-input-field-override-needs-no-column.md) |
+| `R1213` | A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column | Spec | 2026-11-30 <sub>created 2026-11-27</sub> | [plan](reference-input-field-override-needs-no-column.md) |
 | `R1210` | A federation key declared resolvable: false may select a field read through a reference | Spec | 2026-11-26 | [plan](non-resolvable-key-selects-any-field.md) |
 | `R899` | A registration's alternative is counted from the schema, so the last lever stops being the first one reached for | Spec | 2026-09-08 <sub>created 2026-08-31</sub> | [plan](read-budget-with-nothing-materialized.md) |
 | `R942` | A rule that evaluates an unregistered view once per driving row fails the build, whoever writes the next one | Spec | 2026-09-09 | [plan](per-row-view-naming-fails-the-build.md) |
