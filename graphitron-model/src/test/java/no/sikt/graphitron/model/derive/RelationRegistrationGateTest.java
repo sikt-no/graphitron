@@ -523,7 +523,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_optional_rule", Arm.DERIVED);
         registrations.put("graphitron_tenant_column_rule", Arm.DERIVED);
         registrations.put("graphitron_assert_type_rule", Arm.DERIVED);
-        registrations.put("graphitron_assert_type_node_rule", Arm.DERIVED);
         registrations.put("graphitron_outbox_routine_target_rule", Arm.DERIVED);
         registrations.put("graphitron_outbox_message", Arm.DERIVED);
         registrations.put("graphitron_outbox_message_rule", Arm.DERIVED);

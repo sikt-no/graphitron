@@ -9677,114 +9677,6 @@ COMMENT ON VIEW graphitron_assert_type_rule IS 'One row the assert type rule com
 -- COMMENT ON COLUMN graphitron_assert_type_rule.ordinal IS 'the ordinal of a row of this rule, which the stage writes into graphitron_assert_type.ordinal';
 -- COMMENT ON COLUMN graphitron_assert_type_rule.component IS 'the component of a row of this rule, which the stage writes into graphitron_assert_type.component';
 
--- The condition tree beneath each requirement the rule above states, walked down the value tree
--- from the type: argument's literal.
-CREATE VIEW graphitron_assert_type_node_rule
-  (graph_name, coordinate, ordinal, node_path, parent_path, operator, type_name,
-   source_name, source_line, source_column) AS
-WITH RECURSIVE
--- Each condition written under an @assertType's type: argument, an object literal setting exactly one
--- of TypeCondition's fields, with that field's value. One setting none or two is no condition.
-cond (graph_name, source_name, source_line, source_column, field_name, field_line, field_column,
-      field_kind, field_text) AS (
-  SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
-         f.object_field_name, f.source_line, f.source_column, f.kind, f.written_text
-    FROM graphql_ast_value_entry o
-    JOIN graphql_ast_applied_argument_entry a
-      ON a.graph_name = o.graph_name AND a.source_name = o.source_name
-     AND a.source_line = o.holder_line AND a.source_column = o.holder_column AND a.name = 'type'
-    JOIN graphql_ast_directive_application_entry d
-      ON d.graph_name = a.graph_name AND d.source_name = a.source_name
-     AND d.source_line = a.parent_line AND d.source_column = a.parent_column AND d.name = 'assertType'
-    JOIN graphql_ast_value_entry f
-      ON f.graph_name = o.graph_name AND f.source_name = o.source_name
-     AND f.parent_line = o.source_line AND f.parent_column = o.source_column
-   WHERE o.kind = 'OBJECT'
-     AND f.object_field_name IN ('is', 'implements', 'anyOf', 'allOf', 'not')
-     AND NOT EXISTS (SELECT 1 FROM graphql_ast_value_entry g
-                      WHERE g.graph_name = o.graph_name AND g.source_name = o.source_name
-                        AND g.parent_line = o.source_line AND g.parent_column = o.source_column
-                        AND g.object_field_name IS NOT NULL
-                        AND NOT (g.source_line = f.source_line AND g.source_column = f.source_column))
-),
--- One step down from a combinator to a condition beneath it, named by the field taken and, under
--- anyOf or allOf, the element's index. A lone condition written where a list belongs is the list of
--- one the specification coerces it to.
-step (graph_name, source_name, parent_line, parent_column, child_line, child_column, segment) AS (
-  SELECT c.graph_name, c.source_name, c.source_line, c.source_column, c.field_line, c.field_column,
-         CAST('not' AS VARCHAR)
-    FROM cond c
-   WHERE c.field_name = 'not' AND c.field_kind = 'OBJECT'
-  UNION ALL
-  SELECT c.graph_name, c.source_name, c.source_line, c.source_column, e.source_line, e.source_column,
-         c.field_name || '.' || CAST(e.position AS VARCHAR)
-    FROM cond c
-    JOIN graphql_ast_value_entry e
-      ON e.graph_name = c.graph_name AND e.source_name = c.source_name
-     AND e.parent_line = c.field_line AND e.parent_column = c.field_column
-   WHERE c.field_name IN ('anyOf', 'allOf') AND c.field_kind = 'LIST' AND e.kind = 'OBJECT'
-  UNION ALL
-  SELECT c.graph_name, c.source_name, c.source_line, c.source_column, c.field_line, c.field_column,
-         c.field_name || '.0'
-    FROM cond c
-   WHERE c.field_name IN ('anyOf', 'allOf') AND c.field_kind = 'OBJECT'
-),
--- The tree: the type: literal of each requirement graphitron_assert_type_rule states, then every
--- condition one step beneath a node already reached.
-tree (graph_name, coordinate, ordinal, node_path, parent_path, source_name, source_line,
-      source_column) AS (
-  SELECT da.graph_name, da.coordinate, da.ordinal, CAST('0' AS VARCHAR), CAST(NULL AS VARCHAR),
-         tv.source_name, tv.source_line, tv.source_column
-    FROM graphql_directive_application da
-    JOIN graphitron_element el
-      ON el.graph_name = da.graph_name AND el.coordinate = da.coordinate
-     AND el.element_kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
-    JOIN graphql_ast_applied_argument_entry ta
-      ON ta.graph_name = da.graph_name AND ta.source_name = da.source_name
-     AND ta.parent_line = da.source_line AND ta.parent_column = da.source_column AND ta.name = 'type'
-    JOIN graphql_ast_value_entry tv
-      ON tv.graph_name = ta.graph_name AND tv.source_name = ta.source_name
-     AND tv.holder_line = ta.source_line AND tv.holder_column = ta.source_column
-     AND tv.parent_line IS NULL
-   WHERE da.directive_name = 'assertType' AND tv.kind = 'OBJECT'
-     -- the requirement itself is a row, its component written as a string
-     AND EXISTS (SELECT 1 FROM graphql_ast_applied_argument_entry ca
-                   JOIN graphql_ast_value_entry cv
-                     ON cv.graph_name = ca.graph_name AND cv.source_name = ca.source_name
-                    AND cv.holder_line = ca.source_line AND cv.holder_column = ca.source_column
-                    AND cv.parent_line IS NULL
-                  WHERE ca.graph_name = da.graph_name AND ca.source_name = da.source_name
-                    AND ca.parent_line = da.source_line AND ca.parent_column = da.source_column
-                    AND ca.name = 'component' AND cv.kind = 'STRING')
-  UNION ALL
-  SELECT t.graph_name, t.coordinate, t.ordinal, t.node_path || '.' || s.segment, t.node_path,
-         t.source_name, s.child_line, s.child_column
-    FROM tree t
-    JOIN step s
-      ON s.graph_name = t.graph_name AND s.source_name = t.source_name
-     AND s.parent_line = t.source_line AND s.parent_column = t.source_column
-)
-SELECT t.graph_name, t.coordinate, t.ordinal, t.node_path, t.parent_path,
-       CASE c.field_name WHEN 'is' THEN 'IS' WHEN 'implements' THEN 'IMPLEMENTS'
-                         WHEN 'anyOf' THEN 'ANY_OF' WHEN 'allOf' THEN 'ALL_OF' ELSE 'NOT' END,
-       CASE WHEN c.field_name IN ('is', 'implements') THEN c.field_text END,
-       t.source_name, t.source_line, t.source_column
-  FROM tree t
-  JOIN cond c
-    ON c.graph_name = t.graph_name AND c.source_name = t.source_name
-   AND c.source_line = t.source_line AND c.source_column = t.source_column;
-COMMENT ON VIEW graphitron_assert_type_node_rule IS 'One row the assert type node rule computes, in the shape graphitron_assert_type_node stores: the rule itself, evaluated on demand rather than read off disk. For example the assert-types stage inserts this view''s rows for one graph into graphitron_assert_type_node, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into graphitron_assert_type_node.graph_name';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.coordinate IS 'the coordinate of a row of this rule, which the stage writes into graphitron_assert_type_node.coordinate';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.ordinal IS 'the ordinal of a row of this rule, which the stage writes into graphitron_assert_type_node.ordinal';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.node_path IS 'the node_path of a row of this rule, which the stage writes into graphitron_assert_type_node.node_path';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.parent_path IS 'the parent_path of a row of this rule, which the stage writes into graphitron_assert_type_node.parent_path';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.operator IS 'the operator of a row of this rule, which the stage writes into graphitron_assert_type_node.operator';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.type_name IS 'the type_name of a row of this rule, which the stage writes into graphitron_assert_type_node.type_name';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.source_name IS 'the source_name of a row of this rule, which the stage writes into graphitron_assert_type_node.source_name';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.source_line IS 'the source_line of a row of this rule, which the stage writes into graphitron_assert_type_node.source_line';
--- COMMENT ON COLUMN graphitron_assert_type_node_rule.source_column IS 'the source_column of a row of this rule, which the stage writes into graphitron_assert_type_node.source_column';
-
 -- The assert-types stage's own defects, over the requirements it has just stored: what a requirement
 -- names that its element or this subgraph does not have.
 CREATE VIEW graphitron_assert_type_entry_defect_rule
@@ -31167,6 +31059,8 @@ INSERT INTO meta_stage_write VALUES
 -- The earlier stages each stage whose rule is a file of its own reads from. A stage whose rule is still
 -- a view gains its rows when it moves.
 INSERT INTO meta_stage_dependency VALUES
+  ('assert-types', 'federation-vocabulary'),
+  ('assert-types', 'macro-expansion'),
   ('occurrence-bindings', 'argmapping-landings'),
   ('occurrence-bindings', 'argmapping-pairs'),
   ('occurrence-bindings', 'binding-claims'),
@@ -31293,7 +31187,6 @@ INSERT INTO meta_stage_write_kind VALUES
 -- rules, holding a stage to its declared kinds and keeping a defect rule to its stage.
 INSERT INTO meta_stage_rule VALUES
   ('assert-types', 'graphitron_assert_type', 'graphitron_assert_type_rule'),
-  ('assert-types', 'graphitron_assert_type_node', 'graphitron_assert_type_node_rule'),
   ('assert-types', 'graphitron_entry_defect', 'graphitron_assert_type_entry_defect_rule'),
   ('anchor', 'graphitron_entry_defect', 'graphitron_anchor_entry_defect_rule'),
   ('anchor', 'graphitron_entry_defect', 'graphitron_root_field_entry_defect_rule'),
@@ -33088,10 +32981,6 @@ INSERT INTO meta_relation VALUES
   ('graphitron_assert_type_rule', 'assert-type', 'graphitron',
    'One row the assert type rule computes, in the shape graphitron_assert_type stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the assert-types stage inserts this view''s rows for one graph into graphitron_assert_type, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads.'),
-  ('graphitron_assert_type_node_rule', 'assert-type-node', 'graphitron',
-   'One row the assert type node rule computes, in the shape graphitron_assert_type_node stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the assert-types stage inserts this view''s rows for one graph into graphitron_assert_type_node, which is the name every reader spells.',
    'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads.'),
   ('graphitron_assert_type_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
    'One row the assert-types stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
