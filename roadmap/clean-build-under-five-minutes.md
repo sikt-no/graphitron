@@ -683,6 +683,57 @@ parallelises a module's tests is priced against that before it is tried.
     `WriteTimes.finish` now replaces the graph's rows in one transaction; `StageWriteGateTest` reads
     the union of a scenario's steps, gathered by the population (`FactGraphs.Reader.stageWrites`).
 
+29. **A test JVM that deadlocks fails the build in minutes, and the deadlock CI hit is gone.** Done
+    2026-11-30. CI runs 8569 and 8574 (1391bba9, 986e179c) held `graphitron`'s fork silent for 4 h
+    40 min after three classes printed `Running`, until the job's six-hour limit, and left nothing
+    to read.
+    - The cause is a class-initialization deadlock in the fixture's jOOQ catalog, made cyclic by
+      cc243dae's `public.films_rated_any(mpaa_rating[])`. jOOQ's `ArrayDataType` renders an enum
+      element's qualified name in its constructor, so `FilmsRatedAny`'s initializer reaches
+      `MpaaRating.getSchema()` and so `Public`, and `Public`'s initializer holds an instance field
+      for every table, `FilmsRatedAny` among them. One thread completes the cycle alone. Two that
+      enter it from its two ends, one through `Tables` and one through `DefaultCatalog`, each wait
+      for the class the other is initializing, which the JVM's deadlock detector does not report.
+      jOOQ 3.20.15, 3.21.2 and main build the name the same way, so no upgrade removes it.
+    - Reproduced. In fresh class loaders, two threads behind a barrier: `Public` against
+      `FilmsRatedAny` deadlocked 5 times in 5, `DefaultCatalog` against `Tables` 10 in 20 with no
+      coverage agent, and the control, `Public` against `Film`, 0 in 5. The CI stall itself, at
+      986e179c under the unrestricted agent, CI's first wave plus `ConditionEmitterExecutionTest`:
+      2 runs in 3 hung with CI's three `Running` lines. The fourth class sat in `Tables.<clinit>`
+      behind `Public`, inside JUnit's class prepare, which runs a class's static initializer before
+      it reports the class started; `TypeUnitMembershipTest` sat in `Public.<clinit>` behind
+      `FilmsRatedAny`. With the fix applied to the same commit, the same runs: none hung in 5.
+    - Fixed in the test JVMs. `FixtureCatalogFirst`, in a new test-jar of `graphitron-sakila-db`,
+      initializes both catalogs through `DefaultCatalog` before any class is prepared, the order
+      the generator's own path takes; the six modules whose tests read the catalogs take the jar by
+      name. `FixtureCatalogFirstTest` reads `Tables` in its own static initializer and finds every
+      schema field set; with the registration removed it fails on `Public.FILMS_RATED_ANY`, so a
+      surefire run is shown to run the pin first. The fixture stays as it is: its enum array is what
+      `ROUTINE_ENUM_ARRAY_UNSUPPORTED` tests, and a consumer writes the same shape.
+    - Guarded. `StallGuard`, in the same jar, halts a test JVM that has sat idle for
+      `graphitron.test.stallMinutes` (10, root pom; 0 turns it off) with no test finishing, or four times that busy,
+      after writing a `jcmd` thread dump and the tests started and not finished to
+      `target/surefire-reports/stall-<pid>.txt`. Idle is the sign that tells a hang from slowness:
+      the hang ran at zero CPU, and a slow fork is busy. On CI, `.github/scripts/stall-dumps.sh`
+      is the shell of the reactor step and of each tier rerun: it dumps every JVM's threads after 20
+      silent minutes and stops the build after 45, and stops it too when the job is cancelled or the
+      step times out, which the runner signals to a step's entry process alone. The reactor step is
+      bounded at 90 minutes and each tier rerun at 60, and a failed build uploads its surefire
+      reports and any crashed fork's `hs_err` log. An adversarial review before publishing found
+      the signal path, an unbounded `jcmd`, a halt an `Error` could skip and a test fixture a direct
+      run could hang on; each is fixed.
+      `graphitron-sakila-db` runs tests of its own for the first time, ten.
+    - What the pin does not reach. Generated code at a consumer's runtime enters a catalog through
+      `Tables`, and rendering a qualified name enters it through the schema, so a consumer whose
+      catalog holds such a cycle can deadlock on its first concurrent requests. Only jOOQ can remove
+      that; a report is drafted for filing, and whether consumers are told is Alf's and Filip's call.
+    - Why 18 runs were green in between: 59b4cb16 took jOOQ out of the coverage agent, which
+      shortened the walk through `Tables` from seconds to under one, and the first wave differs from
+      runner to runner. Nothing had removed the cycle.
+    - Left to R1219: a captured column's `sql_type` is taken from the same eagerly built name, so an
+      enum-array column would store whichever spelling the first class to touch the catalog
+      produced.
+
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
 session on the database, the writer's included. The model suite runs it four times, so it costs the
