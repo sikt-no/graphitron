@@ -275,6 +275,16 @@ public final class CapturedStore implements AutoCloseable {
             classpath);
     }
 
+    /**
+     * {@code path}'s fact document run into the store {@code dsl} writes, under {@code graphName}, its
+     * scenario rendered into {@code folder}: a document captured into a store {@link FactGraphs}
+     * lent, beside graphs of other classpaths where the lend is a mixed one.
+     */
+    public static CapturedSchema captureDocument(DSLContext dsl, Path folder, String path, String graphName,
+                                                 CatalogInput fixture, List<ClasspathEntry> classpath) {
+        return runDocument(dsl, folder, path, graphName, fixture, classpath);
+    }
+
     private static CapturedSchema runDocument(DSLContext dsl, Path folder, String path, String graphName,
                                               CatalogInput fixture, List<ClasspathEntry> classpath) {
         var built = new CapturedSchema[1];

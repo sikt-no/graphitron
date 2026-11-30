@@ -87,7 +87,9 @@ import static org.jooq.impl.DSL.lower;
  * {@linkplain ClasspathFixtures fixture} their document names or the corpus: a relation keyed by no
  * graph (the catalog and classpath families) holds every row its store's captures wrote, so keeping
  * one catalog and one classpath per store keeps those rows the same in every store a graph can land
- * in, whichever classes ran first. A store's lock is fair, so a class asking for one graph waits for
+ * in, whichever classes ran first. The one exception is a mixed key {@link Reader#lendMixed} lends,
+ * a store of its own for a test whose subject is graphs of several classpaths, which no document's
+ * graph is captured into. A store's lock is fair, so a class asking for one graph waits for
  * the capture in progress rather than for a whole warm, which would otherwise take the lock back
  * between its graphs ahead of every waiter.
  * The count is a constant rather than read from {@code junit-platform.properties}, which a module
@@ -429,6 +431,24 @@ public final class FactGraphs implements AutoCloseable {
         var graphName = "lent-" + INLINE.incrementAndGet();
         return holding(inlineKeyOf(graphName, catalog, classpath), shard -> body.apply(new LentGraph(
             shard.lend(graphName, catalog, classpath, inlineDirectory(BALLAST + "-" + INLINE.incrementAndGet())),
+            graphName, inlineDirectory(graphName))));
+    }
+
+    /**
+     * Lends a store for graphs of more than one classpath, under a mixed key of its own named
+     * {@code key}: what the store never otherwise holds, one classpath being one store's everywhere
+     * else, for a test whose subject is graphs of several classpaths reading shared entries in one
+     * store (Alf, 2026-11-30: a pool key for graphs of more than one classpath rather than a store
+     * of the test's own). Each key is its own store, created on its first lend and closed with the
+     * pool, so a test that orders its graphs keys the order; its ballast reads no classpath, so it
+     * reads no entry ahead of them. The body names its graphs after the lent one.
+     */
+    <T> T lendMixed(String key, CatalogInput catalog, Function<LentGraph, T> body) {
+        var graphName = "lent-" + INLINE.incrementAndGet();
+        var shardKey = new ShardKey(Optional.ofNullable(catalog).map(CatalogInput::jooqPackage),
+            Optional.of("mixed:" + key), 0);
+        return holding(shardKey, shard -> body.apply(new LentGraph(
+            shard.lend(graphName, catalog, List.of(), inlineDirectory(BALLAST + "-" + INLINE.incrementAndGet())),
             graphName, inlineDirectory(graphName))));
     }
 
@@ -952,6 +972,11 @@ public final class FactGraphs implements AutoCloseable {
          */
         public <T> T lend(CatalogInput catalog, List<ClasspathEntry> classpath, Function<LentGraph, T> body) {
             return population().lend(catalog, classpath, body);
+        }
+
+        /** A store for graphs of more than one classpath, as {@link FactGraphs#lendMixed} lends it. */
+        public <T> T lendMixed(String key, CatalogInput catalog, Function<LentGraph, T> body) {
+            return population().lendMixed(key, catalog, body);
         }
 
         /** Captures every graph in {@code paths} not yet captured, in parallel across stores. */

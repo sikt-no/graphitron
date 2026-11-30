@@ -10,9 +10,7 @@ import org.jooq.DSLContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,18 +39,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  * reads. Those rows have to be what the entry declares, whatever was read beside it, or a graph read
  * first decides what the ones after it answer.
  *
- * <p>So the partition cases capture into a store of their own: they put graphs of several classpaths
- * in one store, in an order they choose, which the population, one classpath per store, never does
- * (testing.adoc, "Keep a store of your own only for a reason"). The entry's own rows are read off
- * the population, whose store for the corpus-and-library graph holds that classpath's graphs alone.
+ * <p>So the partition cases capture into a store the pool lends under a mixed key: graphs of several
+ * classpaths in one store, in an order they choose, which the pool's stores keyed by one classpath
+ * never hold. Each case keys its own order, so the store it is lent has read no entry before it.
+ * The entry's own rows are read off the population, whose store for the corpus-and-library graph
+ * holds that classpath's graphs alone.
  */
 class TypeBackingPartitionTest {
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
-
-    @TempDir
-    Path tmp;
 
     private static final String OWN = "defects/type-backing-partition-corpus";
     private static final String NAMED = "defects/type-backing-partition-library-named";
@@ -62,13 +58,14 @@ class TypeBackingPartitionTest {
     @Test
     @DisplayName("a graph is grounded and hops on its own classpath only, beside graphs of other classpaths")
     void aGraphIsGroundedAndHopsOnItsOwnMembershipOnly() {
-        assertEachAnswersAsAlone(graphs("own", OWN, "named", NAMED, "nameless", NAMELESS, "both", BOTH));
+        assertEachAnswersAsAlone("every-classpath",
+            graphs("own", OWN, "named", NAMED, "nameless", NAMELESS, "both", BOTH));
     }
 
     @Test
     @DisplayName("a graph reading an entry first does not decide what a later graph on that entry answers")
     void aGraphReadFirstDoesNotDecideALaterOnesAnswer() {
-        assertEachAnswersAsAlone(graphs("both", BOTH, "named", NAMED));
+        assertEachAnswersAsAlone("both-then-named", graphs("both", BOTH, "named", NAMED));
     }
 
     @Test
@@ -83,20 +80,25 @@ class TypeBackingPartitionTest {
                 alone -> declared(alone.handle().dsl(), library)));
     }
 
-    /** Captures {@code graphs} into one store in the order given, and compares each to itself alone. */
-    private void assertEachAnswersAsAlone(Map<String, String> graphs) {
+    /**
+     * Captures {@code graphs} in the order given into the store the pool lends under the mixed key
+     * {@code order}, each under a name after the lent graph, and compares each to its document's
+     * graph read alone.
+     */
+    private void assertEachAnswersAsAlone(String order, Map<String, String> graphs) {
         var jooq = CatalogInput.of(TestRunContext.of());
-        var documents = List.copyOf(graphs.entrySet());
-        try (var captured = CapturedStore.ownStoreOfDocument(tmp, documents.getFirst().getValue(),
-                documents.getFirst().getKey(), jooq, ClasspathCorpus.entries())) {
-            documents.stream().skip(1).forEach(graph ->
-                captured.andDocument(graph.getValue(), graph.getKey(), jooq, ClasspathCorpus.entries()));
-
-            graphs.forEach((graph, document) -> assertThat(backings(captured.dsl(), graph))
+        var alone = new LinkedHashMap<String, List<String>>();
+        graphs.forEach((graph, document) -> alone.put(graph, FACTS.read(document,
+            read -> backings(read.handle().dsl(), read.handle().graphName()))));
+        FACTS.lendMixed(order, jooq, lent -> {
+            graphs.forEach((graph, document) -> CapturedStore.captureDocument(lent.dsl(),
+                lent.directory().resolve(graph), document, lent.graphName() + "." + graph, jooq,
+                ClasspathCorpus.entries()));
+            graphs.forEach((graph, document) -> assertThat(backings(lent.dsl(), lent.graphName() + "." + graph))
                 .as("%s read in the order %s, against %s read alone", graph, graphs.keySet(), document)
-                .containsExactlyInAnyOrderElementsOf(FACTS.read(document,
-                    alone -> backings(alone.handle().dsl(), alone.handle().graphName()))));
-        }
+                .containsExactlyInAnyOrderElementsOf(alone.get(graph)));
+            return null;
+        });
     }
 
     /** Graph names and the documents they read, in the order given. */
