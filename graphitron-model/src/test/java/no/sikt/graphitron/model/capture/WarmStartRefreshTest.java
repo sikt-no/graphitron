@@ -8,15 +8,18 @@ import no.sikt.graphitron.model.Public;
 import no.sikt.graphitron.model.boot.GraphitronModelStore;
 import no.sikt.graphitron.model.derive.DerivationStratum;
 import no.sikt.graphitron.model.test.CapturedStore;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.grammar.NodeDeclaration;
 import no.sikt.graphitron.model.config.ClasspathEntry;
 import no.sikt.graphitron.model.schema.SchemaAssembly;
 import no.sikt.graphitron.model.schema.SdlVerdicts;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Table;
 import org.jooq.TableOptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -39,12 +42,11 @@ import static no.sikt.graphitron.model.test.TestRunContext.JOOQ_PACKAGE;
 import no.sikt.graphitron.model.test.TestRunContext;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_EXTENSION;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.jooq.impl.DSL.name;
-import static org.jooq.impl.DSL.table;
 import no.sikt.graphitron.model.run.GraphIdentity;
 import no.sikt.graphitron.model.run.SubjectConfig;
 
@@ -66,6 +68,9 @@ import no.sikt.graphitron.model.run.SubjectConfig;
  */
 @org.junit.jupiter.api.Order(1)
 class WarmStartRefreshTest {
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /** An instant no reading would choose, which is what makes a surviving row visible. */
     private static final LocalDateTime TAMPERED = LocalDateTime.of(1999, 12, 31, 23, 59, 58);
@@ -146,50 +151,54 @@ class WarmStartRefreshTest {
      * the stages, because every capture runs every step for its graph unconditionally, so a stale
      * table comes back either way. What it would catch is a capture that stopped rewriting a table
      * it had emptied, the shape any future narrowing of the stages would take.
+     *
+     * <p>The store is borrowed from the pool, holding other graphs, so everything here is scoped to
+     * the lent graph: the census counts the graph-partitioned relations' rows of it, the emptied
+     * stage table loses only its rows, and the stamps nulled are its claims' in
+     * {@code store_graph_source}, which is what a schema file's reading compares against. The
+     * catalog's and the classpath's source-keyed rows are every graph's on this store, so they are
+     * neither counted nor touched.
      */
     @Test
     @DisplayName("a second capture, and one over a store stopped part-way, end with the first capture's row counts")
-    void aRepeatedOrStoppedCaptureEndsWithTheColdCounts(@TempDir Path tmp) {
+    void aRepeatedOrStoppedCaptureEndsWithTheColdCounts() {
         var jooq = new CatalogInput(JOOQ_PACKAGE, TestRunContext.of().codegenLoader());
-        Path directory = tmp.resolve("graphitron-model");
+        FACTS.lend(jooq, List.of(), lent -> {
+            DSLContext dsl = lent.dsl();
+            String graphName = lent.graphName();
 
-        Map<String, Integer> cold;
-        try (var store = GraphitronModelStore.openAt(directory)) {
-            captureBound(store.dsl(), tmp, jooq);
-            cold = census(store.dsl());
-        }
-        assertThat(cold)
-            .as("the reference relations take rows on this schema, without which this case counts"
-                + " zero against zero on the relations it is here for")
-            .containsEntry("GRAPHITRON_SPELLED_TABLE", 2)
-            .hasEntrySatisfying("GRAPHITRON_JOIN_PATH_STEP_KEY",
-                rows -> assertThat(rows).isPositive());
+            captureBound(lent, jooq);
+            Map<String, Integer> cold = census(dsl, graphName);
+            assertThat(cold)
+                .as("the reference relations take rows on this schema, without which this case counts"
+                    + " zero against zero on the relations it is here for")
+                .containsEntry("GRAPHITRON_SPELLED_TABLE", 2)
+                .hasEntrySatisfying("GRAPHITRON_JOIN_PATH_STEP_KEY",
+                    rows -> assertThat(rows).isPositive());
 
-        try (var store = GraphitronModelStore.openAt(directory)) {
-            captureBound(store.dsl(), tmp, jooq);
-            assertThat(census(store.dsl()))
+            captureBound(lent, jooq);
+            assertThat(census(dsl, graphName))
                 .as("relations whose row count moved on a second capture of the same graph; a stage"
                     + " that appends instead of reconciling shows up here as a doubled count")
                 .isEqualTo(cold);
 
-            DSLContext dsl = store.dsl();
-            String emptied = lastPopulatedTarget(dsl);
+            Table<?> emptied = lastPopulatedTarget(dsl, graphName);
             assertThat(emptied)
-                .as("a stratum table holding rows, without which the stopped state constructed"
-                    + " here is the state a finished run leaves and the repair is vacuous")
+                .as("a stratum table holding rows of this graph, without which the stopped state"
+                    + " constructed here is the state a finished run leaves and the repair is vacuous")
                 .isNotNull();
-            dsl.deleteFrom(table(name(emptied))).execute();
-            dsl.update(STORE_SOURCE).setNull(STORE_SOURCE.STAMP).execute();
-        }
+            dsl.deleteFrom(emptied).where(graphColumn(emptied).eq(graphName)).execute();
+            dsl.update(STORE_GRAPH_SOURCE).setNull(STORE_GRAPH_SOURCE.STAMP)
+                .where(STORE_GRAPH_SOURCE.GRAPH_NAME.eq(graphName)).execute();
 
-        try (var store = GraphitronModelStore.openAt(directory)) {
-            captureBound(store.dsl(), tmp, jooq);
-            assertThat(census(store.dsl()))
+            captureBound(lent, jooq);
+            assertThat(census(dsl, graphName))
                 .as("relations whose row count after a capture over the stopped store differs from"
                     + " the cold capture's. None: the next capture reloads what carries no stamp and"
                     + " refills every stratum table, so the emptied one comes back")
                 .isEqualTo(cold);
-        }
+            return null;
+        });
     }
 
     /**
@@ -199,13 +208,16 @@ class WarmStartRefreshTest {
      * is, since a catalog no entry holds is never vouched. Counted from the statements the capture
      * sends, one {@code ANALYZE TABLE} per table it changed, so the cold capture's show the count can
      * see them at all.
+     *
+     * <p>The store is borrowed from the pool and the readings are of the lent graph. An
+     * {@code ANALYZE} is the store's whatever graph it restates, but only a capture issues one and
+     * the lend holds the store's lock, so every one counted here is this graph's capture's; the
+     * listener is appended to the store's own, which is what tells a capture which tables it changed.
      */
     @Test
     @DisplayName("a reading that changed nothing skips ANALYZE, and a changed output package runs it again")
-    void anUnchangedReadingSkipsAnalyze(@TempDir Path tmp) {
+    void anUnchangedReadingSkipsAnalyze() {
         var jooq = new CatalogInput(JOOQ_PACKAGE, TestRunContext.of().codegenLoader());
-        CapturedStore.writeSource(tmp, SDL);
-        var corpus = CapturedStore.withCatalog(CapturedStore.corpusOf(tmp), jooq);
         var analyzed = new java.util.concurrent.atomic.AtomicInteger();
         var unsampled = new java.util.concurrent.CopyOnWriteArrayList<String>();
         var current = new String[1];
@@ -224,11 +236,14 @@ class WarmStartRefreshTest {
                 }
             }
         });
-        try (var store = GraphitronModelStore.openAt(tmp.resolve("graphitron-model"))) {
-            var dsl = store.dsl().configuration().deriveAppending(counting).dsl();
+        FACTS.lend(jooq, classpath, lent -> {
+            CapturedStore.writeSource(lent.directory(), SDL);
+            var corpus = CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq);
+            var graph = new GraphIdentity(lent.graphName(), lent.directory());
+            var dsl = lent.dsl().configuration().deriveAppending(counting).dsl();
             java.util.function.IntSupplier capture = () -> {
                 analyzed.set(0);
-                ModelCapture.capture(dsl, graph(tmp), withOutput(corpus, current[0]), classpath,
+                ModelCapture.capture(dsl, graph, withOutput(corpus, current[0]), classpath,
                     CapturedStore.loaderOf(jooq), now());
                 return analyzed.get();
             };
@@ -239,7 +254,8 @@ class WarmStartRefreshTest {
             assertThat(capture.getAsInt()).as("a changed output package analyses again").isPositive();
             assertThat(capture.getAsInt()).as("and its stamp is the one compared next time").isZero();
             assertThat(unsampled).as("a table analysed over every row it holds rather than a sample").isEmpty();
-        }
+            return null;
+        });
     }
 
     private static SubjectConfig withOutput(SubjectConfig config, String outputPackage) {
@@ -430,31 +446,28 @@ class WarmStartRefreshTest {
      * the schema is. {@code CapturedStore.corpusOf} exists for exactly this and its own comment
      * names the silence.
      */
-    private static void captureBound(DSLContext dsl, Path scratch, CatalogInput jooq) {
-        captureSdl(dsl, scratch, jooq, TABLE_BOUND_SDL);
-    }
-
-    /** {@code sdl} captured over the real catalog, as {@link #captureBound} does its fixture. */
-    private static void captureSdl(DSLContext dsl, Path scratch, CatalogInput jooq, String sdl) {
-        CapturedStore.writeSource(scratch, sdl);
-        ModelCapture.capture(dsl, graph(scratch),
-            CapturedStore.withCatalog(CapturedStore.corpusOf(scratch), jooq), List.of(),
+    private static void captureBound(FactGraphs.LentGraph lent, CatalogInput jooq) {
+        CapturedStore.writeSource(lent.directory(), TABLE_BOUND_SDL);
+        ModelCapture.capture(lent.dsl(), new GraphIdentity(lent.graphName(), lent.directory()),
+            CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq), List.of(),
             CapturedStore.loaderOf(jooq), now());
     }
 
     /**
-     * The latest stage table in step order that holds a row, which is the one a stopped pass
-     * would have left emptied: the stages empty and refill in that order, so the last populated
-     * table is the one furthest from having been reached.
+     * The latest stage table in step order that holds a row of {@code graphName}, which is the one
+     * a stopped pass would have left emptied: the stages empty and refill in that order, so the
+     * last populated table is the one furthest from having been reached. Graph-partitioned tables
+     * only, a stopped pass of one graph leaving no other graph's rows behind.
      *
-     * @return the folded relation name, or null when no stage table holds a row
+     * @return the table, or null when no graph-partitioned stage table holds a row of the graph
      */
-    private static String lastPopulatedTarget(DSLContext dsl) {
+    private static Table<?> lastPopulatedTarget(DSLContext dsl, String graphName) {
         var steps = DerivationStratum.steps(null);
         for (int position = steps.size() - 1; position >= 0; position--) {
             for (String written : steps.get(position).writes()) {
-                String target = written.toUpperCase();
-                if (dsl.fetchCount(table(name(target))) > 0) {
+                Table<?> target = Public.PUBLIC.getTable(written.toUpperCase());
+                Field<String> graph = target == null ? null : graphColumn(target);
+                if (graph != null && dsl.fetchCount(target, graph.eq(graphName)) > 0) {
                     return target;
                 }
             }
@@ -462,23 +475,32 @@ class WarmStartRefreshTest {
         return null;
     }
 
+    /** {@code table}'s graph partition column, or null where its rows are no one graph's. */
+    private static Field<String> graphColumn(Table<?> table) {
+        return table.field("GRAPH_NAME", String.class);
+    }
+
     /**
-     * Row counts per base relation; views hold nothing of their own and are left out, and so are
+     * Row counts of {@code graphName} per graph-partitioned base relation; relations keyed by
+     * source rather than graph are every graph's on a shared store and are left out. Views hold
+     * nothing of their own and are left out, and so are
      * {@code store_graph_write}, {@code store_graph_write_stage} and {@code store_graph_read}, which record the work each run did
      * rather than anything it read, a capture at a time: they grow by every capture, and a warm run
      * doing less is the point of a warm start. {@code graphql_ast_touched_coordinate} is left out
      * on the same terms: it holds what the latest reading rewrote, which a warm reading of
      * unchanged documents leaves empty.
      */
-    private static Map<String, Integer> census(DSLContext dsl) {
+    private static Map<String, Integer> census(DSLContext dsl, String graphName) {
         var counts = new LinkedHashMap<String, Integer>();
         for (Table<?> table : Public.PUBLIC.getTables()) {
-            if (table.getOptions().type() != TableOptions.TableType.VIEW
+            Field<String> graph = graphColumn(table);
+            if (graph != null
+                    && table.getOptions().type() != TableOptions.TableType.VIEW
                     && !table.equals(Public.PUBLIC.STORE_GRAPH_WRITE)
                     && !table.equals(Public.PUBLIC.STORE_GRAPH_WRITE_STAGE)
                     && !table.equals(Public.PUBLIC.STORE_GRAPH_READ)
                     && !table.equals(Public.PUBLIC.GRAPHQL_AST_TOUCHED_COORDINATE)) {
-                counts.put(table.getName(), dsl.fetchCount(table));
+                counts.put(table.getName(), dsl.fetchCount(table, graph.eq(graphName)));
             }
         }
         return counts;
