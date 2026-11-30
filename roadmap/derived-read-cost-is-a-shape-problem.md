@@ -2160,7 +2160,16 @@ population's move to fewer stores (R1131 step 22).
   capture stopped partway, and how the next capture resumes from it, is written down first.
 * **The warm dev loop and the sweeps read a store mid-capture** `open`. Each states what it sees
   between two gatherers' commits, and whether it waits on `store_graph_progress` or reads what is there.
-* **Each gatherer runs in its own transaction** `blocked`, on "What a failed gatherer leaves is stated" and "The warm dev loop and the sweeps read a store mid-capture". `ModelCapture`
+* **A reader refuses a graph still being captured** `open`. A reader never reads a graph between
+  two gatherers' commits (Alf, 2026-11-28): where it opens, `StoreReader` checks the graph's
+  `store_graph_progress`, and a capture row started after it last completed refuses the read as
+  "graph is being captured", which the LSP and MCP answer with rather than with half a graph.
+  Unbuilt today: each gatherer already commits on its own and no reader checks the progress, MCP's
+  `SchemaLifecycle` only withholding the report gatherer's output and the LSP never reading it, so a
+  read between two commits sees a graph half captured. A capture that stopped partway leaves its
+  row unfinished, so its graph is refused until the next capture completes, which is what "What a
+  failed gatherer leaves is stated" writes down.
+* **Each gatherer runs in its own transaction** `blocked`, on "What a failed gatherer leaves is stated", "The warm dev loop and the sweeps read a store mid-capture" and "A reader refuses a graph still being captured". `ModelCapture`
   opens one boundary per gatherer, the derivation exception becoming the normal shape, and analyses
   the tables each wrote before the next plans.
 * **Parallel captures share one store** `blocked`, on "Each gatherer runs in its own transaction" and "`sql_name_matched_key_column` is gone". `ParallelCaptureSpike`'s
