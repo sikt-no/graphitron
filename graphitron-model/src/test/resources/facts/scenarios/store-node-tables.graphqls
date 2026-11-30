@@ -1,0 +1,34 @@
+# What StoreNodeTables assembles for a node type out of the store alone, with no live catalog:
+# Inventory's table reference with its generated classes, its key column under both spellings and
+# its type id falling back to the type's name; FilmActor's composite key in the order the author
+# pinned, which is not the catalog's; ConverterCampusTerm's converter-backed key column with the type
+# behind its converter; Staff's type id as the author wrote it; and Film, a table type that is no
+# node, assembling nothing.
+
+interface Node { id: ID! }
+
+type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id"]) {
+  id: ID!
+}
+
+type FilmActor implements Node @table(name: "film_actor") @node(keyColumns: ["film_id", "actor_id"]) {
+  id: ID!
+}
+
+type ConverterCampusTerm implements Node @table(name: "converter_campus_term") @node {
+  id: ID!
+}
+
+type Staff implements Node @table(name: "staff") @node(typeId: "Ansatt", keyColumns: ["staff_id"]) {
+  id: ID!
+}
+
+type Film @table(name: "film") { title: String }
+
+type Query {
+  inventory: Inventory
+  filmActor: FilmActor
+  term: ConverterCampusTerm
+  staff: Staff
+  film: Film
+}

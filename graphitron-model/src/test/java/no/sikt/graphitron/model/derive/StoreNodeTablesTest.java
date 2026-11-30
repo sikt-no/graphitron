@@ -1,16 +1,10 @@
 package no.sikt.graphitron.model.derive;
 
-import no.sikt.graphitron.model.test.CatalogInput;
-
-import no.sikt.graphitron.model.test.FactStores;
-import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.jooq.ColumnRef;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
-
-import no.sikt.graphitron.model.test.TestRunContext;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -20,10 +14,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>This is the tier that can make the claim at all. The relation-level cases below it pin the shape
  * of one row; the model module's suite pins what each view returns given seeded rows; neither says a
  * real captured store carries enough to build a {@code TableRef}, which is the thing that was not true
- * until the {@code Tables} class was captured. So the fixtures here are real SDL over the real sakila
- * catalog, and what they assert are the components an emitted decode actually spells: the record class
- * it instantiates, the constants class and field name its column references qualify through, and the
- * key order its positional load depends on.
+ * until the {@code Tables} class was captured. So the fixture is a real document over the real sakila
+ * catalog, {@code scenarios/store-node-tables}, read off the population, and what the cases assert
+ * are the components an emitted decode actually spells: the record class it instantiates, the
+ * constants class and field name its column references qualify through, and the key order its
+ * positional load depends on.
  *
  * <p>The type id is asserted per tier rather than once, because the tiers are a precedence and a
  * precedence that only ever fires on its first arm is untested. Two of the three are reachable from
@@ -32,8 +27,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class StoreNodeTablesTest {
 
-    @TempDir
-    Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
+
+    private static final String DOCUMENT = "scenarios/store-node-tables";
 
     /**
      * The components a decode spells, from the store alone. The constants class is the one worth
@@ -42,12 +39,7 @@ class StoreNodeTablesTest {
      */
     @Test
     void aNodeTypesTableIsAssembledWithItsGeneratedClasses() {
-        var table = read("""
-            type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id"]) {
-                id: ID!
-            }
-            type Query { inventory: Inventory }
-            """).get("Inventory").orElseThrow();
+        var table = read().get("Inventory").orElseThrow();
 
         assertThat(table.table().tableName()).isEqualTo("inventory");
         assertThat(table.table().javaFieldName()).isEqualTo("INVENTORY");
@@ -69,12 +61,7 @@ class StoreNodeTablesTest {
      */
     @Test
     void columnsCarryBothTheSqlAndTheGeneratedName() {
-        var key = read("""
-            type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id"]) {
-                id: ID!
-            }
-            type Query { inventory: Inventory }
-            """).get("Inventory").orElseThrow().keyColumns().getFirst();
+        var key = read().get("Inventory").orElseThrow().keyColumns().getFirst();
 
         assertThat(key.sqlName()).isEqualTo("inventory_id");
         assertThat(key.javaName())
@@ -89,12 +76,7 @@ class StoreNodeTablesTest {
      */
     @Test
     void aCompositeKeyKeepsThePinnedOrder() {
-        var table = read("""
-            type FilmActor implements Node @table(name: "film_actor") @node(keyColumns: ["film_id", "actor_id"]) {
-                id: ID!
-            }
-            type Query { filmActor: FilmActor }
-            """).get("FilmActor").orElseThrow();
+        var table = read().get("FilmActor").orElseThrow();
 
         assertThat(table.keyColumns().stream().map(ColumnRef::sqlName))
             .as("the pinned order, not the catalog's")
@@ -109,12 +91,7 @@ class StoreNodeTablesTest {
      */
     @Test
     void aConvertedKeyColumnCarriesItsDatabaseType() {
-        var key = read("""
-            type ConverterCampusTerm implements Node @table(name: "converter_campus_term") @node {
-                id: ID!
-            }
-            type Query { term: ConverterCampusTerm }
-            """).get("ConverterCampusTerm").orElseThrow().keyColumns();
+        var key = read().get("ConverterCampusTerm").orElseThrow().keyColumns();
 
         assertThat(key).extracting(ColumnRef::sqlName).containsExactly("org_code", "term_no");
         assertThat(key.getFirst().columnClass()).isEqualTo("java.lang.String");
@@ -129,14 +106,8 @@ class StoreNodeTablesTest {
     /** The type-id tier an author writes: {@code @node(typeId:)} wins outright wherever declared. */
     @Test
     void anAuthoredTypeIdWins() {
-        assertThat(read("""
-            type Inventory implements Node @table(name: "inventory")
-                @node(typeId: "Beholdning", keyColumns: ["inventory_id"]) {
-                id: ID!
-            }
-            type Query { inventory: Inventory }
-            """).get("Inventory").orElseThrow().typeId())
-            .isEqualTo("Beholdning");
+        assertThat(read().get("Staff").orElseThrow().typeId())
+            .isEqualTo("Ansatt");
     }
 
     /**
@@ -146,12 +117,7 @@ class StoreNodeTablesTest {
      */
     @Test
     void anUndeclaredTypeIdFallsBackToTheTypeName() {
-        assertThat(read("""
-            type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id"]) {
-                id: ID!
-            }
-            type Query { inventory: Inventory }
-            """).get("Inventory").orElseThrow().typeId())
+        assertThat(read().get("Inventory").orElseThrow().typeId())
             .isEqualTo("Inventory");
     }
 
@@ -161,28 +127,12 @@ class StoreNodeTablesTest {
      */
     @Test
     void aPlainTableTypeIsAbsent() {
-        assertThat(read("""
-            type Film @table(name: "film") { title: String }
-            type Query { film: Film }
-            """).get("Film")).isEmpty();
+        assertThat(read().get("Film")).isEmpty();
     }
 
-    /**
-     * Captures {@code sdl} against the real fixture catalog and reads the assembly back.
-     * {@code CapturedStore}'s own factories are not used, and the reason is the subject: they build
-     * their context off a temp directory, so their {@code CatalogInput} resolves no generated classes
-     * and the whole {@code sql_} family comes out empty. Everything asserted here is a catalog fact,
-     * so this drives the pass itself over that handle's primitives plus a catalog built from the
-     * test configuration, which is the arrangement the handle documents for a test whose axis
-     * combination it does not name.
-     */
-    private StoreNodeTables.Tables read(String sdl) {
-        var ctx = TestRunContext.of();
-        CapturedStore.writeSource(tmp, sdl);
-        try (var store = FactStores.inMemory()) {
-            CapturedStore.capture(store.dsl(), CapturedStore.graph(tmp), CapturedStore.corpusOf(tmp),
-                CatalogInput.of(ctx));
-            return StoreNodeTables.read(store.dsl(), CapturedStore.GRAPH);
-        }
+    /** The document's node types as {@link StoreNodeTables} assembles them from its graph. */
+    private static StoreNodeTables.Tables read() {
+        return FACTS.read(DOCUMENT,
+            graph -> StoreNodeTables.read(graph.handle().dsl(), graph.handle().graphName()));
     }
 }
