@@ -70,7 +70,7 @@ UNION ALL
 -- whose containers are not a java.util.List for each list read through, since each arrives as one:
 -- the store states a parameter's outer container and its first type argument, so a read through more
 -- than two lists is refused too.
-SELECT DISTINCT el.graph_name,
+SELECT DISTINCT c.graph_name,
        el.source_name,
        el.source_line,
        el.source_column,
@@ -86,7 +86,7 @@ SELECT DISTINCT el.graph_name,
   LEFT JOIN graphitron_argument la ON la.graph_name = lo.graph_name AND la.coordinate = lo.element_coordinate
   LEFT JOIN graphitron_field lf ON lf.graph_name = lo.graph_name AND lf.coordinate = lo.element_coordinate
   JOIN graphitron_type lt ON lt.graph_name = lo.graph_name AND lt.type_name = COALESCE(la.named_type, lf.named_type)
- WHERE el.graph_name = ?1 AND (c.fill = 'ARGUMENT'
+ WHERE c.graph_name = ?1 AND (c.fill = 'ARGUMENT'
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
                 WHERE st.graph_name = c.graph_name AND st.coordinate = c.landing_coordinate AND st.is_list
                   AND st.depth < (SELECT MAX(st2.depth) FROM graphitron_occurrence_argument_step st2

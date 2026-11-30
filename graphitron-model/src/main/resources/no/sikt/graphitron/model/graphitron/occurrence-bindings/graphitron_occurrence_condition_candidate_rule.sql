@@ -56,7 +56,7 @@ offered (graph_name, coordinate, bound, method_source_name, method_class_name, m
     JOIN code_condition_method cm
       ON cm.source_name = m.source_name AND cm.class_name = m.class_name AND cm.method_name = w.method_name
     JOIN graphitron_call_parameter_table pt
-      ON pt.graph_name = b.graph_name AND pt.fit <> 'RECORD'
+      ON pt.graph_name = ?1 AND pt.fit <> 'RECORD'
      AND pt.source_name = cm.source_name AND pt.class_name = cm.class_name
      AND pt.method_name = cm.method_name AND pt.descriptor = cm.descriptor
      AND pt.table_source_name = b.source_name AND pt.table_schema = b.schema_name

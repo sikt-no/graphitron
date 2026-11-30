@@ -40,7 +40,7 @@ public final class EntryDefectTables {
                 .join(d).on(d.GRAPH_NAME.eq(r.GRAPH_NAME), d.SOURCE_NAME.eq(r.SOURCE_NAME),
                     d.SOURCE_LINE.eq(r.SOURCE_LINE), d.SOURCE_COLUMN.eq(r.SOURCE_COLUMN),
                     d.CODE.eq(r.CODE), d.STAGE.eq(stage))
-                .where(r.GRAPH_NAME.eq(graph), d.TOUCHED_AT.eq(readAt)))
+                .where(r.GRAPH_NAME.eq(graph), d.GRAPH_NAME.eq(graph), d.TOUCHED_AT.eq(readAt)))
             .onConflict(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CODE, t.STAGE,
                 t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME)
             .doUpdate()
@@ -65,7 +65,7 @@ public final class EntryDefectTables {
                 .join(d).on(d.GRAPH_NAME.eq(r.GRAPH_NAME), d.SOURCE_NAME.eq(r.SOURCE_NAME),
                     d.SOURCE_LINE.eq(r.SOURCE_LINE), d.SOURCE_COLUMN.eq(r.SOURCE_COLUMN),
                     d.CODE.eq(r.CODE), d.STAGE.eq(stage))
-                .where(r.GRAPH_NAME.eq(graph), d.TOUCHED_AT.eq(readAt)))
+                .where(r.GRAPH_NAME.eq(graph), d.GRAPH_NAME.eq(graph), d.TOUCHED_AT.eq(readAt)))
             .onConflict(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CODE, t.STAGE,
                 t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME)
             .doUpdate()

@@ -35,7 +35,7 @@ handle_member (graph_name, member_name, source_name, class_name, method_name, de
 -- rule did not resolve and on which outcome, the rule's own joins not repeated.
 outbox_unkeyed (graph_name, source_name, source_line, source_column, position, coordinate, ordinal,
                 key_name, bound_to, write_kind, is_service, outcome, errors_field) AS (
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position, m.coordinate,
+  SELECT m.graph_name, p.source_name, p.source_line, p.source_column, p.position, m.coordinate,
          m.ordinal, p.target_name, p.bound_to, w.kind,
          CASE WHEN w.kind IS NULL THEN 1 ELSE 0 END, m.outcome,
          (SELECT po.outcome_type_name || '.' || po.errors_field_name

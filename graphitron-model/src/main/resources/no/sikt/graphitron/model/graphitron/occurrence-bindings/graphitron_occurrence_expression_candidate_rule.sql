@@ -25,7 +25,7 @@ SELECT DISTINCT o.graph_name,
     ON m.source_name = r.method_source_name AND m.class_name = r.method_class_name
    AND m.method_name = r.method_name AND m.descriptor = r.method_descriptor
   JOIN graphitron_call_parameter_table pt
-    ON pt.graph_name = o.graph_name AND pt.fit <> 'RECORD'
+    ON pt.graph_name = ?1 AND pt.fit <> 'RECORD'
    AND pt.source_name = m.source_name AND pt.class_name = m.class_name
    AND pt.method_name = m.method_name AND pt.descriptor = m.descriptor
    AND pt.table_source_name = st.table_source_name AND pt.table_schema = st.table_schema

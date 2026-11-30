@@ -9553,7 +9553,7 @@ UNION ALL
 -- which is known from node-key-columns on, and binding-claims judges it. Each handler's class is
 -- read off graphitron_error_handler_source; a handler resolving to no class is judged nowhere. The
 -- detail is the class.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT DISTINCT hs.graph_name, el.source_name, el.source_line, el.source_column,
        'ERROR_FIELD_UNREADABLE', hs.class_name, 'code-references'
   FROM graphitron_error_handler_source hs
   JOIN graphitron_ast_error_handler_entry h
@@ -14688,7 +14688,7 @@ WITH open_parameter (graph_name, coordinate, call, method_source_name, method_cl
 ),
 open_argument (graph_name, call_coordinate, call, method_source_name, method_class_name, method_name,
                method_descriptor, coordinate, kind, named_type, is_list, java_class) AS (
-  SELECT a.graph_name, a.parent_coordinate, s.call, s.method_source_name, s.method_class_name,
+  SELECT s.graph_name, s.coordinate, s.call, s.method_source_name, s.method_class_name,
          s.method_name, s.method_descriptor, a.coordinate, i.type_kind, i.type_name, i.is_list,
          i.java_class
     FROM graphitron_occurrence a
@@ -16671,7 +16671,7 @@ SELECT o.graph_name, o.coordinate, m.member_type_name,
   -- The container's @discriminate, its table and the column it names there, by the column's SQL
   -- name or its jOOQ name; the column is null where the name resolves to none.
   LEFT JOIN (
-    SELECT da.graph_name, da.coordinate AS container_name, tt.table_source_name, tt.table_schema,
+    SELECT d.graph_name, da.coordinate AS container_name, tt.table_source_name, tt.table_schema,
            tt.table_name, c.column_name, c.binding_type
       FROM graphitron_ast_discriminate_entry d
       JOIN graphql_directive_application da
@@ -16771,7 +16771,7 @@ CREATE VIEW graphitron_occurrence_participant_entry_defect_rule
 -- beside one it does: told apart by its own table, or on a table of its own. The service's lift reads
 -- every participant off the one shared row, so it is refused until a lift reading several tables is
 -- generated for a service.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
+SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        'SERVICE_DISCRIMINATED_OWN_TABLE_UNSUPPORTED', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -16794,7 +16794,7 @@ UNION ALL
 -- name; the remedy is a discriminated interface on the one table, or types split apart. A node
 -- fetcher, a LOOKUP returning Node, tells its rows apart by the id's type id instead, and a
 -- @service by the records it returns, so neither is read once per participant table.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
+SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        'PARTICIPANTS_SHARE_A_TABLE', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence_participant q
@@ -16817,7 +16817,7 @@ UNION ALL
 -- so a row of a table without one is not identified. At the field, naming the participant, on the
 -- fields PARTICIPANTS_SHARE_A_TABLE judges, at the root and below, and not where a discriminator tells
 -- the participants apart on a shared table, which keys them by that table.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
+SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        'PARTICIPANT_WITHOUT_PRIMARY_KEY', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -16843,7 +16843,7 @@ UNION ALL
 -- participant with no primary key is that arm's alone. A key has a column at a position the other
 -- has none at, this arm where the later participant's key is the longer and the next where the
 -- earlier one's is.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
+SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        'PARTICIPANT_KEYS_DIFFER_IN_ARITY', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence_participant q
@@ -16874,7 +16874,7 @@ SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
                     WHERE dp.graph_name = p.graph_name AND dp.coordinate = p.coordinate
                       AND dp.recognized_by = 'DISCRIMINATOR')
 UNION ALL
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
+SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        'PARTICIPANT_KEYS_DIFFER_IN_ARITY', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence_participant q
@@ -16913,7 +16913,7 @@ UNION ALL
 -- varchar of one length with one of another, while an integer and a varchar do not. At the field,
 -- naming each participant whose key column at a position differs from a participant before it by
 -- name, on the fields the arity arms judge; keys of different numbers of columns are theirs alone.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
+SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        'PARTICIPANT_KEYS_DIFFER_IN_TYPE', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence_participant q
@@ -18101,7 +18101,7 @@ handle_member (graph_name, member_name, source_name, class_name, method_name, de
 -- rule did not resolve and on which outcome, the rule's own joins not repeated.
 outbox_unkeyed (graph_name, source_name, source_line, source_column, position, coordinate, ordinal,
                 key_name, bound_to, write_kind, is_service, outcome, errors_field) AS (
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position, m.coordinate,
+  SELECT m.graph_name, p.source_name, p.source_line, p.source_column, p.position, m.coordinate,
          m.ordinal, p.target_name, p.bound_to, w.kind,
          CASE WHEN w.kind IS NULL THEN 1 ELSE 0 END, m.outcome,
          (SELECT po.outcome_type_name || '.' || po.errors_field_name
@@ -20833,7 +20833,7 @@ member (graph_name, container_name, member_type_name, is_table, is_node) AS (
 -- graphitron_occurrence_build_entry_defect_member_rule states them for the member rows written
 -- under each defect.
 node_id_member (graph_name, source_name, source_line, source_column, code, member_type_name) AS (
-  SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
+  SELECT DISTINCT s.graph_name, da.source_name, da.source_line, da.source_column,
          'NODE_ID_MEMBER_NOT_NODE_TYPE', m.member_type_name
     FROM container_slot s
     JOIN member m
@@ -20999,7 +20999,7 @@ UNION ALL
 -- no routine call decodes a list of ids into one yet. An id written without @nodeId, inferred, is
 -- reported at the argument or input field it is; the parameter is the detail, the least where uses
 -- differ.
-SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
+SELECT s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
        'ROUTINE_NODE_ID_LIST_UNSUPPORTED', MIN(COALESCE(cp.parameter_name, jp.parameter_name)),
        'occurrence-builds'
@@ -21022,7 +21022,7 @@ SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate AND da.graph_name IS NULL
  WHERE s.list_depth > 0 AND COALESCE(da.source_line, el.source_line) IS NOT NULL
    AND (cp.position IS NOT NULL OR jp.parameter_position IS NOT NULL)
- GROUP BY o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
+ GROUP BY s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
           COALESCE(da.source_column, el.source_column)
 UNION ALL
 -- A polymorphic id whose value reaches no Java parameter, at the @nodeId: the decode per member is
@@ -21059,7 +21059,7 @@ UNION ALL
 -- A polymorphic id at a parameter whose container cannot be decoded per member, at the @nodeId: a
 -- container carrying @table itself, which binds one table and no members, a container none of
 -- whose members binds a table, or a parameter whose shape is not the argument's.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column, v.code,
+SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
        MIN(v.parameter_name), 'occurrence-builds'
   FROM (SELECT cl.graph_name, cl.coordinate AS element_coordinate, s.parameter_name,
                CASE WHEN EXISTS (SELECT 1 FROM graphitron_tabletype ct
@@ -21086,7 +21086,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column, v.code,
     ON da.graph_name = v.graph_name AND da.coordinate = v.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE v.code IS NOT NULL AND da.source_line IS NOT NULL
- GROUP BY da.graph_name, da.source_name, da.source_line, da.source_column, v.code
+ GROUP BY v.graph_name, da.source_name, da.source_line, da.source_column, v.code
 UNION ALL
 -- A polymorphic id's per-member defects, one at the @nodeId whichever members it names; the members
 -- are graphitron_entry_defect_member's.
@@ -21321,7 +21321,7 @@ UNION ALL
 -- object being the one both parents' built classes say their fields fill, a grouping's its
 -- parent's. Node ids decoding into one record member are one record, and allowed. At the later
 -- field by coordinate, the detail the member.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT m1.graph_name, el.source_name, el.source_line, el.source_column,
        'MEMBER_FILLED_TWICE', MIN(m2.bound), 'occurrence-builds'
   FROM graphitron_occurrence_binding_member m1
   JOIN graphitron_occurrence_built_class p1
@@ -21339,7 +21339,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
                      WHERE n1.graph_name = m1.graph_name AND n1.coordinate = m1.coordinate)
             AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n2
                          WHERE n2.graph_name = m2.graph_name AND n2.coordinate = m2.coordinate))
- GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
+ GROUP BY m1.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- A component of a record no input field fills: the record is made by its canonical constructor,
 -- which takes every component at once, so a component nothing fills has no value to pass. At the
@@ -21347,7 +21347,7 @@ UNION ALL
 -- groupings as MEMBER_FILLED_TWICE reads one object; per use site, one input type building a record
 -- at one argument and a bean at another. The detail an unfilled member, Class#component, the least
 -- by name; the others wait on a detail relation a reader asks for.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT b.graph_name, el.source_name, el.source_line, el.source_column,
        'MEMBER_UNFILLED', MIN(b.class_name || '#' || ws.slot_name), 'occurrence-builds'
   FROM graphitron_occurrence_built_class b
   JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
@@ -21365,7 +21365,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
                       AND p.built_at = b.coordinate
                       AND m.slot_source_name = ws.source_name AND m.slot_method_name = ws.method_name
                       AND m.slot_descriptor = ws.descriptor AND m.slot_position = ws.position)
- GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
+ GROUP BY b.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- Two input fields writing one column of a jOOQ record, neither deprecated, which nothing says how
 -- to choose between: a live field is preferred over a deprecated one, and two live ones are this.
@@ -21416,7 +21416,7 @@ UNION ALL
 -- the @condition names its method by, once per written directive, the detail the first such
 -- parameter. Its rows are written here, after the condition calls' fills, so the arm is here rather
 -- than in the condition parameter defect rule at occurrence-bindings.
-SELECT da.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source_line, da.source_line),
+SELECT vp.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source_line, da.source_line),
        COALESCE(r.source_column, da.source_column), 'PARAMETER_MISMATCH', MIN(cp.parameter_name),
        'occurrence-builds'
   FROM graphitron_occurrence_value_slot_parameter vp
@@ -21436,7 +21436,7 @@ SELECT da.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source
    AND r.directive_name = oc.application_directive AND r.ordinal = oc.application_ordinal
    AND r.owner = oc.application_directive AND r.method_descriptor IS NOT NULL
  WHERE vp.stated_by = 'CONDITION' AND NOT vs.fits AND COALESCE(r.source_name, da.source_name) IS NOT NULL
- GROUP BY da.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source_line, da.source_line),
+ GROUP BY vp.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source_line, da.source_line),
           COALESCE(r.source_column, da.source_column)
 UNION ALL
 -- An input object reached again inside itself under a class a @condition's parameter builds, or as a
@@ -21466,7 +21466,7 @@ CREATE VIEW graphitron_occurrence_parameter_build_entry_defect_rule
 -- list of either: a map at the service boundary is a permanent anti-pattern, the service taking a
 -- typed bean, or, for open-ended JSON, a custom scalar. A @condition takes the map. At the argument or
 -- input field, the detail the parameter's type as declared.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT cp.graph_name, el.source_name, el.source_line, el.source_column,
        'SERVICE_INPUT_AS_MAP', MIN(mp.parameter_type), 'occurrence-builds'
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence_call_method s
@@ -21490,7 +21490,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
    -- The map or Object itself, whatever it holds, or a list of either.
    AND (mp.erased_class IN ('java.util.Map', 'java.lang.Object')
         OR mp.element_class IN ('java.util.Map', 'java.lang.Object'))
- GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
+ GROUP BY cp.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- A @condition's parameter taking a jOOQ record, built from an input object: a condition takes the
 -- delivered map or a bean, a record being a row to write rather than a filter's values. At the
@@ -22284,7 +22284,7 @@ UNION ALL
 -- @asFacet filters of the fields returning it, and a declared one names a facets record nothing
 -- builds. A declaration standing in for a type @asConnection mints is checked against the mint by
 -- MINTED_TYPE_DECLARED_SHORT instead. The detail is the connection type.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT fp.graph_name, el.source_name, el.source_line, el.source_column,
        'CONNECTION_FACETS_FIELD_DECLARED', fp.type_name, 'macro-expansion'
   FROM graphitron_field_position fp
   JOIN graphql_ast_element_entry el
@@ -22502,7 +22502,7 @@ CREATE VIEW graphitron_binding_claim_entry_defect_rule
 -- the id inherits its node from the type it is declared on, and there is none. A type carrying
 -- @node that did not resolve to one is no such type, its own defects saying why. Reported at the
 -- @nodeId, where the author either writes typeName: or makes the type a node.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
+SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_CONTAINING_TYPE_NOT_NODE', f.type_name, 'binding-claims'
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
@@ -22526,7 +22526,7 @@ UNION ALL
 -- a polymorphic id reads per member: there is no key to encode or decode. A type carrying @node
 -- that did not resolve is left to its own defects, and a stub left undeclared to the arm below.
 -- Reported at the @nodeId, the detail the name as written.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
+SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_TYPE_NAME_NOT_NODE', cl.named, 'binding-claims'
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
@@ -22550,7 +22550,7 @@ UNION ALL
 -- The same name on a @table type over a table whose class publishes node metadata: another
 -- subgraph's entity, which a @node(resolvable: false) makes a node for its id. Reported at the
 -- @nodeId, the detail the name as written.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
+SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_TYPE_NAME_UNDECLARED_STUB', cl.named, 'binding-claims'
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
@@ -22569,7 +22569,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
 UNION ALL
 -- A typeName: on a node type's own id: ID, which is that node's identity by construction, so the
 -- argument names what the type already answers. Reported at the @nodeId.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
+SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_TYPE_NAME_ON_OWN_ID', f.type_name, 'binding-claims'
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
@@ -22608,7 +22608,7 @@ SELECT f.graph_name, f.source_name, f.source_line, f.source_column,
 UNION ALL
 -- A @nodeId on a slot whose type is not ID: every encode and decode is an ID's, so the directive
 -- would bind the wire value undecoded. Reported at the @nodeId, the detail the type written.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
+SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_NOT_ID_TYPE', COALESCE(f.named_type, a.named_type), 'binding-claims'
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
@@ -22633,7 +22633,7 @@ UNION ALL
 -- one; the detail names the class, the getter and what it returns, and the key column expected.
 SELECT r.graph_name, r.source_name, r.source_line, r.source_column,
        'ERROR_FIELD_UNREADABLE', MIN(r.detail), 'binding-claims'
-  FROM (SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+  FROM (SELECT cl.graph_name, el.source_name, el.source_line, el.source_column,
                CASE WHEN k.key_columns IS NULL
                       THEN hs.class_name || ': ' || cl.named
                            || ' is the id of several node types, each keyed on its own columns, and the field reads one value'
@@ -23679,7 +23679,7 @@ CREATE VIEW graphitron_occurrence_service_return_entry_defect_rule
 -- type. At a root, too, one record for a list of ids or many for one id: each id is encoded from one
 -- record the call hands back. Read off the payload's data field and the @nodeId as written, which an earlier stage states
 -- than the node id this stage would otherwise wait for. The detail is the declared result type.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
        'SERVICE_RETURN_MISMATCH', m.result_type, 'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -23718,7 +23718,7 @@ UNION ALL
 -- each key's answer to the field as the class it states, and it states none. An answer the batch cannot read at all is
 -- SERVICE_BATCH_SHAPE_UNSUPPORTED's. An outcome and a connection are not checked here, as below. The
 -- detail is the declared result type.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
        'SERVICE_RETURN_MISMATCH', m.result_type, 'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -23763,7 +23763,7 @@ UNION ALL
 -- graphql-java reads as it is, which the arm above refuses at a field bound to a table, are not
 -- checked here, and neither is a child answer the batch cannot read. The detail is the declared
 -- result type.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
        'SERVICE_RETURN_MISMATCH', m.result_type, 'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -23808,7 +23808,7 @@ UNION ALL
 -- handed in, and a key of another class finds none. Only where the parameter collects keys, a table's
 -- record or a jOOQ Record or Row of the key columns; one collecting anything else is
 -- SERVICE_SOURCES_NOT_KEYS's. The detail is the declared result type.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
        'SERVICE_RETURN_MISMATCH', m.result_type, 'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -23834,7 +23834,7 @@ UNION ALL
 -- list of them has no one to give. Many is read as the arm above reads it, a List or Result in the
 -- keys' order handing each key its own element. A list of payloads, one element each, is coherent, and
 -- a payload's data field that is a list holds them all. The detail is the declared result type.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
        'SERVICE_RETURN_MISMATCH', m.result_type, 'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -25009,7 +25009,7 @@ UNION ALL
 -- is judged alone, so one missing among several keys is refused as all of them are. Read on the
 -- field's one table: a return over several tables is LOOKUP_KEY_ON_UNBOUND_TYPE's, and a node id of
 -- another table's node LOOKUP_KEY_OFF_TABLE's above. The detail is the table the lookup reads.
-SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
+SELECT DISTINCT p.graph_name, da.source_name, da.source_line, da.source_column,
        'LOOKUP_KEY_UNBOUND', t.bound, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
@@ -25083,7 +25083,7 @@ UNION ALL
 -- and such a return has no one table for the keys to be columns of. A node fetcher reads its rows by
 -- the id's type instead, a connection is LOOKUP_KEY_ON_CONNECTION's, and a return whose participants
 -- a discriminator tells apart LOOKUP_DISCRIMINATED_UNSUPPORTED's. The detail is the type returned.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
        'LOOKUP_KEY_ON_UNBOUND_TYPE', f.named_type, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer p
   LEFT JOIN graphitron_occurrence_producer_result r ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
@@ -25105,7 +25105,7 @@ UNION ALL
 -- A root @lookupKey read returning an interface whose participants a discriminator tells apart on
 -- its table, at the field: the lookup would join its keys' rows on the shared table and hand each to
 -- its participant, and that read is not generated yet. The detail is the type returned.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
        'LOOKUP_DISCRIMINATED_UNSUPPORTED', f.named_type, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -29217,7 +29217,7 @@ UNION ALL
 -- value is no value of an array, and a list compared with the array whole is the term that means one.
 -- A byte[] column holds one binary value and is no array here. A term an override suppresses, or the
 -- key of a @lookupKey, is no filter's. The detail is the column.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT DISTINCT ft.graph_name, el.source_name, el.source_line, el.source_column,
        'FILTER_SCALAR_AGAINST_ARRAY_COLUMN', MIN(sc.table_schema || '.' || sc.table_name || '.' || sc.column_name),
        'occurrence-depth-defects'
   FROM graphitron_occurrence_filter_term ft
@@ -29248,7 +29248,7 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
                        ON k.graph_name = ao.graph_name AND k.coordinate = ao.element_coordinate
                       AND k.directive_name = 'lookupKey'
                     WHERE ao.graph_name = o.graph_name AND ao.coordinate = o.argument_coordinate)
- GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column;
+ GROUP BY ft.graph_name, el.source_name, el.source_line, el.source_column;
 COMMENT ON VIEW graphitron_occurrence_filter_entry_defect_rule IS 'One row the filter defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example occurrence-depth-defects inserts this view''s rows for one graph into graphitron_entry_defect, a filter term of one value bound to an array column giving one FILTER_SCALAR_AGAINST_ARRAY_COLUMN row at the term.';
 
 CREATE VIEW graphitron_occurrence_routine_write_entry_defect_rule

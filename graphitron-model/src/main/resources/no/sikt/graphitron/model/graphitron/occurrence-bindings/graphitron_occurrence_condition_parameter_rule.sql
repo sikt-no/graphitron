@@ -312,7 +312,8 @@ SELECT f.graph_name, f.coordinate, f.call, f.call_kind, f.position, f.parameter_
     ON mp.source_name = made.method_source_name AND mp.class_name = made.method_class_name
    AND mp.method_name = made.method_name AND mp.descriptor = made.method_descriptor
    AND mp.position = f.position AND f.fill = 'ARGUMENT'
-  LEFT JOIN (sql_table st JOIN store_graph_source gs ON gs.source_name = st.source_name)
+  LEFT JOIN (sql_table st
+             JOIN store_graph_source gs ON gs.graph_name = ?1 AND gs.source_name = st.source_name)
     ON st.record_class_fqn = COALESCE(mp.element_class, mp.erased_class)
    AND st.record_class_fqn <> 'org.jooq.Record' AND gs.graph_name = f.graph_name
  WHERE f.graph_name = ?1

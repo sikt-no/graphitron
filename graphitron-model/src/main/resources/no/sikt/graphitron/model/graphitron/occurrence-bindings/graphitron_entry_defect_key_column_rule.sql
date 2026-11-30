@@ -23,7 +23,7 @@ SELECT DISTINCT pr.graph_name,
     ON d.graph_name = pr.graph_name AND d.source_name = pr.source_name AND d.source_line = pr.source_line
    AND d.source_column = pr.source_column AND d.code = 'ARGMAPPING_KEY_COLUMN_UNRESOLVED'
    AND d.stage = ?3 AND d.touched_at = ?2
- WHERE pr.graph_name = ?1 AND (l.receives = 'COLUMN'
+ WHERE pr.graph_name = ?1 AND d.graph_name = ?1 AND (l.receives = 'COLUMN'
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_key_column kc
                     WHERE kc.graph_name = l.graph_name AND kc.coordinate = l.coordinate
                       AND kc.directive_name = l.directive_name AND kc.ordinal = l.ordinal
