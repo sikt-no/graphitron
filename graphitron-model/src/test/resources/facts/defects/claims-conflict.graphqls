@@ -131,3 +131,10 @@ extend schema @assertContains(relation: "graphitron_producer", rows: """
   type_name, field_name, kind
   Query,     node,       SERVICE
   """)
+
+# The conflict reaches the diagnostic surface once, under the defect type's code; which directives
+# it names, and the file it is reported in, are DiagnosticFactsTest's.
+extend schema @expectEquals(relation: "diagnostic", where: "coordinate = 'Film.serviceAndNodeId' AND defect_code = 'CLAIMS_CONFLICT'", rows: """
+  coordinate,            defect_code,     lsp_code,                   severity, actionable
+  Film.serviceAndNodeId, CLAIMS_CONFLICT, GRAPHITRON_CLAIMS_CONFLICT, error,    TRUE
+  """)

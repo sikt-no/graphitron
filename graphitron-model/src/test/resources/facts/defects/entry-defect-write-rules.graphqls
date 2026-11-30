@@ -44,3 +44,21 @@ extend schema @assertEmpty(relation: "graphitron_entry_defect", where: """
   """)
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "code = 'TABLE_UNRESOLVED'")
+
+# The entry arm carries the defect type to the surface: its severity and code, actionable for a
+# GRAPHITRON basis, none of the rejection residue's or the lint arm's columns, at the element the
+# defect's position is about.
+extend schema @expectEquals(relation: "diagnostic", where: "coordinate = 'Mutation.insertFilms' AND defect_code IN ('CONNECTION_RETURN', 'MULTIPLE_ROUTINE_NODES')", rows: """
+  source, severity, actionable, kind, variant, lint_rule, defect_code,            lsp_code,                          coordinate,           source_line
+  schema, error,    TRUE,       ,     ,        ,          CONNECTION_RETURN,      GRAPHITRON_CONNECTION_RETURN,      Mutation.insertFilms, 26
+  schema, error,    TRUE,       ,     ,        ,          MULTIPLE_ROUTINE_NODES, GRAPHITRON_MULTIPLE_ROUTINE_NODES, Mutation.insertFilms, 26
+  """)
+
+# Its message is the defect type's statement, where a defect's prose lives.
+extend schema @expectEquals(relation: "diagnostic", where: """
+  defect_code = 'CONNECTION_RETURN'
+  AND message = (SELECT statement FROM graphitron_defect_type WHERE code = 'CONNECTION_RETURN')
+  """, rows: """
+  coordinate
+  Mutation.insertFilms
+  """)
