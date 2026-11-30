@@ -23,7 +23,9 @@ import no.sikt.graphitron.model.capture.jooq.JooqFactCapture;
 import no.sikt.graphitron.model.capture.store.StoreEntries;
 import no.sikt.graphitron.model.sources.Observation;
 import org.jooq.DSLContext;
+import org.jooq.impl.DSL;
 
+import static no.sikt.graphitron.model.Tables.GRAPHQL_SCHEMA_PROBLEM;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
 
 import java.time.LocalDateTime;
@@ -72,6 +74,13 @@ public final class ModelCapture {
                                          LocalDateTime readAt, StageProgress progress,
                                          Observation observation) {
         refuseReusedInstant(dsl, graph.name(), readAt);
+        // The schema is parsed before any gatherer writes, so a document that will not parse ends
+        // the reading with the store still at the last complete one: only the parse problems are
+        // written, and no capture is begun for a reader to find unfinished.
+        var parsed = GraphQLSourceCapture.parse(graph, config);
+        if (!parsed.failures().isEmpty()) {
+            refuseUnparsed(dsl, graph, parsed.failures(), readAt);
+        }
         writeGraph(dsl, graph, readAt);
         Progress.started(dsl, graph.name(), Progress.CAPTURE);
         boolean configured = StoreEntries.write(dsl, graph.name(), config, classpath, readAt);
@@ -85,10 +94,7 @@ public final class ModelCapture {
         // unvouched, and the next one reads them again rather than skipping on their word.
         ClasspathSourceCapture.vouch(dsl, classes);
 
-        var reading = GraphQLSourceCapture.capture(dsl, graph, config, readAt);
-        // A document that will not parse ends the capture here, the store keeping its last clean
-        // reading; the source reading has written the problems the throw reports.
-        SchemaLoader.throwIfUnparsed(reading.failures());
+        var reading = GraphQLSourceCapture.capture(dsl, graph, readAt, parsed);
         var documents = reading.documents();
         GraphQLAstCapture.capture(dsl, graph, documents, readAt);
         FederationCapture.capture(dsl, graph.name(), readAt);
@@ -193,15 +199,45 @@ public final class ModelCapture {
      * takes that reading's rows for its own and keeps the ones it no longer states, and an earlier
      * one marks rows a later reading already holds as older than they are. The instant is the
      * caller's to choose, and a caller choosing one twice is a bug in that caller.
+     *
+     * <p>The last reading is the later of {@code store_graph.last_captured} and the newest
+     * {@code touched_at} of the graph's schema problems, any stage's. A reading refused at the parse
+     * writes its problems and leaves {@code last_captured} where it was, so the row alone would let
+     * the next reading take the refused one's instant and keep its problems through the sweep.
      */
     private static void refuseReusedInstant(DSLContext dsl, String graph, LocalDateTime readAt) {
         var t = STORE_GRAPH;
-        var last = dsl.select(t.LAST_CAPTURED).from(t).where(t.GRAPH_NAME.eq(graph)).fetchOne(t.LAST_CAPTURED);
+        var p = GRAPHQL_SCHEMA_PROBLEM;
+        var captured = dsl.select(t.LAST_CAPTURED).from(t).where(t.GRAPH_NAME.eq(graph))
+            .fetchOne(t.LAST_CAPTURED);
+        var problems = dsl.select(DSL.max(p.TOUCHED_AT)).from(p).where(p.GRAPH_NAME.eq(graph))
+            .fetchOne(0, LocalDateTime.class);
+        var last = captured == null ? problems
+            : problems == null || !problems.isAfter(captured) ? captured : problems;
         if (last != null && !readAt.isAfter(last)) {
             throw new IllegalStateException("Graphitron generator bug (capture): graph " + graph
                 + " is read at " + readAt + ", no later than its last reading at " + last
                 + "; every relation sweeps by a reading's instant, so each reading takes one after the last");
         }
+    }
+
+    /**
+     * Records why {@code graph}'s reading stopped at the parse and ends it. The problems are written
+     * in one transaction, under the graph's row, which is entered only where the graph is new so
+     * its last reading stays the one {@code store_graph} names; nothing else is written, and no
+     * capture is begun.
+     */
+    private static void refuseUnparsed(DSLContext dsl, GraphIdentity graph,
+                                       List<SchemaLoader.SyntaxFailure> failures, LocalDateTime readAt) {
+        dsl.transaction(tx -> {
+            var t = STORE_GRAPH;
+            tx.dsl().insertInto(t, t.GRAPH_NAME, t.BASE_DIR, t.LAST_CAPTURED)
+                .values(graph.name(), graph.baseDir().toString(), readAt)
+                .onDuplicateKeyIgnore()
+                .execute();
+            GraphQLSourceCapture.writeParseProblems(tx.dsl(), graph.name(), failures, readAt);
+        });
+        SchemaLoader.throwIfUnparsed(failures);
     }
 
     /**

@@ -105,8 +105,8 @@ class GraphitronMcpServerTest {
     void statusToolIsAdvertisedAndReportsAGraphNothingHasCapturedAsUnavailable(@TempDir Path tmp)
         throws Exception {
         // The store holds a captured graph and the server is pointed at a different name, which is
-        // the pre-capture state: the anchor row is what availability turns on, so a graph with no
-        // anchor is Unavailable and the freshness axis is absent rather than null-valued. That this
+        // the pre-capture state: a completed capture is what availability turns on, so a graph with
+        // none is Unavailable and the freshness axis is absent rather than null-valued. That this
         // tool is advertised at all is asserted where the whole advertised surface is named, in
         // ServerInstructionsTest, rather than by a second hardcoded list here that would have to be
         // edited twice.

@@ -408,6 +408,55 @@ class WarmStartRefreshTest {
 
     private static final String GRAPH_NAME = "WarmStartRefreshTest";
 
+    /**
+     * A schema that will not parse is refused before any gatherer writes: the reading writes its
+     * parse problems and nothing else, so the graph's last reading stands whole, no capture is begun
+     * for a reader to find unfinished, and the next reading that parses completes and sweeps the
+     * problems.
+     */
+    @Test
+    @DisplayName("a schema that no longer parses leaves the store at its last reading, with only the problem written")
+    void anUnparsedSchemaWritesOnlyItsProblems() {
+        var jooq = new CatalogInput(JOOQ_PACKAGE, TestRunContext.of().codegenLoader());
+        var classpath = List.of(no.sikt.graphitron.model.test.ClasspathCorpus.catalog());
+        FACTS.lend(jooq, classpath, lent -> {
+            var corpus = CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq);
+            var graph = new GraphIdentity(lent.graphName(), lent.directory());
+            var dsl = lent.dsl();
+            Runnable capture = () -> ModelCapture.capture(dsl, graph, corpus, classpath,
+                CapturedStore.loaderOf(jooq), now());
+            var g = no.sikt.graphitron.model.Tables.STORE_GRAPH;
+            var p = no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
+            var problems = no.sikt.graphitron.model.Tables.GRAPHQL_SCHEMA_PROBLEM;
+            java.util.function.Supplier<List<Object>> state = () -> List.of(
+                dsl.select(g.LAST_CAPTURED).from(g).where(g.GRAPH_NAME.eq(graph.name())).fetchOne(g.LAST_CAPTURED),
+                dsl.selectFrom(p).where(p.GRAPH_NAME.eq(graph.name())).orderBy(p.GATHERER_NAME).fetch().intoMaps(),
+                dsl.selectFrom(STORE_GRAPH_SOURCE).where(STORE_GRAPH_SOURCE.GRAPH_NAME.eq(graph.name()))
+                    .orderBy(STORE_GRAPH_SOURCE.SOURCE_NAME).fetch().intoMaps());
+
+            CapturedStore.writeSource(lent.directory(), SDL);
+            capture.run();
+            var clean = state.get();
+            assertThat(dsl.fetchCount(problems, problems.GRAPH_NAME.eq(graph.name())))
+                .as("a clean reading leaves no problem").isZero();
+
+            CapturedStore.writeSource(lent.directory(), "type Query { film: }\n");
+            org.assertj.core.api.Assertions.assertThatThrownBy(capture::run)
+                .as("the reading stops at the parse");
+            assertThat(state.get())
+                .as("the graph's last reading, its progress and its sources are as the clean reading left them")
+                .isEqualTo(clean);
+            assertThat(dsl.fetchCount(problems, problems.GRAPH_NAME.eq(graph.name())))
+                .as("the parse problem is written").isPositive();
+
+            CapturedStore.writeSource(lent.directory(), SDL);
+            capture.run();
+            assertThat(dsl.fetchCount(problems, problems.GRAPH_NAME.eq(graph.name())))
+                .as("a reading that parses again sweeps the problem").isZero();
+            return null;
+        });
+    }
+
     private static GraphIdentity graph(Path baseDir) {
         return new GraphIdentity(GRAPH_NAME, baseDir);
     }

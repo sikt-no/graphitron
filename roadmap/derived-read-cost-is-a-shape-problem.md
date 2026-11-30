@@ -2155,21 +2155,26 @@ unblocks: statistics per gatherer, an `ANALYZE` after each over what it wrote; s
 held no longer than one gatherer's write; parallel captures in one store; and so the test
 population's move to fewer stores (R1131 step 22).
 
-* **What a failed gatherer leaves is stated** `open`. A gatherer that fails rolls back its own
-  boundary and the earlier gatherers' facts stay; what a reader may conclude from a store whose last
-  capture stopped partway, and how the next capture resumes from it, is written down first.
 * **The warm dev loop and the sweeps read a store mid-capture** `open`. Each states what it sees
   between two gatherers' commits, and whether it waits on `store_graph_progress` or reads what is there.
 * **A reader refuses a graph still being captured** `open`. A reader never reads a graph between
-  two gatherers' commits (Alf, 2026-11-28): where it opens, `StoreReader` checks the graph's
-  `store_graph_progress`, and a capture row started after it last completed refuses the read as
-  "graph is being captured", which the LSP and MCP answer with rather than with half a graph.
-  Unbuilt today: each gatherer already commits on its own and no reader checks the progress, MCP's
-  `SchemaLifecycle` only withholding the report gatherer's output and the LSP never reading it, so a
-  read between two commits sees a graph half captured. A capture that stopped partway leaves its
-  row unfinished, so its graph is refused until the next capture completes, which is what "What a
-  failed gatherer leaves is stated" writes down.
-* **Each gatherer runs in its own transaction** `blocked`, on "What a failed gatherer leaves is stated", "The warm dev loop and the sweeps read a store mid-capture" and "A reader refuses a graph still being captured". `ModelCapture`
+  two gatherers' commits (Alf, 2026-11-28), and how (Alf, 2026-11-30): the schema is parsed before
+  any gatherer commits, so a document that will not parse writes only its problems and begins no
+  capture; a capture that stops past the parse leaves its capture row of `store_graph_progress`
+  unfinished, and `StoreReader`'s read of that graph answers with one sealed `StoreAnswer` variant,
+  an unfinished capture carrying its last start, last completion and the gatherer it stopped at,
+  read in the same snapshot. Every graph-scoped read goes through that door, the store-wide door
+  renamed to say so and a census test holding the graph-scoped reads to the guard. The LSP and MCP
+  answer "graph is being captured" and keep what they last showed. A broken capture stores a
+  failure state rather than only a missing completion, so the database is never left saying less
+  than what happened (Alf, 2026-11-30): a capture that throws past the parse records on its capture
+  row when it failed, the gatherer that was running and the error's text, in a transaction of its
+  own; the throwing gatherer's own transaction has rolled back and the gatherers before it stand.
+  The unfinished answer carries the failure, so a reader tells a capture under way from one that
+  failed at a named gatherer, and MCP says "graph X's last capture failed at G: error". The next
+  capture's start clears the failure. Unbuilt today: each gatherer already commits on its own and
+  no reader checks the progress, so a read between two commits sees a graph half captured.
+* **Each gatherer runs in its own transaction** `blocked`, on "The warm dev loop and the sweeps read a store mid-capture" and "A reader refuses a graph still being captured". `ModelCapture`
   opens one boundary per gatherer, the derivation exception becoming the normal shape, and analyses
   the tables each wrote before the next plans.
 * **Parallel captures share one store** `blocked`, on "Each gatherer runs in its own transaction" and "`sql_name_matched_key_column` is gone". `ParallelCaptureSpike`'s

@@ -196,26 +196,71 @@ public final class GraphQLSourceCapture {
      */
     public static CorpusReading capture(DSLContext dsl, GraphIdentity graph,
                                         SubjectConfig config, LocalDateTime readAt) {
+        return capture(dsl, graph, readAt, parse(graph, config));
+    }
+
+    /**
+     * {@link #capture(DSLContext, GraphIdentity, SubjectConfig, LocalDateTime)} over a parse the
+     * caller already took, which is how a capture refuses a schema that will not parse before any
+     * gatherer has written: it parses first and hands the parse on.
+     */
+    public static CorpusReading capture(DSLContext dsl, GraphIdentity graph, LocalDateTime readAt,
+                                        Parsed parsed) {
         Progress.started(dsl, graph.name(), GATHERER);
-        var read = dsl.transactionResult(tx -> gather(tx.dsl(), graph, config, readAt));
+        var read = dsl.transactionResult(tx -> gather(tx.dsl(), graph, parsed, readAt));
         Progress.completed(dsl, graph.name(), GATHERER);
         return read;
+    }
+
+    /**
+     * Writes why {@code graph}'s documents would not parse, the reading's parse problems and nothing
+     * else, for a capture that stops at the parse before any gatherer has written.
+     */
+    public static void writeParseProblems(DSLContext dsl, String graph,
+                                          List<SchemaLoader.SyntaxFailure> failures, LocalDateTime readAt) {
+        GraphQLSchemaProblems.writeParsed(dsl, graph, failures, readAt);
+    }
+
+    /**
+     * What {@code graph}'s configured documents parse to, read and parsed with nothing written: the
+     * recipe's inputs in recipe order and the parse of each file they match.
+     */
+    public static Parsed parse(GraphIdentity graph, SubjectConfig config) {
+        var inputs = config.schemaInputs(graph.baseDir());
+        return new Parsed(inputs, SchemaLoader.parsePerSource(inputs.stream()
+            .map(SchemaInput::source)
+            .filter(SchemaSource.File.class::isInstance)
+            .map(SchemaSource.File.class::cast)
+            .toList()));
+    }
+
+    /**
+     * A graph's documents parsed and not yet read into the store.
+     *
+     * @param inputs the recipe's matches in recipe order
+     * @param parse  what the parser made of each file, and what it could not parse
+     */
+    public record Parsed(List<SchemaInput> inputs, SchemaLoader.PerSourceParse parse) {
+        public Parsed {
+            inputs = List.copyOf(inputs);
+        }
+
+        /** What the parser said about each source that would not parse. */
+        public List<SchemaLoader.SyntaxFailure> failures() {
+            return parse.failures();
+        }
     }
 
     /** This gatherer's row in {@code store_graph_progress}. */
     private static final String GATHERER = "graphql-source";
 
-    private static CorpusReading gather(DSLContext dsl, GraphIdentity graph,
-                                        SubjectConfig config, LocalDateTime readAt) {
+    private static CorpusReading gather(DSLContext dsl, GraphIdentity graph, Parsed parsed,
+                                        LocalDateTime readAt) {
         // Read before anything is written, the question being what this graph's rows were derived
         // from rather than what this reading is about to say they were.
         var held = heldStamps(dsl, graph.name());
-        var inputs = config.schemaInputs(graph.baseDir());
-        var parse = SchemaLoader.parsePerSource(inputs.stream()
-            .map(SchemaInput::source)
-            .filter(SchemaSource.File.class::isInstance)
-            .map(SchemaSource.File.class::cast)
-            .toList());
+        var inputs = parsed.inputs();
+        var parse = parsed.parse();
         if (!parse.failures().isEmpty()) {
             GraphQLSchemaProblems.writeParsed(dsl, graph.name(), parse.failures(), readAt);
             return new CorpusReading(List.of(), inputs, parse.failures(), List.of());
