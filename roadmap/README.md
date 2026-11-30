@@ -39,6 +39,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1213` | A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column | In Progress | 2026-11-30 <sub>created 2026-11-27</sub> | [plan](reference-input-field-override-needs-no-column.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-11-23 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
+| `R1220` | @nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns | Spec | 2026-11-30 | [plan](nodeid-encodes-foreign-type-from-row.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
@@ -542,6 +543,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R929` [**A @referenceFor route is a discovered key in the store**](store-reads-no-referencefor-step.md) — Backlog, bug
 - `R1205` [**An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve**](unrouted-nodeid-under-field-level-override-refused.md) — Spec, bug
 - `R897` [**typeId uniqueness is enforced per graph and claimed at supergraph scope**](typeid-unique-at-supergraph-scope.md) — Backlog, validation
+- `R1220` [**@nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns**](nodeid-encodes-foreign-type-from-row.md) — Spec, feature
 - `R588` [**Diagnostics for `implements Node @table` over a table with no node metadata**](node-without-metadata-diagnostics.md) — Backlog, dx
 - `R267` [**Replace deprecated-for-removal DataType.convert(Object) in NodeIdEncoder.decode<Type>**](nodeid-encoder-deprecated-convert.md) — Backlog, tech-debt
 - `R1033` [**The @nodeId decode census covers a @table-only target with catalog node metadata**](nodeid-census-of-table-only-targets.md) — Backlog, architecture
