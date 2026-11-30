@@ -1,0 +1,19 @@
+# Which catalog table a graph type is bound to, as a captured fact: a spelled @table(name:) binds the
+# table it names (Film to film), and a bare @table binds by the type's own name (Actor to actor). The
+# fallback is the binding's rule, not something the decode records: only Film's @table writes a table
+# entry, because Actor's author named no table.
+
+type Film @table(name: "film") { title: String }
+type Actor @table { firstName: String @field(name: "first_name") }
+type Query { films: [Film!]!, actors: [Actor!]! }
+
+extend schema @expectEquals(relation: "graphitron_tabletype", rows: """
+  type_name, table_name
+  Film,      film
+  Actor,     actor
+  """)
+
+extend schema @expectEquals(relation: "graphitron_ast_table_entry", rows: """
+  source_line, table_ref
+  6,           film
+  """)
