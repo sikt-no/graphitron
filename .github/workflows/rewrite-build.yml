@@ -133,6 +133,17 @@ jobs:
           # Reproducible Builds policy: the publish workflow never sees it and
           # project.build.outputTimestamp stays unset.
           SOURCE_DATE_EPOCH: '315532800'
+        # A hang fails within the hour and leaves its stacks behind. A test JVM that takes
+        # graphitron-sakila-db's test-jar halts itself first, idle for graphitron.test.stallMinutes
+        # (root pom) with no test finishing, its report in target/surefire-reports (StallGuard).
+        # stall-dumps.sh covers every JVM, test or not: it dumps their threads into this log after
+        # 20 minutes without output and stops the build after 45. The step's own bound backs both:
+        # a green run takes 37 to 52 minutes. Without them a class-initialization deadlock in the
+        # test fixture's jOOQ catalog held two runs for the job's six-hour limit and left nothing
+        # to read. The wrapper is the step's shell rather than a command in it, so a cancel or a
+        # timeout, which the runner signals to the step's entry process alone, stops the build too.
+        timeout-minutes: 90
+        shell: bash .github/scripts/stall-dumps.sh bash -e {0}
         run: mvn install -Plocal-db -Pcoverage --batch-mode -T 1C
       - name: Regenerate leaf-coverage report
         # Trunk-push only, since only a trunk push publishes the site. It reads the classifier
@@ -186,6 +197,8 @@ jobs:
         # -Dleaf-coverage.skip keeps the tier run from truncating and re-emitting the
         # full-suite classifier traces the leaf-coverage regen above already read.
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 60
+        shell: bash .github/scripts/stall-dumps.sh bash -e {0}
         run: |
           mvn test -pl :graphitron -Plocal-db -Pcoverage --batch-mode -Dgroups=unit \
             -Dleaf-coverage.skip -Djacoco.destFile=target/jacoco-unit.exec
@@ -194,6 +207,8 @@ jobs:
             -Djacoco.outputDirectory=target/site/jacoco-unit
       - name: Coverage of graphitron's pipeline tier
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 60
+        shell: bash .github/scripts/stall-dumps.sh bash -e {0}
         run: |
           mvn test -pl :graphitron -Plocal-db -Pcoverage --batch-mode -Dgroups=pipeline \
             -Dleaf-coverage.skip -Djacoco.destFile=target/jacoco-pipeline.exec
@@ -212,6 +227,21 @@ jobs:
           name: source-coverage
           path: roadmap/source-coverage.adoc
           if-no-files-found: error
+      - name: Upload the test reports of a failed build
+        # The root pom sends each test class's output to target/surefire-reports rather than to
+        # this log, and a halted test JVM's stall report is written there too, so a failed build's
+        # evidence is in these files; a crashed fork's hs_err log lands in its module's directory.
+        # About 30 MB of text across the reactor.
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
+            **/hs_err_pid*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
   docs-deploy:
     # Publishes the Pages artifact the build job rendered on a trunk push.
