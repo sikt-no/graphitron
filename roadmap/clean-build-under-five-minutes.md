@@ -7,7 +7,7 @@ priority: 5
 theme: tooling
 depends-on: [tests-read-shared-fact-stores]
 created: 2026-10-30
-last-updated: 2026-11-27
+last-updated: 2026-11-30
 ---
 
 # A clean build runs in under five minutes
@@ -733,6 +733,154 @@ parallelises a module's tests is priced against that before it is tried.
     - Left to R1219: a captured column's `sql_type` is taken from the same eagerly built name, so an
       enum-array column would store whichever spelling the first class to touch the catalog
       produced.
+
+30. **What complex views cost the build, measured.** Measured 2026-11-30, at 36482eca with the
+    statement census also timing each statement. Filip's question: is the build slow because H2
+    plans complex views, or runs them? One run of `mvn test -pl :graphitron-model,:graphitron
+    -Plocal-db` with JFR in every fork, the census and the store cost report took 31:21, all green,
+    the model module 22:22 of it; uninstrumented, the same model code took 19:40 and 21:37 in two
+    full verification builds. The seconds below are on the critical chain, the thread each phase
+    waited on: 1,881 s, made of the model's tests 1,271, generate-test-schemas 165, graphitron's
+    tests 335, compiling 88 and jOOQ code generation 21. Each is a sample share times the segment's
+    wall time less its GC pauses, so an estimate. Two re-derivations from the same recordings, and
+    a check of each sentence here against them, the H2 jar and the tree, corrected the first
+    reading; the figures are the corrected ones.
+    - Planning is no longer the cost. Preparing and re-planning take about 80 to 89 s of the chain
+      (4.3 to 4.7%), about 49 s of it planning a view, derived table or CTE. Planning in the classes
+      with stores of their own, about half their samples, takes 25 to 100 s more from the chain
+      through CPU contention before the model fork's +470 s, so planning's whole effect is about 105
+      to 190 s (6 to 10%). Until step 27 planning was the cost (66% of graphitron's fork on 11-11);
+      one population store a catalog at 1,024 statements plans most rules about once a store, the
+      exception being a statement that holds a `LIKE` (below).
+    - Executing inside view bodies is the largest slice that has a name: 424 s (22.5%). Complexity
+      predicts it moderately. Per execution, rules of planWeight 100k and over cost about eight times
+      those under 1k, with `code_graph_class_rule` set aside, whose 84 s is row volume. 169 s of the
+      424 is test oracles running rules again: `StageAnswerAgreementTest` 146 s, claim checks 23 s.
+      Of the production rules' 255 s, the entry-defect rules are 146 s.
+    - The work being serial sets the wall clock. The fixture catalog's population store captures 447
+      graphs one after another behind its fair lock: 1,017 s, 54% of the chain. After +470 s the fork
+      runs at 2.2 of 4 cores. Three single-thread tails follow: `StageAnswerAgreementTest` 193 s,
+      generate-test-schemas 165 s and `EmittedRegistryAgreementTest` 100 s.
+    - The largest costs inside the chain:
+      - `code_graph_class`, 229 s. About half is the MERGE that writes each graph's own copy of its
+        classpath's class list: two thirds of it inserting rows, 90% of that secondary-index
+        upkeep, and a quarter reading the view it merges from. The other half is the
+        `is_jooq_record` rounds.
+      - ANALYZE, 188 s.
+      - GC pauses, 169 s, 88 s of them full collections at the 4 GB ceiling: 79 s in the model's
+        warm, 8 s in graphitron's parallel phase.
+      - Reading and decoding pages, 21% of the warm's samples.
+    - Four H2 2.5.250 behaviours, each read in its bytecode:
+      - `LIKE` anywhere in a statement's own text re-plans it at every execution:
+        `Parser.readLikePredicate` sets `recompileAlways`. So do `ILIKE`, the `REGEXP` operator, the
+        `CSVREAD` and `LINK_SCHEMA` table functions, a function alias that is not deterministic read
+        as a table function, `ORDER BY ?` and a `CALL` of a table function; `UNNEST` and the other
+        array table functions in a `FROM` clause do not. On the warm chain `LIKE` holds at least 755
+        of the 764 re-plan samples, about 87% of the warm's planning, in
+        `graphitron_occurrence_producer_lift_rule` (planWeight 260,229),
+        `graphitron_occurrence_condition_parameter_rule`, the outbox entry-defect rule,
+        `GraphClasses`' `notLike` and `ArgMappingCandidates`' `startsWith("$")`, which jOOQ renders
+        as `LIKE`, each re-planned on every capture. Four rule files and those two jOOQ queries are
+        the capture's; outside it, the generator's `ProjectionQuery`, two graphitron-lsp reads and
+        two graphitron-mcp reads carry one too. Seventeen `_rule` views in the DDL carry one, the
+        argMapping step head and next rules among them. A view's own `LIKE` does not re-plan the
+        statement that reads the view, but each of the seventeen starts doing so once R876's "Every
+        rule runs from its text" moves it into a rule file.
+      - A session's first write to a table in a transaction walks its whole statement cache.
+        `SessionLocal.registerTableAsUpdated` calls `invalidateCachedResults`, and for every cached
+        query `Query.invalidateCachedResult` rebuilds its dependency set before checking the table;
+        a cached `INSERT`, `MERGE`, `UPDATE` or `DELETE`, the shape most rules run in, inherits
+        `Prepared`'s no-op. With up to 1,024 statements cached, this is about 81 s of the chain,
+        booked as executing and as ANALYZE, whose meta-row update fires it too. It is a price of the
+        large cache, and it grows with the queries in it and with what each one reads.
+      - A file-backed store's page cache is MVStore's default 16 MB whatever the heap, and the
+        population stores are file-backed; an in-memory store has none and keeps every page on the
+        heap. The store URLs set no `CACHE_SIZE`.
+      - ANALYZE samples the first 10,000 rows in row-id order, since every table's scan index is the
+        hidden row id, which a new row takes in insertion order. In a store that holds many graphs,
+        the statistics therefore describe the earliest graphs, and re-analysing a table already past
+        10,000 rows recomputes what it had, as long as none of those first rows has since been
+        deleted or updated; a re-capture that deletes a graph's rows and inserts them again moves
+        them to the end. About 17% of ANALYZE's time is the cache walk above.
+    - Levers, ranked by expected saving on the chain, each with the principles-architect's read of
+      its direction (2026-11-30). The savings do not add: (1), (2) and (4) spend the same heap, (2)
+      and (3) both cut ANALYZE's page reads, about half its cost, and every lever inside the warm
+      roughly halves once (1) lands. Each is measured before it is taken.
+      - (1) Warm the population in parallel: about 270 to 300 s. Two stores a catalog took 17:33
+        against 22:06 to 22:35 (step 27), in one passing run of two at -Xmx4g, the other out of
+        memory, so it needs a fork above 4 GB, an estimated 5 to 6 GB that the -Xmx6g arms below are
+        to confirm. That is a heap knob `FactGraphs` already says CI has no room for, and it stays a
+        measurement arm. The route with the direction is parallel captures in one store, which rests
+        on `fact-model.adoc` § Ownership's one boundary per gatherer: R876's "Parallel captures share
+        one store", blocked on its two nodes and needing both. Once the warm runs in parallel by
+        either route, the model's floor is the later of the classes with stores of their own (about
+        470 s, half of it planning) and the warm's end plus its 193 s `StageAnswerAgreementTest`
+        tail, and smaller rules (R876) pay first-order.
+      - (2) A larger `CACHE_SIZE` on the population stores: up to about 113 s of the warm's page
+        reads, paid in heap. Neutral; if taken, stated per `StoreUse` beside `QUERY_CACHE_SIZE`.
+      - (3) ANALYZE skips a table its sample cannot change: 90 to 140 s, if most of ANALYZE's time
+        is on tables already past 10,000 rows, a share not yet measured. It fits the store stating
+        its own statistics (step 16). It rests on two H2 internals, the sample size and row-id order,
+        so a test holds a skipped table's selectivities equal to what a fresh `ANALYZE TABLE` gives.
+        It makes "the statistics describe the oldest graphs" load-bearing, so it waits on Alf's and
+        Filip's answer below. Whether a table needs analysing is decided once, beside `WriteTimes`,
+        so the per-gatherer ANALYZE that R876's "Each gatherer runs in its own transaction" brings
+        reads the same answer as `ModelCapture`'s two call sites.
+      - (4) Heap headroom for the model fork: at most its 79 s of full collections, plus part of the
+        young pauses; graphitron's fork, also at 4 GB, adds at most 8 s more. It buys time with heap,
+        against Alf's "a test fork should not need 3 to 4 GB" (step 21), which belongs in
+        `testing.adoc` if it is a ruling.
+      - (5) `is_jooq_record` decided once per jar, R876's "Whether a jar's class is a jOOQ record
+        is stated once per jar": 66 to 88 s, with the direction (`fact-model.adoc` § grain, a fact
+        derived only from shared sources is shared too, 2026-11-15). A jar's answer is a graph's only
+        where the graph's winning copy of every name on the chain comes from that jar; shadowed
+        chains and chains across jars stay per graph. The other half of `code_graph_class`, a class
+        list per graph, is not a lever: the relation is the graph's (2026-11-12), and sharing
+        excludes what depends on classpath order (2026-11-15). Reopening that is Alf's call.
+      - (6) `StageAnswerAgreementTest.comparedKinds` runs every kinded rule again per graph, for
+        kinds the class's main loop already fetches: 32,944 executions, 55 to 62 s. A small trim and
+        no more, since R876's "A stage runs its rule's text" moves the rule views the class finds
+        through `meta_stage_rule`.
+      - (7) The plan gate's recording copies the bind values of every execution (`FactGraphs`'
+        `putIfAbsent`); `computeIfAbsent` copies them once a text: about 30 to 35 s. It makes a
+        ruled enforcer cheaper.
+      - (8) `LIKE` out of the statements a capture runs: about 27 s of the warm, more off it, and
+        every consumer's capture. With the direction if each predicate becomes a stored fact rather
+        than a respelling. An argMapping sigil is the author's grammar parsed inside each rule, where
+        `fact-model.adoc` § grain wants a column the engine filters on atomic, and
+        `graphitron_ast_argmapping_pair_entry` already decodes `root_name`, `head_path` and
+        `tail_name`; a sigil kind beside them, carried to the pair and read by
+        `ArgMappingCandidates`, ends the parse. A type spelling is a question about a classfile that
+        the code reading would answer as a column, and `GraphClasses`' `java.%` test, a `notLike`
+        today, would be a generated column on `code_class_declared_supertype`. Respelling the
+        predicate (`LEFT`, `SUBSTRING`) would end the re-plan too, but keeps the parse in every rule,
+        which R876's "No rule parses or classifies an input string" names, and ties rule authoring
+        to a parser flag no gate states. It goes ahead of the rule-file slices that would move the
+        seventeen views.
+      - (9) A population store is compacted at close and then deleted: 29 s. Stated as the store's
+        use, discarded at close, as `dropOnClose` already is for an in-memory store, rather than a
+        `SHUTDOWN` the harness issues.
+      - (10) Claim checks cache their `INFORMATION_SCHEMA` lookups: about 25 s. By asking
+        `GraphPartition`, once it also answers for the graph-keyed views that claims name (fifteen
+        today, `graphitron_entry_defect_parameter_rule` among them), and reading each relation's
+        timestamp columns once; not by caching `CorpusExpectations.partitioned`, which is a second
+        spelling of its predicate, the failure `GraphPartition`'s javadoc names.
+    - One interaction to re-price. Each gatherer already commits its own work in transactions of its
+      own; what R876's "Each gatherer runs in its own transaction" changes is when ANALYZE runs,
+      after each gatherer rather than at `ModelCapture`'s two call sites, and each ANALYZE's
+      meta-row update fires the cache walk, while smaller rules shrink each walk. The walk's 81 s is
+      measured again when that node lands.
+    - Pricing (1) and (4) takes one more measurement, which also gives Alf and Filip the heap
+      figure CI needs. It runs graphitron-model alone with the census off, in interleaved pairs of
+      three arms:
+      - -Xmx4g, one store a catalog;
+      - -Xmx6g, one store a catalog;
+      - -Xmx6g, two stores a catalog.
+    - For Alf and Filip:
+      - A store's planner statistics describe the first 10,000 rows of each table, so any store that
+        holds many graphs plans from its oldest graphs.
+      - Is there a heap ceiling for a test fork?
+      - Does "no string parsing in a rule" earn a gate?
 
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
