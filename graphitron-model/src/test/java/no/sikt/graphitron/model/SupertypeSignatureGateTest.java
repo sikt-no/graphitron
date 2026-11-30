@@ -8,7 +8,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -337,21 +336,21 @@ class SupertypeSignatureGateTest {
     @Test
     @DisplayName("the capture tables sharing a payload are exactly the recorded subtype sets")
     void theSubtypeSetsAreExactlyTheRecordedOnes() {
-        withStore(dsl -> assertThat(undeclaredSets(dsl))
+        assertThat(reading().undeclared())
             .as("groups of capture tables carrying the same payload under different keys."
                 + " Equality both ways: a set that has gained a member is a sibling nobody"
                 + " decided about, and a set that has lost one is a roster row to delete")
-            .containsExactlyInAnyOrderElementsOf(SUBTYPE_SETS));
+            .containsExactlyInAnyOrderElementsOf(SUBTYPE_SETS);
     }
 
     @Test
     @DisplayName("the views reconstructing a subtype set are exactly the recorded ones")
     void theReconstructionsAreExactlyTheRecordedOnes() {
-        withStore(dsl -> assertThat(reconstructions(dsl))
+        assertThat(reading().reconstructions())
             .as("views unioning members of a subtype set and naming its payload. Equality both"
                 + " ways: a new one is a supertype somebody skipped writing, and a missing one"
                 + " is the day a supertype landed and this row has to go")
-            .containsExactlyInAnyOrderElementsOf(RECONSTRUCTIONS));
+            .containsExactlyInAnyOrderElementsOf(RECONSTRUCTIONS);
     }
 
     /**
@@ -362,27 +361,40 @@ class SupertypeSignatureGateTest {
     @Test
     @DisplayName("no view reconstructs a subtype set from three or more of its members")
     void noWideReconstructionSurvives() {
-        withStore(dsl -> assertThat(reconstructions(dsl).stream()
+        assertThat(reading().reconstructions().stream()
                 .filter(row -> row.split("\\|")[1].split(",").length >= 3).toList())
             .as("views unioning three or more members of one subtype set")
-            .isEmpty());
+            .isEmpty();
     }
 
     /**
-     * The subtype sets whose supertype nobody has written, which is what the roster records: a set
-     * whose whole payload is a foreign key into one relation every member points at has its
-     * supertype already, and belongs on no roster of what the schema owes.
+     * What the schema says, read once for the class, every case asking one schema its questions.
+     * {@code undeclared} is the subtype sets whose supertype nobody has written, which is what the
+     * roster records: a set whose whole payload is a foreign key into one relation every member points
+     * at has its supertype already, and belongs on no roster of what the schema owes.
      *
-     * <p>Read off the payload rather than off any list of relations. A set groups because its
-     * members carry the same columns outside their own keys, so the converted shape is those very
-     * columns, all of them, referencing one relation: the members agree on a spelling and the
-     * database holds them to it. The whole payload and not merely some of it, because a reference
-     * carrying part of one is a different fact entirely. The retired {@code @error} decode entry and the type-site
-     * application relation shared five columns and both pointed three of them at
-     * graphql_type_declaration, which is where each was written and not what each is a kind of.
+     * <p>Read off the payload rather than off any list of relations. A set groups because its members
+     * carry the same columns outside their own keys, so the converted shape is those very columns, all
+     * of them, referencing one relation: the members agree on a spelling and the database holds them
+     * to it. The whole payload and not merely some of it, because a reference carrying part of one is
+     * a different fact entirely. The retired {@code @error} decode entry and the type-site application
+     * relation shared five columns and both pointed three of them at graphql_type_declaration, which
+     * is where each was written and not what each is a kind of.
      */
-    private static Collection<Set<String>> undeclaredSets(DSLContext dsl) {
-        return undeclaredSubtypeSets(dsl).values();
+    private record Reading(List<Set<String>> undeclared, Set<String> reconstructions) {}
+
+    private static Reading reading;
+
+    private static synchronized Reading reading() {
+        if (reading == null) {
+            var read = new Reading[1];
+            withStore(dsl -> {
+                var sets = undeclaredSubtypeSets(dsl);
+                read[0] = new Reading(List.copyOf(sets.values()), reconstructions(dsl, sets));
+            });
+            reading = read[0];
+        }
+        return reading;
     }
 
     /**
@@ -477,9 +489,8 @@ class SupertypeSignatureGateTest {
      * alias sharing a relation's name is not counted as a read of it; the union and the attribute
      * naming come from the stored definition, which is what the engine will actually inline.
      */
-    private static Set<String> reconstructions(DSLContext dsl) {
+    private static Set<String> reconstructions(DSLContext dsl, Map<String, Set<String>> sets) {
         var found = new TreeSet<String>();
-        var sets = undeclaredSubtypeSets(dsl);
         for (String view : views(dsl)) {
             String definition = definitionOf(dsl, view);
             if (definition == null || !definition.toUpperCase(Locale.ROOT).contains("UNION")) {
