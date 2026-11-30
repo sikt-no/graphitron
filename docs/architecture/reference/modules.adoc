@@ -21,7 +21,7 @@ The repository is a single Maven reactor rooted at the `graphitron-rewrite-paren
 | Builds the test database and runs jOOQ codegen against it.
 
 | `graphitron-sakila-db`
-| Packages those generated jOOQ classes as a jar that downstream tests depend on: the fixture catalog, every schema of the Sakila-inspired database in a sub-package each, and the single-schema fixture beside it in the root-package layout.
+| Packages those generated jOOQ classes as a jar that downstream tests depend on: the fixture catalog, every schema of the Sakila-inspired database in a sub-package each, and the single-schema fixture beside it in the root-package layout. Its test-jar is the harness every test JVM reading those catalogs runs with, registered with the JUnit Platform: `FixtureCatalogFirst` initializes both catalogs before any test class runs, and `StallGuard` halts a test JVM that has stopped, after writing a thread dump.
 
 | `graphitron-sakila-service`
 | `@service` / `@externalField` / `@condition` implementations referenced from the example schemas (`FilmService`, `SampleQueryService`, ...). Compile-scope dep on `graphitron-sakila-db` for the jOOQ tables.

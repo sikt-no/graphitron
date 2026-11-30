@@ -137,6 +137,16 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- The fixture catalogs' test harness, which registers with the JUnit Platform:
+             FixtureCatalogFirst initializes the catalogs before any test class runs, and
+             StallGuard halts a test JVM that has stopped, after writing a thread dump. -->
+        <dependency>
+            <groupId>no.sikt</groupId>
+            <artifactId>graphitron-sakila-db</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
 
         <!--
           The fact-store harness, at test scope: the store's own lifetime, the writer level, and the

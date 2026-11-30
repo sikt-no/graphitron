@@ -45,6 +45,8 @@ class StoreClientBoundaryTest {
      * the shared store harness it captures with, and the classpath corpus a fact document is read
      * over, which is real Java compiled in {@code graphitron-sakila-service}: a case whose subject is
      * two classpath entries declaring one class name reads that document rather than restating it.
+     * The catalog's own harness is a test-scope edge too: it initializes the catalog before any test
+     * class runs and halts a test JVM that has stopped.
      *
      * <p>The generator is on neither list, at neither scope, and that is the point of the map being
      * exhaustive: what used to keep the edge alive was a handful of tests that needed a real build,
@@ -59,7 +61,8 @@ class StoreClientBoundaryTest {
         "graphitron-model", "compile",
         "graphitron-sakila-db", "test",
         "graphitron-sakila-service", "test",
-        "graphitron-model test-jar", "test");
+        "graphitron-model test-jar", "test",
+        "graphitron-sakila-db test-jar", "test");
 
     /** The language server's package: off limits in both trees, the module having no edge to it. */
     private static final String LSP_PACKAGE = "no.sikt.graphitron.lsp.";

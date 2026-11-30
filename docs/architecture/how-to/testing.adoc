@@ -335,11 +335,12 @@ Run with `mvn test -pl <module> -Plocal-db` in the web sandbox, or without the p
 
 No guard can tell a whole-table count from a filtered one, so review holds this rule. Running the execution tier at a higher class parallelism, or two runs at once against one server, surfaces a test that breaks it faster than CI hits the interleaving.
 
-*State the JVM shares, and no key splits.* Test classes run concurrently in one JVM, and some of what they share is a single value rather than rows: the default time zone or locale, a logger's level, a framework's static bookkeeping. No test can be resilient to another changing it, so a lock is the rule there, and only there:
+*State the JVM shares, and no key splits.* Test classes run concurrently in one JVM, and some of what they share is a single value rather than rows: the default time zone or locale, a logger's level, a framework's static bookkeeping. No test can be resilient to another changing it, so a lock is the rule for a value a test changes, and only there. A value no test changes, but whose first initialization is itself a race, is settled before any test runs instead:
 
-* A class that changes such a value puts back what it found, and takes `@ResourceLock` on a key every class changing that one value shares, held in a small holder class beside them with the reason (`QuarkusTestLock`, `EncoderLoggerLevelLock`).
+* A class that changes a shared value puts back what it found, and takes `@ResourceLock` on a key every class changing that one value shares, held in a small holder class beside them with the reason (`QuarkusTestLock`, `EncoderLoggerLevelLock`).
 * When the value is one every class reads, so there is no set of classes to share a key, the class that changes it is `@Isolated`: `CursorEncodingTest` sets the default time zone, which every capture reads.
 * A test reading what is logged to a logger the JVM shares keeps only the records it can name: those its own thread logged, or those naming a key only it uses. That is the rule above applied to a log, and needs no lock.
+* State whose first initialization races, and which every capture or emitted unit touches, so that neither a lock nor `@Isolated` fits, is initialized once per JVM before any class is prepared, by a named hook registered with the JUnit Platform. The fixture's jOOQ catalogs are the case: jOOQ builds an array of a generated enum by rendering the enum's name, which reaches the schema class, while the schema class holds every table, so `public.films_rated_any(mpaa_rating[])` puts a cycle in the catalog's class initialization. Two classes entering it from its two ends, one through `Tables` and one through `DefaultCatalog`, deadlock, and no timeout or deadlock detector sees it. `FixtureCatalogFirst`, in `graphitron-sakila-db`'s test-jar, initializes both catalogs through `DefaultCatalog` first, the order the generator's own path takes.
 
 State a key can split, rows above all, stays under the rule above; a lock there isolates a test the rule asks to be resilient (Alf, 2026-11-10).
 
@@ -451,6 +452,8 @@ while CI's test JVMs take the default share of the runner's memory. A heap regre
 H2's planner over a new view or join, passes locally and runs out of memory on CI. So a
 change that adds or reshapes views or joins over the path or occurrence relations runs the LSP tests
 at `-Xmx2g` as above before it is handed over.
+
+A test JVM that stops fails the build rather than holding it. `StallGuard`, in `graphitron-sakila-db`'s test-jar, halts a JVM that has sat idle for `graphitron.test.stallMinutes` (the root pom sets 10, and `-Dgraphitron.test.stallMinutes=0` turns it off) with no test finishing, or four times as long busy, after writing `target/surefire-reports/stall-<pid>.txt`: a `jcmd` thread dump first, the one dump that names a wait on another thread's class initialization, then the tests that started and did not finish. Surefire then reports a fork that ended without saying goodbye. Idle is what tells a hang from slowness, since a slow JVM is busy. In the build workflow, `.github/scripts/stall-dumps.sh` is the shell of each long step and covers every JVM, test or not: it dumps their threads into the log after 20 minutes without output and stops the build after 45, or when the job is cancelled or the step times out. The six modules whose tests read the fixture catalogs take the test-jar by name in their poms; a module that starts reading them takes it too.
 
 See `.claude/web-environment.md` for database setup prerequisites and the fixtures-jar footgun recovery.
 

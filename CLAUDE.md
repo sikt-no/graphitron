@@ -78,7 +78,7 @@ Reach for the deeper docs only when the task requires it:
 - Navigating the sealed variant hierarchy, classification taxonomy, or runtime extension points: `docs/architecture/index.adoc`.
 - Diagnosing build/test failures specific to the web sandbox: `.claude/web-environment.md`.
 
-**Footgun: catalog-jar clobber.** Omitting `-Plocal-db` silently empties the jOOQ catalog jar; pipeline tests then fail with `UnclassifiedType` / `NoSuchElement` / "table … could not be resolved" cascades. Recovery: rerun with `-Plocal-db`.
+**Footgun: catalog-jar clobber.** Omitting `-Plocal-db` silently empties the jOOQ catalog jar. A build that compiles `graphitron-sakila-db`'s tests then stops there, `package no.sikt.graphitron.rewrite.test.jooq does not exist`; one that skips test compilation (`-Pquick`) installs the empty jar, and pipeline tests downstream fail with `UnclassifiedType` / `NoSuchElement` / "table … could not be resolved" cascades. Recovery: rerun with `-Plocal-db`.
 
 **Sub-module gotcha (handled): reactor siblings.** Every graphitron goal, `generate` and `dev` among them, reads a reactor sibling from its own output: its `target/classes`, else its jar in `target`, in the place Maven put the module, falling back to the installed copy only where the sibling has no output. The workspace is every module under the outermost aggregator, so a class added to a sibling since its last `mvn install` is seen rather than refused as undeclared. See the "Multi-module projects" note in `docs/architecture/how-to/dev-loop-internals.adoc`.
 

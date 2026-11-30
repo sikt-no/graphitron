@@ -42,7 +42,9 @@ class StoreClientBoundaryTest {
      * The reactor edges this module may declare, by artifact and scope. Compile scope is the store's
      * generated query surface and the tree-sitter natives the parser loads; test scope is the
      * generated jOOQ catalog a fixture captures against, the service corpus whose classes a fixture
-     * reads as its classpath, and the shared store harness it captures with.
+     * reads as its classpath, the shared store harness it captures with, and the catalog's own
+     * harness, which initializes the catalog before any test class runs and halts a test JVM that
+     * has stopped.
      *
      * <p>The generator is on neither list, at neither scope. What used to keep the edge alive was a
      * handful of tests that needed a real build, and a test whose subject is the build and the
@@ -57,7 +59,8 @@ class StoreClientBoundaryTest {
         "graphitron-tree-sitter-natives", "compile",
         "graphitron-sakila-db", "test",
         "graphitron-sakila-service", "test",
-        "graphitron-model test-jar", "test");
+        "graphitron-model test-jar", "test",
+        "graphitron-sakila-db test-jar", "test");
 
     /** The MCP server's package: off limits in both trees, the module having no edge to it. */
     private static final String MCP_PACKAGE = "no.sikt.graphitron.mcp.";

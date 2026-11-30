@@ -101,6 +101,16 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- The fixture catalogs' test harness, which registers with the JUnit Platform:
+             FixtureCatalogFirst initializes the catalogs before any test class runs, and
+             StallGuard halts a test JVM that has stopped, after writing a thread dump. -->
+        <dependency>
+            <groupId>no.sikt</groupId>
+            <artifactId>graphitron-sakila-db</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
         <!--
           The classpath corpus, on graphitron-sakila-db's terms: real compiled Java for the code_
           gatherer to read, so a test about what a reading finds states a class rather than the rows

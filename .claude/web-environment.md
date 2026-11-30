@@ -136,7 +136,11 @@ A cascade of `*PipelineTest` / `GraphitronSchemaBuilderTest` failures with `Uncl
 `NoSuchElement`, or `table … could not be resolved in the jOOQ catalog` means the
 `graphitron-sakila-db` jar in `~/.m2` is missing `DefaultCatalog` — it was installed
 before the database was up, or re-installed without `-Plocal-db`. Don't bisect trunk; it's your
-local repo. Recover with:
+local repo. A build that compiles `graphitron-sakila-db`'s tests stops before installing such a jar:
+the harness in that module's test-jar names `DefaultCatalog`, so an empty catalog fails its test
+compile with `package no.sikt.graphitron.rewrite.test.jooq does not exist`, which means the same and
+takes the same recovery. The cascade follows a jar installed by a build that skipped test
+compilation (`-Pquick`, `-Dmaven.test.skip`), or one already in `~/.m2`. Recover with:
 
 ```bash
 mvn install -pl :graphitron-sakila-db -Plocal-db

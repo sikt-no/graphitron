@@ -34,6 +34,9 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <!-- StallGuard's bound, in idle minutes; surefire's systemPropertyVariables below say why. A
+             property, so -Dgraphitron.test.stallMinutes=0 on the command line turns the guard off. -->
+        <graphitron.test.stallMinutes>10</graphitron.test.stallMinutes>
 
         <version.org.jooq>3.20.11</version.org.jooq>
         <!-- Pinned exactly: a rendering change in a release would mark every emitted unit changed. -->
@@ -347,6 +350,17 @@
                                  be too late, StoreConsole verifies the bind at runtime and refuses to
                                  stay up when it cannot be confined. -->
                             <h2.bindAddress>127.0.0.1</h2.bindAddress>
+                            <!-- How long, in minutes, a test JVM may sit idle with no test finishing
+                                 before StallGuard (graphitron-sakila-db's test-jar) dumps its threads
+                                 and halts it; a JVM that stays busy gets four times as long. A hang
+                                 then fails the build in minutes, here and on CI alike. Set here so
+                                 every fork gets it with the rest of its JVM; an IDE run that takes
+                                 surefire's settings, as IntelliJ does by default, gets it too, and
+                                 0 turns the guard off (the property, set on the command line). Both
+                                 bounds sit below CI's stop after 45 silent minutes, so the JVM's own
+                                 report is written first; stall-dumps.sh dumps every JVM's threads
+                                 into the log after 20, and the build step's own limit is 90. -->
+                            <graphitron.test.stallMinutes>${graphitron.test.stallMinutes}</graphitron.test.stallMinutes>
                         </systemPropertyVariables>
                     </configuration>
                 </plugin>

@@ -77,6 +77,16 @@
             <artifactId>graphitron-sakila-db</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- The fixture catalogs' test harness, which registers with the JUnit Platform:
+             FixtureCatalogFirst initializes the catalogs before any test class runs, and
+             StallGuard halts a test JVM that has stopped, after writing a thread dump. -->
+        <dependency>
+            <groupId>no.sikt</groupId>
+            <artifactId>graphitron-sakila-db</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
         <!-- Sakila services (FilmService, SampleQueryService, ...) referenced by the schema's
              @service / @externalField directives. Compile scope so the generated fetchers can
              call them at runtime; -service's compile dep on -db transitively brings the jOOQ

@@ -19,6 +19,10 @@
         <db.username>postgres</db.username>
         <db.password>postgres</db.password>
         <db.driver>org.testcontainers.jdbc.ContainerDatabaseDriver</db.driver>
+        <!-- The tests here check the test harness, and this module's main code is the generated
+             fixture catalog, so a coverage figure for it would measure nothing and would add a
+             row of it to the published coverage page. -->
+        <jacoco.skip>true</jacoco.skip>
     </properties>
 
     <profiles>
@@ -60,6 +64,24 @@
                     <artifactId>jooq-codegen</artifactId>
                 </exclusion>
             </exclusions>
+        </dependency>
+
+        <!-- The harness the test-jar carries registers with the JUnit Platform, so it compiles
+             against the launcher API; surefire puts the launcher itself on every test run. -->
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 
@@ -281,6 +303,26 @@
                         <version>${version.testcontainers.postgresql}</version>
                     </dependency>
                 </dependencies>
+            </plugin>
+            <!--
+                A test-jar beside the catalog: the harness every test JVM that reads these catalogs
+                runs with, registered with the JUnit Platform. FixtureCatalogFirst initializes both
+                catalogs before any test class runs, since the generated classes hold an
+                initialization cycle that two test classes entering it from its two ends deadlock
+                on; StallGuard halts a test JVM that has stopped, with a thread dump, rather than
+                letting it hold the build. Each module that reads the catalogs in its tests takes
+                this jar by name in its own pom, so the harness a run carries can be read there.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
