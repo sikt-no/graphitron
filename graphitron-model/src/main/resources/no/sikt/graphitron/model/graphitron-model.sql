@@ -28051,12 +28051,18 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
                      JOIN graphitron_occurrence_producer_lift l
                        ON l.graph_name = o.graph_name AND l.coordinate = o.coordinate
                     WHERE o.graph_name = f.graph_name AND o.element_coordinate = f.coordinate)
+   -- The class as the graph resolves its name, the copy on the first entry of its classpath, as
+   -- the lift's candidates read it: another entry's class of that name holds nothing of this one.
    AND EXISTS (SELECT 1 FROM graphitron_result_class rc
-                  JOIN code_read_slot known ON known.class_name = rc.class_name
+                  JOIN code_graph_class gc ON gc.graph_name = rc.graph_name AND gc.class_name = rc.class_name
+                  JOIN code_read_slot known
+                    ON known.source_name = gc.source_name AND known.class_name = gc.class_name
                 WHERE rc.graph_name = p.graph_name AND rc.type_name = p.type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
+                     JOIN code_graph_class gc ON gc.graph_name = rc.graph_name AND gc.class_name = rc.class_name
                      JOIN code_read_slot cs
-                       ON cs.class_name = rc.class_name AND cs.slot_name = f.bound_name
+                       ON cs.source_name = gc.source_name AND cs.class_name = gc.class_name
+                      AND cs.slot_name = f.bound_name
                     WHERE rc.graph_name = p.graph_name AND rc.type_name = p.type_name
                       AND NOT EXISTS (SELECT 1 FROM store_graph_source gs
                                         JOIN sql_table et
@@ -28084,7 +28090,8 @@ SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
        c.class_name, 'occurrence-depth-defects'
   FROM (SELECT p.graph_name, p.type_name, p.field_name, rc.class_name,
                (SELECT COUNT(*) FROM code_read_slot s
-                 WHERE s.class_name = rc.class_name AND s.delivery = 'DIRECT' AND s.element_class IN (
+                 WHERE s.source_name = gc.source_name AND s.class_name = gc.class_name
+                   AND s.delivery = 'DIRECT' AND s.element_class IN (
                          SELECT mp.element_class FROM code_method_parameter mp
                            JOIN graphitron_call_parameter_table kt
                              ON kt.graph_name = p.graph_name AND kt.source_name = ps.method_source_name
@@ -28095,7 +28102,8 @@ SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
                             AND mp.method_name = ps.method_name AND mp.descriptor = ps.method_descriptor
                             AND kt.delivery = 'MANY')) AS found,
                (SELECT COUNT(*) FROM code_read_slot s
-                 WHERE s.class_name = rc.class_name AND s.delivery = 'MANY' AND s.element_class IN (
+                 WHERE s.source_name = gc.source_name AND s.class_name = gc.class_name
+                   AND s.delivery = 'MANY' AND s.element_class IN (
                          SELECT mp.element_class FROM code_method_parameter mp
                            JOIN graphitron_call_parameter_table kt
                              ON kt.graph_name = p.graph_name AND kt.source_name = ps.method_source_name
@@ -28111,11 +28119,13 @@ SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
           JOIN graphitron_result r
             ON r.graph_name = p.graph_name AND r.type_name = p.type_name AND r.shape = 'OBJECT'
           JOIN graphitron_result_class rc ON rc.graph_name = r.graph_name AND rc.type_name = r.type_name
+          JOIN code_graph_class gc ON gc.graph_name = rc.graph_name AND gc.class_name = rc.class_name
          WHERE (SELECT COUNT(*) FROM graphitron_result_class c2
                  WHERE c2.graph_name = r.graph_name AND c2.type_name = r.type_name) = 1
            -- Judged only where the store has read the class and its members, what it holds being
            -- unknown otherwise, as NO_KEY_FROM_PARENT's selection arm judges.
-           AND EXISTS (SELECT 1 FROM code_read_slot known WHERE known.class_name = rc.class_name)
+           AND EXISTS (SELECT 1 FROM code_read_slot known
+                        WHERE known.source_name = gc.source_name AND known.class_name = gc.class_name)
            -- A service whose keys reach no parameter is SOURCE_PARAMETER_MISSING's, not a fill's.
            AND EXISTS (SELECT 1 FROM graphitron_call_parameter_table kt
                         WHERE kt.graph_name = p.graph_name AND kt.source_name = ps.method_source_name
@@ -28264,8 +28274,12 @@ SELECT x.graph_name, d.source_name, d.source_line, d.source_column,
              OR x.parent_class IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
                                  WHERE rc.graph_name = x.graph_name AND rc.type_name = x.type_name
-                                   AND EXISTS (SELECT 1 FROM code_read_slot known
-                                                WHERE known.class_name = rc.class_name)
+                                   AND EXISTS (SELECT 1 FROM code_graph_class gc
+                                                 JOIN code_read_slot known
+                                                   ON known.source_name = gc.source_name
+                                                  AND known.class_name = gc.class_name
+                                                WHERE gc.graph_name = rc.graph_name
+                                                  AND gc.class_name = rc.class_name)
                                    AND (SELECT COUNT(*) FROM graphitron_result_class c2
                                          WHERE c2.graph_name = rc.graph_name
                                            AND c2.type_name = rc.type_name) = 1)))

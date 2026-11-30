@@ -14,8 +14,16 @@
 # FilmBlurb is nested in a film row and handed over as an object by FilmBlurbHolderService, and is
 # judged on the object: its description is a column and a component, so it draws nothing, but title
 # is a column only, so it is MEMBER_UNRESOLVED however the row reads it.
+#
+# Read over the corpus and the library, in that order, so a class name both declare is the
+# corpus's. Both declare a FilmKeyHolder: the corpus's holds a label, the library's a film record.
+# KeyHolder is the corpus's, so its film has nothing to take its keys from and draws the defect, as
+# under a holder declared once: the library's film member is in the store, but it is another class's
+# member and keys nothing here.
+extend schema @withConfiguration(classpath: "corpus-and-library-named")
 
 type Film @table(name: "film") { title: String, blurb: FilmBlurb }
+type KeyHolder { label: String, film: Film }
 type FilmBlurb { description: String, title: String }
 type FilmBlurbHolder { blurb: FilmBlurb }
 type FilmLookupPayload { title: String, film: Film }
@@ -41,6 +49,8 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.ComputingService", method: "compute"})
   blurbHolder(filmId: Int!): FilmBlurbHolder
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"})
+  keyHolder: KeyHolder
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeyHolder", method: "of"})
   schemaBEvents: SchemaBEventsPayload
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MultiSchemaEventsPayloadService", method: "schemaBEvents"})
 }
@@ -50,6 +60,16 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   NO_KEY_FROM_PARENT, FilmLookupPayload.film
   NO_KEY_FROM_PARENT, Holder.langs
   NO_KEY_FROM_PARENT, SchemaBEventsPayload.events
+  NO_KEY_FROM_PARENT, KeyHolder.film
+  """)
+
+# The name FilmKeyHolder is the corpus's class, the first entry declaring it, and the library's
+# class, which offers film, is in the store beside it.
+extend schema @assertEmpty(relation: "code_graph_class",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.services.FilmKeyHolder' AND source_name LIKE '%library-named%'")
+extend schema @assertContains(relation: "code_read_slot", where: "source_name LIKE '%library-named%'", rows: """
+  class_name,                                            slot_name
+  no.sikt.graphitron.rewrite.test.services.FilmKeyHolder, film
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
