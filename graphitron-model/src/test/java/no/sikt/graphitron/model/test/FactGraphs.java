@@ -219,6 +219,33 @@ public final class FactGraphs implements AutoCloseable {
         }
     }
 
+    /**
+     * Runs {@code body} over each store holding documents, with every statement its captures ran and
+     * the binds each first ran with, every document captured first and the store held while the body
+     * runs; unlike {@link #eachCaptureStatement}, a text several stores ran is handed over by each, with
+     * the store's key and how many graphs it holds, so a caller can choose the store to read it in.
+     */
+    public static void eachStoreCaptureStatements(StoreStatements body) {
+        var population = shared();
+        population.warm(population.paths());
+        for (var shard : population.shards.values()) {
+            shard.locked(() -> {
+                if (shard.store == null || shard.graphs.isEmpty()) {
+                    return null;
+                }
+                body.accept(shard.store.dsl(), shard.key.toString(), shard.graphs.size(),
+                    new java.util.TreeMap<>(shard.statements));
+                return null;
+            });
+        }
+    }
+
+    /** What {@link #eachStoreCaptureStatements} runs over one store. */
+    @FunctionalInterface
+    public interface StoreStatements {
+        void accept(DSLContext dsl, String store, int graphs, Map<String, List<Object>> statements);
+    }
+
     /** What {@link #eachCaptureStatement} runs over one store. */
     @FunctionalInterface
     public interface CaptureStatements {
