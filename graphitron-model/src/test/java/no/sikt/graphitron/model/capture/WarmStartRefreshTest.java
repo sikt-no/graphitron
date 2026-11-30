@@ -338,6 +338,7 @@ class WarmStartRefreshTest {
         CapturedStore.writeSource(tmp, SDL);
         var corpus = CapturedStore.withCatalog(CapturedStore.corpusOf(tmp), jooq);
         var analyzed = new java.util.concurrent.atomic.AtomicInteger();
+        var unsampled = new java.util.concurrent.CopyOnWriteArrayList<String>();
         var current = new String[1];
         // The catalog's entry on the classpath, as a build's compile classpath carries it: a catalog
         // no entry holds cannot be stamped, and reads as changed on every capture.
@@ -345,8 +346,12 @@ class WarmStartRefreshTest {
         var counting = new org.jooq.impl.DefaultExecuteListenerProvider(new org.jooq.ExecuteListener() {
             @Override
             public void executeStart(org.jooq.ExecuteContext ctx) {
-                if (String.valueOf(ctx.sql()).strip().toUpperCase().startsWith("ANALYZE")) {
+                String sql = String.valueOf(ctx.sql()).strip().toUpperCase();
+                if (sql.startsWith("ANALYZE")) {
                     analyzed.incrementAndGet();
+                    if (sql.startsWith("ANALYZE TABLE") && !sql.contains("SAMPLE_SIZE")) {
+                        unsampled.add(sql);
+                    }
                 }
             }
         });
@@ -364,6 +369,7 @@ class WarmStartRefreshTest {
             current[0] = "com.example.second";
             assertThat(capture.getAsInt()).as("a changed output package analyses again").isPositive();
             assertThat(capture.getAsInt()).as("and its stamp is the one compared next time").isZero();
+            assertThat(unsampled).as("a table analysed over every row it holds rather than a sample").isEmpty();
         }
     }
 

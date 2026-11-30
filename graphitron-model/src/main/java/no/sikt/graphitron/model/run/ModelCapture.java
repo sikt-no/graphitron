@@ -138,11 +138,20 @@ public final class ModelCapture {
     }
 
     /**
+     * The rows {@code ANALYZE TABLE} reads of a table, from its start in key order. H2's own default
+     * reads ten times as many, and in a store holding many graphs every changed table reaches it, so
+     * analysing grew with the store; a sample of this size keeps it flat and plans no worse, the key
+     * leading with the graph so that any prefix sample sees the first graphs alone.
+     */
+    static final int ANALYZE_SAMPLE = 1_000;
+
+    /**
      * Restates the statistics of the tables the capture changed since it last did, one
-     * {@code ANALYZE TABLE} each: the rest describe rows this reading did not touch. A whole-store
-     * {@code ANALYZE} would re-read every graph's rows in a store holding many, and would reset the
-     * partition column's declared selectivity on every table still empty, which a table it skips
-     * keeps. A store built without the write listener cannot say what changed, and is analysed whole.
+     * {@code ANALYZE TABLE} each over {@link #ANALYZE_SAMPLE} of its rows: the rest describe rows this
+     * reading did not touch. A whole-store {@code ANALYZE} would re-read every graph's rows in a
+     * store holding many, and would reset the partition column's declared selectivity on every table
+     * still empty, which a table it skips keeps. A store built without the write listener cannot say
+     * what changed, and is analysed whole.
      */
     private static void analyze(DSLContext dsl) {
         var changed = WriteTimes.takeChanged(dsl);
@@ -151,7 +160,7 @@ public final class ModelCapture {
             return;
         }
         for (var table : changed.get()) {
-            dsl.execute("ANALYZE TABLE \"" + table + "\"");
+            dsl.execute("ANALYZE TABLE \"" + table + "\" SAMPLE_SIZE " + ANALYZE_SAMPLE);
         }
     }
 
