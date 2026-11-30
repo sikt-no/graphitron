@@ -100,11 +100,14 @@ to the stage its own inputs end at: the argMapping pair defects' session, contex
 only early relations, their path codes read what `argmapping-landings` writes, and only the outbox
 check waits for `outbox` (Alf, 2026-11-14). A stage whose own run has to stay lean writes no defects: its codes go to a stage of their own
 straight after it, which writes nothing but those defects, as `occurrence-depth-defects` does for the
-depth loop's `occurrence-depths` (Alf, 2026-11-12). Every row carries `touched_at`, the instant of the
-reading that found it. Each stage's rows are swept by the stage they name: the gatherer, once its
-stages have run, deletes the rows its stages raised that the reading did not mark, and another
-gatherer's rows are never touched. A detail row names the stage that wrote it, which is the stage
-that raised its defect, and is swept the same way.
+depth loop's `occurrence-depths` (Alf, 2026-11-12). Until the defects move to stage tables, every row
+carries `touched_at`, the instant of the reading that found it. Each stage's rows are swept by the
+stage they name: the gatherer, once its stages have run, deletes the rows its stages raised that the
+reading did not mark, and another gatherer's rows are never touched. A detail row names the stage
+that wrote it, which is the stage that raised its defect, and is swept the same way. Once they move,
+no unchanged defect is stamped (Alf, 2026-11-29): each stage stages its defects and their details,
+merges them, and deletes the rows of its own stage the stage tables lack, a defect's details going
+with it by cascade, as `fact-model.adoc` describes for every stage-written relation.
 
 A stage that states a relation and refuses what the relation cannot hold decides once, in the
 relation's rule, and the defect is the stored relation's absence: the rule writes no row for a

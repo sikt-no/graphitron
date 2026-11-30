@@ -232,10 +232,15 @@ cannot arrive without somebody owning it.
 **A grain**, said as a sentence. One row per field, one row per foreign-key hop. If the sentence does
 not finish cleanly the relation is holding two facts.
 
-**A mark and a sweep.** This is what makes deletion work at all. A reading marks what it wrote and
-sweeps what it did not, so a thing removed from a corpus is removed from the store and
-`ON DELETE CASCADE` collects everything that hung off it. The sweep is the root of that collection:
-without it the cascade never fires, because nothing ever deletes the parent.
+**A sweep.** This is what makes deletion work at all. A reading deletes what it no longer states,
+so a thing removed from a corpus is removed from the store and `ON DELETE CASCADE` collects
+everything that hung off it. The sweep is the root of that collection: without it the cascade never
+fires, because nothing ever deletes the parent. A relation is swept one of two ways. Marked, the
+reading stamps every row it wrote and deletes the rows of its slice carrying another instant. Staged,
+which is where every stage-written relation is going (Alf, 2026-11-29), the stage computes its rows
+in a stage table, merges them in, writing only the rows that differ, and deletes the rows of its
+slice the stage table lacks; an unchanged reading writes nothing. A stage table is the writer's
+mechanism: it owes no owner, grain or sweep of its own, and is no relation to declare.
 
 So a deleted row unwinds everything downstream: an entry, and a derived relation, references what
 it hangs off `ON DELETE CASCADE`. An anchor is the exception. It establishes a new key and may
