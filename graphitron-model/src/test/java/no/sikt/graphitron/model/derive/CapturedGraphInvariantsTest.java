@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Function;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FEDERATION_KEY_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_LINK_ENTRY;
@@ -108,23 +107,23 @@ class CapturedGraphInvariantsTest {
     void coordinatesAgreeWithTheirAttributeRelations() {
         var disagreeing = new ArrayList<String>();
         var kinds = new TreeSet<String>();
-        eachGraph((dsl, graph) -> {
+        // Each store at once, its graphs told apart by the graph name every row leads with.
+        eachStore(dsl -> {
             PAIRS.forEach((name, pair) -> {
                 // A set operation joins its operand to the select it is called on, so each direction
                 // is built afresh rather than from one pair of selects.
-                dsl.fetch(pair.anchor().apply(graph).except(pair.attribute().apply(graph)))
-                    .forEach(row -> disagreeing.add(graph + " " + name + " anchor only: " + row.intoList()));
-                dsl.fetch(pair.attribute().apply(graph).except(pair.anchor().apply(graph)))
-                    .forEach(row -> disagreeing.add(graph + " " + name + " attribute only: " + row.intoList()));
+                dsl.fetch(pair.anchor().get().except(pair.attribute().get()))
+                    .forEach(row -> disagreeing.add(name + " anchor only: " + row.intoList()));
+                dsl.fetch(pair.attribute().get().except(pair.anchor().get()))
+                    .forEach(row -> disagreeing.add(name + " attribute only: " + row.intoList()));
             });
             kinds.addAll(dsl.selectDistinct(GRAPHQL_ELEMENT.ELEMENT_KIND).from(GRAPHQL_ELEMENT)
-                .where(GRAPHQL_ELEMENT.GRAPH_NAME.eq(graph)).fetch(GRAPHQL_ELEMENT.ELEMENT_KIND));
+                .fetch(GRAPHQL_ELEMENT.ELEMENT_KIND));
             // The schema block has no anchor to pair with; its one coordinate is ours, $schema.
-            dsl.select(GRAPHQL_ELEMENT.COORDINATE).from(GRAPHQL_ELEMENT)
-                .where(GRAPHQL_ELEMENT.GRAPH_NAME.eq(graph), GRAPHQL_ELEMENT.ELEMENT_KIND.eq(SCHEMA),
-                    GRAPHQL_ELEMENT.COORDINATE.ne("$schema"))
-                .fetch(GRAPHQL_ELEMENT.COORDINATE)
-                .forEach(coordinate -> disagreeing.add(graph + " schema element at " + coordinate));
+            dsl.select(GRAPHQL_ELEMENT.GRAPH_NAME, GRAPHQL_ELEMENT.COORDINATE).from(GRAPHQL_ELEMENT)
+                .where(GRAPHQL_ELEMENT.ELEMENT_KIND.eq(SCHEMA), GRAPHQL_ELEMENT.COORDINATE.ne("$schema"))
+                .fetch()
+                .forEach(row -> disagreeing.add(row.value1() + " schema element at " + row.value2()));
         });
         // Without an input object the field arm's two branches collapse to one and the split it
         // states cannot fail.
@@ -655,8 +654,12 @@ class CapturedGraphInvariantsTest {
     /** The supertype's kind for the schema block, the one element no anchor relation describes. */
     private static final String SCHEMA = "SCHEMA";
 
-    /** One anchor and the attribute relation it pairs with, each the graph's rows of one shape. */
-    private record Pair(Function<String, Select<Record>> anchor, Function<String, Select<Record>> attribute) {}
+    /**
+     * One anchor and the attribute relation it pairs with, each a store's rows of one shape, the graph
+     * name first.
+     */
+    private record Pair(java.util.function.Supplier<Select<Record>> anchor,
+                        java.util.function.Supplier<Select<Record>> attribute) {}
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static Select<Record> rows(Select<? extends Record> select) {
@@ -671,70 +674,69 @@ class CapturedGraphInvariantsTest {
 
     private static Map<String, Pair> pairs() {
         var pairs = new java.util.LinkedHashMap<String, Pair>();
+        var te = GRAPHQL_TYPE_ELEMENT;
+        var fe = GRAPHQL_FIELD_ELEMENT;
+        var ae = GRAPHQL_ARGUMENT_ELEMENT;
+        var ve = GRAPHQL_ENUM_VALUE_ELEMENT;
+        var de = GRAPHQL_DIRECTIVE_ELEMENT;
+        var dae = GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT;
         pairs.put("type", new Pair(
-            graph -> rows(select(GRAPHQL_TYPE_ELEMENT.TYPE_NAME).from(GRAPHQL_TYPE_ELEMENT)
-                .where(GRAPHQL_TYPE_ELEMENT.GRAPH_NAME.eq(graph))),
-            graph -> rows(select(GRAPHQL_TYPE.TYPE_NAME).from(GRAPHQL_TYPE)
-                .where(GRAPHQL_TYPE.GRAPH_NAME.eq(graph)))));
+            () -> rows(select(te.GRAPH_NAME, te.TYPE_NAME).from(te)),
+            () -> rows(select(GRAPHQL_TYPE.GRAPH_NAME, GRAPHQL_TYPE.TYPE_NAME).from(GRAPHQL_TYPE))));
         pairs.put("field", new Pair(
-            graph -> rows(select(GRAPHQL_FIELD_ELEMENT.TYPE_NAME, GRAPHQL_FIELD_ELEMENT.FIELD_NAME)
-                .from(GRAPHQL_FIELD_ELEMENT).where(GRAPHQL_FIELD_ELEMENT.GRAPH_NAME.eq(graph))),
-            graph -> rows(select(GRAPHQL_FIELD.TYPE_NAME, GRAPHQL_FIELD.FIELD_NAME)
-                .from(GRAPHQL_FIELD).where(GRAPHQL_FIELD.GRAPH_NAME.eq(graph)))));
+            () -> rows(select(fe.GRAPH_NAME, fe.TYPE_NAME, fe.FIELD_NAME).from(fe)),
+            () -> rows(select(GRAPHQL_FIELD.GRAPH_NAME, GRAPHQL_FIELD.TYPE_NAME, GRAPHQL_FIELD.FIELD_NAME)
+                .from(GRAPHQL_FIELD))));
         pairs.put("argument", new Pair(
-            graph -> rows(select(GRAPHQL_ARGUMENT_ELEMENT.TYPE_NAME, GRAPHQL_ARGUMENT_ELEMENT.FIELD_NAME,
-                    GRAPHQL_ARGUMENT_ELEMENT.ARGUMENT_NAME)
-                .from(GRAPHQL_ARGUMENT_ELEMENT).where(GRAPHQL_ARGUMENT_ELEMENT.GRAPH_NAME.eq(graph))),
-            graph -> rows(select(GRAPHQL_ARGUMENT.TYPE_NAME, GRAPHQL_ARGUMENT.FIELD_NAME,
-                    GRAPHQL_ARGUMENT.ARGUMENT_NAME)
-                .from(GRAPHQL_ARGUMENT).where(GRAPHQL_ARGUMENT.GRAPH_NAME.eq(graph)))));
+            () -> rows(select(ae.GRAPH_NAME, ae.TYPE_NAME, ae.FIELD_NAME, ae.ARGUMENT_NAME).from(ae)),
+            () -> rows(select(GRAPHQL_ARGUMENT.GRAPH_NAME, GRAPHQL_ARGUMENT.TYPE_NAME,
+                    GRAPHQL_ARGUMENT.FIELD_NAME, GRAPHQL_ARGUMENT.ARGUMENT_NAME)
+                .from(GRAPHQL_ARGUMENT))));
         pairs.put("enum value", new Pair(
-            graph -> rows(select(GRAPHQL_ENUM_VALUE_ELEMENT.TYPE_NAME, GRAPHQL_ENUM_VALUE_ELEMENT.VALUE_NAME)
-                .from(GRAPHQL_ENUM_VALUE_ELEMENT).where(GRAPHQL_ENUM_VALUE_ELEMENT.GRAPH_NAME.eq(graph))),
-            graph -> rows(select(GRAPHQL_ENUM_VALUE.TYPE_NAME, GRAPHQL_ENUM_VALUE.VALUE_NAME)
-                .from(GRAPHQL_ENUM_VALUE).where(GRAPHQL_ENUM_VALUE.GRAPH_NAME.eq(graph)))));
+            () -> rows(select(ve.GRAPH_NAME, ve.TYPE_NAME, ve.VALUE_NAME).from(ve)),
+            () -> rows(select(GRAPHQL_ENUM_VALUE.GRAPH_NAME, GRAPHQL_ENUM_VALUE.TYPE_NAME,
+                    GRAPHQL_ENUM_VALUE.VALUE_NAME)
+                .from(GRAPHQL_ENUM_VALUE))));
         pairs.put("directive", new Pair(
-            graph -> rows(select(GRAPHQL_DIRECTIVE_ELEMENT.DIRECTIVE_NAME)
-                .from(GRAPHQL_DIRECTIVE_ELEMENT).where(GRAPHQL_DIRECTIVE_ELEMENT.GRAPH_NAME.eq(graph))),
-            graph -> rows(select(GRAPHQL_DIRECTIVE.DIRECTIVE_NAME)
-                .from(GRAPHQL_DIRECTIVE).where(GRAPHQL_DIRECTIVE.GRAPH_NAME.eq(graph)))));
+            () -> rows(select(de.GRAPH_NAME, de.DIRECTIVE_NAME).from(de)),
+            () -> rows(select(GRAPHQL_DIRECTIVE.GRAPH_NAME, GRAPHQL_DIRECTIVE.DIRECTIVE_NAME)
+                .from(GRAPHQL_DIRECTIVE))));
         pairs.put("directive argument", new Pair(
-            graph -> rows(select(GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.DIRECTIVE_NAME,
-                    GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.ARGUMENT_NAME)
-                .from(GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT)
-                .where(GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.GRAPH_NAME.eq(graph))),
-            graph -> rows(select(GRAPHQL_DIRECTIVE_ARGUMENT.DIRECTIVE_NAME,
+            () -> rows(select(dae.GRAPH_NAME, dae.DIRECTIVE_NAME, dae.ARGUMENT_NAME).from(dae)),
+            () -> rows(select(GRAPHQL_DIRECTIVE_ARGUMENT.GRAPH_NAME, GRAPHQL_DIRECTIVE_ARGUMENT.DIRECTIVE_NAME,
                     GRAPHQL_DIRECTIVE_ARGUMENT.ARGUMENT_NAME)
-                .from(GRAPHQL_DIRECTIVE_ARGUMENT).where(GRAPHQL_DIRECTIVE_ARGUMENT.GRAPH_NAME.eq(graph)))));
+                .from(GRAPHQL_DIRECTIVE_ARGUMENT))));
         // The supertype against the six it generalises. This direction is the one no constraint
         // reaches: a foreign key refuses an anchor with no supertype row and nothing refuses a
         // supertype row no anchor claimed. The schema block is the supertype's seventh kind and has
         // no anchor of its own, so it is held apart below.
         pairs.put("element", new Pair(
-            graph -> rows(select(GRAPHQL_ELEMENT.COORDINATE, GRAPHQL_ELEMENT.ELEMENT_KIND)
+            () -> rows(select(GRAPHQL_ELEMENT.GRAPH_NAME, GRAPHQL_ELEMENT.COORDINATE, GRAPHQL_ELEMENT.ELEMENT_KIND)
                 .from(GRAPHQL_ELEMENT)
-                .where(GRAPHQL_ELEMENT.GRAPH_NAME.eq(graph), GRAPHQL_ELEMENT.ELEMENT_KIND.ne(SCHEMA))),
-            graph -> rows(select(GRAPHQL_TYPE_ELEMENT.COORDINATE, val("NAMED_TYPE").as("element_kind"))
-                    .from(GRAPHQL_TYPE_ELEMENT).where(GRAPHQL_TYPE_ELEMENT.GRAPH_NAME.eq(graph))
-                .unionAll(select(GRAPHQL_FIELD_ELEMENT.COORDINATE,
+                .where(GRAPHQL_ELEMENT.ELEMENT_KIND.ne(SCHEMA))),
+            () -> rows(select(te.GRAPH_NAME, te.COORDINATE, val("NAMED_TYPE").as("element_kind")).from(te)
+                .unionAll(select(fe.GRAPH_NAME, fe.COORDINATE,
                         when(GRAPHQL_TYPE.KIND.eq("INPUT_OBJECT"), val("INPUT_FIELD"))
                             .otherwise(val("FIELD")).as("element_kind"))
-                    .from(GRAPHQL_FIELD_ELEMENT)
+                    .from(fe)
                     .join(GRAPHQL_TYPE)
-                    .on(GRAPHQL_TYPE.GRAPH_NAME.eq(GRAPHQL_FIELD_ELEMENT.GRAPH_NAME))
-                    .and(GRAPHQL_TYPE.TYPE_NAME.eq(GRAPHQL_FIELD_ELEMENT.TYPE_NAME))
-                    .where(GRAPHQL_FIELD_ELEMENT.GRAPH_NAME.eq(graph)))
-                .unionAll(select(GRAPHQL_ARGUMENT_ELEMENT.COORDINATE, val("FIELD_ARGUMENT").as("element_kind"))
-                    .from(GRAPHQL_ARGUMENT_ELEMENT).where(GRAPHQL_ARGUMENT_ELEMENT.GRAPH_NAME.eq(graph)))
-                .unionAll(select(GRAPHQL_ENUM_VALUE_ELEMENT.COORDINATE, val("ENUM_VALUE").as("element_kind"))
-                    .from(GRAPHQL_ENUM_VALUE_ELEMENT).where(GRAPHQL_ENUM_VALUE_ELEMENT.GRAPH_NAME.eq(graph)))
-                .unionAll(select(GRAPHQL_DIRECTIVE_ELEMENT.COORDINATE, val("DIRECTIVE").as("element_kind"))
-                    .from(GRAPHQL_DIRECTIVE_ELEMENT).where(GRAPHQL_DIRECTIVE_ELEMENT.GRAPH_NAME.eq(graph)))
-                .unionAll(select(GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.COORDINATE,
-                        val("DIRECTIVE_ARGUMENT").as("element_kind"))
-                    .from(GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT)
-                    .where(GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.GRAPH_NAME.eq(graph))))));
+                    .on(GRAPHQL_TYPE.GRAPH_NAME.eq(fe.GRAPH_NAME))
+                    .and(GRAPHQL_TYPE.TYPE_NAME.eq(fe.TYPE_NAME)))
+                .unionAll(select(ae.GRAPH_NAME, ae.COORDINATE, val("FIELD_ARGUMENT").as("element_kind")).from(ae))
+                .unionAll(select(ve.GRAPH_NAME, ve.COORDINATE, val("ENUM_VALUE").as("element_kind")).from(ve))
+                .unionAll(select(de.GRAPH_NAME, de.COORDINATE, val("DIRECTIVE").as("element_kind")).from(de))
+                .unionAll(select(dae.GRAPH_NAME, dae.COORDINATE, val("DIRECTIVE_ARGUMENT").as("element_kind"))
+                    .from(dae)))));
         return java.util.Collections.unmodifiableMap(pairs);
+    }
+
+    /** Runs {@code body} over each store of the population, every document captured first. */
+    private static void eachStore(java.util.function.Consumer<DSLContext> body) {
+        FACTS.warm(FACTS.paths());
+        FACTS.eachStore((dsl, graphs) -> {
+            body.accept(dsl);
+            return null;
+        });
     }
 
     /** Runs {@code body} over each graph of the population, every document captured first. */
