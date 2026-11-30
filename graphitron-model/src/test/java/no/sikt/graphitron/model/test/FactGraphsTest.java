@@ -1,10 +1,13 @@
 package no.sikt.graphitron.model.test;
 
+import no.sikt.graphitron.model.run.GraphIdentity;
+import no.sikt.graphitron.model.run.ModelCapture;
 import org.jooq.exception.DataAccessException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -15,6 +18,7 @@ import java.util.concurrent.Future;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -193,6 +197,35 @@ class FactGraphsTest {
         assertThatThrownBy(() -> FACTS.readInline("fixture", INLINE_SDL, null,
                 graph -> graph.handle().dsl().deleteFrom(GRAPHITRON_FIELD).execute()))
             .isInstanceOf(DataAccessException.class);
+    }
+
+    /**
+     * A test whose subject writes is lent a pool store rather than opening one: the store an inline
+     * schema of its catalog and classpath lands in, with other graphs in it, writable under a graph
+     * name of its own, which the population's checks over every document's graph do not iterate.
+     */
+    @Test
+    @DisplayName("a lent store takes writes under a graph of its own, beside graphs the population keeps")
+    void aLentStoreTakesWritesUnderItsOwnGraph() {
+        // An inline read first, so the key's store exists and the lend shares it.
+        FACTS.readInline("fixture", INLINE_SDL, null, graph -> null);
+        long before = FactGraphs.population().inlineBoots(null, List.of());
+
+        String lent = FACTS.lend(null, List.of(), graph -> {
+            ModelCapture.writeGraph(graph.dsl(), new GraphIdentity(graph.graphName(), graph.directory()),
+                LocalDateTime.now());
+            assertThat(graph.dsl().fetchCount(STORE_GRAPH, STORE_GRAPH.GRAPH_NAME.eq(graph.graphName())))
+                .as("the write lands under the lent graph").isOne();
+            assertThat(graph.dsl().fetchCount(STORE_GRAPH))
+                .as("in a store holding other graphs").isGreaterThan(1);
+            return graph.graphName();
+        });
+
+        assertThat(FactGraphs.population().inlineBoots(null, List.of()) - before)
+            .as("the lend boots no store of its own").isZero();
+        assertThat(FACTS.eachStore((dsl, graphs) -> graphs).stream().flatMap(Set::stream).toList())
+            .as("the lent graph is not one of the documents' graphs the population's checks iterate")
+            .doesNotContain(lent);
     }
 
     @Test

@@ -94,10 +94,10 @@ import static org.jooq.impl.DSL.lower;
  * may or may not see.
  *
  * <p><b>Read-only.</b> A reader connects as the store's select-only database user, so a write from a
- * test is refused where it is issued. A test whose subject needs to write keeps a store of its own,
- * and captures its document into it by running its {@link Scenario} into
- * {@link CapturedStore#captureFolder}. A test that only counts what a read costs reads the
- * population through a handle whose configuration counts the statements it executes.
+ * test is refused where it is issued. A test whose subject needs to write is lent a pool store
+ * through {@link Reader#lend}: the store's writing connection, under its lock, under a graph name of
+ * its own that the population's checks do not iterate. A test that only counts what a read costs
+ * reads the population through a handle whose configuration counts the statements it executes.
  *
  * <p><b>Inline schemas.</b> Inline SDL is deprecated: a test's schema becomes a fact document. Until
  * it has, a test hands the SDL to {@link Reader#readInline}, and a helper to {@link #inline()}. The
@@ -416,6 +416,20 @@ public final class FactGraphs implements AutoCloseable {
             return Reader.answer(shard.inlineReader().read(dsl -> body.apply(
                 new InlineGraph(new StoreHandle(dsl, graphName), schema, registry))));
         });
+    }
+
+    /**
+     * Lends the store an inline graph of {@code catalog} and {@code classpath} lands in, writable,
+     * under a graph name of its own, and runs {@code body} over it holding the store's lock: a test
+     * whose subject writes takes a store from the pool rather than opening one. The graph is kept
+     * apart from the documents' as an inline graph is, so the population's checks do not iterate it;
+     * the store holds other graphs, so {@code body} scopes every write and read to its graph.
+     */
+    <T> T lend(CatalogInput catalog, List<ClasspathEntry> classpath, Function<LentGraph, T> body) {
+        var graphName = "lent-" + INLINE.incrementAndGet();
+        return holding(inlineKeyOf(graphName, catalog, classpath), shard -> body.apply(new LentGraph(
+            shard.lend(graphName, catalog, classpath, inlineDirectory(BALLAST + "-" + INLINE.incrementAndGet())),
+            graphName, inlineDirectory(graphName))));
     }
 
     private static TypeDefinitionRegistry registryOf(Path folder, String stem) {
@@ -740,6 +754,24 @@ public final class FactGraphs implements AutoCloseable {
             });
         }
 
+        /**
+         * The store, writable, with {@code graphName} held as an inline graph, booting it and
+         * capturing the ballast first if this is its first graph.
+         */
+        DSLContext lend(String graphName, CatalogInput catalog, List<ClasspathEntry> classpath,
+                        Path ballastFolder) {
+            return locked(() -> {
+                if (graphs.isEmpty() && inlineGraphs.isEmpty()) {
+                    boot();
+                    CapturedStore.captureInline(store.dsl(), ballastFolder, BALLAST, BALLAST, BALLAST_SDL,
+                        catalog, classpath);
+                    inlineGraphs.add(BALLAST);
+                }
+                inlineGraphs.add(graphName);
+                return store.dsl();
+            });
+        }
+
         boolean holdsInline(String graphName) {
             return locked(() -> inlineGraphs.contains(graphName));
         }
@@ -838,6 +870,13 @@ public final class FactGraphs implements AutoCloseable {
     public record FactGraph(StoreHandle handle, CapturedSchema schema) {}
 
     /**
+     * A store lent for writing, as {@link Reader#lend} hands it over: the store's writing
+     * connection, valid only inside the lend, the graph name the test writes under, and a directory
+     * of its own for any file it writes.
+     */
+    public record LentGraph(DSLContext dsl, String graphName, Path directory) {}
+
+    /**
      * An inline schema's graph as a read sees it: the handle scoped to the graph, valid only inside
      * the read that handed it out, what the capture built, and the registry of the one file the SDL
      * was written to, which a test comparing the written schema with a derived one reads.
@@ -904,6 +943,15 @@ public final class FactGraphs implements AutoCloseable {
         public <T> T readInline(String stem, String sdl, CatalogInput catalog,
                                 Function<InlineGraph, T> body) {
             return readInline(stem, sdl, catalog, List.of(), body);
+        }
+
+        /**
+         * Lends a pool store for writing, as {@link FactGraphs#lend} states: for a test whose subject
+         * writes, a store that already holds other graphs rather than one of its own. A null
+         * {@code catalog} is a run that declared no catalog.
+         */
+        public <T> T lend(CatalogInput catalog, List<ClasspathEntry> classpath, Function<LentGraph, T> body) {
+            return population().lend(catalog, classpath, body);
         }
 
         /** Captures every graph in {@code paths} not yet captured, in parallel across stores. */
