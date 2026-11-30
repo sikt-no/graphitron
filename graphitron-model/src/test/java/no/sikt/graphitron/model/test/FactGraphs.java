@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -89,9 +90,10 @@ import static org.jooq.impl.DSL.lower;
  * one catalog and one classpath per store keeps those rows the same in every store a graph can land
  * in, whichever classes ran first. The one exception is a mixed key {@link Reader#lendMixed} lends,
  * a store of its own for a test whose subject is graphs of several classpaths, which no document's
- * graph is captured into. A store's lock is fair, so a class asking for one graph waits for
- * the capture in progress rather than for a whole warm, which would otherwise take the lock back
- * between its graphs ahead of every waiter.
+ * graph is captured into. A store's lock is fair, so a class asking for a graph not yet captured
+ * waits for the capture in progress rather than for a whole warm, which would otherwise take the
+ * lock back between its graphs ahead of every waiter; a class asking for a graph already captured
+ * takes no part in the lock.
  * The count is a constant rather than read from {@code junit-platform.properties}, which a module
  * may or may not see.
  *
@@ -642,19 +644,28 @@ public final class FactGraphs implements AutoCloseable {
     /** A relation one stage wrote, its name in lower case as meta_stage_write spells it. */
     public record StageWrite(String stage, String relation) {}
 
-    /** One store and the graphs captured into it, every write under its fair lock. */
+    /**
+     * One store and the graphs captured into it, every write under its fair lock. A read of a graph
+     * already captured takes no part in that lock: the bookkeeping is held in synchronized
+     * collections, so a test reading a graph waits only while that graph is still to be captured,
+     * never behind the warm's capture of another; the read itself runs on a reader of its own,
+     * which H2 serves beside the writer.
+     */
     private final class Shard {
 
         private final ShardKey key;
         private final ReentrantLock lock = new ReentrantLock(true);
-        private GraphitronModelStore store;
+        /** Booted under the lock and read without it, a reader of a booted store needing none. */
+        private volatile GraphitronModelStore store;
         private Path home;
         /** Inline graphs held beside the documents', which the population's checks do not iterate. */
-        private final Set<String> inlineGraphs = new LinkedHashSet<>();
-        private final Map<String, CapturedSchema> graphs = new LinkedHashMap<>();
-        private final Map<String, Verification> verifications = new LinkedHashMap<>();
-        private final Map<String, Integer> captures = new LinkedHashMap<>();
-        private final Set<StageWrite> stageWrites = new LinkedHashSet<>();
+        private final Set<String> inlineGraphs = Collections.synchronizedSet(new LinkedHashSet<>());
+        /** The documents' graphs, a graph entered only once everything about it is recorded. */
+        private final Map<String, CapturedSchema> graphs = Collections.synchronizedMap(new LinkedHashMap<>());
+        private final Map<String, Verification> verifications =
+            Collections.synchronizedMap(new LinkedHashMap<>());
+        private final Map<String, Integer> captures = Collections.synchronizedMap(new LinkedHashMap<>());
+        private final Set<StageWrite> stageWrites = Collections.synchronizedSet(new LinkedHashSet<>());
 
         /** Each statement text this store's document captures ran, with the binds it first ran with. */
         private final Map<String, List<Object>> statements = new ConcurrentHashMap<>();
@@ -687,6 +698,10 @@ public final class FactGraphs implements AutoCloseable {
         }
 
         CapturedSchema ensure(String path, CorpusDocuments.Document document) {
+            var captured = graphs.get(path);
+            if (captured != null) {
+                return captured;
+            }
             return locked(() -> {
                 var schema = graphs.get(path);
                 if (schema != null) {
@@ -727,9 +742,9 @@ public final class FactGraphs implements AutoCloseable {
                     throw new IllegalStateException(path + " renders nothing to capture");
                 }
                 schema = built[0];
-                graphs.put(path, schema);
                 verifications.put(path, verification);
                 captures.merge(path, 1, Integer::sum);
+                graphs.put(path, schema);
                 return schema;
             });
         }
@@ -793,7 +808,7 @@ public final class FactGraphs implements AutoCloseable {
         }
 
         boolean holdsInline(String graphName) {
-            return locked(() -> inlineGraphs.contains(graphName));
+            return inlineGraphs.contains(graphName);
         }
 
         /** Whether the store still runs a statement. */
@@ -835,22 +850,32 @@ public final class FactGraphs implements AutoCloseable {
         }
 
         Map<String, Verification> verifications() {
-            return locked(() -> new LinkedHashMap<>(verifications));
+            synchronized (verifications) {
+                return new LinkedHashMap<>(verifications);
+            }
         }
 
         int captures(String path) {
-            return locked(() -> captures.getOrDefault(path, 0));
+            return captures.getOrDefault(path, 0);
         }
 
         Set<StageWrite> stageWrites() {
-            return locked(() -> new LinkedHashSet<>(stageWrites));
+            synchronized (stageWrites) {
+                return new LinkedHashSet<>(stageWrites);
+            }
         }
 
         Set<String> graphs() {
-            return locked(() -> new LinkedHashSet<>(graphs.keySet()));
+            synchronized (graphs) {
+                return new LinkedHashSet<>(graphs.keySet());
+            }
         }
 
         StoreReader reader() {
+            var booted = store;
+            if (booted != null) {
+                return booted.reader(new ReadBudget.Unbounded());
+            }
             return locked(() -> store.reader(new ReadBudget.Unbounded()));
         }
 
