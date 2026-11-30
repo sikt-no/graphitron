@@ -76,39 +76,6 @@ class DocumentStateCaptureTest {
     private static final String QUERY = "type Query { widgets: [Widget!]! }\n";
 
     /**
-     * The skip, and the reason it is safe: the scope already holds what the document states, so the
-     * reading leaves it alone rather than rewriting it to the same thing.
-     *
-     * <p>Asserted on the instant rather than on a row count, a rewrite to identical values being
-     * indistinguishable from a skip by any other measure. The rows keeping the first reading's
-     * instant is also the property the sweep has to tolerate: whatever else changes, a scope nobody
-     * marked must not be swept.
-     */
-    @Test
-    @DisplayName("a document whose bytes have not moved keeps the rows it already had")
-    void anUnchangedDocumentIsLeftAlone() {
-        run(dsl -> {
-            Path directory = temporaryDirectory();
-            write(directory, "widget.graphqls", WIDGET);
-            read(dsl, directory, FIRST);
-            var before = positions(dsl, directory, "widget.graphqls");
-
-            read(dsl, directory, SECOND);
-
-            assertThat(positions(dsl, directory, "widget.graphqls"))
-                .as("the rows are still there after a reading that had nothing to say about them")
-                .isEqualTo(before).isPositive();
-            assertThat(instants(dsl, directory, "widget.graphqls"))
-                .as("and they carry the reading that wrote them, not the one that skipped them")
-                .containsExactly(FIRST);
-            assertThat(claimedAt(dsl, directory, "widget.graphqls"))
-                .as("the claim dates the transcription too, a reading that performed none having"
-                    + " nothing to date")
-                .isEqualTo(FIRST);
-        });
-    }
-
-    /**
      * The skip is safe only because the stamp is written after the rows it vouches for. A reading
      * stopped between the source reading and the transcription, a cancelled build or a killed dev
      * session, leaves the claim vouching for nothing, so the next reading transcribes the document
@@ -165,39 +132,6 @@ class DocumentStateCaptureTest {
             assertThat(positions(dsl, directory, "query.graphqls"))
                 .as("the neighbour's edit, never stamped as transcribed, is read now")
                 .isGreaterThan(query);
-        });
-    }
-
-    /**
-     * A file the author deleted. It is not in the configuration any more, so a reading that walks
-     * only what the configuration names never reaches it and never sweeps it.
-     *
-     * <p>The source row goes too, and the order is the point: it is the provenance the rows hang
-     * on, so a reading that forgot it first would orphan them instead of removing them.
-     */
-    @Test
-    @DisplayName("a document the author deleted loses its rows and its source row")
-    void aDeletedDocumentLosesItsRows() {
-        run(dsl -> {
-            Path directory = temporaryDirectory();
-            write(directory, "widget.graphqls", WIDGET);
-            write(directory, "query.graphqls", QUERY);
-            read(dsl, directory, FIRST);
-            assertThat(positions(dsl, directory, "widget.graphqls")).isPositive();
-
-            delete(directory, "widget.graphqls");
-            read(dsl, directory, SECOND);
-
-            assertThat(positions(dsl, directory, "widget.graphqls"))
-                .as("the deleted file's positions are gone")
-                .isZero();
-            assertThat(dsl.fetchCount(STORE_SOURCE,
-                STORE_SOURCE.SOURCE_NAME.eq(name(directory, "widget.graphqls"))))
-                .as("and so is the row that said the corpus had ever read it")
-                .isZero();
-            assertThat(positions(dsl, directory, "query.graphqls"))
-                .as("the surviving file is untouched")
-                .isPositive();
         });
     }
 
@@ -347,14 +281,6 @@ class DocumentStateCaptureTest {
             .where(GRAPHQL_AST_ENTRY.GRAPH_NAME.eq(graph))
             .and(GRAPHQL_AST_ENTRY.SOURCE_NAME.eq(name(directory, file)))
             .fetch(GRAPHQL_AST_ENTRY.TOUCHED_AT);
-    }
-
-    /** When this graph last says it transcribed the file, off the claim rather than off the rows. */
-    private static LocalDateTime claimedAt(DSLContext dsl, Path directory, String file) {
-        return dsl.select(STORE_GRAPH_SOURCE.READ_AT).from(STORE_GRAPH_SOURCE)
-            .where(STORE_GRAPH_SOURCE.GRAPH_NAME.eq(graph))
-            .and(STORE_GRAPH_SOURCE.SOURCE_NAME.eq(name(directory, file)))
-            .fetchOne(STORE_GRAPH_SOURCE.READ_AT);
     }
 
     private static String name(Path directory, String file) {

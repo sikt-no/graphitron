@@ -43,3 +43,19 @@ extend schema @assertContains(relation: "graphql_type", rows: """
   Kept,        OBJECT, 1000000000
   Replacement, OBJECT, 1000000060
   """)
+
+# The graph's claim on each file is dated by the reading that last transcribed it: the untouched
+# file keeps the first reading's instant, the rewritten one takes the second's.
+extend schema @expectEquals(relation: "store_graph_source", where: """
+  source_name LIKE '%a-second-reading.a.graphqls'
+  """, rows: """
+  read_at
+  1000000000
+  """)
+
+extend schema @expectEquals(relation: "store_graph_source", where: """
+  source_name LIKE '%a-second-reading.b.graphqls'
+  """, rows: """
+  read_at
+  1000000060
+  """)

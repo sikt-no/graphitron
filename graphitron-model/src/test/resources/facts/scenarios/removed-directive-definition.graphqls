@@ -47,3 +47,26 @@ extend schema @assertAbsent(relation: "graphql_directive_argument", rows: """
   directive_name
   shelf
   """)
+
+# The file itself is gone at the last reading, so everything the corpus held of it goes too: its
+# positions, the graph's claim on it, and the source row that said the corpus had ever read it, no
+# other graph reading it. The anchor's file, untouched, keeps its rows.
+extend schema @assertEmpty(relation: "graphql_ast_entry", where: """
+  source_name LIKE '%removed-directive-definition.r.graphqls'
+  """)
+
+extend schema @assertEmpty(relation: "store_graph_source", where: """
+  source_name LIKE '%removed-directive-definition.r.graphqls'
+  """)
+
+extend schema @assertAbsent(relation: "store_source", where: """
+  source_name LIKE '%removed-directive-definition.r.graphqls'
+  """, rows: """
+  source_kind
+  SCHEMA_FILE
+  """)
+
+extend schema @assertContains(relation: "graphql_type", rows: """
+  type_name
+  FactAnchor
+  """)
