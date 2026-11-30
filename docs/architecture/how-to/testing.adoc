@@ -207,14 +207,31 @@ path is referenced by the manual and by assertion files, and a move updates them
 
 === Keep a store of your own only for a reason
 
-A test that writes, times or fails a store, that captures a document under a configuration or a
-classpath its scenario does not state, or that puts graphs of two classpaths in one store, captures
-into a store it owns. Everything else reads the shared population.
+Writing is no reason for a store of one's own: a test may write to a store it receives from the pool
+(Alf, 2026-11-30). A test whose subject writes is lent one, `FACTS.lend(catalog, classpath, ...)`,
+under a graph name of its own that the population's checks do not iterate, and scopes every write and
+read to that graph. A test whose subject is graphs of more than one classpath reading shared entries
+in one store is lent a store under a mixed key, `FACTS.lendMixed(key, catalog, ...)`: a pool key for
+graphs of more than one classpath, each key a store of its own that no document's graph lands in, so
+a test that orders its graphs keys the order (Alf, 2026-11-30).
 
-Inline SDL is deprecated: a test's schema becomes a fact document the population captures, and an
-inline read moves onto one (Alf, 2026-11-14). A search for a test that needs a store of its own
-found none, so the exceptions above are to be shown case by case rather than assumed, and the
-population, which keeps every store, is where their number and reuse are managed.
+What is left for a store a test owns, each a subject no pool store can serve:
+
+* the store's own lifecycle as a file: opening it, a second handle, a lock another process or
+  connection holds, compaction, the reaper (`PersistentStoreTest`);
+* DDL on the schema, such as dropping an index, which commits and changes every later reader's plans
+  (`RulePlanGateTest`, whose plan gates read the same capture because a plan follows row counts that
+  a crowded store would change);
+* a classpath whose bytes change between two readings, which no classpath fixture can state and whose
+  code rows would land beside every graph of a pool store (`WarmStartRefreshTest`'s retention and
+  uncrawled-source cases);
+* a capture that fails at parse, which leaves nothing a document could be read from
+  (`DiagnosticFactsTest`'s parse case).
+
+Everything else reads the shared population or is lent a store from it. Inline SDL is deprecated: a
+test's schema becomes a fact document the population captures, and an inline read moves onto one
+(Alf, 2026-11-14). The population, which keeps every store, is where their number and reuse are
+managed.
 
 === What is not an example
 
@@ -374,7 +391,7 @@ There is a harness per subject, and a structural guard (`StoreFixtureGuardTest`)
 
 | What the store holds for an example, and what a reader makes of it, a relation's algebra included
 | `FactGraphs` (`graphitron-model` test-jar), the default
-| A fact document's graph, captured once for the run whichever test asks first and handed over through a connection that can only select: `FactGraphs.reader()` as an extension, then `read(path, graph -> ...)`. A view's rows are claimed in the document that draws them; a check constraint is claimed by the document whose example would break it. A class that reads every document's graph carries `@ReadsWholePopulation`, which runs it after every other class and starts capturing the population as the run starts.
+| A fact document's graph, captured once for the run whichever test asks first and handed over through a connection that can only select: `FactGraphs.reader()` as an extension, then `read(path, graph -> ...)`. A test whose subject writes is lent a pool store through `lend`, or `lendMixed` for graphs of more than one classpath. A view's rows are claimed in the document that draws them; a check constraint is claimed by the document whose example would break it. A class that reads every document's graph carries `@ReadsWholePopulation`, which runs it after every other class and starts capturing the population as the run starts.
 
 | The store's lifetime alone
 | `FactStores` (`graphitron-model` test-jar)
@@ -384,9 +401,9 @@ There is a harness per subject, and a structural guard (`StoreFixtureGuardTest`)
 | `FactWriters` (`graphitron-model` test-jar)
 | The four shipped writers by name, over a store you opened from `FactStores` and a graph identity given as a name and a directory. A sibling of the capture harness rather than something under it: a writer test has no capture to run, and a captured fixture would have put rows in front of the assertion that the writer did not write.
 
-| A store of one's own: a test that writes, times or fails a store, or captures a document under a configuration or classpath its scenario does not state
+| A store of one's own: the store's lifecycle as a file, DDL on the schema, a classpath whose bytes change between readings, or a capture that fails at parse (<<Keep a store of your own only for a reason>>)
 | `CapturedStore` (`graphitron-model` test-jar)
-| A real capture over a document into a store the test owns, with named arms saying what each capture's inputs are; `CapturedStore.captureFolder` runs a document's rendered scenario as the population does. Below the line with the capture it drives, so a client can take it without taking the generator. Every other store-backed test reads `FactGraphs` instead.
+| A real capture over a document into a store the test owns, with named arms saying what each capture's inputs are; `CapturedStore.captureFolder` runs a document's rendered scenario as the population does. Below the line with the capture it drives, so a client can take it without taking the generator. Every other store-backed test reads `FactGraphs`, or is lent a store from it, instead.
 
 | A generator run whose schema is still inline
 | `CapturedGraphs` (`graphitron-model` test-jar)
