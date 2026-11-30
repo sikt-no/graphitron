@@ -1,11 +1,13 @@
 # configuration-sweep, read in steps: each @withFacts writes the files of one reading, the clock
-# moving between readings, and the claims after it check what that reading left.
+# moving between readings, and the claims after it check what that reading left. A setting the
+# configuration stops stating goes on the next capture, the supergraph membership among them.
 
 extend schema @withConfiguration(
   tenantColumn: "tenant_id",
   maxAllowedPageSize: 1000,
   sessionState: true,
-  sessionHandle: "com.example.Identity"
+  sessionHandle: "com.example.Identity",
+  supergraph: "checkout"
 )
 
 extend schema @withFacts(docs: [
@@ -27,6 +29,11 @@ extend schema @expectEquals(relation: "store_graph_session_handle", rows: """
   com.example.Identity, 1000000000
   """)
 
+extend schema @expectEquals(relation: "store_graph_supergraph", rows: """
+  supergraph_name
+  checkout
+  """)
+
 extend schema @tick(ms: 60000)
 
 extend schema @withConfiguration(
@@ -41,6 +48,8 @@ extend schema @assertEmpty(relation: "store_graph_tenant_column")
 extend schema @assertEmpty(relation: "store_graph_max_allowed_page_size")
 
 extend schema @assertEmpty(relation: "store_graph_session_handle")
+
+extend schema @assertEmpty(relation: "store_graph_supergraph")
 
 extend schema @expectEquals(relation: "store_graph_session_supplied", rows: """
   touched_at

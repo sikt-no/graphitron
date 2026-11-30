@@ -72,6 +72,11 @@ class FactSchemaGateTest {
     @org.junit.jupiter.api.extension.RegisterExtension
     static final FactStores.ClassStore STORE = FactStores.perClass();
 
+    /** The pool, which lends the case that writes a store of its own graph. */
+    @org.junit.jupiter.api.extension.RegisterExtension
+    static final no.sikt.graphitron.model.test.FactGraphs.Reader FACTS =
+        no.sikt.graphitron.model.test.FactGraphs.reader();
+
     /**
      * The slice the supergraph case captures under each graph: extended types, both field
      * families, and repeated applications, so each graph's partition holds rows beside its
@@ -797,82 +802,34 @@ class FactSchemaGateTest {
     }
 
     /**
-     * The supergraph declaration's enforcer, extending the fusion fixture above because the claim it
-     * pins is about several graphs in one store. Three graphs, two declaring one supergraph and one
-     * declaring nothing: the membership rows round-trip through capture, the peer question asked at
-     * the SQL level (a self-join over {@code supergraph_name}) returns exactly the declared sibling
-     * for each of the two and nothing for the third, and the presence semantics are pinned where the
-     * join holds them, a graph without a row grouping with nothing.
-     *
-     * <p>The presence semantics are pinned at the SQL level rather than through a view on purpose: no
-     * view lands ahead of its reader, and the peer surface's projection is that reader item's design
-     * space. What this case owes it is that the join it will be built on already behaves.
+     * A diagnostics preamble written after a capture leaves the graph's supergraph membership as
+     * the capture stated it, so a compile-facts run can neither erase nor invent membership. That
+     * the capture states it for a graph that declares one and for no other, and that a capture
+     * without the declaration drops it, is configuration's and configuration-sweep's to claim; this
+     * case writes, so it is lent a pool store.
      */
     @Test
-    @DisplayName("declared supergraph membership scopes the peer set, and absence groups with nothing")
-    void supergraphMembershipScopesThePeerSet(@TempDir Path tmp) throws java.io.IOException {
-        Path aDir = java.nio.file.Files.createDirectories(tmp.resolve("a"));
-        Path bDir = java.nio.file.Files.createDirectories(tmp.resolve("b"));
-        Path loneDir = java.nio.file.Files.createDirectories(tmp.resolve("lone"));
-        try (var store = GraphitronModelStore.open()) {
-            captureUnder(store, "a", aDir, "checkout-supergraph");
-            captureUnder(store, "b", bDir, "checkout-supergraph");
-            captureUnder(store, "lone", loneDir, null);
-
-            assertThat(store.dsl().select(STORE_GRAPH_SUPERGRAPH.GRAPH_NAME,
-                    STORE_GRAPH_SUPERGRAPH.SUPERGRAPH_NAME)
-                .from(STORE_GRAPH_SUPERGRAPH).orderBy(STORE_GRAPH_SUPERGRAPH.GRAPH_NAME).fetch())
-                .as("only graphs with a declared supergraph are registered")
-                .extracting(r -> r.value1() + "->" + r.value2())
-                .containsExactly("a->checkout-supergraph", "b->checkout-supergraph");
-
-            assertThat(peersOf(store, "a")).containsExactly("b");
-            assertThat(peersOf(store, "b")).containsExactly("a");
-            assertThat(peersOf(store, "lone"))
-                .as("a graph with no row has no row to join, so it groups with nothing and two "
-                    + "standalone graphs never group by accident")
-                .isEmpty();
-
-            // The write path's two directions. A diagnostics preamble after capture leaves the
-            // declaration standing, so a compile-facts run can neither erase nor invent membership...
-            new no.sikt.graphitron.model.diagnostics.BuildWarningFacts(
-                store.dsl(), new GraphIdentity("a", aDir)).write(java.util.List.of());
-            assertThat(peersOf(store, "a"))
-                .as("a diagnostics preamble never touches the relation").containsExactly("b");
-
-            // ...and a warm recapture without the declaration leaves none, removal propagating
-            // through the ownership-scoped clear with no both-arms upsert subtlety to get wrong.
-            CapturedStore.writeSource(aDir, FIXTURE);
-            CapturedStore.capture(store.dsl(), new GraphIdentity("a", aDir),
-                CapturedStore.corpusOf(aDir), null);
-            assertThat(store.dsl().select(STORE_GRAPH_SUPERGRAPH.GRAPH_NAME)
-                .from(STORE_GRAPH_SUPERGRAPH).fetch(0, String.class))
-                .as("a pom that drops the element leaves no row on the next capture")
-                .containsExactly("b");
-        }
-    }
-
-    private static void captureUnder(GraphitronModelStore store, String graphName, Path dir,
-                                     String supergraph) {
+    @DisplayName("a diagnostics preamble leaves the supergraph membership the capture stated")
+    void aDiagnosticsPreambleLeavesTheSupergraphMembership() {
         var config = new SubjectConfig(java.util.Optional.empty(), java.util.Optional.empty(),
-            java.util.Optional.ofNullable(supergraph), java.util.Optional.empty(),
+            java.util.Optional.of("checkout-supergraph"), java.util.Optional.empty(),
             java.util.Optional.empty(), no.sikt.graphitron.model.lint.LintConfig.empty(),
             no.sikt.graphitron.model.config.SessionStateConfig.none(),
             java.util.OptionalInt.empty());
-        CapturedStore.writeSource(dir, FIXTURE);
-        CapturedStore.capture(store.dsl(), new GraphIdentity(graphName, dir), config, null);
-    }
-
-    /** The peer set as the store spells it: a self-join over supergraph_name between non-null values. */
-    private static java.util.List<String> peersOf(GraphitronModelStore store, String graphName) {
-        var mine = STORE_GRAPH_SUPERGRAPH.as("mine");
-        var theirs = STORE_GRAPH_SUPERGRAPH.as("theirs");
-        return store.dsl().select(theirs.GRAPH_NAME)
-            .from(mine).join(theirs).on(theirs.SUPERGRAPH_NAME.eq(mine.SUPERGRAPH_NAME))
-            .where(mine.GRAPH_NAME.eq(graphName))
-            .and(theirs.GRAPH_NAME.ne(mine.GRAPH_NAME))
-            .orderBy(theirs.GRAPH_NAME)
-            .fetch(0, String.class);
+        FACTS.lend(null, java.util.List.of(), graph -> {
+            var identity = new GraphIdentity(graph.graphName(), graph.directory());
+            CapturedStore.writeSource(graph.directory(), FIXTURE);
+            CapturedStore.capture(graph.dsl(), identity, config, null);
+            new no.sikt.graphitron.model.diagnostics.BuildWarningFacts(graph.dsl(), identity)
+                .write(java.util.List.of());
+            assertThat(graph.dsl().select(STORE_GRAPH_SUPERGRAPH.SUPERGRAPH_NAME)
+                    .from(STORE_GRAPH_SUPERGRAPH)
+                    .where(STORE_GRAPH_SUPERGRAPH.GRAPH_NAME.eq(graph.graphName()))
+                    .fetch(0, String.class))
+                .as("a diagnostics preamble never touches the relation")
+                .containsExactly("checkout-supergraph");
+            return null;
+        });
     }
 
     /** The graph's {@code store_graph} row. */
