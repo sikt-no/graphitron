@@ -191,7 +191,7 @@ Question 2 fails on two points. Each is a decision the implementer would have to
    - **List terms:** a list term is another comparison inside the shared `EXISTS`.
    - **List elements:** a call on a list element reached over a path is refused with a new `LIST_ELEMENT_CONDITION_OVER_PATH_UNSUPPORTED`. That comes after a check that no such shape works on trunk today.
    - **Presence guard:** now spelled out per case, including the empty-list half, and the Tests section covers it.
-   - **Open for Alf or Filip:** no `docs/architecture/` page says whether the old two-`EXISTS` node-id semantics was intended. The architect flagged that as theirs to rule on, and the spec takes the merge.
+   - **Ruled:** Filip ruled on 2026-11-30 to merge node ids too, as the spec proposes. The ruling is recorded in `docs/architecture/reference/code-generation-triggers.adoc` § "Paths on arguments and input fields". When the implementation lands, the manual's `condition.adoc` follows it in the same commit, as that page's rule requires.
 
 The store-capture claims ("for all five, `graphitron_occurrence_condition` holds the call at `bound = public.address`") rest on the author's probe. This review did not rerun it. What the review checked is that `OccurrenceConditions` writes a condition for each table its occurrence binds, which is consistent with the probe.
 
