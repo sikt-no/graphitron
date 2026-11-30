@@ -41,6 +41,19 @@ class StageRosterGateTest {
 
     private static final String GATHERER = GraphitronAstCapture.GATHERER;
 
+    /**
+     * The two rosters below are every stage there is: a stage row of a third gatherer would name a
+     * class no roster check compares with the code, so a renamed or deleted one would go unnoticed.
+     */
+    @Test
+    @DisplayName("every stage row belongs to a gatherer whose roster is checked against its code")
+    void everyStageRowIsOnACheckedRoster() {
+        ThreadConfinedStore.run(dsl -> assertThat(dsl.selectDistinct(META_STAGE.GATHERER_NAME)
+                .from(META_STAGE).fetch(META_STAGE.GATHERER_NAME))
+            .as("gatherers with stage rows; a new one gets a roster check here")
+            .containsExactlyInAnyOrder(GATHERER, CodeCapture.GATHERER));
+    }
+
     @Test
     @DisplayName("the graphitron gatherer runs the stages its roster states, in the roster's order")
     void theRosterIsWhatTheGathererRuns() {
