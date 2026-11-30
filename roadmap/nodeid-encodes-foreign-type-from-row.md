@@ -42,3 +42,15 @@ The need comes from FS's `hendelseslogg` (sikt-no/graphitron#587): it records ev
 
 - A fact document with a `@table` type holding such a field, pinning the captured entry and its resolved columns; the refusals of step 3 as defect rows.
 - An execution test: the field returns exactly the id a node of that `typeId` and key encodes to (compared with the encoder's output for a local node over the same key values), `null` when a key column is `null`, and one value per row of a list without an extra query.
+
+## Reviewer findings
+
+Spec → Ready review (session_01WkW2JEx1vP9zaxfdD1U8o5), 2026-11-30: request revisions, question 2.
+
+Question 1 holds: a `@table` type's field can hand out the node id another subgraph issues for an entity, from key columns on its own row, so an event log names a deleted entity by the id its consumers know. Every relation, class and page the plan names exists as named (`graphitron_ast_node_id_entry`, `COLUMN_UNRESOLVED`, `graphitron_node`, `NodeIdEncoderQuery`, `nodeId.adoc`, `node.adoc` § Constraints, `federation-keys.adoc`).
+
+1. **Where the binding is stated is unsaid, and the relation an output `@nodeId` lands in today cannot hold it.** `graphitron_occurrence_node_id` carries `node_type_name NOT NULL` with a foreign key into `graphitron_node_keycolumn`: every row is a local node's key column. A foreign `typeId:` has no node, so its field is no row there. The plan should name the stored shape: a sibling relation (the occurrence, the `typeId`, and its key columns by position on the parent's table), or a widening of that one with what it costs every reader that relies on the key column foreign key. The emitter reads whichever it is, and nothing else.
+2. **The encoding the emission reuses is per node type.** `NodeIdEncoderQuery` draws one row per `graphitron_node`, and the helpers it feeds are named by type (`NodeIdHelperNames.encode(nodeTypeName)`). A foreign `typeId` has no type, so there is no `encode<TypeName>` to call. Step 4 should say what is emitted instead: a helper per foreign `typeId` and key shape, which the encoder query would then read from the relation in finding 1, or a call to the codec the helpers are built on. Either keeps "the same bytes", which the execution test pins, but the plan must pick one, since it decides what `NodeIdEncoder` generates.
+3. **`keyColumns:` is a list, and the capture step says only "beside the existing entries".** `graphitron_ast_node_id_entry` holds one row per application with `node_type_ref`. Say whether `typeId:` is a column there and the key columns an entry relation of their own, keyed by position, as the other list arguments' entries are; the resolution step ("like any column reference") then names the relation it resolves into.
+
+Ready once the plan names the relation a foreign binding is stated in, what is emitted to encode it, and how the key-column list is captured.
