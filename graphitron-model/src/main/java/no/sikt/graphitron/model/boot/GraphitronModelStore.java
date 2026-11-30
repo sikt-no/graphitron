@@ -3,6 +3,7 @@ package no.sikt.graphitron.model.boot;
 import no.sikt.graphitron.model.boot.StoreReaper.Reaped;
 import no.sikt.graphitron.model.catalog.GraphPartition;
 import no.sikt.graphitron.model.rules.RuleText;
+import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.sink.WriteTimes;
 import org.h2.jdbcx.JdbcDataSource;
 import org.jooq.DSLContext;
@@ -368,6 +369,7 @@ public final class GraphitronModelStore implements AutoCloseable {
         try {
             Connection connection = connect(url);
             if (stampMatches(connection)) {
+                markInterrupted(directory, connection);
                 markUsed(directory);
                 return new GraphitronModelStore(connection, directory, false, url, reaped);
             }
@@ -652,6 +654,22 @@ public final class GraphitronModelStore implements AutoCloseable {
         } catch (RuntimeException e) {
             return location;
         }
+    }
+
+    /**
+     * Records the captures a process that has ended left unfinished, where this open is the first
+     * handle on the file. One process holds a file-backed store at a time and every handle in it is
+     * counted, so the first handle has no live capture beside it; done under the file's count, which
+     * keeps another handle in this process from being reserved, and so from beginning a capture,
+     * until it is done.
+     */
+    private static void markInterrupted(Path location, Connection connection) {
+        OPEN_HANDLES.computeIfPresent(handleKey(location), (key, held) -> {
+            if (held == 1) {
+                Progress.interrupted(DSL.using(connection, SQLDialect.H2));
+            }
+            return held;
+        });
     }
 
     /** Reserves a handle on {@code location}, which {@link #release} gives back. */

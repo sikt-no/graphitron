@@ -177,6 +177,8 @@ class StoreOutOfBudgetTest {
                     case StoreAnswer.OutOfBudget<String> expired -> expired.sql();
                     case StoreAnswer.Answered<String> unexpected -> throw new AssertionError(
                         "the runaway relation was read to completion: " + unexpected.value());
+                    case StoreAnswer.Unfinished<String> unexpected -> throw new AssertionError(
+                        "the fixture's graph read as mid-capture: " + unexpected);
                 };
 
                 var warns = recorded.list.stream()

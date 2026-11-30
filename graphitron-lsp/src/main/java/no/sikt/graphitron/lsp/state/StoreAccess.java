@@ -10,9 +10,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 /**
@@ -170,23 +173,33 @@ public final class StoreAccess implements AutoCloseable {
      * reader: it is read once per triggering event, not once per answer.
      */
     public <R> StoreAnswer<R> readingSessionGraph(StoreRead read, Function<StoreHandle, R> reading) {
-        return warned(read, sessionWide.read(dsl -> reading.apply(new StoreHandle(dsl, graphName))));
+        return warned(read,
+            sessionWide.read(graphName, dsl -> reading.apply(new StoreHandle(dsl, graphName))));
     }
 
     /**
      * The membership resolution both document-keyed doors share, with the reader passed in rather
      * than picked here: which reader answers is the door's decision, and the resolution is the same
      * either way.
+     *
+     * <p>Guarded by the graphs the documents resolve to, read in the same snapshot as the answer:
+     * the resolution runs first and names them, and while any of their captures is unfinished the
+     * read answers that rather than reading half a graph.
      */
     private <R> StoreAnswer<R> resolving(
         StoreRead read, StoreReader reader, Collection<String> sourceNames,
         Function<DocumentHandles, R> answer
     ) {
-        return warned(read, reader.read(dsl -> {
-            var resolved = SourceGraph.ofAll(dsl, sourceNames);
-            return answer.apply(sourceName -> Optional.ofNullable(resolved.get(sourceName))
-                .flatMap(graph -> handleFor(dsl, graph)));
-        }));
+        var resolved = new AtomicReference<Map<String, StoreHandle>>();
+        return warned(read, reader.read(
+            dsl -> {
+                var handles = new HashMap<String, StoreHandle>();
+                SourceGraph.ofAll(dsl, sourceNames).forEach((sourceName, graph) ->
+                    handleFor(dsl, graph).ifPresent(handle -> handles.put(sourceName, handle)));
+                resolved.set(handles);
+                return handles.values().stream().map(StoreHandle::graphName).distinct().toList();
+            },
+            dsl -> answer.apply(sourceName -> Optional.ofNullable(resolved.get().get(sourceName)))));
     }
 
     /**
@@ -209,14 +222,35 @@ public final class StoreAccess implements AutoCloseable {
      * with a store, which is a {@code graphitron:dev} session running inside the Maven JVM and its
      * bound backend, and the build log is where the draft in the user manual says to look. A bare
      * {@code Launcher} started outside a build has no store to read at all.
+     *
+     * <p>A read refused for an unfinished capture is said here too, at INFO, naming the graph and
+     * where its capture stands.
      */
     private static <R> StoreAnswer<R> warned(StoreRead read, StoreAnswer<R> answer) {
-        if (answer instanceof StoreAnswer.OutOfBudget<R> expired) {
-            LOGGER.warn("{} ran out of its {} budget and was aborted, so this surface keeps what it "
-                    + "was already showing rather than answering from a partial read. The statement "
-                    + "that overran is logged at DEBUG on {}.",
-                read.phrase(), expired.budget().describe(), LOGGER.getName());
-            LOGGER.debug("the statement {} overran: {}", read.phrase(), expired.sql());
+        switch (answer) {
+            case StoreAnswer.Answered<R> ignored -> { }
+            case StoreAnswer.OutOfBudget<R> expired -> {
+                LOGGER.warn("{} ran out of its {} budget and was aborted, so this surface keeps what "
+                        + "it was already showing rather than answering from a partial read. The "
+                        + "statement that overran is logged at DEBUG on {}.",
+                    read.phrase(), expired.budget().describe(), LOGGER.getName());
+                LOGGER.debug("the statement {} overran: {}", read.phrase(), expired.sql());
+            }
+            // Not a warning: a dev round captures the graph every save, and a surface keeping what
+            // it showed until the round ends is the intended behaviour, not a fault.
+            case StoreAnswer.Unfinished<R> unfinished -> {
+                if (unfinished.failed()) {
+                    LOGGER.info("{} was not read: graph {}'s last capture failed at {}: {}; this "
+                            + "surface keeps what it was already showing until a capture completes.",
+                        read.phrase(), unfinished.graphName(), unfinished.stoppedAt(),
+                        unfinished.failure());
+                } else {
+                    LOGGER.info("{} was not read: graph {} is being captured (last started {}, "
+                            + "stopped at {}), so this surface keeps what it was already showing.",
+                        read.phrase(), unfinished.graphName(), unfinished.lastStarted(),
+                        unfinished.stoppedAt());
+                }
+            }
         }
         return answer;
     }

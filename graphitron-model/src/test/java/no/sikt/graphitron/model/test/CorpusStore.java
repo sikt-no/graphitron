@@ -45,7 +45,7 @@ import java.util.stream.Stream;
  *
  * <p><b>Read-only, enforced.</b> A reader connects as a database user that holds {@code SELECT} and
  * nothing else, so an {@code INSERT}, {@code UPDATE}, {@code DELETE} or DDL statement run inside
- * {@link StoreReader#read}, or through a context kept past it, is refused where it is issued. Every
+ * {@link StoreReader#readStoreWide}, or through a context kept past it, is refused where it is issued. Every
  * handout still compares the store's base tables and its per-table row census against what the
  * capture left and fails naming whatever changed: the refusal is the enforcer, the comparison is
  * the check that it held for a write the grant does not name.
@@ -131,10 +131,12 @@ public final class CorpusStore {
     /** Runs {@code query} in one read transaction over the population and returns what it produced. */
     public <T> T read(Function<DSLContext, T> query) {
         try (StoreReader reader = reader()) {
-            return switch (reader.read(query)) {
+            return switch (reader.readStoreWide(query)) {
                 case StoreAnswer.Answered<T> answered -> answered.value();
                 case StoreAnswer.OutOfBudget<T> out -> throw new IllegalStateException(
                     "an unbounded corpus reader ran out of budget on " + out.sql());
+                case StoreAnswer.Unfinished<T> unfinished -> throw new IllegalStateException(
+                    "a store-wide read refused graph " + unfinished.graphName());
             };
         }
     }

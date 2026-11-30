@@ -21,6 +21,7 @@ import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.ee10.servlet.ServletHolder;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
+import org.jooq.DSLContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -419,10 +420,69 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .build();
         return McpServerFeatures.SyncToolSpecification.builder()
             .tool(tool)
-            .callHandler((exchange, request) -> handles.with(store -> statusResult(store,
-                McpWire.booleanArg(request.arguments(), "allGraphs")),
-                expired -> DiagnosticFacets.outOfBudget("status", expired)))
+            .callHandler((exchange, request) -> statusCall(handles,
+                McpWire.booleanArg(request.arguments(), "allGraphs")))
             .build();
+    }
+
+    /**
+     * One {@code status} call. The graph's axes are read through the graph's guarded door; the
+     * slowest statements across every graph, where asked, in a read of their own before it, the
+     * two never nesting on one connection. A store-wide read cannot meet an unfinished capture, so
+     * its only refusal is an overrun budget, which fails the call as every tool's does.
+     */
+    static McpSchema.CallToolResult statusCall(Handles handles, boolean allGraphs) {
+        if (!allGraphs) {
+            return handles.with(store -> statusResult(store, (List<Map<String, Object>>) null),
+                GraphitronMcpServer::statusUnanswered);
+        }
+        return switch (handles.slowestAcrossGraphs()) {
+            case StoreAnswer.Answered<List<Map<String, Object>>> across -> handles.with(
+                store -> statusResult(store, across.value()), GraphitronMcpServer::statusUnanswered);
+            case StoreAnswer.Unanswered<List<Map<String, Object>>> refused ->
+                DiagnosticFacets.unanswered("status", refused);
+        };
+    }
+
+    /**
+     * The {@code status} answer where the graph's read was refused. A capture under way or failed is
+     * the one thing status exists to say rather than an error: liveness stands, and the capture's
+     * progress, and where and why it failed if it did, is reported in place of the axes it keeps
+     * from being read. A read out of budget is the error
+     * every tool gives.
+     */
+    static McpSchema.CallToolResult statusUnanswered(StoreAnswer.Unanswered<McpSchema.CallToolResult> answer) {
+        return switch (answer) {
+            case StoreAnswer.OutOfBudget<McpSchema.CallToolResult> expired ->
+                DiagnosticFacets.outOfBudget("status", expired);
+            case StoreAnswer.Unfinished<McpSchema.CallToolResult> unfinished -> {
+                var capture = new LinkedHashMap<String, Object>();
+                capture.put("graph", unfinished.graphName());
+                capture.put("lastStarted", unfinished.lastStarted().toString());
+                if (unfinished.lastCompleted() != null) {
+                    capture.put("lastCompleted", unfinished.lastCompleted().toString());
+                }
+                if (unfinished.stoppedAt() != null) {
+                    capture.put("stoppedAt", unfinished.stoppedAt());
+                }
+                capture.put("failed", unfinished.failed());
+                if (unfinished.failed()) {
+                    capture.put("lastFailed", unfinished.lastFailed().toString());
+                    capture.put("failure", unfinished.failure());
+                }
+                var fields = new LinkedHashMap<String, Object>();
+                fields.put("toolsReady", true);
+                fields.put("capture", capture);
+                yield McpSchema.CallToolResult.builder()
+                    .addTextContent("graphitron:dev MCP server live; "
+                        + DiagnosticFacets.captureState(unfinished)
+                        + (unfinished.failed()
+                            ? "; the store tools answer once a capture completes."
+                            : ", so the store tools answer once the capture finishes."))
+                    .structuredContent(fields)
+                    .build();
+            }
+        };
     }
 
     /**
@@ -442,6 +502,18 @@ public final class GraphitronMcpServer implements AutoCloseable {
 
     /** {@link #statusResult(StoreHandle)}, with the slowest writes across every graph where asked. */
     static McpSchema.CallToolResult statusResult(StoreHandle storeHandle, boolean allGraphs) {
+        return statusResult(storeHandle, allGraphs && storeHandle != null
+            ? slowestStatements(storeHandle.dsl(), null) : null);
+    }
+
+    /**
+     * {@link #statusResult(StoreHandle)}, naming {@code acrossGraphs} as the slowest statements
+     * where it is not {@code null}, read across every graph by the caller, and the graph's own
+     * otherwise.
+     */
+    static McpSchema.CallToolResult statusResult(
+        StoreHandle storeHandle, List<Map<String, Object>> acrossGraphs
+    ) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("toolsReady", true);
         if (storeHandle == null) {
@@ -472,7 +544,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
         }
         var stale = staleModules(storeHandle);
         fields.put("staleModules", stale);
-        fields.put("slowestStatements", slowestStatements(storeHandle, allGraphs));
+        fields.put("slowestStatements", acrossGraphs != null ? acrossGraphs
+            : slowestStatements(storeHandle.dsl(), storeHandle.graphName()));
         String summary = "graphitron:dev MCP server live; schema " + lifecycle.availability()
             + lifecycle.freshness().map(freshness -> "/" + freshness).orElse("") + gloss
             + (stale.isEmpty() ? "" : " " + stale.size() + " workspace module"
@@ -484,13 +557,11 @@ public final class GraphitronMcpServer implements AutoCloseable {
     }
 
     /**
-     * The relations the graph's last finished capture spent longest on, written or read, or across
-     * every graph's where {@code allGraphs}; see {@link WriteTimes}.
+     * The relations {@code graphName}'s last finished capture spent longest on, written or read, or
+     * across every graph's where it is {@code null}; see {@link WriteTimes}.
      */
-    private static List<Map<String, Object>> slowestStatements(StoreHandle storeHandle,
-                                                              boolean allGraphs) {
-        return WriteTimes.slowest(storeHandle.dsl(), allGraphs ? null : storeHandle.graphName(),
-                SLOWEST_STATEMENTS).stream()
+    private static List<Map<String, Object>> slowestStatements(DSLContext dsl, String graphName) {
+        return WriteTimes.slowest(dsl, graphName, SLOWEST_STATEMENTS).stream()
             .map(statement -> Map.<String, Object>of("graph", statement.graph(),
                 "kind", statement.kind().name(), "relation", statement.relation(),
                 "gatherer", statement.gatherer(), "statements", statement.statements(),
@@ -549,7 +620,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .tool(tool)
             .callHandler((exchange, request) -> handles.with(store ->
                 catalogTablesResult(store, request.arguments()),
-                expired -> DiagnosticFacets.outOfBudget("catalog.tables", expired)))
+                unanswered -> DiagnosticFacets.unanswered("catalog.tables", unanswered)))
             .build();
     }
 
@@ -629,7 +700,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .tool(tool)
             .callHandler((exchange, request) -> handles.with(store ->
                 catalogDescribeResult(store, reader, request.arguments()),
-                expired -> DiagnosticFacets.outOfBudget("catalog.describe", expired)))
+                unanswered -> DiagnosticFacets.unanswered("catalog.describe", unanswered)))
             .build();
     }
 
@@ -649,6 +720,9 @@ public final class GraphitronMcpServer implements AutoCloseable {
             // it, and a read that ran out of budget said nothing about whether it is there.
             case StoreAnswer.OutOfBudget<CatalogQueries.TableResolution> expired -> {
                 return DiagnosticFacets.outOfBudget("catalog.describe", expired);
+            }
+            case StoreAnswer.Unfinished<CatalogQueries.TableResolution> unfinished -> {
+                return DiagnosticFacets.unfinished("catalog.describe", unfinished);
             }
         }
 
@@ -792,7 +866,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .tool(tool)
             .callHandler((exchange, request) -> handles.with(store ->
                 codeResult(store, reader, request.arguments()),
-                expired -> DiagnosticFacets.outOfBudget("code", expired)))
+                unanswered -> DiagnosticFacets.unanswered("code", unanswered)))
             .build();
     }
 
@@ -823,6 +897,8 @@ public final class GraphitronMcpServer implements AutoCloseable {
             // the conclusion a caller must not be allowed to draw from a read that never finished.
             case StoreAnswer.OutOfBudget<CodeQueries.CodeAnswer> expired ->
                 DiagnosticFacets.outOfBudget("code", expired);
+            case StoreAnswer.Unfinished<CodeQueries.CodeAnswer> unfinished ->
+                DiagnosticFacets.unfinished("code", unfinished);
         };
     }
 
@@ -946,7 +1022,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .tool(tool)
             .callHandler((exchange, request) ->
                 handles.with(store -> SchemaView.schemaResult(store, storeReader, request.arguments()),
-                    expired -> DiagnosticFacets.outOfBudget("schema", expired)))
+                    unanswered -> DiagnosticFacets.unanswered("schema", unanswered)))
             .build();
     }
 
@@ -997,7 +1073,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .tool(tool)
             .callHandler((exchange, request) ->
                 handles.with(store -> DiagnosticsTool.diagnosticsResult(store, request.arguments()),
-                    expired -> DiagnosticFacets.outOfBudget("diagnostics", expired)))
+                    unanswered -> DiagnosticFacets.unanswered("diagnostics", unanswered)))
             .build();
     }
 
@@ -1056,7 +1132,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .tool(tool)
             .callHandler((exchange, request) ->
                 handles.with(store -> DiagnosticFacets.aggregateResult(store, request.arguments()),
-                    expired -> DiagnosticFacets.outOfBudget("diagnostics.aggregate", expired)))
+                    unanswered -> DiagnosticFacets.unanswered("diagnostics.aggregate", unanswered)))
             .build();
     }
 
@@ -1101,7 +1177,7 @@ public final class GraphitronMcpServer implements AutoCloseable {
             .callHandler((exchange, request) ->
                 handles.with(
                     store -> catalogSearchResult(catalogSearchIndex, store, reader, request.arguments()),
-                    expired -> DiagnosticFacets.outOfBudget("catalog.search", expired)))
+                    unanswered -> DiagnosticFacets.unanswered("catalog.search", unanswered)))
             .build();
     }
 
@@ -1268,8 +1344,13 @@ public final class GraphitronMcpServer implements AutoCloseable {
     private static McpServerFeatures.SyncResourceSpecification directivesResource(Handles handles) {
         return new McpServerFeatures.SyncResourceSpecification(
             DirectivesResource.resource(),
-            (exchange, request) -> handles.with(DirectivesResource::read, expired -> {
-                throw new IllegalStateException("the directives read ran out of its budget on " + expired.sql());
+            (exchange, request) -> handles.with(DirectivesResource::read, unanswered -> {
+                throw new IllegalStateException(switch (unanswered) {
+                    case StoreAnswer.OutOfBudget<?> expired ->
+                        "the directives read ran out of its budget on " + expired.sql();
+                    case StoreAnswer.Unfinished<?> unfinished ->
+                        "the directives were not read: " + DiagnosticFacets.captureState(unfinished);
+                });
             }));
     }
 
@@ -1280,14 +1361,30 @@ public final class GraphitronMcpServer implements AutoCloseable {
      */
     interface Handles {
 
-        /** {@code body} over the call's handle, or {@code expired} where its read ran out of budget. */
-        <T> T with(Function<StoreHandle, T> body, Function<StoreAnswer.OutOfBudget<T>, T> expired);
+        /**
+         * {@code body} over the call's handle, or {@code unanswered} where its read produced no
+         * answer: it ran out of budget, or the graph's capture is unfinished.
+         */
+        <T> T with(Function<StoreHandle, T> body, Function<StoreAnswer.Unanswered<T>, T> unanswered);
+
+        /**
+         * The slowest statements across every graph the store holds, for {@code status} with
+         * {@code allGraphs}: the one read a tool makes of the store as a whole, so it asks no
+         * graph's capture progress. Empty where there is no store.
+         */
+        StoreAnswer<List<Map<String, Object>>> slowestAcrossGraphs();
 
         static Handles fixed(StoreHandle handle) {
             return new Handles() {
                 @Override
-                public <T> T with(Function<StoreHandle, T> body, Function<StoreAnswer.OutOfBudget<T>, T> expired) {
+                public <T> T with(Function<StoreHandle, T> body, Function<StoreAnswer.Unanswered<T>, T> unanswered) {
                     return body.apply(handle);
+                }
+
+                @Override
+                public StoreAnswer<List<Map<String, Object>>> slowestAcrossGraphs() {
+                    return new StoreAnswer.Answered<>(
+                        handle == null ? List.of() : slowestStatements(handle.dsl(), null));
                 }
             };
         }
@@ -1295,11 +1392,17 @@ public final class GraphitronMcpServer implements AutoCloseable {
         static Handles reading(StoreReader reader, String graphName) {
             return new Handles() {
                 @Override
-                public <T> T with(Function<StoreHandle, T> body, Function<StoreAnswer.OutOfBudget<T>, T> expired) {
-                    return switch (reader.read(dsl -> body.apply(new StoreHandle(dsl, graphName)))) {
+                public <T> T with(Function<StoreHandle, T> body, Function<StoreAnswer.Unanswered<T>, T> unanswered) {
+                    return switch (reader.read(graphName,
+                            dsl -> body.apply(new StoreHandle(dsl, graphName)))) {
                         case StoreAnswer.Answered<T> answered -> answered.value();
-                        case StoreAnswer.OutOfBudget<T> out -> expired.apply(out);
+                        case StoreAnswer.Unanswered<T> refused -> unanswered.apply(refused);
                     };
+                }
+
+                @Override
+                public StoreAnswer<List<Map<String, Object>>> slowestAcrossGraphs() {
+                    return reader.readStoreWide(dsl -> slowestStatements(dsl, null));
                 }
             };
         }

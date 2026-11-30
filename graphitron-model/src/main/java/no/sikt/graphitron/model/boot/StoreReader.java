@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.boot;
 
+import no.sikt.graphitron.model.sink.Progress;
 import org.h2.jdbc.JdbcException;
 import org.jooq.DSLContext;
 import org.jooq.SQLDialect;
@@ -10,9 +11,16 @@ import org.jooq.impl.DefaultConfiguration;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeSet;
 import java.util.function.Function;
+
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_CAPTURE_FAILURE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
 
 /**
  * A second connection onto a store somebody else is writing, for a consumer that answers questions
@@ -28,9 +36,10 @@ import java.util.function.Function;
  * turn-based server is no exception: its turns come on its own threads, beside the writer's rounds
  * rather than between them, so the MCP server reads through readers of its own too.
  *
- * <p>{@link #read} is the only door, and it is a transaction. A handler assembling an answer from
- * several queries would otherwise see one commit for its first query and the next for its second,
- * reporting a schema that never existed; one transaction per answer makes the consistency claim
+ * <p>Its two doors, {@link #read(String, Function)} and {@link #readStoreWide}, are each a
+ * transaction. A handler assembling an answer from several queries would otherwise see one commit
+ * for its first query and the next for its second, reporting a schema that never existed; one
+ * transaction per answer makes the consistency claim
  * structural rather than a property of whatever isolation level H2 defaults to, which is why the
  * level is set explicitly at mint time and no bare query surface is exposed beside it. The
  * transaction ends in a commit, and a commit is safe because the reader's database user holds
@@ -39,13 +48,14 @@ import java.util.function.Function;
  * re-prepared its statements on every read paid for the parser and optimizer far more than for
  * the query.
  *
- * <p>A capture commits gatherer by gatherer and derivation step by step, so a read sees whatever
- * the writer has committed so far: during a round, some relations from this reading beside others
- * from the last. Mark and sweep keeps each relation whole on its own terms, a row still true never
- * being deleted, but two relations can disagree until the round ends.
- * {@code store_graph_progress} says when it has: a graph whose capture row completed after it last
- * started is one whole reading, and one whose row is still behind is mid-round or was left there by
- * a reading that stopped, the gatherer rows saying where.
+ * <p>A capture commits gatherer by gatherer, so between two of its commits a graph's relations
+ * hold part of one reading and part of another. A read of a graph therefore never reads it then:
+ * {@link #read(String, Function)} first looks at the graph's capture row of
+ * {@code store_graph_progress} in its own snapshot, and where that row completed never or before it
+ * last started, the capture under way or stopped past the parse, it answers
+ * {@link StoreAnswer.Unfinished} without running the query. {@link #readStoreWide} reads the store
+ * across graphs and asks no graph's progress, so it is for questions about the store as a whole and
+ * never for one graph's rows.
  *
  * <p>Reads serialize. One connection cannot carry two transactions, and requests arriving
  * concurrently would otherwise corrupt each other's; serializing them is the honest cost of the
@@ -108,8 +118,11 @@ public final class StoreReader implements AutoCloseable {
     }
 
     /**
-     * Runs {@code query} against the store inside one transaction and returns what it produced, or
-     * {@link StoreAnswer.OutOfBudget} where a statement overran this reader's {@link ReadBudget}.
+     * Runs {@code query} against {@code graphName}'s rows inside one transaction and returns what it
+     * produced, {@link StoreAnswer.OutOfBudget} where a statement overran this reader's
+     * {@link ReadBudget}, or {@link StoreAnswer.Unfinished} where the graph's capture row is
+     * unfinished in the transaction's snapshot, in which case {@code query} is not run. A graph with
+     * no capture row, never captured or written by a lone gatherer, is read as it stands.
      *
      * <p>The {@link DSLContext} handed to {@code query} is valid for that call only. Holding onto
      * it past the return puts a later query outside the transaction that made its predecessors
@@ -124,8 +137,52 @@ public final class StoreReader implements AutoCloseable {
      * @throws IllegalStateException if the transaction cannot be opened, which means the database
      *         behind this reader is gone rather than that the query was wrong
      */
-    public synchronized <T> StoreAnswer<T> read(Function<DSLContext, T> query) {
+    public synchronized <T> StoreAnswer<T> read(String graphName, Function<DSLContext, T> query) {
+        Objects.requireNonNull(graphName, "graphName");
+        return read(dsl -> List.of(graphName), query);
+    }
+
+    /**
+     * {@link #read(String, Function)} for a read whose graphs are known only inside its snapshot:
+     * {@code graphsOf} names them from the same transaction {@code query} then runs in, and every
+     * graph it names is checked. Where any of them has an unfinished capture, the first in name
+     * order is answered as {@link StoreAnswer.Unfinished} and {@code query} is not run. A
+     * {@code graphsOf} naming no graph runs {@code query} unguarded, there being no graph's rows
+     * for it to read.
+     *
+     * <p>The door for a read that resolves documents to graphs before it reads them, where the
+     * graph a document belongs to is itself a row of the snapshot.
+     */
+    public synchronized <T> StoreAnswer<T> read(
+        Function<DSLContext, ? extends Collection<String>> graphsOf, Function<DSLContext, T> query
+    ) {
+        Objects.requireNonNull(graphsOf, "graphsOf");
         Objects.requireNonNull(query, "query");
+        return transaction(dsl -> unfinished(dsl, graphsOf.apply(dsl)), query);
+    }
+
+    /**
+     * Runs {@code query} against the store across graphs, inside one transaction and with no
+     * graph's capture progress asked, and returns what it produced or
+     * {@link StoreAnswer.OutOfBudget}. For questions about the store as a whole only: a query
+     * reading one graph's rows here can read them between two gatherers' commits, which is what
+     * {@link #read(String, Function)} refuses. {@code StoreWideReadCensusTest} holds its main-source
+     * callers to a reasoned list.
+     *
+     * @throws IllegalStateException if the transaction cannot be opened
+     */
+    public synchronized <T> StoreAnswer<T> readStoreWide(Function<DSLContext, T> query) {
+        Objects.requireNonNull(query, "query");
+        return transaction(dsl -> null, query);
+    }
+
+    /**
+     * The one transaction both doors open: {@code refusal} runs first inside it, and a non-null
+     * answer from it is returned in place of running {@code query}.
+     */
+    private <T> StoreAnswer<T> transaction(
+        Function<DSLContext, StoreAnswer.Unfinished<T>> refusal, Function<DSLContext, T> query
+    ) {
         try {
             connection.setAutoCommit(false);
         } catch (SQLException e) {
@@ -133,6 +190,10 @@ public final class StoreReader implements AutoCloseable {
                 "the store reader could not open a read transaction: " + e.getMessage(), e);
         }
         try {
+            StoreAnswer.Unfinished<T> refused = refusal.apply(dsl);
+            if (refused != null) {
+                return refused;
+            }
             return new StoreAnswer.Answered<>(query.apply(dsl));
         } catch (DataAccessException e) {
             if (!ranOutOfBudget(e)) {
@@ -142,6 +203,69 @@ public final class StoreReader implements AutoCloseable {
         } finally {
             endTransaction();
         }
+    }
+
+    /**
+     * The first of {@code graphNames}, in name order, whose capture row completed never or before
+     * it last started, as {@link StoreAnswer.Unfinished}, else {@code null}. One statement over the
+     * graphs' progress rows, the capture rows and their gatherers' together, and one more for the
+     * unfinished graph's {@code store_graph_capture_failure} row, both in the read's snapshot. A
+     * failed capture's row names where it stopped and why; otherwise where it stopped is read off
+     * the gatherer rows that reading started, a row an earlier reading left behind saying nothing
+     * about this one.
+     */
+    private static <T> StoreAnswer.Unfinished<T> unfinished(
+        DSLContext dsl, Collection<String> graphNames
+    ) {
+        if (graphNames.isEmpty()) {
+            return null;
+        }
+        var t = STORE_GRAPH_PROGRESS;
+        var byGraph = dsl.select(t.GRAPH_NAME, t.GATHERER_NAME, t.LAST_STARTED, t.LAST_COMPLETED)
+            .from(t)
+            .where(t.GRAPH_NAME.in(graphNames))
+            .orderBy(t.LAST_STARTED.desc(), t.GATHERER_NAME)
+            .fetchGroups(t.GRAPH_NAME);
+        for (String graphName : new TreeSet<>(graphNames)) {
+            var rows = byGraph.get(graphName);
+            if (rows == null) {
+                continue;
+            }
+            var capture = rows.stream()
+                .filter(row -> Progress.CAPTURE.equals(row.value2()))
+                .findFirst();
+            if (capture.isEmpty() || !open(capture.get().value3(), capture.get().value4())) {
+                continue;
+            }
+            var captureStarted = capture.get().value3();
+            var gatherers = rows.stream()
+                .filter(row -> !Progress.CAPTURE.equals(row.value2()))
+                .filter(row -> !row.value3().isBefore(captureStarted))
+                .toList();
+            var captureRow = capture.get();
+            var f = STORE_GRAPH_CAPTURE_FAILURE;
+            var failure = dsl.select(f.FAILED_AT, f.FAILED_GATHERER, f.FAILURE)
+                .from(f)
+                .where(f.GRAPH_NAME.eq(graphName))
+                .fetchOne();
+            String stoppedAt = failure != null && failure.value2() != null
+                ? failure.value2()
+                : gatherers.stream()
+                    .filter(row -> open(row.value3(), row.value4()))
+                    .findFirst()
+                    .or(() -> gatherers.stream().findFirst())
+                    .map(row -> row.value2())
+                    .orElse(null);
+            return new StoreAnswer.Unfinished<>(graphName, captureStarted, captureRow.value4(),
+                stoppedAt, failure == null ? null : failure.value1(),
+                failure == null ? null : failure.value3());
+        }
+        return null;
+    }
+
+    /** Whether a progress row started after it last completed, or never completed. */
+    private static boolean open(LocalDateTime lastStarted, LocalDateTime lastCompleted) {
+        return lastCompleted == null || lastCompleted.isBefore(lastStarted);
     }
 
     /**

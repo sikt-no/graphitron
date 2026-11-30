@@ -50,8 +50,8 @@ public final class WriteTimes implements ExecuteListener {
     private static final Pattern READ = Pattern.compile(
         "(?s)^\\s*(?:select|with)\\b.*?\\bfrom\\s+(?:\"?PUBLIC\"?\\s*\\.\\s*)?\"?(\\w+)\"?",
         Pattern.CASE_INSENSITIVE);
-    private static final Set<String> UNCOUNTED = Set.of("STORE_GRAPH_PROGRESS", "STORE_GRAPH_WRITE",
-        "STORE_GRAPH_WRITE_STAGE", "STORE_GRAPH_READ");
+    private static final Set<String> UNCOUNTED = Set.of("STORE_GRAPH_PROGRESS",
+        "STORE_GRAPH_CAPTURE_FAILURE", "STORE_GRAPH_WRITE", "STORE_GRAPH_WRITE_STAGE", "STORE_GRAPH_READ");
     private static final String STARTED = WriteTimes.class.getName() + ".started";
     private static final String PREPARING = WriteTimes.class.getName() + ".preparing";
     private static final String PREPARED = WriteTimes.class.getName() + ".prepared";

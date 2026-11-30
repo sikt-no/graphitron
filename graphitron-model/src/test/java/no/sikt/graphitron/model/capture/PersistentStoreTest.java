@@ -117,7 +117,7 @@ class PersistentStoreTest {
                 assertThat(second.dsl().fetchCount(STORE_GRAPH)).isEqualTo(1);
             }
             try (var reader = held.reader(new ReadBudget.Unbounded())) {
-                int readerGraphs = answered(reader.read(dsl -> dsl.fetchCount(STORE_GRAPH)));
+                int readerGraphs = answered(reader.readStoreWide(dsl -> dsl.fetchCount(STORE_GRAPH)));
                 assertThat(readerGraphs)
                     .as("the reader surface the LSP and MCP answer from").isEqualTo(1);
             }

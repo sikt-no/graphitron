@@ -642,8 +642,8 @@ class CapturedGraphInvariantsTest {
         "graphitron", "graphql-assembly", "derivation");
 
     /** The run's own record of itself, which a capture writes and does not time. */
-    private static final List<String> RUN_RECORD = List.of("STORE_GRAPH_PROGRESS", "STORE_GRAPH_WRITE",
-        "STORE_GRAPH_WRITE_STAGE", "STORE_GRAPH_READ");
+    private static final List<String> RUN_RECORD = List.of("STORE_GRAPH_PROGRESS",
+        "STORE_GRAPH_CAPTURE_FAILURE", "STORE_GRAPH_WRITE", "STORE_GRAPH_WRITE_STAGE", "STORE_GRAPH_READ");
 
     /** The supertype's kind for the schema block, the one element no anchor relation describes. */
     private static final String SCHEMA = "SCHEMA";

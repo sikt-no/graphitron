@@ -164,6 +164,9 @@ public final class CodeActions {
                 // store boundary has already warned, naming the read.
                 case StoreAnswer.OutOfBudget<List<Either<Command, CodeAction>>> ignored ->
                     List.<Either<Command, CodeAction>>of();
+                // The same while the graph is mid-capture; the boundary has said so.
+                case StoreAnswer.Unfinished<List<Either<Command, CodeAction>>> ignored ->
+                    List.<Either<Command, CodeAction>>of();
             }));
         return out;
     }

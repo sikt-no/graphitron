@@ -66,6 +66,8 @@ final class SchemaView {
             // read that never finished must not be mistaken for.
             case StoreAnswer.OutOfBudget<SchemaQueries.SchemaAnswer> expired ->
                 DiagnosticFacets.outOfBudget("schema", expired);
+            case StoreAnswer.Unfinished<SchemaQueries.SchemaAnswer> unfinished ->
+                DiagnosticFacets.unfinished("schema", unfinished);
         };
     }
 

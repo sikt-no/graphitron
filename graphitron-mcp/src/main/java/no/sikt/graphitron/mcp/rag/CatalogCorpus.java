@@ -43,7 +43,7 @@ public final class CatalogCorpus {
      *     call only
      */
     public static StoreAnswer<List<CorpusTable>> read(StoreReader reader, String graphName) {
-        return reader.read(dsl -> read(new StoreHandle(dsl, graphName)));
+        return reader.read(graphName, dsl -> read(new StoreHandle(dsl, graphName)));
     }
 
     /**

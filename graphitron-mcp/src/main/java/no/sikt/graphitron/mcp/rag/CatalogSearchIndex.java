@@ -79,6 +79,9 @@ public final class CatalogSearchIndex implements AutoCloseable {
      */
     private volatile String censusOverran;
 
+    /** The degradation status {@link #search} reports beside {@link #censusOverran}. */
+    private volatile String censusStatus = "outOfBudget";
+
     /**
      * @param reader       the store the census is read from, minted and closed by the host that owns
      *                     the session, never opened here. Read on the observing thread rather than on
@@ -122,7 +125,7 @@ public final class CatalogSearchIndex implements AutoCloseable {
             String reason = censusOverran;
             return new SearchOutcome.Degraded(reason != null ? reason
                 : "the catalog census read ran past its budget, so the semantic index could not be "
-                    + "built; the structured catalog tools remain available.", "outOfBudget");
+                    + "built; the structured catalog tools remain available.", censusStatus);
         }
         return switch (warm.state()) {
             case WarmState.Ready<EmbeddingStore> ready -> searchReady(ready.handle(), query, limit);
@@ -186,7 +189,24 @@ public final class CatalogSearchIndex implements AutoCloseable {
                     censusOverran = "the catalog census read ran past its "
                         + expired.budget().describe() + " budget and was aborted, so the semantic "
                         + "index could not be built. The statement that overran: " + expired.sql();
+                    censusStatus = "outOfBudget";
                     LOGGER.warn("{}", censusOverran);
+                    return liveWarm;
+                }
+                // The same posture while the graph is mid-capture: the live index stands, and a
+                // first observation reports the capture rather than an empty ranking.
+                case StoreAnswer.Unfinished<List<CorpusTable>> unfinished -> {
+                    String at = unfinished.stoppedAt() == null ? "no gatherer yet" : unfinished.stoppedAt();
+                    censusOverran = unfinished.failed()
+                        ? "the catalog census was not read: graph " + unfinished.graphName()
+                            + "'s last capture failed at " + at + ": " + unfinished.failure()
+                            + ", so the semantic index waits for a capture to complete."
+                        : "the catalog census was not read: graph " + unfinished.graphName()
+                            + " is being captured (last started " + unfinished.lastStarted()
+                            + ", stopped at " + at
+                            + "), so the semantic index waits for the capture to finish.";
+                    censusStatus = unfinished.failed() ? "captureFailed" : "capturing";
+                    LOGGER.info("{}", censusOverran);
                     return liveWarm;
                 }
             }

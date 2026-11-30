@@ -172,7 +172,7 @@ final class CodeQueries {
         StoreReader reader, String graphName, Kind kind, Optional<String> nameSubstring,
         Optional<String> cursor, int limit
     ) {
-        return reader.read(dsl -> {
+        return reader.read(graphName, dsl -> {
             var store = new StoreHandle(dsl, graphName);
             var page = classes(store, kind, nameSubstring, cursor, limit);
             return new CodeAnswer(page, declarations(store,

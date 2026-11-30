@@ -27,6 +27,7 @@ import org.jooq.impl.DSL;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_SCHEMA_PROBLEM;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -83,52 +84,61 @@ public final class ModelCapture {
         }
         writeGraph(dsl, graph, readAt);
         Progress.started(dsl, graph.name(), Progress.CAPTURE);
-        boolean configured = StoreEntries.write(dsl, graph.name(), config, classpath, readAt);
+        // A capture that throws records where and why before the failure goes on. What the
+        // gatherers, the failing one included, committed before the throw stands; the record names
+        // the gatherer, and tells a reader the graph is unfinished because it broke rather than
+        // because it is under way.
+        try {
+            boolean configured = StoreEntries.write(dsl, graph.name(), config, classpath, readAt);
 
-        boolean catalogued = JooqFactCapture.capture(dsl, graph.name(), config.jooqPackage().orElse(null),
-            loader, classpath, observation, readAt);
-        var classes = ClasspathSourceCapture.capture(dsl, graph.name(), classpath, readAt,
-            observation);
-        CodeCapture.capture(dsl, classes, loader, readAt);
-        // Each stamp after the rows it vouches for: a capture stopped before this leaves the entries
-        // unvouched, and the next one reads them again rather than skipping on their word.
-        ClasspathSourceCapture.vouch(dsl, classes);
+            boolean catalogued = JooqFactCapture.capture(dsl, graph.name(),
+                config.jooqPackage().orElse(null), loader, classpath, observation, readAt);
+            var classes = ClasspathSourceCapture.capture(dsl, graph.name(), classpath, readAt,
+                observation);
+            CodeCapture.capture(dsl, classes, loader, readAt);
+            // Each stamp after the rows it vouches for: a capture stopped before this leaves the
+            // entries unvouched, and the next one reads them again rather than skipping on their word.
+            ClasspathSourceCapture.vouch(dsl, classes);
 
-        var reading = GraphQLSourceCapture.capture(dsl, graph, readAt, parsed);
-        var documents = reading.documents();
-        GraphQLAstCapture.capture(dsl, graph, documents, readAt);
-        FederationCapture.capture(dsl, graph.name(), readAt);
+            var reading = GraphQLSourceCapture.capture(dsl, graph, readAt, parsed);
+            var documents = reading.documents();
+            GraphQLAstCapture.capture(dsl, graph, documents, readAt);
+            FederationCapture.capture(dsl, graph.name(), readAt);
 
-        // The decode reads only the corpus as written, so it runs ahead of the anchor.
-        SdlFactCapture.decode(dsl, graph.name(), GraphQLAssemblyCapture.corpus(documents), readAt);
-        GraphitronAstCapture.capture(dsl, graph, documents, readAt);
-        // The last gatherer that transcribes one document at a time has committed.
-        GraphQLSourceCapture.vouch(dsl, graph.name(), documents);
-        // The composition hands federation-jvm the link the anchor just settled.
-        var assembled = GraphQLAssemblyCapture.capture(dsl, graph, reading, readAt);
-        GraphQLSourceCapture.reclaim(dsl, documents);
-        // The post-synthesis schema, as soon as the anchor has resolved what the macros mint.
-        var schemas = schemas(dsl, graph, assembled);
-        // The store does not analyse itself, and ANALYZE commits: it runs outside the
-        // derivations, never between a step's delete and its inserts. A reading every gatherer
-        // vouched unchanged derives the rows the store's statistics were last taken over, and H2
-        // keeps those statistics across a reopen, so it skips both.
-        boolean unchanged = configured && catalogued
-            && classes.sources().stream().allMatch(ModelCapture::unchanged)
-            && documents.stream().allMatch(ModelCapture::unchanged);
-        if (!unchanged) {
-            analyze(dsl);
+            // The decode reads only the corpus as written, so it runs ahead of the anchor.
+            SdlFactCapture.decode(dsl, graph.name(), GraphQLAssemblyCapture.corpus(documents), readAt);
+            GraphitronAstCapture.capture(dsl, graph, documents, readAt);
+            // The last gatherer that transcribes one document at a time has committed.
+            GraphQLSourceCapture.vouch(dsl, graph.name(), documents);
+            // The composition hands federation-jvm the link the anchor just settled.
+            var assembled = GraphQLAssemblyCapture.capture(dsl, graph, reading, readAt);
+            GraphQLSourceCapture.reclaim(dsl, documents);
+            // The post-synthesis schema, as soon as the anchor has resolved what the macros mint.
+            var schemas = schemas(dsl, graph, assembled);
+            // The store does not analyse itself, and ANALYZE commits: it runs outside the
+            // derivations, never between a step's delete and its inserts. A reading every gatherer
+            // vouched unchanged derives the rows the store's statistics were last taken over, and
+            // H2 keeps those statistics across a reopen, so it skips both.
+            boolean unchanged = configured && catalogued
+                && classes.sources().stream().allMatch(ModelCapture::unchanged)
+                && documents.stream().allMatch(ModelCapture::unchanged);
+            if (!unchanged) {
+                analyze(dsl);
+            }
+            if (progress == null) {
+                FactCapture.derive(dsl, graph, assembled.assembly());
+            } else {
+                FactCapture.derive(dsl, graph, assembled.assembly(), progress);
+            }
+            if (!unchanged) {
+                analyze(dsl);
+            }
+            Progress.completed(dsl, graph.name(), Progress.CAPTURE);
+            return schemas;
+        } catch (RuntimeException | Error failure) {
+            recordFailure(dsl, graph.name(), failure);
+            throw failure;
         }
-        if (progress == null) {
-            FactCapture.derive(dsl, graph, assembled.assembly());
-        } else {
-            FactCapture.derive(dsl, graph, assembled.assembly(), progress);
-        }
-        if (!unchanged) {
-            analyze(dsl);
-        }
-        Progress.completed(dsl, graph.name(), Progress.CAPTURE);
-        return schemas;
     }
 
     /**
@@ -191,6 +201,33 @@ public final class ModelCapture {
         var emitted = EmittedRegistry.derive(composed.registry(), new StoreHandle(dsl, graph.name()));
         return new CapturedSchema(written, Optional.of(SchemaAssembly.of(emitted.registry())),
             emitted.narrowings());
+    }
+
+    /**
+     * Records in {@code store_graph_capture_failure} that {@code graph}'s capture failed with
+     * {@code failure}, naming the gatherer that was running: the gatherer row this capture started
+     * that is still open, the latest started where several are, or the capture itself where none
+     * is. A failure to record it is added to {@code failure} rather than thrown in its place, which
+     * leaves only the unfinished capture row, refused by readers as one in progress or died.
+     */
+    private static void recordFailure(DSLContext dsl, String graph, Throwable failure) {
+        try {
+            var t = STORE_GRAPH_PROGRESS;
+            var started = dsl.select(t.LAST_STARTED).from(t)
+                .where(t.GRAPH_NAME.eq(graph)).and(t.GATHERER_NAME.eq(Progress.CAPTURE))
+                .fetchOne(t.LAST_STARTED);
+            String running = started == null ? null : dsl.select(t.GATHERER_NAME).from(t)
+                .where(t.GRAPH_NAME.eq(graph))
+                .and(t.GATHERER_NAME.ne(Progress.CAPTURE))
+                .and(t.LAST_STARTED.ge(started))
+                .and(t.LAST_COMPLETED.isNull().or(t.LAST_COMPLETED.lt(t.LAST_STARTED)))
+                .orderBy(t.LAST_STARTED.desc(), t.GATHERER_NAME)
+                .limit(1)
+                .fetchOne(t.GATHERER_NAME);
+            Progress.failed(dsl, graph, running == null ? Progress.CAPTURE : running, failure);
+        } catch (RuntimeException | Error recording) {
+            failure.addSuppressed(recording);
+        }
     }
 
     /**

@@ -562,6 +562,48 @@ final class DiagnosticFacets {
             + "fabricated. The statement that overran: " + expired.sql());
     }
 
+    /** The answer for a read that produced none, whichever of the two reasons it was. */
+    static McpSchema.CallToolResult unanswered(String tool, StoreAnswer.Unanswered<?> answer) {
+        return switch (answer) {
+            case StoreAnswer.OutOfBudget<?> expired -> outOfBudget(tool, expired);
+            case StoreAnswer.Unfinished<?> unfinished -> unfinished(tool, unfinished);
+        };
+    }
+
+    /**
+     * The unfinished-capture answer: an error naming the graph and where its capture stands, never
+     * an empty result, for the reason {@link #outOfBudget} gives. A graph between two gatherers'
+     * commits holds part of one reading beside part of another, so the store refuses the read
+     * rather than answer from it. One under way answers once it finishes; one that failed names
+     * the gatherer and the error, and answers once a capture completes.
+     */
+    static McpSchema.CallToolResult unfinished(String tool, StoreAnswer.Unfinished<?> unfinished) {
+        return error(tool + ": " + captureState(unfinished) + (unfinished.failed()
+            ? ". The store does not read it until a capture completes, and an answer from half a "
+                + "reading will not be given. Fix the failure and build again."
+            : ", so the store does not read it until the capture finishes and an answer from half a "
+                + "reading will not be given. Call again once the round ends."));
+    }
+
+    /**
+     * The phrase every surface uses for an unfinished capture: "graph X's last capture was
+     * interrupted at G" for one whose process ended, "graph X's last capture failed at G: error"
+     * for one that failed, "graph X is being captured (last started T, stopped at G)" for one
+     * that has not.
+     */
+    static String captureState(StoreAnswer.Unfinished<?> unfinished) {
+        String at = unfinished.stoppedAt() == null ? "no gatherer yet" : unfinished.stoppedAt();
+        if (unfinished.failed() && no.sikt.graphitron.model.sink.Progress.INTERRUPTED.equals(unfinished.failure())) {
+            return "graph " + unfinished.graphName() + "'s last capture was interrupted at " + at;
+        }
+        if (unfinished.failed()) {
+            return "graph " + unfinished.graphName() + "'s last capture failed at " + at + ": "
+                + unfinished.failure();
+        }
+        return "graph " + unfinished.graphName() + " is being captured (last started "
+            + unfinished.lastStarted() + ", stopped at " + at + ")";
+    }
+
     /** The shared tool-error shape ({@code isError} plus a structured status), as the execute tool spells it. */
     static McpSchema.CallToolResult error(String message) {
         var fields = new LinkedHashMap<String, Object>();

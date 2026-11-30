@@ -62,7 +62,7 @@ class CorpusStoreTest {
         try {
             var leaked = new AtomicReference<DSLContext>();
             try (var reader = store.reader()) {
-                reader.read(dsl -> {
+                reader.readStoreWide(dsl -> {
                     leaked.set(dsl);
                     return null;
                 });

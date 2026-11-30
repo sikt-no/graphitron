@@ -348,7 +348,7 @@ final class SchemaQueries {
         StoreReader reader, String graphName, Optional<String> typeFilter, Optional<String> cursor,
         int limit
     ) {
-        return reader.read(dsl -> {
+        return reader.read(graphName, dsl -> {
             var store = new StoreHandle(dsl, graphName);
             var page = types(store, typeFilter, cursor, limit);
             return new SchemaAnswer(page,

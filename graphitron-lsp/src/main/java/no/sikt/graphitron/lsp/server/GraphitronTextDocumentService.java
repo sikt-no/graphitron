@@ -270,6 +270,10 @@ public class GraphitronTextDocumentService implements TextDocumentService {
                 // The store boundary has already warned, naming the read.
                 case StoreAnswer.OutOfBudget<Map<String, List<Diagnostic>>> ignored ->
                     drainSpan.detail("outOfBudget", true);
+                // Nothing is published for the same reason while the graph is mid-capture: the
+                // round's own drain publishes once it ends.
+                case StoreAnswer.Unfinished<Map<String, List<Diagnostic>>> ignored ->
+                    drainSpan.detail("unfinished", true);
             }
         }
     }
@@ -362,6 +366,9 @@ public class GraphitronTextDocumentService implements TextDocumentService {
                             // has already warned, naming the read that overran.
                             case StoreAnswer.OutOfBudget<Optional<Location>> ignored ->
                                 Either.forLeft(List.of());
+                            // The same while the graph is mid-capture.
+                            case StoreAnswer.Unfinished<Optional<Location>> ignored ->
+                                Either.forLeft(List.of());
                         };
                     });
                 return result != null ? result : Either.forLeft(List.of());
@@ -400,6 +407,8 @@ public class GraphitronTextDocumentService implements TextDocumentService {
                         // a jump that declines too. The store boundary has already warned, naming
                         // the read that overran.
                         case StoreAnswer.OutOfBudget<List<Location>> ignored -> List.<Location>of();
+                        // The same while the graph is mid-capture.
+                        case StoreAnswer.Unfinished<List<Location>> ignored -> List.<Location>of();
                     };
                 });
                 span.detail("locations", result.size());
@@ -427,6 +436,8 @@ public class GraphitronTextDocumentService implements TextDocumentService {
                         // annotate already gets. The next request over the same range is served
                         // normally; the store boundary has already warned, naming the read.
                         case StoreAnswer.OutOfBudget<List<InlayHint>> ignored -> List.<InlayHint>of();
+                        // The same while the graph is mid-capture.
+                        case StoreAnswer.Unfinished<List<InlayHint>> ignored -> List.<InlayHint>of();
                     });
                 span.detail("hints", hints.size());
                 return hints;
@@ -455,6 +466,8 @@ public class GraphitronTextDocumentService implements TextDocumentService {
                         // No popup, which is what a cursor on something the store has nothing to
                         // say about already gets. The store boundary has already warned.
                         case StoreAnswer.OutOfBudget<Optional<Hover>> ignored -> null;
+                        // The same while the graph is mid-capture.
+                        case StoreAnswer.Unfinished<Optional<Hover>> ignored -> null;
                     };
                 });
             }

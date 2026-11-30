@@ -2165,14 +2165,23 @@ population's move to fewer stores (R1131 step 22).
   an unfinished capture carrying its last start, last completion and the gatherer it stopped at,
   read in the same snapshot. Every graph-scoped read goes through that door, the store-wide door
   renamed to say so and a census test holding the graph-scoped reads to the guard. The LSP and MCP
-  answer "graph is being captured" and keep what they last showed. A broken capture stores a
-  failure state rather than only a missing completion, so the database is never left saying less
-  than what happened (Alf, 2026-11-30): a capture that throws past the parse records on its capture
-  row when it failed, the gatherer that was running and the error's text, in a transaction of its
-  own; the throwing gatherer's own transaction has rolled back and the gatherers before it stand.
-  The unfinished answer carries the failure, so a reader tells a capture under way from one that
-  failed at a named gatherer, and MCP says "graph X's last capture failed at G: error". The next
-  capture's start clears the failure. Unbuilt today: each gatherer already commits on its own and
+  answer "graph is being captured" and keep what they last showed. "It should be trivial to have a
+  broken capture report a failure state instead of just a missing stage completion. We shouldn't
+  leave the database in an inconsistent state." (Alf, 2026-11-30). Asked whether he meant a capture
+  that is atomic as a whole, he answered (Alf, 2026-12-01): "I mean that we should know if a capture
+  is running and if the last capture completed. If it didn't, we should know how far it came." So a
+  capture is not atomic; the store states whether one is running, whether the last completed, and
+  how far one that did not came, by its gatherers' progress and its failure row. A capture that
+  throws past the parse records when it
+  failed, the gatherer that was running and the error's text in `store_graph_capture_failure`, one
+  row per graph in a transaction of its own, which the capture's next start deletes. What any
+  gatherer committed before the throw stands, and the row names the gatherer. The unfinished answer
+  carries the failure, so a reader tells a capture under way from one that failed at a named
+  gatherer, and MCP says "graph X's last capture failed at G: error". A killed JVM, a throw before
+  the capture's try, or a failed write of the record leaves only the unfinished capture row, which
+  readers refuse the same way, as in progress or died. The guarantee is that a graph is never read
+  inconsistent: the store can hold two readings side by side after a failure, and the guard keeps
+  readers from seeing them. Unbuilt today: each gatherer already commits on its own and
   no reader checks the progress, so a read between two commits sees a graph half captured.
 * **Each gatherer runs in its own transaction** `blocked`, on "The warm dev loop and the sweeps read a store mid-capture" and "A reader refuses a graph still being captured". `ModelCapture`
   opens one boundary per gatherer, the derivation exception becoming the normal shape, and analyses

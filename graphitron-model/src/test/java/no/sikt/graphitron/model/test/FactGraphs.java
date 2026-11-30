@@ -264,7 +264,7 @@ public final class FactGraphs implements AutoCloseable {
         return holding(inlineKeyOf(graphName, catalog, ctx.classpathRoots()), shard -> {
             var schema = shard.ensureRun(new GraphIdentity(graphName, ctx.basedir()), ctx, catalog,
                 inlineDirectory(BALLAST + "-" + INLINE.incrementAndGet()));
-            return Reader.answer(shard.inlineReader().read(dsl -> body.apply(
+            return Reader.answer(shard.inlineReader().read(graphName, dsl -> body.apply(
                 new RunGraph(new StoreHandle(dsl, graphName), schema))));
         });
     }
@@ -408,7 +408,7 @@ public final class FactGraphs implements AutoCloseable {
                     catalog, classpath, configuration);
                 var registry = registryOf(folder, stem);
                 try (var reader = store.reader(new ReadBudget.Unbounded())) {
-                    return Reader.answer(reader.read(dsl -> body.apply(
+                    return Reader.answer(reader.read(graphName, dsl -> body.apply(
                         new InlineGraph(new StoreHandle(dsl, graphName), schema, registry))));
                 }
             }
@@ -417,7 +417,7 @@ public final class FactGraphs implements AutoCloseable {
             var schema = shard.ensureInline(graphName, folder, stem, sdl, catalog, classpath,
                 configuration, inlineDirectory(BALLAST + "-" + INLINE.incrementAndGet()));
             var registry = registryOf(folder, stem);
-            return Reader.answer(shard.inlineReader().read(dsl -> body.apply(
+            return Reader.answer(shard.inlineReader().read(graphName, dsl -> body.apply(
                 new InlineGraph(new StoreHandle(dsl, graphName), schema, registry))));
         });
     }
@@ -433,7 +433,7 @@ public final class FactGraphs implements AutoCloseable {
         var graphName = "lent-" + INLINE.incrementAndGet();
         return holding(inlineKeyOf(graphName, catalog, classpath), shard -> body.apply(new LentGraph(
             shard.lend(graphName, catalog, classpath, inlineDirectory(BALLAST + "-" + INLINE.incrementAndGet())),
-            graphName, inlineDirectory(graphName))));
+            graphName, inlineDirectory(graphName), shard.inlineReader())));
     }
 
     /**
@@ -451,7 +451,7 @@ public final class FactGraphs implements AutoCloseable {
             Optional.of("mixed:" + key), 0);
         return holding(shardKey, shard -> body.apply(new LentGraph(
             shard.lend(graphName, catalog, List.of(), inlineDirectory(BALLAST + "-" + INLINE.incrementAndGet())),
-            graphName, inlineDirectory(graphName))));
+            graphName, inlineDirectory(graphName), shard.inlineReader())));
     }
 
     private static TypeDefinitionRegistry registryOf(Path folder, String stem) {
@@ -916,10 +916,12 @@ public final class FactGraphs implements AutoCloseable {
 
     /**
      * A store lent for writing, as {@link Reader#lend} hands it over: the store's writing
-     * connection, valid only inside the lend, the graph name the test writes under, and a directory
-     * of its own for any file it writes.
+     * connection, valid only inside the lend, the graph name the test writes under, a directory
+     * of its own for any file it writes, and the store's select-only reader, for a test whose
+     * subject reads what it wrote through the reader a consumer holds. The reader outlives the
+     * lend and is the pool's to close.
      */
-    public record LentGraph(DSLContext dsl, String graphName, Path directory) {}
+    public record LentGraph(DSLContext dsl, String graphName, Path directory, StoreReader reader) {}
 
     /**
      * An inline schema's graph as a read sees it: the handle scoped to the graph, valid only inside
@@ -941,8 +943,9 @@ public final class FactGraphs implements AutoCloseable {
      * class's methods run one at a time, so a reader per class never makes two classes queue behind
      * each other.
      *
-     * <p>Every read is one transaction ({@link StoreReader#read}), so an answer assembled from
-     * several queries sees one state of the store. There is no way to a handle outside one.
+     * <p>Every read is one transaction ({@link StoreReader#read(String, Function)}), so an answer
+     * assembled from several queries sees one state of the store, and a graph's read refuses a
+     * graph whose capture is unfinished. There is no way to a handle outside one.
      */
     public static final class Reader implements BeforeAllCallback, AfterAllCallback {
 
@@ -969,7 +972,7 @@ public final class FactGraphs implements AutoCloseable {
         public <T> T read(String path, Function<FactGraph, T> body) {
             var schema = population().ensure(path);
             var shard = population.shardOf(path, population.documents.get(path));
-            return answer(readerOf(shard).read(dsl -> body.apply(
+            return answer(readerOf(shard).read(path, dsl -> body.apply(
                 new FactGraph(new StoreHandle(dsl, path), schema))));
         }
 
@@ -1043,7 +1046,7 @@ public final class FactGraphs implements AutoCloseable {
             for (var shard : population().shards.values()) {
                 var graphs = shard.graphs();
                 if (!graphs.isEmpty()) {
-                    results.add(answer(readerOf(shard).read(dsl -> body.apply(dsl, graphs))));
+                    results.add(answer(readerOf(shard).readStoreWide(dsl -> body.apply(dsl, graphs))));
                 }
             }
             return results;
@@ -1091,6 +1094,11 @@ public final class FactGraphs implements AutoCloseable {
                 case StoreAnswer.Answered<T> answered -> answered.value();
                 case StoreAnswer.OutOfBudget<T> out -> throw new IllegalStateException(
                     "an unbounded fact-graph reader ran out of budget on " + out.sql());
+                case StoreAnswer.Unfinished<T> unfinished -> throw new IllegalStateException(
+                    "graph " + unfinished.graphName() + " was read before its capture finished "
+                        + "(last started " + unfinished.lastStarted() + ", stopped at "
+                        + unfinished.stoppedAt()
+                        + (unfinished.failed() ? ", failed: " + unfinished.failure() : "") + ")");
             };
         }
     }

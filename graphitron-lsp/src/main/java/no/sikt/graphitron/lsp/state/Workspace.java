@@ -216,6 +216,8 @@ public final class Workspace {
         switch (access.readingSessionGraph(StoreRead.DIRECTIVE_VOCABULARY, LspVocabulary::load)) {
             case StoreAnswer.Answered<LspVocabulary> answered -> vocabulary = answered.value();
             case StoreAnswer.OutOfBudget<LspVocabulary> ignored -> { }
+            // Mid-capture: the last good vocabulary stands until a read of the whole reading.
+            case StoreAnswer.Unfinished<LspVocabulary> ignored -> { }
         }
     }
 

@@ -1,5 +1,8 @@
 package no.sikt.graphitron.model.run;
 
+import no.sikt.graphitron.model.boot.ReadBudget;
+import no.sikt.graphitron.model.boot.StoreAnswer;
+import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.FactStores;
 import org.jooq.DSLContext;
@@ -15,6 +18,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_CAPTURE_FAILURE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -26,7 +30,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>The failure is made the way a late failure happens: a relation the graphitron gatherer writes
  * is gone, so the reading stops after every gatherer before it has committed. On a store of the
- * test's own, the schema being changed.
+ * test's own, the schema being changed. The graph's capture failure then records where it failed and
+ * why, and a read of the graph answers that rather than reading what the gatherers before it left.
  */
 class CaptureCommitsAsItGoesTest {
 
@@ -60,6 +65,31 @@ class CaptureCommitsAsItGoesTest {
             assertThat(rows.get("derivation"))
                 .as("not reached, so still the previous reading's finished row")
                 .isTrue();
+
+            var t = STORE_GRAPH_PROGRESS;
+            var started = store.dsl().select(t.LAST_STARTED).from(t)
+                .where(t.GRAPH_NAME.eq(graph.name())).and(t.GATHERER_NAME.eq(Progress.CAPTURE))
+                .fetchSingle(t.LAST_STARTED);
+            var f = STORE_GRAPH_CAPTURE_FAILURE;
+            var failure = store.dsl().selectFrom(f).where(f.GRAPH_NAME.eq(graph.name())).fetchOne();
+            assertThat(failure)
+                .as("the capture says it failed, not only that it never completed")
+                .isNotNull();
+            assertThat(failure.getFailedAt()).isAfterOrEqualTo(started);
+            assertThat(failure.getFailedGatherer()).isEqualTo("graphitron");
+            assertThat(failure.getFailure()).containsIgnoringCase("graphitron_type_backing");
+
+            try (var reader = store.reader(new ReadBudget.Unbounded())) {
+                var answer = reader.read(graph.name(), dsl -> {
+                    throw new AssertionError("a graph whose capture failed was read");
+                });
+                assertThat(answer).isInstanceOfSatisfying(StoreAnswer.Unfinished.class, unfinished -> {
+                    assertThat(unfinished.failed()).isTrue();
+                    assertThat(unfinished.stoppedAt()).isEqualTo("graphitron");
+                    assertThat(unfinished.lastFailed()).isEqualTo(failure.getFailedAt());
+                    assertThat(unfinished.failure()).isEqualTo(failure.getFailure());
+                });
+            }
         }
     }
 

@@ -209,6 +209,10 @@ class RelationRegistrationGateTest {
         // walk has nothing to agree with. CapturedGraphInvariantsTest pins a reading that finishes,
         // over every fact document, and CaptureCommitsAsItGoesTest one that stops partway.
         registrations.put("store_graph_progress", Arm.UNSHADOWED);
+        // Where and why a graph's latest capture failed, the run's own record beside its progress.
+        // CaptureCommitsAsItGoesTest pins a capture that throws past the parse, and StoreReaderTest
+        // that a read of its graph answers the failure.
+        registrations.put("store_graph_capture_failure", Arm.UNSHADOWED);
         // How long the capture spent writing each table, the run's own record as well.
         // CapturedGraphInvariantsTest pins it over every fact document's graph, and WriteTimesTest
         // that a graph keeps its latest capture's rows alone.

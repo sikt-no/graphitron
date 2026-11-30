@@ -238,7 +238,7 @@ final class CatalogQueries {
             // answer this method reached on its own.
             return new StoreAnswer.Answered<>(new TableResolution.NotFound());
         }
-        return reader.read(dsl -> resolve(new StoreHandle(dsl, graphName), spelling.get()));
+        return reader.read(graphName, dsl -> resolve(new StoreHandle(dsl, graphName), spelling.get()));
     }
 
     /**

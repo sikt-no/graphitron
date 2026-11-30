@@ -19,13 +19,18 @@ public final class StoreAnswers {
 
     private StoreAnswers() {}
 
-    /** The value a read produced, or an assertion failure naming the statement that overran. */
+    /** The value a read produced, or an assertion failure naming why there was none. */
     public static <T> T answered(StoreAnswer<T> answer) {
         return switch (answer) {
             case StoreAnswer.Answered<T> value -> value.value();
             case StoreAnswer.OutOfBudget<T> expired -> throw new AssertionError(
                 "this case expected an answer, but the read ran past its "
                     + expired.budget().describe() + " budget on: " + expired.sql());
+            case StoreAnswer.Unfinished<T> unfinished -> throw new AssertionError(
+                "this case expected an answer, but graph " + unfinished.graphName()
+                    + "'s capture was unfinished (last started " + unfinished.lastStarted()
+                    + ", stopped at " + unfinished.stoppedAt()
+                    + (unfinished.failed() ? ", failed: " + unfinished.failure() : "") + ")");
         };
     }
 }

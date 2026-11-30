@@ -65,8 +65,8 @@ class StoreBudgetTest {
         try (var store = FactStores.inMemory();
              var bounded = store.reader(BOUNDED);
              var unbounded = store.reader(new ReadBudget.Unbounded())) {
-            String onBounded = answered(bounded.read(StoreBudgetTest::queryTimeout));
-            String onUnbounded = answered(unbounded.read(StoreBudgetTest::queryTimeout));
+            String onBounded = answered(bounded.readStoreWide(StoreBudgetTest::queryTimeout));
+            String onUnbounded = answered(unbounded.readStoreWide(StoreBudgetTest::queryTimeout));
 
             assertThat(onBounded)
                 .as("the bounded reader's own session carries its number")
@@ -89,7 +89,7 @@ class StoreBudgetTest {
         try (var store = FactStores.inMemory(); var reader = store.reader(BOUNDED)) {
             seedRunawayShape(store.dsl());
 
-            assertThat(reader.read(dsl -> dsl.fetchOne(RUNAWAY)))
+            assertThat(reader.readStoreWide(dsl -> dsl.fetchOne(RUNAWAY)))
                 .isInstanceOfSatisfying(StoreAnswer.OutOfBudget.class, expired -> {
                     assertThat(expired.budget()).isEqualTo(BOUNDED);
                     assertThat(expired.sql())
@@ -106,7 +106,7 @@ class StoreBudgetTest {
     @Test
     void aGenuineQueryErrorStillThrows() {
         try (var store = FactStores.inMemory(); var reader = store.reader(BOUNDED)) {
-            assertThatThrownBy(() -> reader.read(dsl -> dsl.fetchOne("SELECT * FROM no_such_relation")))
+            assertThatThrownBy(() -> reader.readStoreWide(dsl -> dsl.fetchOne("SELECT * FROM no_such_relation")))
                 .isInstanceOf(DataAccessException.class);
         }
     }
@@ -122,10 +122,10 @@ class StoreBudgetTest {
         try (var store = FactStores.inMemory(); var reader = store.reader(BOUNDED)) {
             seedRunawayShape(store.dsl());
 
-            assertThat(reader.read(dsl -> dsl.fetchOne(RUNAWAY)))
+            assertThat(reader.readStoreWide(dsl -> dsl.fetchOne(RUNAWAY)))
                 .isInstanceOf(StoreAnswer.OutOfBudget.class);
 
-            int edges = answered(reader.read(dsl -> dsl.fetchCount(DSL.table(EDGES))));
+            int edges = answered(reader.readStoreWide(dsl -> dsl.fetchCount(DSL.table(EDGES))));
             assertThat(edges)
                 .as("the session survived the abort and answers an ordinary read")
                 .isEqualTo(40);

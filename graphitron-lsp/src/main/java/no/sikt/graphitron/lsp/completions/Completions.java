@@ -68,6 +68,8 @@ public final class Completions {
             // naming the read that overran; nothing here is worth telling the author about at
             // a completion site, where every absence looks the same from the cursor.
             case StoreAnswer.OutOfBudget<List<CompletionItem>> ignored -> List.of();
+            // The same while the graph is mid-capture; the boundary has said so.
+            case StoreAnswer.Unfinished<List<CompletionItem>> ignored -> List.of();
         };
     }
 

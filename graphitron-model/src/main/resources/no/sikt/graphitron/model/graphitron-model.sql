@@ -31543,6 +31543,22 @@ COMMENT ON COLUMN store_graph_progress.last_started IS 'when the gatherer last b
 COMMENT ON COLUMN store_graph_progress.last_completed IS 'when the gatherer last finished reading this graph, by the wall clock, written once its work was committed; NULL until it first has, and earlier than last_started while it runs or after it stopped partway';
 COMMENT ON COLUMN store_graph_progress.time_spent_ms IS 'how long the last reading took, in milliseconds, where it finished; NULL while the gatherer runs or after it stopped partway, the completion then belonging to an earlier reading';
 
+CREATE TABLE store_graph_capture_failure (
+  graph_name      VARCHAR   NOT NULL,
+  failed_at       TIMESTAMP NOT NULL,
+  failed_gatherer VARCHAR,
+  failure         VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
+  FOREIGN KEY (failed_gatherer) REFERENCES meta_gatherer (gatherer_name) ON DELETE SET NULL,
+  CHECK (CHAR_LENGTH(failure) BETWEEN 1 AND 2000)
+);
+COMMENT ON TABLE store_graph_capture_failure IS 'The failure of a graph''s latest capture: one row per graph whose last capture threw past the parse, naming the gatherer it stopped in and why. For example a capture whose graphitron gatherer met a missing relation leaves a row failed at graphitron with the error''s class and message, until the graph''s next capture starts.';
+COMMENT ON COLUMN store_graph_capture_failure.graph_name IS 'the graph whose latest capture failed; the key, one failure per graph';
+COMMENT ON COLUMN store_graph_capture_failure.failed_at IS 'when the capture failed, by the wall clock, written as the failure propagated';
+COMMENT ON COLUMN store_graph_capture_failure.failed_gatherer IS 'the gatherer that was running when the capture failed, or capture where none was; keyed into meta_gatherer, capture being a row there, and NULL only where that gatherer has since left meta_gatherer';
+COMMENT ON COLUMN store_graph_capture_failure.failure IS 'the error the capture failed with, its class and message, cut to 2000 characters';
+
 CREATE TABLE store_graph_write (
   graph_name    VARCHAR   NOT NULL,
   captured_at   TIMESTAMP NOT NULL,
@@ -32337,6 +32353,9 @@ INSERT INTO meta_grain VALUES
   ('gatherer-progress',
    'one gatherer''s last reading of one graph, or the whole capture''s',
    'graph_name, gatherer_name', 'configuration'),
+  ('graph-capture-failure',
+   'the failure of one graph''s latest capture',
+   'graph_name', 'configuration'),
   ('gatherer-table-write',
    'one table one gatherer wrote in the latest finished capture of a graph',
    'graph_name, gatherer_name, table_name', 'configuration'),
@@ -33754,6 +33773,10 @@ INSERT INTO meta_relation VALUES
    'How far a capture of one graph got: one row per gatherer that reads it, and one for the capture as a whole.',
    'For example a capture that hung in the graphitron gatherer leaves its row started after it last completed, every gatherer before it completed with this reading''s instants, and the capture row incomplete.',
    'A capture commits gatherer by gatherer, so the store says how far a reading got; this is where it says it, read by a person or a tool looking at a store rather than by the generator. Written by each gatherer around its own run, through the sink package''s Progress, and by ModelCapture for its own row. Reporting only, never a transaction boundary: the gatherer commits its work in whatever transactions suit it. The start is written before the gatherer touches anything, so one that never returns has already named itself, and the completion after the gatherer has returned, so a finished row means its work is committed; one that throws leaves its row unfinished. Wall-clock instants rather than the reading''s, which every gatherer shares; the reading''s instant stays on store_graph.last_captured and on every row it marks. No sweep: a row is the gatherer''s last reading and the next one overwrites it, and a graph or gatherer that goes takes its rows by cascade.'),
+  ('store_graph_capture_failure', 'graph-capture-failure', 'capture',
+   'The failure of a graph''s latest capture: one row per graph whose last capture threw past the parse, naming the gatherer it stopped in and why.',
+   'For example a capture whose graphitron gatherer met a missing relation leaves a row failed at graphitron with the error''s class and message, until the graph''s next capture starts.',
+   'A capture that throws past the parse says where and why beside its unfinished progress row, so a reader tells a capture that broke from one under way. Written by the sink package''s Progress.failed when ModelCapture catches a throw, in a transaction of its own; deleted by Progress.started for the capture row, which is its sweep, so a row is only ever the latest capture''s; a graph that goes takes it by cascade. Read by StoreReader''s guard, which answers a read of the graph as unfinished with the failure, and by the MCP server''s status. A capture that dies without throwing, or whose failure could not be written, leaves no row, and readers refuse its graph the same way, as in progress or died.'),
   ('store_graph_write', 'gatherer-table-write', 'capture',
    'How long the latest finished capture of a graph spent writing one table: one row per table each gatherer wrote in it.',
    'For example graphitron_occurrence_column written by the graphitron gatherer in two statements, its rule evaluated inside the insert.',

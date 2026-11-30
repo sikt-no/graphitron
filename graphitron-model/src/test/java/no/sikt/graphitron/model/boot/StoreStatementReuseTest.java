@@ -106,14 +106,14 @@ class StoreStatementReuseTest {
 
     private static boolean readerKeeps(Supplier<StoreReader> readers) {
         try (var reader = readers.get()) {
-            Command first = answered(reader.read(dsl -> {
+            Command first = answered(reader.readStoreWide(dsl -> {
                 SessionLocal session = session(dsl);
                 Command command = session.prepareLocal(SUBJECT);
                 command.close();
                 prepareOtherStatements(session);
                 return command;
             }));
-            Command second = answered(reader.read(dsl -> {
+            Command second = answered(reader.readStoreWide(dsl -> {
                 Command command = session(dsl).prepareLocal(SUBJECT);
                 command.close();
                 return command;
