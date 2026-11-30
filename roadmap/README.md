@@ -23,7 +23,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
 | `R1215` | A capture dated no later than its graph's last reading is refused | In Review | 2026-11-29 | [plan](capture-refuses-reused-instant.md) |
-| `R1213` | A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column | Spec | 2026-11-30 <sub>created 2026-11-27</sub> | [plan](reference-input-field-override-needs-no-column.md) |
 | `R1210` | A federation key declared resolvable: false may select a field read through a reference | Spec | 2026-11-26 | [plan](non-resolvable-key-selects-any-field.md) |
 | `R899` | A registration's alternative is counted from the schema, so the last lever stops being the first one reached for | Spec | 2026-09-08 <sub>created 2026-08-31</sub> | [plan](read-budget-with-nothing-materialized.md) |
 | `R942` | A rule that evaluates an unregistered view once per driving row fails the build, whoever writes the next one | Spec | 2026-09-09 | [plan](per-row-view-naming-fails-the-build.md) |
@@ -33,6 +32,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R851` | Retire @classified, @classifiedType and @commits: the corpus asserts relations, not leaves <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-29 <sub>created 2026-08-27</sub> | [plan](corpus-directives-to-expect-equals.md) |
 | `R836` | The fact schema's prose is written for its author, not its reader | Spec | 2026-08-26 | [plan](fact-schema-prose-plain-language.md) |
 | `R941` | The owner-read gate resolves a declared relation through the register, so a registration cannot hide a family crossing | Spec | 2026-09-09 | [plan](owner-read-gate-skips-registered-rule-bodies.md) |
+| `R1213` | A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column | Ready | 2026-11-30 <sub>created 2026-11-27</sub> | [plan](reference-input-field-override-needs-no-column.md) |
 | `R1206` | A class in a declared dependency is nameable where the schema names it | Ready | 2026-11-24 | [plan](declared-dependency-class-nameable.md) |
 | `R838` | Agents write archeological, deliberation-narrating javadoc; the conventions and guards only cover roadmap citations | Ready | 2026-08-26 | [plan](declarative-comment-style.md) |
 | `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
@@ -436,7 +436,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R234` [**Support jOOQ embedded and UDT records as non-table input backings**](jooq-embedded-and-udt-input-backings.md) — Backlog, architecture
 - `R846` [**A field returning an author-declared connection type has no scope table**](authored-connection-type-scope-silence.md) — Backlog, bug
 - `R523` [**Carry field SourceLocations through the tenant-binding fold rejections**](tenant-fold-rejection-source-locations.md) — Backlog, tech-debt
-- `R1213` [**A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column**](reference-input-field-override-needs-no-column.md) — Spec, bug
+- `R1213` [**A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column**](reference-input-field-override-needs-no-column.md) — Ready, bug
 - `R852` [**A field-site terminal condition hop resolves only through its signature, never the declared target**](field-walk-declared-target-condition-rung.md) — Backlog, bug
 - `R1140` [**A path-step condition method is never checked against the source and target table pair it is called with**](path-condition-not-checked-against-table-pair.md) — Backlog, bug
 - `R1099` [**Inputs navigate through output fields, and argMapping names its source**](input-navigation-through-output-fields.md) — Spec, architecture, blocked by [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)

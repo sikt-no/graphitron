@@ -1,7 +1,7 @@
 ---
 id: R1213
 title: "A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column"
-status: Spec
+status: Ready
 bucket: bug
 priority: 3
 theme: classification-model
@@ -234,3 +234,15 @@ Question 2 fails on one point, in the grain of the new relation.
 Non-blocking:
 - Every class, method, relation, rule file, test, fixture, doc page, section and neighbouring item the spec names exists under that name. "registered in `RelationRegistrationGateTest` as the rule view's derived arm" means registering the relation name as `Arm.DERIVED`, as `graphitron_occurrence_filter_term` is.
 - The Goal's list-element exception ("a shape the check under the emitter rule finds working on trunk") leaves the defect's scope open until that check is run. That is acceptable as a check-first instruction, but the commit that lands the defect should record the outcome of the check.
+
+### Round 3: Spec → Ready, signed off (session_01FY5UvvbfdGv3L8AhTyswQW, 2026-11-30)
+
+Question 1 passes. When this lands, an argument or input field that carries a `@reference` path and its own `@condition` has its method called on the table the path reaches, in a correlated `EXISTS` over that path. Under `override: true` it needs no column. Without the override, the comparison and the method hold on one far-side row, node ids included. The sis shape builds as written, and the column-hit shapes that silently lose their method on trunk get it back. The diagnosis matches the code: `ConditionQuery.read`'s `calls` filter and `callTargets`, the `k.value8().size() == 1` guard, the `onNode` gate in `ConditionEmitter.emit` and its `!= null`-only guard, the `applied` CTE of `graphitron_occurrence_condition_signature_rule`, and the `@reference` arm of `BuildContext.classifyInputFieldInternal`. The landing equality holds for node ids because `graphitron_occurrence_node_id` checks `bound = table_schema || '.' || table_name`, so a node-id call is bound at the node's table, where its need lands.
+
+Question 2 passes. The per-need relation is a subtype on `graphitron_path_need_table`'s key, beside `graphitron_occurrence_filter_term`. Its foreign key targets exist or are named as new: `graphitron_occurrence_condition`'s primary key is `(graph_name, coordinate, bound)`, and the superkey follows `graphitron_path_need`'s `start_kind` device. The two readers drop their own spellings for it.
+
+On the "Open for Alf or Filip" bullet: `graphitron_occurrence_filter_term` landed in `83034e23` (2026-11-23), twelve days after the ruling it is asked against, as a per-row-input fact about a filter. The new relation is keyed on the row input's own need, not on the filtering field, and stores no steps. The condition reaches its table over the need's own steps, which is the path the occurrence already states. The principles-architect, consulted independently for this review, read it the same way. So this review does not hold the item for that question. If Alf or Filip want the distinction between "which need a condition is reached over" and "the join that reaches it" stated, it is a one-line addition to `fact-model.adoc`, not a change to this plan.
+
+Non-blocking:
+- `FILTER_CONDITION_PATHS_DIVERGE` compares step count, step tables and column pairs. A step can also be a method or routine hop (`graphitron_join_path_step_method`, `graphitron_join_path_step_routine`) with no column pairs, so two needs that differ only in which method hop they take would compare equal, and the read would collapse them silently. Compare whatever identifies a step, not just its tables and pairs. The case is narrow, since it needs `@referenceFor` with condition hops under a single-table interface.
+- The relation's DDL comment should say that it carries no join, so a later edit does not add step columns to it.
