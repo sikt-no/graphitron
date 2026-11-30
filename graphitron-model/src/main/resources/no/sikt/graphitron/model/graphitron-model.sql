@@ -26394,7 +26394,7 @@ SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 
                     WHERE oi.graph_name = r.graph_name AND oi.order_kind = r.order_kind AND oi.choice = r.choice AND oi.read_source_name = r.read_source_name
    AND oi.read_schema = r.read_schema AND oi.read_table = r.read_table)
 UNION ALL
-SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column, 'COLUMN_UNRESOLVED',
+SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 'COLUMN_UNRESOLVED',
        fe.name_ref, 'occurrence-orderings'
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
@@ -26428,7 +26428,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
   JOIN graphitron_argument a ON a.graph_name = da.graph_name AND a.coordinate = da.coordinate
  WHERE da.directive_name = 'orderBy' AND da.source_name IS NOT NULL AND a.is_list
 UNION ALL
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column, 'ORDER_VALUE_UNORDERED',
+SELECT DISTINCT oi.graph_name, el.source_name, el.source_line, el.source_column, 'ORDER_VALUE_UNORDERED',
        CAST(NULL AS VARCHAR), 'occurrence-orderings'
   FROM graphitron_order_input oi
   JOIN graphitron_field s
@@ -26439,7 +26439,7 @@ SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
                     WHERE w.graph_name = ev.graph_name AND w.coordinate = ev.coordinate
                       AND w.directive_name IN ('order', 'index'))
 UNION ALL
-SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_CHOICE_ON_INLINE_LIST',
+SELECT DISTINCT r.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_CHOICE_ON_INLINE_LIST',
        CAST(NULL AS VARCHAR), 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order gor
@@ -26480,7 +26480,7 @@ CREATE VIEW graphitron_occurrence_read_order_entry_defect_rule
 -- A list-typed one is ORDER_INPUT_LIST's.
 -- The default is the primary key of the table the rows are read on; a routine's result has none
 -- unless its type is bound to a table by its own @table, so it needs a @defaultOrder.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column, 'LIST_ORDER_UNDETERMINED',
+SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 'LIST_ORDER_UNDETERMINED',
        t.bound, 'occurrence-orderings'
   FROM graphitron_occurrence_binding_table t
   JOIN graphitron_occurrence o
@@ -26562,7 +26562,7 @@ SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 
 UNION ALL
 -- A field below the root returning one object, looked up by keys covering no identifying key of its
 -- table, its keys' columns direct, a node id's own or carried back: several rows could match.
-SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'LOOKUP_KEY_NOT_IDENTIFYING',
+SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column, 'LOOKUP_KEY_NOT_IDENTIFYING',
        lk.bound, 'occurrence-orderings'
   FROM graphitron_occurrence_lookup_key lk
   JOIN graphitron_occurrence o ON o.graph_name = lk.graph_name AND o.coordinate = lk.coordinate
@@ -26617,7 +26617,7 @@ COMMENT ON VIEW graphitron_occurrence_read_order_entry_defect_rule IS 'One row t
 CREATE VIEW graphitron_occurrence_sort_key_path_entry_defect_rule
   (graph_name, source_name, source_line, source_column, code, detail, stage) AS
 -- A sort key's path element writing a condition: an ordering path follows key joins only.
-SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_CONDITION',
+SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_CONDITION',
        CAST(NULL AS VARCHAR), 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
@@ -26646,7 +26646,7 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
                      AND ft.table_name = r.read_table AND ft.table_type = 'FUNCTION')
 UNION ALL
 -- A hop of a sort key's path reaching many rows of the table it lands on.
-SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_TO_MANY',
+SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_TO_MANY',
        h.constraint_name, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
@@ -26668,7 +26668,7 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
 UNION ALL
 -- A key element of a sort key's path, reached by the hops before it, whose key does not touch the
 -- table it stands on.
-SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_UNRESOLVED',
+SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_UNRESOLVED',
        pek.constraint_name, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
@@ -26704,7 +26704,7 @@ SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
                      AND ft.table_name = r.read_table AND ft.table_type = 'FUNCTION')
 UNION ALL
 -- A sort key's whole path landing on a table with no column its name spells.
-SELECT DISTINCT fe.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_COLUMN_OFF_PATH',
+SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_COLUMN_OFF_PATH',
        l.to_schema || '.' || l.to_table, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
@@ -26733,7 +26733,7 @@ UNION ALL
 -- each, and such a key has no slot. A read whose participants a discriminator tells apart is one
 -- table's, and a lookup over several tables is LOOKUP_KEY_ON_UNBOUND_TYPE's. The detail is what the
 -- key reads, PATH.
-SELECT fe.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_ACROSS_PARTICIPANTS',
+SELECT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_ACROSS_PARTICIPANTS',
        MIN(k.kind), 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
@@ -26758,7 +26758,7 @@ SELECT fe.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KE
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_participant x
                     WHERE x.graph_name = r.graph_name AND x.coordinate = r.coordinate
                       AND x.recognized_by = 'DISCRIMINATOR')
- GROUP BY fe.graph_name, fe.source_name, fe.source_line, fe.source_column;
+ GROUP BY r.graph_name, fe.source_name, fe.source_line, fe.source_column;
 COMMENT ON VIEW graphitron_occurrence_sort_key_path_entry_defect_rule IS 'One row the sort key path defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example occurrence-orderings inserts this view''s rows for one graph into graphitron_entry_defect, a fields element whose path: rides a to-many hop giving one SORT_KEY_PATH_TO_MANY row at the element.';
 
 
@@ -28026,7 +28026,7 @@ UNION ALL
 -- under a field typed as multischema_a's: those are no value of the field and key nothing for it.
 -- Where two members of the class could hand over the key's records, KEY_ROW_AMBIGUOUS, the detail
 -- the class.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
+SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
        -- Ambiguous as the fill judges it: an occurrence with more than one candidate, a candidate
        -- being one member by its whole slot key.
        CASE WHEN amb.class_name IS NOT NULL THEN 'KEY_ROW_AMBIGUOUS' ELSE 'NO_KEY_FROM_PARENT' END,
@@ -28077,7 +28077,7 @@ UNION ALL
 -- many keys off one parent have no one answer to take, whether or not the field is a list. A
 -- selection's keyless field is NO_KEY_FROM_PARENT's arm above, and one taking many keys into one
 -- MANY_KEYS_INTO_ONE's.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
+SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
        CASE WHEN c.found > 1 THEN 'KEY_ROW_AMBIGUOUS'
             WHEN c.found_many > 0 THEN 'MANY_KEYS_INTO_ONE'
             ELSE 'NO_KEY_FROM_PARENT' END,
@@ -28216,7 +28216,7 @@ UNION ALL
 -- under an object of a class nothing in it is read off, table records as keys (NO_KEY_FROM_PARENT,
 -- the class). Keys that are no table's records, or held in no container delivering many, are their
 -- own codes'.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
+SELECT x.graph_name, d.source_name, d.source_line, d.source_column,
        CASE WHEN x.position IS NULL THEN 'SOURCE_PARAMETER_MISSING'
             WHEN x.nested THEN 'SERVICE_SOURCES_OTHER_TABLE'
             ELSE 'NO_KEY_FROM_PARENT' END,
@@ -28269,7 +28269,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
                                    AND (SELECT COUNT(*) FROM graphitron_result_class c2
                                          WHERE c2.graph_name = rc.graph_name
                                            AND c2.type_name = rc.type_name) = 1)))
- GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column,
+ GROUP BY x.graph_name, d.source_name, d.source_line, d.source_column,
           CASE WHEN x.position IS NULL THEN 'SOURCE_PARAMETER_MISSING'
                WHEN x.nested THEN 'SERVICE_SOURCES_OTHER_TABLE'
                ELSE 'NO_KEY_FROM_PARENT' END
@@ -29132,7 +29132,7 @@ UNION ALL
 -- over a table with a column of the name, an argument's only where its field returns that node.
 -- Reported at the declaration. The node is joined by name, the target's or the one over an input
 -- field's landing, rather than looked up by table for every need, which H2 drives from the needs.
-SELECT COALESCE(f.graph_name, a.graph_name), COALESCE(f.source_name, a.source_name),
+SELECT o.graph_name, COALESCE(f.source_name, a.source_name),
        COALESCE(f.source_line, a.source_line), COALESCE(f.source_column, a.source_column),
        'NODE_ID_SHADOWS_COLUMN', MIN(c.column_name), 'occurrence-depth-defects'
   FROM graphitron_occurrence o
@@ -29173,7 +29173,7 @@ SELECT COALESCE(f.graph_name, a.graph_name), COALESCE(f.source_name, a.source_na
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
                       AND x.kind IN ('NODE_ID', 'COLUMN'))
- GROUP BY COALESCE(f.graph_name, a.graph_name), COALESCE(f.source_name, a.source_name),
+ GROUP BY o.graph_name, COALESCE(f.source_name, a.source_name),
           COALESCE(f.source_line, a.source_line), COALESCE(f.source_column, a.source_column);
 COMMENT ON VIEW graphitron_occurrence_need_entry_defect_rule IS 'One row the need defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example occurrence-depth-defects inserts this view''s rows for one graph into graphitron_entry_defect, an output field needing a table-bound type no claim covers along no join path giving one NO_ROUTE_TO_TARGET row at the field.';
 
