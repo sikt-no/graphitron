@@ -676,6 +676,13 @@ parallelises a module's tests is priced against that before it is tried.
       next; and a consumer's generate, which captures once and gains nothing from the cache, needs
       fewer and cheaper distinct statements per capture (R876).
 
+28. **A graph keeps only its latest capture's timings.** Done 2026-11-30, at `510a0ed159` (filed as
+    R1218 and folded in here). `store_graph_write`, `store_graph_write_stage` and the read rows were
+    keyed by capture and never cleared, so every recapture added a capture's worth of rows: after 31
+    recaptures of one document they were 28% of the store, live data growing with every dev round.
+    `WriteTimes.finish` now replaces the graph's rows in one transaction; `StageWriteGateTest` reads
+    the union of a scenario's steps, gathered by the population (`FactGraphs.Reader.stageWrites`).
+
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
 session on the database, the writer's included. The model suite runs it four times, so it costs the
