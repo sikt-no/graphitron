@@ -9,12 +9,10 @@ import no.sikt.graphitron.model.run.SubjectConfig;
 import no.sikt.graphitron.model.diagnostics.SchemaParseException;
 import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.model.schema.input.SchemaRecipe;
-import no.sikt.graphitron.model.test.FactStores;
+import no.sikt.graphitron.model.test.FactGraphs;
 import org.jooq.DSLContext;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.IOException;
@@ -48,25 +46,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class DocumentStateCaptureTest {
 
     /**
-     * A store of the class's own: every case writes, reads again on a stated instant and sweeps,
-     * which is the capture's own lifecycle and not a reading of a document's graph.
+     * The pool, which lends each case a store: every case writes, reads again on a stated instant
+     * and sweeps, which is the capture's own lifecycle and not a reading of a document's graph, so
+     * it writes under graphs of its own in a store that holds other graphs.
      */
     @RegisterExtension
-    static final FactStores.ClassStore STORE = FactStores.perClass();
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /**
-     * The case's own graphs, named for its method, so one case's sweeps and stated instants never
-     * meet another's rows in the class's store.
+     * The case's own graphs, named for the lent one, so one case's sweeps and stated instants never
+     * meet another graph's rows in the store it was lent.
      */
     private static String graph;
     private static String otherGraph;
-
-    @BeforeEach
-    void nameTheGraphs(TestInfo info) {
-        String method = info.getTestMethod().orElseThrow().getName();
-        graph = "document-state." + method;
-        otherGraph = "document-state-other." + method;
-    }
 
     private static final LocalDateTime FIRST = LocalDateTime.parse("2024-01-01T10:00:00");
     private static final LocalDateTime SECOND = LocalDateTime.parse("2024-01-02T10:00:00");
@@ -220,7 +212,12 @@ class DocumentStateCaptureTest {
 
     /** A case's body against the class's store. */
     private static void run(Consumer<DSLContext> body) {
-        body.accept(STORE.handle().dsl());
+        FACTS.lend(null, List.of(), lent -> {
+            graph = lent.graphName();
+            otherGraph = lent.graphName() + "-other";
+            body.accept(lent.dsl());
+            return null;
+        });
     }
 
     /** One reading of everything the configuration names, which is what a run does. */
