@@ -1,0 +1,35 @@
+# A node type read under a configured tag, with no @link in any document: the configuration is the
+# opt-in's second arm, so the graph is federated through a link of graphitron's own, and that link
+# imports what graphitron applies, the @key it mints on the node and the @tag it configures. The
+# other arms are federation-link's (a linkless file without a node, and an authored link the
+# configured tag joins) and federation-key-unlinked's (no tag and no link, so no key is minted).
+extend schema @withConfiguration(fileAnnotations: [{file: "scenarios/federation-key-configured", tag: "stable"}])
+
+type Query { film: Film }
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  title: String
+}
+
+extend schema @expectEquals(relation: "graphitron_federation_link", rows: """
+  origin,     version
+  CONFIGURED, v2.10
+  """)
+
+extend schema @expectEquals(relation: "graphitron_federation_link_import", rows: """
+  ordinal, name
+  0,       @key
+  1,       @tag
+  """)
+
+extend schema @expectEquals(relation: "graphitron_directive_application", where: """
+  directive_name = 'key' AND origin = 'MINTED'
+  """, rows: """
+  coordinate
+  Film
+  """)
+
+extend schema @assertEmpty(relation: "graphql_schema_problem")
