@@ -8,7 +8,6 @@ import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.FactStores;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import no.sikt.graphitron.model.derive.StageAnswerAgreementTest;
 import org.jooq.DSLContext;
@@ -649,15 +648,23 @@ class FactSchemaGateTest {
      * the sibling's partition as it was, its {@code store_graph} row and recipe included, while
      * the own graph's recipe is rewritten by its own run. And it holds a catalog source no run
      * reads: rows seeded under a foreign source keep their whole partition through both captures.
+     *
+     * <p>It writes, so it is lent a pool store: its sibling and own graphs are named after the lent
+     * one, and a graph the store already held must come out of both captures holding no row under a
+     * graph name it did not hold before.
      */
     @Test
     @DisplayName("a run writes only under its own graph")
-    void aRunWritesOnlyUnderItsOwnGraph(@TempDir Path tmp) throws java.io.IOException {
-        Path siblingDir = java.nio.file.Files.createDirectories(tmp.resolve("sibling"));
-        Path ownDir = java.nio.file.Files.createDirectories(tmp.resolve("own"));
-        try (var store = GraphitronModelStore.open()) {
-            var dsl = store.dsl();
-            captureStageFixture(dsl, "sibling", siblingDir);
+    void aRunWritesOnlyUnderItsOwnGraph() {
+        FACTS.lend(fixtureCatalog(), List.of(), lent -> {
+            var dsl = lent.dsl();
+            String sibling = lent.graphName() + ".sibling";
+            String own = lent.graphName() + ".own";
+            Path siblingDir = directory(lent.directory().resolve("sibling"));
+            Path ownDir = directory(lent.directory().resolve("own"));
+            // The graphs the lent store already holds, which the captures below must leave alone too.
+            var held = graphNamesByTable(dsl);
+            captureStageFixture(dsl, sibling, siblingDir);
             // The tables whose rows name the stage that wrote them are the defects, which the walk
             // writes beside the rules; the rest a capture fills from its rules alone.
             var stages = StageAnswerAgreementTest.stages(dsl).stream()
@@ -665,18 +672,19 @@ class FactSchemaGateTest {
                 .filter(stage -> !StageAnswerAgreementTest.WALK_WRITTEN.contains(stage.target()))
                 .toList();
             assertThat(stages.stream()
-                    .filter(stage -> !materializedRows(dsl, List.of(stage.target()), stage, "sibling").isEmpty())
+                    .filter(stage -> !materializedRows(dsl, List.of(stage.target()), stage, sibling).isEmpty())
                     .count())
                 .as("stages the fixture populates in the sibling graph; with none, the snapshot below"
                     + " has no stage rows to disturb")
                 .isPositive();
-            var before = partitionSnapshot(store, "sibling");
-            var siblingGraph = graphRow(dsl, "sibling");
-            var siblingRecipe = recipeRows(dsl, "sibling");
+            var before = partitionSnapshot(dsl, sibling);
+            var siblingGraph = graphRow(dsl, sibling);
+            var siblingRecipe = recipeRows(dsl, sibling);
             assertThat(siblingRecipe).as("the sibling's recipe rows, which the refresh must leave")
                 .isNotEmpty();
 
-            // Rows of a catalog source no run reads: well-formed and foreign is all they need be.
+            // Rows of a catalog source no run reads: well-formed and foreign is all they need be. They
+            // are store-wide, so the lent store gives them back before the lend ends.
             String foreign = "com.example.othermodule.jooq";
             dsl.insertInto(STORE_SOURCE, STORE_SOURCE.SOURCE_NAME, STORE_SOURCE.SOURCE_KIND)
                 .values(foreign, "JOOQ_SCHEMA")
@@ -687,54 +695,61 @@ class FactSchemaGateTest {
             dsl.insertInto(SQL_ROUTINE, SQL_ROUTINE.SOURCE_NAME, SQL_ROUTINE.TABLE_SCHEMA,
                     SQL_ROUTINE.ROUTINE_NAME, SQL_ROUTINE.ROUTINE_TYPE)
                 .values(foreign, "public", "reported_films", "FUNCTION").execute();
+            try {
 
-            captureStageFixture(dsl, "own", ownDir);
+                captureStageFixture(dsl, own, ownDir);
 
-            assertThat(partitionSnapshot(store, "sibling"))
-                .as("the sibling's partition, after another graph's capture")
-                .isEqualTo(before);
-            var ownRecipe = recipeRows(dsl, "own");
-            assertThat(ownRecipe).as("the own graph's recipe rows, before its refresh").isNotEmpty();
+                assertThat(partitionSnapshot(dsl, sibling))
+                    .as("the sibling's partition, after another graph's capture")
+                    .isEqualTo(before);
+                var ownRecipe = recipeRows(dsl, own);
+                assertThat(ownRecipe).as("the own graph's recipe rows, before its refresh").isNotEmpty();
 
-            // The refresh: the same file under a tag, so the recipe the run writes differs.
-            var tagged = SubjectConfig.of(new SchemaRecipe(ownDir.resolve("pom.xml"),
-                List.of(new SchemaRecipe.Binding(
-                    new SchemaRecipe.Entry.Literal(SchemaSource.file(CapturedStore.fixtureFile(ownDir))),
-                    java.util.Optional.of("v2"), java.util.Optional.empty())),
-                List.of("graphqls")));
-            captureStageFixture(dsl, "own", ownDir, tagged);
+                // The refresh: the same file under a tag, so the recipe the run writes differs.
+                var tagged = SubjectConfig.of(new SchemaRecipe(ownDir.resolve("pom.xml"),
+                    List.of(new SchemaRecipe.Binding(
+                        new SchemaRecipe.Entry.Literal(SchemaSource.file(CapturedStore.fixtureFile(ownDir))),
+                        java.util.Optional.of("v2"), java.util.Optional.empty())),
+                    List.of("graphqls")));
+                captureStageFixture(dsl, own, ownDir, tagged);
 
-            assertThat(partitionSnapshot(store, "sibling"))
-                .as("the sibling's partition, after another graph's refresh")
-                .isEqualTo(before);
-            assertThat(graphRow(dsl, "sibling"))
-                .as("the sibling's store_graph row, after another graph's refresh")
-                .isEqualTo(siblingGraph);
-            assertThat(recipeRows(dsl, "sibling"))
-                .as("the sibling's recipe rows, after another graph's refresh")
-                .isEqualTo(siblingRecipe);
-            assertThat(dsl.select(STORE_GRAPH_SCHEMA_INPUT.TAG).from(STORE_GRAPH_SCHEMA_INPUT)
-                .where(STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME.eq("own")).fetch(STORE_GRAPH_SCHEMA_INPUT.TAG))
-                .as("the own graph's recipe, written fresh by its own run")
-                .containsExactly("v2");
-            assertThat(dsl.fetchCount(SQL_SCHEMA, SQL_SCHEMA.SOURCE_NAME.eq(foreign)))
-                .as("the unread source's schema row, after two captures that never read it")
-                .isEqualTo(1);
-            assertThat(dsl.fetchCount(SQL_ROUTINE, SQL_ROUTINE.SOURCE_NAME.eq(foreign)))
-                .as("and the routine row under it, on the same terms; a partition kept by halves"
-                    + " reads as a schema that declares no routine")
-                .isEqualTo(1);
-            for (org.jooq.Table<?> table : no.sikt.graphitron.model.Public.PUBLIC.getTables()) {
-                var graphField = table.field("GRAPH_NAME", String.class);
-                if (graphField == null
-                    || table.getOptions().type() == org.jooq.TableOptions.TableType.VIEW) {
-                    continue;
+                assertThat(partitionSnapshot(dsl, sibling))
+                    .as("the sibling's partition, after another graph's refresh")
+                    .isEqualTo(before);
+                assertThat(graphRow(dsl, sibling))
+                    .as("the sibling's store_graph row, after another graph's refresh")
+                    .isEqualTo(siblingGraph);
+                assertThat(recipeRows(dsl, sibling))
+                    .as("the sibling's recipe rows, after another graph's refresh")
+                    .isEqualTo(siblingRecipe);
+                assertThat(dsl.select(STORE_GRAPH_SCHEMA_INPUT.TAG).from(STORE_GRAPH_SCHEMA_INPUT)
+                    .where(STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME.eq(own)).fetch(STORE_GRAPH_SCHEMA_INPUT.TAG))
+                    .as("the own graph's recipe, written fresh by its own run")
+                    .containsExactly("v2");
+                assertThat(dsl.fetchCount(SQL_SCHEMA, SQL_SCHEMA.SOURCE_NAME.eq(foreign)))
+                    .as("the unread source's schema row, after two captures that never read it")
+                    .isEqualTo(1);
+                assertThat(dsl.fetchCount(SQL_ROUTINE, SQL_ROUTINE.SOURCE_NAME.eq(foreign)))
+                    .as("and the routine row under it, on the same terms; a partition kept by halves"
+                        + " reads as a schema that declares no routine")
+                    .isEqualTo(1);
+                for (org.jooq.Table<?> table : no.sikt.graphitron.model.Public.PUBLIC.getTables()) {
+                    var graphField = table.field("GRAPH_NAME", String.class);
+                    if (graphField == null
+                        || table.getOptions().type() == org.jooq.TableOptions.TableType.VIEW) {
+                        continue;
+                    }
+                    assertThat(dsl.selectDistinct(graphField).from(table).fetch(0, String.class))
+                        .as("graph names present in %s, beyond the ones the store held", table.getName())
+                        .isSubsetOf(union(held.getOrDefault(table.getName(), java.util.Set.of()), sibling, own));
                 }
-                assertThat(store.dsl().selectDistinct(graphField).from(table).fetch(0, String.class))
-                    .as("graph names present in %s", table.getName())
-                    .isSubsetOf("sibling", "own");
+            } finally {
+                dsl.deleteFrom(SQL_ROUTINE).where(SQL_ROUTINE.SOURCE_NAME.eq(foreign)).execute();
+                dsl.deleteFrom(SQL_SCHEMA).where(SQL_SCHEMA.SOURCE_NAME.eq(foreign)).execute();
+                dsl.deleteFrom(STORE_SOURCE).where(STORE_SOURCE.SOURCE_NAME.eq(foreign)).execute();
             }
-        }
+            return null;
+        });
     }
 
     /**
@@ -832,6 +847,33 @@ class FactSchemaGateTest {
         });
     }
 
+    /** The graph names each graph-keyed table holds rows under, by table. */
+    private static java.util.Map<String, java.util.Set<String>> graphNamesByTable(DSLContext dsl) {
+        var held = new java.util.HashMap<String, java.util.Set<String>>();
+        for (org.jooq.Table<?> table : no.sikt.graphitron.model.Public.PUBLIC.getTables()) {
+            var graphField = table.field("GRAPH_NAME", String.class);
+            if (graphField != null && table.getOptions().type() != org.jooq.TableOptions.TableType.VIEW) {
+                held.put(table.getName(), new java.util.HashSet<>(
+                    dsl.selectDistinct(graphField).from(table).fetch(0, String.class)));
+            }
+        }
+        return held;
+    }
+
+    private static java.util.Set<String> union(java.util.Set<String> names, String... more) {
+        var all = new java.util.HashSet<>(names);
+        all.addAll(List.of(more));
+        return all;
+    }
+
+    private static Path directory(Path path) {
+        try {
+            return java.nio.file.Files.createDirectories(path);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     /** The graph's {@code store_graph} row. */
     private static Record graphRow(DSLContext dsl, String graphName) {
         return dsl.selectFrom(STORE_GRAPH).where(STORE_GRAPH.GRAPH_NAME.eq(graphName)).fetchOne();
@@ -848,7 +890,7 @@ class FactSchemaGateTest {
     }
 
     /** Every graph-keyed relation's rows for {@code graphName}, rendered stably for comparison. */
-    private static java.util.List<String> partitionSnapshot(GraphitronModelStore store, String graphName) {
+    private static java.util.List<String> partitionSnapshot(DSLContext dsl, String graphName) {
         var rows = new java.util.ArrayList<String>();
         for (org.jooq.Table<?> table : no.sikt.graphitron.model.Public.PUBLIC.getTables()) {
             var graphField = table.field("GRAPH_NAME", String.class);
@@ -856,7 +898,7 @@ class FactSchemaGateTest {
                 || table.getOptions().type() == org.jooq.TableOptions.TableType.VIEW) {
                 continue;
             }
-            store.dsl().selectFrom(table).where(graphField.eq(graphName)).fetch()
+            dsl.selectFrom(table).where(graphField.eq(graphName)).fetch()
                 .forEach(record -> rows.add(table.getName() + "|" + record));
         }
         java.util.Collections.sort(rows);
