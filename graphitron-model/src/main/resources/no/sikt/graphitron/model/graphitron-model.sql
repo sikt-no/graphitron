@@ -31493,7 +31493,7 @@ CREATE TABLE store_graph_write (
   rows_written  BIGINT    NOT NULL,
   time_spent_ms BIGINT    NOT NULL,
   prepare_ms    BIGINT    NOT NULL,
-  PRIMARY KEY (graph_name, captured_at, gatherer_name, table_name),
+  PRIMARY KEY (graph_name, gatherer_name, table_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
   FOREIGN KEY (gatherer_name) REFERENCES meta_gatherer (gatherer_name) ON DELETE CASCADE,
   CHECK (statements > 0),
@@ -31501,9 +31501,9 @@ CREATE TABLE store_graph_write (
   CHECK (time_spent_ms >= 0),
   CHECK (prepare_ms >= 0)
 );
-COMMENT ON TABLE store_graph_write IS 'How long one finished capture of a graph spent writing one table: one row per table each gatherer wrote, every capture keeping its own. For example graphitron_occurrence_column written by the graphitron gatherer in two statements, its rule evaluated inside the insert.';
+COMMENT ON TABLE store_graph_write IS 'How long the latest finished capture of a graph spent writing one table: one row per table each gatherer wrote in it. For example graphitron_occurrence_column written by the graphitron gatherer in two statements, its rule evaluated inside the insert.';
 COMMENT ON COLUMN store_graph_write.graph_name IS 'the graph the capture read';
-COMMENT ON COLUMN store_graph_write.captured_at IS 'when the capture began, by the wall clock, as its row in store_graph_progress records it; with the graph, which capture this is';
+COMMENT ON COLUMN store_graph_write.captured_at IS 'when the finished capture these rows describe began, by the wall clock; a later capture that stops partway moves store_graph_progress on and leaves these rows describing this one';
 COMMENT ON COLUMN store_graph_write.gatherer_name IS 'the gatherer running when the table was written, or capture for writes outside any; keyed into meta_gatherer';
 COMMENT ON COLUMN store_graph_write.table_name IS 'the table written, as the statement names it, in upper case';
 COMMENT ON COLUMN store_graph_write.statements IS 'how many insert, merge, update and delete statements wrote it, a batch counting once';
@@ -31521,19 +31521,19 @@ CREATE TABLE store_graph_write_stage (
   rows_written  BIGINT    NOT NULL,
   time_spent_ms BIGINT    NOT NULL,
   prepare_ms    BIGINT    NOT NULL,
-  PRIMARY KEY (graph_name, captured_at, gatherer_name, table_name, stage_name),
-  FOREIGN KEY (graph_name, captured_at, gatherer_name, table_name)
-    REFERENCES store_graph_write (graph_name, captured_at, gatherer_name, table_name) ON DELETE CASCADE,
+  PRIMARY KEY (graph_name, gatherer_name, table_name, stage_name),
+  FOREIGN KEY (graph_name, gatherer_name, table_name)
+    REFERENCES store_graph_write (graph_name, gatherer_name, table_name) ON DELETE CASCADE,
   FOREIGN KEY (stage_name) REFERENCES meta_stage (stage_name) ON DELETE CASCADE,
   CHECK (statements > 0),
   CHECK (rows_written >= 0),
   CHECK (time_spent_ms >= 0),
   CHECK (prepare_ms >= 0)
 );
-COMMENT ON TABLE store_graph_write_stage IS 'One table one stage of a gatherer''s anchor phase wrote in one finished capture of a graph, and how long that stage spent on it. For example graphitron_path_need written by the occurrence-depths stage of the graphitron gatherer, once per depth.';
+COMMENT ON TABLE store_graph_write_stage IS 'One table one stage of a gatherer''s anchor phase wrote in the latest finished capture of a graph, and how long that stage spent on it. For example graphitron_path_need written by the occurrence-depths stage of the graphitron gatherer, once per depth.';
 COMMENT ON COLUMN store_graph_write_stage.graph_name IS 'the graph the capture read';
-COMMENT ON COLUMN store_graph_write_stage.captured_at IS 'when the capture began; with the graph, which capture this is';
-COMMENT ON COLUMN store_graph_write_stage.gatherer_name IS 'the gatherer whose anchor phase ran the stage; with the graph, the capture and the table, the store_graph_write row this details';
+COMMENT ON COLUMN store_graph_write_stage.captured_at IS 'when the capture began, on store_graph_write''s terms';
+COMMENT ON COLUMN store_graph_write_stage.gatherer_name IS 'the gatherer whose anchor phase ran the stage; with the graph and the table, the store_graph_write row this details';
 COMMENT ON COLUMN store_graph_write_stage.table_name IS 'the table written, as the statement names it, in upper case';
 COMMENT ON COLUMN store_graph_write_stage.stage_name IS 'the stage running when the table was written, a meta_stage key';
 COMMENT ON COLUMN store_graph_write_stage.statements IS 'how many insert, merge, update and delete statements the stage wrote it with, a batch counting once';
@@ -31550,7 +31550,7 @@ CREATE TABLE store_graph_read (
   rows_read     BIGINT    NOT NULL,
   time_spent_ms BIGINT    NOT NULL,
   prepare_ms    BIGINT    NOT NULL,
-  PRIMARY KEY (graph_name, captured_at, gatherer_name, relation_name),
+  PRIMARY KEY (graph_name, gatherer_name, relation_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
   FOREIGN KEY (gatherer_name) REFERENCES meta_gatherer (gatherer_name) ON DELETE CASCADE,
   CHECK (statements > 0),
@@ -31559,7 +31559,7 @@ CREATE TABLE store_graph_read (
   CHECK (prepare_ms >= 0),
   CHECK (time_spent_ms + prepare_ms >= 1)
 );
-COMMENT ON TABLE store_graph_read IS 'How long one finished capture of a graph spent reading one relation: one row per relation each gatherer spent a millisecond or more preparing and reading, every capture keeping its own. For example a rule view read by a stage that fetches it into Java and inserts the rows, the view evaluated in the read.';
+COMMENT ON TABLE store_graph_read IS 'How long the latest finished capture of a graph spent reading one relation: one row per relation each gatherer spent a millisecond or more preparing and reading in it. For example a rule view read by a stage that fetches it into Java and inserts the rows, the view evaluated in the read.';
 COMMENT ON COLUMN store_graph_read.graph_name IS 'the graph the capture read';
 COMMENT ON COLUMN store_graph_read.captured_at IS 'when the capture began, on store_graph_write''s terms, so a capture''s reads and writes are one capture';
 COMMENT ON COLUMN store_graph_read.gatherer_name IS 'the gatherer running when the relation was read, or capture for reads outside any; keyed into meta_gatherer';
@@ -32276,14 +32276,14 @@ INSERT INTO meta_grain VALUES
    'one gatherer''s last reading of one graph, or the whole capture''s',
    'graph_name, gatherer_name', 'configuration'),
   ('gatherer-table-write',
-   'one table one gatherer wrote in one finished capture of a graph',
-   'graph_name, captured_at, gatherer_name, table_name', 'configuration'),
+   'one table one gatherer wrote in the latest finished capture of a graph',
+   'graph_name, gatherer_name, table_name', 'configuration'),
   ('stage-table-write',
-   'one table one stage of a gatherer wrote in one finished capture of a graph',
-   'graph_name, captured_at, gatherer_name, table_name, stage_name', 'configuration'),
+   'one table one stage of a gatherer wrote in the latest finished capture of a graph',
+   'graph_name, gatherer_name, table_name, stage_name', 'configuration'),
   ('gatherer-relation-read',
-   'one relation one gatherer read for a millisecond or more in one finished capture of a graph',
-   'graph_name, captured_at, gatherer_name, relation_name', 'configuration'),
+   'one relation one gatherer read for a millisecond or more in the latest finished capture of a graph',
+   'graph_name, gatherer_name, relation_name', 'configuration'),
   ('inherited-directive',
    'one federation directive one minted type inherits from its carriers, in one graph',
    'graph_name, type_name, directive_name, ordinal', 'sdl'),
@@ -33687,17 +33687,17 @@ INSERT INTO meta_relation VALUES
    'For example a capture that hung in the graphitron gatherer leaves its row started after it last completed, every gatherer before it completed with this reading''s instants, and the capture row incomplete.',
    'A capture commits gatherer by gatherer, so the store says how far a reading got; this is where it says it, read by a person or a tool looking at a store rather than by the generator. Written by each gatherer around its own run, through the sink package''s Progress, and by ModelCapture for its own row. Reporting only, never a transaction boundary: the gatherer commits its work in whatever transactions suit it. The start is written before the gatherer touches anything, so one that never returns has already named itself, and the completion after the gatherer has returned, so a finished row means its work is committed; one that throws leaves its row unfinished. Wall-clock instants rather than the reading''s, which every gatherer shares; the reading''s instant stays on store_graph.last_captured and on every row it marks. No sweep: a row is the gatherer''s last reading and the next one overwrites it, and a graph or gatherer that goes takes its rows by cascade.'),
   ('store_graph_write', 'gatherer-table-write', 'capture',
-   'How long one finished capture of a graph spent writing one table: one row per table each gatherer wrote, every capture keeping its own.',
+   'How long the latest finished capture of a graph spent writing one table: one row per table each gatherer wrote in it.',
    'For example graphitron_occurrence_column written by the graphitron gatherer in two statements, its rule evaluated inside the insert.',
-   'Every capture-time regression has been one stage''s write, its rule evaluated inside the insert, and the per-gatherer times in store_graph_progress say which gatherer but not which table. Timed by the sink package''s WriteTimes, a listener on the writing connection that adds each insert, merge, update and delete to the table it names and the gatherer Progress last started, so no stage times itself. Written when the capture finishes, so a capture that stops partway writes nothing, its row in store_graph_progress saying where. No sweep: each capture keeps its rows beside the ones before it, so a slow round is read against the rounds before it, and a graph that goes takes its rows by cascade. Read by MCP status and the dev loop, which name the latest capture''s slowest.'),
+   'Every capture-time regression has been one stage''s write, its rule evaluated inside the insert, and the per-gatherer times in store_graph_progress say which gatherer but not which table. Timed by the sink package''s WriteTimes, a listener on the writing connection that adds each insert, merge, update and delete to the table it names and the gatherer Progress last started, so no stage times itself. Written when the capture finishes, so a capture that stops partway writes nothing, its row in store_graph_progress saying where. A record of the graph''s latest reading rather than a history: a finished capture replaces the graph''s rows whole in one transaction, which is its sweep, so a graph recaptured round after round holds one capture''s rows, and a graph that goes takes its rows by cascade. Read by MCP status and the dev loop, which name its slowest.'),
   ('store_graph_write_stage', 'stage-table-write', 'capture',
-   'One table one stage of a gatherer''s anchor phase wrote in one finished capture of a graph, and how long that stage spent on it.',
+   'One table one stage of a gatherer''s anchor phase wrote in the latest finished capture of a graph, and how long that stage spent on it.',
    'For example graphitron_path_need written by the occurrence-depths stage of the graphitron gatherer, once per depth.',
-   'store_graph_write says which table a capture''s time went to and which gatherer wrote it, and a gatherer''s anchor phase is a sequence of stages, so this says which stage. Written by WriteTimes beside the row it details, from the stage AnchorStage names while it runs, and only for writes inside a stage. Two readers: the gate holding each stage to the relations meta_stage_write declares for it, which reads every fact document''s captures, and whoever prices a stage, the per-stage time being what a split of one stage''s work is measured by. No sweep: it goes with its store_graph_write row.'),
+   'store_graph_write says which table a capture''s time went to and which gatherer wrote it, and a gatherer''s anchor phase is a sequence of stages, so this says which stage. Written by WriteTimes beside the row it details, from the stage AnchorStage names while it runs, and only for writes inside a stage. Two readers: the gate holding each stage to the relations meta_stage_write declares for it, which gathers every fact document''s captures as the test population takes them, and whoever prices a stage, the per-stage time being what a split of one stage''s work is measured by. No sweep: it goes with its store_graph_write row.'),
   ('store_graph_read', 'gatherer-relation-read', 'capture',
-   'How long one finished capture of a graph spent reading one relation: one row per relation each gatherer spent a millisecond or more preparing and reading, every capture keeping its own.',
+   'How long the latest finished capture of a graph spent reading one relation: one row per relation each gatherer spent a millisecond or more preparing and reading in it.',
    'For example a rule view read by a stage that fetches it into Java and inserts the rows, the view evaluated in the read.',
-   'A stage that fetches its rule into Java and inserts the rows evaluates the rule in the read, which store_graph_write never sees: one such rule went from 7.7 s to 37.9 s on sis with nothing recording it. Timed by the same WriteTimes listener as the writes, through the fetch, under the gatherer Progress last started, named by the first relation the query reads from. A relation read for under a millisecond in a capture is not recorded, so the small lookups every capture makes do not multiply its rows. Written when the capture finishes, beside its writes and under the same instant; no sweep, every capture keeping its rows as store_graph_write does, and a graph that goes takes them by cascade. Read with the writes by MCP status and the dev loop.'),
+   'A stage that fetches its rule into Java and inserts the rows evaluates the rule in the read, which store_graph_write never sees: one such rule went from 7.7 s to 37.9 s on sis with nothing recording it. Timed by the same WriteTimes listener as the writes, through the fetch, under the gatherer Progress last started, named by the first relation the query reads from. A relation read for under a millisecond in a capture is not recorded, so the small lookups every capture makes do not multiply its rows. Written when the capture finishes, beside its writes and under the same instant, replacing the graph''s rows as store_graph_write does, and a graph that goes takes them by cascade. Read with the writes by MCP status and the dev loop.'),
   ('store_graph_dependency', 'graph-dependency', 'store',
    'One entry of the compile classpath the build handed this graph''s run, with what the build resolved it as.',
    'For example the consumer''s own target/classes is a DIRECTORY of origin PROJECT, and jooq-3.20.11.jar a RELEASE the pom declares.',

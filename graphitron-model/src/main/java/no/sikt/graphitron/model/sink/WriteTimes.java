@@ -16,7 +16,6 @@ import java.util.regex.Pattern;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_READ;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_WRITE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_WRITE_STAGE;
-import static org.jooq.impl.DSL.max;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
@@ -37,8 +36,9 @@ import static org.jooq.impl.DSL.noCondition;
  *
  * <p>Counted only between the capture's own start and finish, held in memory meanwhile and written
  * once the capture finishes under the instant it began, so a capture that stops partway writes
- * nothing and every finished capture keeps its own rows. The progress rows and these relations' own
- * are not counted.
+ * nothing. A finished capture replaces the graph's rows whole: they are a record of the graph's
+ * latest reading, not a history, so a graph recaptured round after round holds one capture's rows.
+ * The progress rows and these relations' own are not counted.
  */
 public final class WriteTimes implements ExecuteListener {
 
@@ -95,14 +95,11 @@ public final class WriteTimes implements ExecuteListener {
      */
     public static List<Statement> slowest(DSLContext dsl, String graphName, int limit) {
         var w = STORE_GRAPH_WRITE;
-        var latest = STORE_GRAPH_WRITE.as("latest");
         var statements = new ArrayList<Statement>(dsl
             .select(w.GRAPH_NAME, w.TABLE_NAME, w.GATHERER_NAME, w.STATEMENTS, w.ROWS_WRITTEN,
                 w.TIME_SPENT_MS, w.PREPARE_MS)
             .from(w)
             .where(graphName == null ? noCondition() : w.GRAPH_NAME.eq(graphName))
-            .and(w.CAPTURED_AT.eq(dsl.select(max(latest.CAPTURED_AT)).from(latest)
-                .where(latest.GRAPH_NAME.eq(w.GRAPH_NAME))))
             .fetch(row -> new Statement(row.value1(), Kind.WRITE, row.value2(), row.value3(),
                 row.value4(), row.value5(), row.value6(), row.value7())));
         var r = STORE_GRAPH_READ;
@@ -111,8 +108,6 @@ public final class WriteTimes implements ExecuteListener {
                 r.TIME_SPENT_MS, r.PREPARE_MS)
             .from(r)
             .where(graphName == null ? noCondition() : r.GRAPH_NAME.eq(graphName))
-            .and(r.CAPTURED_AT.eq(dsl.select(max(latest.CAPTURED_AT)).from(latest)
-                .where(latest.GRAPH_NAME.eq(r.GRAPH_NAME))))
             .fetch(row -> new Statement(row.value1(), Kind.READ, row.value2(), row.value3(),
                 row.value4(), row.value5(), row.value6(), row.value7())));
         statements.sort(Comparator.comparingLong((Statement s) -> s.millis() + s.prepareMillis()).reversed()
@@ -187,7 +182,10 @@ public final class WriteTimes implements ExecuteListener {
         }
     }
 
-    /** The capture finished: its totals are written under the instant it began. */
+    /**
+     * The capture finished: its totals replace the graph's, written under the instant it began, in
+     * one transaction so a reader sees the earlier capture's rows or this one's.
+     */
     void finish(DSLContext dsl) {
         String graphName;
         LocalDateTime at;
@@ -208,6 +206,14 @@ public final class WriteTimes implements ExecuteListener {
         if (graphName == null) {
             return;
         }
+        dsl.transaction(tx -> write(tx.dsl(), graphName, at, written, read, staged));
+    }
+
+    private static void write(DSLContext dsl, String graphName, LocalDateTime at, Map<Key, Total> written,
+                              Map<Key, Total> read, Map<StageKey, Total> staged) {
+        // The stage rows go with their write rows by cascade.
+        dsl.deleteFrom(STORE_GRAPH_WRITE).where(STORE_GRAPH_WRITE.GRAPH_NAME.eq(graphName)).execute();
+        dsl.deleteFrom(STORE_GRAPH_READ).where(STORE_GRAPH_READ.GRAPH_NAME.eq(graphName)).execute();
         if (!written.isEmpty()) {
             var t = STORE_GRAPH_WRITE;
             var insert = dsl.insertInto(t, t.GRAPH_NAME, t.CAPTURED_AT, t.GATHERER_NAME, t.TABLE_NAME,

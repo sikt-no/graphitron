@@ -143,8 +143,8 @@ collapses the stages, two stages raising one rule word it alike, and `FactExpect
 every fact document to that.
 `StageRosterGateTest` holds the order: the gatherer runs the stages its roster states, and no
 stage's rule view reaches a relation a later stage writes. `StageWriteGateTest` holds the writes:
-every relation a stage wrote in a fact document's capture, as `store_graph_write_stage` records it,
-is one `meta_stage_write` declares.
+every relation a stage wrote in any step of a fact document's scenario, as each step's
+`store_graph_write_stage` rows record it, is one `meta_stage_write` declares.
 
 == Detail and subtype relations
 

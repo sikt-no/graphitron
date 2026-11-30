@@ -10,17 +10,15 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import static no.sikt.graphitron.model.Tables.META_STAGE_WRITE;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_WRITE_STAGE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.lower;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.table;
 
 /**
  * Every relation a stage writes is one {@code meta_stage_write} declares for it, read off what every
- * fact document's captures recorded in {@code store_graph_write_stage}, and every declared relation
- * is a base table.
+ * step of every fact document's scenario recorded in {@code store_graph_write_stage}, as
+ * {@link FactGraphs.Reader#stageWrites} gathers them, and every declared relation is a base table.
  *
  * <p>The declarations are what the stage order gate orders by, so a write missing from them is a
  * later stage's relation that gate cannot see. A write no fact document exercises is not caught
@@ -37,19 +35,21 @@ class StageWriteGateTest {
     @DisplayName("every relation a stage wrote in a fact document's capture is declared for it")
     void everyWriteIsDeclared() {
         FACTS.warm(FACTS.paths());
+        var written = FACTS.stageWrites();
+        var declared = new java.util.HashSet<FactGraphs.StageWrite>();
+        FACTS.eachStore((dsl, graphs) -> {
+            var d = META_STAGE_WRITE;
+            return dsl.select(d.STAGE_NAME, d.RELATION_NAME).from(d)
+                .fetch(r -> new FactGraphs.StageWrite(r.value1(), r.value2()));
+        }).forEach(declared::addAll);
         var undeclared = new TreeSet<String>();
         var observed = new TreeSet<String>();
-        FACTS.eachStore((dsl, graphs) -> {
-            var s = STORE_GRAPH_WRITE_STAGE;
-            var d = META_STAGE_WRITE;
-            dsl.selectDistinct(s.STAGE_NAME, lower(s.TABLE_NAME)).from(s)
-                .whereNotExists(dsl.selectOne().from(d)
-                    .where(d.STAGE_NAME.eq(s.STAGE_NAME), d.RELATION_NAME.eq(lower(s.TABLE_NAME))))
-                .fetch(r -> "('" + r.value1() + "', '" + r.value2() + "')")
-                .forEach(undeclared::add);
-            dsl.selectDistinct(s.STAGE_NAME).from(s).fetch(s.STAGE_NAME).forEach(observed::add);
-            return null;
-        });
+        for (var write : written) {
+            observed.add(write.stage());
+            if (!declared.contains(write)) {
+                undeclared.add("('" + write.stage() + "', '" + write.relation() + "')");
+            }
+        }
         assertThat(observed).as("the fact documents' captures recorded the stages' writes")
             .isNotEmpty();
         assertThat(undeclared)
