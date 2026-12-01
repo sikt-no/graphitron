@@ -21,6 +21,8 @@ A mutation field with `@service(transactionControl: SERVICE)` and `@outbox` gets
 * **It replaces the after-the-field success write; there is no option** (Filip, 2026-12-01, recorded in `runtime-extension-points.adoc` § Transactions on the owned-path). Timing follows from `transactionControl`, which the author already states. A `perTransaction:` argument or an `on: COMMIT` outcome was considered and rejected: either splices timing into another axis and keeps two modes.
 * **`ERROR` messages are unchanged**: written after the field, in a transaction of their own, also when the service committed (and messaged) transactions before it failed (Filip, 2026-12-01). One call can then leave both kinds.
 * **No combined success message after the field.** The per-transaction messages are the field's success messages.
+* **The escape hatch keeps today's behaviour** (Filip, 2026-12-01): off the owned path the success messages are still written once, after the service returns, in a transaction of their own. Nothing changes for a schema run that way, except that `$result` is refused on these messages on both paths, since the owned path cannot read it.
+* **A jOOQ write outside any transaction is warned about** (Filip, 2026-12-01), once per calling method, knowing the check is partial (see Design § The autocommit warning).
 
 ## Design
 
@@ -34,7 +36,9 @@ If writing a message fails, the commit fails and jOOQ rolls the service's transa
 
 Under the rollback-everything dev mode (`CommitPolicy.ROLLBACK_ONLY`) the service's outermost transaction is a savepoint inside the operation's discarded transaction, so its messages are written there and discarded with everything else. The "wrote something" guard may let a message through there for a service transaction that wrote nothing, since the operation transaction may already hold an id; nothing survives dev mode, so this is stated, not fixed.
 
-On the escape hatch (`Graphitron.newGraphQL()` with a caller's `DSLContext`) the service's transactions run on a transaction provider graphitron does not own, so the messages cannot be attached to them. What happens there instead is an open question below; whichever way it goes, `runtime-extension-points.adoc` (the escape-hatch paragraph) and `outbox.adoc` say so.
+On the escape hatch (`Graphitron.newGraphQL()` with a caller's `DSLContext`) the service's transactions run on a transaction provider graphitron does not own, so the messages cannot be attached to them. There they are written as today: once, after the service returns, in a transaction of their own, at most once. `runtime-extension-points.adoc` (the escape-hatch paragraph) and `outbox.adoc` say so.
+
+On the owned path, a jOOQ write the service runs on the `DSLContext` graphitron handed it while no transaction is open (autocommit, outside `transaction(...)` / `transactionResult(...)`) logs a warning once per calling method: the write committed on its own and carries no outbox message. The check is partial, and `outbox.adoc` says what it cannot see: raw JDBC on the connection, a `select` of a function that writes, and writes a routine call makes.
 
 ### Store
 
@@ -53,13 +57,15 @@ The store says once that a service owns its transactions, and once when each mes
 ```java
 static String outboxServiceWriteOneWritten(DataFetchingEnvironment env, DSLContext dsl) throws Exception {
     var provider = GraphitronTransactionProvider.of(dsl);       // null off the owned path
-    if (provider == null) {
-        // the escape-hatch arm: see Open questions
+    if (provider == null) {                                      // escape hatch: today's write, after return
+        var answered = Fetchers.outboxServiceWriteOneCall(env, dsl);
+        dsl.transaction(tx -> Fetchers.outboxOutboxServiceWriteOne(tx.dsl(), env));
+        return answered;
     }
     provider.requireOutboxDialect();                             // refuses before the service runs
     var previous = provider.beforeOutermostCommit(tx -> Fetchers.outboxOutboxServiceWriteOne(tx, env));
     try {
-        return Fetchers.outboxServiceWriteOneCall(env, dsl);
+        return Fetchers.outboxServiceWriteOneCall(env, provider.warningAutocommitWrites(dsl));
     } finally {
         provider.beforeOutermostCommit(previous);
     }
@@ -67,8 +73,8 @@ static String outboxServiceWriteOneWritten(DataFetchingEnvironment env, DSLConte
 ```
 
   Names are the implementer's to settle; the shape is the commitment: installed before the call, removed in `finally`, on the provider of the connection the service was handed. A service mutation writes on one tenant connection (refused otherwise), so one provider is the right grain.
-* `OutboxEmitter.renderService` loses its `result` parameter for a `SERVICE_COMMIT` row (no `$result` leaf can reach it); the `FIELD_TRANSACTION` companion keeps it.
-* Deleted: `ServiceEmission.afterSettle`; in `MutationFieldScopeEmitter`, `onFieldSuccess`, the field scope's `onSuccess` and `successEvents`, and the settle branch that writes them. The failure path (`onRollback`, `afterRollback`) is untouched.
+* `OutboxEmitter.renderService` loses its `result` parameter for a `SERVICE_COMMIT` row (no `$result` leaf can reach it); the `FIELD_TRANSACTION` companion keeps it. One companion serves both paths: the provider's pre-commit step on the owned path, the after-return write on the escape hatch.
+* Deleted: `ServiceEmission.afterSettle` (its escape-hatch half survives inline in the wrapper above); in `MutationFieldScopeEmitter`, `onFieldSuccess`, the field scope's `onSuccess` and `successEvents`, and the settle branch that writes them. The failure path (`onRollback`, `afterRollback`) is untouched.
 
 ### Emitted transaction provider
 
@@ -79,11 +85,15 @@ static String outboxServiceWriteOneWritten(DataFetchingEnvironment env, DSLConte
 * "Has written something" is a private `transactionWrote(Configuration)` on the provider, one query on the open transaction, switched on the configuration's dialect family: PostgreSQL `select pg_current_xact_id_if_assigned() is not null`, Oracle `select dbms_transaction.local_transaction_id from dual` is not null; any other family is refused, since `@outbox` targets are PostgreSQL and Oracle only. The refusal is made by `requireOutboxDialect()`, which the wrapper calls before installing the step, so an unsupported dialect fails the request before the service writes anything rather than rolling its work back inside every commit. The dialect is read at run time from the configuration the pinned connection was bound with, because the store does not state a dialect and the deployment chooses it, not the schema; the architect's preference for a captured dialect fact is noted, and adding one is out of scope here.
 * The carrier's own field scopes (`open` / `end`) never run the step: the step is set only around a service-controlled call, and such a field opens no scope of graphitron's.
 
+### The autocommit warning
+
+The provider also hands out the `DSLContext` the service gets: `warningAutocommitWrites(dsl)` returns `dsl` over a configuration derived with one more `ExecuteListener` appended (`Configuration.deriveAppending`, so the session handle in `data()`, the provider, and any listener a consumer adds survive). Its `executeStart` warns when the statement is a write (`ExecuteContext.type()` is `WRITE` or `BATCH`) and the provider has no open scope, naming the calling method found by the same stack walk `reportConsumerJoin` uses, once per calling method for the life of the process (a set beside `REPORTED_JOINS`), and naming the field. It never refuses: the statement runs. Under dev mode the connection's autocommit is off but no scope of the service's is open, so the warning fires there too, as it should, since production would have committed the write on its own. Off the owned path there is no provider and no warning; the escape hatch writes its messages after return anyway.
+
 This is also the seam R1129's transaction-start hook would use: a begin phase beside this pre-commit phase on the same stack, not a second mechanism.
 
 ### Docs
 
-* `outbox.adoc`: § When, the `transactionControl: SERVICE` paragraph is rewritten to the behaviour above (per outermost transaction, the "wrote something" guard, nested scopes, autocommit statements and other connections carry no message, dev mode, escape hatch); the opening "a call that commits writes its success messages and no failure message" is qualified for service-controlled fields; the `$result` row says it is refused on such a field.
+* `outbox.adoc`: § When, the `transactionControl: SERVICE` paragraph is rewritten to the behaviour above (per outermost transaction, the "wrote something" guard, nested scopes, autocommit statements and other connections carry no message, the autocommit warning and what it cannot see, dev mode, the escape hatch writing after return as today); the opening "a call that commits writes its success messages and no failure message" is qualified for service-controlled fields; the `$result` row says it is refused on such a field.
 * `service.adoc` § transaction-demarcation: the `@outbox` sentence follows.
 * `runtime-extension-points.adoc`: the ruling paragraph becomes the stated behaviour, keeping the attribution.
 * The `ARGMAPPING_SOURCE_MISFIT` fragment needs no change: its text is general and the reason is in the detail.
@@ -92,19 +102,15 @@ This is also the seam R1129's transaction-start hook would use: a begin phase be
 
 `onFieldSuccess`, `afterSettle`, `successEvents`, the field scope's `onSuccess`; the prose "its messages follow the field's outcome" and "at most once" applied to success messages of a service-controlled field.
 
-## Open questions
-
-* **The escape hatch.** Today a service-controlled field off the owned path writes its success messages at once, in a transaction of their own, after its service returns (`ServiceOutboxExecutionTest.offTheOwnedPath_aServiceControlledField_writesItsMessageAtOnce_afterItsServiceReturned`). Two arms, for Alf or Filip to decide before Ready, since the first is a break: (a) write nothing and log a warning once, mirroring failure messages on that path, which deletes the after-return write entirely; (b) keep the after-return write on the escape hatch only (still without `$result`), so nothing changes there. Author's recommendation: (b), because nothing forces the break: success messages can be written there, unlike failure messages, which have no connection left after the rollback.
-* **Writes in autocommit.** Asked of the reporter on sikt-no/graphitron#590: warn, refuse, or document only. Graphitron can see the common case, a jOOQ write (`ExecuteContext.type() == WRITE`) run on the `DSLContext` it handed the service while the provider has no open scope, through an `ExecuteListener` on the configuration the wrapper hands the service; it cannot see raw JDBC, a `select` of a writing function, or a routine's writes. Recommended default if no answer comes before Ready: document only, and file the listener as its own item once the reporter answers, so this item does not wait on it.
-
 ## Architect consultation
 
-`principles-architect` was consulted at filing and on this spec. Taken: replace rather than add a mode; state ownership and timing once in the store; reuse `ARGMAPPING_SOURCE_MISFIT`; the guard in SQL; one provider seam shared with R1129; the `written_in`/`outcome` CHECK; the defect rule reading the stored column; the dialect refused before the service runs; a unit test for the wrapper. Diverged: the dialect is read at run time rather than captured, since the store states none and the deployment chooses it (the architect judged this defensible). Raised and left to Alf or Filip: the escape-hatch break (Open questions).
+`principles-architect` was consulted at filing and on this spec. Taken: replace rather than add a mode; state ownership and timing once in the store; reuse `ARGMAPPING_SOURCE_MISFIT`; the guard in SQL; one provider seam shared with R1129; the `written_in`/`outcome` CHECK; the defect rule reading the stored column; the dialect refused before the service runs; a unit test for the wrapper. Diverged: the dialect is read at run time rather than captured, since the store states none and the deployment chooses it (the architect judged this defensible). Raised and decided by Filip: the escape hatch keeps today's write, so no break there.
 
 ## Tests
 
 * **Unit** (`GraphitronTransactionProviderGeneratorTest` or beside it): the emitted provider compiled and driven over a connection: the step runs on the outermost commit only, not on a `Joined` commit nor on the carrier's `end`; a throwing step leaves the scope open and the follow-up rollback closes it; `beforeOutermostCommit` restores the previous step.
-* **Unit, the wrapper**: the emitted service-controlled wrapper compiled and called (as `FillEmitterTest` does): the step is installed before the service call and the previous one restored in `finally`, also when the service throws; an unsupported dialect is refused before the service is called; the escape-hatch arm as decided.
+* **Unit, the wrapper**: the emitted service-controlled wrapper compiled and called (as `FillEmitterTest` does): the step is installed before the service call and the previous one restored in `finally`, also when the service throws; an unsupported dialect is refused before the service is called; off the owned path the messages are written once after the service returns.
+* **Unit, the warning**: a jOOQ `INSERT` with no open scope warns once naming the calling method, a second one from the same method does not, one inside `transactionResult` does not, and a `SELECT` does not; the statement runs in every case.
 * **Fact documents**: `scenarios/` pins `owns_transactions` on a service-controlled and a plain service producer, and `written_in` for all three values; `defects/outbox-service-result.graphqls` (or a sibling) pins `$result` and `$result.<member>` refused on a service-controlled `SUCCESS` message with the new reason.
 * **Execution, PostgreSQL** (`ServiceOutboxExecutionTest`, the sakila fixtures `outboxServiceWriteOne` and `outboxServiceOwnThenThrow` and new siblings):
   * a service committing two transactions leaves two messages, each with the transaction id of its rows (`xmin` of the written row equals the message row's);
@@ -114,5 +120,6 @@ This is also the seam R1129's transaction-start hook would use: a begin phase be
   * a service that commits and then throws leaves its success message and its `ERROR` message;
   * the message failing to write rolls back that transaction's rows;
   * dev mode leaves nothing;
-  * off the owned path, the escape-hatch arm as decided (adjusts or keeps `offTheOwnedPath_aServiceControlledField_writesItsMessageAtOnce_afterItsServiceReturned`).
+  * a service that writes outside a transaction commits its row with no message and logs the warning once;
+  * off the owned path the message is written after the service returns, as today (`offTheOwnedPath_aServiceControlledField_writesItsMessageAtOnce_afterItsServiceReturned` kept, its `$result` key dropped).
 * **Retirement**: the retired names gone from main and test sources (grep at the Done gate).
