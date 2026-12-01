@@ -16,6 +16,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_FEDERATION;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.inline;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
@@ -52,20 +53,12 @@ final class FederationVocabulary {
         // So the rows the rule no longer states go first, then the rows it states that are not
         // there; a row the rule still states is left as it is.
         List<Field<?>> stated = List.of(t.GRAPH_NAME, t.NAME, t.LOCAL_NAME, t.KIND, t.SOURCE_NAME, t.VERSION);
-        var rule = RuleText.table("graphitron", "federation-vocabulary", "graphitron_federation_definition_rule",
-            graph, touchedAt).as("r");
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph))
-            .andNotExists(selectOne().from(rule).where(RuleText.sameRow(stated, t, "r")))
-            .execute();
-        var present = t.as("present");
         List<Field<?>> written = new java.util.ArrayList<>(stated);
         written.add(t.TOUCHED_AT);
-        dsl.insertInto(t).columns(written)
-            .select(select(RuleText.columns(written, "r")).from(rule)
-                .whereNotExists(selectOne().from(present)
-                    .where(present.GRAPH_NAME.eq(graph)).and(RuleText.sameRow(stated, present, "r"))))
-            .execute();
+        RuleText.sweep(dsl, t, stated, noCondition(), "graphitron", "federation-vocabulary",
+            "graphitron_federation_definition_rule", graph, touchedAt);
+        RuleText.add(dsl, t, stated, written, "graphitron", "federation-vocabulary",
+            "graphitron_federation_definition_rule", graph, touchedAt);
     }
 
     private static void directives(DSLContext dsl, String graph, LocalDateTime touchedAt) {
