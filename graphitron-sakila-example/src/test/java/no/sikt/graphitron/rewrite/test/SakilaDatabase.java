@@ -53,6 +53,27 @@ public final class SakilaDatabase {
         return DSL.using(s.url(), s.user(), s.password());
     }
 
+    /**
+     * Runs {@code ddl}, a test's creation or removal of its probe role and that role's grants, in one
+     * transaction holding the database's role lock. Classes run concurrently against this database, and a
+     * grant or {@code DROP OWNED} on a table several probe roles hold rights on rewrites that table's ACL
+     * row: two at once fail with "tuple concurrently updated". Taking the lock first makes every class's
+     * role DDL take turns, across classes and across runs sharing a server; the lock is released when the
+     * transaction ends.
+     */
+    public static void roleDdl(java.util.function.Consumer<org.jooq.DSLContext> ddl) {
+        try (var admin = dsl()) {
+            admin.transaction(configuration -> {
+                var tx = configuration.dsl();
+                tx.execute("select pg_advisory_xact_lock(" + ROLE_LOCK + ")");
+                ddl.accept(tx);
+            });
+        }
+    }
+
+    /** The advisory lock key {@link #roleDdl} takes, one for every class's role DDL. */
+    private static final long ROLE_LOCK = 0x67726170_726f6c65L;
+
     /** A plain JDBC connection to {@code url}, for a test that opens connections itself (a counting {@code DataSource}, a probe role). */
     public static Connection connect(String url, String user, String password) throws SQLException {
         return DriverManager.getConnection(url, user, password);

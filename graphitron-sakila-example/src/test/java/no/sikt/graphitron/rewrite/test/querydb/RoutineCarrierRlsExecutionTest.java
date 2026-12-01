@@ -60,10 +60,12 @@ class RoutineCarrierRlsExecutionTest {
         // post-commit re-read run — and return nothing, because the policy scopes it.
         // DROP OWNED first: the grants on the persistent catalog table would otherwise block
         // the role drop (a leftover role from an aborted run does the same on a local DB).
-        dropProbeRole();
-        superDsl.execute("create role " + PROBE_USER + " login password '" + PROBE_PASSWORD + "'");
-        superDsl.execute("grant select on secure_note to " + PROBE_USER);
-        superDsl.execute("grant execute on function create_secure_note(text, text) to " + PROBE_USER);
+        SakilaDatabase.roleDdl(tx -> {
+            dropProbeRole(tx);
+            tx.execute("create role " + PROBE_USER + " login password '" + PROBE_PASSWORD + "'");
+            tx.execute("grant select on secure_note to " + PROBE_USER);
+            tx.execute("grant execute on function create_secure_note(text, text) to " + PROBE_USER);
+        });
 
         graphql = Graphitron.newGraphQL().build();
     }
@@ -72,7 +74,7 @@ class RoutineCarrierRlsExecutionTest {
     static void stopDatabase() {
         if (superDsl != null) {
             deleteOwnNotes();
-            dropProbeRole();
+            SakilaDatabase.roleDdl(RoutineCarrierRlsExecutionTest::dropProbeRole);
         }
     }
 
@@ -91,14 +93,14 @@ class RoutineCarrierRlsExecutionTest {
      * privilege granted to the role): the grants target the persistent catalog table, so a
      * bare {@code DROP ROLE} would fail on the dependency.
      */
-    private static void dropProbeRole() {
-        superDsl.execute("""
+    private static void dropProbeRole(org.jooq.DSLContext tx) {
+        tx.execute("""
             do $$ begin
               if exists (select from pg_roles where rolname = '%s') then
                 drop owned by %s;
               end if;
             end $$""".formatted(PROBE_USER, PROBE_USER));
-        superDsl.execute("drop role if exists " + PROBE_USER);
+        tx.execute("drop role if exists " + PROBE_USER);
     }
 
     @Test

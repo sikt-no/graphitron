@@ -120,12 +120,14 @@ class SessionIdentityPoolIsolationExecutionTest {
     static void setUp() throws SQLException {
         dsl = SakilaDatabase.dsl();
 
-        dropRole();
-        dsl.execute("create role " + ROLE + " login password '" + ROLE_PASSWORD + "'");
-        dsl.execute("grant select on secure_note to " + ROLE);
-        dsl.execute("grant insert, select on mutation_scope_marker, mutation_scope_deferred_child to " + ROLE);
-        dsl.execute("grant usage on sequence mutation_scope_marker_id_seq, mutation_scope_deferred_child_id_seq,"
-            + " session_handle_seq to " + ROLE);
+        SakilaDatabase.roleDdl(tx -> {
+            dropRole(tx);
+            tx.execute("create role " + ROLE + " login password '" + ROLE_PASSWORD + "'");
+            tx.execute("grant select on secure_note to " + ROLE);
+            tx.execute("grant insert, select on mutation_scope_marker, mutation_scope_deferred_child to " + ROLE);
+            tx.execute("grant usage on sequence mutation_scope_marker_id_seq, mutation_scope_deferred_child_id_seq,"
+                + " session_handle_seq to " + ROLE);
+        });
 
         deleteSeededNotes();
         dsl.execute("insert into secure_note (owner_id, note) values"
@@ -184,7 +186,7 @@ class SessionIdentityPoolIsolationExecutionTest {
             deleteSeededNotes();
             dsl.execute("delete from mutation_scope_deferred_child where marker like '" + MARKER_PREFIX + "%'");
             dsl.execute("delete from mutation_scope_marker where marker like '" + MARKER_PREFIX + "%'");
-            dropRole();
+            SakilaDatabase.roleDdl(SessionIdentityPoolIsolationExecutionTest::dropRole);
             SakilaDatabase.dropTenantDatabase(TENANT_1);
             SakilaDatabase.dropTenantDatabase(TENANT_2);
         }
@@ -632,10 +634,10 @@ class SessionIdentityPoolIsolationExecutionTest {
     }
 
     /** Drops the role, first shedding the grants that block a bare {@code drop role}. */
-    private static void dropRole() {
-        dsl.execute("do $$ begin if exists (select from pg_roles where rolname = '" + ROLE + "')"
+    private static void dropRole(org.jooq.DSLContext tx) {
+        tx.execute("do $$ begin if exists (select from pg_roles where rolname = '" + ROLE + "')"
             + " then execute 'drop owned by " + ROLE + "'; end if; end $$");
-        dsl.execute("drop role if exists " + ROLE);
+        tx.execute("drop role if exists " + ROLE);
     }
 
     /** What {@link AbortAtFieldExecution} throws, so a case can recognise it as the cause. */

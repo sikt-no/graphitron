@@ -77,17 +77,19 @@ class SessionHookExecutionTest {
         // string as no identity: a touched placeholder GUC cannot be returned to unset, so the
         // unmount's clear-to-empty-string and a never-mounted connection must read identically.
         exec("drop table if exists rls_probe");
-        dropProbeRole();
-        exec("create role " + PROBE_USER + " login password '" + PROBE_PASSWORD + "'");
         exec("create table rls_probe (id int primary key, owner_id text not null, note text not null)");
         exec("alter table rls_probe enable row level security");
         exec("alter table rls_probe force row level security");
         exec("create policy p_owner on rls_probe "
             + "using (owner_id = nullif(current_setting('app.user_id', true), '')) "
             + "with check (owner_id = nullif(current_setting('app.user_id', true), ''))");
-        exec("grant select, insert, update, delete on rls_probe to " + PROBE_USER);
-        exec("grant usage on sequence session_handle_seq to " + PROBE_USER);
-        exec("grant select on customer, store to " + PROBE_USER);
+        SakilaDatabase.roleDdl(tx -> {
+            dropProbeRole(tx);
+            tx.execute("create role " + PROBE_USER + " login password '" + PROBE_PASSWORD + "'");
+            tx.execute("grant select, insert, update, delete on rls_probe to " + PROBE_USER);
+            tx.execute("grant usage on sequence session_handle_seq to " + PROBE_USER);
+            tx.execute("grant select on customer, store to " + PROBE_USER);
+        });
         exec("insert into rls_probe values (1,'alice','a1'),(2,'bob','b1'),(3,'alice','a2')");
     }
 
@@ -95,7 +97,7 @@ class SessionHookExecutionTest {
     static void stopDatabase() {
         if (dsl != null) {
             exec("drop table if exists rls_probe");
-            dropProbeRole();
+            SakilaDatabase.roleDdl(SessionHookExecutionTest::dropProbeRole);
         }
     }
 
@@ -104,10 +106,10 @@ class SessionHookExecutionTest {
      * above blocks a bare {@code drop role}). The role may not exist on a fresh database, so
      * the shed is conditional.
      */
-    private static void dropProbeRole() {
-        exec("do $$ begin if exists (select from pg_roles where rolname = '" + PROBE_USER + "')"
+    private static void dropProbeRole(org.jooq.DSLContext tx) {
+        tx.execute("do $$ begin if exists (select from pg_roles where rolname = '" + PROBE_USER + "')"
             + " then execute 'drop owned by " + PROBE_USER + "'; end if; end $$");
-        exec("drop role if exists " + PROBE_USER);
+        tx.execute("drop role if exists " + PROBE_USER);
     }
 
     @Test

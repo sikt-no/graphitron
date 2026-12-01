@@ -83,9 +83,11 @@ class VoucherAcceptExecutionTest {
         String user = SakilaDatabase.user();
         String password = SakilaDatabase.password();
         superDsl = SakilaDatabase.dsl();
-        dropProbeRole();
-        superDsl.execute("create role " + PROBE_USER + " login password '" + PROBE_PASSWORD + "'");
-        superDsl.execute("grant select on vouched_result, vouched_result_detail, vouched_result_note to " + PROBE_USER);
+        SakilaDatabase.roleDdl(tx -> {
+            dropProbeRole(tx);
+            tx.execute("create role " + PROBE_USER + " login password '" + PROBE_PASSWORD + "'");
+            tx.execute("grant select on vouched_result, vouched_result_detail, vouched_result_note to " + PROBE_USER);
+        });
 
         pair = KeyPairGenerator.getInstance(VoucherKeys.ALGORITHM).generateKeyPair();
         var issuingKeys = no.sikt.graphitron.generated.issuing.schema.VoucherKeys.ed25519(
@@ -105,7 +107,7 @@ class VoucherAcceptExecutionTest {
     @AfterAll
     static void stop() {
         if (superDsl != null) {
-            dropProbeRole();
+            SakilaDatabase.roleDdl(VoucherAcceptExecutionTest::dropProbeRole);
         }
     }
 
@@ -115,14 +117,14 @@ class VoucherAcceptExecutionTest {
         RELEASED.clear();
     }
 
-    private static void dropProbeRole() {
-        superDsl.execute("""
+    private static void dropProbeRole(org.jooq.DSLContext tx) {
+        tx.execute("""
             do $$ begin
               if exists (select from pg_roles where rolname = '%s') then
                 drop owned by %s;
               end if;
             end $$""".formatted(PROBE_USER, PROBE_USER));
-        superDsl.execute("drop role if exists " + PROBE_USER);
+        tx.execute("drop role if exists " + PROBE_USER);
     }
 
     private static DataSource dataSource(String url, String user, String password) {
