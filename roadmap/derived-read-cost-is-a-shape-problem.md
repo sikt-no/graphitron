@@ -1891,8 +1891,6 @@ judges each id against `NodeQuery`. Which argument a node fetcher decodes is sta
 has it (Alf, 2026-11-19): `graphitron_occurrence_producer_node`; the fetcher still spells the two
 names and reads the row once it renders from the node query.
 
-* **The entity query reads entity facts alone** `open`. `EntityKeyQuery`'s rows are the table types an entity key states and its alternatives exactly their `@key` applications, with no
-  `graphitron_node_served_by_id` in its driver and no node id alternative synthesised for a served node; what is an entity is then a stored fact.
 * **The walk's entities are the keyed types alone** `open`. `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
   its node id alternative, `Query.node` no longer reading it. First, `TenantBindingIndex.classifyNodeDispatch`
   keys `Query.node`'s tenant verdict on `resolvableEntity`, which reads the walk's entities: dropping nodes
@@ -1903,7 +1901,7 @@ names and reads the row once it renders from the node query.
   `Query.nodes` from the classifier; both read the store instead, the row existing exactly when a root field
   is a node fetcher (`graphitron_occurrence_producer_node`), its targets already `NodeQuery`'s.
 * **Each direction is pinned** `blocked`,
-  on "The entity query reads entity facts alone" and "The walk's entities are the keyed types alone". `Query.node` over a node with no `@key`,
+  on "The walk's entities are the keyed types alone". `Query.node` over a node with no `@key`,
   federated and not, and in a multi-tenant build; _entities over a node whose minted key is its only
   alternative; a stub keyed by its id, resolved by _entities and not by `Query.node`.
 * **A node fetcher's root method reads its own query** `open`. Its field, whether it answers a list

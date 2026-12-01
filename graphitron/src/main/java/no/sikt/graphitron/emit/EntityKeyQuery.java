@@ -11,12 +11,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_VOUCHED_FOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_KEY_FIELD_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_SERVED_BY_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
@@ -33,9 +31,9 @@ import static org.jooq.impl.DSL.selectOne;
 /**
  * The entity dispatch's query: each entity a graph resolves by selecting its row from its table, with
  * the key alternatives a representation of it may carry, in the order the dispatch tries them. One row
- * per table-bound object type that carries a {@code @key} application, authored or minted, or is a
- * node this subgraph serves by its id ({@code graphitron_node_served_by_id}), which {@code Query.node}
- * resolves the same way in a graph with no federation at all.
+ * per table-bound object type an entity key states ({@code graphitron_entity_key}), authored or minted,
+ * and no other: what is an entity is the entity key facts alone, never which nodes {@code Query.node}
+ * serves, the two being resolved apart.
  *
  * <p>The alternatives are the type's {@code @key} applications that bind in full
  * ({@code graphitron_entity_key}) in ordinal order, so the authored keys come first and a minted one
@@ -46,16 +44,12 @@ import static org.jooq.impl.DSL.selectOne;
  * own id ({@code NODE_ID}) is {@link Alternative.NodeId}, decoded with the node's type id and key
  * columns; a key minted for an {@code @accept}, whose one field binds the voucher ({@code VOUCHER}), is
  * {@link Alternative.Voucher}, verified and decoded onto the authored key {@code graphitron_accept_key}
- * names for it. The node key federation synthesises is no different: it is a key whose field binds as the
- * node's {@code id} does, the node id, or the column where the {@code id} carries {@code @field}. A resolvable node none of whose keys is the node id alternative is
- * given one ahead of the rest, so {@code Query.node} resolves it, unless its {@code id} is a column
- * mapping: an {@code id} carrying {@code @field} reads that column and encodes no node id, so neither
- * {@code Query.node} nor a representation's {@code id} is decoded for it. A federation stub, a node this
- * subgraph does not resolve, gets no node id alternative of its own, so {@code Query.node} never
- * resolves it; but where an authored resolvable {@code @key(fields: "id")} names its id, the subgraph
- * contributing fields to it resolves a representation of it, decoding the {@code id} with the stub's
- * own type id over its key columns, as {@code graphitron_node} states them. A key the store refuses never reaches here, since a refused graph is not
- * generated.
+ * names for it. The key federation mints for a resolvable node is no different: it is a key whose field
+ * binds as the node's {@code id} does, the node id, or the column where the {@code id} carries
+ * {@code @field}. A node id key decodes with the node's type id over its key columns as
+ * {@code graphitron_node} states them, whether or not this subgraph serves the node by its id, so a
+ * federation stub keyed by an authored resolvable {@code @key(fields: "id")} is resolved here with its own
+ * type id. A key the store refuses never reaches here, since a refused graph is not generated.
  *
  * <p>Each alternative carries its {@link Identity}, the {@code @key} application's ordinal or the
  * node id alternative, which an entity has at most one of; a reader pairing a fact with an alternative
@@ -228,7 +222,7 @@ public final class EntityKeyQuery {
 
     private record RawKey(int ordinal, boolean resolvable, List<RawField> fields) {}
 
-    private record RawNode(String typeId, List<Column> keyColumns, boolean served) {}
+    private record RawNode(String typeId, List<Column> keyColumns) {}
 
     private record RawAccept(int ordinal, String voucherField, String scope, int decodesOnto,
                              List<KeyField> vouchedFor) {}
@@ -238,7 +232,6 @@ public final class EntityKeyQuery {
         var tt = GRAPHITRON_TABLETYPE;
         var n = GRAPHITRON_NODE;
         var nk = GRAPHITRON_NODE_KEYCOLUMN;
-        var a = GRAPHITRON_DIRECTIVE_APPLICATION;
         var ek = GRAPHITRON_ENTITY_KEY;
         var k = GRAPHITRON_KEY_FIELD_BINDING;
         var oc = GRAPHITRON_OCCURRENCE_COLUMN;
@@ -246,7 +239,6 @@ public final class EntityKeyQuery {
         var nc = SQL_COLUMN.as("nc");
         var t = SQL_TABLE;
         var sc = SQL_SCHEMA;
-        var s = GRAPHITRON_NODE_SERVED_BY_ID;
 
         // A key's fields in position order, each COLUMN field with the column it reads, and whether the
         // @accept whose vouchers decode onto this key vouches for it: such a field is supplied by the
@@ -312,8 +304,7 @@ public final class EntityKeyQuery {
                     ae.SOURCE_LINE.eq(ak.SOURCE_LINE), ae.SOURCE_COLUMN.eq(ak.SOURCE_COLUMN))
                 .where(amk.GRAPH_NAME.eq(tt.GRAPH_NAME), amk.TYPE_NAME.eq(tt.TYPE_NAME), amk.ROLE.eq("ACCEPT")))
             .convertFrom(r -> r.map(Records.mapping(RawAccept::new)));
-        // The type as a node, with its type id, its key columns in key order and whether this subgraph
-        // serves it by its id.
+        // The type as a node, with its type id and its key columns in key order.
         var node = multiset(
             select(n.TYPE_ID, multiset(
                     select(nk.COLUMN_NAME, nc.JOOQ_NAME, nc.BINDING_TYPE, nc.DATABASE_TYPE)
@@ -322,13 +313,13 @@ public final class EntityKeyQuery {
                             nc.TABLE_NAME.eq(nk.TABLE_NAME), nc.COLUMN_NAME.eq(nk.COLUMN_NAME))
                         .where(nk.GRAPH_NAME.eq(n.GRAPH_NAME), nk.TYPE_NAME.eq(n.TYPE_NAME))
                         .orderBy(nk.POSITION))
-                    .convertFrom(r -> r.map(Records.mapping(Column::new))),
-                    field(exists(selectOne().from(s)
-                        .where(s.GRAPH_NAME.eq(n.GRAPH_NAME), s.TYPE_NAME.eq(n.TYPE_NAME)))))
+                    .convertFrom(r -> r.map(Records.mapping(Column::new))))
                 .from(n)
                 .where(n.GRAPH_NAME.eq(tt.GRAPH_NAME), n.TYPE_NAME.eq(tt.TYPE_NAME)))
             .convertFrom(r -> r.map(Records.mapping(RawNode::new)));
 
+        // An entity is a type an entity key states.
+        var stated = GRAPHITRON_ENTITY_KEY.as("stated");
         var out = new ArrayList<Entity>();
         store.dsl()
             .select(tt.TYPE_NAME, tt.TABLE_SCHEMA, tt.TABLE_NAME, t.CLASS_FQN, t.JOOQ_NAME, sc.TABLES_CLASS_FQN,
@@ -338,19 +329,17 @@ public final class EntityKeyQuery {
                 t.TABLE_NAME.eq(tt.TABLE_NAME))
             .join(sc).on(sc.SOURCE_NAME.eq(t.SOURCE_NAME), sc.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .where(tt.GRAPH_NAME.eq(store.graphName()), tt.NAMED_TYPE_KIND.eq("OBJECT"))
-            .and(exists(selectOne().from(a).where(a.GRAPH_NAME.eq(tt.GRAPH_NAME),
-                    a.COORDINATE.eq(tt.TYPE_NAME), a.DIRECTIVE_NAME.eq("key")))
-                .or(exists(selectOne().from(s).where(s.GRAPH_NAME.eq(tt.GRAPH_NAME),
-                    s.TYPE_NAME.eq(tt.TYPE_NAME)))))
+            .and(exists(selectOne().from(stated).where(stated.GRAPH_NAME.eq(tt.GRAPH_NAME),
+                stated.TYPE_NAME.eq(tt.TYPE_NAME))))
             .orderBy(tt.TYPE_NAME)
-            .forEach(r -> entity(r.value1(), r.value2(), r.value3(), r.value4(), r.value5(), r.value6(),
+            .forEach(r -> out.add(entity(r.value1(), r.value2(), r.value3(), r.value4(), r.value5(), r.value6(),
                 r.value7().isEmpty() ? null : r.value7().getFirst(), r.value8(),
-                r.value9().isEmpty() ? null : r.value9().getFirst()).ifPresent(out::add));
+                r.value9().isEmpty() ? null : r.value9().getFirst())));
         return List.copyOf(out);
     }
 
-    /** The entity a type's keys and nodehood make, or none where a node id key names no node. */
-    private static java.util.Optional<Entity> entity(String typeName, String schema, String table,
+    /** The entity a type's keys make, a node id key decoding with the type's node. */
+    private static Entity entity(String typeName, String schema, String table,
                                                      String tableClass, String tableField, String tablesClass,
                                                      RawNode node, List<RawKey> keys, RawAccept accept) {
         var alternatives = new ArrayList<Alternative>();
@@ -374,7 +363,9 @@ public final class EntityKeyQuery {
             boolean nodeId = key.fields().size() == 1 && "NODE_ID".equals(key.fields().getFirst().kind());
             if (nodeId) {
                 if (node == null) {
-                    return java.util.Optional.empty();
+                    throw new IllegalStateException("Entity '" + typeName + "' carries a key over its node id,"
+                        + " but graphitron_node states no node for it; the store binds a key field as the node id"
+                        + " only for a node, so it should have refused this graph");
                 }
                 alternatives.add(new Alternative.NodeId(node.typeId(), node.keyColumns(), key.resolvable()));
             } else {
@@ -383,11 +374,7 @@ public final class EntityKeyQuery {
                     .toList(), key.resolvable()));
             }
         }
-        if (node != null && node.served() && alternatives.stream().noneMatch(Alternative.NodeId.class::isInstance)) {
-            alternatives.addFirst(new Alternative.NodeId(node.typeId(), node.keyColumns(), true));
-        }
-        return java.util.Optional.of(new Entity(typeName, schema, table, tableClass, tableField, tablesClass,
-            alternatives));
+        return new Entity(typeName, schema, table, tableClass, tableField, tablesClass, alternatives);
     }
 
     /**

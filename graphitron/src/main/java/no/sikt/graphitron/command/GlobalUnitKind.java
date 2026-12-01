@@ -27,7 +27,7 @@ public enum GlobalUnitKind {
     LIGHT_FETCHER,
     NODE_ID_ENCODER,
     COLUMN_VALUES,
-    /** Present exactly when the schema declares federation entities. */
+    /** Present exactly when an entity key states an entity, read off the store. */
     ENTITY_FETCHER_DISPATCH,
     /**
      * The connection and edge classes every connection producer builds, rendered from the store;

@@ -5,6 +5,12 @@ type Level implements Node @table(name: "study_level") @node(typeId: "LV", resol
   code: String
 }
 
+# A stub with no key of its own, for contrast: another subgraph's to resolve, and no entity here.
+type BareLevel implements Node @table(name: "study_level") @node(typeId: "BL", resolvable: false) {
+  id: ID!
+  code: String
+}
+
 # A node this subgraph resolves, for contrast: its key is minted.
 type Film implements Node @table(name: "film") @node { id: ID! }
 
@@ -14,6 +20,7 @@ extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["
 
 type Query {
   levels: [Level!]!
+  bareLevels: [BareLevel!]!
   films: [Film!]!
 }
 

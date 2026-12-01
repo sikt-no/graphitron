@@ -137,22 +137,23 @@ class EmitPlanTest {
     }
 
     /**
-     * The dispatch row is the sealed relation's one data-carrying arm: its schema-dependent
-     * outbound refs (the per-type projection classes the emitted dispatch references) ride the
-     * row, node types included through the {@code @node}-to-{@code @key} synthesis. A plain
-     * schema gets no row at all (pinned by {@link #plainSchema_producesTheUnconditionalKinds}),
-     * so the arm's non-empty guard never meets a live empty set.
+     * The dispatch row is the sealed relation's one data-carrying arm: it exists exactly where an entity
+     * key states an entity, read off the store, and its outbound refs are those types' projection
+     * classes. A node of a federation-linked graph is an entity by the key minted for it; a node of a
+     * graph with no federation link is no entity, {@code Query.node} resolving it apart, so the plan
+     * commits no dispatch.
      */
     @Test
-    void entityDispatchRow_carriesItsDispatchTargets() {
-        var withNode = TestSchemaHelper.buildBundle("""
+    void entityDispatchRow_carriesItsDispatchTargets(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+        var plan = TestSchemaHelper.storeBackedPlan(directory, """
+            directive @link(url: String!, import: [String!]) repeatable on SCHEMA
+            directive @key(fields: String!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE
+            extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
             type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
                 id: ID!
             }
             type Query { film: Film }
             """);
-        var plan = EmitPlan.produceWithoutStore(withNode.model(), withNode.federationLink(), withNode.usesOneOf(),
-            DEFAULT_OUTPUT_PACKAGE);
 
         var dispatch = plan.globals().stream()
             .filter(command -> command.kind() == GlobalUnitKind.ENTITY_FETCHER_DISPATCH)
@@ -161,6 +162,18 @@ class EmitPlanTest {
         assertThat(((GlobalCommand.EntityDispatch) dispatch).dispatchTargets())
             .extracting(UnitRef::fqcn)
             .containsExactly(DEFAULT_OUTPUT_PACKAGE + ".types.Film");
+    }
+
+    @Test
+    void anUnfederatedNodeCommitsNoEntityDispatch(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+        var plan = TestSchemaHelper.storeBackedPlan(directory, """
+            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
+                id: ID!
+            }
+            type Query { film: Film node(id: ID!): Node }
+            """);
+        assertThat(kinds(plan)).contains(GlobalUnitKind.QUERY_NODE_FETCHER)
+            .doesNotContain(GlobalUnitKind.ENTITY_FETCHER_DISPATCH);
     }
 
     @Test

@@ -114,12 +114,14 @@ public final class GraphitronSchemaClassGenerator {
      * {@code GeneratedScalars} class where the graph declares a generated scalar: it registers
      * {@code generatedScalarNames} itself, so the schema class calls its {@code register} once and its
      * own scalar loop leaves those names to it; {@code null} and empty for a graph declaring none.
+     * {@code entityDispatch} says the plan committed the entity dispatch, which a federation-linked
+     * build's {@code _entities} then resolves through.
      */
     public static List<TypeSpec> generate(GraphitronSchema schema, GraphQLSchema assembled,
                                           List<no.sikt.graphitron.command.TypeUnitCommand.SchemaShapeUnit> rows,
                                           String outputPackage, boolean federationLink, ClassName connections,
                                           ClassName vouchers, ClassName generatedScalars,
-                                          java.util.Set<String> generatedScalarNames) {
+                                          java.util.Set<String> generatedScalarNames, boolean entityDispatch) {
         String schemaPackage = outputPackage + ".schema";
 
         boolean hasQuery = false, hasMutation = false, hasSubscription = false;
@@ -342,8 +344,7 @@ public final class GraphitronSchemaClassGenerator {
             var twoArgBody = CodeBlock.builder().add(body.build());
             twoArgBody.addStatement("schemaCustomizer.accept(schemaBuilder)");
             twoArgBody.addStatement("$T base = schemaBuilder.build()", GRAPHQL_SCHEMA);
-            boolean hasEntities = !schema.entitiesByType().isEmpty();
-            if (hasEntities) {
+            if (entityDispatch) {
                 var ENTITY_DISPATCH = ClassName.get(outputPackage + ".util",
                     no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator.CLASS_NAME);
                 twoArgBody.add(

@@ -634,13 +634,16 @@ public class GraphQLRewriteGenerator {
             .map(unit -> com.palantir.javapoet.ClassName.get(unit.ref().packageName(), unit.ref().simpleName()))
             .findFirst().orElse(null);
         var generatedScalarNames = no.sikt.graphitron.emit.GeneratedScalarQuery.read(store).names();
+        // The schema class wires the entity dispatch exactly where the plan committed its unit.
+        boolean entityDispatch = plan.globals().stream().anyMatch(GlobalCommand.EntityDispatch.class::isInstance);
         for (GlobalCommand command : plan.globals()) {
             writeCommand(command,
                 renderGlobal(command, schema, assembled, plan.typeUnits().schemaShapes(), tenantKeyType, tenantColumn,
                     connectionKeyShape, federationLink, plan.errorChannels(), storeFacts.legacyKeyShapes(),
                     plan.sessionIdentity(), connections, vouchers, generatedScalars, generatedScalarNames,
                     voucherRoles,
-                    plan.outboxes().rows().stream().anyMatch(row -> !row.failureMessages().isEmpty())),
+                    plan.outboxes().rows().stream().anyMatch(row -> !row.failureMessages().isEmpty()),
+                    entityDispatch),
                 emittedThisRun);
         }
         for (var unit : fixedRuntime) {
@@ -737,7 +740,7 @@ public class GraphQLRewriteGenerator {
                                         com.palantir.javapoet.ClassName generatedScalars,
                                         java.util.Set<String> generatedScalarNames,
                                         no.sikt.graphitron.emit.VoucherRuntime.Roles voucherRoles,
-                                        boolean failureMessages) {
+                                        boolean failureMessages, boolean entityDispatch) {
         String outputPackage = ctx.outputPackage();
         boolean vouches = voucherRoles.any();
         return switch (command.kind()) {
@@ -773,7 +776,7 @@ public class GraphQLRewriteGenerator {
                 + " is written by FixedRuntimeEmitter and never planned");
             case ERROR_MAPPINGS -> ErrorMappingsClassGenerator.generate(schema, outputPackage, errorChannels);
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, schemaShapeRows, outputPackage,
-                federationLink, connections, vouchers, generatedScalars, generatedScalarNames);
+                federationLink, connections, vouchers, generatedScalars, generatedScalarNames, entityDispatch);
             case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(store);
             case FACADE -> GraphitronFacadeGenerator.generate(schema, outputPackage, federationLink,
                 no.sikt.graphitron.model.schema.OneOfDirectiveSdl.usesOneOf(assembled), sessionIdentity, vouches,

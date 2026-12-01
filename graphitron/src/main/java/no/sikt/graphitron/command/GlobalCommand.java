@@ -62,14 +62,13 @@ public sealed interface GlobalCommand {
     }
 
     /**
-     * The entity/node dispatch family ({@code EntityFetcherDispatch}): present exactly when the
-     * schema declares resolvable entities, and the emitted class's per-type handle/select
-     * methods reference one per-type projection class per resolvable entity. Node types join
-     * through the {@code @node}-to-{@code @key} synthesis, so the target set covers both the
-     * federation {@code _entities} population and the node-lookup population. Those references
-     * are the one global edge population no arm can entail, so the row carries them:
+     * The entity dispatch family ({@code EntityFetcherDispatch}): present exactly when an entity key
+     * states an entity, read off the store, and the emitted class's per-type handle/select methods
+     * reference one per-type projection class per entity. A node is an entity only by a key, the one
+     * minted for it in a federation-linked graph among them; {@code Query.node} resolves nodes apart.
+     * Those references are the one global edge population no arm can entail, so the row carries them:
      * {@code dispatchTargets} is mandatory and non-empty (the row's own membership gate
-     * guarantees at least one resolvable entity exists).
+     * guarantees at least one entity exists).
      */
     record EntityDispatch(UnitRef unit, List<UnitRef> dispatchTargets) implements GlobalCommand {
 

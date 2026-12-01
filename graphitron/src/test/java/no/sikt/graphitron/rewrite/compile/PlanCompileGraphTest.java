@@ -150,9 +150,23 @@ class PlanCompileGraphTest {
             PKG + ".schema.GraphitronClientException",
             PKG + ".types.Film");
         assertThat(refs(UNITS.queryNodeFetcher())).doesNotContain(PKG + ".util.EntityFetcherDispatch");
-        // The dispatch row's schema-dependent targets (the node type joins through the
-        // @node-to-@key synthesis) plus its fixed encoder/context edges.
-        assertThat(refs(UNITS.singleton(GeneratedUnits.SUB_UTIL, "EntityFetcherDispatch"))).contains(
+        // A graph with no federation link states no entity, so it has no entity dispatch at all.
+        assertThat(nodes()).doesNotContain(PKG + ".util.EntityFetcherDispatch");
+    }
+
+    @Test
+    void entityDispatchCarriesItsEntitiesAndFixedEdges(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+        // In a federation-linked graph a node is an entity by the key minted for it: the dispatch row's
+        // targets are the entity keys' types, plus its fixed encoder, context and router edges.
+        var federated = TestSchemaHelper.storeBackedCompileGraph(directory, """
+            directive @link(url: String!, import: [String!]) repeatable on SCHEMA
+            directive @key(fields: String!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE
+            extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+            type Film implements Node @table(name: "film") @node { id: ID! }
+            type Query { film: Film }
+            """).graph();
+        assertThat(federated.directReferences(UNITS.singleton(GeneratedUnits.SUB_UTIL, "EntityFetcherDispatch"))
+                .stream().map(UnitRef::fqcn).toList()).contains(
             PKG + ".types.Film",
             PKG + ".util.NodeIdEncoder",
             PKG + ".schema.GraphitronContext",

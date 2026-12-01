@@ -225,15 +225,14 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         globals.add(one(GlobalUnitKind.LIGHT_FETCHER, units.singleton(GeneratedUnits.SUB_UTIL, "LightFetcher")));
         globals.add(one(GlobalUnitKind.NODE_ID_ENCODER, units.singleton(GeneratedUnits.SUB_UTIL, "NodeIdEncoder")));
         globals.add(one(GlobalUnitKind.COLUMN_VALUES, units.columnValues()));
-        if (!schema.entitiesByType().isEmpty()) {
-            // The dispatch row carries its schema-dependent outbound refs: one per-type
-            // projection class per resolvable entity (node types included through the
-            // @node-to-@key synthesis), sorted for a deterministic plan.
+        // The entity dispatch exists exactly where an entity key states an entity, and its row carries
+        // the per-type projection classes the dispatch references, read off the store's entity keys:
+        // what is an entity is the entity side's alone, never the nodes Query.node serves.
+        var entities = store == null ? List.<String>of() : entityTypes(store);
+        if (!entities.isEmpty()) {
             globals.add(new GlobalCommand.EntityDispatch(
                 units.singleton(GeneratedUnits.SUB_UTIL, "EntityFetcherDispatch"),
-                schema.entitiesByType().keySet().stream().sorted()
-                    .map(units::typeClass)
-                    .toList()));
+                entities.stream().map(units::typeClass).toList()));
         }
         globals.add(one(GlobalUnitKind.CONNECTION_HELPER, units.connectionHelper()));
         globals.add(one(GlobalUnitKind.PAGE_INFO, units.pageInfo()));
@@ -447,6 +446,15 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
         return produce(schema, federationLink, usesOneOf, outputPackage,
             ResolvedKeyProjections.Projections.empty(), null, sessionIdentity,
             no.sikt.graphitron.rewrite.FetcherOwnership.NONE);
+    }
+
+    /** The types an entity key states, in name order: whether the dispatch exists, and the classes it names. */
+    private static List<String> entityTypes(no.sikt.graphitron.model.read.StoreHandle store) {
+        var ek = no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
+        return store.dsl().selectDistinct(ek.TYPE_NAME).from(ek)
+            .where(ek.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(ek.TYPE_NAME)
+            .fetch(ek.TYPE_NAME);
     }
 
     /** A fixed-substrate global command committing exactly one unit. */
