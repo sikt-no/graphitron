@@ -593,38 +593,37 @@ The terms *result set*, *page*, *cursor position* and *how the result set was pr
    2026-11-11).
 6. Does the hit being an edge reopen R427's decision to keep search apart from connections? R427's
    question, recorded there.
-* **The occurrence source is written once per depth** `open`, F's. The writer recomputes its union of rule arms for each relation it writes, so `graphitron_occurrence_source` costs about 1.6 s and its two subtypes 0.55 s on sis, against 0.5 s for `graphitron_occurrence` over the same 10,394 occurrences; a depth's rows written once, the supertype read off them, is the expected fix.
+* **A table defect is owned by the stage that decides the table** `open`, F's. `TABLE_AMBIGUOUS`
+  and `TABLE_UNRESOLVED` move from `entry-defects` to `table-types`, which leaves an ambiguous
+  `@table` without a `graphitron_tabletype` row, so the missing row and its refusal sit in one place.
   The rules re-derive what a type is, its table and its members, so the type grain is stated as
   structure first (Alf, 2026-11-11): `graphitron_type` is the strict supertype, complete over the
   schema's types and written first after the anchor, and a table is a type, a node a table, each a
   foreign key on type and kind.
-  * **A table defect is owned by the stage that decides the table** `open`, F's. `TABLE_AMBIGUOUS`
-    and `TABLE_UNRESOLVED` move from `entry-defects` to `table-types`, which leaves an ambiguous
-    `@table` without a `graphitron_tabletype` row, so the missing row and its refusal sit in one place.
-  * **A polymorphic type's members are stored** `open`, F's. `graphitron_type_member` (container,
-    member), both keyed into `graphitron_type` by kind, replaces the `graphql_poly_member` view, and
-    the per-depth rules and `graphitron_occurrence_producer_result_rule` read `graphitron_tabletype`
-    and it in place of their type, member and `NOT EXISTS` combinations, priced by a quiet-machine
-    A/B on `prepare_ms`.
-  * **A claim states only what its rule finds** `open`, F's. The rules are stated in
-    `graphitron_occurrence_source_precedence` and `graphitron_path_need_precedence`, the winner is
-    the claim of lowest priority and the stored source and need carry its rule; `object` no longer
-    restates `record`, nor `argumentCopy` `argumentWrite`. The exclusions left that read the
-    parent's stored source are precedence only where the condition implies the higher rule's whole
-    condition, its own exclusions included, so each is proved or kept as the rule's own: `record`
-    and `object` refusing a parent whose source is an object (likely its own, `objectMember`
-    refusing record classes), `writePayload` and `writePayloadMember` refusing a parent with any
-    source, against the nested rules' own exclusions, and the argument need rules refusing a
-    parent with needs, against `argumentCopy`'s landing. Each departure accepted is shown by a fact
-    document. The nested rules' tests for a service claim and a record-returning `@externalField`
-    wait on whether `graphitron_field_handed_class` covers every such parent, which is the same
-    check as whether it restates what `graphitron_occurrence_producer_result` holds for the
-    parent's producer. Whether the two precedence relations become one keyed by claim family is
-    open for Alf and Filip.
-  * **A target's binding shape is stated once** `open`, F's. "The field writes a path" and "the
-    target binds no table and no member binds one" are spelled again in about ten claim rules;
-    stored once at field grain, in `occurrence-source-claims`, the rules become key joins, priced
-    by a quiet-machine A/B on the depth stage.
+* **A polymorphic type's members are stored** `open`, F's. `graphitron_type_member` (container,
+  member), both keyed into `graphitron_type` by kind, replaces the `graphql_poly_member` view, and
+  the per-depth rules and `graphitron_occurrence_producer_result_rule` read `graphitron_tabletype`
+  and it in place of their type, member and `NOT EXISTS` combinations, priced by a quiet-machine
+  A/B on `prepare_ms`.
+* **A claim states only what its rule finds** `open`, F's. The rules are stated in
+  `graphitron_occurrence_source_precedence` and `graphitron_path_need_precedence`, the winner is
+  the claim of lowest priority and the stored source and need carry its rule; `object` no longer
+  restates `record`, nor `argumentCopy` `argumentWrite`. The exclusions left that read the
+  parent's stored source are precedence only where the condition implies the higher rule's whole
+  condition, its own exclusions included, so each is proved or kept as the rule's own: `record`
+  and `object` refusing a parent whose source is an object (likely its own, `objectMember`
+  refusing record classes), `writePayload` and `writePayloadMember` refusing a parent with any
+  source, against the nested rules' own exclusions, and the argument need rules refusing a
+  parent with needs, against `argumentCopy`'s landing. Each departure accepted is shown by a fact
+  document. The nested rules' tests for a service claim and a record-returning `@externalField`
+  wait on whether `graphitron_field_handed_class` covers every such parent, which is the same
+  check as whether it restates what `graphitron_occurrence_producer_result` holds for the
+  parent's producer. Whether the two precedence relations become one keyed by claim family is
+  open for Alf and Filip.
+* **A target's binding shape is stated once** `open`, F's. "The field writes a path" and "the
+  target binds no table and no member binds one" are spelled again in about ten claim rules;
+  stored once at field grain, in `occurrence-source-claims`, the rules become key joins, priced
+  by a quiet-machine A/B on the depth stage.
 * **Relations nobody reads go** `open`, F's.
   A census of every relation's readers, static over the main sources and at runtime over a full
   build (`roadmap/audits/2026-11-07-relations-nobody-reads.md`), found 56 that no main code reads.
@@ -1985,10 +1984,6 @@ someone to profile.
   so every capture compiles it again: 543 s of `graphitron-model`'s test prepare time on 2026-11-16,
   and a second of every consumer capture (R1131 A5). The hops are written to a stored relation hop by hop, as the depth loop writes depths, and
   the rule reads the stored closure.
-* **A per-depth rule is planned once per depth** `open`. `PathNeeds.writeDepth` inlines its rule's union
-  into two upserts and `OccurrenceSources.write` into four, so H2 plans the whole union that many
-  times a depth; together they are a sixth to a fifth of the verification build's CPU, all of it
-  planning (`roadmap/audits/2026-11-09-why-the-build-takes-35-minutes.md`).
 * **No view reads a view, and every rule view is simple, claimed by B** `open`. The store's rulings
   (`fact-model.adoc` § Every relation has a grain) are not yet met: on 2026-11-15, 6 views read
   another view, 1 of them a rule view. A service call's parameter fills are stored at the candidate
