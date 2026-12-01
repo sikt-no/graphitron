@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.util.ArrayList;
@@ -11,7 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * What H2 plans for each rule view as its stage reads it, filtered to one graph, and the lookups in
+ * What H2 plans for each rule, a view or a file, as its stage reads it, filtered to one graph, and the lookups in
  * those plans that read a whole partition per row.
  *
  * <p>A plan prints each table it reads on a {@code FROM} or {@code JOIN} line, followed by a comment
@@ -34,13 +35,41 @@ final class RulePlans {
     private static final Pattern BOUND = Pattern.compile(
         "^\"?(\\w+)\"? (?:=|IN\\(|>=|<=|>|<|IS NOT DISTINCT FROM) ?(\"?\\w+\"?\\.\"?\\w+\"?)?");
 
-    /** Every view whose name ends in {@code _rule}, which is every rule a stage stores. */
+    /**
+     * Every rule a stage stores, by its name in upper case: each view whose name ends in
+     * {@code _rule}, and each rule file a stage writes from, {@code <gatherer>/<stage>/<rule>.sql}
+     * under {@link RuleText#ROOT}.
+     */
     static List<String> rules(DSLContext dsl) {
-        return dsl.fetch("""
+        var rules = new ArrayList<>(dsl.fetch("""
                 SELECT table_name FROM information_schema.tables
                  WHERE table_schema = 'PUBLIC' AND table_type = 'VIEW' AND table_name LIKE '%\\_RULE'
                  ORDER BY table_name""")
-            .getValues(0, String.class);
+            .getValues(0, String.class));
+        rules.addAll(FILES.keySet());
+        return rules;
+    }
+
+    /** Each rule file by its rule's name in upper case, read off the classpath once. */
+    private static final Map<String, String> FILES = files();
+
+    private static Map<String, String> files() {
+        var files = new java.util.TreeMap<String, String>();
+        try {
+            var root = java.nio.file.Path.of(RuleText.class.getResource(RuleText.ROOT).toURI());
+            try (var walk = java.nio.file.Files.walk(root, 3)) {
+                walk.filter(f -> root.relativize(f).getNameCount() == 3 && f.toString().endsWith(".sql"))
+                    .forEach(f -> {
+                        var relative = root.relativize(f);
+                        String rule = relative.getFileName().toString().replaceFirst("\\.sql$", "");
+                        files.put(rule.toUpperCase(java.util.Locale.ROOT), RuleText.of(relative.getName(0).toString(),
+                            relative.getName(1).toString(), rule));
+                    });
+            }
+        } catch (java.net.URISyntaxException | java.io.IOException e) {
+            throw new IllegalStateException("the rule files under " + RuleText.ROOT + " could not be listed", e);
+        }
+        return files;
     }
 
     /**
@@ -57,10 +86,27 @@ final class RulePlans {
             .intoMap(r -> r.get(0, String.class), r -> r.get(1, Integer.class));
     }
 
-    /** The plan for {@code rule} as its stage reads it, filtered to {@code graphName}. */
+    /**
+     * The plan for {@code rule} as its stage reads it, filtered to {@code graphName}: a view read
+     * with the graph filter its stage adds, a file's text with the graph and an instant bound as its
+     * stage binds them.
+     */
     static String plan(DSLContext dsl, String rule, String graphName) {
-        return dsl.fetchValue("EXPLAIN SELECT * FROM " + rule + " WHERE graph_name = ?", graphName)
-            .toString();
+        var text = FILES.get(rule);
+        if (text == null) {
+            return dsl.fetchValue("EXPLAIN SELECT * FROM " + rule + " WHERE graph_name = ?", graphName)
+                .toString();
+        }
+        return dsl.connectionResult(connection -> {
+            try (var statement = connection.prepareStatement("EXPLAIN " + text)) {
+                statement.setString(1, graphName);
+                statement.setTimestamp(2, java.sql.Timestamp.valueOf(java.time.LocalDateTime.now()));
+                try (var result = statement.executeQuery()) {
+                    result.next();
+                    return result.getString(1);
+                }
+            }
+        });
     }
 
     /**
