@@ -1,7 +1,7 @@
 ---
 id: R1211
 title: "A tenant-routed service refuses a node id its tenant slot cannot decode before it runs, and an error channel that claims the client error gets it typed"
-status: In Progress
+status: In Review
 bucket: testing
 priority: 2
 theme: runtime-connection
@@ -44,29 +44,29 @@ It answers one `FilmWriteClientError` with path `["rateFilmsClaimed"]` and messa
 
 ## Implementation
 
-Fixture and tests. No generator change is expected.
+Shipped at `60d161f`, fixture and tests only. No generator change was needed: every case passed on trunk as it stood.
 
-- **`graphitron-sakila-example/src/main/resources/graphql/multitenant.graphqls`**: add `RateFilmsClaimedPayload` as above, and `Mutation.rateFilmsClaimed(in: [FilmRatingInput!]!): RateFilmsClaimedPayload`, a `@service` on `FilmRatingService` with `argMapping: "ratings: in"`. Point it at the existing `rateFilmsChecked` method, the way `rateFilmsByPairedFilmId` reuses `rateFilmsByFilmId`: the routing error throws before the service runs, so the method body does not matter. Only if `RateFilmsCheckedPayload` will not bind to the new payload type, add a `rateFilmsClaimed` method in `graphitron-sakila-service` returning a record of the same shape. Do not widen `RateFilmsError` on `rateFilmsChecked` instead: that changes what its existing tests pin.
-- If a case below fails on trunk as it stands, the defect it exposes is this item's to fix, in the frame's failure dispatch (`FrameEmitter.failure`) or wherever the case points. All of them are expected to pass, since the throw is inside the frame's `try` and the DML twin passes, but none has run.
+- `multitenant.graphqls` carries `RateFilmsClaimedPayload` and `Mutation.rateFilmsClaimed`, a `@service` on `FilmRatingService.rateFilmsChecked` with `argMapping: "ratings: in"`. `RateFilmsCheckedPayload` binds to the new payload type, so no service method was added.
+- `service_malformedIdAtItsTenantSlot_isTheDecodeFailure_notATenantNamedByNothing` is deleted. `service_undecodableIdAfterAGoodOne_isTheDecodeFailure_beforeAnyConnectionOrAgreement` pins its order and no-tenant-opened assertions, with the exact message and path. `NodeIdStrictDecodeTest` pins the `FilmActor` decode message. The decode throws before `value<n>()` picks a key column, so the composite slot adds nothing on this path.
 
 No user documentation changes. `docs/manual/how-to/tenant-scoping.adoc` already promises that an id whose tenant slot does not decode "on an argument gets the malformed-id client error, since the slot is part of the id". This item pins that promise for a routed service.
 
 ## Tests
 
-**Execution tier**, in `TenantDivinedRoutingExecutionTest` (`graphitron-sakila-example`, multitenant schema). Each case asserts the exact message, the error's path, and that neither tenant database was opened:
+**Execution tier**, in `TenantDivinedRoutingExecutionTest`. Each case asserts the exact message, the error's path, and that neither tenant database was opened:
 
-- `rateFilms` with a good `Film` id followed by `"abc!!"` in one list: `not a valid Film id` naming `abc!!`, not `Tenant bindings disagree`. The service does not run, and tenant 1 is not opened although the first id names it. The slots are read before any connection is acquired.
-- `rateFilmsAsRecords` with `"abc!!"`: the field's no-tenant arm answers an empty batch with an empty list, but a refused id answers the error and the data field is null, not `[]`. This pins that the refusal precedes the no-tenant arm on the arm where skipping it would look like success.
-- `rateFilmsClaimed` with `"abc!!"`: one `FilmWriteClientError` inside the payload, with the message and path above, and no top-level error. This is the sis shape.
-- `rateFilmsClaimed` with tenant 2's `Film` id under a request permitted tenant 1 only: the `KeyNotPermitted` refusal as a `FilmWriteClientError`, `Tenant '2' is not permitted for this request.` This is the service twin of the DML case, on the same fixture.
+- `service_undecodableIdAfterAGoodOne_isTheDecodeFailure_beforeAnyConnectionOrAgreement`: `rateFilms` with tenant 1's `Film` id followed by `"abc!!"` answers the one top-level error `Invalid node id "abc!!" for this argument: not a valid Film id` at `["rateFilms"]`, not `Tenant bindings disagree`, and the field is null.
+- `service_undecodableIdOnTheListAnswerArm_isTheError_notTheEmptyAnswerOfNoTenant`: `rateFilmsAsRecords` with `"abc!!"` answers the same error at `["rateFilmsAsRecords"]`, and the data field is null, not `[]`.
+- `service_aGenericHandlerOnTheGeneratedClientException_claimsTheUndecodableTenantSlot`: `rateFilmsClaimed` with `"abc!!"` answers one `FilmWriteClientError` with that message and path `["rateFilmsClaimed"]`, no top-level error, and `ranOn` and `films` null. This is the sis shape.
+- `service_aGenericHandlerOnTheGeneratedClientException_claimsTheTenantRefusal`: `rateFilmsClaimed` with tenant 2's `Film` id under a request permitted tenant 1 only answers `Tenant '2' is not permitted for this request.` as a `FilmWriteClientError`. The refusal throws at connection acquisition, not at the slot read, so this case pins the second throw site inside the frame's `try` reaching the same channel.
 
-No unit-tier case is added: `NodeIdStrictDecodeTest` already pins every message the generated method raises.
+These cases pin the frame's evaluation order through a GraphQL request. A unit-tier case for the emitted frame's routed arms, which `docs/architecture/how-to/testing.adoc` § "Unit tier" asks for, is R1226. `FrameEmitterTest` has no `Connection.Routed` case today, and adding one needs a stub of the owned-connections class, more than this item carries.
 
 ## Other solutions we've considered
 
 Reading the slot's node type from the exact node-id row it rests on, rather than `ConnectionQuery.read`'s `min(node_type_name)` by coordinate and key position, is R1223. Only the NODE_ID_KEY slot stores that row today. An AUTHORED slot past a node id (`$tenant: pick.film.film_id`) gets its node type from the same lookup. So a join through the NODE_ID_KEY subtype alone would drop it, and the honest fix is a model change bigger than this item.
 
-Execution cases for an id of another type and for a bad optional `alsoFilm` beside a good `film` are left out. Both run the same `decode<Type>OrThrow` call as the cases above, and `NodeIdStrictDecodeTest` pins their messages. The cases kept are the ones only execution can show: evaluation order against the service, the connection and the no-tenant arm, and what the error channel does with the result.
+Execution cases for an id of another type and for a bad optional `alsoFilm` beside a good `film` are left out. Both run the same `decode<Type>OrThrow` call as the cases above, and `NodeIdStrictDecodeTest` pins their messages. The cases kept pin what a request adds over those messages: evaluation order against the service, the connection and the no-tenant arm, and what the error channel does with the result.
 
 ## Reviewer findings
 
