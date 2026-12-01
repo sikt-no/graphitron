@@ -58,5 +58,6 @@ public final class BindingClaims {
             .and(c.TOUCHED_AT.ne(touchedAt))
             .execute();
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.BINDING_CLAIMS);
+        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.BINDING_CLAIM_FOREIGNS);
     }
 }

@@ -541,7 +541,8 @@ public class GraphQLRewriteGenerator {
             no.sikt.graphitron.emit.RowTenantsQuery.read(store),
             no.sikt.graphitron.emit.ConnectionQuery.serviceOutcomes(store),
             no.sikt.graphitron.emit.FillQuery.contextKeys(store),
-            no.sikt.graphitron.emit.GeneratedScalarQuery.read(store).names());
+            no.sikt.graphitron.emit.GeneratedScalarQuery.read(store).names(),
+            no.sikt.graphitron.emit.NodeIdEncoderQuery.readForeign(store));
         var schema = bundle.model();
         boolean federationLink = bundle.federationLink();
         var assembled = emittedSchema();
@@ -743,7 +744,8 @@ public class GraphQLRewriteGenerator {
             case GRAPHITRON_VALUES -> GraphitronValuesClassGenerator.generate();
             case LIGHT_FETCHER -> LightFetcherClassGenerator.generate(outputPackage);
             case NODE_ID_ENCODER -> NodeIdEncoderClassGenerator.generate(
-                no.sikt.graphitron.emit.NodeIdEncoderQuery.read(store), outputPackage, legacyKeyShapes.shapes());
+                no.sikt.graphitron.emit.NodeIdEncoderQuery.read(store),
+                no.sikt.graphitron.emit.NodeIdEncoderQuery.readForeignShapes(store), outputPackage, legacyKeyShapes.shapes());
             case COLUMN_VALUES -> ColumnValuesClassGenerator.generate();
             case ENTITY_FETCHER_DISPATCH -> {
                 var entities = no.sikt.graphitron.emit.EntityKeyQuery.read(store);

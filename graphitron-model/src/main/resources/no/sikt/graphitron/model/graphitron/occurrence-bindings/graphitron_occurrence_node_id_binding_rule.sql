@@ -113,7 +113,7 @@ SELECT o.graph_name,
  WHERE o.graph_name = ?1 AND (o.kind = 'FIELD' AND o.name = 'id' AND f.named_type = 'ID'
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
-                      AND x.kind IN ('NODE_ID', 'COLUMN'))
+                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'COLUMN'))
    AND NOT EXISTS (SELECT 1 FROM sql_column c
                     WHERE c.source_name = k.table_source_name AND c.table_schema = k.table_schema
                       AND c.table_name = k.table_name
@@ -275,7 +275,7 @@ SELECT o.graph_name,
                     WHERE npn.graph_name = o.graph_name AND npn.argument_coordinate = o.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
-                      AND x.kind IN ('NODE_ID', 'COLUMN'))
+                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'COLUMN'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_path_need_table p2
                      LEFT JOIN graphitron_join_path jp2
                        ON jp2.graph_name = p2.graph_name AND jp2.coordinate = p2.coordinate

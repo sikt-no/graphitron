@@ -30,4 +30,23 @@ public final class NodeIdHelperNames {
     public static String decodeOrThrow(String nodeTypeName) {
         return decode(nodeTypeName) + "OrThrow";
     }
+
+    /**
+     * The helper encoding the id of a node another subgraph owns under {@code typeId}, overloaded
+     * by the key's column types. The typeId is any string an author writes, so every character but
+     * an ASCII letter or digit is spelt {@code $<hex>$}: two typeIds never share a name, and a
+     * {@code $}, which no GraphQL name holds, keeps every one apart from a node type's
+     * {@code encode<TypeName>}.
+     */
+    public static String encodeForeign(String typeId) {
+        var name = new StringBuilder("encodeForeign$");
+        typeId.codePoints().forEach(cp -> {
+            if (cp < 128 && Character.isLetterOrDigit(cp)) {
+                name.appendCodePoint(cp);
+            } else {
+                name.append('$').append(Integer.toHexString(cp)).append('$');
+            }
+        });
+        return name.toString();
+    }
 }

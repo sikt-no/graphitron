@@ -7,16 +7,22 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
+import static org.jooq.impl.DSL.listAgg;
+import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 
 /**
  * The node id encoder's query: one row per node type of the graph, each with what its
- * {@code encode<TypeName>} and {@code decode<TypeName>} helpers are made of. A node answers to its
+ * {@code encode<TypeName>} and {@code decode<TypeName>} helpers are made of, and, in
+ * {@link #readForeign}, one per field encoding another subgraph's node id. A node answers to its
  * wire type id and is keyed by its key columns, in key order, on the table it is bound to; that is
  * the whole of what the helpers bake in, so it is the whole of what this reads.
  *
@@ -35,6 +41,18 @@ public final class NodeIdEncoderQuery {
     public record Node(String typeName, String typeId, String tablesClass, String tableField,
                        List<ColumnRef> keyColumns) {
         public Node {
+            keyColumns = List.copyOf(keyColumns);
+        }
+    }
+
+    /**
+     * One field encoding the id of a node another subgraph owns, from columns of its own row: the
+     * field's declared coordinate, the typeId the owner encodes under, and the parent table's columns
+     * in key order. Its helper is {@code encodeForeign<typeId>} over those columns' types, a
+     * {@link ForeignShape} of its own.
+     */
+    public record Foreign(String coordinate, String typeId, List<ColumnRef> keyColumns) {
+        public Foreign {
             keyColumns = List.copyOf(keyColumns);
         }
     }
@@ -66,5 +84,73 @@ public final class NodeIdEncoderQuery {
             .where(n.GRAPH_NAME.eq(store.graphName()), s.TABLES_CLASS_FQN.isNotNull())
             .orderBy(n.TYPE_NAME)
             .fetch(r -> new Node(r.value1(), r.value2(), r.value3(), r.value4(), r.value5()));
+    }
+
+    /**
+     * The fields encoding another subgraph's node id, one row per declared field in coordinate order,
+     * for the walk to classify. Driven from the field's first occurrence: every occurrence of one
+     * declaration reads the same parent table, so the store binds them alike.
+     */
+    public static List<Foreign> readForeign(StoreHandle store) {
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID;
+        var o2 = GRAPHITRON_OCCURRENCE.as("o2");
+        var f2 = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID.as("f2");
+        var k = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
+        var c = SQL_COLUMN;
+        return store.dsl()
+            .select(o.ELEMENT_COORDINATE, f.TYPE_ID,
+                multiset(select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
+                    .from(k)
+                    .join(c).on(c.SOURCE_NAME.eq(k.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(k.TABLE_SCHEMA),
+                        c.TABLE_NAME.eq(k.TABLE_NAME), c.COLUMN_NAME.eq(k.COLUMN_NAME))
+                    .where(k.GRAPH_NAME.eq(f.GRAPH_NAME), k.COORDINATE.eq(f.COORDINATE), k.BOUND.eq(f.BOUND))
+                    .orderBy(k.POSITION))
+                    .convertFrom(r -> r.map(c4 -> new ColumnRef(c4.value1(), c4.value2(), c4.value3(), c4.value4()))))
+            .from(f)
+            .join(o).on(o.GRAPH_NAME.eq(f.GRAPH_NAME), o.COORDINATE.eq(f.COORDINATE))
+            .where(f.GRAPH_NAME.eq(store.graphName()),
+                f.COORDINATE.eq(select(min(f2.COORDINATE)).from(f2)
+                    .join(o2).on(o2.GRAPH_NAME.eq(f2.GRAPH_NAME), o2.COORDINATE.eq(f2.COORDINATE))
+                    .where(f2.GRAPH_NAME.eq(f.GRAPH_NAME), o2.ELEMENT_COORDINATE.eq(o.ELEMENT_COORDINATE))))
+            .orderBy(o.ELEMENT_COORDINATE)
+            .fetch(r -> new Foreign(r.value1(), r.value2(), r.value3()));
+    }
+
+    /**
+     * One {@code encodeForeign<typeId>} helper: the typeId and the binding types of its key columns
+     * in key order, the shape its overload takes.
+     */
+    public record ForeignShape(String typeId, List<String> bindingTypes) {
+        public ForeignShape {
+            bindingTypes = List.copyOf(bindingTypes);
+        }
+    }
+
+    /**
+     * The encoder's foreign helpers, one row per typeId and key shape however many fields encode
+     * under it, in typeId and shape order: each binding's key spelt as its binding types in key
+     * order, and the distinct pairs of those taken.
+     */
+    public static List<ForeignShape> readForeignShapes(StoreHandle store) {
+        var f = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID;
+        var k = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
+        var c = SQL_COLUMN;
+        var shape = listAgg(c.BINDING_TYPE, " ").withinGroupOrderBy(k.POSITION).as("shape");
+        var perBinding = select(f.TYPE_ID, shape)
+            .from(f)
+            .join(k).on(k.GRAPH_NAME.eq(f.GRAPH_NAME), k.COORDINATE.eq(f.COORDINATE), k.BOUND.eq(f.BOUND))
+            .join(c).on(c.SOURCE_NAME.eq(k.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(k.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(k.TABLE_NAME), c.COLUMN_NAME.eq(k.COLUMN_NAME))
+            .where(f.GRAPH_NAME.eq(store.graphName()))
+            .groupBy(f.COORDINATE, f.BOUND, f.TYPE_ID)
+            .asTable("per_binding");
+        var typeId = perBinding.field(f.TYPE_ID);
+        var types = perBinding.field(shape);
+        return store.dsl()
+            .selectDistinct(typeId, types)
+            .from(perBinding)
+            .orderBy(typeId, types)
+            .fetch(r -> new ForeignShape(r.value1(), List.of(r.value2().split(" "))));
     }
 }

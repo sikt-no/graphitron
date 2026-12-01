@@ -101,6 +101,18 @@ public class NodeIdEncoderClassGenerator {
      */
     public static List<TypeSpec> generate(List<NodeIdEncoderQuery.Node> nodes, String outputPackage,
                                           List<LegacyKeyShape> legacyKeyShapes) {
+        return generate(nodes, List.of(), outputPackage, legacyKeyShapes);
+    }
+
+    /**
+     * {@link #generate(List, String, List)}, with an {@code encodeForeign<typeId>} helper for each
+     * typeId and key shape in {@code foreign}, under which a field encodes another subgraph's node id: a typed wrapper
+     * over {@code encode} as {@code encode<TypeName>} is, so a foreign id and a local node's under
+     * the same typeId and key values are the same string.
+     */
+    public static List<TypeSpec> generate(List<NodeIdEncoderQuery.Node> nodes,
+                                          List<NodeIdEncoderQuery.ForeignShape> foreign, String outputPackage,
+                                          List<LegacyKeyShape> legacyKeyShapes) {
         var columnValues = ClassName.get(outputPackage + ".util", ColumnValuesClassGenerator.CLASS_NAME);
         var privateCtor = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PRIVATE)
@@ -363,6 +375,10 @@ public class NodeIdEncoderClassGenerator {
             classBuilder.addMethod(buildPerTypeDecode(node));
             classBuilder.addMethod(buildPerTypeDecodeOrThrow(node, outputPackage, encoderClass));
         }
+        for (NodeIdEncoderQuery.ForeignShape shape : foreign) {
+            classBuilder.addMethod(buildForeignEncode(shape.typeId(),
+                shape.bindingTypes().stream().map(CatalogRefs::decodeBindingType).toList()));
+        }
 
         return List.of(classBuilder.build());
     }
@@ -452,6 +468,21 @@ public class NodeIdEncoderClassGenerator {
 
     private static TypeName stringSetType() {
         return ParameterizedTypeName.get(ClassName.get(Set.class), ClassName.get(String.class));
+    }
+
+    /** Emits {@code static String encodeForeign<typeId>(T1 v0, ..., TN vN-1)}. */
+    private static MethodSpec buildForeignEncode(String typeId, List<TypeName> types) {
+        var b = MethodSpec.methodBuilder(NodeIdHelperNames.encodeForeign(typeId))
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(String.class);
+        StringBuilder argList = new StringBuilder();
+        for (int i = 0; i < types.size(); i++) {
+            String paramName = "v" + i;
+            b.addParameter(types.get(i), paramName);
+            argList.append(", ").append(paramName);
+        }
+        b.addStatement("return encode($S" + argList + ")", typeId);
+        return b.build();
     }
 
     /** Emits {@code static String encode<TypeName>(T1 v0, ..., TN vN-1)}. */

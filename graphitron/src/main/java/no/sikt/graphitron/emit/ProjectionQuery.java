@@ -24,6 +24,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY;
@@ -243,6 +244,7 @@ public final class ProjectionQuery {
         var pv = GRAPHITRON_RESULT_PIVOT;
         var oc = GRAPHITRON_OCCURRENCE_COLUMN;
         var on = GRAPHITRON_OCCURRENCE_NODE_ID;
+        var fk = GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
         var ns = GRAPHITRON_OCCURRENCE_NESTING;
         var p = GRAPHITRON_PATH;
         var c = SQL_COLUMN;
@@ -272,7 +274,15 @@ public final class ProjectionQuery {
                 exists(selectOne().from(ns).where(ns.GRAPH_NAME.eq(o.GRAPH_NAME), ns.COORDINATE.eq(o.COORDINATE))),
                 steps(o.GRAPH_NAME, o.COORDINATE),
                 aliasOwner(f.GRAPH_NAME, f.TYPE_NAME, f.FIELD_NAME),
-                liftColumns(o.GRAPH_NAME, o.COORDINATE))
+                liftColumns(o.GRAPH_NAME, o.COORDINATE),
+                // Another subgraph's node id packs its key columns as a node's does, off the same row.
+                multiset(select(fk.TABLE_SOURCE_NAME, fk.TABLE_SCHEMA, fk.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME)
+                    .from(fk)
+                    .join(c).on(c.SOURCE_NAME.eq(fk.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(fk.TABLE_SCHEMA),
+                        c.TABLE_NAME.eq(fk.TABLE_NAME), c.COLUMN_NAME.eq(fk.COLUMN_NAME))
+                    .where(fk.GRAPH_NAME.eq(o.GRAPH_NAME), fk.COORDINATE.eq(o.COORDINATE))
+                    .orderBy(fk.POSITION))
+                    .convertFrom(rs -> rs.map(Records.mapping(ProjectionQuery::column))))
             .from(o)
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             .leftJoin(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
@@ -286,7 +296,8 @@ public final class ProjectionQuery {
             .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD"))
             .forEach(r -> facts.put(r.value1(), new Fact(r.value1(), r.value2(), r.value3(), r.value4(),
                 Boolean.TRUE.equals(r.value5()), r.value6() == null ? 0 : r.value6(),
-                r.value7() == null ? 0 : r.value7(), r.value8(), r.value9(), r.value10(), r.value11(),
+                r.value7() == null ? 0 : r.value7(), r.value8(),
+                r.value9().isEmpty() ? r.value21() : r.value9(), r.value10(), r.value11(),
                 r.value12(), r.value13(), r.value14(), r.value15() != null, Boolean.TRUE.equals(r.value16()),
                 Boolean.TRUE.equals(r.value17()), r.value18(), r.value19(), r.value20())));
 

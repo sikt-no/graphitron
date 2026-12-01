@@ -105,7 +105,7 @@ SELECT f.graph_name, f.source_name, f.source_line, f.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = f.graph_name
                       AND x.coordinate = f.type_name || '.' || f.field_name
-                      AND x.kind IN ('NODE_ID', 'COLUMN')))
+                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'COLUMN')))
  GROUP BY f.graph_name, f.source_name, f.source_line, f.source_column
 UNION ALL
 -- A @nodeId on a slot whose type is not ID: every encode and decode is an ID's, so the directive
@@ -120,7 +120,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
     ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
   LEFT JOIN graphitron_argument a
     ON a.graph_name = cl.graph_name AND a.coordinate = cl.coordinate
- WHERE cl.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND da.source_line IS NOT NULL
+ WHERE cl.graph_name = ?1 AND (cl.kind IN ('NODE_ID', 'FOREIGN_NODE_ID') AND da.source_line IS NOT NULL
    AND COALESCE(f.named_type, a.named_type) <> 'ID')
 UNION ALL
 -- An @error type's field carrying @nodeId(typeName:), at the field, which ERROR_FIELD_UNREADABLE's

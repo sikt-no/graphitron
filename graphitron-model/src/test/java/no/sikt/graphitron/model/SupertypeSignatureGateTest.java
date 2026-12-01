@@ -270,8 +270,14 @@ class SupertypeSignatureGateTest {
         // The enum-value site's two sorting pairs, on the terms every pair above is on: an
         // as-written relation beside the resolved one it will be derived into, both coming off this
         // roster together on the day that derivation lands.
-        // @node's two list arguments, the current key and the legacy one, decoded as twins.
-        Set.of("graphitron_ast_node_keycolumn_entry", "graphitron_ast_node_legacykeycolumn_entry"),
+        // A typeId named two ways that share nothing but the name: the one a catalog's backing class
+        // publishes for a node of this subgraph, and the one an author writes for a node another
+        // subgraph owns. Decided apart: neither is ever read as the other.
+        Set.of("graphitron_ast_foreign_node_id_entry", "sql_node_metadata"),
+        // @node's two list arguments, the current key and the legacy one, decoded as twins, and
+        // @nodeId's key-column list, decoded the same way under a @nodeId application.
+        Set.of("graphitron_ast_node_keycolumn_entry", "graphitron_ast_node_legacykeycolumn_entry",
+            "graphitron_ast_foreign_node_id_keycolumn_entry"),
         // The voucher markers' field-set arguments, each parsed on the same terms: both markers'
         // vouched-for fields and an @accept's key. Siblings by decision: each references its own marker's entry,
         // so a selection cannot hang off an application that is not that marker, which one relation

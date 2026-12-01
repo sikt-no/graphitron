@@ -2719,6 +2719,10 @@ type DivergedCampusRef implements DivergedRef @table(name: "converter_campus") {
 # @record-parent paths.
 type Inventory @table(name: "inventory") {
     inventoryId:  Int!     @field(name: "INVENTORY_ID")
+    # The id another subgraph issues for the store-and-film pair this row holds, encoded from the
+    # row's own columns under that subgraph's typeId: no type, table or lookup of this subgraph
+    # behind it, and no query of its own.
+    storeFilmId:  ID       @nodeId(typeId: "20017", keyColumns: ["store_id", "film_id"])
     # The text-column enum read through a scalar @reference: the aliased subquery's value passes
     # through TextRating's known-or-null helper like a plain column read does.
     filmTextRating: TextRating @field(name: "TEXT_RATING") @reference(path: [{key: "inventory_film_id_fkey"}])
@@ -2914,6 +2918,9 @@ type TranslationSummary {
 type Film implements Node & Searchable @table(name: "film") @node {
     id:          ID!          @nodeId
     filmId:      Int!         @field(name: "FILM_ID")
+    # Another subgraph's id for the language a film was translated from, encoded off a nullable
+    # column of the film row: no id where the film has no original language.
+    originalLanguageOwnerId: ID @nodeId(typeId: "LangOwner", keyColumns: ["original_language_id"])
     title:       String!      @field(name: "TITLE")
     # B2 fixture: Searchable.name maps to Film's title column. Both Film and Actor
     # remap their own meaningful column to this synthetic interface field so the

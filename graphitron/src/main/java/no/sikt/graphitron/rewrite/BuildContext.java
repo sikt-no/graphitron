@@ -404,6 +404,13 @@ class BuildContext {
      */
     java.util.Set<String> generatedScalars = java.util.Set.of();
 
+    /**
+     * The fields the store binds to the id of a node another subgraph owns, by schema coordinate,
+     * each with the owner's typeId and the parent table's key columns. Empty where the build was
+     * handed none.
+     */
+    java.util.Map<String, no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds = java.util.Map.of();
+
     BuildContext(GraphQLSchema schema, JooqCatalog catalog, RunContext ctx) {
         // schema and catalog stay nullable for tests that focus on plumbing the other half; ctx
         // is required because every classifier the BuildContext fans into reads at least one of

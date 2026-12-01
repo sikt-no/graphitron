@@ -77,6 +77,11 @@ The following directives have argument-shape changes between legacy and rewrite.
 * + legacyKeyColumns: [String!]  (rewrite only)
 * + resolvable: Boolean = true  (rewrite only)
 
+==== `@nodeId`
+
+* + keyColumns: [String!]  (rewrite only)
+* + typeId: String  (rewrite only)
+
 ==== `@service`
 
 * + transactionControl: TransactionControl = GRAPHITRON  (rewrite only)

@@ -7534,6 +7534,27 @@ class FieldBuilder {
             return classifyObjectReturnChildField(fieldDef, parentTypeName, tableType, expandingTypes);
         }
 
+        // The id of a node another subgraph owns, as the store bound it: the owner's typeId over
+        // columns of this row, encoded by that typeId's helper for the key's shape. The store has
+        // refused every other placement before the walk runs.
+        var foreign = ctx.foreignNodeIds.get(parentTypeName + "." + name);
+        if (foreign != null) {
+            var encoderClass = ClassName.get(ctx.ctx.outputPackage() + ".util",
+                no.sikt.graphitron.rewrite.generators.util.NodeIdEncoderClassGenerator.CLASS_NAME);
+            var encode = new no.sikt.graphitron.rewrite.model.HelperRef.Encode(encoderClass,
+                no.sikt.graphitron.emit.NodeIdHelperNames.encodeForeign(foreign.typeId()), foreign.keyColumns());
+            return new ColumnBackedField(parentTypeName, name, location, foreign.keyColumns(),
+                new no.sikt.graphitron.rewrite.model.CallSiteCompaction.NodeIdEncodeKeys(encode));
+        }
+        // A typeId: the store bound no foreign id for is never a node id of this subgraph: read as one
+        // below, a bare @nodeId on a node would hand out the node's own id instead. The store refuses
+        // every such placement, so reaching here is the walk handed no store rows.
+        if (fieldDef.hasAppliedDirective(DIR_NODE_ID) && argString(fieldDef, DIR_NODE_ID, "typeId").isPresent()) {
+            return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(
+                "field '" + parentTypeName + "." + name + "': @nodeId(typeId:) names a node another subgraph owns,"
+                + " and the fact store bound no id of one here, so there are no key columns to encode."));
+        }
+
         if (fieldDef.hasAppliedDirective(DIR_NODE_ID)) {
             Optional<String> typeName = argString(fieldDef, DIR_NODE_ID, ARG_TYPE_NAME);
             // `Node.id` on a node type already answers "which node": the enclosing type does,

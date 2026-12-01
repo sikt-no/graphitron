@@ -618,6 +618,19 @@ directive @nodeId(
   * For fields with the @reference directive or jOOQ record input fields, uses the node type with the same table (if unambiguous)
   """
   typeName: String
+
+  """
+  The typeId of a node another subgraph owns, for an output field that hands out that subgraph's id for an entity from
+  columns on this row. Used together with keyColumns, and never beside typeName, which names a node this subgraph knows.
+  The id matches the owner's only when the columns hold the owner's key values in the same representation.
+  """
+  typeId: String
+
+  """
+  The columns of the containing type's table the id is encoded from, in the order the owning subgraph's key takes them.
+  Used together with typeId.
+  """
+  keyColumns: [String!]
 ) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
 
 

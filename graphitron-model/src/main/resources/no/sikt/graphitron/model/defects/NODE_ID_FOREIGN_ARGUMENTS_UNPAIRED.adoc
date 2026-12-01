@@ -1,0 +1,5 @@
+Reported at the `@nodeId`, the detail naming which half is missing.
+
+`@nodeId` names the node an id belongs to in one of two ways. `typeName:` names a node this subgraph declares, whose own key the id encodes. `typeId:` and `keyColumns:` together name a node another subgraph owns: the typeId that subgraph encodes under, and the columns of this row holding its key. A `typeId:` with no columns has nothing to encode, and columns with no `typeId:` name no node. Writing the pair beside `typeName:` says two things about one id, and is reported as the conflict of the two claims.
+
+*Next step.* Write `typeId:` and `keyColumns:` together for another subgraph's node, or `typeName:` alone for one of this subgraph's. See xref:directives/nodeId.adoc[`@nodeId`].

@@ -41,7 +41,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
    AND COALESCE(da.source_line, gf.source_line) IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
-                      AND x.kind IN ('NODE_ID', 'EXPRESSION', 'VOUCHER'))
+                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER'))
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                     WHERE d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
                       AND d.directive_name IN ('service', 'routine', 'pivot'))
@@ -154,7 +154,7 @@ SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
    AND COALESCE(da.source_line, gf.source_line) IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
-                      AND x.kind IN ('NODE_ID', 'EXPRESSION', 'VOUCHER'))
+                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER'))
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                     WHERE d.graph_name = o.graph_name AND d.coordinate = o.element_coordinate
                       AND d.directive_name IN ('service', 'routine', 'pivot'))

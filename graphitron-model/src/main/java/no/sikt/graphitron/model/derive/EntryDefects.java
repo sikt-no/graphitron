@@ -341,6 +341,10 @@ public final class EntryDefects {
     public static final Rule BINDING_CLAIMS =
         Rule.file("graphitron", "binding-claims", "graphitron_binding_claim_entry_defect_rule");
 
+    /** The binding-claims stage's rule for a {@code @nodeId(typeId:, keyColumns:)}, another subgraph's node id. */
+    public static final Rule BINDING_CLAIM_FOREIGNS =
+        Rule.file("graphitron", "binding-claims", "graphitron_binding_claim_foreign_entry_defect_rule");
+
     /** The spelled-tables stage's rule, {@link SpelledTables}: a written table name's resolution. */
     public static final Rule SPELLED_TABLES =
         Rule.file("graphitron", "spelled-tables", "graphitron_spelled_table_entry_defect_rule");

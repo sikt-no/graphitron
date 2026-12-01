@@ -10,6 +10,8 @@ Names a GraphQL slot as a Relay https://graphql.org/learn/global-object-identifi
 ----
 directive @nodeId(
     typeName: String
+    typeId: String
+    keyColumns: [String!]
 ) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
 ----
 
@@ -19,6 +21,8 @@ directive @nodeId(
 |===
 | Name | Type | Default | Description
 | `typeName` | `String` | inferred | The xref:node.adoc[`@node`] type the ID belongs to. Case-sensitive. Required when the carrier site is ambiguous. Inferred when: (a) on a non-xref:reference.adoc[`@reference`] object field, the containing type is itself a `@node`; (b) on a xref:reference.adoc[`@reference`] field, a jOOQ-record input field, or an argument whose value a xref:service.adoc[`@service`] producer parameter receives by name, exactly one `@node` type binds to the same target table. At that argument, or an input field a `@service` bean member receives, the target table is the table of the jOOQ record the parameter or member takes, where it takes one, itself or as a list's element; else the field's own return table, or, where the return type binds none, the table xref:mutation.adoc[`@mutation`]`(table:)` names, which is what a delete surface returning a scalar binds against. Inference rule (b) is the only place the backing table decides anything: an explicit `typeName:` takes the ID's `typeId` and key columns from the named type's own xref:node.adoc[`@node`], so xref:node.adoc#several-node-types-over-one-table[several node types over one table] never make a named leaf ambiguous.
+| `typeId` | `String` | none | The typeId of a node *another subgraph* owns, for an output field that hands out that subgraph's id from columns of its own row. Written together with `keyColumns`, and never beside `typeName`. See <<foreign-node-id>>.
+| `keyColumns` | `[String!]` | none | The columns of the containing xref:table.adoc[`@table`] type's table the foreign id is encoded from, in the order the owning subgraph's key takes them. Written together with `typeId`.
 |===
 
 == Canonical example
@@ -347,7 +351,7 @@ either resolves or is refused by name, and no arm hands the wire format on.
 * The named or inferred type must be a node type: either it carries xref:node.adoc[`@node`], or it declares `implements Node` over a table whose jOOQ class publishes node metadata. A federation stub, an entity another subgraph owns, is one too when it is declared xref:node.adoc#federation-stubs[`@node(resolvable: false)`]: the ID decodes against its `typeId` and key columns, though this subgraph does not fetch it by id. That holds wherever the decoded key binds a table predicate or a DML column, or loads a jOOQ record handed to a xref:service.adoc[`@service`], and not at a `@service` parameter that receives the decoded key value itself, which still needs a node this subgraph resolves. The build fails when `typeName:` resolves to a type that is neither, and names the fix when it is a xref:table.adoc[`@table`] type over a table publishing node metadata with no `@node`: declare it a stub.
 * At a xref:service.adoc[`@service`] slot, `typeName:` may instead name a multitable interface or union. The slot must then be typed as a supertype of every implementation's generated record (`org.jooq.Record`, `TableRecord<?>`, `UpdatableRecord<?>` over primary-keyed tables), never one implementation's record or a scalar, and every `@table` implementation must be a node type. A single-table xref:discriminate.adoc[`@discriminate`] interface that is not itself a node type is refused here: name one of its object types, or make it a node type. Naming a container anywhere the value does not reach a `@service` slot is refused too, the polymorphic decode being a slot rule. See <<polymorphic-record-slot,the record-supertype section>>.
 * `typeName:` is required when neither inference rule fires: when the field's type is not the containing type and no `@reference` provides an unambiguous target table. At an argument feeding a producer parameter by name, or an input field filling a bean member, that is a parameter or member taking no table's jOOQ record under a field that neither returns a table-bound type nor names a table with xref:mutation.adoc[`@mutation`]`(table:)`, or a record or table several node types declare themselves over, or none does; see <<named-parameter-decode,the producer-parameter section>>.
-* `@nodeId` does not stand alone on a non-node type as its identity. Use it on the `id: ID!` field of a node type, or on slots that *reference* a node from elsewhere. On a node's own `id:` field the directive is optional: that field is a node ID by construction, and `typeName:` is rejected there because the containing type has already answered which node it is.
+* `@nodeId` does not stand alone on a non-node type as its identity, except as the id of another subgraph's node written with `typeId:` and `keyColumns:` (<<foreign-node-id>>). Use it on the `id: ID!` field of a node type, or on slots that *reference* a node from elsewhere. On a node's own `id:` field the directive is optional: that field is a node ID by construction, and `typeName:` is rejected there because the containing type has already answered which node it is.
 * The directive is likewise optional at an input field or argument *named for the target's own `id`*: `id` on an input consumed against a node-backed table, or on an argument of a field returning a node type, reads as that node's global ID. The name is what carries it, so a differently-named slot (`ids`, `customerId`) still needs the directive; graphitron does not guess at plurals or suffixes. Where the target table backs more than one node type the build fails and asks for `typeName:` rather than picking one.
 * A directive-less slot that collides with a real column of the same name is an error at every coordinate, output field, input field and argument alike: the encoded ID and the raw column are different values and the SDL has not said which is meant. Write `@nodeId` to select the node ID or xref:field.adoc[`@field`]`(name: "…")` to select the column. The message names both.
 * On `[ID!]` arguments where `typeName` matches the surrounding query's return-type table, xref:lookupKey.adoc[`@lookupKey`] is implied; an explicit `@lookupKey` is permitted but redundant.
@@ -365,6 +369,33 @@ either resolves or is refused by name, and no arm hands the wire format on.
   generated record escapes both, taking the whole tuple at any arity, and so does a `RecordN` or
   `RowN` whose `N` is the key's arity. See
   <<named-parameter-decode,the producer-parameter section>>.
+
+[#foreign-node-id]
+== Ids of another subgraph's nodes
+
+A field can hand out the id another subgraph issues for an entity it owns, from key columns on the field's own row, with no type, table or lookup of this subgraph behind it:
+
+[source,graphql]
+----
+type BrukerSlettet @table(name: "sakshendelse") {
+  slettetId: ID @nodeId(typeId: "20017", keyColumns: ["AKTOR_SUBJEKT_ID"])
+}
+----
+
+`slettetId` is the id the owning subgraph issues for the key held in `aktor_subjekt_id`: the same encoding as every node id, under the owner's `typeId`, over the columns in the order written. It is `null` where any key column is `null`. The columns are read off the parent's own select, so the field costs no join and no query of its own, in a list as at a single row.
+
+This is for a subgraph that must name an entity it does not own, where a xref:node.adoc#federation-stubs[federation stub] does not serve: an event log naming an entity the owner has since deleted, say, which federation can no longer resolve, since the owner has no row left. A stub needs a table behind it and resolves its id through the owner; this needs neither.
+
+The id matches the owner's only when the columns hold the owner's key values in the same representation. A `bigint` here against an `integer` there encodes alike, since both print the same digits; a `numeric` with a scale does not, nor a padded `char`. Graphitron does not see the owner's catalog and cannot check this for you.
+
+The build refuses:
+
+* `typeId:` without `keyColumns:`, or the reverse; the pair beside `typeName:`, which names a node this subgraph knows, is reported as the two claims conflicting;
+* a `typeId:` a node of this subgraph carries, which `typeName:` already encodes from that node's key;
+* the pair on an argument or input field, which would have to decode another subgraph's id, on a field of a type bound to no table, or beside xref:reference.adoc[`@reference`], neither of which has a row of the field's own to read the key from;
+* a `keyColumns` element the parent's table has no column for, reported at the element.
+
+A foreign `typeId:` does not count towards the uniqueness of this subgraph's own typeIds, being the owner's.
 
 == Editor support
 

@@ -133,6 +133,8 @@ Two distinct uses:
 
 A type this subgraph only decodes ids of goes further: xref:../reference/directives/node.adoc#federation-stubs[`@node(resolvable: false)`] makes it a node like any other, implementing `Node`, so xref:../reference/directives/nodeId.adoc[`@nodeId(typeName:)`] can name it, while `Query.node` answers its id with `null` and no `@key(fields: "id")` is synthesised for it.
 
+Where even a stub is too much, because this subgraph holds no table for the entity and only has to name it, a field can hand out the owner's id from key columns on its own row with xref:../reference/directives/nodeId.adoc#foreign-node-id[`@nodeId(typeId:, keyColumns:)`]: no type, no table and no resolution through the owner, so the id still stands after the owner has deleted the entity.
+
 [[what-entities-answers]]
 == What `_entities` answers
 

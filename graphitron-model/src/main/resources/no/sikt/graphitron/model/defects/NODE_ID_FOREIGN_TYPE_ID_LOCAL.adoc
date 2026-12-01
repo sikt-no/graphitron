@@ -1,0 +1,5 @@
+Reported at the `@nodeId`, the detail naming the node type that carries the typeId.
+
+`@nodeId(typeId:, keyColumns:)` is for the id of a node another subgraph owns, which this subgraph cannot encode from a node of its own. The typeId written is one a xref:directives/node.adoc[`@node`] type of this subgraph carries, so the id is this subgraph's own, and encoding it from columns written here could disagree with the key the node declares.
+
+*Next step.* Write `typeName:` naming that node instead, adding a xref:directives/reference.adoc[`@reference`] path where its row is another table's. See xref:directives/nodeId.adoc[`@nodeId`].

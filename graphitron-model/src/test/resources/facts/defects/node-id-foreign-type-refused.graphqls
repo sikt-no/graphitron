@@ -1,0 +1,57 @@
+# What the manual refuses of @nodeId(typeId:, keyColumns:), the id of a node another subgraph owns,
+# one case per rule, each at the @nodeId, or at the keyColumns element that names no column. Film
+# is this subgraph's node under typeId FilmT, so a foreign id under that typeId is its own.
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node(typeId: "FilmT") {
+  id: ID!
+  "keyColumns: with no typeId: names no node to encode for."
+  keysOnly: ID @nodeId(keyColumns: ["film_id"])
+}
+
+type Inventory @table(name: "inventory") {
+  "typeId: with no keyColumns: has nothing to encode."
+  typeIdOnly: ID @nodeId(typeId: "T1")
+  "Beside typeName: it says two things about one id: two claims that conflict, CLAIMS_CONFLICT."
+  both: ID @nodeId(typeName: "Film", typeId: "T2", keyColumns: ["film_id"])
+  "FilmT is this subgraph's own node's typeId."
+  local: ID @nodeId(typeId: "FilmT", keyColumns: ["film_id"])
+  "flim_id is no column of inventory."
+  misspelt: ID @nodeId(typeId: "T4", keyColumns: ["film_id", "flim_id"])
+  "A @reference path reads another row than the field's own."
+  referenced: ID @nodeId(typeId: "T5", keyColumns: ["film_id"]) @reference(path: [{table: "film"}])
+}
+
+type Query {
+  "An argument would decode another subgraph's id, which nothing does."
+  inventories(ref: ID @nodeId(typeId: "T7", keyColumns: ["film_id"])): [Inventory]
+  films: [Film]
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code LIKE 'NODE_ID_FOREIGN_%' OR code = 'COLUMN_UNRESOLVED' AND coordinate LIKE 'Inventory.%'
+  """, rows: """
+  coordinate,               code,                               detail
+  Film.keysOnly,            NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED, keyColumns without typeId
+  Inventory.local,          NODE_ID_FOREIGN_TYPE_ID_LOCAL,      Film
+  Inventory.misspelt,       COLUMN_UNRESOLVED,                  flim_id
+  Inventory.referenced,     NODE_ID_FOREIGN_NOT_ROW_FIELD,      beside @reference
+  Inventory.typeIdOnly,     NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED, typeId without keyColumns
+  Query.inventories(ref:),  NODE_ID_FOREIGN_NOT_ROW_FIELD,      not an output field
+  """)
+
+# A key with an element that resolves to nothing binds nothing, since it would pack another id; the
+# other foreign ids bind, the refusal being the defect's.
+extend schema @assertAbsent(relation: "graphitron_occurrence_foreign_node_id", where: "coordinate = 'Inventory.misspelt'", rows: """
+  coordinate
+  Inventory.misspelt
+  """)
+
+# The pair beside typeName: claims twice, NODE_ID and FOREIGN_NODE_ID, and the conflict is the
+# claims'; neither binds as a foreign id. An argument's foreign id is refused where it is written
+# and also names no column for the filter, a second finding the store does not suppress.
+extend schema @assertAbsent(relation: "graphitron_occurrence_foreign_node_id", where: "coordinate = 'Inventory.both'", rows: """
+  coordinate
+  Inventory.both
+  """)

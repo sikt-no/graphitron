@@ -15,6 +15,8 @@ type Film implements Node @table(name: "film") @node {
   id: ID!
   "Not an ID: the directive would bind the wire value undecoded."
   titleId: String @nodeId(typeName: "Film")
+  "Not an ID either, in the form naming another subgraph's node."
+  titleOwnerId: String @nodeId(typeId: "T3", keyColumns: ["film_id"])
 }
 
 type FilmAlias implements Node @table(name: "film") @node { id: ID! }
@@ -111,6 +113,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   CardFilter.id,              NODE_ID_TARGET_AMBIGUOUS,         Query.cardsBy(where.id:)
   InventoryAssignmentInput.inventory, NODE_ID_TARGET_UNRESOLVED, Query.assignInventory(in.inventory:)
   Film.titleId,               NODE_ID_NOT_ID_TYPE,              String
+  Film.titleOwnerId,          NODE_ID_NOT_ID_TYPE,              String
   NodeClaimInput.duration,    NODE_ID_NOT_ID_TYPE,              DurationInput
   Inventory.filmNode,         NODE_ID_CONTAINING_TYPE_NOT_NODE, Inventory
   Inventory.nowhere,          NODE_ID_TYPE_NAME_NOT_NODE,       Nope

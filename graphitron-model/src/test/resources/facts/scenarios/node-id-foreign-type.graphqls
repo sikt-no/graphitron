@@ -1,0 +1,66 @@
+# A field handing out the node id another subgraph issues for an entity, built from key columns on
+# its own row: @nodeId(typeId:, keyColumns:). Inventory is no node here and names no type this
+# subgraph knows; the typeId is the owner's, and the columns are the inventory row's own, in the
+# order the owner's key takes them, matched as any column reference is, regardless of case.
+# filmOfOwner is the id another subgraph's Film node issues, under that node's default typeId,
+# which a graph declaring Film @node over film encodes alike.
+
+type Inventory @table(name: "inventory") {
+  storeFilmId: ID @nodeId(typeId: "20017", keyColumns: ["store_id", "film_id"])
+  filmId: ID @nodeId(typeId: "F", keyColumns: "film_id")
+  filmOfOwner: ID @nodeId(typeId: "Film", keyColumns: ["FILM_ID"])
+}
+
+type Query {
+  inventories: [Inventory]
+}
+
+# What each @nodeId says, as written: the owner's typeId, in a relation of its own, and nothing
+# in the relation of @nodeId naming a node of this subgraph.
+extend schema @expectEquals(relation: "graphitron_ast_foreign_node_id_entry", rows: """
+  source_line, type_id
+  9,           20017
+  10,          F
+  11,          Film
+  """)
+extend schema @assertEmpty(relation: "graphitron_ast_node_id_entry")
+
+# The key columns keep the order they were written in, each keyed where it was written; a lone
+# string is a list of that one string.
+extend schema @expectEquals(relation: "graphitron_ast_foreign_node_id_keycolumn_entry", rows: """
+  application_line, position, column_ref
+  9,                0,        store_id
+  9,                1,        film_id
+  10,                0,        film_id
+  11,                0,        FILM_ID
+  """)
+
+# The typeId claims a kind of its own: no node id rule reads it as a bare @nodeId, which on a type
+# that is no node would be refused, and on a node would bind the node's own id.
+extend schema @expectEquals(relation: "graphitron_binding_claim", where: "coordinate LIKE 'Inventory.%'", rows: """
+  coordinate,          kind,            named, target_name
+  Inventory.filmId,      FOREIGN_NODE_ID, F,
+  Inventory.filmOfOwner, FOREIGN_NODE_ID, Film,
+  Inventory.storeFilmId, FOREIGN_NODE_ID, 20017,
+  """)
+
+# Each binds at the table its row is read from, under the owner's typeId, and packs the columns of
+# that row in the order written; neither reads a column of its own name, nor a node's key.
+extend schema @expectEquals(relation: "graphitron_occurrence_foreign_node_id", rows: """
+  coordinate,            bound,            type_id
+  Inventory.filmId,      public.inventory, F
+  Inventory.filmOfOwner, public.inventory, Film
+  Inventory.storeFilmId, public.inventory, 20017
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_foreign_node_id_column", rows: """
+  coordinate,            position, column_name
+  Inventory.filmId,      0,        film_id
+  Inventory.filmOfOwner, 0,        film_id
+  Inventory.storeFilmId, 0,        store_id
+  Inventory.storeFilmId, 1,        film_id
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_occurrence_node_id")
+extend schema @assertEmpty(relation: "graphitron_occurrence_column", where: "coordinate IN ('Inventory.filmId', 'Inventory.filmOfOwner', 'Inventory.storeFilmId')")
+extend schema @assertEmpty(relation: "graphitron_entry_defect")

@@ -32,6 +32,7 @@ public final class OccurrenceBindings {
         OccurrenceNestings.write(dsl, graph, touchedAt);
         OccurrenceLifts.write(dsl, graph, touchedAt);
         OccurrenceNodeIds.write(dsl, graph, touchedAt);
+        OccurrenceForeignNodeIds.write(dsl, graph, touchedAt);
         OccurrenceNodeIdCarriedColumns.write(dsl, graph, touchedAt);
         LandingKeyColumns.write(dsl, graph, touchedAt);
         OccurrenceColumns.write(dsl, graph, touchedAt);
@@ -45,6 +46,7 @@ public final class OccurrenceBindings {
         OccurrenceConditions.sweep(dsl, graph, touchedAt);
         OccurrenceNodeIdCarriedColumns.sweep(dsl, graph, touchedAt);
         OccurrenceNodeIds.sweep(dsl, graph, touchedAt);
+        OccurrenceForeignNodeIds.sweep(dsl, graph, touchedAt);
         LandingKeyColumns.sweep(dsl, graph, touchedAt);
         OccurrenceColumns.sweep(dsl, graph, touchedAt);
         OccurrenceColumnConversions.sweep(dsl, graph, touchedAt);

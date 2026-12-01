@@ -24,15 +24,15 @@ SELECT e.graph_name, e.coordinate, 'COLUMN', b.name_ref, CAST(NULL AS VARCHAR),
                     WHERE nid.graph_name = e.graph_name AND nid.coordinate = e.coordinate
                       AND nid.directive_name = 'nodeId' AND nid.ordinal = 0))
 UNION ALL
--- @nodeId, with the node type when one is written, and the @field(name:) beside it as the target
--- its decoded value goes to.
+-- @nodeId naming a node of this subgraph, with the node type when one is written, and the
+-- @field(name:) beside it as the target its decoded value goes to.
 SELECT e.graph_name, e.coordinate, 'NODE_ID', n.node_type_ref, t.name_ref,
        da.source_name, da.source_line, da.source_column
   FROM graphitron_element e
   JOIN graphitron_directive_application da
     ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
-  LEFT JOIN graphitron_ast_node_id_entry n
+  JOIN graphitron_ast_node_id_entry n
     ON n.graph_name = da.graph_name AND n.source_name = da.source_name
    AND n.source_line = da.source_line AND n.source_column = da.source_column
   LEFT JOIN graphitron_directive_application fa
@@ -41,6 +41,20 @@ SELECT e.graph_name, e.coordinate, 'NODE_ID', n.node_type_ref, t.name_ref,
   LEFT JOIN graphitron_ast_binding_entry t
     ON t.graph_name = fa.graph_name AND t.source_name = fa.source_name
    AND t.source_line = fa.source_line AND t.source_column = fa.source_column
+ WHERE e.graph_name = ?1 AND (e.element_kind IN ('FIELD', 'INPUT_FIELD', 'FIELD_ARGUMENT'))
+UNION ALL
+-- @nodeId naming a node another subgraph owns, by the typeId it encodes under: a kind of its own, so
+-- no node id rule infers a type for it, and nothing decodes into a target. Written beside typeName:,
+-- it claims beside that application's NODE_ID, and the two conflict.
+SELECT e.graph_name, e.coordinate, 'FOREIGN_NODE_ID', n.type_id, CAST(NULL AS VARCHAR),
+       da.source_name, da.source_line, da.source_column
+  FROM graphitron_element e
+  JOIN graphitron_directive_application da
+    ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
+   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+  JOIN graphitron_ast_foreign_node_id_entry n
+    ON n.graph_name = da.graph_name AND n.source_name = da.source_name
+   AND n.source_line = da.source_line AND n.source_column = da.source_column
  WHERE e.graph_name = ?1 AND (e.element_kind IN ('FIELD', 'INPUT_FIELD', 'FIELD_ARGUMENT'))
 UNION ALL
 -- @externalField, on an output field.

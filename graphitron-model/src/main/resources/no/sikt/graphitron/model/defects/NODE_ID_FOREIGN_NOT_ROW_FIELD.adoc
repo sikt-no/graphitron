@@ -1,0 +1,5 @@
+Reported at the `@nodeId`, the detail saying where it sits: not an output field, beside `@reference`, or not on a `@table` type.
+
+The id of a node another subgraph owns is only encoded, never decoded, and it is encoded from columns of the row the field's own xref:directives/table.adoc[`@table`] type reads. On an argument or input field it would have to be decoded, which nothing does; on a type bound to no table, or a field following a xref:directives/reference.adoc[`@reference`] path, there is no row of the field's own to read the key columns from.
+
+*Next step.* Move it to an output field of a `@table` type whose table holds the key columns, without `@reference`. See xref:directives/nodeId.adoc[`@nodeId`].

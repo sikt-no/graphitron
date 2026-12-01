@@ -2160,7 +2160,7 @@ CREATE TABLE graphitron_ast_node_id_entry (
     REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_node_id_entry IS 'What a @nodeId application says: the node type the identifier belongs to, as written, wherever it was written. For example id: ID! @nodeId(typeName: "Film") on an output field and actorId: ID @nodeId on an input field give one row each, the first reading Film and the second naming no type.';
+COMMENT ON TABLE graphitron_ast_node_id_entry IS 'What a @nodeId application naming a node of this subgraph says: the node type the identifier belongs to, as written, wherever it was written. For example id: ID! @nodeId(typeName: "Film") on an output field and actorId: ID @nodeId on an input field give one row each, the first reading Film and the second naming no type.';
 COMMENT ON COLUMN graphitron_ast_node_id_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_ast_node_id_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_node_id_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
@@ -3213,6 +3213,59 @@ COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.application_line IS 
 COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.application_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.position IS 'the index the element was written at in its list, from 0, which is the place the column takes inside an id. A list written as one string rather than a list is a list of that one string, at 0';
 COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.column_ref IS 'the column the element names, as the author spelled it. Whether the database has a column of that name, and whether the list covers the current key, are questions for a resolution and not for this row';
+
+CREATE TABLE graphitron_ast_foreign_node_id_entry (
+  graph_name    VARCHAR NOT NULL,
+  source_name   VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
+  touched_at    TIMESTAMP NOT NULL,
+  type_id       VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_ast_foreign_node_id_entry IS 'What a @nodeId application naming a node another subgraph owns says: the typeId that subgraph encodes under, as written. For example slettetId: ID @nodeId(typeId: "20017", keyColumns: ["AKTOR_SUBJEKT_ID"]) gives one row reading 20017.';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.source_name IS 'the file the application was written in';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.type_id IS 'the typeId argument as written. An application writes a row here exactly when it writes typeId:, and its key columns are the child relation graphitron_ast_foreign_node_id_keycolumn_entry';
+
+CREATE TABLE graphitron_ast_foreign_node_id_keycolumn_entry (
+  graph_name         VARCHAR NOT NULL,
+  source_name        VARCHAR NOT NULL,
+  source_line        INT     NOT NULL,
+  source_column      INT     NOT NULL,
+  touched_at         TIMESTAMP NOT NULL,
+  application_line   INT     NOT NULL,
+  application_column INT     NOT NULL,
+  position           INT     NOT NULL,
+  column_ref         VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column),
+  UNIQUE (graph_name, source_name, application_line, application_column, position),
+  CHECK (position >= 0),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_value_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, source_name, application_line, application_column)
+    REFERENCES graphitron_ast_foreign_node_id_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_ast_foreign_node_id_keycolumn_entry IS 'One keyColumns element of a @nodeId application naming another subgraph''s node, as written. For example @nodeId(typeId: "20017", keyColumns: ["AKTOR_SUBJEKT_ID"]) gives one row, keyed where AKTOR_SUBJEKT_ID was written.';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.source_name IS 'the file the application was written in';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.source_line IS 'source line the element was written at, 1-based per the graphql-java convention';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.source_column IS 'source column of the same. The four key columns are the element''s own position, so this row is the decode of exactly one row of graphql_ast_value_entry, and a column the element names that the parent''s table lacks is reported where it was written';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.application_line IS 'source line of the @nodeId application holding the list, the parent key into graphitron_ast_foreign_node_id_entry together with the column beside it';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.application_column IS 'source column of the same';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.position IS 'the index the element was written at in its list, from 0, which is the place the column takes inside the id. A list written as one string rather than a list is a list of that one string, at 0';
+COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.column_ref IS 'the column the element names, as the author spelled it. Which column of the parent''s table that is, if any, is a question for the binding and not for this row';
 
 CREATE TABLE graphitron_ast_discriminate_entry (
   graph_name    VARCHAR NOT NULL,
@@ -4767,7 +4820,7 @@ CREATE TABLE graphitron_binding_claim (
   -- The claim it details, whose sweep takes this row with it.
   FOREIGN KEY (graph_name, coordinate, kind, claimer)
     REFERENCES graphitron_claim (graph_name, coordinate, kind, claimer) ON DELETE CASCADE,
-  CHECK (kind IN ('COLUMN', 'NODE_ID', 'EXPRESSION', 'VOUCHER')),
+  CHECK (kind IN ('COLUMN', 'NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER')),
   -- An expression names nothing here; its method is the binding's. Nor does a voucher, which its
   -- marker's own relations state.
   CHECK (kind NOT IN ('EXPRESSION', 'VOUCHER') OR named IS NULL),
@@ -4777,9 +4830,9 @@ CREATE TABLE graphitron_binding_claim (
 COMMENT ON TABLE graphitron_binding_claim IS 'What one binding claim names: one row per binding claim in graphitron_claim. For example a field carrying @field(name: "title") has a COLUMN row naming title, and an input field carrying @nodeId(typeName: "Film") @field(name: "film") a NODE_ID row naming Film with film as its target.';
 COMMENT ON COLUMN graphitron_binding_claim.graph_name IS 'the owning graph''s partition, carried from the claim';
 COMMENT ON COLUMN graphitron_binding_claim.coordinate IS 'the declared element claiming, as graphitron_element spells it: Film.title, FilmInput.title or Query.films(title:)';
-COMMENT ON COLUMN graphitron_binding_claim.kind IS 'the graphitron_occurrence_binding kind claimed: COLUMN from @field(name:), NODE_ID from @nodeId, EXPRESSION from @externalField, VOUCHER from @issue or @accept';
+COMMENT ON COLUMN graphitron_binding_claim.kind IS 'the graphitron_occurrence_binding kind claimed: COLUMN from @field(name:), NODE_ID from @nodeId, FOREIGN_NODE_ID from @nodeId(typeId:) naming a node another subgraph owns, EXPRESSION from @externalField, VOUCHER from @issue or @accept';
 COMMENT ON COLUMN graphitron_binding_claim.claimer IS 'the element whose fact implies the claim, the element itself for every claim written today; with the three columns before it, graphitron_claim''s key';
-COMMENT ON COLUMN graphitron_binding_claim.named IS 'what the claim names, as written: the column for COLUMN, the node type for NODE_ID. Null for a bare @nodeId, whose node type the binding infers, and for EXPRESSION';
+COMMENT ON COLUMN graphitron_binding_claim.named IS 'what the claim names, as written: the column for COLUMN, the node type for NODE_ID, the owner''s typeId for FOREIGN_NODE_ID. Null for a bare @nodeId, whose node type the binding infers, and for EXPRESSION';
 COMMENT ON COLUMN graphitron_binding_claim.target_name IS 'where a NODE_ID claim''s decoded value goes, as a @field(name:) beside the @nodeId writes it: the member of the class an occurrence binds into. Whether a target is meaningful depends on the occurrence''s source, so the claim states it and the reader judges it; null where no @field is written and on every other kind';
 
 -- ==== SQL catalog facts ===========================================================
@@ -5500,7 +5553,7 @@ COMMENT ON COLUMN graphitron_node.type_id IS 'the wire type id this node answers
 COMMENT ON COLUMN graphitron_node.type_id_origin IS 'which of the three answered, in the order they are tried: SDL_DECLARED from @node(typeId:), JOOQ_METADATA from the backing class''s __NODE_TYPE_ID, TYPE_NAME from the type itself. Carried because a diagnostic that says an id collides has to say where each came from, and because the tiers are a precedence a reader must not re-derive. The key columns'' own origin is a separate column on a separate relation, the two axes being independent: an author may declare the id and leave the columns to the catalog, or the reverse';
 COMMENT ON COLUMN graphitron_node.resolvable IS 'the resolvability the author wrote: false where the type''s first @node says resolvable: false, true otherwise, a node the backing class publishes included. A node that is not resolvable is one another subgraph owns, and a node like any other: it implements Node, its id binds, encodes and decodes like any node''s and its type id counts towards the graph''s uniqueness, and federation gets no key minted for it. Whether this subgraph fetches the node by its id is not this column alone, an id carrying @field encoding no node id: graphitron_node_served_by_id states that';
 CREATE INDEX graphitron_node_type_id_ix ON graphitron_node (graph_name, type_id);
-COMMENT ON INDEX graphitron_node_type_id_ix IS 'Serves the nodes stage''s entry defects, which look each node''s type id up among the graph''s other nodes to say two answer to one id.';
+COMMENT ON INDEX graphitron_node_type_id_ix IS 'Serves the nodes stage''s entry defects, which look each node''s type id up among the graph''s other nodes to say two answer to one id, and the refusal of a foreign @nodeId(typeId:) a node of this subgraph carries.';
 
 CREATE TABLE graphitron_node_table (
   graph_name        VARCHAR   NOT NULL,
@@ -9661,14 +9714,14 @@ CREATE TABLE graphitron_occurrence_binding (
   UNIQUE (graph_name, coordinate, bound, kind),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (kind IN ('COLUMN', 'TABLE', 'NODE_ID', 'VALUE', 'MEMBER', 'EXPRESSION', 'RESULT_EXPRESSION',
+  CHECK (kind IN ('COLUMN', 'TABLE', 'NODE_ID', 'FOREIGN_NODE_ID', 'VALUE', 'MEMBER', 'EXPRESSION', 'RESULT_EXPRESSION',
                   'VOUCHER', 'PARAMETER', 'TENANT'))
 );
 COMMENT ON TABLE graphitron_occurrence_binding IS 'One place an occurrence binds, and what kind of thing it takes there: one row per occurrence and bound place. For example Film.title binds the column title at public.film, and Query.film(id:), written @nodeId, binds the node identity it unpacks into film_id.';
 COMMENT ON COLUMN graphitron_occurrence_binding.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_binding.coordinate IS 'the binding occurrence, at its nested coordinate';
-COMMENT ON COLUMN graphitron_occurrence_binding.bound IS 'the place bound, spelled from names: the schema-qualified table for TABLE, COLUMN and NODE_ID, one row per table a forked end reaches; the table the method takes for EXPRESSION, the method for RESULT_EXPRESSION; the class and member for VALUE. With the coordinate the key, since one occurrence can bind several places';
-COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its members'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; TENANT, the tenant of a call an argument or input field names, bound at the call';
+COMMENT ON COLUMN graphitron_occurrence_binding.bound IS 'the place bound, spelled from names: the schema-qualified table for TABLE, COLUMN, NODE_ID and FOREIGN_NODE_ID, one row per table a forked end reaches; the table the method takes for EXPRESSION, the method for RESULT_EXPRESSION; the class and member for VALUE. With the coordinate the key, since one occurrence can bind several places';
+COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; FOREIGN_NODE_ID, the identity of a node another subgraph owns, packed from key columns of the parent''s own row, bound at that row''s table; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its members'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; TENANT, the tenant of a call an argument or input field names, bound at the call';
 COMMENT ON COLUMN graphitron_occurrence_binding.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_binding_value (
@@ -9895,6 +9948,54 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_carried.table_source_name IS 'th
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.table_schema IS 'the departing table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.table_name IS 'the table the path departs, whose foreign key reaches the node''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.column_name IS 'the departing table''s column the foreign key pairs with the key column at this position';
+
+CREATE TABLE graphitron_occurrence_foreign_node_id (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  bound      VARCHAR   NOT NULL,
+  kind       VARCHAR   NOT NULL,
+  type_id    VARCHAR   NOT NULL,
+  touched_at TIMESTAMP NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, bound),
+  FOREIGN KEY (graph_name, coordinate, bound, kind)
+    REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
+  CHECK (kind = 'FOREIGN_NODE_ID')
+);
+COMMENT ON TABLE graphitron_occurrence_foreign_node_id IS 'One field occurrence that encodes another subgraph''s node id: one row per occurrence and the table its row is read from. For example Inventory.filmId, written @nodeId(typeId: "F", keyColumns: ["film_id"]) on a type over inventory, encodes under typeId F at public.inventory.';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.coordinate IS 'the field occurrence carrying the id, at its nested coordinate';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.bound IS 'the table the parent''s row is read from, schema-qualified, as the binding spells it';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.kind IS 'always FOREIGN_NODE_ID, carried so the foreign key into graphitron_occurrence_binding holds the kind as well as the place';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.type_id IS 'the typeId the owning subgraph''s ids carry, as written; no node of this subgraph has it, which a defect refuses otherwise';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
+
+CREATE TABLE graphitron_occurrence_foreign_node_id_column (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  bound             VARCHAR   NOT NULL,
+  position          INT       NOT NULL,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  column_name       VARCHAR   NOT NULL,
+  touched_at        TIMESTAMP NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, bound, position),
+  FOREIGN KEY (graph_name, coordinate, bound)
+    REFERENCES graphitron_occurrence_foreign_node_id (graph_name, coordinate, bound) ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
+  CHECK (position >= 0)
+);
+COMMENT ON TABLE graphitron_occurrence_foreign_node_id_column IS 'One key column of another subgraph''s node id, by position: one row per occurrence, table and position. For example Inventory.filmId packs film_id at 0, a column of public.inventory, and a key of two columns packs the second at 1.';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.coordinate IS 'the occurrence carrying the id';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.bound IS 'the table the parent''s row is read from, as the binding spells it; with the coordinate the reference to the id this column belongs to';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.position IS 'the column''s place in the key tuple, numbered from zero in the order keyColumns was written, which is the order the id is built in';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.table_source_name IS 'the catalog source of the parent''s table';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.table_schema IS 'the parent table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.table_name IS 'the parent''s table';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.column_name IS 'the column the keyColumns element at this position resolves to, spelled as the catalog spells it';
+COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
@@ -14374,6 +14475,8 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_nesting'),
   ('occurrence-bindings', 'graphitron_occurrence_expression'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id'),
+  ('occurrence-bindings', 'graphitron_occurrence_foreign_node_id'),
+  ('occurrence-bindings', 'graphitron_occurrence_foreign_node_id_column'),
   ('occurrence-bindings', 'graphitron_occurrence_binding_table'),
   ('occurrence-bindings', 'graphitron_occurrence_read_scope'),
   ('occurrence-bindings', 'graphitron_occurrence_row_input'),
@@ -15811,6 +15914,7 @@ INSERT INTO graphitron_claim_kind VALUES
   ('LOOKUP',     'PRODUCER'),
   ('COLUMN',     'BINDING'),
   ('NODE_ID',    'BINDING'),
+  ('FOREIGN_NODE_ID', 'BINDING'),
   ('EXPRESSION', 'BINDING'),
   ('VOUCHER',    'BINDING'),
   ('TABLE_TYPE', 'TYPE'),
@@ -16188,6 +16292,12 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @nodeId(typeName:) names an interface or union with a table-bound member that is not a @node type, so an id of that member cannot be decoded: annotate the member with @node.'),
   ('NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER',
    'A @nodeId(typeName:) naming an interface or union decodes into a @service parameter or bean member that a member''s record is not, so that member''s id cannot be handed over: declare it as a type every member''s record is, such as org.jooq.Record or TableRecord<?>.'),
+  ('NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED',
+   'A @nodeId writes typeId: without keyColumns:, or keyColumns: without typeId:. An id of a node another subgraph owns takes both, the typeId the owner encodes under and the columns of this row holding its key: write the pair, or typeName: by itself for a node this subgraph knows.'),
+  ('NODE_ID_FOREIGN_TYPE_ID_LOCAL', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_FOREIGN_TYPE_ID_LOCAL',
+   'A @nodeId(typeId:) names the typeId of a node this subgraph declares, so the id is this subgraph''s own and could be encoded two ways: write typeName: naming that node instead.'),
+  ('NODE_ID_FOREIGN_NOT_ROW_FIELD', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_FOREIGN_NOT_ROW_FIELD',
+   'A @nodeId(typeId:, keyColumns:) sits on an argument or input field, a field of a type bound to no table, or a field following a @reference path. Another subgraph''s id is only encoded, from columns of the row the field''s own @table type reads, so there is no row to read the key from, or a decode nothing performs: move it to a field of a @table type, without @reference.'),
   ('NODE_ID_NOT_ID_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_ID_NOT_ID_TYPE',
    'A @nodeId sits on a slot whose type is not ID, and every encode and decode is an ID''s, so the directive would bind the wire value undecoded: change the type to ID or remove the directive.'),
   ('NODE_WITHOUT_NODE_INTERFACE', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_WITHOUT_NODE_INTERFACE',
@@ -16255,7 +16365,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('KEY_FIELD_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_FIELD_NOT_A_COLUMN',
    'A resolvable federation @key selects a field that is not a column of the entity''s own table, a nested selection or a field read some other way, and an entity is resolved by matching its resolvable key''s values against that table''s columns: key on fields that read the table''s columns, or on the node''s own id alone, or mark the key resolvable: false when another subgraph resolves the entity by it.'),
   ('COLUMN_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_COLUMN_UNRESOLVED',
-   'A field reads a column the table it reads from does not have, its parent''s or the one its @reference path arrives at, or an input field writes one the table whose jOOQ record its input object is built into does not have, or a filter''s argument or input field compares one the table it filters does not have, under its own name or the one @field(name:) gives it, or an ordering''s fields element names one, so there is nothing to select, write, compare or sort by: the name is misspelt, or the column lives on another table.'),
+   'A field reads a column the table it reads from does not have, its parent''s or the one its @reference path arrives at, or an input field writes one the table whose jOOQ record its input object is built into does not have, or a filter''s argument or input field compares one the table it filters does not have, under its own name or the one @field(name:) gives it, or an ordering''s fields element names one, or a keyColumns element of @nodeId(typeId:) names one, so there is nothing to select, write, compare or sort by: the name is misspelt, or the column lives on another table.'),
   ('FIELD_NAME_SIGIL_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_FIELD_NAME_SIGIL_UNKNOWN',
    'An output field''s @field(name:) starts with $ and is no sigil graphitron knows, so it names no column or member and never can. $errors is the one sigil left; $source is retired: drop it, the payload''s data field binds the producer''s value without it.'),
   ('MEMBER_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_MEMBER_UNRESOLVED',
@@ -17241,6 +17351,14 @@ INSERT INTO meta_relation VALUES
    'The column a node id''s key position is carried back to on the table its path departs: one row per node id occurrence, node table and key position whose one foreign-key step pairs it.',
    'For example Query.customersByKey(key.store:), a Store id under a customer list, carries the store key at position 0 back to the customer table''s own foreign-key column.',
    'The walk keys a lookup, and filters, on the departing table''s own foreign-key columns for a node id of another table''s node; stated once here, so a reader joins the carried column rather than pairing the path''s step columns with the key columns again, and a key position that does not carry back is a missing row a rule can refuse. Read by graphitron_occurrence_lookup_key''s rule. Written by the occurrence-bindings stage after the node ids, marked and swept.'),
+  ('graphitron_occurrence_foreign_node_id', 'graph-occurrence-binding', 'graphitron',
+   'One field occurrence that encodes another subgraph''s node id: one row per occurrence and the table its row is read from.',
+   'For example Inventory.filmId, written @nodeId(typeId: "F", keyColumns: ["film_id"]) on a type over inventory, encodes under typeId F at public.inventory.',
+   'The FOREIGN_NODE_ID subtype of graphitron_occurrence_binding, on its key and pinned to its kind, kept apart from graphitron_occurrence_node_id because that relation''s rows are key columns of a node this subgraph knows, held by a foreign key into graphitron_node_keycolumn, and a foreign id has no such node. Stored because the encoder and the projection both ask which typeId and which columns of the parent''s row an id at this occurrence packs. Written by the occurrence-bindings stage from the binding claim, swept by kind with the subtype rows going by the cascade.'),
+  ('graphitron_occurrence_foreign_node_id_column', 'occurrence-node-id-key', 'graphitron',
+   'One key column of another subgraph''s node id, by position: one row per occurrence, table and position.',
+   'For example Inventory.filmId packs film_id at 0, a column of public.inventory, and a key of two columns packs the second at 1.',
+   'The key columns of a graphitron_occurrence_foreign_node_id row, resolved from the keyColumns the author wrote against the parent''s table and held to the catalog by a foreign key into sql_column, so an id never packs a column the catalog lacks. Written only where every element resolves: a partial key packs a different id, so an element that resolves to nothing leaves the occurrence unbound and is reported where it was written.'),
   ('graphitron_sort_enum', 'expanded-type', 'graphitron',
    'An enum whose values are orders a client can pick: one row per enum with a value carrying @order or @index.',
    'For example FilmSort, whose TITLE value carries @order(fields: [{name: "title"}]).',
@@ -17274,7 +17392,7 @@ INSERT INTO meta_relation VALUES
    'For example title: String @field(name: "title") on an output field, films(titleFilter: String @field(name: "title")) on an argument and TITLE @field(name: "title") on an enum value give one row each, all reading title.',
    'A decode of one directive application, keyed by the application''s own position, so the element it was written on and the file are one join away rather than columns here. One relation for every site the definition admits, because the name written is one fact wherever it is written: the key already reaches the application and through it the element and its kind, so a relation per site would be told apart by what the key reaches anyway, and every reader wanting the name at more than one site would put them back together. What the name refers to, a column the element reads or binds, or the sort column an enum value under @order names, follows from the site and is settled where the catalog is read.'),
   ('graphitron_ast_node_id_entry', 'sdl-declaration-site', 'graphitron',
-   'What a @nodeId application says: the node type the identifier belongs to, as written, wherever it was written.',
+   'What a @nodeId application naming a node of this subgraph says: the node type the identifier belongs to, as written, wherever it was written.',
    'For example id: ID! @nodeId(typeName: "Film") on an output field and actorId: ID @nodeId on an input field give one row each, the first reading Film and the second naming no type.',
    'A decode of one directive application, keyed by the application''s own position, on graphitron_ast_binding_entry''s terms: one relation for every site, the site being one join away. Whether an identifier is encoded or decoded follows from that site and is the binding''s question, not a property of what was written. The type name is nullable and nothing here supplies what an omitted one deduces to, the containing type on a plain field and the table''s node type on a referenced one being resolutions over other relations; a NULL is what says the author left the deduction to the build.'),
   ('graphitron_ast_field_condition_entry', 'sdl-declaration-site', 'graphitron',
@@ -17405,6 +17523,14 @@ INSERT INTO meta_relation VALUES
    'One legacyKeyColumns element of a @node application, as written.',
    'For example legacyKeyColumns: ["customer_id", "rental_id", "rental_date"] gives three rows, each keyed where its column was written.',
    'The twin of graphitron_ast_node_keycolumn_entry for the second list argument of @node, decoded the same way so the two arguments are captured alike: the row names the element it decodes, whose own row carries its index. An omitted list writes no row.'),
+  ('graphitron_ast_foreign_node_id_entry', 'sdl-declaration-site', 'graphitron',
+   'What a @nodeId application naming a node another subgraph owns says: the typeId that subgraph encodes under, as written.',
+   'For example slettetId: ID @nodeId(typeId: "20017", keyColumns: ["AKTOR_SUBJEKT_ID"]) gives one row reading 20017.',
+   'A decode of one directive application, keyed by the application''s own position, kept apart from graphitron_ast_node_id_entry because naming a node this subgraph knows and naming one another subgraph owns are two different assertions with different children: only this one has key columns, and its type id is always written. An application writing both forms writes a row in each, and the claims drawn from them conflict, rather than either relation holding a column the other form leaves null (Alf, 2026-12-01).'),
+  ('graphitron_ast_foreign_node_id_keycolumn_entry', 'sdl-written-value', 'graphitron',
+   'One keyColumns element of a @nodeId application naming another subgraph''s node, as written.',
+   'For example @nodeId(typeId: "20017", keyColumns: ["AKTOR_SUBJEKT_ID"]) gives one row, keyed where AKTOR_SUBJEKT_ID was written.',
+   'Decoded as graphitron_ast_node_keycolumn_entry decodes @node''s list, for the same reasons: the row names the element it decodes, whose own row carries its index, so a column that does not resolve is reported at the element. Kept apart from that relation because it hangs off graphitron_ast_foreign_node_id_entry and not a @node application, and a foreign key names one parent. keyColumns written without typeId: has no parent row and writes nothing here; that refusal reads the applied argument instead. An omitted list writes no row.'),
   ('graphitron_ast_link_entry', 'sdl-declaration-site', 'graphitron',
    'What a federation @link application says: the specification the schema opts in to, as written.',
    'For example a schema extension applying @link with federation v2.10 as its url argument gives one row carrying that string.',

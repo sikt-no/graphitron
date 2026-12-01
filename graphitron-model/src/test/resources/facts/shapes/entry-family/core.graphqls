@@ -25,7 +25,8 @@
 # `@nodeId` is written both ways on purpose, bare on `Film.id` and naming its type on `Actor.id`.
 # The two are different things said: a bare application asks for the type to be deduced and writes
 # no row, so a fixture carrying only that one would leave the relation empty and the gate below
-# would be right to say so.
+# would be right to say so. `Actor.ownerRef` writes the third form, another subgraph's id from
+# `typeId:` and `keyColumns:`, so the key-column list has an element to decode.
 #
 # Four path elements carry a `condition:` of their own, two of them on output fields rather than
 # on arguments, one under each of the two directives that carry a path. The `@referenceFor` one is
@@ -128,6 +129,7 @@ type Review @table(name: "review") {
 type Actor @table(name: "actor") @node(typeId: "A") {
   id: ID! @nodeId(typeName: "Actor")
   fullName: String @field(name: "full_name")
+  ownerRef: ID @nodeId(typeId: "Owner", keyColumns: ["owner_id"])
 }
 
 type Agency {

@@ -145,6 +145,7 @@ class RelationRegistrationGateTest {
             // wherever written. GraphitronFieldEntriesTest, GraphitronInputValueEntriesTest and
             // GraphitronEnumValueEntriesTest pin them at the sites each one covers.
             "graphitron_ast_binding_entry", "graphitron_ast_node_id_entry",
+            "graphitron_ast_foreign_node_id_entry", "graphitron_ast_foreign_node_id_keycolumn_entry",
             // Every entry of every argMapping, read off the vocabulary's name for one; pinned by the
             // fact document argmapping-pair.graphqls, one mapping per directive that takes one. A
             // string that does not parse instead, pinned by argmapping-unparseable.graphqls.
@@ -471,6 +472,8 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_call_parameter_candidate", Arm.DERIVED);
         registrations.put("graphitron_occurrence_call_parameter_defect", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_foreign_node_id", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_foreign_node_id_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_slot", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_slot_parameter", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_slot_step_parameter", Arm.DERIVED);

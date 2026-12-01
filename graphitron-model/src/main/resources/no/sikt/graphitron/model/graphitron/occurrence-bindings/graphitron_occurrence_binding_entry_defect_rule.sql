@@ -201,7 +201,7 @@ SELECT e.graph_name,
    AND COALESCE(jp.target_table, pn.landing_table) IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
-                      AND x.kind IN ('NODE_ID', 'COLUMN'))
+                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'COLUMN'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_node tn
                     WHERE tn.graph_name = pn.graph_name AND tn.type_name = pn.target_type)
    AND EXISTS (SELECT 1 FROM graphitron_node_table nt
@@ -360,3 +360,34 @@ SELECT da.graph_name,
                      JOIN graphitron_claim_kind pk ON pk.kind = pc.kind AND pk.family = 'PRODUCER'
                     WHERE fo.graph_name = o.graph_name AND fo.coordinate = o.field_coordinate))
  GROUP BY da.graph_name, da.source_name, da.source_line, da.source_column
+UNION ALL
+-- A foreign @nodeId the stage wrote no binding for, at each keyColumns element that names no column
+-- of the table the field's row is read from, or more than one: a key missing a column packs a
+-- different id, which is why the binding is absent. Reported at the element as written, the detail
+-- its spelling, once per element.
+SELECT DISTINCT e.graph_name,
+       e.source_name,
+       e.source_line,
+       e.source_column,
+       'COLUMN_UNRESOLVED' AS code,
+       e.column_ref AS detail,
+       'occurrence-bindings' AS stage,
+       CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM graphitron_binding_claim cl
+  JOIN graphitron_directive_application da
+    ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
+   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+  JOIN graphitron_ast_foreign_node_id_keycolumn_entry e
+    ON e.graph_name = da.graph_name AND e.source_name = da.source_name
+   AND e.application_line = da.source_line AND e.application_column = da.source_column
+  JOIN graphitron_occurrence o
+    ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate AND o.kind = 'FIELD'
+  JOIN graphitron_path_need_table n
+    ON n.graph_name = o.graph_name AND n.coordinate = o.coordinate
+ WHERE cl.graph_name = ?1 AND (cl.kind = 'FOREIGN_NODE_ID' AND n.landing_table IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_foreign_node_id fb
+                    WHERE fb.graph_name = o.graph_name AND fb.coordinate = o.coordinate)
+   AND (SELECT COUNT(*) FROM sql_column_spelling c
+         WHERE c.source_name = n.landing_source_name AND c.table_schema = n.landing_schema
+           AND c.table_name = n.landing_table
+           AND c.spelling_upper = UPPER(e.column_ref) AND c.reach = 1) <> 1)

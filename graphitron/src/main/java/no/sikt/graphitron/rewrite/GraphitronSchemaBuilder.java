@@ -244,6 +244,22 @@ public class GraphitronSchemaBuilder {
                                      java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections,
                                      java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
                                      java.util.Set<String> generatedScalars) {
+        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, serviceConnections,
+            contextKeys, generatedScalars, java.util.List.of());
+    }
+
+    /**
+     * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext, java.util.Set, java.util.Map, java.util.Map, java.util.List, java.util.Set)},
+     * classifying each field {@code foreignNodeIds} names as the id of another subgraph's node the
+     * store bound it to, encoded from the columns it names.
+     */
+    public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
+                                     java.util.Set<String> authoredTenants,
+                                     java.util.Map<String, String> rowTenants,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections,
+                                     java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
+                                     java.util.Set<String> generatedScalars,
+                                     java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds) {
         var registry = attributed.registry();
         boolean federationLink = attributed.federationLink();
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
@@ -252,6 +268,9 @@ public class GraphitronSchemaBuilder {
         bctx.serviceConnections = java.util.Map.copyOf(serviceConnections);
         bctx.contextKeys = java.util.List.copyOf(contextKeys);
         bctx.generatedScalars = java.util.Set.copyOf(generatedScalars);
+        var foreign = new java.util.LinkedHashMap<String, no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign>();
+        foreignNodeIds.forEach(id -> foreign.put(id.coordinate(), id));
+        bctx.foreignNodeIds = java.util.Map.copyOf(foreign);
         recordSdlScalarDirectives(registry, bctx);
         var svc = new ServiceCatalog(bctx);
         bctx.svc = svc;

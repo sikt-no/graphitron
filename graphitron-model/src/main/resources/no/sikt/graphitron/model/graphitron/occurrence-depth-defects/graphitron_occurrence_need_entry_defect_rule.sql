@@ -353,6 +353,6 @@ SELECT o.graph_name, COALESCE(f.source_name, a.source_name),
                           AND p2.target_type <> pn.target_type))
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate
-                      AND x.kind IN ('NODE_ID', 'COLUMN'))
+                      AND x.kind IN ('NODE_ID', 'FOREIGN_NODE_ID', 'COLUMN'))
  GROUP BY o.graph_name, COALESCE(f.source_name, a.source_name),
           COALESCE(f.source_line, a.source_line), COALESCE(f.source_column, a.source_column)
