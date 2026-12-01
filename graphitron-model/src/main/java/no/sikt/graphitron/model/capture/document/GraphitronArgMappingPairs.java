@@ -1,11 +1,12 @@
 package no.sikt.graphitron.model.capture.document;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_RULE;
 import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
@@ -23,25 +24,12 @@ final class GraphitronArgMappingPairs {
     private GraphitronArgMappingPairs() {}
 
     static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var r = GRAPHITRON_ARGMAPPING_PAIR_RULE;
         var t = GRAPHITRON_ARGMAPPING_PAIR;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER,
-                t.TARGET_KIND, t.TARGET_NAME, t.BOUND_TO, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                t.POSITION, t.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.DIRECTIVE_NAME, r.ORDINAL, r.OWNER,
-                    r.TARGET_KIND, r.TARGET_NAME, r.BOUND_TO, r.SOURCE_NAME, r.SOURCE_LINE, r.SOURCE_COLUMN,
-                    r.POSITION, val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onDuplicateKeyUpdate()
-            .set(t.BOUND_TO, excluded(t.BOUND_TO))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.POSITION, excluded(t.POSITION))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, t, t.getPrimaryKey().getFields(),
+            List.of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.TARGET_KIND,
+                t.TARGET_NAME, t.BOUND_TO, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.POSITION,
+                t.TOUCHED_AT),
+            "graphitron", "argmapping-pairs", "graphitron_argmapping_pair_rule", graph, touchedAt);
 
         dsl.deleteFrom(t)
             .where(t.GRAPH_NAME.eq(graph))

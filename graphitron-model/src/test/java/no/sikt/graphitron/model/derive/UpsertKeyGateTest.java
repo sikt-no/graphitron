@@ -33,8 +33,6 @@ class UpsertKeyGateTest {
 
     /** Upserts known to match on either key when this gate landed, each with why it stands. */
     private static final Map<String, String> KNOWN = Map.of(
-        "GRAPHITRON_FEDERATION_DEFINITION", "the unique local name is not derived from the key, so "
-            + "naming the key turns a clash on it from an update into a violation; decided per table",
         "GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY", "keyed by the element's position and unique by the "
             + "application's and the ordinal, neither derived from the other; decided per table",
         "GRAPHITRON_AST_ERROR_HANDLER_ENTRY", "keyed by the element's position and unique by the "

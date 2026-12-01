@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.capture.document;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.sink.AnchorStage;
 import no.sikt.graphitron.model.derive.CallParameterTables;
 import no.sikt.graphitron.model.derive.TenantColumns;
@@ -44,9 +45,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_MANY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_MANY_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET_RULE;
 import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
@@ -234,28 +233,12 @@ public final class GraphitronAssemblyCapture {
      * <p>The rule unwraps a connection through {@code graphitron_connection} and its edge, which
      * macro expansion wrote beside the types.
      */
-    static void targets(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    public static void targets(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var target = GRAPHITRON_FIELD_TARGET;
-        var rule = GRAPHITRON_FIELD_TARGET_RULE;
-        dsl.insertInto(target)
-            .columns(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME,
-                target.TARGET_TYPE_NAME, target.WRAPPER_TYPE_NAME, target.SINGLE_VALUED, target.TOUCHED_AT)
-            .select(dsl
-                .select(rule.GRAPH_NAME, rule.TYPE_NAME, rule.FIELD_NAME,
-                    rule.TARGET_TYPE_NAME, rule.WRAPPER_TYPE_NAME, rule.SINGLE_VALUED,
-                    val(touchedAt, target.TOUCHED_AT))
-                .from(rule)
-                .where(rule.GRAPH_NAME.eq(graph)))
-            .onDuplicateKeyUpdate()
-            .set(target.TARGET_TYPE_NAME,
-                excluded(target.TARGET_TYPE_NAME))
-            .set(target.WRAPPER_TYPE_NAME,
-                excluded(target.WRAPPER_TYPE_NAME))
-            .set(target.SINGLE_VALUED,
-                excluded(target.SINGLE_VALUED))
-            .set(target.TOUCHED_AT,
-                excluded(target.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, target, target.getPrimaryKey().getFields(),
+            List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME, target.TARGET_TYPE_NAME,
+                target.WRAPPER_TYPE_NAME, target.SINGLE_VALUED, target.TOUCHED_AT),
+            "graphitron", "field-targets", "graphitron_field_target_rule", graph, touchedAt);
         // The coordinates this reading no longer names, which an upsert cannot find: there is no
         // incoming row to match. A field the author removed goes through the cascade instead.
         dsl.deleteFrom(target)
@@ -264,17 +247,9 @@ public final class GraphitronAssemblyCapture {
             .execute();
         // Which of them return many, off the targets just written and the fields' own wrappers.
         var many = GRAPHITRON_FIELD_MANY;
-        var manyRule = GRAPHITRON_FIELD_MANY_RULE;
-        dsl.insertInto(many)
-            .columns(many.GRAPH_NAME, many.TYPE_NAME, many.FIELD_NAME, many.TOUCHED_AT)
-            .select(dsl.select(manyRule.GRAPH_NAME, manyRule.TYPE_NAME, manyRule.FIELD_NAME,
-                    val(touchedAt, many.TOUCHED_AT))
-                .from(manyRule)
-                .where(manyRule.GRAPH_NAME.eq(graph)))
-            .onConflict(many.GRAPH_NAME, many.TYPE_NAME, many.FIELD_NAME)
-            .doUpdate()
-            .set(many.TOUCHED_AT, excluded(many.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, many, List.of(many.GRAPH_NAME, many.TYPE_NAME, many.FIELD_NAME),
+            List.of(many.GRAPH_NAME, many.TYPE_NAME, many.FIELD_NAME, many.TOUCHED_AT),
+            "graphitron", "field-targets", "graphitron_field_many_rule", graph, touchedAt);
         dsl.deleteFrom(many)
             .where(many.GRAPH_NAME.eq(graph))
             .and(many.TOUCHED_AT.ne(touchedAt))

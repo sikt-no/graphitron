@@ -1,11 +1,14 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
+import org.jooq.Field;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_SCHEMA_REACH;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_SCHEMA_REACH_RULE;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -49,17 +52,19 @@ public final class TypeSchemaReach {
      */
     private static int round(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var reach = GRAPHITRON_TYPE_SCHEMA_REACH;
-        var rule = GRAPHITRON_TYPE_SCHEMA_REACH_RULE;
-        var reached = dsl.selectDistinct(rule.GRAPH_NAME, rule.TYPE_NAME)
-            .from(rule).where(rule.GRAPH_NAME.eq(graph)).asTable("s");
+        var rule = RuleText.table("graphitron", "fetchers", "graphitron_type_schema_reach_rule", graph).as("r");
+        Field<String> ruleGraph = field(name("r", "GRAPH_NAME"), String.class);
+        Field<String> ruleType = field(name("r", "TYPE_NAME"), String.class);
+        var reached = dsl.selectDistinct(ruleGraph, ruleType).from(rule).asTable("s");
+        Field<String> reachedGraph = field(name("s", "GRAPH_NAME"), String.class);
+        Field<String> reachedType = field(name("s", "TYPE_NAME"), String.class);
         var mark = val(touchedAt, reach.TOUCHED_AT);
         return dsl.mergeInto(reach)
             .using(reached)
-            .on(reach.GRAPH_NAME.eq(reached.field(rule.GRAPH_NAME))
-                .and(reach.TYPE_NAME.eq(reached.field(rule.TYPE_NAME))))
+            .on(reach.GRAPH_NAME.eq(reachedGraph).and(reach.TYPE_NAME.eq(reachedType)))
             .whenMatchedAnd(reach.TOUCHED_AT.ne(mark)).thenUpdate().set(reach.TOUCHED_AT, mark)
             .whenNotMatchedThenInsert(reach.GRAPH_NAME, reach.TYPE_NAME, reach.TOUCHED_AT)
-            .values(reached.field(rule.GRAPH_NAME), reached.field(rule.TYPE_NAME), mark)
+            .values(reachedGraph, reachedType, mark)
             .execute();
     }
 }

@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
@@ -8,28 +9,18 @@ import org.jooq.TableField;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERRORS_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERRORS_FIELD_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_CANDIDATE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_CANDIDATE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_ROUTINE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_ROUTINE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_SERVICE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_SERVICE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SERVICE_HOLDER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_SERVICE_HOLDER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_WRITE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_WRITE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_READER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_READER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_SCHEMA_REACH;
 import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.inline;
@@ -63,7 +54,6 @@ public final class Fetchers {
         var producer = GRAPHITRON_PRODUCER;
         var rule = GRAPHITRON_PRODUCER_CANDIDATE;
         var reader = GRAPHITRON_READER;
-        var readerRule = GRAPHITRON_READER_RULE;
 
         // The types the schema reaches, a fact of the types the result rule, the producer rule and
         // the prune below read, so it comes before anything they gate.
@@ -71,12 +61,12 @@ public final class Fetchers {
 
         // The producer each field would have if anything reached it, stored once so the writes
         // below and the producer rule read a table rather than evaluating the rule again.
-        refresh(dsl, GRAPHITRON_PRODUCER_CANDIDATE, GRAPHITRON_PRODUCER_CANDIDATE_RULE,
+        refresh(dsl, GRAPHITRON_PRODUCER_CANDIDATE, "graphitron_producer_candidate_rule",
             GRAPHITRON_PRODUCER_CANDIDATE.GRAPH_NAME, GRAPHITRON_PRODUCER_CANDIDATE.TOUCHED_AT, graph,
             touchedAt);
 
         // The errors fields, a fact of the field whoever returns its type, ahead of the outcomes.
-        refresh(dsl, GRAPHITRON_ERRORS_FIELD, GRAPHITRON_ERRORS_FIELD_RULE,
+        refresh(dsl, GRAPHITRON_ERRORS_FIELD, "graphitron_errors_field_rule",
             GRAPHITRON_ERRORS_FIELD.GRAPH_NAME, GRAPHITRON_ERRORS_FIELD.TOUCHED_AT, graph, touchedAt);
 
         // A field that was a reader and is a producer now: its reader row names the side the
@@ -135,16 +125,16 @@ public final class Fetchers {
             .execute();
 
         // What each kind runs, off the producers just written.
-        refresh(dsl, GRAPHITRON_PRODUCER_WRITE, GRAPHITRON_PRODUCER_WRITE_RULE,
+        refresh(dsl, GRAPHITRON_PRODUCER_WRITE, "graphitron_producer_write_rule",
             GRAPHITRON_PRODUCER_WRITE.GRAPH_NAME, GRAPHITRON_PRODUCER_WRITE.TOUCHED_AT, graph, touchedAt);
-        refresh(dsl, GRAPHITRON_PRODUCER_ROUTINE, GRAPHITRON_PRODUCER_ROUTINE_RULE,
+        refresh(dsl, GRAPHITRON_PRODUCER_ROUTINE, "graphitron_producer_routine_rule",
             GRAPHITRON_PRODUCER_ROUTINE.GRAPH_NAME, GRAPHITRON_PRODUCER_ROUTINE.TOUCHED_AT, graph, touchedAt);
-        refresh(dsl, GRAPHITRON_PRODUCER_SERVICE, GRAPHITRON_PRODUCER_SERVICE_RULE,
+        refresh(dsl, GRAPHITRON_PRODUCER_SERVICE, "graphitron_producer_service_rule",
             GRAPHITRON_PRODUCER_SERVICE.GRAPH_NAME, GRAPHITRON_PRODUCER_SERVICE.TOUCHED_AT, graph, touchedAt);
         // The object an instance service method runs on, off the service producers just written.
-        refresh(dsl, GRAPHITRON_SERVICE_HOLDER, GRAPHITRON_SERVICE_HOLDER_RULE,
+        refresh(dsl, GRAPHITRON_SERVICE_HOLDER, "graphitron_service_holder_rule",
             GRAPHITRON_SERVICE_HOLDER.GRAPH_NAME, GRAPHITRON_SERVICE_HOLDER.TOUCHED_AT, graph, touchedAt);
-        refresh(dsl, GRAPHITRON_PRODUCER_OUTCOME, GRAPHITRON_PRODUCER_OUTCOME_RULE,
+        refresh(dsl, GRAPHITRON_PRODUCER_OUTCOME, "graphitron_producer_outcome_rule",
             GRAPHITRON_PRODUCER_OUTCOME.GRAPH_NAME, GRAPHITRON_PRODUCER_OUTCOME.TOUCHED_AT, graph, touchedAt);
 
         // A field that stopped being a producer, before the readers are written, since it may be one.
@@ -172,35 +162,13 @@ public final class Fetchers {
             .execute();
 
         // Every other field of a type holding a result reads it.
-        dsl.insertInto(fetcher)
-            .columns(fetcher.GRAPH_NAME, fetcher.TYPE_NAME, fetcher.FIELD_NAME, fetcher.SIDE,
-                fetcher.TOUCHED_AT)
-            .select(dsl
-                .select(readerRule.GRAPH_NAME, readerRule.TYPE_NAME, readerRule.FIELD_NAME,
-                    inline(READER, fetcher.SIDE), val(touchedAt, fetcher.TOUCHED_AT))
-                .from(readerRule)
-                .where(readerRule.GRAPH_NAME.eq(graph)))
-            .onConflict(fetcher.GRAPH_NAME, fetcher.TYPE_NAME, fetcher.FIELD_NAME)
-            .doUpdate()
-            .set(fetcher.SIDE, excluded(fetcher.SIDE))
-            .set(fetcher.TOUCHED_AT, excluded(fetcher.TOUCHED_AT))
-            .execute();
-        dsl.insertInto(reader)
-            .columns(reader.GRAPH_NAME, reader.TYPE_NAME, reader.FIELD_NAME, reader.SIDE,
-                reader.READS, reader.TOUCHED_AT)
-            .select(dsl
-                .select(readerRule.GRAPH_NAME, readerRule.TYPE_NAME, readerRule.FIELD_NAME,
-                    inline(READER, reader.SIDE), readerRule.READS,
-                    val(touchedAt, reader.TOUCHED_AT))
-                .from(readerRule)
-                .where(readerRule.GRAPH_NAME.eq(graph)))
-            // The key named: the reader has a second unique key, and an upsert left to match either
-            // finds no index, scanning every graph's readers.
-            .onConflict(reader.GRAPH_NAME, reader.TYPE_NAME, reader.FIELD_NAME)
-            .doUpdate()
-            .set(reader.READS, excluded(reader.READS))
-            .set(reader.TOUCHED_AT, excluded(reader.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, fetcher, List.of(fetcher.GRAPH_NAME, fetcher.TYPE_NAME, fetcher.FIELD_NAME),
+            List.of(fetcher.GRAPH_NAME, fetcher.TYPE_NAME, fetcher.FIELD_NAME, fetcher.SIDE, fetcher.TOUCHED_AT),
+            "graphitron", "fetchers", "graphitron_fetcher_reader_rule", graph, touchedAt);
+        RuleText.write(dsl, reader, List.of(reader.GRAPH_NAME, reader.TYPE_NAME, reader.FIELD_NAME),
+            List.of(reader.GRAPH_NAME, reader.TYPE_NAME, reader.FIELD_NAME, reader.SIDE, reader.READS,
+                reader.TOUCHED_AT),
+            "graphitron", "fetchers", "graphitron_reader_rule", graph, touchedAt);
         dsl.deleteFrom(reader)
             .where(reader.GRAPH_NAME.eq(graph))
             .and(reader.TOUCHED_AT.ne(touchedAt))
@@ -218,37 +186,22 @@ public final class Fetchers {
     }
 
     /**
-     * Upserts {@code target} from {@code rule}, whose columns are the target's own but for the
-     * instant, then sweeps the rows this reading did not touch. The rule's columns are matched to
-     * the target's by name, so a column added to both is carried without an edit here.
+     * Upserts {@code target} from {@code rule}, a file of the stage whose columns are the target's
+     * own, the instant last, then sweeps the rows this reading did not touch.
      */
-    private static <R extends Record> void refresh(DSLContext dsl, Table<R> target, Table<?> rule,
+    private static <R extends Record> void refresh(DSLContext dsl, Table<R> target, String rule,
                                                    TableField<R, String> graphName,
                                                    TableField<R, LocalDateTime> touched,
                                                    String graph, LocalDateTime touchedAt) {
-        var key = target.getPrimaryKey().getFields();
         List<Field<?>> columns = new ArrayList<>();
-        List<Field<?>> selected = new ArrayList<>();
-        Map<Field<?>, Field<?>> updates = new HashMap<>();
         for (Field<?> column : target.fields()) {
-            if (column.equals(touched)) {
-                continue;
-            }
-            columns.add(column);
-            selected.add(rule.field(column.getName()));
-            if (!key.contains(column)) {
-                updates.put(column, excluded(column));
+            if (!column.equals(touched)) {
+                columns.add(column);
             }
         }
         columns.add(touched);
-        selected.add(val(touchedAt, touched));
-        updates.put(touched, excluded(touched));
-        dsl.insertInto(target)
-            .columns(columns)
-            .select(dsl.select(selected).from(rule).where(rule.field(graphName.getName(), String.class).eq(graph)))
-            .onDuplicateKeyUpdate()
-            .set(updates)
-            .execute();
+        RuleText.write(dsl, target, target.getPrimaryKey().getFields(), columns, "graphitron", "fetchers", rule,
+            graph, touchedAt);
         dsl.deleteFrom(target)
             .where(graphName.eq(graph))
             .and(touched.ne(touchedAt))

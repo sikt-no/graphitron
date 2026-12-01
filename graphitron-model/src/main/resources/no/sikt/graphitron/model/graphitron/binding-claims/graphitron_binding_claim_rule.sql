@@ -1,0 +1,71 @@
+-- What each field, input field and argument's written directives claim it binds to. None of the
+-- three directives repeats, so an element's one application of each is its ordinal 0; a refused
+-- schema repeating one still claims once. An enum value's @field names the sort column its @order
+-- reads, which binds no occurrence, and claims nothing here.
+-- What each field, input field and argument's written directives claim it binds to. None of the
+-- three directives repeats, so an element's one application of each is its ordinal 0; a refused
+-- schema repeating one still claims once. An enum value's @field names the sort column its @order
+-- reads, which binds no occurrence, and claims nothing here.
+WITH claimed (graph_name, coordinate, kind, named, target_name, source_name, source_line,
+              source_column) AS (
+-- @field(name:), the column written, where no @nodeId beside it makes the name the node id's
+-- target instead.
+SELECT e.graph_name, e.coordinate, 'COLUMN', b.name_ref, CAST(NULL AS VARCHAR),
+       da.source_name, da.source_line, da.source_column
+  FROM graphitron_element e
+  JOIN graphitron_directive_application da
+    ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
+   AND da.directive_name = 'field' AND da.ordinal = 0
+  LEFT JOIN graphitron_ast_binding_entry b
+    ON b.graph_name = da.graph_name AND b.source_name = da.source_name
+   AND b.source_line = da.source_line AND b.source_column = da.source_column
+ WHERE e.graph_name = ?1 AND (e.element_kind IN ('FIELD', 'INPUT_FIELD', 'FIELD_ARGUMENT')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application nid
+                    WHERE nid.graph_name = e.graph_name AND nid.coordinate = e.coordinate
+                      AND nid.directive_name = 'nodeId' AND nid.ordinal = 0))
+UNION ALL
+-- @nodeId, with the node type when one is written, and the @field(name:) beside it as the target
+-- its decoded value goes to.
+SELECT e.graph_name, e.coordinate, 'NODE_ID', n.node_type_ref, t.name_ref,
+       da.source_name, da.source_line, da.source_column
+  FROM graphitron_element e
+  JOIN graphitron_directive_application da
+    ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
+   AND da.directive_name = 'nodeId' AND da.ordinal = 0
+  LEFT JOIN graphitron_ast_node_id_entry n
+    ON n.graph_name = da.graph_name AND n.source_name = da.source_name
+   AND n.source_line = da.source_line AND n.source_column = da.source_column
+  LEFT JOIN graphitron_directive_application fa
+    ON fa.graph_name = e.graph_name AND fa.coordinate = e.coordinate
+   AND fa.directive_name = 'field' AND fa.ordinal = 0
+  LEFT JOIN graphitron_ast_binding_entry t
+    ON t.graph_name = fa.graph_name AND t.source_name = fa.source_name
+   AND t.source_line = fa.source_line AND t.source_column = fa.source_column
+ WHERE e.graph_name = ?1 AND (e.element_kind IN ('FIELD', 'INPUT_FIELD', 'FIELD_ARGUMENT'))
+UNION ALL
+-- @externalField, on an output field.
+SELECT e.graph_name, e.coordinate, 'EXPRESSION', CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       da.source_name, da.source_line, da.source_column
+  FROM graphitron_element e
+  JOIN graphitron_directive_application da
+    ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
+   AND da.directive_name = 'externalField' AND da.ordinal = 0
+ WHERE e.graph_name = ?1 AND (e.element_kind = 'FIELD')
+UNION ALL
+-- The voucher field minted on a type marked @issue or @accept: its value is the voucher, which
+-- Graphitron computes on the issuing side and the representation carries on the accepting side,
+-- never a column. Said to be written at the marker, since no author wrote the field.
+SELECT e.graph_name, e.coordinate, 'VOUCHER', CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       v.source_name, v.source_line, v.source_column
+  FROM graphitron_element e
+  JOIN graphitron_voucher_field v ON v.graph_name = e.graph_name AND v.coordinate = e.coordinate
+ WHERE e.graph_name = ?1 AND (e.element_kind = 'FIELD')
+)
+SELECT graph_name,
+       coordinate,
+       kind,
+       coordinate AS claimer,
+       named,
+       target_name
+  FROM claimed
+ WHERE claimed.graph_name = ?1

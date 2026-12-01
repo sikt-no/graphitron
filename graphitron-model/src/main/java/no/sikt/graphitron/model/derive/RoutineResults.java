@@ -1,11 +1,12 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ROUTINE_RESULT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ROUTINE_RESULT_RULE;
 import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
@@ -26,22 +27,10 @@ public final class RoutineResults {
     /** Re-derives the graph's routine results and sweeps what no longer ends on a routine. */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         var t = GRAPHITRON_ROUTINE_RESULT;
-        var r = GRAPHITRON_ROUTINE_RESULT_RULE;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TARGET_TYPE_NAME,
-                t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.TOUCHED_AT)
-            .select(dsl
-                .select(r.GRAPH_NAME, r.TYPE_NAME, r.FIELD_NAME, r.TARGET_TYPE_NAME,
-                    r.TABLE_SOURCE_NAME, r.TABLE_SCHEMA, r.TABLE_NAME, val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graphName)))
-            .onDuplicateKeyUpdate()
-            .set(t.TARGET_TYPE_NAME, excluded(t.TARGET_TYPE_NAME))
-            .set(t.TABLE_SOURCE_NAME, excluded(t.TABLE_SOURCE_NAME))
-            .set(t.TABLE_SCHEMA, excluded(t.TABLE_SCHEMA))
-            .set(t.TABLE_NAME, excluded(t.TABLE_NAME))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, t, t.getPrimaryKey().getFields(),
+            List.of(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TARGET_TYPE_NAME, t.TABLE_SOURCE_NAME,
+                t.TABLE_SCHEMA, t.TABLE_NAME, t.TOUCHED_AT),
+            "graphitron", "routine-results", "graphitron_routine_result_rule", graphName, touchedAt);
         dsl.deleteFrom(t)
             .where(t.GRAPH_NAME.eq(graphName))
             .and(t.TOUCHED_AT.ne(touchedAt))

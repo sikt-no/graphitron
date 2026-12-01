@@ -1,0 +1,96 @@
+-- What a producer grounds, two axes: the class a resolved @service method delivers, or the class an
+-- @externalField method's Field carries, backs the field's type, and the data element a service's
+-- object passes through to as well, and the class a parameter takes
+-- backs the type of the argument feeding it, the parameter's own name unless the reference's
+-- argMapping redirects it. Objects and input objects only.
+WITH seed (graph_name, type_name, class_name) AS (
+  SELECT s.graph_name, f.named_type,
+         CASE WHEN s.directive_name = 'service' THEN m.result_element_class
+              ELSE m.result_first_argument_class END
+    FROM graphitron_code_reference s
+    JOIN code_method m
+      ON m.source_name = s.method_source_name AND m.class_name = s.method_class_name
+     AND m.method_name = s.method_name AND m.descriptor = s.method_descriptor
+    JOIN graphql_field f
+      ON f.graph_name = s.graph_name AND f.type_name = s.type_name AND f.field_name = s.field_name
+    JOIN graphql_type t
+      ON t.graph_name = f.graph_name AND t.type_name = f.named_type
+     AND t.kind IN ('OBJECT', 'INPUT_OBJECT')
+   WHERE s.graph_name = ?1 AND ((s.directive_name = 'service' AND m.result_element_class IS NOT NULL)
+      OR (s.directive_name = 'externalField' AND m.result_first_argument_class IS NOT NULL))
+  UNION
+  -- A payload the service's object passes through to its one data field: the class backs the data
+  -- element too, the type its fields are read off, as the generator binds it. The payload and its
+  -- candidate fields are graphitron_payload_data_field's OBJECT rows; the data field is a payload's
+  -- one such field, and the object passes through where the class has no member the data field's
+  -- bound name finds.
+  SELECT s.graph_name, d.target_type_name, m.result_element_class
+    FROM graphitron_code_reference s
+    JOIN code_method m
+      ON m.source_name = s.method_source_name AND m.class_name = s.method_class_name
+     AND m.method_name = s.method_name AND m.descriptor = s.method_descriptor
+    JOIN graphitron_field_target pf
+      ON pf.graph_name = s.graph_name AND pf.type_name = s.type_name AND pf.field_name = s.field_name
+     AND pf.wrapper_type_name IS NULL
+    JOIN graphitron_payload_data_field o
+      ON o.graph_name = pf.graph_name AND o.type_name = pf.target_type_name AND o.kind = 'OBJECT'
+    JOIN graphitron_field_target d
+      ON d.graph_name = o.graph_name AND d.type_name = o.type_name AND d.field_name = o.field_name
+    JOIN graphitron_field df
+      ON df.graph_name = d.graph_name AND df.type_name = d.type_name AND df.field_name = d.field_name
+   WHERE s.graph_name = ?1 AND (s.directive_name = 'service' AND m.result_element_class IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM graphitron_payload_data_field o2
+                      WHERE o2.graph_name = o.graph_name AND o2.type_name = o.type_name
+                        AND o2.kind = 'OBJECT' AND o2.field_name <> o.field_name)
+     -- The class the graph resolves the name to, as hop reads it.
+     AND NOT EXISTS (SELECT 1 FROM code_graph_class v
+                       JOIN code_read_slot sl
+                         ON sl.source_name = v.source_name AND sl.class_name = v.class_name
+                        AND sl.slot_name = df.bound_name
+                      WHERE v.graph_name = s.graph_name AND v.class_name = m.result_element_class))
+  UNION
+  SELECT s.graph_name, a.named_type, mp.element_class
+    FROM graphitron_code_reference s
+    JOIN code_method_parameter mp
+      ON mp.source_name = s.method_source_name AND mp.class_name = s.method_class_name
+     AND mp.method_name = s.method_name AND mp.descriptor = s.method_descriptor
+    -- The @service mapping written on this reference, if one names the parameter. Keyed to the
+    -- reference the mapping is a field of rather than to the coordinate, so another directive's
+    -- mapping on the same field redirects nothing here.
+    LEFT JOIN (SELECT ms.graph_name, ms.coordinate, ms.directive_name, ms.ordinal, ms.owner,
+                      p.target_kind, p.target_name, p.root_name
+                 FROM graphitron_ast_argmapping_pair_entry p
+                 JOIN graphitron_argmapping_site ms
+                   ON ms.graph_name = p.graph_name AND ms.source_name = p.source_name
+                  AND ms.source_line = p.source_line AND ms.source_column = p.source_column
+                WHERE ms.directive_name = 'service') am
+      ON am.graph_name = s.graph_name AND am.coordinate = s.coordinate
+     AND am.directive_name = s.directive_name AND am.ordinal = s.ordinal AND am.owner = s.owner
+     AND am.target_name = mp.parameter_name AND am.target_kind = 'NAME'
+    JOIN graphql_argument a
+      ON a.graph_name = s.graph_name AND a.type_name = s.type_name
+     AND a.field_name = s.field_name
+     AND a.argument_name = COALESCE(am.root_name, mp.parameter_name)
+    JOIN graphql_type t
+      ON t.graph_name = a.graph_name AND t.type_name = a.named_type
+     AND t.kind IN ('OBJECT', 'INPUT_OBJECT')
+   WHERE s.graph_name = ?1 AND (s.directive_name IN ('service', 'externalField')
+     AND mp.parameter_name IS NOT NULL
+     AND mp.element_class IS NOT NULL)
+)
+SELECT b.graph_name,
+       b.type_name,
+       t.record_class_fqn AS class_name,
+       'BOUND_TABLE' AS declared_via, CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM graphitron_tabletype b
+  JOIN sql_table t
+    ON t.source_name = b.table_source_name AND t.table_schema = b.table_schema
+   AND t.table_name = b.table_name
+ WHERE b.graph_name = ?1 AND (t.record_class_fqn <> 'org.jooq.Record')
+UNION
+SELECT graph_name,
+       type_name,
+       class_name,
+       'PRODUCER' AS declared_via, CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM seed
+ WHERE seed.graph_name = ?1

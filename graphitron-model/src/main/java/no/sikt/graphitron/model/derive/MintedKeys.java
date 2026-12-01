@@ -1,9 +1,11 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
+import java.util.List;
+
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY_RULE;
 
 /**
  * The capture-cadence writer of {@code graphitron_minted_key}: the federation keys a graph mints on
@@ -22,14 +24,10 @@ public final class MintedKeys {
     /** Clears and re-derives the graph's minted keys; see the class javadoc. */
     public static void derive(DSLContext dsl, String graphName) {
         var k = GRAPHITRON_MINTED_KEY;
-        var r = GRAPHITRON_MINTED_KEY_RULE;
         dsl.deleteFrom(k).where(k.GRAPH_NAME.eq(graphName)).execute();
-        dsl.insertInto(k)
-            .columns(k.GRAPH_NAME, k.TYPE_NAME, k.ROLE, k.FIELDS, k.RESOLVABLE, k.ORDINAL)
-            .select(dsl.select(r.GRAPH_NAME, r.TYPE_NAME, r.ROLE, r.FIELDS, r.RESOLVABLE, r.ORDINAL)
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graphName)))
-            .execute();
+        RuleText.write(dsl, k, List.of(),
+            List.of(k.GRAPH_NAME, k.TYPE_NAME, k.ROLE, k.FIELDS, k.RESOLVABLE, k.ORDINAL),
+            "graphitron", "minted-keys", "graphitron_minted_key_rule", graphName);
     }
 
     /**

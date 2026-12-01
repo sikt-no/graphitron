@@ -8,7 +8,6 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ASSERT_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ASSERT_TYPE_NODE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ASSERT_TYPE_RULE;
 import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
@@ -29,18 +28,9 @@ public final class AssertTypes {
     /** States the graph's requirements and their trees, sweeps what the reading no longer finds, and raises their defects. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var a = GRAPHITRON_ASSERT_TYPE;
-        var ar = GRAPHITRON_ASSERT_TYPE_RULE;
-        dsl.insertInto(a)
-            .columns(a.GRAPH_NAME, a.COORDINATE, a.ORDINAL, a.COMPONENT, a.TOUCHED_AT)
-            .select(dsl
-                .select(ar.GRAPH_NAME, ar.COORDINATE, ar.ORDINAL, ar.COMPONENT, val(touchedAt, a.TOUCHED_AT))
-                .from(ar)
-                .where(ar.GRAPH_NAME.eq(graph)))
-            .onConflict(a.GRAPH_NAME, a.COORDINATE, a.ORDINAL)
-            .doUpdate()
-            .set(a.COMPONENT, excluded(a.COMPONENT))
-            .set(a.TOUCHED_AT, excluded(a.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, a, List.of(a.GRAPH_NAME, a.COORDINATE, a.ORDINAL),
+            List.of(a.GRAPH_NAME, a.COORDINATE, a.ORDINAL, a.COMPONENT, a.TOUCHED_AT),
+            "graphitron", "assert-types", "graphitron_assert_type_rule", graph, touchedAt);
         var n = GRAPHITRON_ASSERT_TYPE_NODE;
         RuleText.write(dsl, n, List.of(n.GRAPH_NAME, n.COORDINATE, n.ORDINAL, n.NODE_PATH),
             List.of(n.GRAPH_NAME, n.COORDINATE, n.ORDINAL, n.NODE_PATH, n.PARENT_PATH, n.OPERATOR,

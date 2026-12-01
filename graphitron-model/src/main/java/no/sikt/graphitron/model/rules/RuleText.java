@@ -93,6 +93,57 @@ public final class RuleText {
     }
 
     /**
+     * The rule's rows as a derived table, for a stage that does more with them than one write: merges
+     * a round at a time to a fixpoint, or writes one rule into several relations. {@code parameters}
+     * bind {@code ?1} and on as {@link #write} binds them; the text is checked the same way, every arm
+     * naming {@code ?1}. Its columns are read by name, in upper case as H2 folds them.
+     *
+     * @throws IllegalStateException where an arm of the rule names no {@code ?1}
+     */
+    public static org.jooq.Table<org.jooq.Record> table(String gatherer, String stage, String rule,
+                                                        Object... parameters) {
+        String path = gatherer + "/" + stage + "/" + rule;
+        String text = templated(filtered(path, of(gatherer, stage, rule)));
+        QueryPart[] values = new QueryPart[parameters.length];
+        for (int i = 0; i < parameters.length; i++) {
+            values[i] = DSL.val(parameters[i]);
+        }
+        return DSL.table("(\n" + text + "\n)", (Object[]) values);
+    }
+
+    /**
+     * {@code row}'s {@code columns} equal to the rule row's of the same names under {@code alias}, a
+     * nullable column compared as not distinct: the match a stage sweeping its rows against
+     * {@link #table} and inserting the rule's missing ones reads, where no upsert key fits.
+     */
+    public static org.jooq.Condition sameRow(List<? extends Field<?>> columns, org.jooq.Table<?> row,
+                                             String alias) {
+        org.jooq.Condition same = DSL.noCondition();
+        for (Field<?> column : columns) {
+            same = same.and(matching(row.field(column), DSL.field(DSL.name(alias, column.getName()))));
+        }
+        return same;
+    }
+
+    /**
+     * The rule rows {@link #table} yields under {@code alias} for {@code columns}, by name, in the
+     * order given: the select a stage inserts from where it writes only the rows not yet there.
+     */
+    public static List<Field<?>> columns(List<? extends Field<?>> columns, String alias) {
+        var named = new ArrayList<Field<?>>();
+        for (Field<?> column : columns) {
+            named.add(DSL.field(DSL.name(alias, column.getName()), column.getDataType()));
+        }
+        return named;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> org.jooq.Condition matching(Field<T> stored, Field<?> rule) {
+        Field<T> typed = (Field<T>) rule;
+        return stored.getDataType().nullable() ? stored.isNotDistinctFrom(typed) : stored.eq(typed);
+    }
+
+    /**
      * The text, once each arm of it is seen to name {@code ?1}: an arm that does not reads every
      * graph's rows.
      */

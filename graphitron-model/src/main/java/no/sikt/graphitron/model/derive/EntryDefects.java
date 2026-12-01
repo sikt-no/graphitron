@@ -8,7 +8,6 @@ import org.jooq.Table;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ASSERT_TYPE_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_MEMBER;
@@ -16,42 +15,16 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY_ACCEPT_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY_VOUCHED_FOR_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_CONTEXT_KEY_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ANCHOR_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ROOT_FIELD_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DISCRIMINATOR_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_MACRO_EXPANSION_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLE_TYPE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_VOCABULARY_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_LEGACY_KEY_SHAPE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_SPELLED_TABLE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_CLAIM_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_WRITE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTCOME_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_READ_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FILTER_COLUMN_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_GENERATED_SCALAR_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ROUTE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_MEMBER_FILL_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARAMETER_BUILD_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_LANDING_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ_ORDER_ENTRY_DEFECT_RULE;
@@ -185,7 +158,7 @@ public final class EntryDefects {
 
     /** The written orderings' and lookup keys' defects, judged by the field targets. */
     public static final Rule FIELD_TARGETS =
-        new Rule("field-targets", GRAPHITRON_FIELD_TARGET_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "field-targets", "graphitron_field_target_entry_defect_rule");
 
     /** The lookup key defects' rule, {@link OccurrenceLookupKeys}. */
     public static final Rule LOOKUP_KEYS =
@@ -295,50 +268,50 @@ public final class EntryDefects {
      * from a rule of its own beside it, so no rule nests a union deeper than seven.
      */
     public static final Rule ENTITY_KEYS =
-        new Rule("entity-key-alternatives", GRAPHITRON_ENTITY_KEY_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "entity-key-alternatives", "graphitron_entity_key_entry_defect_rule");
 
     /** An @accept's vouchers and the key they resolve the type by. */
     public static final Rule ENTITY_KEY_ACCEPTS =
-        new Rule("entity-key-alternatives", GRAPHITRON_ENTITY_KEY_ACCEPT_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "entity-key-alternatives", "graphitron_entity_key_accept_entry_defect_rule");
 
     /** What an @accept vouches for: a field reading no column, values of another shape, a connection not generated. */
     public static final Rule ENTITY_KEY_VOUCHED_FOR =
-        new Rule("entity-key-alternatives", GRAPHITRON_ENTITY_KEY_VOUCHED_FOR_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "entity-key-alternatives", "graphitron_entity_key_vouched_for_entry_defect_rule");
 
     /** The minted-keys stage's rule, {@link MintedKeys}. */
-    public static final Rule MINTED_KEYS = new Rule("minted-keys", GRAPHITRON_MINTED_KEY_ENTRY_DEFECT_RULE);
+    public static final Rule MINTED_KEYS = Rule.file("graphitron", "minted-keys", "graphitron_minted_key_entry_defect_rule");
 
     /**
      * The code-references stage's rule: a reference resolving to no one method or to one its directive
      * cannot call, a {@code @condition}'s overloads disagreeing, and a service holder nothing builds.
      */
     public static final Rule CODE_REFERENCES =
-        new Rule("code-references", GRAPHITRON_CODE_REFERENCE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "code-references", "graphitron_code_reference_entry_defect_rule");
 
     /**
      * The voucher stage's rule, {@link Vouchers}. The stage raises its voucher field family from a
      * rule of its own beside it, so no rule nests a union deeper than seven.
      */
-    public static final Rule VOUCHERS = new Rule("vouchers", GRAPHITRON_VOUCHER_ENTRY_DEFECT_RULE);
+    public static final Rule VOUCHERS = Rule.file("graphitron", "vouchers", "graphitron_voucher_entry_defect_rule");
 
     /** The fields a voucher vouches for or carries. */
     public static final Rule VOUCHER_FIELDS =
-        new Rule("vouchers", GRAPHITRON_VOUCHER_FIELD_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "vouchers", "graphitron_voucher_field_entry_defect_rule");
 
     /**
      * The argMapping pairs stage's rule: a {@code $tenant} where nothing reads it, and the session,
      * context and scope sigils.
      */
     public static final Rule ARGMAPPING_PAIRS =
-        new Rule("argmapping-pairs", GRAPHITRON_ARGMAPPING_PAIR_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "argmapping-pairs", "graphitron_argmapping_pair_entry_defect_rule");
 
     /** The call-context-keys stage's rule: a parameter given a context key twice. */
     public static final Rule CALL_CONTEXT_KEYS =
-        new Rule("call-context-keys", GRAPHITRON_CALL_CONTEXT_KEY_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "call-context-keys", "graphitron_call_context_key_entry_defect_rule");
 
     /** The argmapping-landings stage's rule, {@link ArgMappingLandings}: a written path that lands nowhere. */
     public static final Rule ARGMAPPING_LANDINGS =
-        new Rule("argmapping-landings", GRAPHITRON_ARGMAPPING_LANDING_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "argmapping-landings", "graphitron_argmapping_landing_entry_defect_rule");
 
     /**
      * The anchor stage's rule, {@link no.sikt.graphitron.model.capture.document.GraphitronAnchor}: what the
@@ -346,68 +319,68 @@ public final class EntryDefects {
      * discriminator families from rules of their own beside it, so no rule nests a union deeper than
      * seven.
      */
-    public static final Rule ANCHOR = new Rule("anchor", GRAPHITRON_ANCHOR_ENTRY_DEFECT_RULE);
+    public static final Rule ANCHOR = Rule.file("graphitron", "anchor", "graphitron_anchor_entry_defect_rule");
 
     /** What a root field's directives state that it cannot be. */
     public static final Rule ROOT_FIELDS =
-        new Rule("anchor", GRAPHITRON_ROOT_FIELD_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "anchor", "graphitron_root_field_entry_defect_rule");
 
     /** A @discriminator no container reads or two members share. */
     public static final Rule DISCRIMINATORS =
-        new Rule("anchor", GRAPHITRON_DISCRIMINATOR_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "anchor", "graphitron_discriminator_entry_defect_rule");
 
     /** The macro-expansion stage's rule, judging the expanded schema's fields, connections and carriers. */
     public static final Rule MACRO_EXPANSION =
-        new Rule("macro-expansion", GRAPHITRON_MACRO_EXPANSION_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "macro-expansion", "graphitron_macro_expansion_entry_defect_rule");
 
     /** The assert-types stage's rule, {@link AssertTypes}: what an {@code @assertType} names that is not there. */
     public static final Rule ASSERT_TYPES =
-        new Rule("assert-types", GRAPHITRON_ASSERT_TYPE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "assert-types", "graphitron_assert_type_entry_defect_rule");
 
     /** The table-types stage's rule, {@link TableTypes}: what a binding's table answers about it. */
-    public static final Rule TABLE_TYPES = new Rule("table-types", GRAPHITRON_TABLE_TYPE_ENTRY_DEFECT_RULE);
+    public static final Rule TABLE_TYPES = Rule.file("graphitron", "table-types", "graphitron_table_type_entry_defect_rule");
 
     /** The nodes stage's rule, {@link Nodes}. */
-    public static final Rule NODES = new Rule("nodes", GRAPHITRON_NODE_ENTRY_DEFECT_RULE);
+    public static final Rule NODES = Rule.file("graphitron", "nodes", "graphitron_node_entry_defect_rule");
 
     /** The directive-applications stage's rule, judging the applications across the expanded schema. */
     public static final Rule DIRECTIVE_APPLICATIONS =
-        new Rule("directive-applications", GRAPHITRON_DIRECTIVE_APPLICATION_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "directive-applications", "graphitron_directive_application_entry_defect_rule");
 
     /** The federation-vocabulary stage's rule, judging the composed schema's type names. */
     public static final Rule FEDERATION_VOCABULARY =
-        new Rule("federation-vocabulary", GRAPHITRON_FEDERATION_VOCABULARY_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "federation-vocabulary", "graphitron_federation_vocabulary_entry_defect_rule");
 
     /** The legacy key shapes stage's rule, {@link NodeLegacyKeyShapes}: the verdicts it wrote, placed. */
     public static final Rule NODE_LEGACY_KEY_SHAPES =
-        new Rule("node-legacy-key-shapes", GRAPHITRON_NODE_LEGACY_KEY_SHAPE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "node-legacy-key-shapes", "graphitron_node_legacy_key_shape_entry_defect_rule");
 
     /** The binding-claims stage's rule, {@link BindingClaims}: a {@code @nodeId} or a node's own id. */
     public static final Rule BINDING_CLAIMS =
-        new Rule("binding-claims", GRAPHITRON_BINDING_CLAIM_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "binding-claims", "graphitron_binding_claim_entry_defect_rule");
 
     /** The spelled-tables stage's rule, {@link SpelledTables}: a written table name's resolution. */
     public static final Rule SPELLED_TABLES =
-        new Rule("spelled-tables", GRAPHITRON_SPELLED_TABLE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "spelled-tables", "graphitron_spelled_table_entry_defect_rule");
 
     /** The path-claims stage's rule, {@link PathClaims}: a path with no table to reach, and claim conflicts. */
     public static final Rule PATH_CLAIMS =
-        new Rule("path-claims", GRAPHITRON_PATH_CLAIM_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "path-claims", "graphitron_path_claim_entry_defect_rule");
 
     /**
      * The fetchers stage's rule, {@link Fetchers}: the fetchers' and results' defects. The stage raises
      * its write and outcome families from rules of their own beside it, so no rule nests a union
      * deeper than seven.
      */
-    public static final Rule FETCHERS = new Rule("fetchers", GRAPHITRON_FETCHER_ENTRY_DEFECT_RULE);
+    public static final Rule FETCHERS = Rule.file("graphitron", "fetchers", "graphitron_fetcher_entry_defect_rule");
 
     /** What a write and the fields reading what it hands back cannot do. */
     public static final Rule WRITES =
-        new Rule("fetchers", GRAPHITRON_WRITE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "fetchers", "graphitron_write_entry_defect_rule");
 
     /** An outcome's errors fields and the checked exceptions no handler catches. */
     public static final Rule OUTCOMES =
-        new Rule("fetchers", GRAPHITRON_OUTCOME_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "fetchers", "graphitron_outcome_entry_defect_rule");
 
     /**
      * Writes the graph's rows of {@code rule}'s view, each marked with {@code readAt}: a row already

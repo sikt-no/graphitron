@@ -1,14 +1,15 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_MEMBER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_MEMBER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_MEMBER_RULE;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.val;
@@ -28,8 +29,21 @@ public final class EntryDefectMembers {
     /** occurrence-builds' member rule, the polymorphic {@code @nodeId}'s members. */
     public static final Table<?> BUILDS = GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_MEMBER_RULE;
 
-    /** table-types' member rule, the {@code @discriminate}'s members. */
-    public static final Table<?> GRAPHITRON = GRAPHITRON_ENTRY_DEFECT_MEMBER_RULE;
+    /** table-types' member rule, the {@code @discriminate}'s members: a file of the stage. */
+    public static final String GRAPHITRON = "graphitron_entry_defect_member_rule";
+
+    /**
+     * Writes the members {@code rule}, a file of {@code stage}, names under each of the graph's
+     * defects the reading marked in that stage; the file keeps a row only under such a defect.
+     */
+    public static void derive(DSLContext dsl, String graph, LocalDateTime readAt, String rule, String stage) {
+        var t = GRAPHITRON_ENTRY_DEFECT_MEMBER;
+        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CODE,
+                t.STAGE, t.MEMBER_TYPE_NAME),
+            List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CODE, t.STAGE,
+                t.MEMBER_TYPE_NAME, t.TOUCHED_AT),
+            "graphitron", stage, rule, graph, readAt, stage);
+    }
 
     /**
      * Writes the members {@code rule} names under each of the graph's defects {@code stage} raised that

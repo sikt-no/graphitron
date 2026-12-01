@@ -77,12 +77,7 @@ class RulePlanGateTest {
             + " declared as its class, and a parameter declared as one of jOOQ's table types fits each of them");
 
     /** Partition reads on trunk when this gate landed, each to be indexed or exempted. */
-    private static final Set<String> KNOWN = Set.of(
-        "GRAPHITRON_SPELLED_TABLE_ENTRY_DEFECT_RULE SQL_TABLE",
-        "GRAPHITRON_CODE_REFERENCE_ENTRY_DEFECT_RULE CODE_CLASS",
-        "GRAPHITRON_ANCHOR_ENTRY_DEFECT_RULE CODE_CLASS",
-        "GRAPHITRON_NODE_ENTRY_DEFECT_RULE GRAPHITRON_NODE",
-        "GRAPHITRON_FEDERATION_LINK_IMPORT_RULE GRAPHITRON_DIRECTIVE_APPLICATION");
+    private static final Set<String> KNOWN = Set.of();
 
     @Test
     @DisplayName("no rule reads a partition per row outside the small tables and the known list")
@@ -101,8 +96,10 @@ class RulePlanGateTest {
     }
 
     /**
-     * The index each of two sis regressions was fixed by, dropped: the gate names the lookup it
-     * served. The third, the federation imports, was a join order the plan does not show.
+     * The index a sis regression was fixed by, dropped: the gate names the lookup it served. The
+     * written key's folded-name index no longer serves a lookup per row once the path element's key
+     * rule reads its graph alone, and the federation imports were a join order the plan does not
+     * show.
      */
     @Test
     @org.junit.jupiter.api.Order(Integer.MAX_VALUE)
@@ -112,12 +109,7 @@ class RulePlanGateTest {
         dsl.execute("DROP INDEX graphql_ast_element_entry_coordinate_ix");
         assertThat(keys(unexplainedReads(dsl)))
             .as("a field's declaration looked up by coordinate")
-            .contains("GRAPHITRON_MACRO_EXPANSION_ENTRY_DEFECT_RULE GRAPHQL_AST_ELEMENT_ENTRY");
-        dsl.execute("DROP INDEX sql_constraint_name_upper_ix");
-        dsl.execute("DROP INDEX sql_constraint_jooq_name_upper_ix");
-        assertThat(keys(unexplainedReads(dsl)))
-            .as("a written key met by its folded name")
-            .contains("GRAPHITRON_PATH_ELEMENT_KEY_RULE SQL_CONSTRAINT");
+            .anyMatch(key -> key.endsWith(" GRAPHQL_AST_ELEMENT_ENTRY"));
     }
 
     private static List<String> unexplained(DSLContext dsl) {
@@ -135,7 +127,7 @@ class RulePlanGateTest {
     private static List<PartitionRead> reads(DSLContext dsl) {
         var keyWidths = RulePlans.keyWidths(dsl);
         var rules = RulePlans.rules(dsl);
-        assertThat(rules).as("the rule views").isNotEmpty();
+        assertThat(rules).as("the rules, views and files").isNotEmpty();
         return rules.stream()
             .flatMap(rule -> RulePlans.partitionReads(rule,
                 RulePlans.plan(dsl, rule, CapturedStore.GRAPH), keyWidths).stream())

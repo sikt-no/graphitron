@@ -1217,7 +1217,7 @@ COMMENT ON COLUMN graphql_ast_applied_argument_entry.name IS 'the name written h
 COMMENT ON COLUMN graphql_ast_applied_argument_entry.value_sdl IS 'the value exactly as written, in SDL. The decomposition of it is in graphql_ast_value_entry, one row per node of the expression, which is what a reader wanting the parts reads; this column is the whole literal in one string and is owed a removal once nothing reads it';
 CREATE INDEX graphql_ast_applied_argument_entry_parent_ix
   ON graphql_ast_applied_argument_entry (graph_name, source_name, parent_line, parent_column);
-COMMENT ON INDEX graphql_ast_applied_argument_entry_parent_ix IS 'A reader holding a directive application asks for its arguments, and the primary key, an argument''s own position, serves none of that. graphitron_call_context_key_rule asks it to find, from a contextArguments argument, the argument beside it that holds the call''s code reference.';
+COMMENT ON INDEX graphql_ast_applied_argument_entry_parent_ix IS 'A reader holding a directive application asks for its arguments, and the primary key, an argument''s own position, serves none of that. graphitron_call_context_key''s rule asks it to find, from a contextArguments argument, the argument beside it that holds the call''s code reference.';
 
 CREATE TABLE graphql_ast_value_entry (
   graph_name        VARCHAR NOT NULL,
@@ -1261,7 +1261,7 @@ COMMENT ON COLUMN graphql_ast_value_entry.kind IS 'which of the nine forms the p
 COMMENT ON COLUMN graphql_ast_value_entry.written_text IS 'the leaf''s text as the author wrote it, with a string''s quotes removed and nothing else interpreted: an int stays the digits, an enum stays the name, a boolean stays true or false. Null exactly for a list, an object and the null literal, which carry no text of their own. Not coerced to a type, because what a number means is a question for whoever anchors it against the argument''s declared type';
 CREATE INDEX graphql_ast_value_entry_holder_ix
   ON graphql_ast_value_entry (graph_name, source_name, holder_line, holder_column);
-COMMENT ON INDEX graphql_ast_value_entry_holder_ix IS 'A reader holding an applied argument asks for the values written in it, and the primary key, a value''s own position, serves none of that. graphitron_call_context_key_rule asks it of the code reference written beside a contextArguments list, and of the list itself, to find the call each element fills a parameter of.';
+COMMENT ON INDEX graphql_ast_value_entry_holder_ix IS 'A reader holding an applied argument asks for the values written in it, and the primary key, a value''s own position, serves none of that. graphitron_call_context_key''s rule asks it of the code reference written beside a contextArguments list, and of the list itself, to find the call each element fills a parameter of.';
 
 CREATE TABLE graphql_field (
   graph_name          VARCHAR NOT NULL,
@@ -2522,60 +2522,6 @@ COMMENT ON COLUMN graphitron_ast_code_reference_entry.argument_name IS 'the appl
 COMMENT ON COLUMN graphitron_ast_code_reference_entry.argument_index IS 'the reference''s index in its argument''s list, NULL where the argument is no list: the path element under @reference(path:), the field under @order(fields:), the route under @multitableReference(routes:)';
 COMMENT ON COLUMN graphitron_ast_code_reference_entry.path_index IS 'the reference''s index in a path below its argument, NULL where it sits in none: the condition in fields[1].path[0] is 0. An argument that is itself the path has its index as argument_index';
 
-CREATE VIEW graphitron_argmapping_site_rule
-  (graph_name, coordinate, directive_name, ordinal, owner, kind, element_kind,
-   source_name, source_line, source_column) AS
-SELECT v.graph_name, el.coordinate, da.name, gd.ordinal,
-       m.argument_name
-         || COALESCE('.' || CAST(m.argument_index AS VARCHAR), '')
-         || COALESCE('.path.' || CAST(m.path_index AS VARCHAR), ''),
-       CASE WHEN m.argument_index IS NULL THEN 'ROOT'
-            WHEN m.argument_name = 'path' THEN 'PATH_ELEMENT'
-            WHEN m.argument_name = 'fields' THEN 'ORDER_FIELD_PATH'
-            WHEN m.argument_name = 'routes' THEN 'ROUTE_PATH' END,
-       en.entry_kind, v.source_name, v.source_line, v.source_column
-  FROM (SELECT DISTINCT graph_name, source_name, source_line, source_column, argument_name,
-               argument_index, path_index
-          FROM graphitron_ast_argmapping_pair_entry) m
-  JOIN graphql_ast_value_entry v
-    ON v.graph_name = m.graph_name AND v.source_name = m.source_name
-   AND v.source_line = m.source_line AND v.source_column = m.source_column
-  -- The applied argument holding the string, at any depth, and the application it belongs to.
-  JOIN graphql_ast_entry arg
-    ON arg.graph_name = v.graph_name AND arg.source_name = v.source_name
-   AND arg.source_line = v.holder_line AND arg.source_column = v.holder_column
-  JOIN graphql_ast_directive_application_entry da
-    ON da.graph_name = arg.graph_name AND da.source_name = arg.source_name
-   AND da.source_line = arg.parent_line AND da.source_column = arg.parent_column
-  JOIN graphql_ast_entry an
-    ON an.graph_name = da.graph_name AND an.source_name = da.source_name
-   AND an.source_line = da.source_line AND an.source_column = da.source_column
-  JOIN graphql_ast_element_entry el
-    ON el.graph_name = an.graph_name AND el.source_name = an.source_name
-   AND el.source_line = an.parent_line AND el.source_column = an.parent_column
-  JOIN graphql_ast_entry en
-    ON en.graph_name = el.graph_name AND en.source_name = el.source_name
-   AND en.source_line = el.source_line AND en.source_column = el.source_column
-  -- The application anchored: where it was written names its element, directive and ordinal.
-  JOIN graphql_directive_application gd
-    ON gd.graph_name = da.graph_name AND gd.source_name = da.source_name
-   AND gd.source_line = da.source_line AND gd.source_column = da.source_column
-   AND gd.directive_name = da.name
- -- A method a fields element of an ordering names is refused, SORT_KEY_METHOD, so a mapping written
- -- on it sits nowhere anything reads.
- WHERE m.argument_index IS NULL OR m.argument_name <> 'fields' OR m.path_index IS NOT NULL;
-COMMENT ON VIEW graphitron_argmapping_site_rule IS 'One row the climb from a written argMapping to where it sits computes, in the shape graphitron_argmapping_site stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_argmapping_site, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.graph_name IS 'the graph_name of a row of this rule, which the anchor writes into graphitron_argmapping_site.graph_name';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.coordinate IS 'the coordinate of a row of this rule, which the anchor writes into graphitron_argmapping_site.coordinate';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.directive_name IS 'the directive_name of a row of this rule, which the anchor writes into graphitron_argmapping_site.directive_name';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.ordinal IS 'the ordinal of a row of this rule, which the anchor writes into graphitron_argmapping_site.ordinal';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.owner IS 'the owner of a row of this rule, which the anchor writes into graphitron_argmapping_site.owner';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.kind IS 'the kind of a row of this rule, which the anchor writes into graphitron_argmapping_site.kind';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.element_kind IS 'the element_kind of a row of this rule, which the anchor writes into graphitron_argmapping_site.element_kind';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.source_name IS 'the source_name of a row of this rule, which the anchor writes into graphitron_argmapping_site.source_name';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.source_line IS 'the source_line of a row of this rule, which the anchor writes into graphitron_argmapping_site.source_line';
--- COMMENT ON COLUMN graphitron_argmapping_site_rule.source_column IS 'the source_column of a row of this rule, which the anchor writes into graphitron_argmapping_site.source_column';
-
 CREATE TABLE graphitron_argmapping_site (
   graph_name       VARCHAR NOT NULL,
   coordinate       VARCHAR NOT NULL,
@@ -3814,19 +3760,6 @@ COMMENT ON COLUMN graphitron_voucher_member.type_name IS 'the issuing type';
 COMMENT ON COLUMN graphitron_voucher_member.field_name IS 'the absorbed field, as the transcription declares it';
 COMMENT ON COLUMN graphitron_voucher_member.coordinate IS 'the absorbed field''s coordinate, the key spelled out and generated from it, so nothing writes it; the authored element set anti-joins on it';
 
-CREATE VIEW graphitron_voucher_member_rule (graph_name, type_name, field_name) AS
-SELECT f.graph_name, f.type_name, f.field_name
-  FROM graphql_directive_application d
-  JOIN graphql_field_element f ON f.graph_name = d.graph_name AND f.type_name = d.coordinate
- WHERE d.directive_name = 'issue'
-   -- The name the voucher field is minted under: an authored field of it is refused at the @issue,
-   -- and stays the author's field rather than being sealed under the name of the thing sealing it.
-   AND f.field_name <> 'internalGraphitronVoucher';
-COMMENT ON VIEW graphitron_voucher_member_rule IS 'One voucher member the membership rule computes, in the shape graphitron_voucher_member stores: the rule itself, evaluated on demand rather than read off disk. For example the voucher-members stage writes this view''s rows for one graph into graphitron_voucher_member, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_voucher_member_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_voucher_member_rule.type_name IS 'the issuing type';
--- COMMENT ON COLUMN graphitron_voucher_member_rule.field_name IS 'the absorbed field';
-
 -- The voucher field Graphitron mints on a type marked @issue or @accept. An authored field of the name
 -- is refused at the marker rather than taken for the voucher, and keeps the coordinate, so the mint is
 -- withheld there; a type carrying both markers is refused at each, and given the issuing field.
@@ -3860,35 +3793,6 @@ COMMENT ON COLUMN graphitron_voucher_field.ordinal IS 'where the field sits amon
 COMMENT ON COLUMN graphitron_voucher_field.source_name IS 'the marker''s file, the first of the three columns naming its at sign, which is where the field''s binding claim is said to be written';
 COMMENT ON COLUMN graphitron_voucher_field.source_line IS 'the marker''s line';
 COMMENT ON COLUMN graphitron_voucher_field.source_column IS 'the marker''s column';
-
-CREATE VIEW graphitron_voucher_field_rule
-  (graph_name, type_name, field_name, role, ordinal, source_name, source_line, source_column) AS
-SELECT d.graph_name, d.coordinate, 'internalGraphitronVoucher',
-       CASE d.directive_name WHEN 'issue' THEN 'ISSUE' ELSE 'ACCEPT' END,
-       CAST(COALESCE((SELECT MAX(f.ordinal) + 1 FROM graphql_field f
-                       WHERE f.graph_name = d.graph_name AND f.type_name = d.coordinate), 0) AS INT),
-       d.source_name, d.source_line, d.source_column
-  FROM graphql_directive_application d
-  JOIN graphql_type_element t ON t.graph_name = d.graph_name AND t.type_name = d.coordinate
- WHERE d.directive_name IN ('issue', 'accept')
-   -- A type marked both, refused at each marker, is given the issuing one, which absorbs its fields.
-   AND (d.directive_name = 'issue'
-        OR NOT EXISTS (SELECT 1 FROM graphql_directive_application o
-                        WHERE o.graph_name = d.graph_name AND o.coordinate = d.coordinate
-                          AND o.directive_name = 'issue'))
-   -- An authored field of the name, refused at the marker, keeps the coordinate.
-   AND NOT EXISTS (SELECT 1 FROM graphql_field_element f
-                    WHERE f.graph_name = d.graph_name AND f.type_name = d.coordinate
-                      AND f.field_name = 'internalGraphitronVoucher');
-COMMENT ON VIEW graphitron_voucher_field_rule IS 'One voucher field the mint rule computes, in the shape graphitron_voucher_field stores: the rule itself, evaluated on demand rather than read off disk. For example the voucher-members stage writes this view''s rows for one graph into graphitron_voucher_field, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_voucher_field_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_voucher_field_rule.type_name IS 'the marked type';
--- COMMENT ON COLUMN graphitron_voucher_field_rule.field_name IS 'the minted field''s name';
--- COMMENT ON COLUMN graphitron_voucher_field_rule.role IS 'ISSUE or ACCEPT, by the marker';
--- COMMENT ON COLUMN graphitron_voucher_field_rule.ordinal IS 'after every field the author declared';
--- COMMENT ON COLUMN graphitron_voucher_field_rule.source_name IS 'the marker''s file';
--- COMMENT ON COLUMN graphitron_voucher_field_rule.source_line IS 'the marker''s line';
--- COMMENT ON COLUMN graphitron_voucher_field_rule.source_column IS 'the marker''s column';
 
 CREATE VIEW graphitron_element_authored (graph_name, coordinate, element_kind) AS
 SELECT e.graph_name, e.coordinate, e.element_kind
@@ -4407,20 +4311,6 @@ COMMENT ON COLUMN graphitron_field_target.wrapper_type_name IS 'the connection t
 COMMENT ON COLUMN graphitron_field_target.single_valued IS 'whether the field reads one row: TRUE where it is no list and returns no connection, or its type is a scalar or an enum; null where its named type is none the graph has. Which way a key from a table to itself is ridden turns on it, away from its declaring table for one row and toward it for many';
 COMMENT ON COLUMN graphitron_field_target.touched_at IS 'when the reading that derived this row ran. The reading finishes by deleting this graph''s rows carrying a different instant, which are the coordinates a rewriting moved off; a field the author removed takes its row with it through the cascade above, so the two together are what let a second reading of one store land on the first''s rows rather than meeting them on the key';
 
--- Whether a field returns many: a list, or a connection over its target. Both inputs are this field's
--- own, its list wrapper and the connection it was unwrapped from, so the answer is stated once here
--- at field grain rather than spelled again by each rule that asks it of a field or its occurrences.
-CREATE VIEW graphitron_field_many_rule (graph_name, type_name, field_name) AS
-SELECT ft.graph_name, ft.type_name, ft.field_name
-  FROM graphitron_field_target ft
-  JOIN graphitron_field f
-    ON f.graph_name = ft.graph_name AND f.type_name = ft.type_name AND f.field_name = ft.field_name
- WHERE f.is_list OR ft.wrapper_type_name IS NOT NULL;
-COMMENT ON VIEW graphitron_field_many_rule IS 'One row the many rule computes, in the shape graphitron_field_many stores: the rule itself, evaluated on demand rather than read off disk. For example the field-targets step inserts this view''s rows for one graph into graphitron_field_many, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_field_many_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into graphitron_field_many.graph_name';
--- COMMENT ON COLUMN graphitron_field_many_rule.type_name IS 'the type_name of a row of this rule, which the stage writes into graphitron_field_many.type_name';
--- COMMENT ON COLUMN graphitron_field_many_rule.field_name IS 'the field_name of a row of this rule, which the stage writes into graphitron_field_many.field_name';
-
 CREATE TABLE graphitron_field_many (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
@@ -4656,37 +4546,6 @@ COMMENT ON VIEW graphitron_occurrence_overridden_rule IS 'One row the overridden
 -- COMMENT ON COLUMN graphitron_occurrence_overridden_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into graphitron_occurrence_overridden.graph_name';
 -- COMMENT ON COLUMN graphitron_occurrence_overridden_rule.coordinate IS 'the coordinate of a row of this rule, which the stage writes into graphitron_occurrence_overridden.coordinate';
 
--- An argMapping entry binding a parameter to an argument path, under one occurrence of its call.
--- One pair of a written argMapping, named: the mapping's site and the parameter the pair binds, the
--- first written of two naming one parameter kept. The entry's position rides along for a defect.
-CREATE VIEW graphitron_argmapping_pair_rule
-  (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, bound_to,
-   source_name, source_line, source_column, position) AS
-SELECT s.graph_name, s.coordinate, s.directive_name, s.ordinal, s.owner, e.target_kind, e.target_name,
-       e.bound_to, e.source_name, e.source_line, e.source_column, e.position
-  FROM graphitron_ast_argmapping_pair_entry e
-  JOIN graphitron_argmapping_site s
-    ON s.graph_name = e.graph_name AND s.source_name = e.source_name
-   AND s.source_line = e.source_line AND s.source_column = e.source_column
- -- No entry of the same mapping names the parameter earlier.
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_ast_argmapping_pair_entry b
-                    WHERE b.graph_name = e.graph_name AND b.source_name = e.source_name
-                      AND b.source_line = e.source_line AND b.source_column = e.source_column
-                      AND b.target_kind = e.target_kind AND b.target_name = e.target_name
-                      AND b.position < e.position);
-COMMENT ON VIEW graphitron_argmapping_pair_rule IS 'One row the argMapping pair rule computes, in the shape graphitron_argmapping_pair stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_argmapping_pair, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.coordinate IS 'the element the mapping''s application is on';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.directive_name IS 'the mapping''s directive';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.ordinal IS 'its application''s ordinal';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.owner IS 'what the mapping is written under';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.target_name IS 'the parameter the pair binds';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.bound_to IS 'the right-hand side as written';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.source_name IS 'the file the mapping string was written in';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_argmapping_pair_rule.position IS 'the pair''s position in its mapping';
-
 CREATE TABLE graphitron_argmapping_pair (
   graph_name     VARCHAR   NOT NULL,
   coordinate     VARCHAR   NOT NULL,
@@ -4786,149 +4645,6 @@ COMMENT ON COLUMN graphitron_argmapping_step.step_coordinate IS 'the occurrence 
 COMMENT ON COLUMN graphitron_argmapping_step.repeats_own_name IS 'whether the head was the call''s own name rather than something it opens into';
 COMMENT ON COLUMN graphitron_argmapping_step.touched_at IS 'the reading that last wrote this row; the next step reads only this reading''s, and the sweep deletes the rows an older reading wrote';
 
--- The head. On a field it names one of the field's arguments; on an argument or an input field it
--- names a field of what that opens into, or the call's own name, which the coordinate's own name
--- wins where an input field shares it.
-CREATE VIEW graphitron_argmapping_step_head_rule
-  (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate,
-   consumed,
-   bound_to, segments, rest, step_coordinate, repeats_own_name) AS
--- A written argMapping entry binding a parameter to a path, under each occurrence of the field,
--- argument or input field its directive is written on. A path names arguments and input fields, or,
--- after an @outbox's $result, the fields of what the call returns. Any other sigil binds something
--- else, and a path element's mapping binds a table.
-WITH entry_call (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
-                 call_coordinate, call_name, call_kind, bound_to, segments, head, rest) AS (
-  SELECT p.graph_name, p.coordinate, p.directive_name, p.ordinal, p.owner, p.target_kind, p.target_name,
-         c.coordinate, c.name, c.kind, p.bound_to, p.path_segments, p.path_head, p.path_rest
-    FROM graphitron_argmapping_pair p
-    JOIN graphitron_argmapping_site s
-      ON s.graph_name = p.graph_name AND s.coordinate = p.coordinate
-     AND s.directive_name = p.directive_name AND s.ordinal = p.ordinal AND s.owner = p.owner
-    JOIN graphitron_occurrence c
-      ON c.graph_name = s.graph_name AND c.element_coordinate = s.coordinate
-   WHERE (p.bound_to NOT LIKE '$%'
-          OR (s.directive_name = 'outbox' AND p.bound_to LIKE '$result.%'))
-     AND s.directive_name IN ('service', 'routine', 'condition', 'outbox')
-     AND s.kind = 'ROOT'
-)
-SELECT e.graph_name, e.coordinate, e.directive_name, e.ordinal, e.owner, e.target_kind, e.target_name,
-       e.call_coordinate,
-       1, e.bound_to, e.segments, e.rest, o.coordinate, FALSE
-  FROM entry_call e
-  JOIN graphitron_occurrence o
-    ON o.graph_name = e.graph_name AND o.parent_coordinate = e.call_coordinate AND o.name = e.head
- WHERE e.bound_to NOT LIKE '$result.%'
-   AND ((e.call_kind = 'FIELD' AND o.kind = 'FIELD_ARGUMENT')
-        OR (e.call_kind <> 'FIELD' AND o.kind = 'INPUT_FIELD' AND e.head <> e.call_name))
-UNION ALL
--- A $result path's head is a field of what the call returns: the field under the call, or, where the
--- type it returns is bound to a table and so starts chains of its own, that type's field.
-SELECT e.graph_name, e.coordinate, e.directive_name, e.ordinal, e.owner, e.target_kind, e.target_name,
-       e.call_coordinate,
-       1, e.bound_to, e.segments, e.rest, o.coordinate, FALSE
-  FROM entry_call e
-  JOIN graphitron_occurrence o
-    ON o.graph_name = e.graph_name AND o.parent_coordinate = e.call_coordinate AND o.name = e.head
-   AND o.kind = 'FIELD'
- WHERE e.call_kind = 'FIELD' AND e.bound_to LIKE '$result.%'
-UNION ALL
-SELECT e.graph_name, e.coordinate, e.directive_name, e.ordinal, e.owner, e.target_kind, e.target_name,
-       e.call_coordinate,
-       1, e.bound_to, e.segments, e.rest, o.coordinate, FALSE
-  FROM entry_call e
-  JOIN graphitron_field cf ON cf.graph_name = e.graph_name AND cf.coordinate = e.coordinate
-  JOIN graphitron_field_target ct
-    ON ct.graph_name = cf.graph_name AND ct.type_name = cf.type_name AND ct.field_name = cf.field_name
-  JOIN graphitron_occurrence o
-    ON o.graph_name = e.graph_name AND o.element_coordinate = ct.target_type_name || '.' || e.head
-   AND o.parent_coordinate IS NULL AND o.kind = 'FIELD'
- WHERE e.call_kind = 'FIELD' AND e.bound_to LIKE '$result.%'
-UNION ALL
-SELECT e.graph_name, e.coordinate, e.directive_name, e.ordinal, e.owner, e.target_kind, e.target_name,
-       e.call_coordinate,
-       1, e.bound_to, e.segments, e.rest, e.call_coordinate, TRUE
-  FROM entry_call e
- WHERE e.call_kind <> 'FIELD' AND e.head = e.call_name;
-COMMENT ON VIEW graphitron_argmapping_step_head_rule IS 'One head step the argMapping step rule computes, in the shape graphitron_argmapping_step stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron assembly inserts this view''s rows for one graph into graphitron_argmapping_step at 1, before the next steps.';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.coordinate IS 'the pair''s coordinate';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.directive_name IS 'the pair''s directive_name';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.ordinal IS 'the pair''s ordinal';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.owner IS 'the pair''s owner';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.target_name IS 'the pair''s target_name';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.call_coordinate IS 'the call occurrence the path is taken under';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.consumed IS 'always 1';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.bound_to IS 'the right-hand side as written';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.segments IS 'how many dot-separated names it has';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.rest IS 'the names after the head';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.step_coordinate IS 'the occurrence the head reaches';
--- COMMENT ON COLUMN graphitron_argmapping_step_head_rule.repeats_own_name IS 'whether the head was the call''s own name';
-
--- Every later segment names an input field of what the step before reached: one step down from the
--- stored steps, with what the writer needs to take only this reading's at one count.
-CREATE VIEW graphitron_argmapping_step_next_rule
-  (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate,
-   consumed,
-   bound_to, segments, rest, step_coordinate, repeats_own_name, from_consumed, from_touched_at) AS
-SELECT s.graph_name, s.coordinate, s.directive_name, s.ordinal, s.owner, s.target_kind, s.target_name,
-       s.call_coordinate,
-       s.consumed + 1, s.bound_to, s.segments,
-       CASE WHEN POSITION('.' IN s.rest) = 0 THEN ''
-            ELSE SUBSTRING(s.rest, POSITION('.' IN s.rest) + 1) END,
-       o.coordinate, s.repeats_own_name, s.consumed, s.touched_at
-  FROM graphitron_argmapping_step s
-  JOIN graphitron_occurrence o
-    ON o.graph_name = s.graph_name AND o.parent_coordinate = s.step_coordinate
-   AND o.name = REGEXP_REPLACE(s.rest, '\..*$', '') AND o.kind = 'INPUT_FIELD'
- WHERE s.consumed < s.segments
-UNION ALL
--- After a $result head, each name is a field of what the field before returns, found as the head is.
-SELECT s.graph_name, s.coordinate, s.directive_name, s.ordinal, s.owner, s.target_kind, s.target_name,
-       s.call_coordinate,
-       s.consumed + 1, s.bound_to, s.segments,
-       CASE WHEN POSITION('.' IN s.rest) = 0 THEN ''
-            ELSE SUBSTRING(s.rest, POSITION('.' IN s.rest) + 1) END,
-       o.coordinate, s.repeats_own_name, s.consumed, s.touched_at
-  FROM graphitron_argmapping_step s
-  JOIN graphitron_occurrence o
-    ON o.graph_name = s.graph_name AND o.parent_coordinate = s.step_coordinate
-   AND o.name = REGEXP_REPLACE(s.rest, '\..*$', '') AND o.kind = 'FIELD'
- WHERE s.consumed < s.segments AND s.bound_to LIKE '$result.%'
-UNION ALL
-SELECT s.graph_name, s.coordinate, s.directive_name, s.ordinal, s.owner, s.target_kind, s.target_name,
-       s.call_coordinate,
-       s.consumed + 1, s.bound_to, s.segments,
-       CASE WHEN POSITION('.' IN s.rest) = 0 THEN ''
-            ELSE SUBSTRING(s.rest, POSITION('.' IN s.rest) + 1) END,
-       o.coordinate, s.repeats_own_name, s.consumed, s.touched_at
-  FROM graphitron_argmapping_step s
-  JOIN graphitron_occurrence so ON so.graph_name = s.graph_name AND so.coordinate = s.step_coordinate
-  JOIN graphitron_field sf ON sf.graph_name = so.graph_name AND sf.coordinate = so.element_coordinate
-  JOIN graphitron_field_target st
-    ON st.graph_name = sf.graph_name AND st.type_name = sf.type_name AND st.field_name = sf.field_name
-  JOIN graphitron_occurrence o
-    ON o.graph_name = s.graph_name
-   AND o.element_coordinate = st.target_type_name || '.' || REGEXP_REPLACE(s.rest, '\..*$', '')
-   AND o.parent_coordinate IS NULL AND o.kind = 'FIELD'
- WHERE s.consumed < s.segments AND s.bound_to LIKE '$result.%';
-COMMENT ON VIEW graphitron_argmapping_step_next_rule IS 'One next step the argMapping step rule computes from a stored step, in the shape graphitron_argmapping_step stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron assembly inserts this view''s rows for one graph and one count into graphitron_argmapping_step, a count at a time.';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.coordinate IS 'the pair''s coordinate';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.directive_name IS 'the pair''s directive_name';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.ordinal IS 'the pair''s ordinal';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.owner IS 'the pair''s owner';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.target_name IS 'the pair''s target_name';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.call_coordinate IS 'the call occurrence the path is taken under';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.consumed IS 'the names consumed with this step';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.bound_to IS 'the right-hand side as written';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.segments IS 'how many dot-separated names it has';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.rest IS 'the names not yet consumed';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.step_coordinate IS 'the occurrence this step reaches';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.repeats_own_name IS 'carried from the head';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.from_consumed IS 'the count of the stored step this one follows, which the writer pins';
--- COMMENT ON COLUMN graphitron_argmapping_step_next_rule.from_touched_at IS 'the instant of the stored step this one follows, which the writer pins to this reading';
-
 CREATE TABLE graphitron_argmapping_landing (
   graph_name         VARCHAR   NOT NULL,
   coordinate         VARCHAR   NOT NULL,
@@ -4978,131 +4694,6 @@ COMMENT ON COLUMN graphitron_argmapping_landing.touched_at IS 'the reading that 
 CREATE INDEX graphitron_argmapping_landing_landing_ix
   ON graphitron_argmapping_landing (graph_name, landing_coordinate);
 COMMENT ON INDEX graphitron_argmapping_landing_landing_ix IS 'A reader holding an occurrence asks whether an argMapping entry hands it to a call, by the occurrence''s coordinate, and the primary key, led by the entry, serves none of that.';
-
--- The argMapping landings stage's own defects, off the steps and landings it has just written over
--- the occurrences: a written path that lands under no occurrence of its call.
-CREATE VIEW graphitron_argmapping_landing_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-WITH
--- A written argMapping entry binding a parameter to an argument path, under each occurrence of the
--- field, argument or input field its directive is written on: the entries
--- graphitron_argmapping_step_head_rule takes, less the path's parts, which no arm here reads.
-entry_call (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
-            call_coordinate, bound_to, source_name, source_line, source_column, position) AS (
-  SELECT p.graph_name, p.coordinate, p.directive_name, p.ordinal, p.owner, p.target_kind,
-         p.target_name, c.coordinate, p.bound_to, p.source_name, p.source_line, p.source_column,
-         p.position
-    FROM graphitron_argmapping_pair p
-    JOIN graphitron_argmapping_site s
-      ON s.graph_name = p.graph_name AND s.coordinate = p.coordinate
-     AND s.directive_name = p.directive_name AND s.ordinal = p.ordinal AND s.owner = p.owner
-    JOIN graphitron_occurrence c
-      ON c.graph_name = s.graph_name AND c.element_coordinate = s.coordinate
-   WHERE (p.bound_to NOT LIKE '$%'
-          OR (s.directive_name = 'outbox' AND p.bound_to LIKE '$result.%'))
-     AND s.directive_name IN ('service', 'routine', 'condition', 'outbox')
-     AND s.kind = 'ROOT'
-),
-pair_defect (graph_name, source_name, source_line, source_column, position, code, detail) AS (
-  -- An argument path that does not land under some occurrence of its call. Where it stopped at an
-  -- input field of an input-object type that opens into nothing, the first-visit guard left it
-  -- unexpanded, its type being already on its chain, so the path goes on through a cycle, which is not
-  -- supported yet; otherwise a name in it names nothing. The detail is the path as written.
-  SELECT DISTINCT c.graph_name, c.source_name, c.source_line, c.source_column, c.position,
-         CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence r
-                             JOIN graphitron_field d
-                               ON d.graph_name = r.graph_name AND d.coordinate = r.element_coordinate
-                             JOIN graphitron_type t
-                               ON t.graph_name = d.graph_name AND t.type_name = d.named_type
-                              AND t.kind = 'INPUT_OBJECT'
-                            WHERE r.graph_name = f.graph_name AND r.coordinate = f.step_coordinate
-                              AND r.kind = 'INPUT_FIELD'
-                              AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence ch
-                                               WHERE ch.graph_name = r.graph_name
-                                                 AND ch.parent_coordinate = r.coordinate))
-              THEN 'ARGMAPPING_PATH_PAST_CYCLE' ELSE 'ARGMAPPING_PATH_UNRESOLVED' END,
-         c.bound_to
-    FROM entry_call c
-    LEFT JOIN graphitron_argmapping_step f
-      ON f.graph_name = c.graph_name AND f.coordinate = c.coordinate
-     AND f.directive_name = c.directive_name AND f.ordinal = c.ordinal AND f.owner = c.owner
-     AND f.target_kind = c.target_kind AND f.target_name = c.target_name AND f.call_coordinate = c.call_coordinate
-     AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_step d
-                      WHERE d.graph_name = f.graph_name AND d.coordinate = f.coordinate
-                        AND d.directive_name = f.directive_name AND d.ordinal = f.ordinal
-                        AND d.owner = f.owner AND d.target_kind = f.target_kind AND d.target_name = f.target_name
-                        AND d.call_coordinate = f.call_coordinate AND d.consumed > f.consumed)
-   WHERE NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
-                      WHERE l.graph_name = c.graph_name AND l.coordinate = c.coordinate
-                        AND l.directive_name = c.directive_name AND l.ordinal = c.ordinal
-                        AND l.owner = c.owner AND l.target_kind = c.target_kind AND l.target_name = c.target_name
-                        AND l.call_coordinate = c.call_coordinate)
-)
--- Each string one of whose entries a rule above refuses, once per code; the entries are
--- graphitron_argmapping_landing_entry_defect_pair_rule's rows, written under it.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR), 'argmapping-landings'
-  FROM pair_defect d;
-COMMENT ON VIEW graphitron_argmapping_landing_entry_defect_rule IS 'One row the argMapping landings stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example filter.nope on @routine at Actor.filmsNested gives one ARGMAPPING_PATH_UNRESOLVED row at the mapping string.';
-
--- The entries under the argMapping landings stage's path defects, which ArgMappingPairDefects
--- writes under the strings that stage's rule view raises from the same statement.
-CREATE VIEW graphitron_argmapping_landing_entry_defect_pair_rule
-  (graph_name, source_name, source_line, source_column, position, code, detail) AS
-WITH
--- A written argMapping entry binding a parameter to an argument path, under each occurrence of the
--- field, argument or input field its directive is written on: the entries
--- graphitron_argmapping_step_head_rule takes, less the path's parts, which no arm here reads.
-entry_call (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
-            call_coordinate, bound_to, source_name, source_line, source_column, position) AS (
-  SELECT p.graph_name, p.coordinate, p.directive_name, p.ordinal, p.owner, p.target_kind,
-         p.target_name, c.coordinate, p.bound_to, p.source_name, p.source_line, p.source_column,
-         p.position
-    FROM graphitron_argmapping_pair p
-    JOIN graphitron_argmapping_site s
-      ON s.graph_name = p.graph_name AND s.coordinate = p.coordinate
-     AND s.directive_name = p.directive_name AND s.ordinal = p.ordinal AND s.owner = p.owner
-    JOIN graphitron_occurrence c
-      ON c.graph_name = s.graph_name AND c.element_coordinate = s.coordinate
-   WHERE (p.bound_to NOT LIKE '$%'
-          OR (s.directive_name = 'outbox' AND p.bound_to LIKE '$result.%'))
-     AND s.directive_name IN ('service', 'routine', 'condition', 'outbox')
-     AND s.kind = 'ROOT'
-)
--- An argument path that does not land under some occurrence of its call. Where it stopped at an
--- input field of an input-object type that opens into nothing, the first-visit guard left it
--- unexpanded, its type being already on its chain, so the path goes on through a cycle, which is not
--- supported yet; otherwise a name in it names nothing. The detail is the path as written.
-SELECT DISTINCT c.graph_name, c.source_name, c.source_line, c.source_column, c.position,
-       CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence r
-                           JOIN graphitron_field d
-                             ON d.graph_name = r.graph_name AND d.coordinate = r.element_coordinate
-                           JOIN graphitron_type t
-                             ON t.graph_name = d.graph_name AND t.type_name = d.named_type
-                            AND t.kind = 'INPUT_OBJECT'
-                          WHERE r.graph_name = f.graph_name AND r.coordinate = f.step_coordinate
-                            AND r.kind = 'INPUT_FIELD'
-                            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence ch
-                                             WHERE ch.graph_name = r.graph_name
-                                               AND ch.parent_coordinate = r.coordinate))
-            THEN 'ARGMAPPING_PATH_PAST_CYCLE' ELSE 'ARGMAPPING_PATH_UNRESOLVED' END,
-       c.bound_to
-  FROM entry_call c
-  LEFT JOIN graphitron_argmapping_step f
-    ON f.graph_name = c.graph_name AND f.coordinate = c.coordinate
-   AND f.directive_name = c.directive_name AND f.ordinal = c.ordinal AND f.owner = c.owner
-   AND f.target_kind = c.target_kind AND f.target_name = c.target_name AND f.call_coordinate = c.call_coordinate
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_step d
-                    WHERE d.graph_name = f.graph_name AND d.coordinate = f.coordinate
-                      AND d.directive_name = f.directive_name AND d.ordinal = f.ordinal
-                      AND d.owner = f.owner AND d.target_kind = f.target_kind AND d.target_name = f.target_name
-                      AND d.call_coordinate = f.call_coordinate AND d.consumed > f.consumed)
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
-                    WHERE l.graph_name = c.graph_name AND l.coordinate = c.coordinate
-                      AND l.directive_name = c.directive_name AND l.ordinal = c.ordinal
-                      AND l.owner = c.owner AND l.target_kind = c.target_kind AND l.target_name = c.target_name
-                      AND l.call_coordinate = c.call_coordinate);
-COMMENT ON VIEW graphitron_argmapping_landing_entry_defect_pair_rule IS 'One row the argMapping landings stage''s entry-grain defect rule computes, in the shape graphitron_argmapping_pair_defect stores: the rule itself, evaluated on demand rather than read off disk. For example filter.nope on @routine at Actor.filmsNested gives one ARGMAPPING_PATH_UNRESOLVED row at that entry, its detail the path.';
 
 CREATE TABLE graphitron_fetcher (
   graph_name VARCHAR   NOT NULL,
@@ -5254,112 +4845,6 @@ COMMENT ON VIEW graphitron_producer_claim IS 'One producer claim a field has: on
 -- COMMENT ON COLUMN graphitron_producer_claim.source_line IS 'its line';
 -- COMMENT ON COLUMN graphitron_producer_claim.source_column IS 'its column';
 
--- What each field's written directives claim it runs, an application at a time, the first written
--- of two one claimer makes of one kind kept: an application none of its directive at its coordinate
--- was written before, an authored one before a minted one.
-CREATE VIEW graphitron_producer_claim_rule (graph_name, coordinate, kind, claimer, source_name,
-                                            source_line, source_column, element_graph_ref,
-                                            element_coordinate_ref) AS
-WITH claimed (graph_name, coordinate, kind, claimer, source_name, source_line, source_column) AS (
--- @service, wherever it is written.
-SELECT f.graph_name, f.coordinate, 'SERVICE', f.coordinate, da.source_name, da.source_line,
-       da.source_column
-  FROM graphitron_field f
-  JOIN graphitron_directive_application da
-    ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
-   AND da.directive_name = 'service'
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_directive_application e
-                    WHERE e.graph_name = da.graph_name AND e.coordinate = da.coordinate
-                      AND e.directive_name = da.directive_name
-                      AND ((e.source_name IS NOT NULL AND da.source_name IS NULL)
-                        OR (e.source_name, e.source_line, e.source_column)
-                           < (da.source_name, da.source_line, da.source_column)
-                        OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal)))
-UNION ALL
--- @routine on a query or mutation root field. Below a root a routine is a step of the field's path,
--- never a producer of its own, split or not (Alf, 2026-11-25): inline it is a lateral in the parent's
--- statement, and split, or as a child connection, the producer is the split's SELECT and the routine
--- the path's first step.
-SELECT f.graph_name, f.coordinate, 'ROUTINE', f.coordinate, da.source_name, da.source_line,
-       da.source_column
-  FROM graphitron_field f
-  JOIN graphitron_directive_application da
-    ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
-   AND da.directive_name = 'routine'
- WHERE EXISTS (SELECT 1 FROM graphql_root_operation ro
-                WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
-                  AND ro.operation IN ('QUERY', 'MUTATION'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application e
-                    WHERE e.graph_name = da.graph_name AND e.coordinate = da.coordinate
-                      AND e.directive_name = da.directive_name
-                      AND ((e.source_name IS NOT NULL AND da.source_name IS NULL)
-                        OR (e.source_name, e.source_line, e.source_column)
-                           < (da.source_name, da.source_line, da.source_column)
-                        OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal)))
-UNION ALL
--- @mutation on a mutation-root field, by the verb written: graphitron generates the write, so it
--- conflicts with a @service, whose author provides the code, whichever verb is written. A verb the
--- decode could not read is a WRITE, the generated write all the same.
-SELECT f.graph_name, f.coordinate,
-       CASE WHEN m.operation IN ('INSERT', 'UPDATE', 'DELETE', 'UPSERT') THEN m.operation
-            ELSE 'WRITE' END,
-       f.coordinate, da.source_name, da.source_line, da.source_column
-  FROM graphitron_field f
-  JOIN graphql_root_operation ro
-    ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name AND ro.operation = 'MUTATION'
-  JOIN graphitron_directive_application da
-    ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
-   AND da.directive_name = 'mutation'
-  LEFT JOIN graphitron_ast_mutation_entry m
-    ON m.graph_name = da.graph_name AND m.source_name = da.source_name
-   AND m.source_line = da.source_line AND m.source_column = da.source_column
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_directive_application e
-                    WHERE e.graph_name = da.graph_name AND e.coordinate = da.coordinate
-                      AND e.directive_name = da.directive_name
-                      AND ((e.source_name IS NOT NULL AND da.source_name IS NULL)
-                        OR (e.source_name, e.source_line, e.source_column)
-                           < (da.source_name, da.source_line, da.source_column)
-                        OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal)))
-UNION ALL
--- @lookupKey on an argument, at the query root or on a split child, where the argument's
--- application was written; inline below a root, the keys narrow the parent's statement and the
--- field reads.
-SELECT f.graph_name, f.coordinate, 'LOOKUP', a.coordinate, da.source_name, da.source_line,
-       da.source_column
-  FROM graphitron_field f
-  JOIN graphitron_argument a
-    ON a.graph_name = f.graph_name AND a.type_name = f.type_name AND a.field_name = f.field_name
-  JOIN graphitron_directive_application da
-    ON da.graph_name = a.graph_name AND da.coordinate = a.coordinate
-   AND da.directive_name = 'lookupKey'
- WHERE (EXISTS (SELECT 1 FROM graphql_root_operation ro
-                WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
-                  AND ro.operation = 'QUERY')
-    OR EXISTS (SELECT 1 FROM graphitron_directive_application s
-                WHERE s.graph_name = f.graph_name AND s.coordinate = f.coordinate
-                  AND s.directive_name = 'splitQuery'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application e
-                    WHERE e.graph_name = da.graph_name AND e.coordinate = da.coordinate
-                      AND e.directive_name = da.directive_name
-                      AND ((e.source_name IS NOT NULL AND da.source_name IS NULL)
-                        OR (e.source_name, e.source_line, e.source_column)
-                           < (da.source_name, da.source_line, da.source_column)
-                        OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal)))
-)
-SELECT graph_name, coordinate, kind, claimer, source_name, source_line, source_column, graph_name,
-       coordinate
-  FROM claimed;
-COMMENT ON VIEW graphitron_producer_claim_rule IS 'One producer claim the rule computes, in the shape graphitron_claim stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_claim, at the priority and under the stage ProducerClaims claims.';
--- COMMENT ON COLUMN graphitron_producer_claim_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_producer_claim_rule.coordinate IS 'the declared field claimed';
--- COMMENT ON COLUMN graphitron_producer_claim_rule.kind IS 'the graphitron_producer kind claimed';
--- COMMENT ON COLUMN graphitron_producer_claim_rule.claimer IS 'the field, or the argument for a LOOKUP';
--- COMMENT ON COLUMN graphitron_producer_claim_rule.source_name IS 'the file the first claim of the kind was written in';
--- COMMENT ON COLUMN graphitron_producer_claim_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_producer_claim_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_producer_claim_rule.element_graph_ref IS 'the graph, as the element reference';
--- COMMENT ON COLUMN graphitron_producer_claim_rule.element_coordinate_ref IS 'the field, as the element reference';
-
 -- What a binding claim names, beside the claim itself: the binding family's subtype of
 -- graphitron_claim, a row for every binding claim.
 CREATE TABLE graphitron_binding_claim (
@@ -5387,113 +4872,6 @@ COMMENT ON COLUMN graphitron_binding_claim.kind IS 'the graphitron_occurrence_bi
 COMMENT ON COLUMN graphitron_binding_claim.claimer IS 'the element whose fact implies the claim, the element itself for every claim written today; with the three columns before it, graphitron_claim''s key';
 COMMENT ON COLUMN graphitron_binding_claim.named IS 'what the claim names, as written: the column for COLUMN, the node type for NODE_ID. Null for a bare @nodeId, whose node type the binding infers, and for EXPRESSION';
 COMMENT ON COLUMN graphitron_binding_claim.target_name IS 'where a NODE_ID claim''s decoded value goes, as a @field(name:) beside the @nodeId writes it: the member of the class an occurrence binds into. Whether a target is meaningful depends on the occurrence''s source, so the claim states it and the reader judges it; null where no @field is written and on every other kind';
-
--- What each field, input field and argument's written directives claim it binds to. None of the
--- three directives repeats, so an element's one application of each is its ordinal 0; a refused
--- schema repeating one still claims once. An enum value's @field names the sort column its @order
--- reads, which binds no occurrence, and claims nothing here.
-CREATE VIEW graphitron_binding_claim_rule (graph_name, coordinate, kind, claimer, named,
-                                           target_name, source_name, source_line, source_column,
-                                           element_graph_ref, element_coordinate_ref) AS
-WITH claimed (graph_name, coordinate, kind, named, target_name, source_name, source_line,
-              source_column) AS (
--- @field(name:), the column written, where no @nodeId beside it makes the name the node id's
--- target instead.
-SELECT e.graph_name, e.coordinate, 'COLUMN', b.name_ref, CAST(NULL AS VARCHAR),
-       da.source_name, da.source_line, da.source_column
-  FROM graphitron_element e
-  JOIN graphitron_directive_application da
-    ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
-  LEFT JOIN graphitron_ast_binding_entry b
-    ON b.graph_name = da.graph_name AND b.source_name = da.source_name
-   AND b.source_line = da.source_line AND b.source_column = da.source_column
- WHERE e.element_kind IN ('FIELD', 'INPUT_FIELD', 'FIELD_ARGUMENT')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application nid
-                    WHERE nid.graph_name = e.graph_name AND nid.coordinate = e.coordinate
-                      AND nid.directive_name = 'nodeId' AND nid.ordinal = 0)
-UNION ALL
--- @nodeId, with the node type when one is written, and the @field(name:) beside it as the target
--- its decoded value goes to.
-SELECT e.graph_name, e.coordinate, 'NODE_ID', n.node_type_ref, t.name_ref,
-       da.source_name, da.source_line, da.source_column
-  FROM graphitron_element e
-  JOIN graphitron_directive_application da
-    ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
-  LEFT JOIN graphitron_ast_node_id_entry n
-    ON n.graph_name = da.graph_name AND n.source_name = da.source_name
-   AND n.source_line = da.source_line AND n.source_column = da.source_column
-  LEFT JOIN graphitron_directive_application fa
-    ON fa.graph_name = e.graph_name AND fa.coordinate = e.coordinate
-   AND fa.directive_name = 'field' AND fa.ordinal = 0
-  LEFT JOIN graphitron_ast_binding_entry t
-    ON t.graph_name = fa.graph_name AND t.source_name = fa.source_name
-   AND t.source_line = fa.source_line AND t.source_column = fa.source_column
- WHERE e.element_kind IN ('FIELD', 'INPUT_FIELD', 'FIELD_ARGUMENT')
-UNION ALL
--- @externalField, on an output field.
-SELECT e.graph_name, e.coordinate, 'EXPRESSION', CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       da.source_name, da.source_line, da.source_column
-  FROM graphitron_element e
-  JOIN graphitron_directive_application da
-    ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
-   AND da.directive_name = 'externalField' AND da.ordinal = 0
- WHERE e.element_kind = 'FIELD'
-UNION ALL
--- The voucher field minted on a type marked @issue or @accept: its value is the voucher, which
--- Graphitron computes on the issuing side and the representation carries on the accepting side,
--- never a column. Said to be written at the marker, since no author wrote the field.
-SELECT e.graph_name, e.coordinate, 'VOUCHER', CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       v.source_name, v.source_line, v.source_column
-  FROM graphitron_element e
-  JOIN graphitron_voucher_field v ON v.graph_name = e.graph_name AND v.coordinate = e.coordinate
- WHERE e.element_kind = 'FIELD'
-)
-SELECT graph_name, coordinate, kind, coordinate, named, target_name, source_name, source_line,
-       source_column, graph_name, coordinate
-  FROM claimed;
-COMMENT ON VIEW graphitron_binding_claim_rule IS 'One binding claim the rule computes, with what it names: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_claim and graphitron_binding_claim, at the priority and under the stage BindingClaims claims.';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.coordinate IS 'the declared element claiming';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.kind IS 'the graphitron_occurrence_binding kind claimed';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.claimer IS 'the element itself';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.named IS 'the column or node type the claim names';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.target_name IS 'where a node id''s decoded value goes';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.source_name IS 'the file the claim was written in';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.element_graph_ref IS 'the graph, as the element reference';
--- COMMENT ON COLUMN graphitron_binding_claim_rule.element_coordinate_ref IS 'the element, as the element reference';
-
--- What each type's written directives claim it stands for: rows of a table from @table, an error
--- its handlers fill from an exception from @error, a scalar bound to a constant from @scalarType and
--- a scalar Graphitron generates from @generatedScalar. A claim is what was written, whether or not it
--- resolves. None of the four repeats, so a type's one application of each is its ordinal 0,
--- whether written on its declaration or an extension; a refused schema repeating one still claims
--- once.
-CREATE VIEW graphitron_type_claim_rule (graph_name, coordinate, kind, claimer, source_name,
-                                        source_line, source_column, element_graph_ref,
-                                        element_coordinate_ref) AS
-SELECT e.graph_name, e.coordinate,
-       CASE da.directive_name WHEN 'table' THEN 'TABLE_TYPE' WHEN 'error' THEN 'ERROR_TYPE'
-                              WHEN 'scalarType' THEN 'SCALAR_TYPE' ELSE 'GENERATED_SCALAR' END,
-       e.coordinate, da.source_name, da.source_line, da.source_column, e.graph_name, e.coordinate
-  FROM graphitron_element e
-  JOIN graphitron_directive_application da
-    ON da.graph_name = e.graph_name AND da.coordinate = e.coordinate
-   AND da.directive_name IN ('table', 'error', 'scalarType', 'generatedScalar') AND da.ordinal = 0
- WHERE e.element_kind = 'NAMED_TYPE';
-COMMENT ON VIEW graphitron_type_claim_rule IS 'One type claim the rule computes, in the shape graphitron_claim stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_claim, at the priority and under the stage TypeClaims claims.';
--- COMMENT ON COLUMN graphitron_type_claim_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_type_claim_rule.coordinate IS 'the type claimed for';
--- COMMENT ON COLUMN graphitron_type_claim_rule.kind IS 'TABLE_TYPE, ERROR_TYPE, SCALAR_TYPE or GENERATED_SCALAR';
--- COMMENT ON COLUMN graphitron_type_claim_rule.claimer IS 'the type itself';
--- COMMENT ON COLUMN graphitron_type_claim_rule.source_name IS 'the file the first application was written in';
--- COMMENT ON COLUMN graphitron_type_claim_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_type_claim_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_type_claim_rule.element_graph_ref IS 'the graph, as the element reference';
--- COMMENT ON COLUMN graphitron_type_claim_rule.element_coordinate_ref IS 'the type, as the element reference';
 
 -- ==== SQL catalog facts ===========================================================
 -- What the consumer's database declares, in SQL's vocabulary. jOOQ's generated model is the
@@ -5738,7 +5116,7 @@ COMMENT ON COLUMN sql_constraint.constraint_name_upper IS 'the upper-cased form 
 COMMENT ON COLUMN sql_constraint.jooq_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against the name half of an authored key reference, eligible only where no SQL constraint name answers it. NULL where jooq_name is, which is the constraint that resolves to no constant and therefore matches no reference. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_constraint on its key rather than by having it forwarded through a derived view';
 COMMENT ON COLUMN sql_constraint.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 CREATE INDEX sql_constraint_name_upper_ix ON sql_constraint (constraint_name_upper, source_name);
-COMMENT ON INDEX sql_constraint_name_upper_ix IS 'A written key meets the catalog by its folded SQL name, the primary key leading with the source and the table and so serving none of it. Measured on a sis capture of 2026-10-21, 453 key elements against 1737 constraints: graphitron_path_element_key_rule took 0.6 to 1.7 s with no index here and 8 to 80 ms with this one and its jOOQ-name sibling.';
+COMMENT ON INDEX sql_constraint_name_upper_ix IS 'A written key meets the catalog by its folded SQL name, the primary key leading with the source and the table and so serving none of it. Measured on a sis capture of 2026-10-21, 453 key elements against 1737 constraints: graphitron_path_element_key''s rule took 0.6 to 1.7 s with no index here and 8 to 80 ms with this one and its jOOQ-name sibling.';
 CREATE INDEX sql_constraint_jooq_name_upper_ix ON sql_constraint (jooq_name_upper, source_name);
 COMMENT ON INDEX sql_constraint_jooq_name_upper_ix IS 'The same match by the folded Keys constant, which a written key falls back to where no SQL name answers it, and which opptak writes for most of its keys.';
 
@@ -6239,15 +5617,6 @@ COMMENT ON COLUMN graphitron_node_table.node_count IS 'how many of the graph''s 
 COMMENT ON COLUMN graphitron_node_table.node_type_name IS 'the node, where it is the only one over the table, and null where several are, so the one node over a table is a lookup rather than a count and a second probe for another node';
 COMMENT ON COLUMN graphitron_node_table.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
-CREATE VIEW graphitron_node_table_rule
-  (graph_name, table_source_name, table_schema, table_name, node_count, node_type_name) AS
-SELECT b.graph_name, b.table_source_name, b.table_schema, b.table_name, CAST(COUNT(*) AS INT),
-       CASE WHEN COUNT(*) = 1 THEN MIN(n.type_name) END
-  FROM graphitron_tabletype b
-  JOIN graphitron_node n ON n.graph_name = b.graph_name AND n.type_name = b.type_name
- GROUP BY b.graph_name, b.table_source_name, b.table_schema, b.table_name;
-COMMENT ON VIEW graphitron_node_table_rule IS 'A table at least one node of a graph declares itself over: one row per graph and table, with how many nodes do and, where one alone does, which, in the shape graphitron_node_table stores. For example a film table only Film is bound to draws (film, 1, Film).';
-
 -- A @nodeId whose typeName: names an interface or union that is no node itself: an id of several
 -- node types, decoded per member. Stated once at the claim, which names the type, so the decode
 -- shape and the container defects ask one relation rather than each joining the type and the node
@@ -6269,17 +5638,6 @@ COMMENT ON COLUMN graphitron_binding_claim_container.coordinate IS 'the declared
 COMMENT ON COLUMN graphitron_binding_claim_container.kind IS 'always NODE_ID, pinned so the foreign key holds the row to a node id claim';
 COMMENT ON COLUMN graphitron_binding_claim_container.claimer IS 'the element itself';
 COMMENT ON COLUMN graphitron_binding_claim_container.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
-
-CREATE VIEW graphitron_binding_claim_container_rule
-  (graph_name, coordinate, kind, claimer) AS
-SELECT cl.graph_name, cl.coordinate, cl.kind, cl.claimer
-  FROM graphitron_binding_claim cl
-  JOIN graphitron_type t
-    ON t.graph_name = cl.graph_name AND t.type_name = cl.named AND t.kind IN ('INTERFACE', 'UNION')
- WHERE cl.kind = 'NODE_ID'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_node n
-                    WHERE n.graph_name = cl.graph_name AND n.type_name = cl.named);
-COMMENT ON VIEW graphitron_binding_claim_container_rule IS 'A @nodeId naming an interface or union that is no node type itself: one row per NODE_ID binding claim naming one, the claim naming the type, in the shape graphitron_binding_claim_container stores. For example an argument carrying @nodeId(typeName: "AddressOccupant"), a union of Customer and Staff, has a row, and one naming Film has none.';
 
 CREATE TABLE graphitron_node_keycolumn (
   graph_name        VARCHAR NOT NULL,
@@ -6632,7 +5990,7 @@ COMMENT ON COLUMN code_read_slot.slot_name IS 'the name @field(name:) resolves a
 COMMENT ON COLUMN code_read_slot.origin IS 'RECORD_COMPONENT or BEAN_ACCESSOR, which is a fact about the offering class rather than the member: a class takes exactly one arm, chosen by its declared form, so a record answers with its components and anything else with its getters. Carried because two readers turn on it, one choosing where a go-to-definition lands and one choosing the noun a diagnostic uses';
 COMMENT ON COLUMN code_read_slot.touched_at IS 'when the reading that produced this row ran; swept with the accessor it hangs on';
 CREATE INDEX code_read_slot_name_ix ON code_read_slot (source_name, slot_name);
-COMMENT ON INDEX code_read_slot_name_ix IS 'The slot name is a join key rather than a filter, graphitron_type_backing_rule''s hop matching every coordinate in a graph against every slot a source offers without binding a class first, so the answer is a product and the name is the only thing narrowing it. The primary key leads with the class and cannot serve that, and the same access without an index on the name was measured in minutes rather than seconds on the relation this replaces.';
+COMMENT ON INDEX code_read_slot_name_ix IS 'The slot name is a join key rather than a filter, graphitron_type_backing''s rule''s hop matching every coordinate in a graph against every slot a source offers without binding a class first, so the answer is a product and the name is the only thing narrowing it. The primary key leads with the class and cannot serve that, and the same access without an index on the name was measured in minutes rather than seconds on the relation this replaces.';
 CREATE INDEX code_read_slot_class_ix ON code_read_slot (class_name, slot_name);
 COMMENT ON INDEX code_read_slot_class_ix IS 'Serves a read naming the class and the member it asks about, which the language server''s goto-definition on a member declaration is: DeclarationFacts reads the slots of the declaration''s backing classes, joining each to its slots by class and name, which code_read_slot_name_ix, leading on the source, cannot serve. Measured on SurfaceScanCountTest''s fixture once the platform''s throwables offer their slots, goto-definition on a member declaration name: 2,038 scans without it, 545 with it, against a ceiling of 900.';
 
@@ -6737,7 +6095,7 @@ COMMENT ON COLUMN code_write_slot.element_class IS 'the class the member takes o
 COMMENT ON COLUMN code_write_slot.delivery IS 'how the member takes that class, on code_method_parameter.delivery'' terms; NULL with the element beside it';
 COMMENT ON COLUMN code_write_slot.touched_at IS 'when the reading that produced this row ran; swept with the construction it hangs on';
 CREATE INDEX code_write_slot_name_ix ON code_write_slot (source_name, slot_name);
-COMMENT ON INDEX code_write_slot_name_ix IS 'The read side''s index, for the same access and the same reason: graphitron_type_backing_rule''s hop matches every input coordinate in a graph against every member a source can fill, without binding a class first, so the answer is a product and the name is the only thing narrowing it. The primary key leads with the class and the foreign key with the entry, and neither can serve that. Measured rather than assumed: on a corpus of five thousand fillable members, the arm without this index scanned two and a half million rows against the read arm''s twenty thousand, the planner falling back to the foreign key''s own index and filtering the name per row. Both arms took about the same wall clock, which is why the plan is what says this is needed and the clock is not.';
+COMMENT ON INDEX code_write_slot_name_ix IS 'The read side''s index, for the same access and the same reason: graphitron_type_backing''s rule''s hop matches every input coordinate in a graph against every member a source can fill, without binding a class first, so the answer is a product and the name is the only thing narrowing it. The primary key leads with the class and the foreign key with the entry, and neither can serve that. Measured rather than assumed: on a corpus of five thousand fillable members, the arm without this index scanned two and a half million rows against the read arm''s twenty thousand, the planner falling back to the foreign key''s own index and filtering the name per row. Both arms took about the same wall clock, which is why the plan is what says this is needed and the clock is not.';
 
 CREATE TABLE code_method_exception (
   source_name     VARCHAR NOT NULL,
@@ -7153,52 +6511,6 @@ COMMENT ON COLUMN graphitron_path_element_key.constraint_name IS 'the key''s SQL
 COMMENT ON COLUMN graphitron_path_element_key.matched_by IS 'which name the written spelling matched: SQL_NAME, the key''s SQL name, or JOOQ_NAME, the generated Keys constant, which answers only where no SQL name in the graph''s catalogs does. The editor and the MCP server say which an author wrote';
 COMMENT ON COLUMN graphitron_path_element_key.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
 
-CREATE VIEW graphitron_path_element_key_rule
-  (graph_name, source_name, source_line, source_column,
-   constraint_source_name, constraint_schema, constraint_table, constraint_name, matched_by) AS
--- The generator's precedence: a written name is a key's SQL name wherever one in the graph's
--- catalogs answers it, and only where none does is it the generated Keys constant. A schema written
--- before the name binds the schema of the table holding the key, after that choice and never
--- instead of it. Both sides are stored folded columns, so each match is an equality.
-SELECT k.graph_name, k.source_name, k.source_line, k.source_column,
-       c.source_name, c.table_schema, c.table_name, c.constraint_name, 'SQL_NAME'
-  FROM graphitron_ast_reference_key_step_entry k
-  JOIN store_graph_source m ON m.graph_name = k.graph_name
-  JOIN sql_constraint c
-    ON c.source_name = m.source_name AND c.constraint_name_upper = k.key_ref_name_part_upper
-  JOIN sql_referential_constraint rc
-    ON rc.source_name = c.source_name AND rc.table_schema = c.table_schema
-   AND rc.table_name = c.table_name AND rc.constraint_name = c.constraint_name
- WHERE k.key_ref_namespace_part_upper IS NULL OR c.table_schema_upper = k.key_ref_namespace_part_upper
-UNION ALL
-SELECT k.graph_name, k.source_name, k.source_line, k.source_column,
-       c.source_name, c.table_schema, c.table_name, c.constraint_name, 'JOOQ_NAME'
-  FROM graphitron_ast_reference_key_step_entry k
-  JOIN store_graph_source m ON m.graph_name = k.graph_name
-  JOIN sql_constraint c
-    ON c.source_name = m.source_name AND c.jooq_name_upper = k.key_ref_name_part_upper
-  JOIN sql_referential_constraint rc
-    ON rc.source_name = c.source_name AND rc.table_schema = c.table_schema
-   AND rc.table_name = c.table_name AND rc.constraint_name = c.constraint_name
- WHERE (k.key_ref_namespace_part_upper IS NULL OR c.table_schema_upper = k.key_ref_namespace_part_upper)
-   AND NOT EXISTS (SELECT 1 FROM sql_constraint s
-                     JOIN sql_referential_constraint src
-                       ON src.source_name = s.source_name AND src.table_schema = s.table_schema
-                      AND src.table_name = s.table_name AND src.constraint_name = s.constraint_name
-                     JOIN store_graph_source sm ON sm.source_name = s.source_name
-                    WHERE sm.graph_name = k.graph_name
-                      AND s.constraint_name_upper = k.key_ref_name_part_upper);
-COMMENT ON VIEW graphitron_path_element_key_rule IS 'One row the path element key rule computes, in the shape graphitron_path_element_key stores: the rule itself, evaluated on demand rather than read off disk. For example a capture inserts this view''s rows for one graph into graphitron_path_element_key, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.';
--- COMMENT ON COLUMN graphitron_path_element_key_rule.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
--- COMMENT ON COLUMN graphitron_path_element_key_rule.source_name IS 'the file the element was written in';
--- COMMENT ON COLUMN graphitron_path_element_key_rule.source_line IS 'the element''s source line';
--- COMMENT ON COLUMN graphitron_path_element_key_rule.source_column IS 'the element''s source column';
--- COMMENT ON COLUMN graphitron_path_element_key_rule.constraint_source_name IS 'the catalog partition of the table holding the candidate key';
--- COMMENT ON COLUMN graphitron_path_element_key_rule.constraint_schema IS 'the SQL schema of that table';
--- COMMENT ON COLUMN graphitron_path_element_key_rule.constraint_table IS 'the table holding the candidate key';
--- COMMENT ON COLUMN graphitron_path_element_key_rule.constraint_name IS 'the candidate key''s SQL name';
--- COMMENT ON COLUMN graphitron_path_element_key_rule.matched_by IS 'SQL_NAME or JOOQ_NAME, the arm that matched the spelling';
-
 CREATE TABLE graphitron_path_element_primary_key (
   graph_name        VARCHAR NOT NULL,
   source_name       VARCHAR NOT NULL,
@@ -7230,51 +6542,6 @@ COMMENT ON COLUMN graphitron_path_element_primary_key.table_name IS 'the table w
 COMMENT ON COLUMN graphitron_path_element_primary_key.matched_by IS 'which name the written spelling matched: SQL_NAME, the key''s SQL name, or JOOQ_NAME, the generated Keys constant, which answers only where no primary key''s SQL name in the graph''s catalogs does. The editor and the MCP server say which an author wrote';
 COMMENT ON COLUMN graphitron_path_element_primary_key.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
 
-CREATE VIEW graphitron_path_element_primary_key_rule
-  (graph_name, source_name, source_line, source_column,
-   table_source_name, table_schema, table_name, matched_by) AS
--- The precedence graphitron_path_element_key_rule states for a foreign key, over primary keys: a
--- written name is a primary key's SQL name wherever one in the graph's catalogs answers it, and only
--- where none does is it the generated Keys constant. A schema written before the name binds the
--- schema of the key's table.
-SELECT k.graph_name, k.source_name, k.source_line, k.source_column,
-       p.source_name, p.table_schema, p.table_name, 'SQL_NAME'
-  FROM graphitron_ast_reference_key_step_entry k
-  JOIN store_graph_source m ON m.graph_name = k.graph_name
-  JOIN sql_constraint c
-    ON c.source_name = m.source_name AND c.constraint_name_upper = k.key_ref_name_part_upper
-  JOIN sql_primary_key p
-    ON p.source_name = c.source_name AND p.table_schema = c.table_schema
-   AND p.table_name = c.table_name AND p.constraint_name = c.constraint_name
- WHERE k.key_ref_namespace_part_upper IS NULL OR c.table_schema_upper = k.key_ref_namespace_part_upper
-UNION ALL
-SELECT k.graph_name, k.source_name, k.source_line, k.source_column,
-       p.source_name, p.table_schema, p.table_name, 'JOOQ_NAME'
-  FROM graphitron_ast_reference_key_step_entry k
-  JOIN store_graph_source m ON m.graph_name = k.graph_name
-  JOIN sql_constraint c
-    ON c.source_name = m.source_name AND c.jooq_name_upper = k.key_ref_name_part_upper
-  JOIN sql_primary_key p
-    ON p.source_name = c.source_name AND p.table_schema = c.table_schema
-   AND p.table_name = c.table_name AND p.constraint_name = c.constraint_name
- WHERE (k.key_ref_namespace_part_upper IS NULL OR c.table_schema_upper = k.key_ref_namespace_part_upper)
-   AND NOT EXISTS (SELECT 1 FROM sql_constraint s
-                     JOIN sql_primary_key sp
-                       ON sp.source_name = s.source_name AND sp.table_schema = s.table_schema
-                      AND sp.table_name = s.table_name AND sp.constraint_name = s.constraint_name
-                     JOIN store_graph_source sm ON sm.source_name = s.source_name
-                    WHERE sm.graph_name = k.graph_name
-                      AND s.constraint_name_upper = k.key_ref_name_part_upper);
-COMMENT ON VIEW graphitron_path_element_primary_key_rule IS 'One row the path element primary key rule computes, in the shape graphitron_path_element_primary_key stores: the rule itself, evaluated on demand rather than read off disk. For example a capture inserts this view''s rows for one graph into graphitron_path_element_primary_key, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.';
--- COMMENT ON COLUMN graphitron_path_element_primary_key_rule.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
--- COMMENT ON COLUMN graphitron_path_element_primary_key_rule.source_name IS 'the file the element was written in';
--- COMMENT ON COLUMN graphitron_path_element_primary_key_rule.source_line IS 'the element''s source line';
--- COMMENT ON COLUMN graphitron_path_element_primary_key_rule.source_column IS 'the element''s source column';
--- COMMENT ON COLUMN graphitron_path_element_primary_key_rule.table_source_name IS 'the catalog partition of the table whose primary key the element names';
--- COMMENT ON COLUMN graphitron_path_element_primary_key_rule.table_schema IS 'the SQL schema of that table';
--- COMMENT ON COLUMN graphitron_path_element_primary_key_rule.table_name IS 'the table whose primary key the element names';
--- COMMENT ON COLUMN graphitron_path_element_primary_key_rule.matched_by IS 'SQL_NAME or JOOQ_NAME, the arm that matched the spelling';
-
 CREATE TABLE graphitron_path_element_table (
   graph_name        VARCHAR NOT NULL,
   source_name       VARCHAR NOT NULL,
@@ -7301,27 +6568,6 @@ COMMENT ON COLUMN graphitron_path_element_table.table_source_name IS 'the named 
 COMMENT ON COLUMN graphitron_path_element_table.table_schema IS 'the named table''s SQL schema';
 COMMENT ON COLUMN graphitron_path_element_table.table_name IS 'the named table''s SQL name. With the two columns before it, sql_table''s key';
 COMMENT ON COLUMN graphitron_path_element_table.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
-
-CREATE VIEW graphitron_path_element_table_rule
-  (graph_name, source_name, source_line, source_column,
-   table_source_name, table_schema, table_name) AS
--- A qualified name binds the schema and the name; an unqualified one, whose namespace half is null,
--- matches on its name in any of the graph's catalogs. Both sides are stored folded columns.
-SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
-       st.source_name, st.table_schema, st.table_name
-  FROM graphitron_ast_reference_table_step_entry t
-  JOIN store_graph_source m ON m.graph_name = t.graph_name
-  JOIN sql_table st
-    ON st.source_name = m.source_name AND st.table_name_upper = t.table_ref_name_part_upper
- WHERE t.table_ref_namespace_part_upper IS NULL OR st.table_schema_upper = t.table_ref_namespace_part_upper;
-COMMENT ON VIEW graphitron_path_element_table_rule IS 'One row the path element table rule computes, in the shape graphitron_path_element_table stores: the rule itself, evaluated on demand rather than read off disk. For example a capture inserts this view''s rows for one graph into graphitron_path_element_table, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.';
--- COMMENT ON COLUMN graphitron_path_element_table_rule.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
--- COMMENT ON COLUMN graphitron_path_element_table_rule.source_name IS 'the file the element was written in';
--- COMMENT ON COLUMN graphitron_path_element_table_rule.source_line IS 'the element''s source line';
--- COMMENT ON COLUMN graphitron_path_element_table_rule.source_column IS 'the element''s source column';
--- COMMENT ON COLUMN graphitron_path_element_table_rule.table_source_name IS 'the candidate table''s catalog partition';
--- COMMENT ON COLUMN graphitron_path_element_table_rule.table_schema IS 'the candidate table''s SQL schema';
--- COMMENT ON COLUMN graphitron_path_element_table_rule.table_name IS 'the candidate table''s SQL name';
 
 CREATE TABLE graphitron_path_element_method (
   graph_name         VARCHAR NOT NULL,
@@ -7352,27 +6598,6 @@ COMMENT ON COLUMN graphitron_path_element_method.method_name IS 'the method';
 COMMENT ON COLUMN graphitron_path_element_method.method_descriptor IS 'the method''s descriptor, telling overloads apart. With the three columns before it, code_condition_method''s key';
 COMMENT ON COLUMN graphitron_path_element_method.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
 
-CREATE VIEW graphitron_path_element_method_rule
-  (graph_name, source_name, source_line, source_column,
-   method_source_name, method_class_name, method_name, method_descriptor) AS
--- The class and method as written, among the condition methods of the class the graph resolves the
--- name to; an element naming no class or no method names nothing.
-SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
-       cm.source_name, cm.class_name, cm.method_name, cm.descriptor
-  FROM graphitron_ast_reference_condition_step_entry c
-  JOIN code_graph_class m ON m.graph_name = c.graph_name AND m.class_name = c.class_name
-  JOIN code_condition_method cm
-    ON cm.source_name = m.source_name AND cm.class_name = m.class_name AND cm.method_name = c.method;
-COMMENT ON VIEW graphitron_path_element_method_rule IS 'One row the path element method rule computes, in the shape graphitron_path_element_method stores: the rule itself, evaluated on demand rather than read off disk. For example a capture inserts this view''s rows for one graph into graphitron_path_element_method, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.';
--- COMMENT ON COLUMN graphitron_path_element_method_rule.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
--- COMMENT ON COLUMN graphitron_path_element_method_rule.source_name IS 'the file the element was written in';
--- COMMENT ON COLUMN graphitron_path_element_method_rule.source_line IS 'the element''s source line';
--- COMMENT ON COLUMN graphitron_path_element_method_rule.source_column IS 'the element''s source column';
--- COMMENT ON COLUMN graphitron_path_element_method_rule.method_source_name IS 'the candidate method''s classpath entry';
--- COMMENT ON COLUMN graphitron_path_element_method_rule.method_class_name IS 'the class declaring the candidate method';
--- COMMENT ON COLUMN graphitron_path_element_method_rule.method_name IS 'the candidate method';
--- COMMENT ON COLUMN graphitron_path_element_method_rule.method_descriptor IS 'the candidate method''s descriptor';
-
 CREATE TABLE graphitron_path_element_routine (
   graph_name          VARCHAR NOT NULL,
   source_name         VARCHAR NOT NULL,
@@ -7400,29 +6625,6 @@ COMMENT ON COLUMN graphitron_path_element_routine.table_schema IS 'the named rou
 COMMENT ON COLUMN graphitron_path_element_routine.routine_name IS 'the named routine''s SQL name. With the two columns before it, sql_routine''s key, which the function''s row in sql_table shares';
 COMMENT ON COLUMN graphitron_path_element_routine.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
 
-CREATE VIEW graphitron_path_element_routine_rule
-  (graph_name, source_name, source_line, source_column,
-   routine_source_name, table_schema, routine_name) AS
--- The routine name meets the graph's catalogs as a written table name does, a routine with no
--- generated call naming nothing the generator could call.
-SELECT r.graph_name, r.source_name, r.source_line, r.source_column,
-       sr.source_name, sr.table_schema, sr.routine_name
-  FROM graphitron_ast_routine_entry r
-  JOIN graphitron_spelled_table s
-    ON s.graph_name = r.graph_name AND s.spelling = r.routine_ref
-  JOIN sql_routine sr
-    ON sr.source_name = s.table_source_name AND sr.table_schema = s.table_schema
-   AND sr.routine_name = s.table_name
- WHERE sr.routines_class_fqn IS NOT NULL;
-COMMENT ON VIEW graphitron_path_element_routine_rule IS 'One row the path element routine rule computes, in the shape graphitron_path_element_routine stores: the rule itself, evaluated on demand rather than read off disk. For example a capture inserts this view''s rows for one graph into graphitron_path_element_routine, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.';
--- COMMENT ON COLUMN graphitron_path_element_routine_rule.graph_name IS 'the owning graph''s partition, carried from the element''s entry';
--- COMMENT ON COLUMN graphitron_path_element_routine_rule.source_name IS 'the file the element was written in';
--- COMMENT ON COLUMN graphitron_path_element_routine_rule.source_line IS 'the element''s source line';
--- COMMENT ON COLUMN graphitron_path_element_routine_rule.source_column IS 'the element''s source column';
--- COMMENT ON COLUMN graphitron_path_element_routine_rule.routine_source_name IS 'the candidate routine''s catalog partition';
--- COMMENT ON COLUMN graphitron_path_element_routine_rule.table_schema IS 'the candidate routine''s SQL schema';
--- COMMENT ON COLUMN graphitron_path_element_routine_rule.routine_name IS 'the candidate routine''s SQL name';
-
 CREATE TABLE graphitron_routine_result (
   graph_name        VARCHAR NOT NULL,
   type_name         VARCHAR NOT NULL,
@@ -7449,50 +6651,6 @@ COMMENT ON COLUMN graphitron_routine_result.table_source_name IS 'the function''
 COMMENT ON COLUMN graphitron_routine_result.table_schema IS 'the function''s SQL schema';
 COMMENT ON COLUMN graphitron_routine_result.table_name IS 'the function''s name: with the two columns before it, the key of its FUNCTION row in sql_table, which no type is bound to';
 COMMENT ON COLUMN graphitron_routine_result.touched_at IS 'when the reading that last found this row ran: the mark the sweep reads, so a field whose path no longer ends on a @routine goes';
-
-CREATE VIEW graphitron_routine_result_rule
-  (graph_name, type_name, field_name, target_type_name,
-   table_source_name, table_schema, table_name) AS
--- The function a field's path ends on, where its last written element is a @routine naming one
--- routine: the rows of the type it returns are that function's result. A write's routine is not one,
--- its payload holding an object as any write's does. The declaration read is the one graphql_field
--- anchored, so a field declared twice is read once.
-SELECT gf.graph_name, gf.type_name, gf.field_name, ft.target_type_name,
-       fn.source_name, fn.table_schema, fn.table_name
-  FROM graphql_field gf
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = gf.graph_name AND ft.type_name = gf.type_name AND ft.field_name = gf.field_name
-  JOIN graphitron_ast_field_path_entry e
-    ON e.graph_name = gf.graph_name AND e.source_name = gf.source_name
-   AND e.field_line = gf.source_line AND e.field_column = gf.source_column
-  JOIN graphitron_path_element_routine er
-    ON er.graph_name = e.graph_name AND er.source_name = e.source_name
-   AND er.source_line = e.element_line AND er.source_column = e.element_column
-  JOIN sql_table fn
-    ON fn.source_name = er.routine_source_name AND fn.table_schema = er.table_schema
-   AND fn.table_name = er.routine_name
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_ast_field_path_entry later
-                    WHERE later.graph_name = e.graph_name AND later.source_name = e.source_name
-                      AND later.field_line = e.field_line AND later.field_column = e.field_column
-                      AND later.position > e.position)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_routine other
-                    WHERE other.graph_name = er.graph_name AND other.source_name = er.source_name
-                      AND other.source_line = er.source_line
-                      AND other.source_column = er.source_column
-                      AND NOT (other.routine_source_name = er.routine_source_name
-                               AND other.table_schema = er.table_schema
-                               AND other.routine_name = er.routine_name))
-   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
-                    WHERE ro.graph_name = gf.graph_name AND ro.type_name = gf.type_name
-                      AND ro.operation = 'MUTATION');
-COMMENT ON VIEW graphitron_routine_result_rule IS 'One row the routine result rule computes, in the shape graphitron_routine_result stores: the rule itself, evaluated on demand rather than read off disk. For example a capture inserts this view''s rows for one graph into graphitron_routine_result, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.';
--- COMMENT ON COLUMN graphitron_routine_result_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_routine_result_rule.type_name IS 'the type declaring the field';
--- COMMENT ON COLUMN graphitron_routine_result_rule.field_name IS 'the field whose path ends on the @routine';
--- COMMENT ON COLUMN graphitron_routine_result_rule.target_type_name IS 'the type the field returns';
--- COMMENT ON COLUMN graphitron_routine_result_rule.table_source_name IS 'the function''s catalog partition';
--- COMMENT ON COLUMN graphitron_routine_result_rule.table_schema IS 'the function''s SQL schema';
--- COMMENT ON COLUMN graphitron_routine_result_rule.table_name IS 'the function''s name';
 
 CREATE TABLE graphitron_defect_type (
   code      VARCHAR NOT NULL,
@@ -7664,85 +6822,6 @@ COMMENT ON COLUMN graphitron_federation_link_import.name IS 'the name imported, 
 COMMENT ON COLUMN graphitron_federation_link_import.alias IS 'the local name an authored import binds it to, NULL where it keeps its own';
 COMMENT ON COLUMN graphitron_federation_link_import.touched_at IS 'the reading that last wrote this row, on graphitron_federation_link''s terms';
 
-CREATE VIEW graphitron_federation_link_rule
-  (graph_name, origin, version, source_name, source_line, source_column) AS
--- The first @link written: in the first file holding one, its first line holding one, its first column.
-SELECT a.graph_name, 'AUTHORED', a.version, a.source_name, a.source_line, a.source_column
-  FROM (SELECT graph_name, MIN(source_name) AS source_name
-          FROM graphitron_ast_federation_link_entry GROUP BY graph_name) fs
-  JOIN (SELECT graph_name, source_name, MIN(source_line) AS source_line
-          FROM graphitron_ast_federation_link_entry GROUP BY graph_name, source_name) fl
-    ON fl.graph_name = fs.graph_name AND fl.source_name = fs.source_name
-  JOIN (SELECT graph_name, source_name, source_line, MIN(source_column) AS source_column
-          FROM graphitron_ast_federation_link_entry GROUP BY graph_name, source_name, source_line) fc
-    ON fc.graph_name = fl.graph_name AND fc.source_name = fl.source_name AND fc.source_line = fl.source_line
-  JOIN graphitron_ast_federation_link_entry a
-    ON a.graph_name = fc.graph_name AND a.source_name = fc.source_name
-   AND a.source_line = fc.source_line AND a.source_column = fc.source_column
-UNION ALL
--- The configured link names the version graphitron writes, as the federation gatherer recorded it
--- under the library the graph claims.
-SELECT g.graph_name, 'CONFIGURED',
-       (SELECT w.version FROM federation_written_version w
-          JOIN store_graph_source m ON m.source_name = w.source_name
-         WHERE m.graph_name = g.graph_name),
-       CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
-  FROM (SELECT DISTINCT graph_name FROM store_graph_source_input WHERE tag IS NOT NULL) g
-  -- A graph writing no @link of its own.
-  LEFT JOIN (SELECT DISTINCT graph_name FROM graphitron_ast_federation_link_entry) w
-    ON w.graph_name = g.graph_name
- WHERE w.graph_name IS NULL;
-COMMENT ON VIEW graphitron_federation_link_rule IS 'The rule graphitron_federation_link stores: one row per graph that opts in to federation, the way it opts in. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_federation_link, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_federation_link_rule.graph_name IS 'the graph opting in';
--- COMMENT ON COLUMN graphitron_federation_link_rule.origin IS 'AUTHORED or CONFIGURED, on graphitron_federation_link''s terms';
--- COMMENT ON COLUMN graphitron_federation_link_rule.version IS 'the authored version, or the generator''s on a configured link';
--- COMMENT ON COLUMN graphitron_federation_link_rule.source_name IS 'the authored application''s file, NULL on a configured link';
--- COMMENT ON COLUMN graphitron_federation_link_rule.source_line IS 'the authored application''s line';
--- COMMENT ON COLUMN graphitron_federation_link_rule.source_column IS 'the authored application''s column';
-
-CREATE VIEW graphitron_federation_link_import_rule (graph_name, ordinal, name, alias) AS
-WITH authored (graph_name, ordinal, name, alias) AS (
-SELECT l.graph_name, v.position, i.name, i.alias
-  FROM graphitron_federation_link l
-  JOIN graphql_ast_applied_argument_entry a
-    ON a.graph_name = l.graph_name AND a.source_name = l.source_name
-   AND a.parent_line = l.source_line AND a.parent_column = l.source_column
-   AND a.name = 'import'
-  JOIN graphql_ast_value_entry v
-    ON v.graph_name = a.graph_name AND v.source_name = a.source_name
-   AND v.holder_line = a.source_line AND v.holder_column = a.source_column
-  JOIN graphitron_ast_link_import_entry i
-    ON i.graph_name = v.graph_name AND i.source_name = v.source_name
-   AND i.source_line = v.source_line AND i.source_column = v.source_column
- WHERE l.origin = 'AUTHORED'),
--- What graphitron applies itself, the mint and the configuration, that the link's version lets it
--- import and the link does not import already. The library is the one the graph claims.
--- Driven from the version's imports, a few dozen, each probing the applications.
-added (graph_name, name) AS (
-  SELECT DISTINCT l.graph_name, f.name
-    FROM graphitron_federation_link l
-    JOIN store_graph_source m ON m.graph_name = l.graph_name
-    JOIN federation_version_import f
-      ON f.source_name = m.source_name AND f.version = l.version
-   WHERE EXISTS (SELECT 1 FROM graphitron_directive_application a
-                  WHERE a.graph_name = l.graph_name AND '@' || a.directive_name = f.name
-                    AND a.origin IN ('MINTED', 'CONFIGURED'))
-     AND NOT EXISTS (SELECT 1 FROM authored w
-                      WHERE w.graph_name = l.graph_name AND w.name = f.name))
-SELECT graph_name, ordinal, name, alias FROM authored
-UNION ALL
--- After every authored import, in name order: placed by how many added names come before it.
-SELECT d.graph_name,
-       CAST(COALESCE((SELECT MAX(w.ordinal) + 1 FROM authored w WHERE w.graph_name = d.graph_name), 0)
-            + (SELECT COUNT(*) FROM added e WHERE e.graph_name = d.graph_name AND e.name < d.name) AS INT),
-       d.name, CAST(NULL AS VARCHAR)
-  FROM added d;
-COMMENT ON VIEW graphitron_federation_link_import_rule IS 'The rule graphitron_federation_link_import stores: one row per name a graph''s federation link imports. For example an authored link''s imports come across in the order written, and after them each directive graphitron applies that the link''s version lets it import.';
--- COMMENT ON COLUMN graphitron_federation_link_import_rule.graph_name IS 'the federated graph';
--- COMMENT ON COLUMN graphitron_federation_link_import_rule.ordinal IS 'the import''s index in the written list, and after it the added ones in name order';
--- COMMENT ON COLUMN graphitron_federation_link_import_rule.name IS 'the name imported';
--- COMMENT ON COLUMN graphitron_federation_link_import_rule.alias IS 'the authored alias, or NULL, an added import keeping its own name';
-
 CREATE TABLE graphitron_federation_definition (
   graph_name  VARCHAR   NOT NULL,
   name        VARCHAR   NOT NULL,
@@ -7765,28 +6844,7 @@ COMMENT ON COLUMN graphitron_federation_definition.local_name IS 'the name the g
 COMMENT ON COLUMN graphitron_federation_definition.kind IS 'DIRECTIVE, SCALAR or ENUM, on federation_version_definition''s terms';
 COMMENT ON COLUMN graphitron_federation_definition.source_name IS 'the library the graph claims, which with the version names the definition read';
 COMMENT ON COLUMN graphitron_federation_definition.version IS 'the version the graph''s link names';
-COMMENT ON COLUMN graphitron_federation_definition.touched_at IS 'the reading that last wrote this row; a row this reading did not write is one the link stopped bringing in, and goes';
-
-CREATE VIEW graphitron_federation_definition_rule
-  (graph_name, name, local_name, kind, source_name, version) AS
-SELECT l.graph_name, d.name,
-       CASE WHEN EXISTS (SELECT 1 FROM graphitron_federation_link_import i
-                          WHERE i.graph_name = l.graph_name AND i.name = d.name)
-            THEN COALESCE((SELECT i.alias FROM graphitron_federation_link_import i
-                            WHERE i.graph_name = l.graph_name AND i.name = d.name
-                            ORDER BY i.ordinal FETCH FIRST 1 ROW ONLY), d.name)
-            ELSE d.unimported_name END,
-       d.kind, d.source_name, d.version
-  FROM graphitron_federation_link l
-  JOIN store_graph_source m ON m.graph_name = l.graph_name
-  JOIN federation_version_definition d ON d.source_name = m.source_name AND d.version = l.version;
-COMMENT ON VIEW graphitron_federation_definition_rule IS 'The rule graphitron_federation_definition stores: one row per federation definition a graph''s link brings in. For example every definition of the version the link names, under the name its imports give it.';
--- COMMENT ON COLUMN graphitron_federation_definition_rule.graph_name IS 'the federated graph';
--- COMMENT ON COLUMN graphitron_federation_definition_rule.name IS 'the specification''s name';
--- COMMENT ON COLUMN graphitron_federation_definition_rule.local_name IS 'the name the graph sees';
--- COMMENT ON COLUMN graphitron_federation_definition_rule.kind IS 'the definition''s kind';
--- COMMENT ON COLUMN graphitron_federation_definition_rule.source_name IS 'the library the graph claims';
--- COMMENT ON COLUMN graphitron_federation_definition_rule.version IS 'the version the link names';
+COMMENT ON COLUMN graphitron_federation_definition.touched_at IS 'the reading that first wrote this row, kept while the rule states it; a row the rule no longer states is one the link stopped bringing in, and goes';
 
 CREATE TABLE graphitron_directive (
   graph_name     VARCHAR   NOT NULL,
@@ -7806,25 +6864,6 @@ COMMENT ON COLUMN graphitron_directive.origin IS 'AUTHORED where a document defi
 COMMENT ON COLUMN graphitron_directive.repeatable IS 'whether it may be applied more than once at one site';
 COMMENT ON COLUMN graphitron_directive.description IS 'its description, NULL where none is written';
 COMMENT ON COLUMN graphitron_directive.touched_at IS 'the reading that last wrote this row; a row this reading did not write is a directive the graph stopped declaring, and goes';
-
-CREATE VIEW graphitron_directive_rule (graph_name, directive_name, origin, repeatable, description) AS
-SELECT graph_name, directive_name, 'AUTHORED', repeatable, description
-  FROM graphql_directive
-UNION ALL
-SELECT f.graph_name, SUBSTRING(f.local_name FROM 2), 'FEDERATION', d.repeatable, d.description
-  FROM graphitron_federation_definition f
-  JOIN federation_version_definition d
-    ON d.source_name = f.source_name AND d.version = f.version AND d.name = f.name
- WHERE f.kind = 'DIRECTIVE'
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive g
-                    WHERE g.graph_name = f.graph_name
-                      AND g.directive_name = SUBSTRING(f.local_name FROM 2));
-COMMENT ON VIEW graphitron_directive_rule IS 'The rule graphitron_directive stores: one row per directive a graph declares. For example what its documents define, and the federation directives its link brings in under the names it brings them in by.';
--- COMMENT ON COLUMN graphitron_directive_rule.graph_name IS 'the owning graph';
--- COMMENT ON COLUMN graphitron_directive_rule.directive_name IS 'the directive''s name, without its at sign';
--- COMMENT ON COLUMN graphitron_directive_rule.origin IS 'AUTHORED or FEDERATION';
--- COMMENT ON COLUMN graphitron_directive_rule.repeatable IS 'whether it repeats';
--- COMMENT ON COLUMN graphitron_directive_rule.description IS 'its description';
 
 CREATE TABLE graphitron_directive_argument (
   graph_name        VARCHAR   NOT NULL,
@@ -7856,40 +6895,6 @@ COMMENT ON COLUMN graphitron_directive_argument.item_non_null IS 'whether a list
 COMMENT ON COLUMN graphitron_directive_argument.default_value_sdl IS 'its default as written, NULL where none is declared';
 COMMENT ON COLUMN graphitron_directive_argument.description IS 'its description, NULL where none is written';
 COMMENT ON COLUMN graphitron_directive_argument.touched_at IS 'the reading that last wrote this row, on graphitron_directive''s terms';
-
-CREATE VIEW graphitron_directive_argument_rule
-  (graph_name, directive_name, argument_name, ordinal, type_sdl, named_type, non_null, is_list,
-   item_non_null, default_value_sdl, description) AS
-SELECT a.graph_name, a.directive_name, a.argument_name, a.ordinal, a.type_sdl, a.named_type,
-       a.non_null, a.is_list, a.item_non_null, a.default_value_sdl, a.description
-  FROM graphql_directive_argument a
-UNION ALL
--- A federation argument's type is the specification's name, which the graph may see under another.
-SELECT f.graph_name, SUBSTRING(f.local_name FROM 2), a.argument_name, a.ordinal,
-       REPLACE(a.type_sdl, a.named_type, COALESCE(t.local_name, a.named_type)),
-       COALESCE(t.local_name, a.named_type),
-       a.non_null, a.is_list, a.item_non_null, a.default_value_sdl, a.description
-  FROM graphitron_federation_definition f
-  JOIN federation_version_directive_argument a
-    ON a.source_name = f.source_name AND a.version = f.version AND a.name = f.name
-  LEFT JOIN graphitron_federation_definition t
-    ON t.graph_name = f.graph_name AND t.name = a.named_type AND t.kind <> 'DIRECTIVE'
- WHERE f.kind = 'DIRECTIVE'
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive g
-                    WHERE g.graph_name = f.graph_name
-                      AND g.directive_name = SUBSTRING(f.local_name FROM 2));
-COMMENT ON VIEW graphitron_directive_argument_rule IS 'The rule graphitron_directive_argument stores: one row per argument of a directive a graph declares. For example the arguments its documents write, and those of the federation directives its link brings in.';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.graph_name IS 'the owning graph';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.directive_name IS 'the directive';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.argument_name IS 'the argument';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.ordinal IS 'its position';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.type_sdl IS 'its type as the graph names it';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.named_type IS 'its named type as the graph names it';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.non_null IS 'whether non-null';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.is_list IS 'whether a list';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.item_non_null IS 'whether a list''s item is non-null';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.default_value_sdl IS 'its default';
--- COMMENT ON COLUMN graphitron_directive_argument_rule.description IS 'its description';
 
 CREATE VIEW graphitron_type_federation (graph_name, type_name, coordinate, kind, description) AS
 SELECT f.graph_name, f.local_name, f.local_name, f.kind, d.description
@@ -8025,80 +7030,6 @@ COMMENT ON COLUMN graphitron_minted_key.role IS 'the rule that minted the key: N
 COMMENT ON COLUMN graphitron_minted_key.fields IS 'the key''s field set as federation spells it inside @key(fields:), unquoted: id for a NODE key; internalGraphitronVoucher, the minted voucher field, for an ISSUE or ACCEPT key';
 COMMENT ON COLUMN graphitron_minted_key.resolvable IS 'what the key''s resolvable: argument says, whether this subgraph resolves the entity by it: true for a NODE key, a stub never being minted one, and for an ACCEPT key; false for an ISSUE key';
 COMMENT ON COLUMN graphitron_minted_key.ordinal IS 'the key''s place among the type''s @key applications: after every key its author wrote, then in the order of the roles that minted keys on it. Stated here rather than counted by each set that renders the application, so the application and its arguments cannot disagree about which @key they are';
-
--- Federation's entity rule: a node of a federated graph is keyed by its id unless an authored key
--- already spells id, federation needing the entity declaration in the emitted SDL and a
--- node carrying a globally unique id by definition. A node is graphitron_node's, explicit or inferred
--- from the table's node metadata alike, and a graph is federated however it opted in. A stub,
--- @node(resolvable: false), is another subgraph's to resolve, and that subgraph publishes its key. The key
--- comes after every key the author wrote. Decided from the transcription, the node relation and the
--- link, all upstream of the emitted population; the application sets join the element themselves.
-CREATE VIEW graphitron_minted_key_rule
-  (graph_name, type_name, role, fields, resolvable, ordinal) AS
-WITH minted (graph_name, type_name, role, fields, resolvable, role_order) AS (
-SELECT n.graph_name, n.type_name, 'NODE', 'id', TRUE, 0
-  FROM graphitron_node n
- WHERE n.resolvable
-   AND EXISTS (SELECT 1 FROM graphitron_federation_link l WHERE l.graph_name = n.graph_name)
-   -- An authored key spelling id is the type's id key, whatever the id binds: federation knows keys,
-   -- and a second key spelling id would publish one key twice (the federation-keys ruling in
-   -- fact-model.adoc). How it resolves is its binding's. The decode is reached through the
-   -- application the corpus honours, at the at sign both share. Positions are dense from zero, so
-   -- one selection whose one segment is id is the selection at zero, its segment at zero named id,
-   -- with no selection at one and no second segment: each a probe on the entries' whole key.
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
-                     JOIN graphitron_ast_federation_key_segment_entry g
-                       ON g.graph_name = d.graph_name AND g.source_name = d.source_name
-                      AND g.source_line = d.source_line AND g.source_column = d.source_column
-                      AND g.position = 0 AND g.segment_position = 0 AND g.segment_name = 'id'
-                    WHERE d.graph_name = n.graph_name AND d.coordinate = n.type_name
-                      AND d.directive_name = 'key'
-                      AND NOT EXISTS (SELECT 1 FROM graphitron_ast_federation_key_selection_entry p
-                                       WHERE p.graph_name = g.graph_name AND p.source_name = g.source_name
-                                         AND p.source_line = g.source_line
-                                         AND p.source_column = g.source_column AND p.position = 1)
-                      AND NOT EXISTS (SELECT 1 FROM graphitron_ast_federation_key_segment_entry h
-                                       WHERE h.graph_name = g.graph_name AND h.source_name = g.source_name
-                                         AND h.source_line = g.source_line
-                                         AND h.source_column = g.source_column AND h.position = 0
-                                         AND h.segment_position = 1))
-UNION ALL
--- @issue: the minted voucher field keys the issuing type, not resolvable here, so a router can reach
--- the other subgraph's entity from this one only through the voucher. Not on a node, which the
--- voucher stage refuses, so the type carries no node key beside it.
-SELECT tt.graph_name, tt.type_name, 'ISSUE', v.field_name, FALSE, 0
-  FROM graphitron_voucher_field v
-  JOIN graphitron_tabletype tt ON tt.graph_name = v.graph_name AND tt.type_name = v.type_name
- WHERE v.role = 'ISSUE'
-   AND EXISTS (SELECT 1 FROM graphitron_federation_link l WHERE l.graph_name = tt.graph_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_node n
-                    WHERE n.graph_name = tt.graph_name AND n.type_name = tt.type_name)
-UNION ALL
--- @accept: the minted voucher field keys the accepting type, resolvable here, beside the key the
--- author wrote, so a router hands this subgraph the voucher it fetched from the issuing one. A node
--- may accept, so its node key and this one are both minted, numbered once below.
-SELECT tt.graph_name, tt.type_name, 'ACCEPT', v.field_name, TRUE, 1
-  FROM graphitron_voucher_field v
-  JOIN graphitron_tabletype tt ON tt.graph_name = v.graph_name AND tt.type_name = v.type_name
- WHERE v.role = 'ACCEPT'
-   AND EXISTS (SELECT 1 FROM graphitron_federation_link l WHERE l.graph_name = tt.graph_name)
-)
--- Numbered over every role by its order, after every key the author wrote, so two roles minting on one
--- type cannot collide: a node key or an issuing key first, which never share a type, then an accepting
--- key, whose number stays unused below it where neither is minted.
-SELECT m.graph_name, m.type_name, m.role, m.fields, m.resolvable,
-       CAST((SELECT COUNT(*) FROM graphql_directive_application k
-              WHERE k.graph_name = m.graph_name AND k.coordinate = m.type_name
-                AND k.directive_name = 'key') AS INT)
-       + m.role_order
-  FROM minted m;
-COMMENT ON VIEW graphitron_minted_key_rule IS 'One key the minting rules compute, in the shape graphitron_minted_key stores: the rules themselves, evaluated on demand rather than read off disk. For example the minted-keys stage writes this view''s rows for one graph into graphitron_minted_key, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_minted_key_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_minted_key_rule.type_name IS 'the type the key is minted on';
--- COMMENT ON COLUMN graphitron_minted_key_rule.role IS 'the rule that mints it';
--- COMMENT ON COLUMN graphitron_minted_key_rule.fields IS 'the key''s field set, unquoted';
--- COMMENT ON COLUMN graphitron_minted_key_rule.resolvable IS 'what the key''s resolvable: argument says';
--- COMMENT ON COLUMN graphitron_minted_key_rule.ordinal IS 'the key''s place among the type''s @key applications';
 
 CREATE VIEW graphitron_directive_application_minted
   (graph_name, coordinate, directive_name, ordinal, origin,
@@ -8271,80 +7202,7 @@ COMMENT ON COLUMN graphitron_code_reference.method_descriptor IS 'the resolved m
 COMMENT ON COLUMN graphitron_code_reference.touched_at IS 'when the reading that derived this row ran. Swept per graph after the reading upserts, so a reference whose written form no longer derives a row leaves and the rest stay; a reference that stopped resolving stays with its method copy NULL, and one the author removed goes through the cascade on its written form';
 CREATE INDEX graphitron_code_reference_field_ix
   ON graphitron_code_reference (graph_name, type_name, field_name, directive_name);
-COMMENT ON INDEX graphitron_code_reference_field_ix IS 'A reader holding a field asks for the reference a directive on it wrote, and the primary key, which leads with the coordinate of the element the application is on, serves none of that. graphitron_producer_service_rule asks it of every service producer and graphitron_outbox_key_rule of a field whose message reads $result, each for the @service reference.';
-
--- Which catalog tables a parameter of a method a call in the graph names can be handed: its own
--- generated class, or one of jOOQ's table types whose record argument, where it names one, the
--- table's record is. The methods are the ones the graph's code references name: every overload of a
--- class and method name a reference writes, which is how a @condition picks among overloads, and the
--- method a reference resolved to, which is how an @externalField whose method is the field's name is
--- known. Every table of the graph's catalogs is offered each, since a reader asks whether a position
--- takes a table at all, whichever. A parameter taking a table's generated records, itself or as the
--- element its containers deliver, fits that table too, as RECORD: the parameter a service's source
--- fills, or the argument a record is handed to. org.jooq.Record names no table and fits none.
-CREATE VIEW graphitron_call_parameter_table_rule
-  (graph_name, source_name, class_name, method_name, descriptor, position, table_source_name,
-   table_schema, table_name, fit, delivery) AS
-WITH named (graph_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT DISTINCT r.graph_name, p.source_name, p.class_name, p.method_name, p.descriptor
-    FROM graphitron_ast_code_reference_entry r
-    JOIN code_graph_class g ON g.graph_name = r.graph_name AND g.class_name = r.class_name
-    JOIN code_method_parameter p
-      ON p.source_name = g.source_name AND p.class_name = g.class_name AND p.method_name = r.method
-  UNION
-  SELECT r.graph_name, r.method_source_name, r.method_class_name, r.method_name, r.method_descriptor
-    FROM graphitron_code_reference r
-   WHERE r.method_descriptor IS NOT NULL
-)
-SELECT n.graph_name, p.source_name, p.class_name, p.method_name, p.descriptor, p.position,
-       t.source_name, t.table_schema, t.table_name, 'CLASS', p.delivery
-  FROM named n
-  JOIN code_method_parameter p
-    ON p.source_name = n.source_name AND p.class_name = n.class_name
-   AND p.method_name = n.method_name AND p.descriptor = n.descriptor
-  JOIN store_graph_source ts ON ts.graph_name = n.graph_name
-  JOIN sql_table t ON t.source_name = ts.source_name AND t.class_fqn = p.erased_class
-UNION ALL
-SELECT n.graph_name, p.source_name, p.class_name, p.method_name, p.descriptor, p.position,
-       t.source_name, t.table_schema, t.table_name, 'JOOQ_TYPE', p.delivery
-  FROM named n
-  JOIN code_method_parameter p
-    ON p.source_name = n.source_name AND p.class_name = n.class_name
-   AND p.method_name = n.method_name AND p.descriptor = n.descriptor
-  JOIN code_jooq_class j ON j.class_name = p.erased_class AND j.accepts = 'TABLE'
-  JOIN store_graph_source ts ON ts.graph_name = n.graph_name
-  JOIN sql_table t ON t.source_name = ts.source_name
- WHERE p.first_argument_class IS NULL OR p.first_argument_class = t.record_class_fqn
-    OR EXISTS (SELECT 1 FROM code_jooq_class r
-                WHERE r.class_name = p.first_argument_class AND r.accepts = 'RECORD'
-                  AND (NOT r.needs_primary_key
-                       OR EXISTS (SELECT 1 FROM sql_primary_key k
-                                   WHERE k.source_name = t.source_name
-                                     AND k.table_schema = t.table_schema
-                                     AND k.table_name = t.table_name)))
-UNION ALL
-SELECT n.graph_name, p.source_name, p.class_name, p.method_name, p.descriptor, p.position,
-       t.source_name, t.table_schema, t.table_name, 'RECORD', p.delivery
-  FROM named n
-  JOIN code_method_parameter p
-    ON p.source_name = n.source_name AND p.class_name = n.class_name
-   AND p.method_name = n.method_name AND p.descriptor = n.descriptor
-  JOIN store_graph_source ts ON ts.graph_name = n.graph_name
-  JOIN sql_table t
-    ON t.source_name = ts.source_name AND t.record_class_fqn = COALESCE(p.element_class, p.erased_class)
- WHERE COALESCE(p.element_class, p.erased_class) <> 'org.jooq.Record';
-COMMENT ON VIEW graphitron_call_parameter_table_rule IS 'One row the call parameter table rule computes, in the shape graphitron_call_parameter_table stores: the rule itself, evaluated on demand rather than read off disk. For example the call-parameter-tables stage writes this view''s rows for one graph into graphitron_call_parameter_table, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.graph_name IS 'the graph whose code references name the method';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.source_name IS 'the method''s classpath entry';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.class_name IS 'the class declaring the method';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.method_name IS 'the method';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.descriptor IS 'the method''s descriptor';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.position IS 'the parameter''s position';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.table_source_name IS 'the table''s catalog';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.table_schema IS 'the table''s schema';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.table_name IS 'the table';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.fit IS 'CLASS, JOOQ_TYPE or RECORD';
--- COMMENT ON COLUMN graphitron_call_parameter_table_rule.delivery IS 'how the parameter delivers its element, as code_method_parameter.delivery';
+COMMENT ON INDEX graphitron_code_reference_field_ix IS 'A reader holding a field asks for the reference a directive on it wrote, and the primary key, which leads with the coordinate of the element the application is on, serves none of that. graphitron_producer_service''s rule asks it of every service producer and graphitron_outbox_key''s rule of a field whose message reads $result, each for the @service reference.';
 
 CREATE TABLE graphitron_call_parameter_table (
   graph_name        VARCHAR   NOT NULL,
@@ -8392,493 +7250,6 @@ COMMENT ON INDEX graphitron_call_parameter_table_graph_table_ix IS 'Serves the c
 ALTER TABLE graphitron_call_parameter_table ADD FOREIGN KEY (table_source_name, table_schema, table_name)
   REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE;
 
--- The argMapping pairs stage's own defects, off the entries, the sites it names its pairs by, the
--- code references and the classpath: a sigil naming something the graph does not offer.
-CREATE VIEW graphitron_argmapping_pair_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-WITH
--- Every argMapping entry whose right side reads the session handle, bare or by member. The member
--- is what follows the dot; a deeper path is refused where the sigil is scanned, not here.
-session_pair (graph_name, source_name, source_line, source_column, position, target_kind, target_name,
-              bound_to, member) AS (
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position, p.target_kind,
-         p.target_name, p.bound_to,
-         CASE WHEN p.bound_to = '$session' THEN CAST(NULL AS VARCHAR)
-              ELSE SUBSTRING(p.bound_to, 10) END
-    FROM graphitron_ast_argmapping_pair_entry p
-   WHERE p.bound_to = '$session' OR p.bound_to LIKE '$session.%'
-),
--- A graph whose named handle class the classpath actually holds. Without it the member arms would
--- report a missing class as a missing member; the class itself is reported where it is configured.
-session_handle_found (graph_name, handle_class) AS (
-  SELECT h.graph_name, h.handle_class
-    FROM store_graph_session_handle h
-   WHERE EXISTS (SELECT 1 FROM code_graph_class c
-                  WHERE c.graph_name = h.graph_name AND c.class_name = h.handle_class)
-),
--- One accessor of the handle class under the property name $session.<member> names, the slots the
--- class declares itself: graphitron_session_handle_member's rows, read off the tables it joins.
-handle_member (graph_name, member_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT handle.graph_name, slot.slot_name, slot.source_name, slot.class_name, slot.method_name,
-         slot.descriptor
-    FROM store_graph_session_handle handle
-    JOIN code_graph_class source
-      ON source.graph_name = handle.graph_name AND source.class_name = handle.handle_class
-    JOIN code_read_slot slot
-      ON slot.source_name = source.source_name AND slot.class_name = source.class_name
-   WHERE slot.declaring_class = slot.class_name
-),
-session_unknown_member (graph_name, source_name, source_line, source_column, position, detail) AS (
-  SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position, sp.member
-    FROM session_pair sp
-    JOIN session_handle_found hf ON hf.graph_name = sp.graph_name
-   WHERE sp.member IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM handle_member m
-                      WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member)
-),
--- What each bound parameter is declared as, beside what the handle, or the one accessor the member
--- names, yields. An ambiguous member has no single yield and is reported as ambiguous instead. The
--- parameter is the one the entry's left side names, of the one method the mapping's code reference,
--- which shares the site's key, resolved to; an entry whose method is overloaded, missing or compiled
--- without -parameters has none.
-session_binding_type (graph_name, source_name, source_line, source_column, position, bound_to,
-                      parameter_name, parameter_type, expected) AS (
-  SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position, sp.bound_to,
-         cp.parameter_name, cp.parameter_type,
-         CASE WHEN sp.member IS NULL THEN hf.handle_class
-              ELSE (SELECT MAX(s.slot_type)
-                      FROM handle_member m
-                      JOIN code_read_slot s
-                        ON s.source_name = m.source_name AND s.class_name = m.class_name
-                       AND s.method_name = m.method_name AND s.descriptor = m.descriptor
-                     WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) END
-    FROM session_pair sp
-    JOIN session_handle_found hf ON hf.graph_name = sp.graph_name
-    JOIN graphitron_argmapping_site site
-      ON site.graph_name = sp.graph_name AND site.source_name = sp.source_name
-     AND site.source_line = sp.source_line AND site.source_column = sp.source_column
-    JOIN graphitron_code_reference reference
-      ON reference.graph_name = site.graph_name AND reference.coordinate = site.coordinate
-     AND reference.directive_name = site.directive_name AND reference.ordinal = site.ordinal
-     AND reference.owner = site.owner
-    JOIN code_method_parameter cp
-      ON cp.source_name = reference.method_source_name AND cp.class_name = reference.method_class_name
-     AND cp.method_name = reference.method_name AND cp.descriptor = reference.method_descriptor
-     AND cp.parameter_name = sp.target_name AND sp.target_kind = 'NAME'
-   WHERE sp.member IS NULL
-      OR (SELECT COUNT(*) FROM handle_member m
-           WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) = 1
-),
--- Its arms are bracketed as a balanced tree, which nests them about log2 n deep: the rule groups
--- them whole, and H2 keeps a parsed copy of a union at every level of its nesting.
-pair_defect (graph_name, source_name, source_line, source_column, position, code, detail) AS (
-  (
-  (
-  SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position,
-         'SESSION_BINDING_WITHOUT_IDENTITY', sp.bound_to
-    FROM session_pair sp
-   WHERE NOT EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name)
-  UNION ALL
-  -- The session is configured and no handle class is named, so there is nothing for the sigil to read.
-  SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position,
-         'SESSION_HANDLE_UNNAMED', sp.bound_to
-    FROM session_pair sp
-   WHERE EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name)
-     AND NOT EXISTS (SELECT 1 FROM store_graph_session_handle h WHERE h.graph_name = sp.graph_name)
-  )
-  UNION ALL
-  (
-  -- $session.<member> naming a member the handle does not offer. The detail is the member written;
-  -- what the handle does offer is graphitron_session_handle_member's rows, which a message joins in.
-  SELECT u.graph_name, u.source_name, u.source_line, u.source_column, u.position,
-         'SESSION_MEMBER_UNKNOWN', u.detail
-    FROM session_unknown_member u
-  UNION ALL
-  -- $session.<member> naming a member two accessors offer, which has no single thing to read.
-  SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position,
-         'SESSION_MEMBER_AMBIGUOUS', sp.member
-    FROM session_pair sp
-   WHERE sp.member IS NOT NULL
-     AND (SELECT COUNT(*) FROM handle_member m
-           WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) > 1
-  )
-  )
-  UNION ALL
-  (
-  (
-  -- The parameter is not declared as what it reads, on the full spelling. A primitive may bind its
-  -- boxed parameter and no other pair is loosened.
-  SELECT t.graph_name, t.source_name, t.source_line, t.source_column, t.position,
-         'SESSION_BINDING_TYPE_MISMATCH',
-         t.bound_to || ': parameter ' || t.parameter_name || ' is ' || t.parameter_type
-           || ', expected ' || t.expected
-    FROM session_binding_type t
-   WHERE t.expected IS NOT NULL
-     AND t.parameter_type <> t.expected
-     AND NOT EXISTS (SELECT 1 FROM (VALUES ('boolean', 'java.lang.Boolean'), ('byte', 'java.lang.Byte'),
-                                           ('char', 'java.lang.Character'), ('short', 'java.lang.Short'),
-                                           ('int', 'java.lang.Integer'), ('long', 'java.lang.Long'),
-                                           ('float', 'java.lang.Float'), ('double', 'java.lang.Double'))
-                            b (prim, boxed)
-                      WHERE b.prim = t.expected AND b.boxed = t.parameter_type)
-  UNION ALL
-  -- A $context pair written well, at a site whose generated code does not read it yet. A context
-  -- value means something wherever a method or routine is called, so this is a deferral rather than
-  -- an author error. A @service's call, root or child, reads the parameter's fill, which
-  -- graphitron_call_context_key states for the pair, so every @service site admits it; @condition,
-  -- @routine, @outbox, a reference step's condition and @record still refuse it. The detail is the
-  -- pair's right side as written.
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-         'CONTEXT_SITE_UNSUPPORTED', p.bound_to
-    FROM graphitron_ast_argmapping_pair_entry p
-   WHERE p.target_kind = 'NAME' AND p.bound_to LIKE '$context.%'
-     AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.' IN SUBSTRING(p.bound_to, 10)) = 0
-     AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site s
-                      WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
-                        AND s.source_line = p.source_line AND s.source_column = p.source_column
-                        AND s.directive_name = 'service' AND s.owner = 'service')
-  )
-  UNION ALL
-  (
-  -- A $context pair not written as one parameter and exactly one key: nothing after the dot, a
-  -- second dot, or $tenant on its left, which names no parameter to fill. It fills nothing at any
-  -- site, so this is the author's to fix. The detail is the pair's right side as written.
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-         'CONTEXT_KEY_MALFORMED', p.bound_to
-    FROM graphitron_ast_argmapping_pair_entry p
-   WHERE p.bound_to LIKE '$context.%'
-     AND (p.target_kind <> 'NAME' OR CHAR_LENGTH(p.bound_to) = 9
-          OR POSITION('.' IN SUBSTRING(p.bound_to, 10)) > 0)
-  UNION ALL
-  (
-  -- $scope.<member> naming no member of the field's scope. The detail is the member written.
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-         'SCOPE_MEMBER_UNKNOWN', SUBSTRING(p.bound_to, 8)
-    FROM graphitron_ast_argmapping_pair_entry p
-   WHERE p.bound_to LIKE '$scope.%'
-     AND SUBSTRING(p.bound_to, 8) NOT IN ('coordinate', 'operationName', 'alias')
-  UNION ALL
-  -- A name on an entry's left side that no parameter of the called method carries: the method the
-  -- mapping's code reference, which shares the site's key, resolved to. Silent where the reference
-  -- resolved to no single method, or the method was compiled without parameter names, which
-  -- PARAMETER_NAMES_MISSING and the reference's own defects report; a root @routine's names are judged
-  -- with the routine's call at occurrence-producers, and @outbox's where its names are. The detail is the name written.
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-         'ARGMAPPING_PARAMETER_UNKNOWN', p.target_name
-    FROM graphitron_ast_argmapping_pair_entry p
-    JOIN graphitron_argmapping_site site
-      ON site.graph_name = p.graph_name AND site.source_name = p.source_name
-     AND site.source_line = p.source_line AND site.source_column = p.source_column
-    JOIN graphitron_code_reference reference
-      ON reference.graph_name = site.graph_name AND reference.coordinate = site.coordinate
-     AND reference.directive_name = site.directive_name AND reference.ordinal = site.ordinal
-     AND reference.owner = site.owner AND reference.method_descriptor IS NOT NULL
-   WHERE p.target_kind = 'NAME'
-     AND NOT EXISTS (SELECT 1 FROM code_method_parameter cp
-                      WHERE cp.source_name = reference.method_source_name
-                        AND cp.class_name = reference.method_class_name
-                        AND cp.method_name = reference.method_name
-                        AND cp.descriptor = reference.method_descriptor
-                        AND (cp.parameter_name = p.target_name OR cp.parameter_name IS NULL))
-  )
-  )
-  )
-)
--- $tenant names the tenant of a @service's call; anywhere else nothing reads it yet. The detail is
--- the directive the mapping is written under.
-SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column, 'TENANT_SITE_UNSUPPORTED',
-       s.directive_name, 'argmapping-pairs'
-  FROM graphitron_ast_argmapping_pair_entry p
-  JOIN graphitron_argmapping_site s
-    ON s.graph_name = p.graph_name AND s.source_name = p.source_name
-   AND s.source_line = p.source_line AND s.source_column = p.source_column
- WHERE p.target_kind = 'TENANT'
-   AND NOT (s.directive_name = 'service' AND s.owner = 'service' AND s.kind = 'ROOT')
-   -- With no tenant column nothing routes by it anywhere, which TENANT_ROUTES_NOTHING says.
-   AND EXISTS (SELECT 1 FROM store_graph_tenant_column t WHERE t.graph_name = p.graph_name)
-UNION ALL
--- A mapping that does not parse, at the string: it writes no entries, so every parameter would be
--- bound by name as though nothing were written. The detail is what the parse said.
-SELECT u.graph_name, u.source_name, u.source_line, u.source_column, 'ARGMAPPING_UNPARSEABLE',
-       u.message, 'argmapping-pairs'
-  FROM graphitron_ast_argmapping_unparsed_entry u
-UNION ALL
--- Each string one of whose entries a rule above refuses, once per code; the entries are
--- graphitron_argmapping_pair_entry_defect_pair_rule's rows, written under it.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR), 'argmapping-pairs'
-  FROM pair_defect d;
-COMMENT ON VIEW graphitron_argmapping_pair_entry_defect_rule IS 'One row the argMapping pairs stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example $tenant written in a @condition''s argMapping gives one TENANT_SITE_UNSUPPORTED row at the mapping, its detail condition.';
-
--- The entries under the argMapping pairs stage's sigil defects, one row per entry and code, which
--- ArgMappingPairDefects writes under the strings that stage's rule view raises from the same
--- statement.
-CREATE VIEW graphitron_argmapping_pair_entry_defect_pair_rule
-  (graph_name, source_name, source_line, source_column, position, code, detail) AS
-WITH
--- Every argMapping entry whose right side reads the session handle, bare or by member. The member
--- is what follows the dot; a deeper path is refused where the sigil is scanned, not here.
-session_pair (graph_name, source_name, source_line, source_column, position, target_kind, target_name,
-              bound_to, member) AS (
-  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position, p.target_kind,
-         p.target_name, p.bound_to,
-         CASE WHEN p.bound_to = '$session' THEN CAST(NULL AS VARCHAR)
-              ELSE SUBSTRING(p.bound_to, 10) END
-    FROM graphitron_ast_argmapping_pair_entry p
-   WHERE p.bound_to = '$session' OR p.bound_to LIKE '$session.%'
-),
--- A graph whose named handle class the classpath actually holds. Without it the member arms would
--- report a missing class as a missing member; the class itself is reported where it is configured.
-session_handle_found (graph_name, handle_class) AS (
-  SELECT h.graph_name, h.handle_class
-    FROM store_graph_session_handle h
-   WHERE EXISTS (SELECT 1 FROM code_graph_class c
-                  WHERE c.graph_name = h.graph_name AND c.class_name = h.handle_class)
-),
--- One accessor of the handle class under the property name $session.<member> names, the slots the
--- class declares itself: graphitron_session_handle_member's rows, read off the tables it joins.
-handle_member (graph_name, member_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT handle.graph_name, slot.slot_name, slot.source_name, slot.class_name, slot.method_name,
-         slot.descriptor
-    FROM store_graph_session_handle handle
-    JOIN code_graph_class source
-      ON source.graph_name = handle.graph_name AND source.class_name = handle.handle_class
-    JOIN code_read_slot slot
-      ON slot.source_name = source.source_name AND slot.class_name = source.class_name
-   WHERE slot.declaring_class = slot.class_name
-),
-session_unknown_member (graph_name, source_name, source_line, source_column, position, detail) AS (
-  SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position, sp.member
-    FROM session_pair sp
-    JOIN session_handle_found hf ON hf.graph_name = sp.graph_name
-   WHERE sp.member IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM handle_member m
-                      WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member)
-),
--- What each bound parameter is declared as, beside what the handle, or the one accessor the member
--- names, yields. An ambiguous member has no single yield and is reported as ambiguous instead. The
--- parameter is the one the entry's left side names, of the one method the mapping's code reference,
--- which shares the site's key, resolved to; an entry whose method is overloaded, missing or compiled
--- without -parameters has none.
-session_binding_type (graph_name, source_name, source_line, source_column, position, bound_to,
-                      parameter_name, parameter_type, expected) AS (
-  SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position, sp.bound_to,
-         cp.parameter_name, cp.parameter_type,
-         CASE WHEN sp.member IS NULL THEN hf.handle_class
-              ELSE (SELECT MAX(s.slot_type)
-                      FROM handle_member m
-                      JOIN code_read_slot s
-                        ON s.source_name = m.source_name AND s.class_name = m.class_name
-                       AND s.method_name = m.method_name AND s.descriptor = m.descriptor
-                     WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) END
-    FROM session_pair sp
-    JOIN session_handle_found hf ON hf.graph_name = sp.graph_name
-    JOIN graphitron_argmapping_site site
-      ON site.graph_name = sp.graph_name AND site.source_name = sp.source_name
-     AND site.source_line = sp.source_line AND site.source_column = sp.source_column
-    JOIN graphitron_code_reference reference
-      ON reference.graph_name = site.graph_name AND reference.coordinate = site.coordinate
-     AND reference.directive_name = site.directive_name AND reference.ordinal = site.ordinal
-     AND reference.owner = site.owner
-    JOIN code_method_parameter cp
-      ON cp.source_name = reference.method_source_name AND cp.class_name = reference.method_class_name
-     AND cp.method_name = reference.method_name AND cp.descriptor = reference.method_descriptor
-     AND cp.parameter_name = sp.target_name AND sp.target_kind = 'NAME'
-   WHERE sp.member IS NULL
-      OR (SELECT COUNT(*) FROM handle_member m
-           WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) = 1
-)
--- The arms are bracketed as a balanced tree, which nests them about log2 n deep: the defect rule
--- copies them whole, and H2 keeps a parsed copy of a union at every level of its nesting.
-(
-(
-SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position,
-       'SESSION_BINDING_WITHOUT_IDENTITY', sp.bound_to
-  FROM session_pair sp
- WHERE NOT EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name)
-UNION ALL
--- The session is configured and no handle class is named, so there is nothing for the sigil to read.
-SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position,
-       'SESSION_HANDLE_UNNAMED', sp.bound_to
-  FROM session_pair sp
- WHERE EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name)
-   AND NOT EXISTS (SELECT 1 FROM store_graph_session_handle h WHERE h.graph_name = sp.graph_name)
-)
-UNION ALL
-(
--- $session.<member> naming a member the handle does not offer. The detail is the member written;
--- what the handle does offer is graphitron_session_handle_member's rows, which a message joins in.
-SELECT u.graph_name, u.source_name, u.source_line, u.source_column, u.position,
-       'SESSION_MEMBER_UNKNOWN', u.detail
-  FROM session_unknown_member u
-UNION ALL
--- $session.<member> naming a member two accessors offer, which has no single thing to read.
-SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position,
-       'SESSION_MEMBER_AMBIGUOUS', sp.member
-  FROM session_pair sp
- WHERE sp.member IS NOT NULL
-   AND (SELECT COUNT(*) FROM handle_member m
-         WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) > 1
-)
-)
-UNION ALL
-(
-(
--- The parameter is not declared as what it reads, on the full spelling. A primitive may bind its
--- boxed parameter and no other pair is loosened.
-SELECT t.graph_name, t.source_name, t.source_line, t.source_column, t.position,
-       'SESSION_BINDING_TYPE_MISMATCH',
-       t.bound_to || ': parameter ' || t.parameter_name || ' is ' || t.parameter_type
-         || ', expected ' || t.expected
-  FROM session_binding_type t
- WHERE t.expected IS NOT NULL
-   AND t.parameter_type <> t.expected
-   AND NOT EXISTS (SELECT 1 FROM (VALUES ('boolean', 'java.lang.Boolean'), ('byte', 'java.lang.Byte'),
-                                         ('char', 'java.lang.Character'), ('short', 'java.lang.Short'),
-                                         ('int', 'java.lang.Integer'), ('long', 'java.lang.Long'),
-                                         ('float', 'java.lang.Float'), ('double', 'java.lang.Double'))
-                          b (prim, boxed)
-                    WHERE b.prim = t.expected AND b.boxed = t.parameter_type)
-UNION ALL
--- A $context pair written well, at a site whose generated code does not read it yet. A context
--- value means something wherever a method or routine is called, so this is a deferral rather than
--- an author error. A @service's call, root or child, reads the parameter's fill, which
--- graphitron_call_context_key states for the pair, so every @service site admits it; @condition,
--- @routine, @outbox, a reference step's condition and @record still refuse it. The detail is the
--- pair's right side as written.
-SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-       'CONTEXT_SITE_UNSUPPORTED', p.bound_to
-  FROM graphitron_ast_argmapping_pair_entry p
- WHERE p.target_kind = 'NAME' AND p.bound_to LIKE '$context.%'
-   AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.' IN SUBSTRING(p.bound_to, 10)) = 0
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site s
-                    WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
-                      AND s.source_line = p.source_line AND s.source_column = p.source_column
-                      AND s.directive_name = 'service' AND s.owner = 'service')
-)
-UNION ALL
-(
--- A $context pair not written as one parameter and exactly one key: nothing after the dot, a
--- second dot, or $tenant on its left, which names no parameter to fill. It fills nothing at any
--- site, so this is the author's to fix. The detail is the pair's right side as written.
-SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-       'CONTEXT_KEY_MALFORMED', p.bound_to
-  FROM graphitron_ast_argmapping_pair_entry p
- WHERE p.bound_to LIKE '$context.%'
-   AND (p.target_kind <> 'NAME' OR CHAR_LENGTH(p.bound_to) = 9
-        OR POSITION('.' IN SUBSTRING(p.bound_to, 10)) > 0)
-UNION ALL
-(
--- $scope.<member> naming no member of the field's scope. The detail is the member written.
-SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-       'SCOPE_MEMBER_UNKNOWN', SUBSTRING(p.bound_to, 8)
-  FROM graphitron_ast_argmapping_pair_entry p
- WHERE p.bound_to LIKE '$scope.%'
-   AND SUBSTRING(p.bound_to, 8) NOT IN ('coordinate', 'operationName', 'alias')
-UNION ALL
--- A name on an entry's left side that no parameter of the called method carries: the method the
--- mapping's code reference, which shares the site's key, resolved to. Silent where the reference
--- resolved to no single method, or the method was compiled without parameter names, which
--- PARAMETER_NAMES_MISSING and the reference's own defects report; a root @routine's names are judged
--- with the routine's call at occurrence-producers, and @outbox's where its names are. The detail is the name written.
-SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
-       'ARGMAPPING_PARAMETER_UNKNOWN', p.target_name
-  FROM graphitron_ast_argmapping_pair_entry p
-  JOIN graphitron_argmapping_site site
-    ON site.graph_name = p.graph_name AND site.source_name = p.source_name
-   AND site.source_line = p.source_line AND site.source_column = p.source_column
-  JOIN graphitron_code_reference reference
-    ON reference.graph_name = site.graph_name AND reference.coordinate = site.coordinate
-   AND reference.directive_name = site.directive_name AND reference.ordinal = site.ordinal
-   AND reference.owner = site.owner AND reference.method_descriptor IS NOT NULL
- WHERE p.target_kind = 'NAME'
-   AND NOT EXISTS (SELECT 1 FROM code_method_parameter cp
-                    WHERE cp.source_name = reference.method_source_name
-                      AND cp.class_name = reference.method_class_name
-                      AND cp.method_name = reference.method_name
-                      AND cp.descriptor = reference.method_descriptor
-                      AND (cp.parameter_name = p.target_name OR cp.parameter_name IS NULL))
-)
-)
-);
-COMMENT ON VIEW graphitron_argmapping_pair_entry_defect_pair_rule IS 'One row the argMapping pairs stage''s entry-grain defect rule computes, in the shape graphitron_argmapping_pair_defect stores: the rule itself, evaluated on demand rather than read off disk. For example brukerId: $session.nope on a handle with no such member gives one SESSION_MEMBER_UNKNOWN row at that entry, its detail nope.';
-
-CREATE VIEW graphitron_call_context_key_rule
-  (graph_name, coordinate, directive_name, ordinal, owner, parameter_name, context_key, origin,
-   source_name, origin_line, origin_column, origin_position, written_once) AS
-WITH written (graph_name, coordinate, directive_name, ordinal, owner, parameter_name, context_key,
-              origin, source_name, origin_line, origin_column, origin_position) AS (
-  -- A $context pair names its parameter on the left and its key after the dot, exactly one name.
-  -- Its call is the code reference its string is a field of, which shares the mapping's key; a
-  -- mapping with none, a @routine's, has no call to fill here and is refused where the sigil is
-  -- judged.
-  SELECT p.graph_name, s.coordinate, s.directive_name, s.ordinal, s.owner, p.target_name,
-         SUBSTRING(p.bound_to, 10), 'PAIR', p.source_name, p.source_line, p.source_column, p.position
-    FROM graphitron_ast_argmapping_pair_entry p
-    JOIN graphitron_argmapping_site s
-      ON s.graph_name = p.graph_name AND s.source_name = p.source_name
-     AND s.source_line = p.source_line AND s.source_column = p.source_column
-   WHERE p.target_kind = 'NAME' AND p.bound_to LIKE '$context.%'
-     AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.' IN SUBSTRING(p.bound_to, 10)) = 0
-     AND EXISTS (SELECT 1 FROM graphitron_code_reference r
-                  WHERE r.graph_name = s.graph_name AND r.coordinate = s.coordinate
-                    AND r.directive_name = s.directive_name AND r.ordinal = s.ordinal
-                    AND r.owner = s.owner)
-  UNION ALL
-  -- A contextArguments element is the pair naming the parameter of its own name: a string written
-  -- in the list a @service or @condition application takes under that name. Its call is the code
-  -- reference written as the application's other argument, the object at that argument's top. A
-  -- lone string is the list holding it, as an input list coerces one value.
-  SELECT v.graph_name, r.coordinate, r.directive_name, r.ordinal, r.owner, v.written_text,
-         v.written_text, 'CONTEXT_ARGUMENTS', v.source_name, v.source_line, v.source_column,
-         COALESCE(v.position, 0)
-    FROM graphql_ast_applied_argument_entry a
-    JOIN graphql_ast_directive_application_entry da
-      ON da.graph_name = a.graph_name AND da.source_name = a.source_name
-     AND da.source_line = a.parent_line AND da.source_column = a.parent_column
-    JOIN graphql_ast_value_entry v
-      ON v.graph_name = a.graph_name AND v.source_name = a.source_name
-     AND v.holder_line = a.source_line AND v.holder_column = a.source_column
-     AND v.kind = 'STRING'
-    JOIN graphql_ast_applied_argument_entry ra
-      ON ra.graph_name = a.graph_name AND ra.source_name = a.source_name
-     AND ra.parent_line = a.parent_line AND ra.parent_column = a.parent_column
-    JOIN graphql_ast_value_entry rv
-      ON rv.graph_name = ra.graph_name AND rv.source_name = ra.source_name
-     AND rv.holder_line = ra.source_line AND rv.holder_column = ra.source_column
-     AND rv.parent_line IS NULL
-    JOIN graphitron_code_reference r
-      ON r.graph_name = rv.graph_name AND r.source_name = rv.source_name
-     AND r.source_line = rv.source_line AND r.source_column = rv.source_column
-   WHERE a.name = 'contextArguments' AND da.name IN ('service', 'condition')
-)
--- Every writing. A parameter written once is the one its call fills; one written twice, by two
--- elements or by an element and a pair, fills nothing and is CONTEXT_KEY_DUPLICATE at each place
--- it was written.
-SELECT w.graph_name, w.coordinate, w.directive_name, w.ordinal, w.owner, w.parameter_name,
-       w.context_key, w.origin, w.source_name, w.origin_line, w.origin_column, w.origin_position,
-       NOT EXISTS (SELECT 1 FROM written d
-                    WHERE d.graph_name = w.graph_name AND d.coordinate = w.coordinate
-                      AND d.directive_name = w.directive_name AND d.ordinal = w.ordinal
-                      AND d.owner = w.owner AND d.parameter_name = w.parameter_name
-                      AND (d.origin_line <> w.origin_line OR d.origin_column <> w.origin_column
-                           OR d.origin_position <> w.origin_position))
-  FROM written w;
-COMMENT ON VIEW graphitron_call_context_key_rule IS 'One row the context-key rule computes, in the shape graphitron_call_context_key stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_call_context_key, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.graph_name IS 'the graph_name of a row of this rule, which the anchor writes into graphitron_call_context_key.graph_name';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.coordinate IS 'the coordinate of a row of this rule, which the anchor writes into graphitron_call_context_key.coordinate';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.directive_name IS 'the directive_name of a row of this rule, which the anchor writes into graphitron_call_context_key.directive_name';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.ordinal IS 'the ordinal of a row of this rule, which the anchor writes into graphitron_call_context_key.ordinal';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.owner IS 'the owner of a row of this rule, which the anchor writes into graphitron_call_context_key.owner';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.parameter_name IS 'the parameter_name of a row of this rule, which the anchor writes into graphitron_call_context_key.parameter_name';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.context_key IS 'the context_key of a row of this rule, which the anchor writes into graphitron_call_context_key.context_key';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.origin IS 'the origin of a row of this rule, which the anchor writes into graphitron_call_context_key.origin';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.source_name IS 'the source_name of a row of this rule, which the anchor writes into graphitron_call_context_key.source_name';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.origin_line IS 'the origin_line of a row of this rule, which the anchor writes into graphitron_call_context_key.origin_line';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.origin_column IS 'the origin_column of a row of this rule, which the anchor writes into graphitron_call_context_key.origin_column';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.origin_position IS 'the origin_position of a row of this rule, which the anchor writes into graphitron_call_context_key.origin_position';
--- COMMENT ON COLUMN graphitron_call_context_key_rule.written_once IS 'the written_once of a row of this rule, which the anchor writes into graphitron_call_context_key.written_once';
-
 CREATE TABLE graphitron_call_context_key (
   graph_name      VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
@@ -8919,122 +7290,6 @@ COMMENT ON COLUMN graphitron_call_context_key.origin_column IS 'source column of
 COMMENT ON COLUMN graphitron_call_context_key.origin_position IS 'the pair''s position in its mapping, or the element''s in its list';
 COMMENT ON COLUMN graphitron_call_context_key.written_once IS 'true where no other row writes a key for the same parameter of the same call: the row that fills the parameter. False on each writing of a parameter written twice, which fills nothing';
 COMMENT ON COLUMN graphitron_call_context_key.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
-
--- The defects judging the context keys the call-context-keys stage writes into
--- graphitron_call_context_key, at a contextArguments element or at the $context pair's string.
-CREATE VIEW graphitron_call_context_key_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-WITH
-typed_key (graph_name, context_key, parameter_type, origin, source_name, origin_line, origin_column,
-           origin_position) AS (
-  -- Each key filling a parameter, with the type the parameter is declared as on the method its
-  -- call's reference resolved to. Silent where the reference resolved to no single method or the
-  -- method was compiled without parameter names, which the reference's own defects and
-  -- PARAMETER_NAMES_MISSING report, and on a parameter written twice, which fills nothing.
-  SELECT k.graph_name, k.context_key, cp.parameter_type, k.origin, k.source_name, k.origin_line,
-         k.origin_column, k.origin_position
-    FROM graphitron_call_context_key k
-    JOIN graphitron_code_reference r
-      ON r.graph_name = k.graph_name AND r.coordinate = k.coordinate
-     AND r.directive_name = k.directive_name AND r.ordinal = k.ordinal AND r.owner = k.owner
-     AND r.method_descriptor IS NOT NULL
-    JOIN code_method_parameter cp
-      ON cp.source_name = r.method_source_name AND cp.class_name = r.method_class_name
-     AND cp.method_name = r.method_name AND cp.descriptor = r.method_descriptor
-     AND cp.parameter_name = k.parameter_name
-   WHERE k.written_once
-),
-type_disagreement (graph_name, origin, source_name, origin_line, origin_column, origin_position,
-                   detail) AS (
-  -- A key filling a parameter of one type here and of another elsewhere in the graph: the request
-  -- context carries one value under a key, which the generated code reads as one class. The detail
-  -- is the key, this parameter's type, and the least of the other types it fills, so a key filling
-  -- three types still names one per site, the same one each reading.
-  SELECT t.graph_name, t.origin, t.source_name, t.origin_line, t.origin_column, t.origin_position,
-         t.context_key || ': ' || t.parameter_type || ', elsewhere ' || MIN(o.parameter_type)
-    FROM typed_key t
-    JOIN typed_key o
-      ON o.graph_name = t.graph_name AND o.context_key = t.context_key
-     AND o.parameter_type <> t.parameter_type
-   GROUP BY t.graph_name, t.origin, t.source_name, t.origin_line, t.origin_column,
-            t.origin_position, t.context_key, t.parameter_type
-),
-pair_defect (graph_name, source_name, source_line, source_column, position, code, detail) AS (
-  -- A $context pair naming a parameter its call is also given a context key for elsewhere. The
-  -- detail is the parameter. The string sits in the file its call's reference does.
-  SELECT k.graph_name, k.source_name, k.origin_line, k.origin_column, k.origin_position,
-         'CONTEXT_KEY_DUPLICATE', k.parameter_name
-    FROM graphitron_call_context_key k
-   WHERE k.origin = 'PAIR' AND NOT k.written_once
-  UNION ALL
-  -- A $context pair whose key fills a parameter of another type elsewhere.
-  SELECT d.graph_name, d.source_name, d.origin_line, d.origin_column, d.origin_position,
-         'CONTEXT_KEY_TYPE_DISAGREES', d.detail
-    FROM type_disagreement d
-   WHERE d.origin = 'PAIR'
-)
--- A contextArguments element naming a parameter its call is also given a context key for
--- elsewhere, at the element. The detail is the parameter.
-SELECT w.graph_name, w.source_name, w.origin_line, w.origin_column, 'CONTEXT_KEY_DUPLICATE',
-       w.parameter_name, 'call-context-keys'
-  FROM graphitron_call_context_key w
- WHERE w.origin = 'CONTEXT_ARGUMENTS' AND NOT w.written_once
-UNION ALL
--- A contextArguments element whose key fills a parameter of another type elsewhere, at the element.
-SELECT d.graph_name, d.source_name, d.origin_line, d.origin_column, 'CONTEXT_KEY_TYPE_DISAGREES',
-       d.detail, 'call-context-keys'
-  FROM type_disagreement d
- WHERE d.origin = 'CONTEXT_ARGUMENTS'
-UNION ALL
--- Each string one of whose entries a rule above refuses, once per code; the entries are
--- graphitron_call_context_key_entry_defect_pair_rule's rows, written under it.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR), 'call-context-keys'
-  FROM pair_defect d;
-COMMENT ON VIEW graphitron_call_context_key_entry_defect_rule IS 'One row the call-context-keys stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example contextArguments: ["userId", "userId"] on one @service gives one CONTEXT_KEY_DUPLICATE row at each element; brukerId read as a Long by one @service and as a long by another gives one CONTEXT_KEY_TYPE_DISAGREES row at each element.';
-
--- The entries under the call-context-keys stage's pair defects, which ArgMappingPairDefects writes
--- under the strings that stage's rule view raises from the same statement.
-CREATE VIEW graphitron_call_context_key_entry_defect_pair_rule
-  (graph_name, source_name, source_line, source_column, position, code, detail) AS
-WITH
-typed_key (graph_name, context_key, parameter_type, origin, source_name, origin_line, origin_column,
-           origin_position) AS (
-  -- Each key filling a parameter, with the type the parameter is declared as on the method its
-  -- call's reference resolved to, as graphitron_call_context_key_entry_defect_rule reads it.
-  SELECT k.graph_name, k.context_key, cp.parameter_type, k.origin, k.source_name, k.origin_line,
-         k.origin_column, k.origin_position
-    FROM graphitron_call_context_key k
-    JOIN graphitron_code_reference r
-      ON r.graph_name = k.graph_name AND r.coordinate = k.coordinate
-     AND r.directive_name = k.directive_name AND r.ordinal = k.ordinal AND r.owner = k.owner
-     AND r.method_descriptor IS NOT NULL
-    JOIN code_method_parameter cp
-      ON cp.source_name = r.method_source_name AND cp.class_name = r.method_class_name
-     AND cp.method_name = r.method_name AND cp.descriptor = r.method_descriptor
-     AND cp.parameter_name = k.parameter_name
-   WHERE k.written_once
-)
--- A $context pair naming a parameter its call is also given a context key for elsewhere. The
--- detail is the parameter. The string sits in the file its call's reference does.
-SELECT k.graph_name, k.source_name, k.origin_line, k.origin_column, k.origin_position,
-       'CONTEXT_KEY_DUPLICATE', k.parameter_name
-  FROM graphitron_call_context_key k
- WHERE k.origin = 'PAIR' AND NOT k.written_once
-UNION ALL
--- A $context pair whose key fills a parameter of another type elsewhere in the graph. The detail is
--- the key, this parameter's type and the least of the others.
-SELECT t.graph_name, t.source_name, t.origin_line, t.origin_column, t.origin_position,
-       'CONTEXT_KEY_TYPE_DISAGREES',
-       t.context_key || ': ' || t.parameter_type || ', elsewhere ' || MIN(o.parameter_type)
-  FROM typed_key t
-  JOIN typed_key o
-    ON o.graph_name = t.graph_name AND o.context_key = t.context_key
-   AND o.parameter_type <> t.parameter_type
- WHERE t.origin = 'PAIR'
- GROUP BY t.graph_name, t.source_name, t.origin_line, t.origin_column, t.origin_position,
-          t.context_key, t.parameter_type;
-COMMENT ON VIEW graphitron_call_context_key_entry_defect_pair_rule IS 'One row the call-context-keys stage''s entry-grain defect rule computes, in the shape graphitron_argmapping_pair_defect stores: the rule itself, evaluated on demand rather than read off disk. For example userId: $context.userId on a @service whose contextArguments also lists userId gives one CONTEXT_KEY_DUPLICATE row at that entry; brukerId: $context.brukerId read as a long where another call reads a Long gives one CONTEXT_KEY_TYPE_DISAGREES row there.';
 
 -- The defects judging the written code references, written by the code-references stage beside
 -- graphitron_code_reference: a reference resolving to no one method, a @condition whose overloads
@@ -9099,52 +7354,9 @@ COMMENT ON COLUMN graphitron_error_handler_source.class_name IS 'the class: a GE
 COMMENT ON COLUMN graphitron_error_handler_source.class_source_name IS 'on CLASS, the entry the graph resolves the class to, by code_graph_class; NULL on CONTRACT';
 COMMENT ON COLUMN graphitron_error_handler_source.touched_at IS 'the reading that last wrote this row; the stage sweeps what an older reading wrote';
 
-CREATE VIEW graphitron_error_handler_source_rule
-  (graph_name, source_name, source_line, source_column, kind, class_name, class_source_name) AS
--- A GENERIC handler naming the client exception the run emits reads graphql-java's contract, its
--- superclass's, since no classpath holds the class before its first compile; any other class it
--- names is the class the graph resolves the name to. A DATABASE handler reads the SQLException it
--- matches, and a VALIDATION handler the GraphQLError it hands over. A name the graph resolves to no
--- class has no row.
-SELECT h.graph_name, h.source_name, h.source_line, h.source_column, 'CONTRACT',
-       'graphql.GraphqlErrorException', CAST(NULL AS VARCHAR)
-  FROM graphitron_ast_error_handler_entry h
-  JOIN graphitron_ast_error_generic_handler_entry g ON h.graph_name = g.graph_name AND h.source_name = g.source_name
-   AND h.source_line = g.source_line AND h.source_column = g.source_column
-  JOIN store_graph_output o ON o.graph_name = h.graph_name
- WHERE h.handler = 'GENERIC' AND g.class_name = o.output_package || '.schema.GraphitronClientException'
-UNION ALL
-SELECT h.graph_name, h.source_name, h.source_line, h.source_column, 'CLASS', k.class_name, k.source_name
-  FROM graphitron_ast_error_handler_entry h
-  JOIN graphitron_ast_error_generic_handler_entry g ON h.graph_name = g.graph_name AND h.source_name = g.source_name
-   AND h.source_line = g.source_line AND h.source_column = g.source_column
-  JOIN code_graph_class k ON k.graph_name = h.graph_name AND k.class_name = g.class_name
- WHERE h.handler = 'GENERIC'
-   AND NOT EXISTS (SELECT 1 FROM store_graph_output o
-                    WHERE o.graph_name = h.graph_name
-                      AND g.class_name = o.output_package || '.schema.GraphitronClientException')
-UNION ALL
-SELECT h.graph_name, h.source_name, h.source_line, h.source_column, 'CLASS', k.class_name, k.source_name
-  FROM graphitron_ast_error_handler_entry h
-  JOIN code_graph_class k ON k.graph_name = h.graph_name AND k.class_name = 'java.sql.SQLException'
- WHERE h.handler = 'DATABASE'
-UNION ALL
-SELECT h.graph_name, h.source_name, h.source_line, h.source_column, 'CONTRACT', 'graphql.GraphQLError',
-       CAST(NULL AS VARCHAR)
-  FROM graphitron_ast_error_handler_entry h
- WHERE h.handler = 'VALIDATION';
-COMMENT ON VIEW graphitron_error_handler_source_rule IS 'One row the handler source rule computes, in the shape graphitron_error_handler_source stores: the rule itself, evaluated on demand rather than read off disk. For example the code-references stage inserts this view''s rows for one graph into graphitron_error_handler_source, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_error_handler_source_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into graphitron_error_handler_source.graph_name';
--- COMMENT ON COLUMN graphitron_error_handler_source_rule.source_name IS 'the source_name of a row of this rule, which the stage writes into graphitron_error_handler_source.source_name';
--- COMMENT ON COLUMN graphitron_error_handler_source_rule.source_line IS 'the source_line of a row of this rule, which the stage writes into graphitron_error_handler_source.source_line';
--- COMMENT ON COLUMN graphitron_error_handler_source_rule.source_column IS 'the source_column of a row of this rule, which the stage writes into graphitron_error_handler_source.source_column';
--- COMMENT ON COLUMN graphitron_error_handler_source_rule.kind IS 'the kind of a row of this rule, which the stage writes into graphitron_error_handler_source.kind';
--- COMMENT ON COLUMN graphitron_error_handler_source_rule.class_name IS 'the class_name of a row of this rule, which the stage writes into graphitron_error_handler_source.class_name';
--- COMMENT ON COLUMN graphitron_error_handler_source_rule.class_source_name IS 'the class_source_name of a row of this rule, which the stage writes into graphitron_error_handler_source.class_source_name';
-
 
 CREATE INDEX ix_spelled_table_spelling ON graphitron_spelled_table (graph_name, spelling);
-COMMENT ON INDEX ix_spelled_table_spelling IS 'Serves the resolution key itself, which is the only way any reader reaches this relation: the namings in the view bodies (graphitron_entry_defect_table_rule, graphitron_path_element_routine_rule) both join on the graph and the spelling and nothing else. The index this relation''s own declaration already anticipates in arguing that both sides of both comparisons are stored folded columns, so the match is an equality an index can serve. Measured on the read-cost gate''s twelve-unit fixture with statistics current, the five indexes this file declares against none of them: the separate-fetch view since replaced by graphitron_producer cost 11957 scans without them and 669 with them, the type binding view since replaced by graphitron_tabletype 357 against 198, and a node id decode defect view since dissolved 1901 against 1419. This index is the one that moves all three; it is the widest-reaching of the five by reader count, every relation reaching a spelling reaching it through one of the bodies above. Not UNIQUE, and the one target here where that is a statement about the answer rather than about the key: a spelling two schemas both declare is several rows and candidates says so, ambiguity being rows and never a decline.';
+COMMENT ON INDEX ix_spelled_table_spelling IS 'Serves the resolution key itself, which is the only way any reader reaches this relation: the namings in the view bodies (graphitron_entry_defect_table''s rule, graphitron_path_element_routine''s rule) both join on the graph and the spelling and nothing else. The index this relation''s own declaration already anticipates in arguing that both sides of both comparisons are stored folded columns, so the match is an equality an index can serve. Measured on the read-cost gate''s twelve-unit fixture with statistics current, the five indexes this file declares against none of them: the separate-fetch view since replaced by graphitron_producer cost 11957 scans without them and 669 with them, the type binding view since replaced by graphitron_tabletype 357 against 198, and a node id decode defect view since dissolved 1901 against 1419. This index is the one that moves all three; it is the widest-reaching of the five by reader count, every relation reaching a spelling reaching it through one of the bodies above. Not UNIQUE, and the one target here where that is a statement about the answer rather than about the key: a spelling two schemas both declare is several rows and candidates says so, ambiguity being rows and never a decline.';
 
 CREATE TABLE graphitron_type_member (
   graph_name       VARCHAR   NOT NULL,
@@ -9172,7 +7384,7 @@ COMMENT ON COLUMN graphitron_type_member.member_kind IS 'OBJECT, or INTERFACE fo
 COMMENT ON COLUMN graphitron_type_member.position IS 'the member''s place as its declaration states it: in the union''s list, or the interface''s place in the implementing type''s list, as graphql_union_member and graphql_implements_interface number them';
 COMMENT ON COLUMN graphitron_type_member.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 CREATE INDEX graphitron_type_member_member_ix ON graphitron_type_member (graph_name, member_type_name);
-COMMENT ON INDEX graphitron_type_member_member_ix IS 'A reader holding a type asks which unions and interfaces admit it, and the primary key, which leads with the container, serves none of that: graphitron_producer_candidate_rule lands a bound member on each polymorphic type it belongs to.';
+COMMENT ON INDEX graphitron_type_member_member_ix IS 'A reader holding a type asks which unions and interfaces admit it, and the primary key, which leads with the container, serves none of that: graphitron_producer_candidate''s rule lands a bound member on each polymorphic type it belongs to.';
 
 -- A type the schema leads to, whatever runs on it (Alf, 2026-11-19): a field nothing reaches is one
 -- nothing in the schema leads to, its type no root and returned by no field of a reached type, itself
@@ -9190,70 +7402,6 @@ COMMENT ON TABLE graphitron_type_schema_reach IS 'A type the schema leads to fro
 COMMENT ON COLUMN graphitron_type_schema_reach.graph_name IS 'the owning graph''s partition; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_type_schema_reach.type_name IS 'the type reached, an object, interface or union type; with the graph, the grain';
 COMMENT ON COLUMN graphitron_type_schema_reach.touched_at IS 'the reading that last reached this row: the mark the rule steps from, so a type only an earlier reading reached hands nothing on, and the sweep deletes the rows an older reading wrote';
-
--- One round of the type reach rule: the roots, and one step from what this reading has already
--- reached. A field nothing reaches is one nothing in the schema leads to (Alf, 2026-11-19): its type
--- is no root and no field of a reached type returns it, itself or as a member of a union or interface
--- it returns. The fill merges the round until nothing changes, as the results' does, which a view
--- cannot state and H2 evaluates badly as a recursive view.
-CREATE VIEW graphitron_type_schema_reach_rule (graph_name, type_name) AS
-WITH
--- The types this reading has reached so far, marked with the reading's own instant. A row only an
--- earlier reading reached is no step: the sweep removes it. In a reading's first round none carries
--- the instant yet, so that round is the roots' alone.
-reached (graph_name, type_name) AS (
-  SELECT x.graph_name, x.type_name
-    FROM graphitron_type_schema_reach x
-    JOIN store_graph g ON g.graph_name = x.graph_name AND g.last_captured = x.touched_at
-),
--- The entrances, what is reached, and one step from it: the type a field of a reached type returns
--- and the connection it is unwrapped from, a reached container's members, and a reached member's
--- containers. An entrance is an operation root, or an entity a federation router enters by its key
--- through _entities, whether or not any field returns it: a table-bound type carrying a @key whose
--- resolvable is not false, the author's or one graphitron mints for a node or an accepting type, the
--- same entities graphitron_result_rule hands a row.
--- Query.node's Node members arrive through the interface, as a reached container's members. An
--- authored @key seeds in a graph with no federation @link too, where no router enters it: that keeps a
--- fetcher nothing calls, which is accepted rather than read off the link.
-step (graph_name, type_name) AS (
-  SELECT ro.graph_name, ro.type_name FROM graphql_root_operation ro
-  UNION
-  SELECT da.graph_name, da.coordinate
-    FROM graphitron_directive_application da
-    JOIN graphitron_tabletype b ON b.graph_name = da.graph_name AND b.type_name = da.coordinate
-   WHERE da.directive_name = 'key'
-     AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_arg a
-                      WHERE a.graph_name = da.graph_name AND a.coordinate = da.coordinate
-                        AND a.directive_name = da.directive_name AND a.ordinal = da.ordinal
-                        AND a.directive_argument_name = 'resolvable' AND a.value_sdl = 'false')
-  UNION
-  SELECT r.graph_name, r.type_name FROM reached r
-  UNION
-  SELECT ft.graph_name, ft.target_type_name
-    FROM reached r
-    JOIN graphitron_field_target ft ON ft.graph_name = r.graph_name AND ft.type_name = r.type_name
-  UNION
-  SELECT ft.graph_name, ft.wrapper_type_name
-    FROM reached r
-    JOIN graphitron_field_target ft ON ft.graph_name = r.graph_name AND ft.type_name = r.type_name
-   WHERE ft.wrapper_type_name IS NOT NULL
-  UNION
-  SELECT m.graph_name, m.member_type_name
-    FROM reached r
-    JOIN graphitron_type_member m ON m.graph_name = r.graph_name AND m.container_name = r.type_name
-  UNION
-  SELECT m.graph_name, m.container_name
-    FROM reached r
-    JOIN graphitron_type_member m ON m.graph_name = r.graph_name AND m.member_type_name = r.type_name
-)
--- A scalar, an enum or an input type is no type a field is fetched on.
-SELECT s.graph_name, s.type_name
-  FROM step s
-  JOIN graphitron_type t ON t.graph_name = s.graph_name AND t.type_name = s.type_name
- WHERE t.kind IN ('OBJECT', 'INTERFACE', 'UNION');
-COMMENT ON VIEW graphitron_type_schema_reach_rule IS 'One round of the type reach rule: the entrances, operation roots and resolvable federation entities, and one step from what graphitron_type_schema_reach already holds this reading, in the shape graphitron_type_schema_reach stores. For example the graphitron anchor merges this view''s rows into graphitron_type_schema_reach until a round adds nothing, which is the closure.';
--- COMMENT ON COLUMN graphitron_type_schema_reach_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_type_schema_reach_rule.type_name IS 'the type reached, an object, interface or union type';
 
 CREATE TABLE graphitron_generated_scalar_component (
   kind       VARCHAR NOT NULL,
@@ -9326,282 +7474,7 @@ COMMENT ON COLUMN graphitron_type_arrival.type_kind IS 'SCALAR, ENUM or INPUT_OB
 COMMENT ON COLUMN graphitron_type_arrival.arrival_kind IS 'EXACT, a value arriving as the class arrival_class names; ANY_NON_JDK, a value arriving as any class with a package outside java., which an input object is built into and an enum is taken as by its constant, a class the schema names nowhere; UNTYPED, a declared type taking whatever is delivered, java.lang.Object for any value and java.util.Map for an input object, which takes it but tells no type apart, so a fill pairing by type does not read it';
 COMMENT ON COLUMN graphitron_type_arrival.arrival_class IS 'on EXACT, the class: a scalar''s graphitron_scalar_class, the primitive int, double or boolean an Int, Float or Boolean fills too, or java.lang.String for an enum taken by name; on UNTYPED, java.lang.Object or java.util.Map; NULL on ANY_NON_JDK';
 COMMENT ON COLUMN graphitron_type_arrival.arrival_key IS 'arrival_class, or the empty string where it is NULL, so the key can hold the ANY_NON_JDK row; generated, never written, and never read: a reader asks arrival_kind and arrival_class';
-COMMENT ON COLUMN graphitron_type_arrival.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
-
-CREATE VIEW graphitron_type_arrival_rule (graph_name, type_name, type_kind, arrival_kind, arrival_class) AS
--- A scalar arrives as its class, and an Int, Float or Boolean as the primitive too; a scalar with no
--- known class has no exact row. An enum arrives as its name, a String, or as a constant of whatever
--- enum class takes it; an input object as whatever class it is built into. Any value arrives as an
--- Object, and an input object as the delivered Map, which take it untyped. The federation
--- vocabulary's scalars and enums, which another stage writes, are handed to no parameter.
-SELECT sc.graph_name, sc.type_name, 'SCALAR', 'EXACT', sc.java_class
-  FROM graphitron_scalar_class sc
-UNION ALL
-SELECT sc.graph_name, sc.type_name, 'SCALAR', 'EXACT', b.primitive
-  FROM graphitron_scalar_class sc
-  JOIN (VALUES ('Int', 'int'), ('Float', 'double'), ('Boolean', 'boolean')) b (scalar, primitive)
-    ON b.scalar = sc.type_name
-UNION ALL
-SELECT t.graph_name, t.type_name, 'ENUM', 'EXACT', 'java.lang.String'
-  FROM graphitron_type t
- WHERE t.kind = 'ENUM' AND t.origin <> 'FEDERATION'
-UNION ALL
-SELECT t.graph_name, t.type_name, t.kind, 'ANY_NON_JDK', CAST(NULL AS VARCHAR)
-  FROM graphitron_type t
- WHERE t.kind IN ('ENUM', 'INPUT_OBJECT') AND t.origin <> 'FEDERATION'
-UNION ALL
-SELECT t.graph_name, t.type_name, t.kind, 'UNTYPED', 'java.lang.Object'
-  FROM graphitron_type t
- WHERE t.kind IN ('SCALAR', 'ENUM', 'INPUT_OBJECT') AND t.origin <> 'FEDERATION'
-UNION ALL
-SELECT t.graph_name, t.type_name, 'INPUT_OBJECT', 'UNTYPED', 'java.util.Map'
-  FROM graphitron_type t
- WHERE t.kind = 'INPUT_OBJECT' AND t.origin <> 'FEDERATION';
-COMMENT ON VIEW graphitron_type_arrival_rule IS 'One row the type arrival rule computes, in the shape graphitron_type_arrival stores: the rule itself, evaluated on demand rather than read off disk. For example the macro-expansion stage inserts this view''s rows for one graph into graphitron_type_arrival, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_type_arrival_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into graphitron_type_arrival.graph_name';
--- COMMENT ON COLUMN graphitron_type_arrival_rule.type_name IS 'the type_name of a row of this rule, which the stage writes into graphitron_type_arrival.type_name';
--- COMMENT ON COLUMN graphitron_type_arrival_rule.type_kind IS 'the type_kind of a row of this rule, which the stage writes into graphitron_type_arrival.type_kind';
--- COMMENT ON COLUMN graphitron_type_arrival_rule.arrival_kind IS 'the arrival_kind of a row of this rule, which the stage writes into graphitron_type_arrival.arrival_kind';
--- COMMENT ON COLUMN graphitron_type_arrival_rule.arrival_class IS 'the arrival_class of a row of this rule, which the stage writes into graphitron_type_arrival.arrival_class';
-
-CREATE VIEW graphitron_code_reference_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'CODE_REFERENCE_METHOD_UNFIT',
-       CASE WHEN NOT m.is_static THEN 'not static'
-            WHEN m.result_erased_class IS NULL OR m.result_erased_class <> 'org.jooq.Field'
-              THEN 'returns ' || COALESCE(m.result_erased_class, m.result_type)
-            WHEN (SELECT COUNT(*) FROM code_method_parameter p
-                   WHERE p.source_name = m.source_name AND p.class_name = m.class_name
-                     AND p.method_name = m.method_name AND p.descriptor = m.descriptor) <> 1
-              THEN 'takes ' || CAST((SELECT COUNT(*) FROM code_method_parameter p
-                                      WHERE p.source_name = m.source_name AND p.class_name = m.class_name
-                                        AND p.method_name = m.method_name
-                                        AND p.descriptor = m.descriptor) AS VARCHAR) || ' parameters'
-            ELSE 'takes no table' END,
-       'code-references'
-  FROM graphitron_code_reference r
-  JOIN code_method m
-    ON m.source_name = r.method_source_name AND m.class_name = r.method_class_name
-   AND m.method_name = r.method_name AND m.descriptor = r.method_descriptor
- WHERE r.directive_name = 'externalField' AND r.kind = 'ROOT'
-   AND NOT EXISTS (SELECT 1 FROM code_external_field_method x
-                    WHERE x.source_name = m.source_name AND x.class_name = m.class_name
-                      AND x.method_name = m.method_name AND x.descriptor = m.descriptor)
-UNION ALL
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_SURFACES',
-       CAST(NULL AS VARCHAR), 'code-references'
-  FROM graphql_directive_application da
-  JOIN graphitron_ast_order_entry oe
-    ON oe.graph_name = da.graph_name AND oe.source_name = da.source_name
-   AND oe.source_line = da.source_line AND oe.source_column = da.source_column
- WHERE da.directive_name IN ('defaultOrder', 'order')
-   AND oe.surfaces_written <> 1
-UNION ALL
--- A @defaultOrder or @order whose one surface is an empty fields list: it names nothing to sort by,
--- so the read it orders would emit no ORDER BY at all.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_FIELDS_EMPTY',
-       CAST(NULL AS VARCHAR), 'code-references'
-  FROM graphql_directive_application da
-  JOIN graphitron_ast_order_entry oe
-    ON oe.graph_name = da.graph_name AND oe.source_name = da.source_name
-   AND oe.source_line = da.source_line AND oe.source_column = da.source_column
- WHERE da.directive_name IN ('defaultOrder', 'order')
-   AND oe.surface = 'FIELDS'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_order_field_entry fe
-                    WHERE fe.graph_name = oe.graph_name AND fe.source_name = oe.source_name
-                      AND fe.application_line = oe.source_line AND fe.application_column = oe.source_column)
-UNION ALL
--- A fields element of no legal shape, and one naming a method, which is refused: a value a sort needs
--- computed is a column of a view or a jOOQ computed column, named with name:. One arm, the two told
--- apart by the shape the decode decided.
-SELECT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
-       CASE WHEN fe.shape = 'METHOD' THEN 'SORT_KEY_METHOD' ELSE 'ORDER_FIELD_SHAPE' END,
-       CAST(NULL AS VARCHAR), 'code-references'
-  FROM graphitron_ast_order_field_entry fe
- WHERE fe.shape IN ('MALFORMED', 'METHOD')
-UNION ALL
--- A code reference that resolves to no one method, at the position it was written: exactly the
--- references naming a method that graphitron_code_reference resolves to none, told apart by what the
--- graph's classpath holds under the names. No class, a class without the method, or more than one
--- method; exclusive by construction, a single match being the resolution's method. One arm for every site,
--- the reference being one fact wherever it is written.
---
--- More than one method is a defect only where the generator calls exactly one: @service and
--- @externalField. A @condition, and a condition a path element names, take an overload set, whose
--- rules are their own codes; under @order and @defaultOrder that is a FieldSort.path[].condition.
--- Counted on the class the graph resolves the name to, as the resolution reads it, so a name two
--- entries declare is the first entry's class and a method only a later entry's copy declares is not
--- found.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
-       CASE WHEN s.classes = 0 THEN 'CODE_REFERENCE_CLASS_NOT_READ'
-            WHEN s.methods = 0 THEN 'CODE_REFERENCE_METHOD_NOT_FOUND'
-            ELSE 'CODE_REFERENCE_METHOD_AMBIGUOUS' END,
-       CASE WHEN s.classes = 0 THEN s.class_name ELSE s.class_name || '.' || s.method_name END, 'code-references'
-  FROM (SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
-               c.type_name, c.field_name, c.class_name, c.named_method AS method_name, c.directive_name,
-               (SELECT COUNT(*) FROM code_graph_class k
-                 WHERE k.graph_name = c.graph_name AND k.class_name = c.class_name) AS classes,
-               (SELECT COUNT(*) FROM code_graph_class k
-                  JOIN code_method m ON m.source_name = k.source_name AND m.class_name = k.class_name
-                 WHERE k.graph_name = c.graph_name AND k.class_name = c.class_name
-                   AND m.method_name = c.named_method) AS methods,
-               (SELECT COUNT(DISTINCT m.descriptor) FROM code_graph_class k
-                  JOIN code_method m ON m.source_name = k.source_name AND m.class_name = k.class_name
-                 WHERE k.graph_name = c.graph_name AND k.class_name = c.class_name
-                   AND m.method_name = c.named_method) AS descriptors
-          FROM graphitron_code_reference c
-         WHERE c.named_method IS NOT NULL AND c.method_descriptor IS NULL
-           -- A graph whose classpath was never read has told the store nothing about any class, so
-           -- no name it writes is wrong yet: a store before its first build, or a capture with no
-           -- classpath at all. Only a reading that read something can say a class is absent.
-           AND EXISTS (SELECT 1 FROM store_graph_source g
-                         JOIN code_class k ON k.source_name = g.source_name
-                        WHERE g.graph_name = c.graph_name)) s
- WHERE s.classes = 0 OR s.methods = 0
-    OR (s.descriptors > 1 AND s.directive_name IN ('service', 'externalField'))
-UNION ALL
--- A @condition whose overloads disagree in shape, at the reference. The declarations of one name are
--- one condition where they differ only in their jOOQ table parameters, the generated call being the
--- same for each and javac picking among them; otherwise the name stands for more than one call. The
--- axes are compared in order and the first that disagrees is the detail: the parameter count, the
--- static modifier, the return type, the throws clause, then the first position that is a table in
--- some declarations and not others, or is no table and differs in name or declared type. A position
--- is a table where its role is one of the two table roles, which is the assignability the
--- classpath reading decided. Every declaration is the public methods of the name on the class the
--- graph resolves the name to, one per descriptor.
-SELECT y.graph_name, y.source_name, y.source_line, y.source_column,
-       'CONDITION_OVERLOAD_SHAPE_DISAGREES',
-       CASE WHEN y.arities > 1 THEN 'parameter count'
-            WHEN y.statics > 1 THEN 'static modifier'
-            WHEN y.results > 1 THEN 'return type'
-            WHEN y.clauses > 1 THEN 'throws clause'
-            ELSE 'parameter ' || y.first_position END, 'code-references'
-  FROM (SELECT x.graph_name, x.source_name, x.source_line, x.source_column,
-               x.arities, x.statics, x.results,
-               -- Two throws clauses disagree where an exception one overload declares is missing
-               -- from another's; compared as sets, row by row.
-               CASE WHEN EXISTS (
-                      SELECT 1 FROM code_graph_class k
-                        JOIN code_method m ON m.source_name = k.source_name AND m.class_name = k.class_name
-                        JOIN code_method_exception e
-                          ON e.source_name = k.source_name AND e.class_name = m.class_name
-                         AND e.method_name = m.method_name
-                       WHERE k.graph_name = x.graph_name AND k.class_name = x.class_name
-                         AND m.method_name = x.method_name
-                         AND NOT EXISTS (SELECT 1 FROM code_method_exception f
-                                          WHERE f.source_name = m.source_name
-                                            AND f.class_name = m.class_name
-                                            AND f.method_name = m.method_name
-                                            AND f.descriptor = m.descriptor
-                                            AND f.exception_class = e.exception_class))
-                    THEN 2 ELSE 1 END AS clauses,
-               (SELECT p.position FROM code_graph_class k
-                  JOIN code_method m ON m.source_name = k.source_name AND m.class_name = k.class_name
-                  JOIN code_method_parameter p
-                    ON p.source_name = m.source_name AND p.class_name = m.class_name
-                   AND p.method_name = m.method_name AND p.descriptor = m.descriptor
-                 WHERE k.graph_name = x.graph_name AND k.class_name = x.class_name
-                   AND m.method_name = x.method_name
-                 GROUP BY p.position
-                HAVING COUNT(DISTINCT CASE WHEN p.role IN ('TABLE_CONCRETE', 'TABLE_ANY') THEN 1 ELSE 0 END) > 1
-                    OR (MAX(CASE WHEN p.role IN ('TABLE_CONCRETE', 'TABLE_ANY') THEN 1 ELSE 0 END) = 0
-                        AND COUNT(DISTINCT COALESCE(p.parameter_name, '') || '|' || p.parameter_type) > 1)
-                 ORDER BY p.position
-                 FETCH FIRST 1 ROW ONLY) AS first_position
-          FROM (SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-                       d.class_name, d.method_name,
-                       COUNT(DISTINCT d.arity) AS arities,
-                       COUNT(DISTINCT d.is_static) AS statics,
-                       COUNT(DISTINCT d.result_class) AS results
-                  FROM (SELECT DISTINCT c.graph_name, c.source_name, c.source_line, c.source_column,
-                               c.class_name, c.named_method AS method_name, m.descriptor, m.is_static,
-                               COALESCE(m.result_erased_class, m.result_type) AS result_class,
-                               (SELECT COUNT(*) FROM code_method_parameter p
-                                 WHERE p.source_name = m.source_name AND p.class_name = m.class_name
-                                   AND p.method_name = m.method_name
-                                   AND p.descriptor = m.descriptor) AS arity
-                          FROM graphitron_code_reference c
-                          JOIN code_graph_class k
-                            ON k.graph_name = c.graph_name AND k.class_name = c.class_name
-                          JOIN code_method m
-                            ON m.source_name = k.source_name AND m.class_name = k.class_name
-                           AND m.method_name = c.named_method
-                         WHERE c.directive_name = 'condition') d
-                 GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column,
-                          d.class_name, d.method_name
-                HAVING COUNT(DISTINCT d.descriptor) > 1) x) y
- WHERE y.arities > 1 OR y.statics > 1 OR y.results > 1 OR y.clauses > 1
-    OR y.first_position IS NOT NULL
-UNION ALL
--- An instance @service method whose class has no constructor the run can call, at the reference:
--- an abstract class or an interface has none, and one taking anything but the jOOQ context is not
--- buildable. The detail is the class.
-SELECT cr.graph_name, cr.source_name, cr.source_line, cr.source_column,
-       'SERVICE_HOLDER_UNBUILDABLE', cr.method_class_name, 'code-references'
-  FROM graphitron_code_reference cr
-  JOIN code_method m
-    ON m.source_name = cr.method_source_name AND m.class_name = cr.method_class_name
-   AND m.method_name = cr.method_name AND m.descriptor = cr.method_descriptor
- WHERE cr.directive_name = 'service' AND NOT m.is_static
-   AND NOT EXISTS (SELECT 1 FROM code_constructor b
-                    WHERE b.source_name = cr.method_source_name AND b.class_name = cr.method_class_name
-                      AND b.is_buildable)
-UNION ALL
--- An @error type's field, other than path and message, which no getter of a handler's source class
--- answers, at the field: the getter named get or is before the field's @field(name:), or else its own
--- name, capitalised, among the class's slots or graphql-java's contract, a bare accessor or a public
--- field not being read, since a handler's class is no record, returning what the field's scalar is
--- where the field is one scalar of a known class. A scalar's class is its input arrival's exact
--- class; an enum is not compared, since a getter may hand graphql-java the enum's name or a constant
--- of any Java enum, which it writes by its name. A field carrying @nodeId is not judged here: it
--- encodes what the getter yields into the id, so the getter has to yield the node's key column,
--- which is known from node-key-columns on, and binding-claims judges it. Each handler's class is
--- read off graphitron_error_handler_source; a handler resolving to no class is judged nowhere. The
--- detail is the class.
-SELECT DISTINCT hs.graph_name, el.source_name, el.source_line, el.source_column,
-       'ERROR_FIELD_UNREADABLE', hs.class_name, 'code-references'
-  FROM graphitron_error_handler_source hs
-  JOIN graphitron_ast_error_handler_entry h
-    ON h.graph_name = hs.graph_name AND h.source_name = hs.source_name
-   AND h.source_line = hs.source_line AND h.source_column = hs.source_column
-  JOIN graphql_directive_application ea
-    ON ea.graph_name = h.graph_name AND ea.source_name = h.source_name
-   AND ea.source_line = h.application_line AND ea.source_column = h.application_column
-  JOIN graphitron_field f
-    ON f.graph_name = ea.graph_name AND f.type_name = ea.coordinate AND f.field_name NOT IN ('path', 'message')
-  LEFT JOIN graphql_directive_application fa
-    ON fa.graph_name = f.graph_name AND fa.coordinate = f.coordinate AND fa.directive_name = 'field' AND fa.ordinal = 0
-  LEFT JOIN graphitron_ast_binding_entry b
-    ON b.graph_name = fa.graph_name AND b.source_name = fa.source_name
-   AND b.source_line = fa.source_line AND b.source_column = fa.source_column
-  JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE NOT EXISTS (SELECT 1 FROM graphql_directive_application nid
-                    WHERE nid.graph_name = f.graph_name AND nid.coordinate = f.coordinate
-                      AND nid.directive_name = 'nodeId')
-   AND NOT EXISTS (SELECT 1 FROM code_read_slot s
-                    WHERE hs.kind = 'CLASS' AND s.source_name = hs.class_source_name
-                      AND s.class_name = hs.class_name
-                      AND s.method_name IN ('get' || UPPER(SUBSTRING(COALESCE(b.name_ref, f.field_name), 1, 1)) || SUBSTRING(COALESCE(b.name_ref, f.field_name), 2),
-                                    'is' || UPPER(SUBSTRING(COALESCE(b.name_ref, f.field_name), 1, 1)) || SUBSTRING(COALESCE(b.name_ref, f.field_name), 2))
-                      AND (f.is_list
-                         OR NOT EXISTS (SELECT 1 FROM graphitron_type_arrival x
-                                         WHERE x.graph_name = f.graph_name AND x.type_name = f.named_type
-                                           AND x.arrival_kind = 'EXACT' AND x.type_kind = 'SCALAR')
-                         OR EXISTS (SELECT 1 FROM graphitron_type_arrival x
-                                     WHERE x.graph_name = f.graph_name AND x.type_name = f.named_type
-                                       AND x.arrival_kind = 'EXACT' AND x.type_kind = 'SCALAR' AND x.arrival_class = COALESCE(s.erased_class, s.slot_type))))
-   AND NOT EXISTS (SELECT 1 FROM code_contract_slot c
-                    WHERE hs.kind = 'CONTRACT' AND c.class_name = hs.class_name
-                      AND c.method_name IN ('get' || UPPER(SUBSTRING(COALESCE(b.name_ref, f.field_name), 1, 1)) || SUBSTRING(COALESCE(b.name_ref, f.field_name), 2),
-                                    'is' || UPPER(SUBSTRING(COALESCE(b.name_ref, f.field_name), 1, 1)) || SUBSTRING(COALESCE(b.name_ref, f.field_name), 2))
-                      AND (f.is_list
-                         OR NOT EXISTS (SELECT 1 FROM graphitron_type_arrival x
-                                         WHERE x.graph_name = f.graph_name AND x.type_name = f.named_type
-                                           AND x.arrival_kind = 'EXACT' AND x.type_kind = 'SCALAR')
-                         OR EXISTS (SELECT 1 FROM graphitron_type_arrival x
-                                     WHERE x.graph_name = f.graph_name AND x.type_name = f.named_type
-                                       AND x.arrival_kind = 'EXACT' AND x.type_kind = 'SCALAR' AND x.arrival_class = c.erased_class)));
-COMMENT ON VIEW graphitron_code_reference_entry_defect_rule IS 'One row the code reference defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example the code-references stage inserts this view''s rows for one graph into graphitron_entry_defect, an @externalField naming FilmFields#helper, which returns a String, giving one CODE_REFERENCE_METHOD_UNFIT row at that reference.';
+COMMENT ON COLUMN graphitron_type_arrival.touched_at IS 'when the reading that first derived this row ran, kept while the rule states it; a row the rule no longer states goes before the reading inserts what it adds';
 
 -- What an @assertType requires, as a tree keyed by the declaration it is written on: the requirement
 -- holds once per argument or input field, not per occurrence, and the condition beneath it is one
@@ -9659,89 +7532,6 @@ COMMENT ON COLUMN graphitron_assert_type_node.source_line IS 'the line of the co
 COMMENT ON COLUMN graphitron_assert_type_node.source_column IS 'its column, 1-based';
 COMMENT ON COLUMN graphitron_assert_type_node.touched_at IS 'when the reading that derived this row ran; the assert-types stage deletes the graph''s rows a reading did not mark';
 
--- An @assertType on an argument or input field with its component written as a string. A
--- directive definition's argument has no element the generator emits and is not read.
-CREATE VIEW graphitron_assert_type_rule (graph_name, coordinate, ordinal, component) AS
-SELECT da.graph_name, da.coordinate, da.ordinal, cv.written_text
-  FROM graphql_directive_application da
-  JOIN graphitron_element el
-    ON el.graph_name = da.graph_name AND el.coordinate = da.coordinate
-   AND el.element_kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
-  JOIN graphql_ast_applied_argument_entry ca
-    ON ca.graph_name = da.graph_name AND ca.source_name = da.source_name
-   AND ca.parent_line = da.source_line AND ca.parent_column = da.source_column
-   AND ca.name = 'component'
-  JOIN graphql_ast_value_entry cv
-    ON cv.graph_name = ca.graph_name AND cv.source_name = ca.source_name
-   AND cv.holder_line = ca.source_line AND cv.holder_column = ca.source_column
-   AND cv.parent_line IS NULL
- WHERE da.directive_name = 'assertType' AND cv.kind = 'STRING';
-COMMENT ON VIEW graphitron_assert_type_rule IS 'One row the assert type rule computes, in the shape graphitron_assert_type stores: the rule itself, evaluated on demand rather than read off disk. For example the assert-types stage inserts this view''s rows for one graph into graphitron_assert_type, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_assert_type_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into graphitron_assert_type.graph_name';
--- COMMENT ON COLUMN graphitron_assert_type_rule.coordinate IS 'the coordinate of a row of this rule, which the stage writes into graphitron_assert_type.coordinate';
--- COMMENT ON COLUMN graphitron_assert_type_rule.ordinal IS 'the ordinal of a row of this rule, which the stage writes into graphitron_assert_type.ordinal';
--- COMMENT ON COLUMN graphitron_assert_type_rule.component IS 'the component of a row of this rule, which the stage writes into graphitron_assert_type.component';
-
--- The assert-types stage's own defects, over the requirements it has just stored: what a requirement
--- names that its element or this subgraph does not have.
-CREATE VIEW graphitron_assert_type_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- Each requirement at its application, with the type of the element it is on and, where that type
--- is a generated scalar, its kind.
-WITH asserted (graph_name, coordinate, ordinal, component, source_name, source_line, source_column,
-               named_type, kind) AS (
-  SELECT a.graph_name, a.coordinate, a.ordinal, a.component, da.source_name, da.source_line,
-         da.source_column, COALESCE(ga.named_type, gf.named_type), g.kind
-    FROM graphitron_assert_type a
-    JOIN graphql_directive_application da
-      ON da.graph_name = a.graph_name AND da.coordinate = a.coordinate
-     AND da.directive_name = 'assertType' AND da.ordinal = a.ordinal
-    LEFT JOIN graphitron_argument ga ON ga.graph_name = a.graph_name AND ga.coordinate = a.coordinate
-    LEFT JOIN graphitron_field gf ON gf.graph_name = a.graph_name AND gf.coordinate = a.coordinate
-    LEFT JOIN (SELECT gd.graph_name, gd.coordinate, ge.kind
-                 FROM graphql_directive_application gd
-                 JOIN graphitron_ast_generated_scalar_entry ge
-                   ON ge.graph_name = gd.graph_name AND ge.source_name = gd.source_name
-                  AND ge.source_line = gd.source_line AND ge.source_column = gd.source_column
-                WHERE gd.directive_name = 'generatedScalar' AND gd.ordinal = 0) g
-      ON g.graph_name = a.graph_name AND g.coordinate = COALESCE(ga.named_type, gf.named_type)
-)
--- A requirement on an element whose type Graphitron does not generate: there is no value decoded
--- into components for it to judge. The detail is the element's type.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
-       'ASSERT_TYPE_ELEMENT_NOT_GENERATED', s.named_type, 'assert-types'
-  FROM asserted s
- WHERE s.kind IS NULL
-UNION ALL
--- A component its scalar's kind does not decode a value into. The detail is the component as
--- written.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
-       'ASSERT_TYPE_COMPONENT_UNKNOWN', s.component, 'assert-types'
-  FROM asserted s
- WHERE s.kind IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_generated_scalar_component c
-                    WHERE c.kind = s.kind AND c.component = s.component)
-UNION ALL
--- An is naming no object, interface or union of this subgraph, or nothing at all, at the condition
--- that names it. The detail is the name as written, NULL for {is: null}.
-SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'ASSERT_TYPE_IS_UNKNOWN', n.type_name, 'assert-types'
-  FROM graphitron_assert_type_node n
- WHERE n.operator = 'IS'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_type t
-                    WHERE t.graph_name = n.graph_name AND t.type_name = n.type_name
-                      AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION'))
-UNION ALL
--- An implements naming no interface of this subgraph, or nothing at all, on the same terms.
-SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'ASSERT_TYPE_IMPLEMENTS_UNKNOWN', n.type_name, 'assert-types'
-  FROM graphitron_assert_type_node n
- WHERE n.operator = 'IMPLEMENTS'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_type t
-                    WHERE t.graph_name = n.graph_name AND t.type_name = n.type_name
-                      AND t.kind = 'INTERFACE');
-COMMENT ON VIEW graphitron_assert_type_entry_defect_rule IS 'One row the assert-types stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example @assertType(component: "end", type: {is: "Soker"}) on a Path argument gives one ASSERT_TYPE_COMPONENT_UNKNOWN row at the @assertType.';
-
 CREATE TABLE graphitron_occurrence_input_type (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -9784,78 +7574,6 @@ COMMENT ON VIEW graphitron_occurrence_input_type_rule IS 'One row the occurrence
 -- COMMENT ON COLUMN graphitron_occurrence_input_type_rule.type_kind IS 'the type_kind of a row of this rule, which the stage writes into graphitron_occurrence_input_type.type_kind';
 -- COMMENT ON COLUMN graphitron_occurrence_input_type_rule.is_list IS 'the is_list of a row of this rule, which the stage writes into graphitron_occurrence_input_type.is_list';
 -- COMMENT ON COLUMN graphitron_occurrence_input_type_rule.java_class IS 'the java_class of a row of this rule, which the stage writes into graphitron_occurrence_input_type.java_class';
-
-CREATE VIEW graphitron_argmapping_landing_rule
-  (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate,
-   landing_coordinate, trailing_name, repeats_own_name, descends, receives, component_kind) AS
--- Where the path stops: every name consumed, or every name but one where the occurrence reached
--- opens into the last name. A node id opens into a key column of it, as its NODE_ID binding claim
--- says, the path end's to resolve; a generated scalar opens into the components its kind decodes a
--- value into (graphitron_generated_scalar_component), its kind read off the scalar's
--- @generatedScalar entry. Past anything else, a String, an enum, an ID declaring no @nodeId, an
--- input object with no field of that name or a generated scalar's name that is none of its kind's
--- components, one name more opens nothing: there is no landing, and the stage's defect rule raises
--- the path where it is written.
-SELECT s.graph_name, s.coordinate, s.directive_name, s.ordinal, s.owner, s.target_kind, s.target_name,
-       s.call_coordinate,
-       s.step_coordinate,
-       CASE WHEN s.consumed = s.segments THEN CAST(NULL AS VARCHAR) ELSE s.rest END,
-       s.repeats_own_name,
-       -- Past the slot the path opens: a field's argument, or the argument or input field the
-       -- directive is written on.
-       CASE WHEN co.kind = 'FIELD' THEN lo.parent_coordinate IS DISTINCT FROM co.coordinate
-            ELSE lo.coordinate <> co.coordinate END,
-       -- What the landing hands over. A component named past a generated scalar is that component,
-       -- first, since a name past anything is otherwise a key column. A key column named past a node
-       -- id is that column, and only a node id has another name past it here. A path naming nothing
-       -- past the id hands it over whole, wherever it stops: a key column is one the path names.
-       CASE WHEN gc.component IS NOT NULL THEN 'COMPONENT'
-            WHEN s.consumed < s.segments THEN 'COLUMN'
-            ELSE 'WHOLE' END,
-       gc.kind
-  FROM graphitron_argmapping_step s
-  JOIN graphitron_occurrence co ON co.graph_name = s.graph_name AND co.coordinate = s.call_coordinate
-  JOIN graphitron_occurrence lo ON lo.graph_name = s.graph_name AND lo.coordinate = s.step_coordinate
-  -- The component the one name left names, where the occurrence reached is a generated scalar whose
-  -- kind has it: one row at most, a scalar having one kind.
-  LEFT JOIN (SELECT it.graph_name, it.coordinate, c.component, c.kind
-               FROM graphitron_occurrence_input_type it
-               JOIN graphitron_scalar_class sc
-                 ON sc.graph_name = it.graph_name AND sc.type_name = it.type_name AND sc.source = 'GENERATED'
-               JOIN graphql_directive_application gd
-                 ON gd.graph_name = sc.graph_name AND gd.coordinate = sc.type_name
-                AND gd.directive_name = 'generatedScalar' AND gd.ordinal = 0
-               JOIN graphitron_ast_generated_scalar_entry ge
-                 ON ge.graph_name = gd.graph_name AND ge.source_name = gd.source_name
-                AND ge.source_line = gd.source_line AND ge.source_column = gd.source_column
-               JOIN graphitron_generated_scalar_component c ON c.kind = ge.kind) gc
-    ON gc.graph_name = lo.graph_name AND gc.coordinate = lo.coordinate
-   AND s.consumed = s.segments - 1 AND gc.component = s.rest
- WHERE (s.consumed = s.segments
-        OR (s.consumed = s.segments - 1
-            AND (gc.component IS NOT NULL
-                 OR EXISTS (SELECT 1 FROM graphitron_binding_claim bc
-                             WHERE bc.graph_name = lo.graph_name AND bc.coordinate = lo.element_coordinate
-                               AND bc.kind = 'NODE_ID'))))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_step d
-                    WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate
-                      AND d.directive_name = s.directive_name AND d.ordinal = s.ordinal
-                      AND d.owner = s.owner AND d.target_name = s.target_name AND d.target_kind = s.target_kind
-                      AND d.call_coordinate = s.call_coordinate
-                      AND d.consumed > s.consumed);
-COMMENT ON VIEW graphitron_argmapping_landing_rule IS 'One row the argMapping landing rule computes, in the shape graphitron_argmapping_landing stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron assembly inserts this view''s rows for one graph into graphitron_argmapping_landing, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.descends IS 'the descends of a row of this rule, which the stage writes into graphitron_argmapping_landing.descends';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into graphitron_argmapping_landing.graph_name';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.coordinate IS 'the pair''s coordinate';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.directive_name IS 'the pair''s directive_name';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.ordinal IS 'the pair''s ordinal';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.owner IS 'the pair''s owner';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.target_name IS 'the pair''s target_name';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.call_coordinate IS 'the call_coordinate of a row of this rule, which the stage writes into graphitron_argmapping_landing.call_coordinate';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.landing_coordinate IS 'the landing_coordinate of a row of this rule, which the stage writes into graphitron_argmapping_landing.landing_coordinate';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.trailing_name IS 'the trailing_name of a row of this rule, which the stage writes into graphitron_argmapping_landing.trailing_name';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.repeats_own_name IS 'the repeats_own_name of a row of this rule, which the stage writes into graphitron_argmapping_landing.repeats_own_name';
--- COMMENT ON COLUMN graphitron_argmapping_landing_rule.receives IS 'the receives of a row of this rule, which the stage writes into graphitron_argmapping_landing.receives';
 
 CREATE TABLE graphitron_edge (
   graph_name     VARCHAR   NOT NULL,
@@ -9919,28 +7637,6 @@ COMMENT ON COLUMN graphitron_field_position.type_name IS 'the connection, edge o
 COMMENT ON COLUMN graphitron_field_position.field_name IS 'the field; with the graph and the type, the grain';
 COMMENT ON COLUMN graphitron_field_position.position IS 'the position it fills, a graphitron_connection_position row of the role its type plays';
 COMMENT ON COLUMN graphitron_field_position.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts, so a field that stopped filling a position leaves';
-
-CREATE VIEW graphitron_field_target_rule
-  (graph_name, type_name, field_name, target_type_name, wrapper_type_name, single_valued) AS
-SELECT f.graph_name, f.type_name, f.field_name,
-       COALESCE(ed.item_type_name, f.named_type),
-       CASE WHEN ed.item_type_name IS NOT NULL THEN f.named_type END,
-       CASE WHEN nt.kind IS NULL THEN CAST(NULL AS BOOLEAN)
-            WHEN NOT (f.is_list OR ed.item_type_name IS NOT NULL) OR nt.kind IN ('SCALAR', 'ENUM')
-            THEN TRUE ELSE FALSE END
-  FROM graphitron_field f
-  LEFT JOIN graphitron_connection cn
-    ON cn.graph_name = f.graph_name AND cn.type_name = f.named_type
-  LEFT JOIN graphitron_edge ed
-    ON ed.graph_name = cn.graph_name AND ed.type_name = cn.edge_type_name
-  LEFT JOIN graphitron_type nt ON nt.graph_name = f.graph_name AND nt.type_name = f.named_type;
-COMMENT ON VIEW graphitron_field_target_rule IS 'One row the field target rule computes, in the shape graphitron_field_target stores: the rule itself, evaluated on demand rather than read off disk. For example a capture inserts this view''s rows for one graph into graphitron_field_target, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.';
--- COMMENT ON COLUMN graphitron_field_target_rule.graph_name IS 'the owning graph''s partition, carried from graphitron_field';
--- COMMENT ON COLUMN graphitron_field_target_rule.type_name IS 'the type owning the field';
--- COMMENT ON COLUMN graphitron_field_target_rule.field_name IS 'the field whose target this row states';
--- COMMENT ON COLUMN graphitron_field_target_rule.target_type_name IS 'the connection''s item where the field''s named type is a connection, and the named type otherwise';
--- COMMENT ON COLUMN graphitron_field_target_rule.wrapper_type_name IS 'the field''s named type where it is a connection, and null otherwise';
--- COMMENT ON COLUMN graphitron_field_target_rule.single_valued IS 'whether the field reads one row, as graphitron_field_target.single_valued';
 
 -- graphitron_field_target is declared ahead of the connections, so the reference from a wrapper to
 -- the connection it names is added here: a field's wrapper is a recognised connection or nothing.
@@ -10749,47 +8445,6 @@ COMMENT ON COLUMN graphitron_join_path_key_move.constraint_name IS 'the key''s S
 COMMENT ON COLUMN graphitron_join_path_key_move.fk_on_from IS 'TRUE where the move leaves the key''s declaring table for the table it references, FALSE where it arrives at the declaring table from the referenced one';
 COMMENT ON COLUMN graphitron_join_path_key_move.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
--- Each claim on a field or an argument, with whether its element reads one row, and the key moves of
--- every element it writes from its first place on.
-CREATE VIEW graphitron_join_path_key_move_rule
-  (graph_name, claim_coordinate, claim_target_type, position, constraint_source_name,
-   constraint_schema, constraint_table, constraint_name, fk_on_from) AS
-WITH claim (graph_name, claim_coordinate, claim_target_type, source_name, anchor_line,
-            anchor_column, first_place, single_valued) AS (
-  SELECT c.graph_name, c.element_coordinate, c.target_type, c.source_name, c.source_line,
-         c.source_column, c.first_place, c.single_valued
-    FROM graphitron_join_path_claim c
-   WHERE c.single_valued IS NOT NULL
-),
-offered (graph_name, claim_coordinate, claim_target_type, position, single_valued,
-         source_name, table_schema, table_name, constraint_name, self) AS (
-  SELECT cl.graph_name, cl.claim_coordinate, cl.claim_target_type, e.place - cl.first_place,
-         cl.single_valued, rc.source_name, rc.table_schema, rc.table_name, rc.constraint_name,
-         CASE WHEN rc.source_name = rc.referenced_source_name AND rc.table_schema = rc.referenced_schema
-                   AND rc.table_name = rc.referenced_table THEN TRUE ELSE FALSE END
-    FROM claim cl
-    JOIN graphitron_ast_path_entry e
-      ON e.graph_name = cl.graph_name AND e.source_name = cl.source_name
-     AND e.anchor_line = cl.anchor_line AND e.anchor_column = cl.anchor_column
-     AND e.place >= cl.first_place
-    JOIN graphitron_path_element_key k
-      ON k.graph_name = e.graph_name AND k.source_name = e.source_name
-     AND k.source_line = e.element_line AND k.source_column = e.element_column
-    JOIN sql_referential_constraint rc
-      ON rc.source_name = k.constraint_source_name AND rc.table_schema = k.constraint_schema
-     AND rc.table_name = k.constraint_table AND rc.constraint_name = k.constraint_name
-)
-SELECT graph_name, claim_coordinate, claim_target_type, position, source_name, table_schema,
-       table_name, constraint_name, TRUE
-  FROM offered
- WHERE NOT self OR single_valued
-UNION ALL
-SELECT graph_name, claim_coordinate, claim_target_type, position, source_name, table_schema,
-       table_name, constraint_name, FALSE
-  FROM offered
- WHERE NOT self OR NOT single_valued;
-COMMENT ON VIEW graphitron_join_path_key_move_rule IS 'One row the key move rule computes, in the shape graphitron_join_path_key_move stores: the rule itself, evaluated on demand rather than read off disk. For example the path-claims stage inserts this view''s rows for one graph into graphitron_join_path_key_move, which graphitron_join_path_step_rule reads for a written key''s moves.';
-
 -- The foreign key an output field's path starts with from its declaring type's own table, judged
 -- once per field and target type ahead of the producers: what the depth loop rides at position 0 for
 -- an occurrence starting there, and what a fan-out by the row's tenant reads. An inherited path is
@@ -10828,93 +8483,6 @@ COMMENT ON COLUMN graphitron_field_first_key.constraint_table IS 'the table hold
 COMMENT ON COLUMN graphitron_field_first_key.constraint_name IS 'the key''s SQL name; with the three columns before it, sql_referential_constraint''s key';
 COMMENT ON COLUMN graphitron_field_first_key.fk_on_from IS 'TRUE where the path leaves the key''s declaring table for the table it references, FALSE where it arrives at the declaring table: a written key''s as its move states it, an inferred key''s by which side the declaring type''s table is, a key from a table to itself away for a field reading one row and toward for many';
 COMMENT ON COLUMN graphitron_field_first_key.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
-
-CREATE VIEW graphitron_field_first_key_rule
-  (graph_name, element_coordinate, target_type, origin, constraint_source_name, constraint_schema,
-   constraint_table, constraint_name, fk_on_from) AS
--- A field's own claim whose first element offers foreign keys and no primary key, with the key moves
--- leaving the declaring type's table there.
-WITH written (graph_name, element_coordinate, target_type, source_name, table_schema, table_name,
-              constraint_name, fk_on_from) AS (
-  SELECT c.graph_name, c.element_coordinate, c.target_type, m.constraint_source_name,
-         m.constraint_schema, m.constraint_table, m.constraint_name, m.fk_on_from
-    FROM graphitron_join_path_claim c
-    JOIN graphitron_field f ON f.graph_name = c.graph_name AND f.coordinate = c.element_coordinate
-    JOIN graphitron_tabletype dt ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
-    JOIN graphitron_join_path_key_move m
-      ON m.graph_name = c.graph_name AND m.claim_coordinate = c.element_coordinate
-     AND m.claim_target_type = c.target_type AND m.position = 0
-    JOIN sql_referential_constraint rc
-      ON rc.source_name = m.constraint_source_name AND rc.table_schema = m.constraint_schema
-     AND rc.table_name = m.constraint_table AND rc.constraint_name = m.constraint_name
-   WHERE c.claim_kind IN ('FIELD', 'REFERENCE_FOR')
-     AND CASE WHEN m.fk_on_from
-              THEN rc.source_name = dt.table_source_name AND rc.table_schema = dt.table_schema
-                   AND rc.table_name = dt.table_name
-              ELSE rc.referenced_source_name = dt.table_source_name
-                   AND rc.referenced_schema = dt.table_schema AND rc.referenced_table = dt.table_name END
-     AND NOT EXISTS (SELECT 1 FROM graphitron_ast_path_entry e
-                       JOIN graphitron_path_element_primary_key pk
-                         ON pk.graph_name = e.graph_name AND pk.source_name = e.source_name
-                        AND pk.source_line = e.element_line AND pk.source_column = e.element_column
-                      WHERE e.graph_name = c.graph_name AND e.source_name = c.source_name
-                        AND e.anchor_line = c.source_line AND e.anchor_column = c.source_column
-                        AND e.place = c.first_place)
-),
--- An output field between two table-bound types that neither it nor an interface's same-named field
--- claims a path for, with the keys joining its declaring table and its target's.
-uncovered (graph_name, element_coordinate, target_type, from_source, from_schema, from_table,
-           to_source, to_schema, to_table, single_valued) AS (
-  SELECT f.graph_name, f.coordinate, ft.target_type_name, dt.table_source_name, dt.table_schema,
-         dt.table_name, tt.table_source_name, tt.table_schema, tt.table_name, ft.single_valued
-    FROM graphitron_field f
-    JOIN graphitron_tabletype dt ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
-    JOIN graphitron_field_target ft
-      ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
-    JOIN graphitron_tabletype tt ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
-   WHERE NOT EXISTS (SELECT 1 FROM graphitron_join_path_claim own
-                      WHERE own.graph_name = f.graph_name AND own.element_coordinate = f.coordinate)
-     AND NOT EXISTS (SELECT 1 FROM graphql_implements_interface ii
-                       JOIN graphitron_field inf
-                         ON inf.graph_name = ii.graph_name AND inf.type_name = ii.interface_name
-                        AND inf.field_name = f.field_name
-                       JOIN graphitron_join_path_claim ic
-                         ON ic.graph_name = inf.graph_name AND ic.element_coordinate = inf.coordinate
-                      WHERE ii.graph_name = f.graph_name AND ii.type_name = f.type_name)
-),
-inferred (graph_name, element_coordinate, target_type, source_name, table_schema, table_name,
-          constraint_name, fk_on_from) AS (
-  SELECT u.graph_name, u.element_coordinate, u.target_type, rc.source_name, rc.table_schema,
-         rc.table_name, rc.constraint_name,
-         -- Away from the declaring table where it holds the key; a key from a table to itself by
-         -- whether the field reads one row.
-         CASE WHEN u.from_source = u.to_source AND u.from_schema = u.to_schema AND u.from_table = u.to_table
-              THEN u.single_valued
-              ELSE CASE WHEN rc.source_name = u.from_source AND rc.table_schema = u.from_schema
-                             AND rc.table_name = u.from_table THEN TRUE ELSE FALSE END END
-    FROM uncovered u
-    JOIN sql_referential_constraint rc
-      ON (rc.source_name = u.from_source AND rc.table_schema = u.from_schema
-          AND rc.table_name = u.from_table AND rc.referenced_source_name = u.to_source
-          AND rc.referenced_schema = u.to_schema AND rc.referenced_table = u.to_table)
-      OR (rc.source_name = u.to_source AND rc.table_schema = u.to_schema
-          AND rc.table_name = u.to_table AND rc.referenced_source_name = u.from_source
-          AND rc.referenced_schema = u.from_schema AND rc.referenced_table = u.from_table)
-)
-SELECT graph_name, element_coordinate, target_type, 'WRITTEN', MIN(source_name), MIN(table_schema),
-       MIN(table_name), MIN(constraint_name),
-       CASE WHEN MIN(CASE WHEN fk_on_from THEN 1 ELSE 0 END) = 1 THEN TRUE ELSE FALSE END
-  FROM written
- GROUP BY graph_name, element_coordinate, target_type
-HAVING COUNT(*) = 1
-UNION ALL
-SELECT graph_name, element_coordinate, target_type, 'INFERRED', MIN(source_name), MIN(table_schema),
-       MIN(table_name), MIN(constraint_name),
-       CASE WHEN MIN(CASE WHEN fk_on_from THEN 1 ELSE 0 END) = 1 THEN TRUE ELSE FALSE END
-  FROM (SELECT DISTINCT * FROM inferred) i
- GROUP BY graph_name, element_coordinate, target_type
-HAVING COUNT(*) = 1 AND MIN(CASE WHEN fk_on_from IS NULL THEN 0 ELSE 1 END) = 1;
-COMMENT ON VIEW graphitron_field_first_key_rule IS 'One row the first key rule computes, in the shape graphitron_field_first_key stores: the rule itself, evaluated on demand rather than read off disk. For example the path-claims stage inserts this view''s rows for one graph into graphitron_field_first_key.';
 
 CREATE TABLE graphitron_occurrence_source (
   graph_name VARCHAR   NOT NULL,
@@ -11017,7 +8585,7 @@ COMMENT ON COLUMN graphitron_occurrence_reader.coordinate IS 'the field occurren
 COMMENT ON COLUMN graphitron_occurrence_reader.reads IS 'how it reads, in graphitron_reader''s vocabulary: under a ROW, COLUMN, a column of the row, EXPRESSION, an @externalField projected into its statement, or NESTED, a row nested in it, for an object target; under an OBJECT, ACCESSOR. The shape is the type''s where it holds one and the occurrence''s source''s where it holds both, a TABLE source a ROW and an OBJECT source an OBJECT';
 COMMENT ON COLUMN graphitron_occurrence_reader.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
--- graphitron_reader_rule's arms at the occurrence, the shape it reads from taken where the occurrence
+-- graphitron_reader's rule's arms at the occurrence, the shape it reads from taken where the occurrence
 -- is: a type holding one shape holds it at every occurrence, so an occurrence reads as
 -- graphitron_reader states for its field, the rule's invariant; a type held both ways holds at each
 -- occurrence what its source is, and an occurrence of it with no source reads nothing yet. A producer,
@@ -11053,7 +8621,7 @@ SELECT o.graph_name, o.coordinate,
                      JOIN graphitron_claim_kind ck ON ck.kind = c.kind AND ck.family = 'PRODUCER'
                     WHERE c.graph_name = f.graph_name AND c.coordinate = f.coordinate)
    -- A union or interface under a row with no table-bound participant reads nothing off the row, as
-   -- graphitron_reader_rule says.
+   -- graphitron_reader's rule says.
    AND NOT (r.shape = 'ROW' AND tt.kind IN ('INTERFACE', 'UNION')
             AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
                               JOIN graphitron_tabletype b
@@ -12477,119 +10045,6 @@ COMMENT ON COLUMN graphitron_payload_data_field.field_name IS 'the data field; w
 COMMENT ON COLUMN graphitron_payload_data_field.kind IS 'how the producer''s values go down to the field, a closed three-value domain: RECORDS where the field''s target is bound to a table and re-reads the records by their keys, OBJECT where its target is an object type no @table is written on, which the payload''s object passes through to, NODE_ID where it is an ID carrying @nodeId, which encodes the records'' keys. A field both RECORDS and OBJECT would describe is RECORDS';
 COMMENT ON COLUMN graphitron_payload_data_field.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
--- The fields a payload's producer hands its values down to, each kind stating the condition of the
--- reader it was taken from. A payload with two such fields has a row for each; a reader wanting
--- exactly one counts.
-CREATE VIEW graphitron_payload_data_field_rule (graph_name, type_name, field_name, kind) AS
--- A type a statement lands on, resolved or written, as graphitron_producer_candidate_rule's bound
--- states it.
-WITH bound (graph_name, type_name) AS (
-  SELECT graph_name, type_name FROM graphitron_tabletype
-  UNION
-  SELECT graph_name, coordinate FROM graphitron_directive_application WHERE directive_name = 'table'
-),
--- graphitron_producer_candidate_rule's re-read arm, each field for which it yields LOOKUP: a field of
--- a type with no table of its own that a write, a routine or a service returns, that field holding no
--- other producer claim, and the field's target bound.
-re_read (graph_name, type_name, field_name) AS (
-  SELECT f.graph_name, f.type_name, f.field_name
-    FROM graphitron_field f
-    JOIN graphitron_type pt
-      ON pt.graph_name = f.graph_name AND pt.type_name = f.type_name AND pt.kind = 'OBJECT'
-    JOIN graphitron_field_target ft
-      ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name
-     AND ft.field_name = f.field_name
-   WHERE EXISTS (SELECT 1 FROM graphitron_field_target pf
-                   JOIN graphitron_field pff
-                     ON pff.graph_name = pf.graph_name AND pff.type_name = pf.type_name
-                    AND pff.field_name = pf.field_name
-                   JOIN graphitron_claim pc
-                     ON pc.graph_name = pff.graph_name AND pc.coordinate = pff.coordinate
-                    AND pc.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE', 'SERVICE')
-                   JOIN graphitron_claim_kind pck ON pck.kind = pc.kind AND pck.family = 'PRODUCER'
-                  WHERE pf.graph_name = f.graph_name AND pf.target_type_name = f.type_name
-                    AND NOT EXISTS (SELECT 1 FROM graphitron_claim pc2
-                                      JOIN graphitron_claim_kind pck2
-                                        ON pck2.kind = pc2.kind AND pck2.family = 'PRODUCER'
-                                     WHERE pc2.graph_name = pc.graph_name
-                                       AND pc2.coordinate = pc.coordinate
-                                       AND pc2.kind <> pc.kind))
-     AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pb
-                      WHERE pb.graph_name = f.graph_name AND pb.type_name = f.type_name)
-     AND EXISTS (SELECT 1 FROM bound b
-                  WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name)
-     -- Where the arm is reached at all: the producer rule asks only of a field with no producer
-     -- claim of its own, and the arms ahead of it take a root type's fields and a connection's
-     -- wrapper's and edges' fields.
-     AND NOT EXISTS (SELECT 1 FROM graphitron_claim c
-                       JOIN graphitron_claim_kind ck ON ck.kind = c.kind AND ck.family = 'PRODUCER'
-                      WHERE c.graph_name = f.graph_name AND c.coordinate = f.coordinate)
-     AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
-                      WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name)
-     AND NOT EXISTS (SELECT 1 FROM graphitron_field_target w
-                      WHERE w.graph_name = f.graph_name AND w.wrapper_type_name = f.type_name)
-     AND NOT EXISTS (SELECT 1 FROM graphitron_field_target e
-                      WHERE e.graph_name = f.graph_name AND e.target_type_name = f.type_name
-                        AND EXISTS (SELECT 1 FROM graphitron_field_target w
-                                     WHERE w.graph_name = e.graph_name
-                                       AND w.wrapper_type_name = e.type_name))
-),
--- graphitron_type_backing_rule's passthrough, its payload: an object type carrying no @table that a
--- field holding a write's, a routine's or a service's claim returns, not through a connection.
-payload (graph_name, type_name) AS (
-  SELECT DISTINCT pf.graph_name, pf.target_type_name
-    FROM graphitron_field_target pf
-    JOIN graphitron_field pff
-      ON pff.graph_name = pf.graph_name AND pff.type_name = pf.type_name
-     AND pff.field_name = pf.field_name
-    JOIN graphitron_claim pc
-      ON pc.graph_name = pff.graph_name AND pc.coordinate = pff.coordinate
-     AND pc.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE', 'SERVICE')
-   WHERE pf.wrapper_type_name IS NULL
-     AND EXISTS (SELECT 1 FROM graphitron_type pt
-                  WHERE pt.graph_name = pf.graph_name AND pt.type_name = pf.target_type_name
-                    AND pt.kind = 'OBJECT')
-     AND NOT EXISTS (SELECT 1 FROM graphql_directive_application te
-                      WHERE te.graph_name = pf.graph_name AND te.coordinate = pf.target_type_name
-                        AND te.directive_name = 'table')
-)
-SELECT graph_name, type_name, field_name, 'RECORDS' FROM re_read
-UNION ALL
--- graphitron_type_backing_rule's passthrough, its candidate data field: a payload's field whose type
--- is an object carrying no @table. Which of these the passthrough takes, the one a service's class
--- has no member for, is the passthrough's own. A field the re-read arm takes is RECORDS instead: its
--- target is bound to a table, resolved or minted, with no @table written, so the producer rule already
--- re-reads it by key, and a field has one data-field kind, the one its rows are read by.
-SELECT d.graph_name, d.type_name, d.field_name, 'OBJECT'
-  FROM payload p
-  JOIN graphitron_field_target d
-    ON d.graph_name = p.graph_name AND d.type_name = p.type_name
- WHERE EXISTS (SELECT 1 FROM graphitron_type dt
-                WHERE dt.graph_name = d.graph_name AND dt.type_name = d.target_type_name
-                  AND dt.kind = 'OBJECT')
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application te
-                    WHERE te.graph_name = d.graph_name AND te.coordinate = d.target_type_name
-                      AND te.directive_name = 'table')
-   AND NOT EXISTS (SELECT 1 FROM re_read r
-                    WHERE r.graph_name = d.graph_name AND r.type_name = d.type_name
-                      AND r.field_name = d.field_name)
-UNION ALL
--- An ID a payload's producer encodes its records' keys into: a payload's field of named type ID
--- carrying @nodeId, as its NODE_ID binding claim states. An id with no @nodeId written has no claim.
-SELECT f.graph_name, f.type_name, f.field_name, 'NODE_ID'
-  FROM payload p
-  JOIN graphitron_field f
-    ON f.graph_name = p.graph_name AND f.type_name = p.type_name
- WHERE f.named_type = 'ID'
-   AND EXISTS (SELECT 1 FROM graphitron_binding_claim bc
-                WHERE bc.graph_name = f.graph_name AND bc.coordinate = f.coordinate
-                  AND bc.kind = 'NODE_ID');
-COMMENT ON VIEW graphitron_payload_data_field_rule IS 'One row the payload data field rule computes, in the shape graphitron_payload_data_field stores: the rule itself, evaluated on demand rather than read off disk. For example the type-backings stage inserts this view''s rows for one graph into graphitron_payload_data_field, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_payload_data_field_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_payload_data_field_rule.type_name IS 'the payload';
--- COMMENT ON COLUMN graphitron_payload_data_field_rule.field_name IS 'the data field';
--- COMMENT ON COLUMN graphitron_payload_data_field_rule.kind IS 'RECORDS, OBJECT or NODE_ID, on graphitron_payload_data_field.kind''s terms';
-
 CREATE TABLE graphitron_tenant_column (
   graph_name   VARCHAR   NOT NULL,
   source_name  VARCHAR   NOT NULL,
@@ -12609,17 +10064,6 @@ COMMENT ON COLUMN graphitron_tenant_column.table_schema IS 'the table''s SQL sch
 COMMENT ON COLUMN graphitron_tenant_column.table_name IS 'the table''s SQL name';
 COMMENT ON COLUMN graphitron_tenant_column.column_name IS 'the column the configured name reaches on the table, as the catalog spells it; its Java type is read off sql_column rather than copied here';
 COMMENT ON COLUMN graphitron_tenant_column.touched_at IS 'when the reading that resolved this row ran; the tenant-columns stage deletes the graph''s rows a reading did not mark, so a table the configuration or the catalog no longer resolves goes';
-
-CREATE VIEW graphitron_tenant_column_rule
-  (graph_name, source_name, table_schema, table_name, column_name) AS
-SELECT t.graph_name, sp.source_name, sp.table_schema, sp.table_name, sp.column_name
-  FROM store_graph_tenant_column t
-  JOIN store_graph_source m ON m.graph_name = t.graph_name
-  -- The store's one column-match fold: the SQL name where a column of the table carries it, else
-  -- the jOOQ name. A spelling reaching two columns of one table resolves neither.
-  JOIN sql_column_spelling sp
-    ON sp.source_name = m.source_name AND sp.spelling_upper = UPPER(t.column_name) AND sp.reach = 1;
-COMMENT ON VIEW graphitron_tenant_column_rule IS 'One row the tenant column rule computes, in the shape graphitron_tenant_column stores: the rule itself, evaluated on demand rather than read off disk. For example the tenant-columns stage inserts this view''s rows for one graph into graphitron_tenant_column, which is the name every reader spells.';
 
 -- A foreign key that fans out by the parent row's tenant: one of its column pairs lands on the tenant
 -- column of the table a tenant column scopes, from a table none scopes, so the parent row's value in
@@ -12650,42 +10094,6 @@ COMMENT ON COLUMN graphitron_tenant_fan_out_key.constraint_name IS 'the key''s S
 COMMENT ON COLUMN graphitron_tenant_fan_out_key.parent_on_key_table IS 'TRUE where the parent, the side no tenant column scopes, is the table holding the key and the scoped side the one it references; FALSE the other way round';
 COMMENT ON COLUMN graphitron_tenant_fan_out_key.parent_column IS 'the parent''s column whose value names the tenant: the one paired with the scoped side''s tenant column';
 COMMENT ON COLUMN graphitron_tenant_fan_out_key.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
-
--- Each column pair of each foreign key, in each graph configuring a tenant column, with the tenant
--- column each side's table carries, if any.
-CREATE VIEW graphitron_tenant_fan_out_key_rule
-  (graph_name, constraint_source_name, constraint_schema, constraint_table, constraint_name,
-   parent_on_key_table, parent_column) AS
-WITH pair (graph_name, source_name, table_schema, table_name, constraint_name, key_column,
-           referenced_column, key_tenant, referenced_tenant) AS (
-  SELECT g.graph_name, rcc.source_name, rcc.table_schema, rcc.table_name, rcc.constraint_name,
-         oc.column_name, rcol.column_name, kt.column_name, rt.column_name
-    FROM store_graph_tenant_column g
-    CROSS JOIN sql_referential_constraint_column rcc
-    JOIN sql_constraint_column oc
-      ON oc.source_name = rcc.source_name AND oc.table_schema = rcc.table_schema
-     AND oc.table_name = rcc.table_name AND oc.constraint_name = rcc.constraint_name
-     AND oc.position = rcc.position
-    JOIN sql_constraint_column rcol
-      ON rcol.source_name = rcc.referenced_source_name AND rcol.table_schema = rcc.referenced_schema
-     AND rcol.table_name = rcc.referenced_table AND rcol.constraint_name = rcc.referenced_constraint_name
-     AND rcol.position = rcc.referenced_position
-    LEFT JOIN graphitron_tenant_column kt
-      ON kt.graph_name = g.graph_name AND kt.source_name = rcc.source_name
-     AND kt.table_schema = rcc.table_schema AND kt.table_name = rcc.table_name
-    LEFT JOIN graphitron_tenant_column rt
-      ON rt.graph_name = g.graph_name AND rt.source_name = rcc.referenced_source_name
-     AND rt.table_schema = rcc.referenced_schema AND rt.table_name = rcc.referenced_table
-)
--- The parent is the side no tenant column scopes; its column paired with the other side's tenant
--- column names the tenant.
-SELECT graph_name, source_name, table_schema, table_name, constraint_name,
-       CASE WHEN key_tenant IS NULL THEN TRUE ELSE FALSE END,
-       CASE WHEN key_tenant IS NULL THEN key_column ELSE referenced_column END
-  FROM pair
- WHERE (key_tenant IS NULL AND referenced_column = referenced_tenant)
-    OR (referenced_tenant IS NULL AND key_column = key_tenant);
-COMMENT ON VIEW graphitron_tenant_fan_out_key_rule IS 'One row the tenant fan-out key rule computes, in the shape graphitron_tenant_fan_out_key stores: the rule itself, evaluated on demand rather than read off disk. For example the tenant-columns stage inserts this view''s rows for one graph into graphitron_tenant_fan_out_key.';
 
 -- A field whose path starts with a key fanning out by the parent row's tenant: its first key, ridden
 -- from the side no tenant column scopes, is a graphitron_tenant_fan_out_key. Stated once per field
@@ -12718,188 +10126,6 @@ COMMENT ON COLUMN graphitron_field_tenant_fan_out.constraint_table IS 'the table
 COMMENT ON COLUMN graphitron_field_tenant_fan_out.constraint_name IS 'the key''s SQL name; with the three columns before it, the fan-out key';
 COMMENT ON COLUMN graphitron_field_tenant_fan_out.parent_column IS 'the column of the parent''s table, the field''s declaring type''s, whose value names the tenant the child''s rows lie in';
 COMMENT ON COLUMN graphitron_field_tenant_fan_out.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
-
-CREATE VIEW graphitron_field_tenant_fan_out_rule
-  (graph_name, element_coordinate, target_type, constraint_source_name, constraint_schema,
-   constraint_table, constraint_name, parent_column) AS
-SELECT k.graph_name, k.element_coordinate, k.target_type, k.constraint_source_name, k.constraint_schema,
-       k.constraint_table, k.constraint_name, f.parent_column
-  FROM graphitron_field_first_key k
-  JOIN graphitron_tenant_fan_out_key f
-    ON f.graph_name = k.graph_name AND f.constraint_source_name = k.constraint_source_name
-   AND f.constraint_schema = k.constraint_schema AND f.constraint_table = k.constraint_table
-   AND f.constraint_name = k.constraint_name AND f.parent_on_key_table = k.fk_on_from;
-COMMENT ON VIEW graphitron_field_tenant_fan_out_rule IS 'One row the field tenant fan-out rule computes, in the shape graphitron_field_tenant_fan_out stores: the rule itself, evaluated on demand rather than read off disk. For example the path-claims stage inserts this view''s rows for one graph into graphitron_field_tenant_fan_out.';
-
--- Which kind of producer each field would be if anything reached it, the candidates
--- graphitron_producer_candidate stores: its one claim where it has exactly one, and otherwise what
--- its position and its target make it. A field with two claims is no candidate here and a defect
--- path-claims raises; @lookupKey with a root @routine is deferred and has no row either. Below the
--- root a @routine is a path step and no claim, so a split child with @lookupKey beside one is a
--- LOOKUP candidate, deferred by path-claims all the same.
-CREATE VIEW graphitron_producer_candidate_rule (graph_name, type_name, field_name, kind) AS
-WITH claim_count (graph_name, type_name, field_name, claims, kind) AS (
-  SELECT f.graph_name, f.type_name, f.field_name, COUNT(DISTINCT c.kind), MIN(c.kind)
-    FROM graphitron_claim c
-    JOIN graphitron_claim_kind ck ON ck.kind = c.kind AND ck.family = 'PRODUCER'
-    JOIN graphitron_field f ON f.graph_name = c.graph_name AND f.coordinate = c.coordinate
-   GROUP BY f.graph_name, f.type_name, f.field_name
-),
--- A type a statement lands on is one with a table, resolved or written: whether @table names a table
--- the catalog holds is its own defect, not a reason the field runs something else.
-bound (graph_name, type_name) AS (
-  SELECT graph_name, type_name FROM graphitron_tabletype
-  UNION
-  SELECT graph_name, coordinate FROM graphitron_directive_application WHERE directive_name = 'table'
-),
--- A type a statement lands on: an object bound itself, or a union or interface with a bound
--- participant. An interface's own @table does not land a statement: it is read per participant, so
--- one with no bound participant has nothing to read.
-landing (graph_name, type_name) AS (
-  SELECT b.graph_name, b.type_name
-    FROM bound b
-    JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.type_name
-   WHERE t.kind NOT IN ('INTERFACE', 'UNION')
-  UNION
-  SELECT pm.graph_name, pm.container_name
-    FROM graphitron_type_member pm
-    JOIN bound b ON b.graph_name = pm.graph_name AND b.type_name = pm.member_type_name
-),
--- The operation a root type serves; a type serving two answers with one.
-root (graph_name, type_name, operation) AS (
-  SELECT graph_name, type_name, MIN(operation)
-    FROM graphql_root_operation
-   GROUP BY graph_name, type_name
-)
-SELECT graph_name, type_name, field_name, kind
-  FROM claim_count
- WHERE claims = 1
-   -- An upsert is claimed and refused at its entry, so it runs nothing yet, and a write whose verb
-   -- the decode could not read runs nothing at all.
-   AND kind NOT IN ('UPSERT', 'WRITE')
-UNION ALL
-SELECT graph_name, type_name, field_name, kind
-  FROM (
-    SELECT f.graph_name, f.type_name, f.field_name,
-           CASE
-             -- node and nodes, by their signature: a query-root field returning the Node
-             -- interface looks up the ids it is handed. A position and not a claim, so a written
-             -- @service takes the field over rather than conflicting with it.
-             WHEN f.named_type = 'Node' AND tt.kind = 'INTERFACE'
-              AND EXISTS (SELECT 1 FROM graphql_root_operation q
-                           WHERE q.graph_name = f.graph_name AND q.type_name = f.type_name
-                             AND q.operation = 'QUERY')
-               THEN 'LOOKUP'
-             -- A query-root field with nothing written selects, where its target lands anywhere.
-             WHEN ro.operation = 'QUERY' THEN
-               CASE WHEN EXISTS (SELECT 1 FROM landing l
-                                  WHERE l.graph_name = f.graph_name
-                                    AND l.type_name = ft.target_type_name)
-                    THEN 'SELECT' END
-             -- Any other root field runs only what is written on it.
-             WHEN ro.operation IS NOT NULL THEN NULL
-             WHEN EXISTS (SELECT 1 FROM graphitron_field_position fp
-                           WHERE fp.graph_name = f.graph_name AND fp.type_name = f.type_name
-                             AND fp.field_name = f.field_name AND fp.position = 'TOTAL_COUNT')
-              AND EXISTS (
-                    SELECT 1 FROM graphitron_field_target w
-                     WHERE w.graph_name = f.graph_name AND w.wrapper_type_name = f.type_name)
-               THEN 'COUNT'
-             WHEN EXISTS (SELECT 1 FROM graphitron_field_position fp
-                           WHERE fp.graph_name = f.graph_name AND fp.type_name = f.type_name
-                             AND fp.field_name = f.field_name AND fp.position = 'FACETS')
-              AND EXISTS (
-                    SELECT 1 FROM graphitron_field_target w
-                     WHERE w.graph_name = f.graph_name AND w.wrapper_type_name = f.type_name)
-               THEN 'FACETS'
-             -- The rest of a connection reads the page its producer made: the wrapper's and the
-             -- edges' fields, nodes and Edge.node among them, run nothing of their own.
-             WHEN EXISTS (SELECT 1 FROM graphitron_field_target w
-                           WHERE w.graph_name = f.graph_name AND w.wrapper_type_name = f.type_name)
-               OR (NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
-                                WHERE b.graph_name = f.graph_name AND b.type_name = f.type_name)
-                   AND EXISTS (SELECT 1 FROM graphitron_field_target e
-                                WHERE e.graph_name = f.graph_name AND e.target_type_name = f.type_name
-                                  AND EXISTS (SELECT 1 FROM graphitron_field_target w
-                                               WHERE w.graph_name = e.graph_name
-                                                 AND w.wrapper_type_name = e.type_name)))
-               THEN NULL
-             -- The re-read on a payload's data field, over the keys its producer returned: a
-             -- RECORDS row, which graphitron_payload_data_field states with this arm's condition.
-             WHEN EXISTS (SELECT 1 FROM graphitron_payload_data_field d
-                           WHERE d.graph_name = f.graph_name AND d.type_name = f.type_name
-                             AND d.field_name = f.field_name AND d.kind = 'RECORDS')
-               THEN 'LOOKUP'
-             -- Taken out of the parent's statement: split, fanned out across tenants, a child
-             -- connection, which is always split, or routed by its parent row's tenant, written split
-             -- or not. A union or an interface with no table-bound participant lands nowhere, so it
-             -- runs nothing and the field is left without one.
-             WHEN (EXISTS (SELECT 1 FROM graphitron_directive_application s
-                            WHERE s.graph_name = f.graph_name AND s.coordinate = f.coordinate
-                              AND s.directive_name IN ('splitQuery', 'tenantFanOut'))
-                   OR ft.wrapper_type_name IS NOT NULL
-                   OR EXISTS (SELECT 1 FROM graphitron_field_tenant_fan_out tf
-                               WHERE tf.graph_name = f.graph_name AND tf.element_coordinate = f.coordinate
-                                 AND tf.target_type = ft.target_type_name))
-              AND (COALESCE(tt.kind, '') NOT IN ('INTERFACE', 'UNION')
-                   OR EXISTS (SELECT 1 FROM landing l
-                               WHERE l.graph_name = f.graph_name AND l.type_name = ft.target_type_name))
-               THEN 'SELECT'
-             -- A union or an interface with a table-bound participant runs a statement of its own
-             -- per participant, batched or not.
-             WHEN tt.kind IN ('INTERFACE', 'UNION') AND EXISTS (
-                    SELECT 1 FROM landing l
-                     WHERE l.graph_name = f.graph_name AND l.type_name = ft.target_type_name)
-               THEN 'SELECT'
-             -- A table-bound child of a record-backed parent re-reads by the keys the object
-             -- carries, a table's record or a key-shaped one: moving from a result back into the
-             -- tables always refetches, never reading the handed record as the row.
-             WHEN EXISTS (SELECT 1 FROM bound b
-                           WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name)
-              AND NOT EXISTS (SELECT 1 FROM bound b
-                               WHERE b.graph_name = f.graph_name AND b.type_name = f.type_name)
-              AND EXISTS (SELECT 1 FROM graphitron_type_backing tb
-                           WHERE tb.graph_name = f.graph_name AND tb.type_name = f.type_name
-                             AND tb.declared_via IN ('PRODUCER', 'ACCESSOR'))
-               THEN 'LOOKUP'
-           END AS kind
-      FROM graphitron_field f
-      JOIN graphitron_type pt
-        ON pt.graph_name = f.graph_name AND pt.type_name = f.type_name AND pt.kind = 'OBJECT'
-      JOIN graphitron_field_target ft
-        ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name
-       AND ft.field_name = f.field_name
-      LEFT JOIN graphitron_type tt
-        ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
-      LEFT JOIN root ro
-        ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
-     WHERE NOT EXISTS (SELECT 1 FROM claim_count c
-                        WHERE c.graph_name = f.graph_name AND c.type_name = f.type_name
-                          AND c.field_name = f.field_name)
-  ) unclaimed
- WHERE kind IS NOT NULL;
-COMMENT ON VIEW graphitron_producer_candidate_rule IS 'One row the producer candidate rule computes, in the shape graphitron_producer_candidate stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_candidate, which the producer rule reads.';
--- COMMENT ON COLUMN graphitron_producer_candidate_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_producer_candidate_rule.type_name IS 'the object type declaring the field';
--- COMMENT ON COLUMN graphitron_producer_candidate_rule.field_name IS 'the field';
--- COMMENT ON COLUMN graphitron_producer_candidate_rule.kind IS 'what its fetcher would run, a graphitron_producer kind';
-
--- A field nothing reaches has no producer and no fetcher, a service or not, whatever is written on
--- it (Alf, 2026-11-19): nothing reaches it when nothing in the schema leads to its type, which is no
--- root and returned by no field of a reached type, itself or as a member of a union or interface the
--- field returns. A candidate is kept where graphitron_type_schema_reach holds its type, the roots included;
--- the fetchers stage writes the candidates and deletes the producers on types the schema does not
--- reach.
-CREATE VIEW graphitron_producer_rule (graph_name, type_name, field_name, kind) AS
-SELECT c.graph_name, c.type_name, c.field_name, c.kind
-  FROM graphitron_producer_candidate c
- WHERE EXISTS (SELECT 1 FROM graphitron_type_schema_reach r
-                WHERE r.graph_name = c.graph_name AND r.type_name = c.type_name);
-COMMENT ON VIEW graphitron_producer_rule IS 'One row the producer rule computes, in the shape graphitron_producer stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor keeps this view''s rows for one graph in graphitron_producer, the candidates on a type the schema reaches, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_producer_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_producer_rule.type_name IS 'the object type declaring the field';
--- COMMENT ON COLUMN graphitron_producer_rule.field_name IS 'the field';
--- COMMENT ON COLUMN graphitron_producer_rule.kind IS 'what its fetcher runs, a graphitron_producer kind';
 
 -- What each kind of producer runs, resolved: a subtype per kind keyed to the producer with its kind
 -- pinned. A row only where the reference resolved to one thing; where it did not, the
@@ -12947,438 +10173,6 @@ COMMENT ON COLUMN graphitron_producer_write.touched_at IS 'the reading that last
 -- The leaves of an @outbox message: one row per payload key, by the source it reads, resolved against
 -- what the store holds. The mapping's own entries and the configured common payload's, merged.
 
--- Where the messages of a graph go: the configured outbox table resolved against the catalog.
--- The @outbox applications of a field, stated once, each as the message its field's call writes.
--- The fetchers stage's own defects: what a write, an errors field, an outcome or a result's shape
--- breaks, and a field nothing fetches, decided from the producers, readers, errors fields, outcomes
--- and results the stage has just written. The detail is NULL; the code says why.
-CREATE VIEW graphitron_fetcher_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- A field routed by its parent row's tenant and written inline, at the field, a @service and a child
--- connection being split already: it is a producer of its own, grouping its parents by the tenant they name, which the generator emits only split until its
--- producer is emitted from the store.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'TENANT_FAN_OUT_INLINE_UNSUPPORTED', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_field_tenant_fan_out tf
-  JOIN graphql_ast_element_entry el
-    ON el.graph_name = tf.graph_name AND el.coordinate = tf.element_coordinate
-  JOIN graphitron_field f ON f.graph_name = tf.graph_name AND f.coordinate = tf.element_coordinate
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
- WHERE ft.wrapper_type_name IS NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application s
-                    WHERE s.graph_name = tf.graph_name AND s.coordinate = tf.element_coordinate
-                      AND s.directive_name IN ('splitQuery', 'service'))
-UNION ALL
--- A @tenantFanOut on a field a @service answers, at the marker, root or child and whatever the graph
--- configures: the marker reads every tenant the request may see with a statement graphitron writes,
--- and a service is one call on one connection, which no frame runs once per tenant yet. Refused so
--- the marker is never taken as a route a service does not run on.
--- And one on a field with a @lookupKey argument, root or child alike, TENANT_FAN_OUT_ON_LOOKUP: a
--- lookup answers one row per key, and read once per tenant it answers up to one per tenant per key.
--- Keyed on the argument rather than the LOOKUP producer, which a table-bound child of a record-backed
--- parent is too. One arm for both, the rule's chain being as deep as it may nest.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       CASE WHEN EXISTS (SELECT 1 FROM graphitron_producer p
-                          WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
-                            AND p.field_name = f.field_name AND p.kind = 'SERVICE')
-            THEN 'TENANT_FAN_OUT_ON_SERVICE' ELSE 'TENANT_FAN_OUT_ON_LOOKUP' END,
-       CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_directive_application da
-  JOIN graphitron_field f
-    ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
- WHERE da.directive_name = 'tenantFanOut'
-   AND (EXISTS (SELECT 1 FROM graphitron_producer p
-                 WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
-                   AND p.field_name = f.field_name AND p.kind = 'SERVICE')
-        OR EXISTS (SELECT 1 FROM graphitron_argument a
-                     JOIN graphitron_directive_application k
-                       ON k.graph_name = a.graph_name AND k.coordinate = a.coordinate
-                      AND k.directive_name = 'lookupKey'
-                    WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
-                      AND a.field_name = f.field_name))
-UNION ALL
--- A paginated return on an insert, update or delete, at its @mutation: the write's rows are re-read
--- by the keys it returned, which is not a page, as a @routine write's are.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'CONNECTION_RETURN', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_directive_application da
-  JOIN graphitron_field f
-    ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
-  JOIN graphitron_producer p
-    ON p.graph_name = f.graph_name AND p.type_name = f.type_name AND p.field_name = f.field_name
-   AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
-  JOIN graphitron_connection ce
-    ON ce.graph_name = f.graph_name AND ce.type_name = f.named_type
- WHERE da.directive_name = 'mutation' AND da.ordinal = 0 AND da.source_name IS NOT NULL
-UNION ALL
--- A type a result reaches as a row and as an object, at its declarations: one kind per field is the
--- rule, and every field of the type would be fetched both ways. A row beside an object of classes
--- graphitron reads by accessor is the one mix it serves, each field dispatching on which it was
--- handed; an object of no class is not, and neither is an object whose class is a jOOQ record of any
--- catalog (code_graph_class.is_jooq_record), the graph's own tables' records among them, since the
--- fetcher takes any Record it is handed for the row. A class whose chain leaves what the graph reads
--- is CLASS_SUPERTYPE_NOT_READ's below. Two objects break it too: a write's payload, which graphitron
--- builds and holds no class, returned by a @service as well, whose object is a class of its own, so
--- the payload's fields would read two different objects. Where the type is also a row, the mix above
--- is what is judged.
--- Each declaration is tested by its own graph and name, every read keyed on both, rather than joined to
--- a derived list of the conflicting types, which H2 re-evaluated per declaration once the stage's graph
--- filter was pushed in, or tested against the list, whose own reads then narrowed to no graph.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'RESULT_SHAPES_CONFLICT', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphql_ast_type_declaration_entry d
- WHERE ((SELECT COUNT(*) FROM graphitron_result r
-          WHERE r.graph_name = d.graph_name AND r.type_name = d.name) > 1
-        AND NOT (EXISTS (SELECT 1 FROM graphitron_result_class rc
-                          WHERE rc.graph_name = d.graph_name AND rc.type_name = d.name)
-                 AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
-                                   JOIN code_graph_class k
-                                     ON k.graph_name = rc.graph_name AND k.class_name = rc.class_name
-                                  WHERE rc.graph_name = d.graph_name AND rc.type_name = d.name
-                                    AND k.is_jooq_record = TRUE)))
-    OR (EXISTS (SELECT 1 FROM graphitron_field wf
-                  JOIN graphitron_producer w
-                    ON w.graph_name = wf.graph_name AND w.type_name = wf.type_name AND w.field_name = wf.field_name
-                 WHERE wf.graph_name = d.graph_name AND wf.named_type = d.name
-                   AND w.kind IN ('INSERT', 'UPDATE', 'DELETE'))
-        AND EXISTS (SELECT 1 FROM graphitron_field sf
-                      JOIN graphitron_producer sp
-                        ON sp.graph_name = sf.graph_name AND sp.type_name = sf.type_name
-                       AND sp.field_name = sf.field_name
-                     WHERE sf.graph_name = d.graph_name AND sf.named_type = d.name AND sp.kind = 'SERVICE')
-        AND EXISTS (SELECT 1 FROM graphitron_result_class rc
-                     WHERE rc.graph_name = d.graph_name AND rc.type_name = d.name)
-        AND NOT EXISTS (SELECT 1 FROM graphitron_result x
-                         WHERE x.graph_name = d.graph_name AND x.type_name = d.name AND x.shape = 'ROW'))
-UNION ALL
--- A producer handing over an object of a class whose supertype chain reaches a class the graph reads
--- no copy of, at the field: whether the object's fields are read through the Record API or by its
--- getters turns on whether the class is a jOOQ record, which code_graph_class cannot say for it. The
--- detail is the least such supertype name, the one the classpath lacks. A class the graph reads no
--- copy of at all has no row there and is not judged here. One row per field, however many classes
--- its type holds.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'CLASS_SUPERTYPE_NOT_READ', MIN(k.unread_supertype_name), 'fetchers'
-  FROM graphitron_producer p
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name
-  JOIN graphitron_result_class rc
-    ON rc.graph_name = ft.graph_name AND rc.type_name = ft.target_type_name
-  JOIN code_graph_class k
-    ON k.graph_name = rc.graph_name AND k.class_name = rc.class_name
-  JOIN graphitron_field f
-    ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
-  JOIN graphql_ast_element_entry el
-    ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE k.is_jooq_record IS NULL
- GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
-UNION ALL
--- A field nothing fetches, at its declaration: a query or mutation root field, or a field of a type
--- holding one result, with neither a producer nor a reader. A field claiming two kinds or an upsert,
--- the fields of a type holding two shapes, and a field returning a type nobody declared carry their
--- own defect instead.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'FIELD_WITHOUT_FETCHER', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_field f
-  JOIN graphql_ast_field_definition_entry d
-    ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
-  JOIN graphitron_type tt
-    ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
- WHERE (EXISTS (SELECT 1 FROM graphql_root_operation ro
-                 WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name
-                   AND ro.operation IN ('QUERY', 'MUTATION'))
-        OR (SELECT COUNT(*) FROM graphitron_result r
-             WHERE r.graph_name = f.graph_name AND r.type_name = f.type_name) = 1)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_fetcher fe
-                    WHERE fe.graph_name = f.graph_name AND fe.type_name = f.type_name
-                      AND fe.field_name = f.field_name)
-   AND (SELECT COUNT(DISTINCT c.kind) FROM graphitron_claim c
-         JOIN graphitron_claim_kind k ON k.kind = c.kind AND k.family = 'PRODUCER'
-         WHERE c.graph_name = f.graph_name AND c.coordinate = f.coordinate) < 2
-   AND NOT EXISTS (SELECT 1 FROM graphitron_claim c
-                      JOIN graphitron_claim_kind k ON k.kind = c.kind AND k.family = 'PRODUCER'
-                    WHERE c.graph_name = f.graph_name AND c.coordinate = f.coordinate
-                      AND c.kind IN ('UPSERT', 'WRITE'))
-UNION ALL
--- A @splitQuery on a field returning a table-bound type where its rows arrive from a query of their
--- own anyway, at the written @splitQuery: under a type a Java object backs, whose record is handed to
--- the field, which opens a DataLoader-backed scope of its own; and on a payload's data field, which
--- re-reads its producer's records by their keys. The directive changes nothing there and is admitted
--- with this warning (Alf, 2026-11-19). The object's parent holds an instance of a class
--- (graphitron_result_class), and only that: a type graphitron also reads as a row elsewhere is no such
--- parent. A field with its own @service or @routine is a producer of its own, and its @splitQuery is
--- that producer's.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'SPLIT_QUERY_REDUNDANT', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_directive_application da
-  JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
-  JOIN graphitron_tabletype tt ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
- WHERE da.directive_name = 'splitQuery' AND da.origin = 'AUTHORED' AND da.source_name IS NOT NULL
-   AND ft.wrapper_type_name IS NULL
-   AND (EXISTS (SELECT 1 FROM graphitron_result_class rc
-                 WHERE rc.graph_name = f.graph_name AND rc.type_name = f.type_name)
-        AND NOT EXISTS (SELECT 1 FROM graphitron_result r
-                         WHERE r.graph_name = f.graph_name AND r.type_name = f.type_name
-                           AND r.shape = 'ROW')
-        OR EXISTS (SELECT 1 FROM graphitron_payload_data_field pd
-                    WHERE pd.graph_name = f.graph_name AND pd.type_name = f.type_name
-                      AND pd.field_name = f.field_name AND pd.kind = 'RECORDS'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
-                    WHERE p.graph_name = da.graph_name AND p.coordinate = da.coordinate
-                      AND p.directive_name IN ('service', 'routine'))
-UNION ALL
--- A @splitQuery on a child connection, at the written @splitQuery: each parent pages its own rows,
--- which one statement shared with the parent cannot do, so a child connection is fetched in a query of
--- its own whether the directive is written or not (Alf, 2026-11-25). The directive changes nothing
--- there and is admitted with this warning. The target is read off the field's target alone, so a
--- function's result type bound to no table is reached as a table's is. A field with its own @service
--- is a producer of its own and its @splitQuery is that producer's; a @routine's child connection is
--- split all the same. The arm above leaves connections to this one.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'SPLIT_QUERY_REDUNDANT', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_directive_application da
-  JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
- WHERE da.directive_name = 'splitQuery' AND da.origin = 'AUTHORED' AND da.source_name IS NOT NULL
-   AND ft.wrapper_type_name IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
-                    WHERE ro.graph_name = ft.graph_name AND ro.type_name = ft.type_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
-                    WHERE p.graph_name = da.graph_name AND p.coordinate = da.coordinate
-                      AND p.directive_name = 'service');
-COMMENT ON VIEW graphitron_fetcher_entry_defect_rule IS 'One row the fetchers stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example an UPDATE @mutation @asConnection gives one CONNECTION_RETURN row at its @mutation, and a query root field with neither a producer nor a reader one FIELD_WITHOUT_FETCHER row at its declaration.';
-
-CREATE VIEW graphitron_write_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- A @service whose service owns its transaction, at the @service, on a field that is no root
--- mutation field: only a top-level mutation field has a transaction of its own for the service to
--- step out of. A field under a mutation's payload is not one.
-SELECT se.graph_name, se.source_name, se.source_line, se.source_column,
-       'SERVICE_TRANSACTION_OUTSIDE_MUTATION', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_ast_service_entry se
-  -- The application's parent entry is the field definition it was written on.
-  JOIN graphql_ast_entry e
-    ON e.graph_name = se.graph_name AND e.source_name = se.source_name
-   AND e.source_line = se.source_line AND e.source_column = se.source_column
-  JOIN graphql_ast_field_definition_entry d
-    ON d.graph_name = e.graph_name AND d.source_name = e.source_name
-   AND d.source_line = e.parent_line AND d.source_column = e.parent_column
- WHERE se.transaction_control = 'SERVICE'
-   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation ro
-                    WHERE ro.graph_name = d.graph_name AND ro.operation = 'MUTATION'
-                      AND ro.type_name = d.type_name)
-UNION ALL
--- A field reading a member off what a write hands back, at the field: an insert, update, delete or
--- @routine write hands back its keys and not an object of a class, so a field under the object type
--- it returns reads nothing there. A field re-reading the written rows by those keys, an id encoded
--- from them and the errors field are what such a type holds.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'WRITE_RESULT_HOLDS_ONLY_KEYS', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_producer p
-  JOIN graphql_root_operation ro
-    ON ro.graph_name = p.graph_name AND ro.type_name = p.type_name AND ro.operation = 'MUTATION'
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name
-  JOIN graphitron_reader rd
-    ON rd.graph_name = ft.graph_name AND rd.type_name = ft.target_type_name AND rd.reads = 'ACCESSOR'
-  JOIN graphitron_field f
-    ON f.graph_name = rd.graph_name AND f.type_name = rd.type_name AND f.field_name = rd.field_name
-  JOIN graphql_ast_element_entry el
-    ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE p.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE')
-   AND f.named_type <> 'ID'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
-                    WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
-                    WHERE rc.graph_name = ft.graph_name AND rc.type_name = ft.target_type_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_errors_field e
-                    WHERE e.graph_name = f.graph_name AND e.type_name = f.type_name
-                      AND e.field_name = f.field_name)
-UNION ALL
--- A re-read of what a delete removed, at the delete's own field returning a @table type: the rows are
--- gone once the delete runs; what it hands back is their keys. A field under the type re-reading them
--- is occurrence-producers'.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'REREAD_OF_DELETED_ROWS', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_producer p
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name
-  JOIN graphitron_tabletype b
-    ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
-  JOIN graphitron_field f
-    ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
-  JOIN graphql_ast_element_entry el
-    ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
- WHERE p.kind = 'DELETE'
-UNION ALL
--- A write the tables it is read on disagree about, at its @mutation: the table its return or the
--- fields re-reading its written rows bind and the one @mutation(table:) names are not one table, so
--- graphitron_producer_write states no table for it. A write read on no table at all is not this.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'WRITE_TABLES_DISAGREE', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_directive_application da
-  JOIN graphitron_field f
-    ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
-  JOIN graphitron_producer p
-    ON p.graph_name = f.graph_name AND p.type_name = f.type_name AND p.field_name = f.field_name
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
- WHERE da.directive_name = 'mutation' AND da.ordinal = 0
-   AND p.kind IN ('INSERT', 'UPDATE', 'DELETE')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_producer_write w
-                    WHERE w.graph_name = p.graph_name AND w.type_name = p.type_name
-                      AND w.field_name = p.field_name)
-   AND da.source_name IS NOT NULL
-   AND (EXISTS (SELECT 1 FROM graphitron_ast_mutation_entry m
-                  JOIN graphitron_spelled_table sp
-                    ON sp.graph_name = m.graph_name AND sp.spelling = m.table_ref
-                   AND sp.candidates = 1
-                 WHERE m.graph_name = da.graph_name AND m.source_name = da.source_name
-                   AND m.source_line = da.source_line AND m.source_column = da.source_column)
-        OR (p.kind IN ('INSERT', 'UPDATE')
-            AND (EXISTS (SELECT 1 FROM graphitron_tabletype b
-                          WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name)
-                 OR EXISTS (SELECT 1 FROM graphitron_producer rr
-                              JOIN graphitron_field_target rt
-                                ON rt.graph_name = rr.graph_name AND rt.type_name = rr.type_name
-                               AND rt.field_name = rr.field_name
-                              JOIN graphitron_tabletype b
-                                ON b.graph_name = rt.graph_name AND b.type_name = rt.target_type_name
-                             WHERE rr.graph_name = ft.graph_name AND rr.type_name = ft.target_type_name
-                               AND rr.kind = 'LOOKUP'))));
-COMMENT ON VIEW graphitron_write_entry_defect_rule IS 'One row the write defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example fetchers inserts this view''s rows for one graph into graphitron_entry_defect, a write whose return and re-reading fields are on different tables giving one WRITE_TABLES_DISAGREE row at its @mutation.';
-
-CREATE VIEW graphitron_outcome_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- A field whose union or interface lists an @error type, or whose type is one, but which is no errors
--- field, at its declaration, by the first rule it breaks: every member @error, a list, and a list
--- that may be null.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       CASE WHEN EXISTS (SELECT 1 FROM graphitron_type_member pm
-                          WHERE pm.graph_name = f.graph_name AND pm.container_name = f.named_type
-                            AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application de
-                                             WHERE de.graph_name = pm.graph_name
-                                               AND de.coordinate = pm.member_type_name
-                                               AND de.directive_name = 'error'))
-              THEN 'ERRORS_FIELD_MIXED_MEMBERS'
-            WHEN NOT f.is_list THEN 'ERRORS_FIELD_NOT_A_LIST'
-            ELSE 'ERRORS_FIELD_NON_NULL' END,
-       CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_field f
-  JOIN graphql_ast_field_definition_entry d
-    ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
- WHERE (EXISTS (SELECT 1 FROM graphitron_type_member pm
-                 JOIN graphitron_directive_application de
-                   ON de.graph_name = pm.graph_name AND de.coordinate = pm.member_type_name
-                  AND de.directive_name = 'error'
-                WHERE pm.graph_name = f.graph_name AND pm.container_name = f.named_type)
-        OR EXISTS (SELECT 1 FROM graphitron_directive_application de
-                    WHERE de.graph_name = f.graph_name AND de.coordinate = f.named_type
-                      AND de.directive_name = 'error'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_errors_field e
-                    WHERE e.graph_name = f.graph_name AND e.type_name = f.type_name
-                      AND e.field_name = f.field_name)
-UNION ALL
--- A type with two errors fields, at the first: an outcome has one place for its errors.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'MULTIPLE_ERRORS_FIELDS', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM graphitron_errors_field e
-  JOIN graphitron_field f
-    ON f.graph_name = e.graph_name AND f.type_name = e.type_name AND f.field_name = e.field_name
-  JOIN graphql_ast_field_definition_entry d
-    ON d.graph_name = e.graph_name AND d.type_name = e.type_name AND d.name = e.field_name
- WHERE f.ordinal = (SELECT MIN(f2.ordinal)
-                      FROM graphitron_errors_field e2
-                      JOIN graphitron_field f2
-                        ON f2.graph_name = e2.graph_name AND f2.type_name = e2.type_name
-                       AND f2.field_name = e2.field_name
-                     WHERE e2.graph_name = e.graph_name AND e2.type_name = e.type_name
-                    HAVING COUNT(*) > 1)
-UNION ALL
--- A field of an outcome other than its errors field that may not be null, at its declaration: on
--- failure the value is absent, and graphql-java would drop the errors with it. A non-null list is
--- not one, answering an empty list when nothing was produced.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'OUTCOME_FIELD_NON_NULL', CAST(NULL AS VARCHAR), 'fetchers'
-  FROM (SELECT DISTINCT graph_name, outcome_type_name, errors_field_name
-          FROM graphitron_producer_outcome) o
-  JOIN graphitron_field f
-    ON f.graph_name = o.graph_name AND f.type_name = o.outcome_type_name
-   AND f.field_name <> o.errors_field_name
-  JOIN graphql_ast_field_definition_entry d
-    ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
- WHERE f.non_null AND NOT f.is_list
-UNION ALL
--- A checked exception a @service method declares, the method its code reference resolves to, that no
--- handler of its field's outcome covers, at the field: one extending neither RuntimeException nor Error, and neither an IOException nor an
--- InterruptedException, which redact rather than surface. A GENERIC handler covers its class and
--- what extends it, a DATABASE handler every SQLException; a field with no outcome covers none.
--- Judged where the graph resolves the exception's class, its ancestry read off
--- code_throwable_supertype, the platform's included. The detail is the first such exception.
-SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'CHECKED_EXCEPTION_UNHANDLED', MIN(me.exception_class), 'fetchers'
-  FROM graphitron_producer ps
-  JOIN graphitron_code_reference cr
-    ON cr.graph_name = ps.graph_name AND cr.type_name = ps.type_name
-   AND cr.field_name = ps.field_name AND cr.directive_name = 'service'
-  JOIN graphitron_field f
-    ON f.graph_name = ps.graph_name AND f.type_name = ps.type_name AND f.field_name = ps.field_name
-  JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
-  JOIN code_method_exception me
-    ON me.source_name = cr.method_source_name AND me.class_name = cr.method_class_name
-   AND me.method_name = cr.method_name AND me.descriptor = cr.method_descriptor
-  JOIN code_graph_class k ON k.graph_name = ps.graph_name AND k.class_name = me.exception_class
- WHERE ps.kind = 'SERVICE' AND NOT (me.exception_class = 'java.lang.RuntimeException'
-                  OR EXISTS (SELECT 1 FROM code_throwable_supertype st
-                              WHERE st.source_name = k.source_name AND st.class_name = me.exception_class
-                                AND st.supertype_name = 'java.lang.RuntimeException'))
-   AND NOT (me.exception_class = 'java.lang.Error'
-                  OR EXISTS (SELECT 1 FROM code_throwable_supertype st
-                              WHERE st.source_name = k.source_name AND st.class_name = me.exception_class
-                                AND st.supertype_name = 'java.lang.Error'))
-   AND NOT (me.exception_class = 'java.io.IOException'
-                  OR EXISTS (SELECT 1 FROM code_throwable_supertype st
-                              WHERE st.source_name = k.source_name AND st.class_name = me.exception_class
-                                AND st.supertype_name = 'java.io.IOException'))
-   AND NOT (me.exception_class = 'java.lang.InterruptedException'
-                  OR EXISTS (SELECT 1 FROM code_throwable_supertype st
-                              WHERE st.source_name = k.source_name AND st.class_name = me.exception_class
-                                AND st.supertype_name = 'java.lang.InterruptedException'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_producer_outcome po
-                     JOIN graphitron_errors_field ef
-                       ON ef.graph_name = po.graph_name AND ef.type_name = po.outcome_type_name
-                      AND ef.field_name = po.errors_field_name
-                     LEFT JOIN graphitron_type_member tm
-                       ON tm.graph_name = ef.graph_name AND tm.container_name = ef.container_name
-                     JOIN graphql_directive_application da
-                       ON da.graph_name = ef.graph_name
-                      AND da.coordinate = COALESCE(tm.member_type_name, ef.container_name)
-                      AND da.directive_name = 'error'
-                     JOIN graphitron_ast_error_handler_entry h
-                       ON h.graph_name = da.graph_name AND h.source_name = da.source_name
-                      AND h.application_line = da.source_line AND h.application_column = da.source_column
-                     LEFT JOIN graphitron_ast_error_generic_handler_entry g
-                       ON g.graph_name = h.graph_name AND g.source_name = h.source_name
-                      AND g.source_line = h.source_line AND g.source_column = h.source_column
-                    WHERE po.graph_name = ps.graph_name AND po.type_name = ps.type_name
-                      AND po.field_name = ps.field_name
-                      AND (h.handler = 'GENERIC' AND (me.exception_class = g.class_name
-                  OR EXISTS (SELECT 1 FROM code_throwable_supertype st
-                              WHERE st.source_name = k.source_name AND st.class_name = me.exception_class
-                                AND st.supertype_name = g.class_name))
-                           OR h.handler = 'DATABASE' AND (me.exception_class = 'java.sql.SQLException'
-                  OR EXISTS (SELECT 1 FROM code_throwable_supertype st
-                              WHERE st.source_name = k.source_name AND st.class_name = me.exception_class
-                                AND st.supertype_name = 'java.sql.SQLException'))))
- GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column;
-COMMENT ON VIEW graphitron_outcome_entry_defect_rule IS 'One row the outcome defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example fetchers inserts this view''s rows for one graph into graphitron_entry_defect, a type with two errors fields giving one MULTIPLE_ERRORS_FIELDS row at the first.';
-
 CREATE TABLE graphitron_outbox_message (
   graph_name                VARCHAR   NOT NULL,
   coordinate                VARCHAR   NOT NULL,
@@ -13418,26 +10212,6 @@ COMMENT ON COLUMN graphitron_outbox_message.occurrence_graph_ref IS 'the graph a
 COMMENT ON COLUMN graphitron_outbox_message.occurrence_coordinate_ref IS 'the field''s occurrence, the call whose producer writes the message, or null where no occurrence reaches the field';
 COMMENT ON COLUMN graphitron_outbox_message.touched_at IS 'when the reading that stated this row ran; the outbox stage deletes the graph''s rows a reading did not mark';
 
-CREATE VIEW graphitron_outbox_message_rule
-  (graph_name, coordinate, directive_name, ordinal, outcome, event, source_name, source_line,
-   source_column, occurrence_coordinate) AS
--- The outcome is the written one, else SUCCESS, and the event the written one, else the outcome's
--- default, so the duplicate-event rule judges a defaulted ERROR event as it does a written one. An
--- outcome that is neither value is no message; the directive's own argument type refuses it.
-SELECT a.graph_name, a.coordinate, a.directive_name, a.ordinal, COALESCE(e.outcome_ref, 'SUCCESS'),
-       COALESCE(e.event_ref,
-                CASE WHEN e.outcome_ref = 'ERROR' THEN a.coordinate || '.failed' ELSE a.coordinate END),
-       a.source_name, a.source_line, a.source_column, oc.coordinate
-  FROM graphql_directive_application a
-  JOIN graphql_field_element f ON f.graph_name = a.graph_name AND f.coordinate = a.coordinate
-  JOIN graphitron_ast_outbox_entry e
-    ON e.graph_name = a.graph_name AND e.source_name = a.source_name
-   AND e.source_line = a.source_line AND e.source_column = a.source_column
-  LEFT JOIN graphitron_occurrence oc ON oc.graph_name = a.graph_name AND oc.coordinate = a.coordinate
- WHERE a.directive_name = 'outbox'
-   AND COALESCE(e.outcome_ref, 'SUCCESS') IN ('SUCCESS', 'ERROR');
-COMMENT ON VIEW graphitron_outbox_message_rule IS 'One row the outbox message rule computes, in the shape graphitron_outbox_message stores: the rule itself, evaluated on demand rather than read off disk. For example the outbox stage inserts this view''s rows for one graph into graphitron_outbox_message, which is the name every reader spells.';
-
 
 CREATE TABLE graphitron_outbox_target (
   graph_name           VARCHAR   NOT NULL,
@@ -13463,62 +10237,6 @@ COMMENT ON COLUMN graphitron_outbox_target.type_column IS 'the column the event 
 COMMENT ON COLUMN graphitron_outbox_target.payload_column IS 'the column the JSON payload is written to: the one the configuration binds to the role payload, else the one named payload';
 COMMENT ON COLUMN graphitron_outbox_target.payload_kind IS 'JSON where the payload column holds JSON or JSONB and takes the JSON value, TEXT where it holds text and takes the JSON rendered as text';
 COMMENT ON COLUMN graphitron_outbox_target.touched_at IS 'when the reading that resolved this row ran; the outbox stage deletes the graph''s row a reading did not mark, so a target the configuration or the catalog no longer resolves goes';
-
-CREATE VIEW graphitron_outbox_target_rule
-  (graph_name, table_source_name, table_schema, table_name, type_column, payload_column,
-   payload_kind) AS
-WITH named (graph_name, namespace_part, name_part) AS (
-  SELECT b.graph_name,
-         CASE WHEN POSITION('.' IN b.table_name) = 0 THEN CAST(NULL AS VARCHAR)
-              ELSE REGEXP_REPLACE(b.table_name, '\..*$', '') END,
-         CASE WHEN POSITION('.' IN b.table_name) = 0 THEN b.table_name
-              ELSE REGEXP_REPLACE(b.table_name, '^[^.]*\.', '') END
-    FROM store_graph_outbox b
-   WHERE b.table_name IS NOT NULL AND b.function_name IS NULL
-),
--- The one table the name meets in the graph's catalogs; a name two tables answer to resolves to none.
-resolved (graph_name, source_name, table_schema, table_name) AS (
-  SELECT n.graph_name, MIN(st.source_name), MIN(st.table_schema), MIN(st.table_name)
-    FROM named n
-    JOIN store_graph_source m ON m.graph_name = n.graph_name
-    JOIN sql_table st
-      ON st.source_name = m.source_name AND st.table_name_upper = UPPER(n.name_part)
-     AND (n.namespace_part IS NULL OR st.table_schema_upper = UPPER(n.namespace_part))
-   GROUP BY n.graph_name
-  HAVING COUNT(*) = 1
-),
-roles (graph_name, source_name, table_schema, table_name, type_column, payload_column,
-       payload_type) AS (
-  SELECT r.graph_name, r.source_name, r.table_schema, r.table_name,
-         (SELECT c.column_name FROM sql_column c
-           WHERE c.source_name = r.source_name AND c.table_schema = r.table_schema
-             AND c.table_name = r.table_name
-             AND c.column_name_upper = UPPER(COALESCE((SELECT ro.name FROM store_graph_outbox_role ro
-               WHERE ro.graph_name = r.graph_name AND ro.kind = 'COLUMN' AND ro.role = 'type'), 'type'))),
-         pc.column_name, UPPER(pc.database_type)
-    FROM resolved r
-    LEFT JOIN sql_column pc
-      ON pc.source_name = r.source_name AND pc.table_schema = r.table_schema
-     AND pc.table_name = r.table_name
-     AND pc.column_name_upper = UPPER(COALESCE((SELECT ro.name FROM store_graph_outbox_role ro
-           WHERE ro.graph_name = r.graph_name AND ro.kind = 'COLUMN' AND ro.role = 'payload'), 'payload'))
-)
-SELECT x.graph_name, x.source_name, x.table_schema, x.table_name, x.type_column, x.payload_column,
-       CASE WHEN x.payload_type IN ('ORG.JOOQ.JSON', 'ORG.JOOQ.JSONB') THEN 'JSON' ELSE 'TEXT' END
-  FROM roles x
- WHERE x.type_column IS NOT NULL AND x.payload_column IS NOT NULL
-   AND x.payload_type IN ('ORG.JOOQ.JSON', 'ORG.JOOQ.JSONB', 'JAVA.LANG.STRING')
-   -- A message has an id a consumer drops a second delivery by: the table's primary key.
-   AND EXISTS (SELECT 1 FROM sql_primary_key pk
-                WHERE pk.source_name = x.source_name AND pk.table_schema = x.table_schema
-                  AND pk.table_name = x.table_name)
-   -- Every column graphitron does not fill, the database does: none is NOT NULL without a default.
-   AND NOT EXISTS (SELECT 1 FROM sql_column c
-                    WHERE c.source_name = x.source_name AND c.table_schema = x.table_schema
-                      AND c.table_name = x.table_name
-                      AND c.column_name NOT IN (x.type_column, x.payload_column)
-                      AND NOT c.nullable AND NOT c.defaulted);
-COMMENT ON VIEW graphitron_outbox_target_rule IS 'One row the outbox target rule computes, in the shape graphitron_outbox_target stores: the rule itself, evaluated on demand rather than read off disk. For example the outbox stage inserts this view''s rows for one graph into graphitron_outbox_target, which is the name every reader spells.';
 
 CREATE VIEW graphitron_session_handle_member
   (graph_name, member_name, source_name, class_name, method_name, descriptor) AS
@@ -13599,69 +10317,6 @@ COMMENT ON COLUMN graphitron_outbox_routine_target.payload_position IS 'the posi
 COMMENT ON COLUMN graphitron_outbox_routine_target.payload_kind IS 'JSON where the payload parameter takes jOOQ JSON or JSONB and so takes the JSON value, TEXT where it takes a string and so takes the JSON rendered as text';
 COMMENT ON COLUMN graphitron_outbox_routine_target.touched_at IS 'when the reading that resolved this row ran; the outbox stage deletes the graph''s row a reading did not mark';
 
-CREATE VIEW graphitron_outbox_routine_target_rule
-  (graph_name, routine_source_name, routine_schema, routine_name, type_position,
-   payload_position, payload_kind) AS
-WITH named (graph_name, namespace_part, name_part) AS (
-  SELECT b.graph_name,
-         CASE WHEN POSITION('.' IN b.function_name) = 0 THEN CAST(NULL AS VARCHAR)
-              ELSE REGEXP_REPLACE(b.function_name, '\..*$', '') END,
-         CASE WHEN POSITION('.' IN b.function_name) = 0 THEN b.function_name
-              ELSE REGEXP_REPLACE(b.function_name, '^[^.]*\.', '') END
-    FROM store_graph_outbox b
-   WHERE b.function_name IS NOT NULL AND b.table_name IS NULL
-),
--- A routine called through its Configuration-first method: one the catalog has no table for, which is
--- what tells it from a table-valued function. Candidates are counted per graph, so a name that two
--- schemas both declare, or that is not unique, resolves to nothing.
-resolved (graph_name, source_name, routine_schema, routine_name) AS (
-  SELECT n.graph_name, MIN(sr.source_name), MIN(sr.table_schema), MIN(sr.routine_name)
-    FROM named n
-    JOIN store_graph_source m ON m.graph_name = n.graph_name
-    JOIN sql_routine sr
-      ON sr.routine_name_upper = UPPER(n.name_part) AND sr.source_name = m.source_name
-     AND (n.namespace_part IS NULL OR UPPER(sr.table_schema) = UPPER(n.namespace_part))
-   WHERE sr.routines_method_name IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM sql_table st
-                      WHERE st.source_name = sr.source_name AND st.table_schema = sr.table_schema
-                        AND st.table_name = sr.routine_name)
-   GROUP BY n.graph_name
-  HAVING COUNT(*) = 1
-),
--- One row per role a parameter answers to. A parameter answers to a role by its name with the
--- underscores and the case taken out, so p_payload and pPayload both answer to payload = p_payload.
-bound (graph_name, source_name, routine_schema, routine_name, role, position, binding_type) AS (
-  SELECT r.graph_name, r.source_name, r.routine_schema, r.routine_name, ro.role, p.position,
-         p.binding_type
-    FROM resolved r
-    CROSS JOIN (VALUES ('type'), ('payload')) ro (role)
-    JOIN sql_routine_parameter p
-      ON p.source_name = r.source_name AND p.table_schema = r.routine_schema
-     AND p.routine_name = r.routine_name
-     AND UPPER(REPLACE(p.sql_name, '_', '')) =
-         UPPER(REPLACE(COALESCE((SELECT x.name FROM store_graph_outbox_role x
-                                  WHERE x.graph_name = r.graph_name AND x.kind = 'PARAMETER'
-                                    AND x.role = ro.role), ro.role), '_', ''))
-)
-SELECT b.graph_name, b.source_name, b.routine_schema, b.routine_name,
-       MAX(CASE WHEN b.role = 'type' THEN b.position END),
-       MAX(CASE WHEN b.role = 'payload' THEN b.position END),
-       CASE WHEN MAX(CASE WHEN b.role = 'payload' THEN b.binding_type END)
-                 IN ('org.jooq.JSON', 'org.jooq.JSONB') THEN 'JSON' ELSE 'TEXT' END
-  FROM bound b
- GROUP BY b.graph_name, b.source_name, b.routine_schema, b.routine_name
-HAVING MAX(CASE WHEN b.role = 'type' THEN 1 END) = 1
-   AND MAX(CASE WHEN b.role = 'payload' THEN 1 END) = 1
-   -- Every parameter answers to one role: a routine with another parameter has a value nobody supplies.
-   AND COUNT(DISTINCT b.position) =
-       (SELECT COUNT(*) FROM sql_routine_parameter sp
-         WHERE sp.source_name = b.source_name AND sp.table_schema = b.routine_schema
-           AND sp.routine_name = b.routine_name)
-   AND MAX(CASE WHEN b.role = 'payload' THEN b.binding_type END)
-       IN ('org.jooq.JSON', 'org.jooq.JSONB', 'java.lang.String')
-   AND SUM(CASE WHEN b.role <> 'payload' AND b.binding_type <> 'java.lang.String' THEN 1 ELSE 0 END) = 0;
-COMMENT ON VIEW graphitron_outbox_routine_target_rule IS 'One row the outbox routine target rule computes, in the shape graphitron_outbox_routine_target stores: the rule itself, evaluated on demand rather than read off disk. For example the outbox stage inserts this view''s rows for one graph into graphitron_outbox_routine_target, which is the name every reader spells.';
-
 CREATE TABLE graphitron_producer_service (
   graph_name         VARCHAR   NOT NULL,
   type_name          VARCHAR   NOT NULL,
@@ -13701,187 +10356,6 @@ COMMENT ON COLUMN graphitron_producer_service.method_class_name IS 'the class de
 COMMENT ON COLUMN graphitron_producer_service.method_name IS 'the method';
 COMMENT ON COLUMN graphitron_producer_service.method_descriptor IS 'the method''s descriptor, which tells overloads apart';
 COMMENT ON COLUMN graphitron_producer_service.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
-
--- The write a mutation-root field runs and the table it mutates, by the generator's precedence:
--- the table every table it is read on agrees on: for an insert or an update, the table the return's
--- @table names, directly or through the fields of the type it returns that re-read the written rows,
--- however many; and the table @mutation(table:) names. Where they disagree there is no row, and
--- WRITE_TABLES_DISAGREE is the defect; where a spelling is ambiguous it is not a table it is read on.
-CREATE VIEW graphitron_producer_write_rule
-  (graph_name, type_name, field_name, kind, matches, source_name, source_line, source_column,
-   table_source_name, table_schema, table_name) AS
-WITH write_application (graph_name, type_name, field_name, kind, matches,
-                        source_name, source_line, source_column, table_ref) AS (
-  SELECT p.graph_name, p.type_name, p.field_name, p.kind,
-         CASE WHEN p.kind = 'INSERT' THEN NULL
-              WHEN m.multi_row THEN 'MANY' ELSE 'ONE' END,
-         m.source_name, m.source_line, m.source_column, m.table_ref
-    FROM graphitron_producer p
-    JOIN graphitron_field f
-      ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
-    JOIN graphitron_directive_application da
-      ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
-     AND da.directive_name = 'mutation'
-    JOIN graphitron_ast_mutation_entry m
-      ON m.graph_name = da.graph_name AND m.source_name = da.source_name
-     AND m.source_line = da.source_line AND m.source_column = da.source_column
-   WHERE p.kind IN ('INSERT', 'UPDATE', 'DELETE')
-),
--- The table the return names with its own @table: the target's, or that of each field of the type the
--- write returns that re-reads the written rows. The author's binding and not the resolved one, which
--- also holds the table a @routine returning the same type lands on.
-returned (graph_name, type_name, field_name, table_source_name, table_schema, table_name) AS (
-  SELECT w.graph_name, w.type_name, w.field_name, b.table_source_name, b.table_schema, b.table_name
-    FROM write_application w
-    JOIN graphitron_field_target ft
-      ON ft.graph_name = w.graph_name AND ft.type_name = w.type_name AND ft.field_name = w.field_name
-    JOIN graphitron_tabletype b
-      ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
-   WHERE w.kind IN ('INSERT', 'UPDATE')
-  UNION ALL
-  SELECT w.graph_name, w.type_name, w.field_name, b.table_source_name, b.table_schema, b.table_name
-    FROM write_application w
-    JOIN graphitron_field_target ft
-      ON ft.graph_name = w.graph_name AND ft.type_name = w.type_name AND ft.field_name = w.field_name
-    JOIN graphitron_producer reread
-      ON reread.graph_name = ft.graph_name AND reread.type_name = ft.target_type_name
-     AND reread.kind = 'LOOKUP'
-    JOIN graphitron_field_target rt
-      ON rt.graph_name = reread.graph_name AND rt.type_name = reread.type_name
-     AND rt.field_name = reread.field_name
-    JOIN graphitron_tabletype b
-      ON b.graph_name = rt.graph_name AND b.type_name = rt.target_type_name
-   WHERE w.kind IN ('INSERT', 'UPDATE')
-     -- A type of no table of its own; a table type's lookups are its children, not a re-read.
-     AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype own
-                      WHERE own.graph_name = ft.graph_name AND own.type_name = ft.target_type_name)
-),
-named (graph_name, type_name, field_name, table_source_name, table_schema, table_name) AS (
-  SELECT w.graph_name, w.type_name, w.field_name, s.table_source_name, s.table_schema, s.table_name
-    FROM write_application w
-    JOIN graphitron_spelled_table s
-      ON s.graph_name = w.graph_name AND s.spelling = w.table_ref AND s.candidates = 1
-),
--- The tables the write is read on, and the one they agree on where there is one.
-agreed (graph_name, type_name, field_name, table_source_name, table_schema, table_name) AS (
-  SELECT c.graph_name, c.type_name, c.field_name,
-         MIN(c.table_source_name), MIN(c.table_schema), MIN(c.table_name)
-    FROM (SELECT * FROM returned UNION SELECT * FROM named) c
-   GROUP BY c.graph_name, c.type_name, c.field_name
-  HAVING COUNT(DISTINCT c.table_source_name || '.' || c.table_schema || '.' || c.table_name) = 1
-)
-SELECT w.graph_name, w.type_name, w.field_name, w.kind, w.matches,
-       w.source_name, w.source_line, w.source_column,
-       a.table_source_name, a.table_schema, a.table_name
-  FROM write_application w
-  JOIN agreed a
-    ON a.graph_name = w.graph_name AND a.type_name = w.type_name AND a.field_name = w.field_name;
-COMMENT ON VIEW graphitron_producer_write_rule IS 'One row the write rule computes, in the shape graphitron_producer_write stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_write, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_producer_write_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_producer_write_rule.type_name IS 'the mutation-root type declaring the field';
--- COMMENT ON COLUMN graphitron_producer_write_rule.field_name IS 'the field';
--- COMMENT ON COLUMN graphitron_producer_write_rule.kind IS 'INSERT, UPDATE or DELETE';
--- COMMENT ON COLUMN graphitron_producer_write_rule.matches IS 'ONE or MANY, NULL on an insert';
--- COMMENT ON COLUMN graphitron_producer_write_rule.source_name IS 'the file the @mutation was written in';
--- COMMENT ON COLUMN graphitron_producer_write_rule.source_line IS 'the @mutation''s source line';
--- COMMENT ON COLUMN graphitron_producer_write_rule.source_column IS 'the @mutation''s source column';
--- COMMENT ON COLUMN graphitron_producer_write_rule.table_source_name IS 'the catalog the mutated table is read from';
--- COMMENT ON COLUMN graphitron_producer_write_rule.table_schema IS 'the mutated table''s schema';
--- COMMENT ON COLUMN graphitron_producer_write_rule.table_name IS 'the mutated table';
-
--- The routine a routine producer calls: its first @routine, in the order the field writes them,
--- resolved by the spelling to the one callable the catalog holds under it.
-CREATE VIEW graphitron_producer_routine_rule
-  (graph_name, type_name, field_name, kind, source_name, source_line, source_column,
-   routine_source_name, table_schema, routine_name) AS
-SELECT p.graph_name, p.type_name, p.field_name, p.kind,
-       er.source_name, er.source_line, er.source_column,
-       er.routine_source_name, er.table_schema, er.routine_name
-  FROM graphitron_producer p
-  JOIN graphitron_field f
-    ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
-  JOIN graphitron_directive_application da
-    ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
-   AND da.directive_name = 'routine'
-   AND da.ordinal = (SELECT MIN(d2.ordinal) FROM graphitron_directive_application d2
-                      WHERE d2.graph_name = da.graph_name AND d2.coordinate = da.coordinate
-                        AND d2.directive_name = 'routine')
-  JOIN graphitron_path_element_routine er
-    ON er.graph_name = da.graph_name AND er.source_name = da.source_name
-   AND er.source_line = da.source_line AND er.source_column = da.source_column
- WHERE p.kind = 'ROUTINE'
-   -- the one routine the element names; none or several is a defect at the element
-   AND NOT EXISTS (SELECT 1 FROM graphitron_path_element_routine other
-                    WHERE other.graph_name = er.graph_name AND other.source_name = er.source_name
-                      AND other.source_line = er.source_line
-                      AND other.source_column = er.source_column
-                      AND NOT (other.routine_source_name = er.routine_source_name
-                               AND other.table_schema = er.table_schema
-                               AND other.routine_name = er.routine_name));
-COMMENT ON VIEW graphitron_producer_routine_rule IS 'One row the routine rule computes, in the shape graphitron_producer_routine stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_routine, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.type_name IS 'the type declaring the field';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.field_name IS 'the field';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.kind IS 'always ROUTINE';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.source_name IS 'the file the first @routine was written in';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.source_line IS 'the first @routine''s source line';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.source_column IS 'the first @routine''s source column';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.routine_source_name IS 'the catalog the routine is read from';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.table_schema IS 'the routine''s schema';
--- COMMENT ON COLUMN graphitron_producer_routine_rule.routine_name IS 'the routine';
-
--- The method a service producer calls: the reference its @service wrote, as the classpath
--- resolved it. Only a settled resolution carries a method, so an overload or a missing method is no
--- row here.
-CREATE VIEW graphitron_producer_service_rule
-  (graph_name, type_name, field_name, kind, reference_coordinate, reference_directive,
-   reference_ordinal, reference_owner,
-   method_source_name, method_class_name, method_name, method_descriptor) AS
-SELECT p.graph_name, p.type_name, p.field_name, p.kind,
-       cr.coordinate, cr.directive_name, cr.ordinal, cr.owner,
-       cr.method_source_name, cr.method_class_name, cr.method_name, cr.method_descriptor
-  FROM graphitron_producer p
-  JOIN graphitron_code_reference cr
-    ON cr.graph_name = p.graph_name AND cr.type_name = p.type_name
-   AND cr.field_name = p.field_name AND cr.directive_name = 'service'
- WHERE p.kind = 'SERVICE' AND cr.method_descriptor IS NOT NULL;
-COMMENT ON VIEW graphitron_producer_service_rule IS 'One row the service rule computes, in the shape graphitron_producer_service stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_service, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_producer_service_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_producer_service_rule.type_name IS 'the type declaring the field';
--- COMMENT ON COLUMN graphitron_producer_service_rule.field_name IS 'the field';
--- COMMENT ON COLUMN graphitron_producer_service_rule.kind IS 'always SERVICE';
--- COMMENT ON COLUMN graphitron_producer_service_rule.source_name IS 'the file the reference was written in';
--- COMMENT ON COLUMN graphitron_producer_service_rule.source_line IS 'the reference''s source line';
--- COMMENT ON COLUMN graphitron_producer_service_rule.source_column IS 'the reference''s source column';
--- COMMENT ON COLUMN graphitron_producer_service_rule.method_source_name IS 'the classpath entry the method was read from';
--- COMMENT ON COLUMN graphitron_producer_service_rule.method_class_name IS 'the class declaring the method';
--- COMMENT ON COLUMN graphitron_producer_service_rule.method_name IS 'the method';
--- COMMENT ON COLUMN graphitron_producer_service_rule.method_descriptor IS 'the method''s descriptor';
-
-CREATE VIEW graphitron_service_holder_rule
-  (graph_name, type_name, field_name, constructor_source_name, constructor_class_name,
-   constructor_descriptor) AS
--- An instance method's class, and of its buildable constructors the widest. A static method runs on
--- no object, and a class with no buildable constructor has no row; graphitron_entry_defect says so.
-SELECT s.graph_name, s.type_name, s.field_name, b.source_name, b.class_name, b.descriptor
-  FROM graphitron_producer_service s
-  JOIN code_method m
-    ON m.source_name = s.method_source_name AND m.class_name = s.method_class_name
-   AND m.method_name = s.method_name AND m.descriptor = s.method_descriptor
-  JOIN code_constructor b
-    ON b.source_name = s.method_source_name AND b.class_name = s.method_class_name
-   AND b.is_buildable
- WHERE NOT m.is_static
-   AND NOT EXISTS (SELECT 1 FROM code_constructor w
-                    WHERE w.source_name = b.source_name AND w.class_name = b.class_name
-                      AND w.is_buildable AND w.width > b.width);
-COMMENT ON VIEW graphitron_service_holder_rule IS 'One row the holder rule computes, in the shape graphitron_service_holder stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron assembly inserts this view''s rows for one graph into graphitron_service_holder, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_service_holder_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into graphitron_service_holder.graph_name';
--- COMMENT ON COLUMN graphitron_service_holder_rule.type_name IS 'the type_name of a row of this rule, which the stage writes into graphitron_service_holder.type_name';
--- COMMENT ON COLUMN graphitron_service_holder_rule.field_name IS 'the field_name of a row of this rule, which the stage writes into graphitron_service_holder.field_name';
--- COMMENT ON COLUMN graphitron_service_holder_rule.constructor_source_name IS 'the constructor_source_name of a row of this rule, which the stage writes into graphitron_service_holder.constructor_source_name';
--- COMMENT ON COLUMN graphitron_service_holder_rule.constructor_class_name IS 'the constructor_class_name of a row of this rule, which the stage writes into graphitron_service_holder.constructor_class_name';
--- COMMENT ON COLUMN graphitron_service_holder_rule.constructor_descriptor IS 'the constructor_descriptor of a row of this rule, which the stage writes into graphitron_service_holder.constructor_descriptor';
 
 CREATE TABLE graphitron_service_holder (
   graph_name              VARCHAR   NOT NULL,
@@ -16210,227 +12684,6 @@ SELECT r.graph_name, r.coordinate, r.depth, r.class_name, r.declared_via, r.memb
 COMMENT ON VIEW graphitron_occurrence_built_class_rule IS 'The class an input object occurrence is built into: one row per occurrence and class, in the shape graphitron_occurrence_built_class stores, with the depth the writer steps through and when the parent row it reads was written. For example Mutation.assignFilmRecordList(in:) is built into FilmRecordListAssignment, the class its @service parameter takes, and Mutation.customerUpsert(in:).details into CustomerRecord, the record its parent is built into, as a grouping.';
 
 
--- The members a @discriminate's per-member defects name, at the @discriminate: a member with no
--- table, and a member with a table and no @discriminator.
-CREATE VIEW graphitron_entry_defect_member_rule
-  (graph_name, source_name, source_line, source_column, code, member_type_name) AS
--- A member of a container writing @discriminate that has no table, so it cannot be a row of the
--- shared table nor of one joined to it, or that has a table and no @discriminator, so no value
--- tells its rows apart: at the @discriminate, naming the member.
-SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
-       CASE WHEN tt.type_name IS NOT NULL THEN 'DISCRIMINATOR_MISSING'
-            ELSE 'TABLE_INTERFACE_PARTICIPANT_UNBOUND' END,
-       pm.member_type_name
-  FROM graphitron_ast_discriminate_entry d
-  JOIN graphql_directive_application da
-    ON da.graph_name = d.graph_name AND da.source_name = d.source_name
-   AND da.source_line = d.source_line AND da.source_column = d.source_column
-  JOIN graphitron_type_member pm ON pm.graph_name = da.graph_name AND pm.container_name = da.coordinate
-  LEFT JOIN graphitron_tabletype tt
-    ON tt.graph_name = pm.graph_name AND tt.type_name = pm.member_type_name
- WHERE tt.type_name IS NULL
-    OR NOT EXISTS (SELECT 1 FROM graphql_directive_application va
-                    WHERE va.graph_name = pm.graph_name AND va.coordinate = pm.member_type_name
-                      AND va.directive_name = 'discriminator');
-COMMENT ON VIEW graphitron_entry_defect_member_rule IS 'One member a @discriminate''s defect names, in the shape graphitron_entry_defect_member stores: the rule itself, evaluated on demand rather than read off disk. For example a @discriminate interface whose member Missing carries no @discriminator draws a DISCRIMINATOR_MISSING row naming Missing.';
--- COMMENT ON COLUMN graphitron_entry_defect_member_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_entry_defect_member_rule.source_name IS 'the defect''s file';
--- COMMENT ON COLUMN graphitron_entry_defect_member_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_entry_defect_member_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_entry_defect_member_rule.code IS 'DISCRIMINATOR_MISSING or TABLE_INTERFACE_PARTICIPANT_UNBOUND';
--- COMMENT ON COLUMN graphitron_entry_defect_member_rule.member_type_name IS 'the member the defect names';
-
--- The table-types stage's own defects: what a type's bound table answers about the type's @node key,
--- its node metadata and its @discriminate and @discriminator, at the application the author edits.
-CREATE VIEW graphitron_table_type_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- The members a @discriminate's per-member defects name, as graphitron_entry_defect_member_rule
--- states them for the member rows written under each defect.
-WITH discriminate_member (graph_name, source_name, source_line, source_column, code, member_type_name) AS (
-  SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
-         CASE WHEN tt.type_name IS NOT NULL THEN 'DISCRIMINATOR_MISSING'
-              ELSE 'TABLE_INTERFACE_PARTICIPANT_UNBOUND' END,
-         pm.member_type_name
-    FROM graphitron_ast_discriminate_entry d
-    JOIN graphql_directive_application da
-      ON da.graph_name = d.graph_name AND da.source_name = d.source_name
-     AND da.source_line = d.source_line AND da.source_column = d.source_column
-    JOIN graphitron_type_member pm ON pm.graph_name = da.graph_name AND pm.container_name = da.coordinate
-    LEFT JOIN graphitron_tabletype tt
-      ON tt.graph_name = pm.graph_name AND tt.type_name = pm.member_type_name
-   WHERE tt.type_name IS NULL
-      OR NOT EXISTS (SELECT 1 FROM graphql_directive_application va
-                      WHERE va.graph_name = pm.graph_name AND va.coordinate = pm.member_type_name
-                        AND va.directive_name = 'discriminator')
-)
--- A @node(keyColumns:) naming a column the bound table cannot answer to with exactly one column,
--- folded the way NodeKeyColumns folds: against the SQL name and the generated field name alike. One
--- row per @node, naming the first spelling that fails in the order written; the pinned tier yields
--- nothing for the whole list when any position fails, and the others are rows of
--- graphitron_ast_node_keycolumn_entry under their own key rather than a list in this one. A type
--- whose @table did not resolve has no binding to judge against and is that defect instead.
-SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'NODE_KEY_COLUMN_UNRESOLVED', e.column_ref, 'table-types'
-  FROM graphql_directive_application n
-  JOIN graphitron_tabletype b ON b.graph_name = n.graph_name AND b.type_name = n.coordinate
-  JOIN graphitron_ast_node_keycolumn_entry e
-    ON e.graph_name = n.graph_name AND e.source_name = n.source_name
-   AND e.application_line = n.source_line AND e.application_column = n.source_column
- WHERE n.directive_name = 'node' AND n.ordinal = 0
-   AND (SELECT COUNT(*) FROM sql_column c
-         WHERE c.source_name = b.table_source_name AND c.table_schema = b.table_schema
-           AND c.table_name = b.table_name
-           AND (c.column_name_upper = UPPER(e.column_ref)
-                OR c.jooq_name_upper = UPPER(e.column_ref))) <> 1
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_node_keycolumn_entry f
-                    WHERE f.graph_name = e.graph_name AND f.source_name = e.source_name
-                      AND f.application_line = e.application_line
-                      AND f.application_column = e.application_column
-                      AND f.position < e.position
-                      AND (SELECT COUNT(*) FROM sql_column c
-                            WHERE c.source_name = b.table_source_name
-                              AND c.table_schema = b.table_schema AND c.table_name = b.table_name
-                              AND (c.column_name_upper = UPPER(f.column_ref)
-                                   OR c.jooq_name_upper = UPPER(f.column_ref))) <> 1)
-UNION ALL
--- A @node with nothing to build an id from. It pinned no columns, its bound table publishes no node
--- metadata, and the table has no primary key, which are the three tiers NodeKeyColumns tries in
--- turn; with all three silent the node has no key. Metadata a class publishes and graphitron cannot
--- use is no row of sql_node_metadata, so such a table is judged here as well as warned about by
--- NODE_METADATA_UNREADABLE. The detail is the table.
-SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'NODE_WITHOUT_KEY', b.table_name, 'table-types'
-  FROM graphql_directive_application n
-  JOIN graphitron_tabletype b ON b.graph_name = n.graph_name AND b.type_name = n.coordinate
- WHERE n.directive_name = 'node' AND n.ordinal = 0
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_node_keycolumn_entry e
-                    WHERE e.graph_name = n.graph_name AND e.source_name = n.source_name
-                      AND e.application_line = n.source_line
-                      AND e.application_column = n.source_column)
-   AND NOT EXISTS (SELECT 1 FROM sql_node_metadata m
-                    WHERE m.source_name = b.table_source_name AND m.table_schema = b.table_schema
-                      AND m.table_name = b.table_name)
-   AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
-                    WHERE pk.source_name = b.table_source_name AND pk.table_schema = b.table_schema
-                      AND pk.table_name = b.table_name)
-UNION ALL
--- A table whose class declares node metadata graphitron cannot use, so a type over it encodes its
--- ids from the fallback tiers. Reported at each bound type's @table, on NODE_TYPE_ID_SHARED's terms,
--- and saying that the attempt failed rather than how. The detail is the table.
-SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'NODE_METADATA_UNREADABLE', b.table_name, 'table-types'
-  FROM graphitron_tabletype b
-  JOIN graphql_directive_application t
-    ON t.graph_name = b.graph_name AND t.coordinate = b.type_name
-   AND t.directive_name = 'table' AND t.ordinal = 0
-  JOIN sql_node_metadata_unreadable u
-    ON u.source_name = b.table_source_name AND u.table_schema = b.table_schema
-   AND u.table_name = b.table_name
-UNION ALL
--- A table whose class declares a legacy key-columns array graphitron cannot use. No tier falls back
--- for it, so unlike NODE_METADATA_UNREADABLE it stops the build: every stored id in the old shape
--- would otherwise fail to decode at runtime. Reported at each bound type's @table. The detail is the
--- table.
-SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'NODE_LEGACY_METADATA_UNREADABLE', b.table_name, 'table-types'
-  FROM graphitron_tabletype b
-  JOIN graphql_directive_application t
-    ON t.graph_name = b.graph_name AND t.coordinate = b.type_name
-   AND t.directive_name = 'table' AND t.ordinal = 0
-  JOIN sql_node_legacy_key_unreadable u
-    ON u.source_name = b.table_source_name AND u.table_schema = b.table_schema
-   AND u.table_name = b.table_name
-UNION ALL
--- A @discriminate's per-member defects, one at the @discriminate whichever members it names; the
--- members are graphitron_entry_defect_member's.
-SELECT DISTINCT m.graph_name, m.source_name, m.source_line, m.source_column, m.code,
-       CAST(NULL AS VARCHAR), 'table-types'
-  FROM discriminate_member m
-UNION ALL
--- A @discriminate on a container with no table, which has no shared table to branch on, and one
--- whose table has no column of the name written, by its SQL name or its jOOQ name; the detail is
--- the name written.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       CASE WHEN tt.type_name IS NULL THEN 'DISCRIMINATE_WITHOUT_TABLE' ELSE 'DISCRIMINATE_UNKNOWN_COLUMN' END,
-       CASE WHEN tt.type_name IS NULL THEN CAST(NULL AS VARCHAR) ELSE d.on_column END, 'table-types'
-  FROM graphitron_ast_discriminate_entry d
-  JOIN graphql_directive_application da
-    ON da.graph_name = d.graph_name AND da.source_name = d.source_name
-   AND da.source_line = d.source_line AND da.source_column = d.source_column
-  LEFT JOIN graphitron_tabletype tt ON tt.graph_name = da.graph_name AND tt.type_name = da.coordinate
- WHERE tt.type_name IS NULL
-    OR NOT EXISTS (SELECT 1 FROM sql_column c
-                    WHERE c.source_name = tt.table_source_name AND c.table_schema = tt.table_schema
-                      AND c.table_name = tt.table_name
-                      AND (c.column_name_upper = UPPER(d.on_column) OR c.jooq_name_upper = UPPER(d.on_column)))
-UNION ALL
--- A @discriminator value that is not among the literals of the enum its container's column binds,
--- the detail being the database enum type, whose literals are sql_enum_binding_literal's.
-SELECT DISTINCT v.graph_name, v.source_name, v.source_line, v.source_column, 'DISCRIMINATOR_NOT_IN_DOMAIN',
-       eb.type_name, 'table-types'
-  FROM graphitron_ast_discriminator_entry v
-  JOIN graphql_directive_application va
-    ON va.graph_name = v.graph_name AND va.source_name = v.source_name
-   AND va.source_line = v.source_line AND va.source_column = v.source_column
-  JOIN graphitron_type_member m ON m.graph_name = va.graph_name AND m.member_type_name = va.coordinate
-  JOIN graphql_directive_application ca
-    ON ca.graph_name = m.graph_name AND ca.coordinate = m.container_name AND ca.directive_name = 'discriminate'
-  JOIN graphitron_ast_discriminate_entry d
-    ON d.graph_name = ca.graph_name AND d.source_name = ca.source_name
-   AND d.source_line = ca.source_line AND d.source_column = ca.source_column
-  JOIN graphitron_tabletype tt ON tt.graph_name = ca.graph_name AND tt.type_name = ca.coordinate
-  JOIN sql_column c
-    ON c.source_name = tt.table_source_name AND c.table_schema = tt.table_schema
-   AND c.table_name = tt.table_name
-   AND (c.column_name_upper = UPPER(d.on_column) OR c.jooq_name_upper = UPPER(d.on_column))
-  JOIN sql_enum_binding eb ON eb.source_name = c.source_name AND eb.class_fqn = c.binding_type
- WHERE NOT EXISTS (SELECT 1 FROM sql_enum_binding_literal el
-                    WHERE el.source_name = eb.source_name AND el.class_fqn = eb.class_fqn
-                      AND el.literal = v.discriminator_value);
-COMMENT ON VIEW graphitron_table_type_entry_defect_rule IS 'One row the table-types stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example a @discriminate on an interface whose @table did not resolve gives one DISCRIMINATE_WITHOUT_TABLE row at the @discriminate.';
-
--- The nodes stage's own defects: two node types answering to one type id.
-CREATE VIEW graphitron_node_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- Two node types answering to one type id, so Query.node has an id it cannot dispatch. Reported at
--- each type's @table, which every node carries where only some carry @node: a node the backing
--- class publishes is a node without one. The detail is the shared id.
-SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'NODE_TYPE_ID_SHARED', n.type_id, 'nodes'
-  FROM graphitron_node n
-  JOIN graphql_directive_application t
-    ON t.graph_name = n.graph_name AND t.coordinate = n.type_name
-   AND t.directive_name = 'table' AND t.ordinal = 0
- WHERE EXISTS (SELECT 1 FROM graphitron_node o
-                WHERE o.graph_name = n.graph_name AND o.type_id = n.type_id
-                  AND o.type_name <> n.type_name);
-COMMENT ON VIEW graphitron_node_entry_defect_rule IS 'One row the nodes stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example Actor and Film both answering to the type id Shared give one NODE_TYPE_ID_SHARED row at each one''s @table.';
-
--- The node-legacy-key-shapes stage's own defects: the verdicts NodeLegacyKeyShapes wrote into
--- graphitron_node_legacy_key_defect, placed at the @node or @table the author edits.
-CREATE VIEW graphitron_node_legacy_key_shape_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- A legacy key shape a @node states that breaks one of its rules, as NodeLegacyKeyShapes evaluated
--- them: the stage that anchors the shapes wrote the verdict, so the rules are applied once and this
--- arm only places the verdict at the application the author edits.
-SELECT n.graph_name, n.source_name, n.source_line, n.source_column, d.code, d.detail, 'node-legacy-key-shapes'
-  FROM graphitron_node_legacy_key_defect d
-  JOIN graphql_directive_application n
-    ON n.graph_name = d.graph_name AND n.coordinate = d.type_name
-   AND n.directive_name = 'node' AND n.ordinal = 0
- WHERE d.site = 'NODE'
-UNION ALL
--- The same for a shape a table class states, and for a type id a shape cannot belong to because
--- two tables or two current keys answer to it: reported at each type's @table, which every
--- contributor carries, on NODE_METADATA_UNREADABLE's terms.
-SELECT t.graph_name, t.source_name, t.source_line, t.source_column, d.code, d.detail, 'node-legacy-key-shapes'
-  FROM graphitron_node_legacy_key_defect d
-  JOIN graphql_directive_application t
-    ON t.graph_name = d.graph_name AND t.coordinate = d.type_name
-   AND t.directive_name = 'table' AND t.ordinal = 0
- WHERE d.site = 'TABLE';
-COMMENT ON VIEW graphitron_node_legacy_key_shape_entry_defect_rule IS 'One row the node-legacy-key-shapes stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example an InventoryItem whose legacyKeyColumns leave out its current key column inventory_id gives one NODE_LEGACY_KEY_MISSES_KEY_COLUMN row at its @node, naming inventory_id.';
-
 -- The members a polymorphic @nodeId's per-member defects name, at the @nodeId: a table-bound
 -- member that is no node, and a member the id binds whose record the parameter or bean member
 -- cannot take, which is a member graphitron_occurrence_node_id_shape states no shape for at the
@@ -16509,29 +12762,6 @@ COMMENT ON VIEW graphitron_occurrence_build_entry_defect_member_rule IS 'One mem
 -- COMMENT ON COLUMN graphitron_occurrence_build_entry_defect_member_rule.source_column IS 'its column';
 -- COMMENT ON COLUMN graphitron_occurrence_build_entry_defect_member_rule.code IS 'NODE_ID_MEMBER_NOT_NODE_TYPE or NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER';
 -- COMMENT ON COLUMN graphitron_occurrence_build_entry_defect_member_rule.member_type_name IS 'the member the defect names';
-
--- A TABLE_AMBIGUOUS defect's detail is the spelling its rule matched against graphitron_spelled_table,
--- so its candidates are that spelling's rows and agree with the defect by construction. This reads
--- the detail as the spelling: a change to what that rule writes there changes what this names.
-CREATE VIEW graphitron_entry_defect_table_rule
-  (graph_name, source_name, source_line, source_column, code, stage,
-   table_source_name, table_schema, table_name) AS
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.code, d.stage,
-       sp.table_source_name, sp.table_schema, sp.table_name
-  FROM graphitron_entry_defect d
-  JOIN graphitron_spelled_table sp
-    ON sp.graph_name = d.graph_name AND sp.spelling = d.detail
- WHERE d.code = 'TABLE_AMBIGUOUS';
-COMMENT ON VIEW graphitron_entry_defect_table_rule IS 'One table a defect names, in the shape graphitron_entry_defect_table stores: the rule itself, evaluated on demand rather than read off disk. For example a TABLE_AMBIGUOUS defect whose spelling two schemas answer draws a row for each schema''s table.';
--- COMMENT ON COLUMN graphitron_entry_defect_table_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_entry_defect_table_rule.source_name IS 'the @table''s file';
--- COMMENT ON COLUMN graphitron_entry_defect_table_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_entry_defect_table_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_entry_defect_table_rule.code IS 'TABLE_AMBIGUOUS';
--- COMMENT ON COLUMN graphitron_entry_defect_table_rule.stage IS 'the stage raising it, which writes its tables';
--- COMMENT ON COLUMN graphitron_entry_defect_table_rule.table_source_name IS 'the catalog source of a candidate table';
--- COMMENT ON COLUMN graphitron_entry_defect_table_rule.table_schema IS 'its schema';
--- COMMENT ON COLUMN graphitron_entry_defect_table_rule.table_name IS 'its name';
 
 CREATE VIEW graphitron_occurrence_producer_routine_rule
   (graph_name, coordinate, kind, routine_source_name, table_schema, routine_name) AS
@@ -17658,468 +13888,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.touched_at IS 'th
 
 
 
-CREATE VIEW graphitron_outbox_key_rule
-  (graph_name, coordinate, ordinal, key_name, origin, position, fill, reads, source_path,
-   landing_coordinate, column_name, node_type_name, key_position, outcome_type_name,
-   errors_field_name) AS
--- One accessor of the handle class under the property name $session.<member> names, the slots the
--- class declares itself: graphitron_session_handle_member's rows, read off the tables it joins.
-WITH handle_member (graph_name, member_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT handle.graph_name, slot.slot_name, slot.source_name, slot.class_name, slot.method_name,
-         slot.descriptor
-    FROM store_graph_session_handle handle
-    JOIN code_graph_class source
-      ON source.graph_name = handle.graph_name AND source.class_name = handle.handle_class
-    JOIN code_read_slot slot
-      ON slot.source_name = source.source_name AND slot.class_name = source.class_name
-   WHERE slot.declaring_class = slot.class_name
-),
-written (graph_name, coordinate, ordinal, key_name, origin, position, bound_to) AS (
-  SELECT m.graph_name, m.coordinate, m.ordinal, p.target_name, 'MESSAGE', p.position, p.bound_to
-    FROM graphitron_outbox_message m
-    JOIN graphitron_argmapping_site s
-      ON s.graph_name = m.graph_name AND s.directive_name = 'outbox'
-     AND s.coordinate = m.coordinate AND s.ordinal = m.ordinal
-    JOIN graphitron_ast_argmapping_pair_entry p
-      ON p.graph_name = s.graph_name AND p.source_name = s.source_name
-     AND p.source_line = s.source_line AND p.source_column = s.source_column AND p.target_kind = 'NAME'
-  UNION ALL
-  SELECT m.graph_name, m.coordinate, m.ordinal, c.key_name, 'COMMON', c.position, c.bound_to
-    FROM graphitron_outbox_message m
-    -- Outer, so the message drives and each probes the handful of common entries; inner, the
-    -- planner drives from the entries and reads the graph's messages once for each.
-    LEFT JOIN store_graph_outbox_payload_entry c ON c.graph_name = m.graph_name
-   WHERE c.key_name IS NOT NULL
-),
--- Each key once: the message's own entry before a common one, and of two the first written; an entry
--- none of the same key outranks.
-ranked (graph_name, coordinate, ordinal, key_name, origin, position, bound_to) AS (
-  SELECT w.graph_name, w.coordinate, w.ordinal, w.key_name, w.origin, w.position, w.bound_to
-    FROM written w
-   WHERE NOT EXISTS (SELECT 1 FROM written b
-                      WHERE b.graph_name = w.graph_name AND b.coordinate = w.coordinate
-                        AND b.ordinal = w.ordinal AND b.key_name = w.key_name
-                        AND ((b.origin = 'MESSAGE' AND w.origin = 'COMMON')
-                          OR (b.origin = w.origin AND b.position < w.position)))
-),
--- The types a payload carries: text, the numbers, a boolean, a character, a BigDecimal, a
--- BigInteger, a UUID or a java.time value, boxed or not.
-carriable (class_name) AS (
-  VALUES ('java.lang.String'), ('java.lang.Boolean'), ('java.lang.Byte'), ('java.lang.Short'),
-         ('java.lang.Integer'), ('java.lang.Long'), ('java.lang.Float'), ('java.lang.Double'),
-         ('java.lang.Character'), ('java.math.BigDecimal'), ('java.math.BigInteger'),
-         ('java.util.UUID'), ('java.time.LocalDate'), ('java.time.LocalDateTime'),
-         ('java.time.LocalTime'), ('java.time.OffsetDateTime'), ('java.time.Instant'),
-         ('boolean'), ('byte'), ('short'), ('int'), ('long'), ('float'), ('double'), ('char')
-),
--- The one node type bound to a table, and whether its node key is the table's primary key: what
--- a node id is encoded from without another read. Every reader asks for the table's only node.
-node_table (graph_name, table_source_name, table_schema, table_name, node_type_name, node_types,
-            key_is_primary) AS (
-  SELECT t.graph_name, t.table_source_name, t.table_schema, t.table_name,
-         t.node_type_name, t.node_count,
-         CASE WHEN (SELECT COUNT(*) FROM graphitron_node_keycolumn k
-                     WHERE k.graph_name = t.graph_name AND k.type_name = t.node_type_name)
-                 = (SELECT COUNT(*) FROM sql_primary_key pk
-                      JOIN sql_constraint_column cc
-                        ON cc.source_name = pk.source_name AND cc.table_schema = pk.table_schema
-                       AND cc.table_name = pk.table_name AND cc.constraint_name = pk.constraint_name
-                     WHERE pk.source_name = t.table_source_name AND pk.table_schema = t.table_schema
-                       AND pk.table_name = t.table_name)
-               AND NOT EXISTS (SELECT 1 FROM graphitron_node_keycolumn k
-                                WHERE k.graph_name = t.graph_name AND k.type_name = t.node_type_name
-                                  AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
-                                                   JOIN sql_constraint_column cc
-                                                     ON cc.source_name = pk.source_name
-                                                    AND cc.table_schema = pk.table_schema
-                                                    AND cc.table_name = pk.table_name
-                                                    AND cc.constraint_name = pk.constraint_name
-                                                  WHERE pk.source_name = t.table_source_name
-                                                    AND pk.table_schema = t.table_schema
-                                                    AND pk.table_name = t.table_name
-                                                    AND cc.column_name = k.column_name))
-              THEN TRUE ELSE FALSE END
-    FROM graphitron_node_table t
-   WHERE t.node_count = 1
-),
--- The key column an argument path names past a node id, which the key decodes: the id it lands on,
--- the node type whose id it is and the column.
-decoded (graph_name, coordinate, ordinal, key_name, landing_coordinate, node_type_name, column_name,
-         key_position) AS (
-  SELECT DISTINCT kc.graph_name, kc.coordinate, kc.ordinal, kc.target_name, kc.landing_coordinate,
-         n.node_type_name, n.column_name, kc.position
-    FROM graphitron_argmapping_landing_key_column kc
-    JOIN graphitron_occurrence_node_id n
-      ON n.graph_name = kc.graph_name AND n.coordinate = kc.landing_coordinate AND n.bound = kc.bound
-     AND n.position = kc.position
-   WHERE kc.directive_name = 'outbox'
-),
--- Where each key's path lands under the call, whole: every name consumed.
-landed (graph_name, coordinate, ordinal, key_name, call_coordinate, landing_coordinate) AS (
-  SELECT l.graph_name, l.coordinate, l.ordinal, l.target_name, MIN(l.call_coordinate),
-         MIN(l.landing_coordinate)
-    FROM graphitron_argmapping_landing l
-   WHERE l.directive_name = 'outbox' AND l.trailing_name IS NULL
-   GROUP BY l.graph_name, l.coordinate, l.ordinal, l.target_name
-),
--- Each step a $result path over a service's value takes, with what it reads there: the value at an
--- accessor path's end, the record a member hands back and the field lifts onto its table, or neither.
-step_read (graph_name, coordinate, ordinal, key_name, consumed, segments, step_coordinate, is_list,
-           value_read, record_read) AS (
-  SELECT st.graph_name, st.coordinate, st.ordinal, st.target_name, st.consumed, st.segments,
-         st.step_coordinate, sf.is_list,
-         CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_binding_value v
-                            WHERE v.graph_name = st.graph_name AND v.coordinate = st.step_coordinate)
-              THEN 1 ELSE 0 END,
-         CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift l
-                            WHERE l.graph_name = st.graph_name AND l.coordinate = st.step_coordinate
-                              AND l.read = 'ACCESSOR' AND l.arity = 'ONE')
-              THEN 1 ELSE 0 END
-    FROM graphitron_argmapping_step st
-    JOIN graphitron_occurrence so ON so.graph_name = st.graph_name AND so.coordinate = st.step_coordinate
-    JOIN graphitron_field sf ON sf.graph_name = so.graph_name AND sf.coordinate = so.element_coordinate
-   WHERE st.directive_name = 'outbox' AND st.bound_to LIKE '$result.%'
-),
--- The service paths read whole: every step before the last reads a value off its object and holds
--- one, so the last is reached through members and objects passed through.
-service_path (graph_name, coordinate, ordinal, key_name, segments) AS (
-  SELECT r.graph_name, r.coordinate, r.ordinal, r.key_name, MIN(r.segments)
-    FROM step_read r
-   GROUP BY r.graph_name, r.coordinate, r.ordinal, r.key_name
-  HAVING COUNT(*) = MIN(r.segments)
-     AND SUM(CASE WHEN r.consumed < r.segments AND (r.is_list OR r.value_read = 0) THEN 1 ELSE 0 END) = 0
-),
--- The error types an errors field holds: the members of the union or interface it is typed as, or
--- the one @error type itself.
-error_member (graph_name, type_name, field_name, member_type_name) AS (
-  SELECT ef.graph_name, ef.type_name, ef.field_name, tm.member_type_name
-    FROM graphitron_errors_field ef
-    JOIN graphitron_type_member tm
-      ON tm.graph_name = ef.graph_name AND tm.container_name = ef.container_name
-     AND tm.member_kind = 'OBJECT'
-  UNION ALL
-  SELECT ef.graph_name, ef.type_name, ef.field_name, ef.container_name
-    FROM graphitron_errors_field ef
-    JOIN graphitron_type t ON t.graph_name = ef.graph_name AND t.type_name = ef.container_name
-   WHERE t.kind = 'OBJECT'
-)
-SELECT r.graph_name, r.coordinate, r.ordinal, r.key_name, r.origin, r.position,
-       CASE WHEN r.bound_to LIKE '$result%' THEN 'RESULT'
-            WHEN r.bound_to LIKE '$scope.%' THEN 'SCOPE'
-            WHEN r.bound_to LIKE '$session.%' THEN 'SESSION_MEMBER'
-            ELSE 'ARGUMENT' END,
-       CASE WHEN r.bound_to = '$result' THEN 'ROOT'
-            WHEN r.bound_to LIKE '$result.%'
-              THEN CASE WHEN nid.coordinate IS NOT NULL THEN 'NODE_ID' ELSE 'COLUMN' END END,
-       CASE WHEN r.bound_to = '$result' THEN CAST(NULL AS VARCHAR)
-            WHEN r.bound_to LIKE '$result.%' THEN SUBSTRING(r.bound_to, 9)
-            WHEN r.bound_to LIKE '$scope.%' THEN SUBSTRING(r.bound_to, 8)
-            WHEN r.bound_to LIKE '$session.%' THEN SUBSTRING(r.bound_to, 10)
-            ELSE r.bound_to END,
-       CASE WHEN r.bound_to NOT LIKE '$%' THEN COALESCE(ld.landing_coordinate, dc.landing_coordinate)
-            WHEN r.bound_to LIKE '$result.%' THEN ld.landing_coordinate END,
-       CASE WHEN r.bound_to NOT LIKE '$%' THEN dc.column_name ELSE tc.column_name END,
-       CASE WHEN r.bound_to = '$result' OR (r.bound_to LIKE '$result.%' AND nid.coordinate IS NOT NULL)
-            THEN nt.node_type_name
-            WHEN r.bound_to NOT LIKE '$%' THEN dc.node_type_name END,
-       dc.key_position, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
-  FROM ranked r
-  JOIN graphitron_outbox_message m
-    ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal
-  LEFT JOIN graphitron_occurrence_producer_write w
-    ON w.graph_name = m.graph_name AND w.coordinate = m.occurrence_coordinate_ref
-  LEFT JOIN node_table nt
-    ON nt.graph_name = r.graph_name AND nt.table_source_name = w.table_source_name
-   AND nt.table_schema = w.table_schema AND nt.table_name = w.table_name AND nt.node_types = 1
-  LEFT JOIN landed ld
-    ON ld.graph_name = r.graph_name AND ld.coordinate = r.coordinate AND ld.ordinal = r.ordinal
-   AND ld.key_name = r.key_name
-  LEFT JOIN decoded dc
-    ON dc.graph_name = r.graph_name AND dc.coordinate = r.coordinate AND dc.ordinal = r.ordinal
-   AND dc.key_name = r.key_name AND r.bound_to NOT LIKE '$%'
-  -- The node id a $result field packs, off its landed occurrence, at the written table.
-  LEFT JOIN (SELECT DISTINCT graph_name, coordinate, table_source_name, table_schema, table_name
-               FROM graphitron_occurrence_node_id) nid
-    ON nid.graph_name = r.graph_name AND nid.coordinate = ld.landing_coordinate
-   AND r.bound_to LIKE '$result.%'
-   AND nid.table_source_name = w.table_source_name AND nid.table_schema = w.table_schema
-   AND nid.table_name = w.table_name
-  -- The column a $result field reads, off its landed occurrence, at the written table.
-  LEFT JOIN graphitron_occurrence_column tc
-    ON tc.graph_name = r.graph_name AND tc.coordinate = ld.landing_coordinate
-   AND r.bound_to LIKE '$result.%'
-   AND tc.table_source_name = w.table_source_name AND tc.table_schema = w.table_schema
-   AND tc.table_name = w.table_name
- WHERE ((r.origin = 'MESSAGE' AND r.bound_to = '$result' AND w.kind IS NOT NULL AND m.outcome = 'SUCCESS'
-         AND nt.node_type_name IS NOT NULL AND nt.key_is_primary)
-     OR (r.origin = 'MESSAGE' AND r.bound_to LIKE '$result.%' AND w.kind IS NOT NULL
-         AND m.outcome = 'SUCCESS'
-         AND POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0
-         AND ((nid.coordinate IS NOT NULL AND nt.node_type_name IS NOT NULL AND nt.key_is_primary)
-              OR (nid.coordinate IS NULL AND tc.column_name IS NOT NULL AND w.kind <> 'DELETE')))
-     OR (r.bound_to LIKE '$scope.%'
-         AND SUBSTRING(r.bound_to, 8) IN ('coordinate', 'operationName', 'alias'))
-     -- One member of the session handle, offered by exactly one accessor whose yield a payload can
-     -- carry.
-     OR (r.bound_to LIKE '$session.%'
-         AND (SELECT COUNT(*) FROM handle_member hm
-               WHERE hm.graph_name = r.graph_name AND hm.member_name = SUBSTRING(r.bound_to, 10)) = 1
-         AND EXISTS (SELECT 1 FROM handle_member hm
-                       JOIN code_read_slot cs
-                         ON cs.source_name = hm.source_name AND cs.class_name = hm.class_name
-                        AND cs.method_name = hm.method_name AND cs.descriptor = hm.descriptor
-                      WHERE hm.graph_name = r.graph_name AND hm.member_name = SUBSTRING(r.bound_to, 10)
-                        AND cs.slot_type IN (SELECT class_name FROM carriable)))
-     OR (r.origin = 'MESSAGE' AND r.bound_to NOT LIKE '$%'
-         AND (ld.landing_coordinate IS NOT NULL OR dc.landing_coordinate IS NOT NULL)))
-UNION ALL
--- A $result over a service's returned value: bare, a scalar return a payload can carry; a path read
--- whole ending on a member a payload can carry; or ending after a record lifted onto a node type's
--- table, on that node's id whose key is the table's primary key.
-SELECT r.graph_name, r.coordinate, r.ordinal, r.key_name, r.origin, r.position, 'RESULT',
-       CASE WHEN r.bound_to = '$result' THEN 'ROOT'
-            WHEN rec.step_coordinate IS NOT NULL THEN 'NODE_ID' ELSE 'MEMBER' END,
-       CASE WHEN r.bound_to = '$result' THEN CAST(NULL AS VARCHAR) ELSE SUBSTRING(r.bound_to, 9) END,
-       ld.landing_coordinate, CAST(NULL AS VARCHAR),
-       CASE WHEN rec.step_coordinate IS NOT NULL
-            THEN (SELECT MIN(oni.node_type_name) FROM graphitron_occurrence_node_id oni
-                   WHERE oni.graph_name = r.graph_name AND oni.coordinate = ld.landing_coordinate) END,
-       CAST(NULL AS INT), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
-  FROM ranked r
-  JOIN graphitron_outbox_message m
-    ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal
-  JOIN graphitron_occurrence_producer op
-    ON op.graph_name = m.graph_name AND op.coordinate = m.occurrence_coordinate_ref
-   AND op.kind = 'SERVICE'
-  JOIN graphitron_field rf ON rf.graph_name = m.graph_name AND rf.coordinate = m.coordinate
-  JOIN graphitron_field_target rt
-    ON rt.graph_name = rf.graph_name AND rt.type_name = rf.type_name AND rt.field_name = rf.field_name
-  LEFT JOIN landed ld
-    ON ld.graph_name = r.graph_name AND ld.coordinate = r.coordinate AND ld.ordinal = r.ordinal
-   AND ld.key_name = r.key_name
-  LEFT JOIN graphitron_occurrence_binding_value last
-    ON last.graph_name = r.graph_name AND last.coordinate = ld.landing_coordinate
-   AND last.slot_method_name IS NOT NULL
-  LEFT JOIN step_read rec
-    ON rec.graph_name = r.graph_name AND rec.coordinate = r.coordinate AND rec.ordinal = r.ordinal
-   AND rec.key_name = r.key_name AND rec.consumed = rec.segments - 1 AND rec.record_read = 1
-   AND NOT rec.is_list
- WHERE r.origin = 'MESSAGE' AND NOT rf.is_list AND m.outcome = 'SUCCESS'
-   AND ((r.bound_to = '$result'
-         AND EXISTS (SELECT 1 FROM graphitron_type st
-                      WHERE st.graph_name = rt.graph_name AND st.type_name = rt.target_type_name
-                        AND st.kind IN ('SCALAR', 'ENUM'))
-         -- The method the field's @service reference resolved to, read off the reference itself.
-         AND EXISTS (SELECT 1 FROM graphitron_code_reference rr
-                       JOIN code_method mm
-                         ON mm.source_name = rr.method_source_name AND mm.class_name = rr.method_class_name
-                        AND mm.method_name = rr.method_name AND mm.descriptor = rr.method_descriptor
-                      WHERE rr.graph_name = r.graph_name AND rr.type_name = rf.type_name
-                        AND rr.field_name = rf.field_name AND rr.directive_name = 'service'
-                        AND mm.result_erased_class IN (SELECT class_name FROM carriable)))
-     OR (r.bound_to LIKE '$result.%' AND last.coordinate IS NOT NULL
-         AND EXISTS (SELECT 1 FROM service_path sp
-                      WHERE sp.graph_name = r.graph_name AND sp.coordinate = r.coordinate
-                        AND sp.ordinal = r.ordinal AND sp.key_name = r.key_name)
-         AND NOT EXISTS (SELECT 1 FROM step_read lr
-                          WHERE lr.graph_name = r.graph_name AND lr.coordinate = r.coordinate
-                            AND lr.ordinal = r.ordinal AND lr.key_name = r.key_name
-                            AND lr.consumed = lr.segments AND lr.is_list)
-         AND EXISTS (SELECT 1 FROM code_read_slot cs
-                      WHERE cs.source_name = last.slot_source_name AND cs.class_name = last.slot_class_name
-                        AND cs.method_name = last.slot_method_name AND cs.descriptor = last.slot_descriptor
-                        AND COALESCE(cs.delivery, 'DIRECT') <> 'MANY'
-                        AND cs.slot_type IN (SELECT class_name FROM carriable)))
-     OR (r.bound_to LIKE '$result.%' AND rec.step_coordinate IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM step_read pr
-                          WHERE pr.graph_name = r.graph_name AND pr.coordinate = r.coordinate
-                            AND pr.ordinal = r.ordinal AND pr.key_name = r.key_name
-                            AND pr.consumed < pr.segments - 1 AND (pr.is_list OR pr.value_read = 0))
-         AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id oni
-                      JOIN node_table nt2
-                        ON nt2.graph_name = oni.graph_name AND nt2.table_source_name = oni.table_source_name
-                       AND nt2.table_schema = oni.table_schema AND nt2.table_name = oni.table_name
-                       AND nt2.node_types = 1 AND nt2.key_is_primary
-                       AND nt2.node_type_name = oni.node_type_name
-                     WHERE oni.graph_name = r.graph_name AND oni.coordinate = ld.landing_coordinate)))
-UNION ALL
--- An $error path on an ERROR message, resolved against the errors field graphitron_producer_outcome
--- names for the field: __typename, the error type's name, which no type declares as a field; or a
--- field every error type the errors field holds declares, with one type among them, so the payload
--- has one shape whichever error it was.
-SELECT r.graph_name, r.coordinate, r.ordinal, r.key_name, r.origin, r.position, 'ERROR',
-       CAST(NULL AS VARCHAR), SUBSTRING(r.bound_to, 8), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS VARCHAR), CAST(NULL AS INT), po.outcome_type_name, po.errors_field_name
-  FROM ranked r
-  JOIN graphitron_outbox_message m
-    ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal
-  JOIN graphitron_field f ON f.graph_name = m.graph_name AND f.coordinate = m.coordinate
-  JOIN graphitron_producer_outcome po
-    ON po.graph_name = f.graph_name AND po.type_name = f.type_name AND po.field_name = f.field_name
- WHERE r.origin = 'MESSAGE' AND m.outcome = 'ERROR' AND r.bound_to LIKE '$error.%'
-   AND (SUBSTRING(r.bound_to, 8) = '__typename'
-        OR (NOT EXISTS (SELECT 1 FROM error_member em
-                         WHERE em.graph_name = po.graph_name AND em.type_name = po.outcome_type_name
-                           AND em.field_name = po.errors_field_name
-                           AND NOT EXISTS (SELECT 1 FROM graphitron_field ef
-                                            WHERE ef.graph_name = em.graph_name
-                                              AND ef.type_name = em.member_type_name
-                                              AND ef.field_name = SUBSTRING(r.bound_to, 8)))
-            AND (SELECT COUNT(DISTINCT ef.type_sdl) FROM error_member em
-                   JOIN graphitron_field ef
-                     ON ef.graph_name = em.graph_name AND ef.type_name = em.member_type_name
-                    AND ef.field_name = SUBSTRING(r.bound_to, 8)
-                  WHERE em.graph_name = po.graph_name AND em.type_name = po.outcome_type_name
-                    AND em.field_name = po.errors_field_name) = 1));
-COMMENT ON VIEW graphitron_outbox_key_rule IS 'One row the outbox key rule computes, in the shape graphitron_outbox_key stores: the rule itself, evaluated on demand rather than read off disk. For example the outbox stage inserts this view''s rows for one graph into graphitron_outbox_key, which is the name every reader spells.';
-
--- The entries under the outbox stage's source misfits, which ArgMappingPairDefects writes under the
--- strings that stage's rule view raises from the same statement.
-CREATE VIEW graphitron_outbox_entry_defect_pair_rule
-  (graph_name, source_name, source_line, source_column, position, code, detail) AS
-WITH
--- A graph whose named handle class the classpath actually holds. Without it the member arms would
--- report a missing class as a missing member; the class itself is reported where it is configured.
-session_handle_found (graph_name, handle_class) AS (
-  SELECT h.graph_name, h.handle_class
-    FROM store_graph_session_handle h
-   WHERE EXISTS (SELECT 1 FROM code_graph_class c
-                  WHERE c.graph_name = h.graph_name AND c.class_name = h.handle_class)
-),
--- One accessor of the handle class under the property name $session.<member> names, the slots the
--- class declares itself: graphitron_session_handle_member's rows, read off the tables it joins.
-handle_member (graph_name, member_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT handle.graph_name, slot.slot_name, slot.source_name, slot.class_name, slot.method_name,
-         slot.descriptor
-    FROM store_graph_session_handle handle
-    JOIN code_graph_class source
-      ON source.graph_name = handle.graph_name AND source.class_name = handle.handle_class
-    JOIN code_read_slot slot
-      ON slot.source_name = source.source_name AND slot.class_name = source.class_name
-   WHERE slot.declaring_class = slot.class_name
-),
--- The written entries of an @outbox whose message has no key by the entry's name though its field
--- writes or calls a service, so the message is judged; NOT_A_WRITE speaks for any other. The
--- message's outcome and the field's errors field come along, so a misfit is told by what the key
--- rule did not resolve and on which outcome, the rule's own joins not repeated.
-outbox_unkeyed (graph_name, source_name, source_line, source_column, position, coordinate, ordinal,
-                key_name, bound_to, write_kind, is_service, outcome, errors_field) AS (
-  SELECT m.graph_name, p.source_name, p.source_line, p.source_column, p.position, m.coordinate,
-         m.ordinal, p.target_name, p.bound_to, w.kind,
-         CASE WHEN w.kind IS NULL THEN 1 ELSE 0 END, m.outcome,
-         (SELECT po.outcome_type_name || '.' || po.errors_field_name
-            FROM graphitron_field f
-            JOIN graphitron_producer_outcome po
-              ON po.graph_name = f.graph_name AND po.type_name = f.type_name
-             AND po.field_name = f.field_name
-           WHERE f.graph_name = m.graph_name AND f.coordinate = m.coordinate)
-    FROM graphitron_outbox_message m
-    JOIN graphitron_argmapping_site s
-      ON s.graph_name = m.graph_name AND s.directive_name = 'outbox'
-     AND s.coordinate = m.coordinate AND s.ordinal = m.ordinal
-    JOIN graphitron_ast_argmapping_pair_entry p
-      ON p.graph_name = s.graph_name AND p.source_name = s.source_name
-     AND p.source_line = s.source_line AND p.source_column = s.source_column AND p.target_kind = 'NAME'
-    LEFT JOIN graphitron_occurrence_producer_write w
-      ON w.graph_name = m.graph_name AND w.coordinate = m.occurrence_coordinate_ref
-   WHERE (w.kind IS NOT NULL
-          OR EXISTS (SELECT 1 FROM graphitron_occurrence_producer op
-                      WHERE op.graph_name = m.graph_name AND op.coordinate = m.occurrence_coordinate_ref
-                        AND op.kind = 'SERVICE'))
-     AND NOT EXISTS (SELECT 1 FROM graphitron_outbox_key k
-                      WHERE k.graph_name = m.graph_name AND k.coordinate = m.coordinate
-                        AND k.ordinal = m.ordinal AND k.key_name = p.target_name)
-),
--- Each $result path of an @outbox that lands: whether a step of it is a list, and over a service's
--- value, the type a path read whole ends on, the member's yield or else the class it is read off.
-result_landed (graph_name, coordinate, ordinal, key_name, through_list, type_name) AS (
-  SELECT st.graph_name, st.coordinate, st.ordinal, st.target_name,
-         MAX(CASE WHEN sf.is_list THEN 1 ELSE 0 END),
-         MAX(CASE WHEN st.consumed = st.segments
-                  THEN COALESCE(cs.slot_type, so_src.class_name) END)
-    FROM graphitron_argmapping_step st
-    JOIN graphitron_occurrence so ON so.graph_name = st.graph_name AND so.coordinate = st.step_coordinate
-    JOIN graphitron_field sf ON sf.graph_name = so.graph_name AND sf.coordinate = so.element_coordinate
-    LEFT JOIN graphitron_occurrence_binding_value v
-      ON v.graph_name = st.graph_name AND v.coordinate = st.step_coordinate
-    LEFT JOIN code_read_slot cs
-      ON cs.source_name = v.slot_source_name AND cs.class_name = v.slot_class_name
-     AND cs.method_name = v.slot_method_name AND cs.descriptor = v.slot_descriptor
-    LEFT JOIN graphitron_occurrence_source_object so_src
-      ON so_src.graph_name = st.graph_name AND so_src.coordinate = st.step_coordinate
-   WHERE st.directive_name = 'outbox' AND st.bound_to LIKE '$result.%'
-     AND EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
-                  WHERE l.graph_name = st.graph_name AND l.coordinate = st.coordinate
-                    AND l.directive_name = st.directive_name AND l.ordinal = st.ordinal
-                    AND l.owner = st.owner AND l.target_name = st.target_name AND l.target_kind = st.target_kind
-                    AND l.call_coordinate = st.call_coordinate)
-   GROUP BY st.graph_name, st.coordinate, st.ordinal, st.target_name
-)
--- A source found that cannot fill the place it binds, here a payload key: the whole session handle,
--- a member whose yield JSON cannot carry, a landed $result path that reads no node id, column or
--- value the message can take, $result on an ERROR message, $error on a SUCCESS one, or an $error
--- the field's errors field does not resolve, or a field without one. A source not found is a
--- defect of its sigil, raised where its facts are. The detail is the entry and why.
-SELECT u.graph_name, u.source_name, u.source_line, u.source_column, u.position,
-       'ARGMAPPING_SOURCE_MISFIT',
-       u.key_name || ': ' || u.bound_to || ' ('
-         || CASE WHEN u.outcome = 'ERROR' AND u.bound_to LIKE '$result%'
-                   THEN 'an ERROR message is written after the rollback, when nothing the call wrote is left'
-                 WHEN u.outcome = 'SUCCESS' AND u.bound_to LIKE '$error%'
-                   THEN 'a SUCCESS message is written when the call succeeds, with no error to read'
-                 WHEN u.bound_to LIKE '$error%' AND u.errors_field IS NULL
-                   THEN 'the field returns no type with an errors field'
-                 WHEN u.bound_to = '$error'
-                   THEN 'the error whole is no value a payload key carries'
-                 WHEN u.bound_to LIKE '$error.%'
-                   THEN 'neither __typename nor a field every error type of ' || u.errors_field
-                        || ' declares with one type'
-                 WHEN u.bound_to = '$session' THEN hf.handle_class
-                 WHEN u.bound_to LIKE '$session.%'
-                   THEN (SELECT MAX(cs.slot_type) FROM handle_member hm
-                           JOIN code_read_slot cs
-                             ON cs.source_name = hm.source_name AND cs.class_name = hm.class_name
-                            AND cs.method_name = hm.method_name AND cs.descriptor = hm.descriptor
-                          WHERE hm.graph_name = u.graph_name
-                            AND hm.member_name = SUBSTRING(u.bound_to, 10))
-                 WHEN rl.through_list = 1 THEN 'through a list, where a key holds one value'
-                 WHEN rl.type_name IS NOT NULL THEN rl.type_name
-                 WHEN u.is_service = 1 AND u.bound_to = '$result'
-                   THEN 'the returned value is no scalar a payload carries'
-                 WHEN u.is_service = 1 THEN 'not a member read off the returned value'
-                 WHEN u.bound_to = '$result'
-                   THEN 'the written table is not one node type keyed by its primary key'
-                 WHEN u.write_kind = 'DELETE' THEN 'after a DELETE only the node id is read'
-                 ELSE 'not the written row''s node id or one of its columns' END
-         || ')'
-  FROM outbox_unkeyed u
-  LEFT JOIN session_handle_found hf ON hf.graph_name = u.graph_name
-  LEFT JOIN result_landed rl
-    ON rl.graph_name = u.graph_name AND rl.coordinate = u.coordinate AND rl.ordinal = u.ordinal
-   AND rl.key_name = u.key_name
- WHERE (u.bound_to = '$session' AND hf.handle_class IS NOT NULL)
-    OR (u.bound_to LIKE '$session.%'
-        AND (SELECT COUNT(*) FROM handle_member hm
-              WHERE hm.graph_name = u.graph_name AND hm.member_name = SUBSTRING(u.bound_to, 10)) = 1)
-    OR u.bound_to = '$result'
-    OR (u.bound_to LIKE '$result.%' AND (rl.key_name IS NOT NULL OR u.outcome = 'ERROR'))
-    OR u.bound_to = '$error' OR u.bound_to LIKE '$error.%';
-COMMENT ON VIEW graphitron_outbox_entry_defect_pair_rule IS 'One row the outbox stage''s entry-grain defect rule computes, in the shape graphitron_argmapping_pair_defect stores: the rule itself, evaluated on demand rather than read off disk. For example h: $session on an @outbox gives one ARGMAPPING_SOURCE_MISFIT row at that entry, the handle class being no value a payload key carries.';
-
--- A node this subgraph fetches by its id: resolvable, and its own id binding the node id at the
--- node's table. An id carrying @field reads a column instead and encodes no node id, so its node is
--- not fetched by id; a stub another subgraph owns is not either.
-CREATE VIEW graphitron_node_served_by_id_rule
-  (graph_name, type_name, table_source_name, table_schema, table_name) AS
-SELECT n.graph_name, n.type_name, tt.table_source_name, tt.table_schema, tt.table_name
-  FROM graphitron_node n
-  JOIN graphitron_tabletype tt ON tt.graph_name = n.graph_name AND tt.type_name = n.type_name
-  JOIN graphitron_occurrence_binding b
-    ON b.graph_name = n.graph_name AND b.coordinate = n.type_name || '.id'
-   AND b.bound = tt.table_schema || '.' || tt.table_name AND b.kind = 'NODE_ID'
- WHERE n.resolvable;
-COMMENT ON VIEW graphitron_node_served_by_id_rule IS 'A node this subgraph fetches by its id: one row per node type that is resolvable and whose own id binds the node id at its table, in the shape graphitron_node_served_by_id stores. For example a Customer carrying @node over customer, its id unadorned, draws a row.';
-
 CREATE TABLE graphitron_node_served_by_id (
   graph_name        VARCHAR   NOT NULL,
   type_name         VARCHAR   NOT NULL,
@@ -18225,84 +13993,6 @@ COMMENT ON COLUMN graphitron_key_field_binding.table_source_name IS 'the catalog
 COMMENT ON COLUMN graphitron_key_field_binding.table_schema IS 'the schema of the type''s table';
 COMMENT ON COLUMN graphitron_key_field_binding.table_name IS 'the type''s table';
 
--- How each field of a @key binds at its entity's own table, an authored key's and the node key
--- federation synthesises alike. A field binds there when it is
--- a single-segment selection whose occurrence binds a column of that table, or when it is the key's
--- only field and the node's own id, which binds the node id (the id-contract ruling in
--- fact-model.adoc: an id carrying @field(name:) binds a column instead). A selection that binds
--- nothing there draws no row, which is the entity key stage's refusal. The key's entries are reached
--- through the authored application's written position, probed on their whole key.
-CREATE VIEW graphitron_key_field_binding_rule
-  (graph_name, type_name, directive_name, ordinal, position, field_name, coordinate, bound, kind,
-   table_source_name, table_schema, table_name) AS
-SELECT a.graph_name, a.coordinate, a.directive_name, a.ordinal, p.position, g.segment_name,
-       b.coordinate, b.bound, b.kind, tt.table_source_name, tt.table_schema, tt.table_name
-  FROM graphitron_directive_application a
-  JOIN graphitron_tabletype tt
-    ON tt.graph_name = a.graph_name AND tt.type_name = a.coordinate AND tt.named_type_kind = 'OBJECT'
-  JOIN graphitron_ast_federation_key_selection_entry p
-    ON p.graph_name = a.graph_name AND p.source_name = a.source_name
-   AND p.source_line = a.source_line AND p.source_column = a.source_column
-  JOIN graphitron_ast_federation_key_segment_entry g
-    ON g.graph_name = p.graph_name AND g.source_name = p.source_name
-   AND g.source_line = p.source_line AND g.source_column = p.source_column
-   AND g.position = p.position AND g.segment_position = 0
-  JOIN graphitron_occurrence_binding b
-    ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate || '.' || g.segment_name
-   AND b.bound = tt.table_schema || '.' || tt.table_name
- WHERE a.directive_name = 'key' AND a.origin = 'AUTHORED'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_federation_key_segment_entry h
-                    WHERE h.graph_name = g.graph_name AND h.source_name = g.source_name
-                      AND h.source_line = g.source_line AND h.source_column = g.source_column
-                      AND h.position = g.position AND h.segment_position = 1)
-   AND (b.kind = 'COLUMN'
-        -- The node's own id, alone in its key: the id field, bound to the type's own node.
-        OR (b.kind = 'NODE_ID' AND g.segment_name = 'id' AND p.position = 0
-            AND NOT EXISTS (SELECT 1 FROM graphitron_ast_federation_key_selection_entry q
-                             WHERE q.graph_name = p.graph_name AND q.source_name = p.source_name
-                               AND q.source_line = p.source_line AND q.source_column = p.source_column
-                               AND q.position = 1)
-            AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n
-                         WHERE n.graph_name = b.graph_name AND n.coordinate = b.coordinate
-                           AND n.bound = b.bound AND n.position = 0
-                           AND n.node_type_name = a.coordinate)))
-UNION ALL
--- A minted key is a key like any other and binds the same way, its one field the one its minting rule
--- states: the node key's id binds the node id where the id is the node's own and the column where it
--- carries @field, and the voucher key's voucher field binds the voucher.
-SELECT a.graph_name, a.coordinate, a.directive_name, a.ordinal, 0, mk.fields,
-       b.coordinate, b.bound, b.kind, tt.table_source_name, tt.table_schema, tt.table_name
-  FROM graphitron_directive_application a
-  JOIN graphitron_minted_key mk
-    ON mk.graph_name = a.graph_name AND mk.type_name = a.coordinate AND mk.ordinal = a.ordinal
-  JOIN graphitron_tabletype tt
-    ON tt.graph_name = a.graph_name AND tt.type_name = a.coordinate AND tt.named_type_kind = 'OBJECT'
-  JOIN graphitron_occurrence_binding b
-    ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate || '.' || mk.fields
-   AND b.bound = tt.table_schema || '.' || tt.table_name
- WHERE a.directive_name = 'key' AND a.origin = 'MINTED'
-   AND ((mk.role = 'NODE'
-         AND (b.kind = 'COLUMN'
-              OR (b.kind = 'NODE_ID'
-                  AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n
-                               WHERE n.graph_name = b.graph_name AND n.coordinate = b.coordinate
-                                 AND n.bound = b.bound AND n.position = 0
-                                 AND n.node_type_name = a.coordinate))))
-        OR (mk.role = 'ACCEPT' AND b.kind = 'VOUCHER'));
-COMMENT ON VIEW graphitron_key_field_binding_rule IS 'One key field binding the entity key rule computes, in the shape graphitron_key_field_binding stores: the rule itself, evaluated on demand rather than read off disk. For example the entity key stage writes this view''s rows for one graph into graphitron_key_field_binding, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.type_name IS 'the entity type';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.directive_name IS 'key';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.ordinal IS 'the key''s ordinal';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.position IS 'the field''s place in the key';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.field_name IS 'the field selected';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.coordinate IS 'the field''s coordinate';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.bound IS 'the type''s own table';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.kind IS 'COLUMN, NODE_ID or VOUCHER';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.table_source_name IS 'the table''s catalog source';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.table_schema IS 'the table''s schema';
--- COMMENT ON COLUMN graphitron_key_field_binding_rule.table_name IS 'the table';
-
 -- The authored key each @accept's vouchers decode to: the one its key: names, field set for field set,
 -- or, where the author left key: out, the type's one authored resolvable key. An @accept no key
 -- answers draws no row, which is the entity key stage's refusal. The key's fields are read as they
@@ -18333,60 +14023,6 @@ COMMENT ON COLUMN graphitron_accept_key.source_column IS 'the @accept''s column;
 COMMENT ON COLUMN graphitron_accept_key.type_name IS 'the accepting type, the coordinate of the key''s application';
 COMMENT ON COLUMN graphitron_accept_key.directive_name IS 'always key; carried so the row references the key''s application whole';
 COMMENT ON COLUMN graphitron_accept_key.ordinal IS 'the key''s place among the type''s @key applications, the authored application''s own ordinal';
-
-CREATE VIEW graphitron_accept_key_rule
-  (graph_name, source_name, source_line, source_column, type_name, directive_name, ordinal) AS
-SELECT e.graph_name, e.source_name, e.source_line, e.source_column, i.type_name, 'key', MIN(a.ordinal)
-  FROM graphitron_ast_accept_entry e
-  JOIN graphql_directive_application d
-    ON d.graph_name = e.graph_name AND d.source_name = e.source_name
-   AND d.source_line = e.source_line AND d.source_column = e.source_column
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-  -- A key the accepting type's author wrote, resolvable here.
-  JOIN graphitron_directive_application a
-    ON a.graph_name = i.graph_name AND a.coordinate = i.type_name
-   AND a.directive_name = 'key' AND a.origin = 'AUTHORED'
-  JOIN graphitron_ast_federation_key_entry k
-    ON k.graph_name = a.graph_name AND k.source_name = a.source_name
-   AND k.source_line = a.source_line AND k.source_column = a.source_column
- WHERE COALESCE(k.resolvable, TRUE) = TRUE
-   AND ((e.key_fields IS NULL
-         AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application o
-                           JOIN graphitron_ast_federation_key_entry ko
-                             ON ko.graph_name = o.graph_name AND ko.source_name = o.source_name
-                            AND ko.source_line = o.source_line AND ko.source_column = o.source_column
-                          WHERE o.graph_name = a.graph_name AND o.coordinate = a.coordinate
-                            AND o.directive_name = 'key' AND o.origin = 'AUTHORED'
-                            AND o.ordinal <> a.ordinal AND COALESCE(ko.resolvable, TRUE) = TRUE))
-     -- key: names, with no nested selection, exactly the fields the key binds at the type's table,
-     -- which this stage has just stated: as many distinct names as the key has fields, every one of
-     -- them among those fields. A key a field of which binds nothing is refused as a key.
-     OR (e.key_fields IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM graphitron_ast_accept_key_entry s
-                          WHERE s.graph_name = e.graph_name AND s.source_name = e.source_name
-                   AND s.source_line = e.source_line AND s.source_column = e.source_column AND s.nested)
-         AND (SELECT COUNT(DISTINCT s.field_name) FROM graphitron_ast_accept_key_entry s
-               WHERE s.graph_name = e.graph_name AND s.source_name = e.source_name
-                   AND s.source_line = e.source_line AND s.source_column = e.source_column)
-             = (SELECT COUNT(*) FROM graphitron_key_field_binding kf WHERE kf.graph_name = a.graph_name AND kf.type_name = a.coordinate
-                   AND kf.directive_name = a.directive_name AND kf.ordinal = a.ordinal)
-         AND (SELECT COUNT(*) FROM graphitron_key_field_binding kf
-               WHERE kf.graph_name = a.graph_name AND kf.type_name = a.coordinate
-                   AND kf.directive_name = a.directive_name AND kf.ordinal = a.ordinal
-                 AND kf.field_name IN (SELECT s.field_name FROM graphitron_ast_accept_key_entry s
-                                        WHERE s.graph_name = e.graph_name AND s.source_name = e.source_name
-                   AND s.source_line = e.source_line AND s.source_column = e.source_column))
-             = (SELECT COUNT(*) FROM graphitron_key_field_binding kf WHERE kf.graph_name = a.graph_name AND kf.type_name = a.coordinate
-                   AND kf.directive_name = a.directive_name AND kf.ordinal = a.ordinal)))
- GROUP BY e.graph_name, e.source_name, e.source_line, e.source_column, i.type_name;
-COMMENT ON VIEW graphitron_accept_key_rule IS 'One accept key the rule computes, in the shape graphitron_accept_key stores: the rule itself, evaluated on demand rather than read off disk. For example the entity key stage writes this view''s rows for one graph into graphitron_accept_key, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_accept_key_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_accept_key_rule.source_name IS 'the @accept''s file';
--- COMMENT ON COLUMN graphitron_accept_key_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_accept_key_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_accept_key_rule.type_name IS 'the accepting type';
--- COMMENT ON COLUMN graphitron_accept_key_rule.directive_name IS 'key';
--- COMMENT ON COLUMN graphitron_accept_key_rule.ordinal IS 'the authored key''s ordinal';
 
 -- A voucher member's column and scalar, resolved: what the issue emitter selects and how it
 -- serializes the value. The column is the member's first @field(name:), else its name, matched on the
@@ -18421,40 +14057,6 @@ COMMENT ON COLUMN graphitron_voucher_component.table_name IS 'that table';
 COMMENT ON COLUMN graphitron_voucher_component.column_name IS 'the column the value is read from';
 COMMENT ON COLUMN graphitron_voucher_component.scalar_name IS 'the member''s scalar, the type that serializes the value into the voucher';
 
-CREATE VIEW graphitron_voucher_component_rule
-  (graph_name, type_name, field_name, table_source_name, table_schema, table_name, column_name,
-   scalar_name) AS
-SELECT m.graph_name, m.type_name, m.field_name, tt.table_source_name, tt.table_schema, tt.table_name,
-       sp.column_name, f.named_type
-  FROM graphitron_voucher_member m
-  JOIN graphql_field f
-    ON f.graph_name = m.graph_name AND f.type_name = m.type_name AND f.field_name = m.field_name
-  JOIN graphitron_tabletype tt
-    ON tt.graph_name = m.graph_name AND tt.type_name = m.type_name AND tt.named_type_kind = 'OBJECT'
-  LEFT JOIN graphql_directive_application fa
-    ON fa.graph_name = m.graph_name AND fa.coordinate = m.coordinate
-   AND fa.directive_name = 'field' AND fa.ordinal = 0
-  LEFT JOIN graphitron_ast_binding_entry be
-    ON be.graph_name = fa.graph_name AND be.source_name = fa.source_name
-   AND be.source_line = fa.source_line AND be.source_column = fa.source_column
-  JOIN sql_column_spelling sp
-    ON sp.source_name = tt.table_source_name AND sp.table_schema = tt.table_schema
-   AND sp.table_name = tt.table_name
-   AND sp.spelling_upper = UPPER(COALESCE(be.name_ref, m.field_name)) AND sp.reach = 1
- WHERE f.is_list = FALSE
-   AND NOT EXISTS (SELECT 1 FROM graphql_type t
-                    WHERE t.graph_name = f.graph_name AND t.type_name = f.named_type
-                      AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION', 'INPUT_OBJECT'));
-COMMENT ON VIEW graphitron_voucher_component_rule IS 'One voucher component the component rule computes, in the shape graphitron_voucher_component stores: the rule itself, evaluated on demand rather than read off disk. For example the vouchers stage writes this view''s rows for one graph into graphitron_voucher_component, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_voucher_component_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_voucher_component_rule.type_name IS 'the issuing type';
--- COMMENT ON COLUMN graphitron_voucher_component_rule.field_name IS 'the member';
--- COMMENT ON COLUMN graphitron_voucher_component_rule.table_source_name IS 'the table''s catalog source';
--- COMMENT ON COLUMN graphitron_voucher_component_rule.table_schema IS 'the table''s schema';
--- COMMENT ON COLUMN graphitron_voucher_component_rule.table_name IS 'the table';
--- COMMENT ON COLUMN graphitron_voucher_component_rule.column_name IS 'the column';
--- COMMENT ON COLUMN graphitron_voucher_component_rule.scalar_name IS 'the scalar';
-
 -- Which voucher member each vouched-for field of an @issue names: the vouched-for fields are decided into rows, so the codec,
 -- the connection key's typing and the refusals read members rather than the string. A claim naming a
 -- field that is no member, or a nested selection, draws no row and is refused by the voucher stage.
@@ -18483,32 +14085,6 @@ COMMENT ON COLUMN graphitron_voucher_vouched_for.position IS 'the vouched-for fi
 COMMENT ON COLUMN graphitron_voucher_vouched_for.type_name IS 'the issuing type';
 COMMENT ON COLUMN graphitron_voucher_vouched_for.field_name IS 'the member the vouched-for field names; unique per application, a field named twice being refused';
 
-CREATE VIEW graphitron_voucher_vouched_for_rule
-  (graph_name, source_name, source_line, source_column, position, type_name, field_name) AS
-SELECT c.graph_name, c.source_name, c.source_line, c.source_column, c.position, m.type_name,
-       m.field_name
-  FROM graphitron_ast_issue_vouched_for_entry c
-  JOIN graphql_directive_application d
-    ON d.graph_name = c.graph_name AND d.source_name = c.source_name
-   AND d.source_line = c.source_line AND d.source_column = c.source_column
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-  JOIN graphitron_voucher_member m
-    ON m.graph_name = i.graph_name AND m.type_name = i.type_name AND m.field_name = c.field_name
- WHERE c.nested = FALSE
-   -- The first of a field named twice, the second refused.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_issue_vouched_for_entry e
-                    WHERE e.graph_name = c.graph_name AND e.source_name = c.source_name
-                      AND e.source_line = c.source_line AND e.source_column = c.source_column
-                      AND e.position < c.position AND e.field_name = c.field_name);
-COMMENT ON VIEW graphitron_voucher_vouched_for_rule IS 'One vouched-for field of an @issue the vouched-for rule computes, in the shape graphitron_voucher_vouched_for stores: the rule itself, evaluated on demand rather than read off disk. For example the vouchers stage writes this view''s rows for one graph into graphitron_voucher_vouched_for, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_voucher_vouched_for_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_voucher_vouched_for_rule.source_name IS 'the @issue''s file';
--- COMMENT ON COLUMN graphitron_voucher_vouched_for_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_voucher_vouched_for_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_voucher_vouched_for_rule.position IS 'the vouched-for field''s place';
--- COMMENT ON COLUMN graphitron_voucher_vouched_for_rule.type_name IS 'the issuing type';
--- COMMENT ON COLUMN graphitron_voucher_vouched_for_rule.field_name IS 'the member it names';
-
 -- An @accept's vouchesFor names fields of its own type, which the voucher's vouched-for values parse into: ordinary
 -- fields of the emitted population, unlike an @issue's, which are members withheld from it.
 CREATE TABLE graphitron_accept_vouched_for (
@@ -18535,581 +14111,6 @@ COMMENT ON COLUMN graphitron_accept_vouched_for.source_column IS 'the @accept''s
 COMMENT ON COLUMN graphitron_accept_vouched_for.position IS 'the vouched-for field''s place in the field set as written';
 COMMENT ON COLUMN graphitron_accept_vouched_for.type_name IS 'the accepting type';
 COMMENT ON COLUMN graphitron_accept_vouched_for.field_name IS 'the field the vouched-for field names; unique per application, a field named twice being refused';
-
-CREATE VIEW graphitron_accept_vouched_for_rule
-  (graph_name, source_name, source_line, source_column, position, type_name, field_name) AS
-SELECT c.graph_name, c.source_name, c.source_line, c.source_column, c.position, f.type_name,
-       f.field_name
-  FROM graphitron_ast_accept_vouched_for_entry c
-  JOIN graphql_directive_application d
-    ON d.graph_name = c.graph_name AND d.source_name = c.source_name
-   AND d.source_line = c.source_line AND d.source_column = c.source_column
-  JOIN graphitron_field f
-    ON f.graph_name = d.graph_name AND f.type_name = d.coordinate AND f.field_name = c.field_name
- WHERE c.nested = FALSE
-   -- The voucher field is not a vouched-for field: its value is the voucher itself.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_voucher_field v
-                    WHERE v.graph_name = f.graph_name AND v.coordinate = f.coordinate)
-   -- The first of a field named twice, the second refused.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_accept_vouched_for_entry e
-                    WHERE e.graph_name = c.graph_name AND e.source_name = c.source_name
-                      AND e.source_line = c.source_line AND e.source_column = c.source_column
-                      AND e.position < c.position AND e.field_name = c.field_name);
-COMMENT ON VIEW graphitron_accept_vouched_for_rule IS 'One vouched-for field of an @accept the vouched-for rule computes, in the shape graphitron_accept_vouched_for stores: the rule itself, evaluated on demand rather than read off disk. For example the vouchers stage writes this view''s rows for one graph into graphitron_accept_vouched_for, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_accept_vouched_for_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_accept_vouched_for_rule.source_name IS 'the @accept''s file';
--- COMMENT ON COLUMN graphitron_accept_vouched_for_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_accept_vouched_for_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_accept_vouched_for_rule.position IS 'the vouched-for field''s place';
--- COMMENT ON COLUMN graphitron_accept_vouched_for_rule.type_name IS 'the accepting type';
--- COMMENT ON COLUMN graphitron_accept_vouched_for_rule.field_name IS 'the field it names';
-
--- The voucher stage's refusals, decided from the transcription, the capture entries, the members and
--- what the stage just wrote, each reported at the marker or at the member it is about. A rule either
--- marker can break is one code for both.
-CREATE VIEW graphitron_voucher_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-WITH marker (graph_name, source_name, source_line, source_column, directive_name, type_name,
-             coordinate) AS (
-  SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.directive_name, i.type_name,
-         d.coordinate
-    FROM graphql_directive_application d
-    JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-   WHERE d.directive_name IN ('issue', 'accept')
-),
-issue AS (SELECT * FROM marker WHERE directive_name = 'issue'),
--- Each selection either marker's vouchesFor parsed into, the two parses read alike.
-claim_entry (graph_name, source_name, source_line, source_column, position, field_name) AS (
-  SELECT graph_name, source_name, source_line, source_column, position, field_name
-    FROM graphitron_ast_issue_vouched_for_entry
-  UNION ALL
-  SELECT graph_name, source_name, source_line, source_column, position, field_name
-    FROM graphitron_ast_accept_vouched_for_entry
-)
--- A type carries one voucher field, so it issues or accepts, not both: refused at each marker.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_MARKERS_BOTH', s.type_name, 'vouchers'
-  FROM marker s
- WHERE EXISTS (SELECT 1 FROM marker o
-                WHERE o.graph_name = s.graph_name AND o.type_name = s.type_name
-                  AND o.directive_name <> s.directive_name)
-UNION ALL
--- The author declared a field of the name Graphitron mints: refused at the marker rather than taken
--- for the voucher field.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_FIELD_NAME_TAKEN',
-       s.type_name || '.internalGraphitronVoucher', 'vouchers'
-  FROM marker s
- WHERE EXISTS (SELECT 1 FROM graphql_field_element f
-                WHERE f.graph_name = s.graph_name AND f.type_name = s.type_name
-                  AND f.field_name = 'internalGraphitronVoucher')
-UNION ALL
--- An authored @key would let a router reach the other subgraph's entity without the voucher.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_ISSUE_ON_KEYED_TYPE',
-       s.type_name, 'vouchers'
-  FROM issue s
- WHERE EXISTS (SELECT 1 FROM graphql_directive_application k
-                WHERE k.graph_name = s.graph_name AND k.coordinate = s.type_name
-                  AND k.directive_name = 'key')
-UNION ALL
--- A node is keyed by its id, which the voucher would absorb.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_ISSUE_ON_NODE', s.type_name, 'vouchers'
-  FROM issue s
-  JOIN graphitron_node n ON n.graph_name = s.graph_name AND n.type_name = s.type_name
-UNION ALL
--- A vouched connection is keyed by the vouched-for values alone: nothing pairs a voucher with the tenant
--- of the key it decodes to, so @accept in a database-per-tenant graph is refused.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_ACCEPT_WITH_TENANT_COLUMN',
-       s.coordinate, 'vouchers'
-  FROM marker s
- WHERE s.directive_name = 'accept'
-   AND EXISTS (SELECT 1 FROM store_graph_tenant_column tc WHERE tc.graph_name = s.graph_name)
-UNION ALL
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_TTL_INVALID',
-       COALESCE(e.ttl, ''), 'vouchers'
-  FROM issue s
-  JOIN graphitron_ast_issue_entry e
-    ON e.graph_name = s.graph_name AND e.source_name = s.source_name
-   AND e.source_line = s.source_line AND e.source_column = s.source_column
- WHERE e.ttl IS NULL OR e.ttl = 'PT'
-    OR NOT REGEXP_LIKE(e.ttl, '^PT([0-9]+H)?([0-9]+M)?([0-9]+S)?$')
-UNION ALL
--- A vouched-for field that names no absorbed field: a name the type does not declare, the voucher field itself,
--- or a nested selection. One row per @issue, the detail the first such name written.
-SELECT c.graph_name, c.source_name, c.source_line, c.source_column, 'VOUCHER_VOUCHED_FOR_NOT_ABSORBED',
-       MIN(c.field_name), 'vouchers'
-  FROM graphitron_ast_issue_vouched_for_entry c
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_voucher_vouched_for v
-                    WHERE v.graph_name = c.graph_name AND v.source_name = c.source_name
-                      AND v.source_line = c.source_line AND v.source_column = c.source_column
-                      AND v.position = c.position)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_issue_vouched_for_entry e
-                    WHERE e.graph_name = c.graph_name AND e.source_name = c.source_name
-                      AND e.source_line = c.source_line AND e.source_column = c.source_column
-                      AND e.position < c.position AND e.field_name = c.field_name)
- GROUP BY c.graph_name, c.source_name, c.source_line, c.source_column;
-COMMENT ON VIEW graphitron_voucher_entry_defect_rule IS 'One row the voucher stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example an @issue whose vouchesFor names a field the type does not declare gives one VOUCHER_VOUCHED_FOR_NOT_ABSORBED row at the @issue.';
--- COMMENT ON COLUMN graphitron_voucher_entry_defect_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_voucher_entry_defect_rule.source_name IS 'the file of the marker or the member';
--- COMMENT ON COLUMN graphitron_voucher_entry_defect_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_voucher_entry_defect_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_voucher_entry_defect_rule.code IS 'the rule broken';
--- COMMENT ON COLUMN graphitron_voucher_entry_defect_rule.detail IS 'the type, the coordinate, or the vouched-for field or duration as written'
-
-CREATE VIEW graphitron_voucher_field_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-WITH marker (graph_name, source_name, source_line, source_column, directive_name, type_name,
-             coordinate) AS (
-  SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.directive_name, i.type_name,
-         d.coordinate
-    FROM graphql_directive_application d
-    JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-   WHERE d.directive_name IN ('issue', 'accept')
-),
-issue AS (SELECT * FROM marker WHERE directive_name = 'issue'),
--- Each selection either marker's vouchesFor parsed into, the two parses read alike.
-claim_entry (graph_name, source_name, source_line, source_column, position, field_name) AS (
-  SELECT graph_name, source_name, source_line, source_column, position, field_name
-    FROM graphitron_ast_issue_vouched_for_entry
-  UNION ALL
-  SELECT graph_name, source_name, source_line, source_column, position, field_name
-    FROM graphitron_ast_accept_vouched_for_entry
-)
--- A type carries one voucher field, so it issues or accepts, not both: refused at each marker.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_VOUCHES_FOR_EMPTY', s.coordinate, 'vouchers'
-  FROM marker s
- WHERE NOT EXISTS (SELECT 1 FROM claim_entry c
-                    WHERE c.graph_name = s.graph_name AND c.source_name = s.source_name
-                      AND c.source_line = s.source_line AND c.source_column = s.source_column
-                      AND c.position = 0)
-UNION ALL
--- A vouched-for field named twice, on either marker.
-SELECT c.graph_name, c.source_name, c.source_line, c.source_column, 'VOUCHER_VOUCHED_FOR_REPEATED',
-       MIN(c.field_name), 'vouchers'
-  FROM claim_entry c
- WHERE EXISTS (SELECT 1 FROM claim_entry e
-                WHERE e.graph_name = c.graph_name AND e.source_name = c.source_name
-                  AND e.source_line = c.source_line AND e.source_column = c.source_column
-                  AND e.position < c.position AND e.field_name = c.field_name)
- GROUP BY c.graph_name, c.source_name, c.source_line, c.source_column
-UNION ALL
--- An @accept vouched-for field that names no field of the accepting type: a name the type does not declare, a
--- voucher field, or a nested selection. One row per @accept, the detail the first such name written.
-SELECT c.graph_name, c.source_name, c.source_line, c.source_column, 'VOUCHER_VOUCHED_FOR_NOT_A_FIELD',
-       MIN(c.field_name), 'vouchers'
-  FROM graphitron_ast_accept_vouched_for_entry c
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_accept_vouched_for v
-                    WHERE v.graph_name = c.graph_name AND v.source_name = c.source_name
-                      AND v.source_line = c.source_line AND v.source_column = c.source_column
-                      AND v.position = c.position)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_accept_vouched_for_entry e
-                    WHERE e.graph_name = c.graph_name AND e.source_name = c.source_name
-                      AND e.source_line = c.source_line AND e.source_column = c.source_column
-                      AND e.position < c.position AND e.field_name = c.field_name)
- GROUP BY c.graph_name, c.source_name, c.source_line, c.source_column
-UNION ALL
--- A member the voucher cannot carry as one scalar value: a list, or an object, interface or union,
--- or an enum, whose wire value the voucher's issuer has no scalar to serialize by.
-SELECT f.graph_name, f.source_name, f.source_line, f.source_column, 'VOUCHER_MEMBER_NOT_SCALAR',
-       m.coordinate, 'vouchers'
-  FROM graphitron_voucher_member m
-  JOIN graphql_field f
-    ON f.graph_name = m.graph_name AND f.type_name = m.type_name AND f.field_name = m.field_name
- WHERE f.is_list = TRUE
-    OR EXISTS (SELECT 1 FROM graphql_type t
-                WHERE t.graph_name = f.graph_name AND t.type_name = f.named_type
-                  AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION', 'INPUT_OBJECT', 'ENUM'))
-UNION ALL
--- A member given a value of its own, which the voucher would not read off the row.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_MEMBER_COMPUTED',
-       m.coordinate, 'vouchers'
-  FROM graphitron_voucher_member m
-  JOIN graphql_directive_application d ON d.graph_name = m.graph_name AND d.coordinate = m.coordinate
- WHERE d.directive_name IN ('nodeId', 'service', 'routine', 'reference', 'externalField', 'pivot')
-UNION ALL
--- A scalar member read off no column of the issuing table: it stays withheld, and is refused.
-SELECT f.graph_name, f.source_name, f.source_line, f.source_column, 'VOUCHER_MEMBER_COLUMN_UNRESOLVED',
-       m.coordinate, 'vouchers'
-  FROM graphitron_voucher_member m
-  JOIN graphql_field f
-    ON f.graph_name = m.graph_name AND f.type_name = m.type_name AND f.field_name = m.field_name
- WHERE f.is_list = FALSE
-   AND NOT EXISTS (SELECT 1 FROM graphql_type t
-                    WHERE t.graph_name = f.graph_name AND t.type_name = f.named_type
-                      AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION', 'INPUT_OBJECT'))
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
-                    WHERE d.graph_name = m.graph_name AND d.coordinate = m.coordinate
-                      AND d.directive_name IN ('nodeId', 'service', 'routine', 'reference',
-                                               'externalField', 'pivot'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_voucher_component c
-                    WHERE c.graph_name = m.graph_name AND c.type_name = m.type_name
-                      AND c.field_name = m.field_name);
-COMMENT ON VIEW graphitron_voucher_field_entry_defect_rule IS 'One row the voucher field defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example vouchers inserts this view''s rows for one graph into graphitron_entry_defect, a vouched-for field named twice giving one VOUCHER_VOUCHED_FOR_REPEATED row at the marker.';
-
--- A federation @key's refusals, the entity key stage's own, judged from how each key field binds at
--- its entity's table. An entity is resolved by a SELECT on its table, so a key needs a table-bound
--- object type (an interface is keyed on its implementations), selects at least one field, and each
--- field it selects binds a column of that table, the one exception being a key whose only field is
--- the node's own id, which binds the node id and is decoded. A type whose every key is
--- resolvable: false is another subgraph's to resolve and needs no table. A @key on a type whose
--- @table did not resolve is that defect's, and is not judged again here. Reported at the @key. And
--- an @accept's refusals that read which key its vouchers decode to and how its vouched-for fields bind,
--- both decided here, reported at the @accept: the shape of what it vouches for against the graph's
--- other accepting types, and a connection below the accepting type.
-CREATE VIEW graphitron_entity_key_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- The types an accepting type's subtree reads on the vouched connection, the accepting type first:
--- every field below it reads on the key the entity row hands down, whether the statement projects it
--- or it has a fetcher of its own, a connection excepted, so a step is a field into an object, interface
--- or union type that is no connection, or a union or interface to a type it admits. The edges are
--- deduplicated first, so two fields between one pair of types are one step, and UNION ALL with a path
--- guard, as graphitron_argument_reachable_input walks, stops a type that reaches itself rather than
--- deduplicating after the fact.
-WITH RECURSIVE accept_reach (graph_name, accept_type, type_name, path) AS (
-  SELECT DISTINCT d.graph_name, i.type_name, i.type_name, '/' || i.type_name || '/'
-    FROM graphql_directive_application d
-    JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-   WHERE d.directive_name = 'accept'
-  UNION ALL
-  SELECT r.graph_name, r.accept_type, e.target_type_name, r.path || e.target_type_name || '/'
-    FROM accept_reach r
-    JOIN (SELECT DISTINCT ft.graph_name, ft.type_name, ft.target_type_name
-            FROM graphitron_field_target ft
-            JOIN graphitron_type t
-              ON t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name
-             AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION')
-           WHERE NOT EXISTS (SELECT 1 FROM graphitron_connection_carrier cc
-                              WHERE cc.graph_name = ft.graph_name AND cc.type_name = ft.type_name
-                                AND cc.field_name = ft.field_name)
-             AND NOT EXISTS (SELECT 1 FROM graphitron_connection c
-                              WHERE c.graph_name = ft.graph_name AND c.type_name = ft.target_type_name)
-          UNION
-          SELECT m.graph_name, m.container_name, m.member_type_name
-            FROM graphitron_type_member m) e
-      ON e.graph_name = r.graph_name AND e.type_name = r.type_name
-   WHERE POSITION('/' || e.target_type_name || '/' IN r.path) = 0
-),
--- What each @accept vouches for, one row per vouched-for field: its name and the Java type of the
--- column it reads at its type's table, null where it reads none (refused on its own above).
-accept_shape (graph_name, source_name, source_line, source_column, type_name, field_name, binding_type) AS (
-  SELECT c.graph_name, c.source_name, c.source_line, c.source_column, c.type_name, c.field_name,
-         col.binding_type
-    FROM graphitron_accept_vouched_for c
-    JOIN graphitron_field f
-      ON f.graph_name = c.graph_name AND f.type_name = c.type_name AND f.field_name = c.field_name
-    JOIN graphitron_tabletype tt ON tt.graph_name = c.graph_name AND tt.type_name = c.type_name
-    LEFT JOIN graphitron_occurrence_column oc
-      ON oc.graph_name = f.graph_name AND oc.coordinate = f.coordinate
-     AND oc.bound = tt.table_schema || '.' || tt.table_name
-    LEFT JOIN sql_column col
-      ON col.source_name = oc.table_source_name AND col.table_schema = oc.table_schema
-     AND col.table_name = oc.table_name AND col.column_name = oc.column_name
-),
--- The accepting type whose shape the graph's other accepting types are held to: the first by name.
-first_accept (graph_name, type_name) AS (
-  SELECT graph_name, MIN(type_name) FROM graphitron_accept_vouched_for GROUP BY graph_name
-)
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_TYPE_NOT_TABLE_BOUND',
-       d.coordinate, 'entity-key-alternatives'
-  FROM graphql_directive_application d
-  JOIN graphitron_type t
-    ON t.graph_name = d.graph_name AND t.type_name = d.coordinate AND t.kind = 'OBJECT'
-  JOIN graphitron_ast_federation_key_entry k
-    ON k.graph_name = d.graph_name AND k.source_name = d.source_name
-   AND k.source_line = d.source_line AND k.source_column = d.source_column
- WHERE d.directive_name = 'key' AND COALESCE(k.resolvable, TRUE) = TRUE
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application b
-                    WHERE b.graph_name = d.graph_name AND b.coordinate = d.coordinate
-                      AND b.directive_name = 'table')
-UNION ALL
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_ON_INTERFACE', d.coordinate, 'entity-key-alternatives'
-  FROM graphql_directive_application d
-  JOIN graphitron_tabletype tt
-    ON tt.graph_name = d.graph_name AND tt.type_name = d.coordinate AND tt.named_type_kind = 'INTERFACE'
- WHERE d.directive_name = 'key'
-UNION ALL
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_SELECTS_NOTHING',
-       d.coordinate, 'entity-key-alternatives'
-  FROM graphql_directive_application d
-  JOIN graphitron_tabletype tt
-    ON tt.graph_name = d.graph_name AND tt.type_name = d.coordinate AND tt.named_type_kind = 'OBJECT'
-  JOIN graphitron_ast_federation_key_entry k
-    ON k.graph_name = d.graph_name AND k.source_name = d.source_name
-   AND k.source_line = d.source_line AND k.source_column = d.source_column
- WHERE d.directive_name = 'key'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_federation_key_selection_entry p
-                    WHERE p.graph_name = k.graph_name AND p.source_name = k.source_name
-                      AND p.source_line = k.source_line AND p.source_column = k.source_column
-                      AND p.position = 0)
-UNION ALL
--- One row per @key, on any type whatever it is bound to, a selection of which names a field the type
--- does not declare: the fields a key selects are fields of its type. The detail is the first such
--- name as written.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_FIELD_MISSING',
-       MIN(g.segment_name), 'entity-key-alternatives'
-  FROM graphql_directive_application d
-  JOIN graphitron_ast_federation_key_selection_entry p
-    ON p.graph_name = d.graph_name AND p.source_name = d.source_name
-   AND p.source_line = d.source_line AND p.source_column = d.source_column
-  JOIN graphitron_ast_federation_key_segment_entry g
-    ON g.graph_name = p.graph_name AND g.source_name = p.source_name
-   AND g.source_line = p.source_line AND g.source_column = p.source_column
-   AND g.position = p.position AND g.segment_position = 0
- WHERE d.directive_name = 'key'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_field f
-                    WHERE f.graph_name = d.graph_name AND f.type_name = d.coordinate
-                      AND f.field_name = g.segment_name)
- GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column
-UNION ALL
--- One row per selection of a declared field that binds nothing at the entity's table, which
--- graphitron_key_field_binding states: a nested selection, or a field binding anything but a column
--- there, the node's own id alone excepted. A name the type does not declare is KEY_FIELD_MISSING
--- above. The detail is the selection's first segment, the name the author wrote.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_FIELD_NOT_A_COLUMN',
-       MIN(g.segment_name), 'entity-key-alternatives'
-  FROM graphql_directive_application d
-  JOIN graphitron_tabletype tt
-    ON tt.graph_name = d.graph_name AND tt.type_name = d.coordinate AND tt.named_type_kind = 'OBJECT'
-  JOIN graphitron_ast_federation_key_selection_entry p
-    ON p.graph_name = d.graph_name AND p.source_name = d.source_name
-   AND p.source_line = d.source_line AND p.source_column = d.source_column
-  JOIN graphitron_ast_federation_key_segment_entry g
-    ON g.graph_name = p.graph_name AND g.source_name = p.source_name
-   AND g.source_line = p.source_line AND g.source_column = p.source_column
-   AND g.position = p.position AND g.segment_position = 0
- WHERE d.directive_name = 'key'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_key_field_binding k
-                    WHERE k.graph_name = d.graph_name AND k.type_name = d.coordinate
-                      AND k.directive_name = d.directive_name AND k.ordinal = d.ordinal
-                      AND k.position = p.position)
-   AND EXISTS (SELECT 1 FROM graphitron_field f
-                WHERE f.graph_name = d.graph_name AND f.type_name = d.coordinate
-                  AND f.field_name = g.segment_name)
- GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column
-UNION ALL
--- A type whose projection reads the session, resolved as an entity: by a resolvable @key, authored or
--- minted, as the entity dispatch reads one, or as a node this subgraph serves by its id. The dispatch,
--- which Query.node and _entities both read through, selects the type's projection without the
--- statement's connection, so the type is refused at its declaration, the type in the detail.
-SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'SESSION_PROJECTION_PATH_UNSUPPORTED', ts.type_name, 'entity-key-alternatives'
-  FROM graphitron_tabletype_session ts
-  JOIN graphql_ast_element_entry el ON el.graph_name = ts.graph_name AND el.coordinate = ts.type_name
- WHERE EXISTS (SELECT 1 FROM graphitron_node_served_by_id n
-                WHERE n.graph_name = ts.graph_name AND n.type_name = ts.type_name)
-    OR EXISTS (SELECT 1 FROM graphitron_directive_application a
-                 LEFT JOIN graphitron_ast_federation_key_entry ke
-                   ON ke.graph_name = a.graph_name AND ke.source_name = a.source_name
-                  AND ke.source_line = a.source_line AND ke.source_column = a.source_column
-                 LEFT JOIN graphitron_minted_key mk
-                   ON mk.graph_name = a.graph_name AND mk.type_name = a.coordinate AND mk.ordinal = a.ordinal
-                  AND a.origin = 'MINTED'
-                WHERE a.graph_name = ts.graph_name AND a.coordinate = ts.type_name AND a.directive_name = 'key'
-                  AND COALESCE(ke.resolvable, mk.resolvable, TRUE) = TRUE);
-COMMENT ON VIEW graphitron_entity_key_entry_defect_rule IS 'One row the entity key stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example a @key(fields: "titel") on a film type whose table has no such column gives one KEY_FIELD_NOT_A_COLUMN row at the @key.';
--- COMMENT ON COLUMN graphitron_entity_key_entry_defect_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_entity_key_entry_defect_rule.source_name IS 'the @key''s file, or the @accept''s';
--- COMMENT ON COLUMN graphitron_entity_key_entry_defect_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_entity_key_entry_defect_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_entity_key_entry_defect_rule.code IS 'the rule the key breaks';
--- COMMENT ON COLUMN graphitron_entity_key_entry_defect_rule.detail IS 'the type, or for a key field the first field the author wrote that is not a column'
-
-CREATE VIEW graphitron_entity_key_accept_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_WITHOUT_KEY',
-       i.type_name, 'entity-key-alternatives'
-  FROM graphitron_ast_accept_entry e
-  JOIN graphql_directive_application d
-    ON d.graph_name = e.graph_name AND d.source_name = e.source_name
-   AND d.source_line = e.source_line AND d.source_column = e.source_column
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_directive_application a
-                    JOIN graphitron_ast_federation_key_entry k
-                      ON k.graph_name = a.graph_name AND k.source_name = a.source_name
-                     AND k.source_line = a.source_line AND k.source_column = a.source_column
-                   WHERE a.graph_name = i.graph_name AND a.coordinate = i.type_name
-                     AND a.directive_name = 'key' AND a.origin = 'AUTHORED'
-                     AND COALESCE(k.resolvable, TRUE) = TRUE)
-UNION ALL
--- key: left out, and more than one authored resolvable key to choose from.
-SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_KEY_AMBIGUOUS',
-       i.type_name, 'entity-key-alternatives'
-  FROM graphitron_ast_accept_entry e
-  JOIN graphql_directive_application d
-    ON d.graph_name = e.graph_name AND d.source_name = e.source_name
-   AND d.source_line = e.source_line AND d.source_column = e.source_column
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
- WHERE e.key_fields IS NULL
-   AND (SELECT COUNT(*) FROM graphitron_directive_application a
-                    JOIN graphitron_ast_federation_key_entry k
-                      ON k.graph_name = a.graph_name AND k.source_name = a.source_name
-                     AND k.source_line = a.source_line AND k.source_column = a.source_column
-                   WHERE a.graph_name = i.graph_name AND a.coordinate = i.type_name
-                     AND a.directive_name = 'key' AND a.origin = 'AUTHORED'
-                     AND COALESCE(k.resolvable, TRUE) = TRUE) > 1
-UNION ALL
--- key: with a nested selection, which the voucher's lookup part, top-level scalars, cannot fill.
-SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_KEY_NESTED',
-       e.key_fields, 'entity-key-alternatives'
-  FROM graphitron_ast_accept_entry e
-  JOIN graphql_directive_application d
-    ON d.graph_name = e.graph_name AND d.source_name = e.source_name
-   AND d.source_line = e.source_line AND d.source_column = e.source_column
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
- WHERE EXISTS (SELECT 1 FROM graphitron_ast_accept_key_entry s
-                WHERE s.graph_name = e.graph_name AND s.source_name = e.source_name
-                  AND s.source_line = e.source_line AND s.source_column = e.source_column AND s.nested)
-UNION ALL
--- key: names no authored resolvable key of the type, field set for field set, where the type has one.
-SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_KEY_UNKNOWN',
-       e.key_fields, 'entity-key-alternatives'
-  FROM graphitron_ast_accept_entry e
-  JOIN graphql_directive_application d
-    ON d.graph_name = e.graph_name AND d.source_name = e.source_name
-   AND d.source_line = e.source_line AND d.source_column = e.source_column
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
- WHERE e.key_fields IS NOT NULL
-   AND EXISTS (SELECT 1 FROM graphitron_directive_application a
-                    JOIN graphitron_ast_federation_key_entry k
-                      ON k.graph_name = a.graph_name AND k.source_name = a.source_name
-                     AND k.source_line = a.source_line AND k.source_column = a.source_column
-                   WHERE a.graph_name = i.graph_name AND a.coordinate = i.type_name
-                     AND a.directive_name = 'key' AND a.origin = 'AUTHORED'
-                     AND COALESCE(k.resolvable, TRUE) = TRUE)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_accept_key_entry s
-                    WHERE s.graph_name = e.graph_name AND s.source_name = e.source_name
-                      AND s.source_line = e.source_line AND s.source_column = e.source_column AND s.nested)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_accept_key ak
-                    WHERE ak.graph_name = e.graph_name AND ak.source_name = e.source_name
-                      AND ak.source_line = e.source_line AND ak.source_column = e.source_column);
-COMMENT ON VIEW graphitron_entity_key_accept_entry_defect_rule IS 'One row the entity key accept defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example entity-key-alternatives inserts this view''s rows for one graph into graphitron_entry_defect, an @accept leaving key: out where the type has two authored resolvable keys giving one VOUCHER_ACCEPT_KEY_AMBIGUOUS row at the @accept.';
-
-CREATE VIEW graphitron_entity_key_vouched_for_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-WITH RECURSIVE accept_reach (graph_name, accept_type, type_name, path) AS (
-  SELECT DISTINCT d.graph_name, i.type_name, i.type_name, '/' || i.type_name || '/'
-    FROM graphql_directive_application d
-    JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-   WHERE d.directive_name = 'accept'
-  UNION ALL
-  SELECT r.graph_name, r.accept_type, e.target_type_name, r.path || e.target_type_name || '/'
-    FROM accept_reach r
-    JOIN (SELECT DISTINCT ft.graph_name, ft.type_name, ft.target_type_name
-            FROM graphitron_field_target ft
-            JOIN graphitron_type t
-              ON t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name
-             AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION')
-           WHERE NOT EXISTS (SELECT 1 FROM graphitron_connection_carrier cc
-                              WHERE cc.graph_name = ft.graph_name AND cc.type_name = ft.type_name
-                                AND cc.field_name = ft.field_name)
-             AND NOT EXISTS (SELECT 1 FROM graphitron_connection c
-                              WHERE c.graph_name = ft.graph_name AND c.type_name = ft.target_type_name)
-          UNION
-          SELECT m.graph_name, m.container_name, m.member_type_name
-            FROM graphitron_type_member m) e
-      ON e.graph_name = r.graph_name AND e.type_name = r.type_name
-   WHERE POSITION('/' || e.target_type_name || '/' IN r.path) = 0
-),
--- What each @accept vouches for, one row per vouched-for field: its name and the Java type of the
--- column it reads at its type's table, null where it reads none (refused on its own above).
-accept_shape (graph_name, source_name, source_line, source_column, type_name, field_name, binding_type) AS (
-  SELECT c.graph_name, c.source_name, c.source_line, c.source_column, c.type_name, c.field_name,
-         col.binding_type
-    FROM graphitron_accept_vouched_for c
-    JOIN graphitron_field f
-      ON f.graph_name = c.graph_name AND f.type_name = c.type_name AND f.field_name = c.field_name
-    JOIN graphitron_tabletype tt ON tt.graph_name = c.graph_name AND tt.type_name = c.type_name
-    LEFT JOIN graphitron_occurrence_column oc
-      ON oc.graph_name = f.graph_name AND oc.coordinate = f.coordinate
-     AND oc.bound = tt.table_schema || '.' || tt.table_name
-    LEFT JOIN sql_column col
-      ON col.source_name = oc.table_source_name AND col.table_schema = oc.table_schema
-     AND col.table_name = oc.table_name AND col.column_name = oc.column_name
-),
--- The accepting type whose shape the graph's other accepting types are held to: the first by name.
-first_accept (graph_name, type_name) AS (
-  SELECT graph_name, MIN(type_name) FROM graphitron_accept_vouched_for GROUP BY graph_name
-)
--- An @accept's vouchers decode to an authored key this subgraph resolves the type by, and a type with
--- none has nothing for the lookup part to fill. Reported at the @accept.
--- A vouched-for field that does not read one column of the accepting type's own table, the test a key
--- field passes: the voucher's vouched-for values parse into it as one scalar value, as a key field's value does.
--- One row per @accept, the detail the first such field by name.
-SELECT c.graph_name, c.source_name, c.source_line, c.source_column, 'VOUCHER_VOUCHED_FOR_NOT_A_COLUMN',
-       MIN(c.field_name), 'entity-key-alternatives'
-  FROM graphitron_accept_vouched_for c
-  JOIN graphitron_field f
-    ON f.graph_name = c.graph_name AND f.type_name = c.type_name AND f.field_name = c.field_name
-  JOIN graphitron_tabletype tt ON tt.graph_name = c.graph_name AND tt.type_name = c.type_name
- WHERE f.is_list
-    OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding b
-                    WHERE b.graph_name = f.graph_name AND b.coordinate = f.coordinate
-                      AND b.bound = tt.table_schema || '.' || tt.table_name AND b.kind = 'COLUMN')
- GROUP BY c.graph_name, c.source_name, c.source_line, c.source_column
-UNION ALL
--- The graph's vouched connections are keyed by one generated ConnectionKey, so every @accept vouches
--- for values of one shape: the same field names, each reading a column of the same Java type. An
--- @accept whose shape differs from the first accepting type's, a field either has and the other does
--- not, is refused at the @accept.
-SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS',
-       d.coordinate, 'entity-key-alternatives'
-  FROM graphitron_ast_accept_entry e
-  JOIN graphql_directive_application d
-    ON d.graph_name = e.graph_name AND d.source_name = e.source_name
-   AND d.source_line = e.source_line AND d.source_column = e.source_column
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-  JOIN first_accept fa ON fa.graph_name = e.graph_name AND fa.type_name <> i.type_name
- WHERE EXISTS (SELECT 1 FROM accept_shape x
-                WHERE x.graph_name = e.graph_name AND x.source_name = e.source_name
-                  AND x.source_line = e.source_line AND x.source_column = e.source_column
-                  AND NOT EXISTS (SELECT 1 FROM accept_shape y
-                                   WHERE y.graph_name = fa.graph_name AND y.type_name = fa.type_name
-                                     AND y.field_name = x.field_name
-                                     AND y.binding_type IS NOT DISTINCT FROM x.binding_type))
-    OR EXISTS (SELECT 1 FROM accept_shape y
-                WHERE y.graph_name = fa.graph_name AND y.type_name = fa.type_name
-                  AND NOT EXISTS (SELECT 1 FROM accept_shape x
-                                   WHERE x.graph_name = e.graph_name AND x.source_name = e.source_name
-                                     AND x.source_line = e.source_line AND x.source_column = e.source_column
-                                     AND x.field_name = y.field_name
-                                     AND x.binding_type IS NOT DISTINCT FROM y.binding_type))
-UNION ALL
--- A connection below an accepting type, at any depth through the types its subtree reads, whether the
--- walk fetches its page or a @service returns it, does not yet read on the vouched connection: its
--- count and facets resolve the request's own. Refused at the @accept. Every other field below it, the
--- statement's own and a split query, a routine, a polymorphic field or a @service alike, reads on the
--- key the entity row hands down.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_ACCEPT_NOT_GENERATED',
-       d.coordinate, 'entity-key-alternatives'
-  FROM graphql_directive_application d
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
- WHERE d.directive_name = 'accept'
-   -- A connection is a field @asConnection expands or one returning a connection type.
-   AND EXISTS (SELECT 1 FROM accept_reach r
-                 JOIN graphitron_field_target ft ON ft.graph_name = r.graph_name AND ft.type_name = r.type_name
-                WHERE r.graph_name = d.graph_name AND r.accept_type = i.type_name
-                  AND (EXISTS (SELECT 1 FROM graphitron_connection_carrier cc
-                                WHERE cc.graph_name = ft.graph_name AND cc.type_name = ft.type_name
-                                  AND cc.field_name = ft.field_name)
-                       OR EXISTS (SELECT 1 FROM graphitron_connection c
-                                   WHERE c.graph_name = ft.graph_name AND c.type_name = ft.target_type_name)));
-COMMENT ON VIEW graphitron_entity_key_vouched_for_entry_defect_rule IS 'One row the entity key vouched-for defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example entity-key-alternatives inserts this view''s rows for one graph into graphitron_entry_defect, a vouched-for field reading no column of the accepting type''s own table giving one VOUCHER_VOUCHED_FOR_NOT_A_COLUMN row at the @accept.';
-
--- The minted-keys stage's refusals: a voucher marker in a graph with no federation link, since a
--- voucher only makes sense where a router plans across subgraphs and the key it is reached by needs
--- the link. Reported at the marker.
-CREATE VIEW graphitron_minted_key_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_WITHOUT_FEDERATION_LINK',
-       d.coordinate, 'minted-keys'
-  FROM graphql_directive_application d
- WHERE d.directive_name IN ('issue', 'accept')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_federation_link l WHERE l.graph_name = d.graph_name);
-COMMENT ON VIEW graphitron_minted_key_entry_defect_rule IS 'One row the minted-keys stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example an @issue in a graph with no federation @link gives one VOUCHER_WITHOUT_FEDERATION_LINK row at the @issue.';
--- COMMENT ON COLUMN graphitron_minted_key_entry_defect_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_minted_key_entry_defect_rule.source_name IS 'the marker''s file';
--- COMMENT ON COLUMN graphitron_minted_key_entry_defect_rule.source_line IS 'its line';
--- COMMENT ON COLUMN graphitron_minted_key_entry_defect_rule.source_column IS 'its column';
--- COMMENT ON COLUMN graphitron_minted_key_entry_defect_rule.code IS 'the rule broken';
--- COMMENT ON COLUMN graphitron_minted_key_entry_defect_rule.detail IS 'the marked type'
 
 -- The defects of what an input object is built into and how its fields fill it, read off the built
 -- classes and member bindings occurrence-builds writes, by that stage: a rule of its own, as the
@@ -21778,1086 +16779,6 @@ COMMENT ON COLUMN graphitron_occurrence_list_element_defect.touched_at IS 'when 
 
 
 
--- The anchor stage's own defects: the rules the documents and the gatherers ahead of this one
--- decide alone, raised as the graphitron anchor phase's first stage ends, no later stage's facts
--- being read.
-CREATE VIEW graphitron_anchor_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- A @node on a type that does not implement Node. The interface is the contract @node publishes to
--- clients, so a type cannot be promoted to a node without it, a node this subgraph does not resolve
--- included: resolvability is a fact of its own, and Query.node answers such a node's id with null.
--- Reported at the @node, which is where an author decides between adding the interface and dropping
--- the directive. A root operation type is a root before it is anything else. The interface also
--- holds the type to an id field, so a node without one is a schema problem rather than a defect.
-SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'NODE_WITHOUT_NODE_INTERFACE', CAST(NULL AS VARCHAR), 'anchor'
-  FROM graphql_directive_application n
- WHERE n.directive_name = 'node' AND n.ordinal = 0
-   AND NOT EXISTS (SELECT 1 FROM graphql_implements_interface i
-                    WHERE i.graph_name = n.graph_name AND i.type_name = n.coordinate
-                      AND i.interface_name = 'Node')
-   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation r
-                    WHERE r.graph_name = n.graph_name AND r.type_name = n.coordinate)
-UNION ALL
--- A @node on a type with no @table. A node is a row of a table, its id encoding that row's key, so
--- a type bound to none has nothing to be a node of. Reported at the @node, on the terms above: a
--- root operation type is a root before it is anything else. A type that also lacks the interface
--- is both defects, each its own decision for the author.
-SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'NODE_WITHOUT_TABLE', CAST(NULL AS VARCHAR), 'anchor'
-  FROM graphql_directive_application n
- WHERE n.directive_name = 'node' AND n.ordinal = 0
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application t
-                    WHERE t.graph_name = n.graph_name AND t.coordinate = n.coordinate
-                      AND t.directive_name = 'table')
-   AND NOT EXISTS (SELECT 1 FROM graphql_root_operation r
-                    WHERE r.graph_name = n.graph_name AND r.type_name = n.coordinate)
-UNION ALL
--- A @scalarType reference ConstantReferenceGrammar cannot split into a class and a constant: no
--- period, or nothing on one side of the last one. Reported with the reference as written.
-SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
-       'SCALAR_TYPE_REFERENCE_MALFORMED', e.scalar_ref, 'anchor'
-  FROM graphql_directive_application a
-  JOIN graphitron_ast_scalar_type_entry e
-    ON e.graph_name = a.graph_name AND e.source_name = a.source_name
-   AND e.source_line = a.source_line AND e.source_column = a.source_column
- WHERE a.directive_name = 'scalarType' AND a.ordinal = 0
-   AND (e.scalar_ref_class_part IS NULL OR e.scalar_ref_field_part IS NULL)
-UNION ALL
--- A @scalarType naming a class the classpath reading did not read: misspelt, or in an entry the
--- build does not hand the generator, which is the walk's not-found and not-nameable cases at once.
--- Only a reading that read something can say a class is absent, on the code-reference arm's terms.
-SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
-       'SCALAR_TYPE_CLASS_NOT_READ', e.scalar_ref_class_part, 'anchor'
-  FROM graphql_directive_application a
-  JOIN graphitron_ast_scalar_type_entry e
-    ON e.graph_name = a.graph_name AND e.source_name = a.source_name
-   AND e.source_line = a.source_line AND e.source_column = a.source_column
- WHERE a.directive_name = 'scalarType' AND a.ordinal = 0
-   AND e.scalar_ref_class_part IS NOT NULL AND e.scalar_ref_field_part IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM store_graph_source g
-                     JOIN code_class k ON k.source_name = g.source_name
-                    WHERE g.graph_name = e.graph_name AND k.class_name = e.scalar_ref_class_part)
-   AND EXISTS (SELECT 1 FROM store_graph_source g
-                 JOIN code_class k ON k.source_name = g.source_name
-                WHERE g.graph_name = e.graph_name)
-UNION ALL
--- A @scalarType naming a class the reading read and a constant it does not declare as a public
--- static GraphQLScalarType, which code_scalar_constant is exactly: absent, not public static, or
--- declared as some other type are one refusal, and the reference is what the author edits.
-SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
-       'SCALAR_TYPE_CONSTANT_NOT_FOUND', e.scalar_ref, 'anchor'
-  FROM graphql_directive_application a
-  JOIN graphitron_ast_scalar_type_entry e
-    ON e.graph_name = a.graph_name AND e.source_name = a.source_name
-   AND e.source_line = a.source_line AND e.source_column = a.source_column
- WHERE a.directive_name = 'scalarType' AND a.ordinal = 0
-   AND e.scalar_ref_class_part IS NOT NULL AND e.scalar_ref_field_part IS NOT NULL
-   AND EXISTS (SELECT 1 FROM store_graph_source g
-                 JOIN code_class k ON k.source_name = g.source_name
-                WHERE g.graph_name = e.graph_name AND k.class_name = e.scalar_ref_class_part)
-   AND NOT EXISTS (SELECT 1 FROM code_graph_class k
-                     JOIN code_scalar_constant c
-                       ON c.source_name = k.source_name AND c.class_name = k.class_name
-                    WHERE k.graph_name = e.graph_name
-                      AND k.class_name = e.scalar_ref_class_part
-                      AND c.field_name = e.scalar_ref_field_part)
-UNION ALL
--- A @referenceFor naming a type an earlier @referenceFor on the same declaration already names, at
--- each application after the first written. Read off the entries within one file, a declaration and
--- what is applied to it being written together, reaching the siblings through the parent position;
--- the first is the anchor kept. The detail is the type.
-SELECT DISTINCT r.graph_name, r.source_name, r.source_line, r.source_column,
-       'REFERENCE_FOR_DUPLICATE_TYPE', r.participant_type_ref, 'anchor'
-  FROM graphitron_ast_reference_for_entry r
-  JOIN graphql_ast_entry e
-    ON e.graph_name = r.graph_name AND e.source_name = r.source_name
-   AND e.source_line = r.source_line AND e.source_column = r.source_column
-  JOIN graphql_ast_entry e2
-    ON e2.graph_name = e.graph_name AND e2.source_name = e.source_name
-   AND e2.parent_line = e.parent_line AND e2.parent_column = e.parent_column
-  JOIN graphitron_ast_reference_for_entry r2
-    ON r2.graph_name = e2.graph_name AND r2.source_name = e2.source_name
-   AND r2.source_line = e2.source_line AND r2.source_column = e2.source_column
- WHERE r2.participant_type_ref = r.participant_type_ref
-   AND (e2.source_line < e.source_line
-        OR (e2.source_line = e.source_line AND e2.source_column < e.source_column));
-COMMENT ON VIEW graphitron_anchor_entry_defect_rule IS 'One row the anchor stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example a second @referenceFor naming Staff on one declaration gives one REFERENCE_FOR_DUPLICATE_TYPE row at that application, detail Staff.';
-
-CREATE VIEW graphitron_root_field_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- The @routine that heads a chain: the last one written at a query- or mutation-root field, with the
--- root's operation. An application counts where it names a routine, which is where it has a
--- graphitron_ast_routine_entry.
-WITH head (graph_name, type_name, field_name, coordinate, source_name, source_line, source_column,
-           operation) AS (
-  SELECT r.graph_name, fe.type_name, fe.field_name, r.coordinate, r.source_name, r.source_line,
-         r.source_column, ro.operation
-    FROM graphql_directive_application r
-    JOIN graphitron_ast_routine_entry re
-      ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-     AND re.source_line = r.source_line AND re.source_column = r.source_column
-    JOIN graphql_field_element fe
-      ON fe.graph_name = r.graph_name AND fe.coordinate = r.coordinate
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
-     AND ro.operation IN ('QUERY', 'MUTATION')
-   WHERE r.directive_name = 'routine'
-     AND r.ordinal = (SELECT MAX(r2.ordinal) FROM graphql_directive_application r2
-                        JOIN graphitron_ast_routine_entry re2
-                          ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
-                         AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
-                       WHERE r2.graph_name = r.graph_name AND r2.coordinate = r.coordinate
-                         AND r2.directive_name = 'routine')
-),
--- A root field's first @reference with no @routine written before it. A @routine establishes the
--- table-bound producer a @reference must be part of, and a root field has no source row, so a path
--- written there departs from nothing until a routine written ahead of it gives it one. A @routine
--- written only after the @reference starts its query too late for it, so that @reference is refused
--- as well.
-root_reference (graph_name, type_name, field_name, source_name, source_line, source_column) AS (
-  SELECT fr.graph_name, fr.type_name, fr.field_name, fr.source_name, fr.source_line, fr.source_column
-    FROM graphitron_field_reference_entry fr
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fr.graph_name AND ro.type_name = fr.type_name
-     AND ro.operation IN ('QUERY', 'MUTATION')
-   WHERE fr.source_name IS NOT NULL
-     AND fr.ordinal = (SELECT MIN(f2.ordinal) FROM graphitron_field_reference_entry f2
-                        WHERE f2.graph_name = fr.graph_name AND f2.type_name = fr.type_name
-                          AND f2.field_name = fr.field_name)
-     AND NOT EXISTS (SELECT 1 FROM graphql_directive_application r
-                       JOIN graphitron_ast_routine_entry re
-                         ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-                        AND re.source_line = r.source_line AND re.source_column = r.source_column
-                      WHERE r.graph_name = fr.graph_name
-                        AND r.coordinate = fr.type_name || '.' || fr.field_name
-                        AND r.directive_name = 'routine' AND r.source_name = fr.source_name
-                        AND (r.source_line < fr.source_line
-                             OR (r.source_line = fr.source_line
-                                 AND r.source_column < fr.source_column)))
-),
--- Union membership and interface implementation as one container and member, as graphql_poly_member
--- states them, read off the two tables holding them.
-poly_member (graph_name, container_name, member_type_name) AS (
-  SELECT graph_name, union_name, member_type_name FROM graphql_union_member
-  UNION ALL
-  SELECT graph_name, interface_name, type_name FROM graphql_implements_interface
-)
--- More than one routine on one root field: a write writes more than once, and a read calls a second
--- routine on the first one's result. The row sits at the head, the individual applications being
--- legal each on their own and the plurality being what has no emitter.
-SELECT h.graph_name, h.source_name, h.source_line, h.source_column,
-       'MULTIPLE_ROUTINE_NODES', NULL, 'anchor'
-  FROM head h
- WHERE 1 < (SELECT COUNT(*) FROM graphql_directive_application r2
-               JOIN graphitron_ast_routine_entry re2
-                 ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
-                AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
-             WHERE r2.graph_name = h.graph_name AND r2.coordinate = h.coordinate
-               AND r2.directive_name = 'routine')
-UNION ALL
--- A read surface written on a write. Three sites state one, and each row sits at its own.
--- On the field or on one of its arguments, each at its own application.
-SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
-       'READ_SURFACE_ON_WRITE', 'condition', 'anchor'
-  FROM graphql_directive_application dc
-  JOIN graphql_field_element ef
-    ON ef.graph_name = dc.graph_name AND ef.coordinate = dc.coordinate
-  JOIN head h
-    ON h.graph_name = ef.graph_name AND h.type_name = ef.type_name AND h.field_name = ef.field_name
-   AND h.operation = 'MUTATION'
- WHERE dc.directive_name = 'condition' AND dc.source_name IS NOT NULL
-UNION ALL
-SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
-       'READ_SURFACE_ON_WRITE', 'condition', 'anchor'
-  FROM graphql_directive_application dc
-  JOIN graphql_argument_element ef
-    ON ef.graph_name = dc.graph_name AND ef.coordinate = dc.coordinate
-  JOIN head h
-    ON h.graph_name = ef.graph_name AND h.type_name = ef.type_name AND h.field_name = ef.field_name
-   AND h.operation = 'MUTATION'
- WHERE dc.directive_name = 'condition' AND dc.source_name IS NOT NULL
-UNION ALL
-SELECT ob.graph_name, ob.source_name, ob.source_line, ob.source_column,
-       'READ_SURFACE_ON_WRITE', 'orderBy', 'anchor'
-  FROM graphql_directive_application ob
-  JOIN graphql_argument_element ae
-    ON ae.graph_name = ob.graph_name AND ae.coordinate = ob.coordinate
-  JOIN head h
-    ON h.graph_name = ae.graph_name AND h.type_name = ae.type_name AND h.field_name = ae.field_name
-   AND h.operation = 'MUTATION'
- WHERE ob.directive_name = 'orderBy' AND ob.ordinal = 0
-UNION ALL
--- A root field's path with nothing to depart from, at the @reference that starts it.
-SELECT rr.graph_name, rr.source_name, rr.source_line, rr.source_column,
-       'ROOT_REFERENCE_WITHOUT_ROUTINE', CAST(NULL AS VARCHAR), 'anchor'
-  FROM root_reference rr
-UNION ALL
-(
--- A @pivot on a root field, of any operation, at the @pivot: a pivot folds an aggregate of the rows
--- its path reaches into its parent's row, and a root field has no parent row to fold it into. The
--- detail is the field.
-SELECT pv.graph_name, pv.source_name, pv.source_line, pv.source_column,
-       'PIVOT_AT_ROOT', pv.coordinate, 'anchor'
-  FROM graphql_directive_application pv
-  JOIN graphql_field_element fe
-    ON fe.graph_name = pv.graph_name AND fe.coordinate = pv.coordinate
-  JOIN graphql_root_operation ro
-    ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
- WHERE pv.directive_name = 'pivot' AND pv.source_name IS NOT NULL
-UNION ALL
--- A field on the subscription root, at the field's own declaration. Meaningful under the
--- specification and under the directives alike: graphitron generates no subscription resolver
--- yet, so an author works around it rather than fixing it. Keyed on the root operation and not on
--- a type's name, a schema block binding the subscription root under another name being the same
--- schema.
-SELECT f.graph_name, f.source_name, f.source_line, f.source_column,
-       'SUBSCRIPTION_FIELD', CAST(NULL AS VARCHAR), 'anchor'
-  FROM graphql_ast_field_definition_entry f
-  JOIN graphql_root_operation ro
-    ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
-   AND ro.operation = 'SUBSCRIPTION'
-UNION ALL
--- An upsert, at its @mutation: meaningful under the directives, and graphitron generates no upsert
--- yet, so an author works around it rather than fixing it. Its claim still conflicts with a @service.
-SELECT m.graph_name, m.source_name, m.source_line, m.source_column,
-       'MUTATION_UPSERT', CAST(NULL AS VARCHAR), 'anchor'
-  FROM graphitron_ast_mutation_entry m
- WHERE m.operation = 'UPSERT'
-);
-COMMENT ON VIEW graphitron_root_field_entry_defect_rule IS 'One row the root field defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example anchor inserts this view''s rows for one graph into graphitron_entry_defect, a read surface written on a write giving one READ_SURFACE_ON_WRITE row at its site.';
-
-CREATE VIEW graphitron_discriminator_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-WITH head (graph_name, type_name, field_name, coordinate, source_name, source_line, source_column) AS (
-  SELECT r.graph_name, fe.type_name, fe.field_name, r.coordinate, r.source_name, r.source_line,
-         r.source_column
-    FROM graphql_directive_application r
-    JOIN graphitron_ast_routine_entry re
-      ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-     AND re.source_line = r.source_line AND re.source_column = r.source_column
-    JOIN graphql_field_element fe
-      ON fe.graph_name = r.graph_name AND fe.coordinate = r.coordinate
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
-     AND ro.operation = 'MUTATION'
-   WHERE r.directive_name = 'routine'
-     AND r.ordinal = (SELECT MAX(r2.ordinal) FROM graphql_directive_application r2
-                        JOIN graphitron_ast_routine_entry re2
-                          ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
-                         AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
-                       WHERE r2.graph_name = r.graph_name AND r2.coordinate = r.coordinate
-                         AND r2.directive_name = 'routine')
-),
--- A root field's first @reference with no @routine written before it. A @routine establishes the
--- table-bound producer a @reference must be part of, and a root field has no source row, so a path
--- written there departs from nothing until a routine written ahead of it gives it one. A @routine
--- written only after the @reference starts its query too late for it, so that @reference is refused
--- as well.
-root_reference (graph_name, type_name, field_name, source_name, source_line, source_column) AS (
-  SELECT fr.graph_name, fr.type_name, fr.field_name, fr.source_name, fr.source_line, fr.source_column
-    FROM graphitron_field_reference_entry fr
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fr.graph_name AND ro.type_name = fr.type_name
-     AND ro.operation IN ('QUERY', 'MUTATION')
-   WHERE fr.source_name IS NOT NULL
-     AND fr.ordinal = (SELECT MIN(f2.ordinal) FROM graphitron_field_reference_entry f2
-                        WHERE f2.graph_name = fr.graph_name AND f2.type_name = fr.type_name
-                          AND f2.field_name = fr.field_name)
-     AND NOT EXISTS (SELECT 1 FROM graphql_directive_application r
-                       JOIN graphitron_ast_routine_entry re
-                         ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-                        AND re.source_line = r.source_line AND re.source_column = r.source_column
-                      WHERE r.graph_name = fr.graph_name
-                        AND r.coordinate = fr.type_name || '.' || fr.field_name
-                        AND r.directive_name = 'routine' AND r.source_name = fr.source_name
-                        AND (r.source_line < fr.source_line
-                             OR (r.source_line = fr.source_line
-                                 AND r.source_column < fr.source_column)))
-),
--- Union membership and interface implementation as one container and member, as graphql_poly_member
--- states them, read off the two tables holding them.
-poly_member (graph_name, container_name, member_type_name) AS (
-  SELECT graph_name, union_name, member_type_name FROM graphql_union_member
-  UNION ALL
-  SELECT graph_name, interface_name, type_name FROM graphql_implements_interface
-)
--- A @discriminator on a type that is a member of no container writing @discriminate, so there is no
--- column for the value to match.
-SELECT v.graph_name, v.source_name, v.source_line, v.source_column, 'DISCRIMINATOR_WITHOUT_DISCRIMINATE',
-       CAST(NULL AS VARCHAR), 'anchor'
-  FROM graphitron_ast_discriminator_entry v
-  JOIN graphql_directive_application va
-    ON va.graph_name = v.graph_name AND va.source_name = v.source_name
-   AND va.source_line = v.source_line AND va.source_column = v.source_column
- WHERE NOT EXISTS (SELECT 1 FROM poly_member m
-                     JOIN graphql_directive_application ca
-                       ON ca.graph_name = m.graph_name AND ca.coordinate = m.container_name
-                      AND ca.directive_name = 'discriminate'
-                    WHERE m.graph_name = va.graph_name AND m.member_type_name = va.coordinate)
-UNION ALL
--- A @discriminator value another member of the same discriminated container also writes, at each
--- application, the detail being the container.
-SELECT DISTINCT v.graph_name, v.source_name, v.source_line, v.source_column, 'DISCRIMINATOR_DUPLICATE',
-       m.container_name, 'anchor'
-  FROM graphitron_ast_discriminator_entry v
-  JOIN graphql_directive_application va
-    ON va.graph_name = v.graph_name AND va.source_name = v.source_name
-   AND va.source_line = v.source_line AND va.source_column = v.source_column
-  JOIN poly_member m ON m.graph_name = va.graph_name AND m.member_type_name = va.coordinate
-  JOIN graphql_directive_application ca
-    ON ca.graph_name = m.graph_name AND ca.coordinate = m.container_name AND ca.directive_name = 'discriminate'
-  JOIN poly_member m2
-    ON m2.graph_name = m.graph_name AND m2.container_name = m.container_name
-   AND m2.member_type_name <> m.member_type_name
-  JOIN graphql_directive_application va2
-    ON va2.graph_name = m2.graph_name AND va2.coordinate = m2.member_type_name
-   AND va2.directive_name = 'discriminator'
-  JOIN graphitron_ast_discriminator_entry v2
-    ON v2.graph_name = va2.graph_name AND v2.source_name = va2.source_name
-   AND v2.source_line = va2.source_line AND v2.source_column = va2.source_column
- WHERE v2.discriminator_value = v.discriminator_value;
-COMMENT ON VIEW graphitron_discriminator_entry_defect_rule IS 'One row the discriminator defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example anchor inserts this view''s rows for one graph into graphitron_entry_defect, a @discriminator value two members of one discriminated container write giving one DISCRIMINATOR_DUPLICATE row at each application.';
-
--- The defects the macro-expansion stage raises, off the expanded schema it has just written: its
--- fields, connections, connection carriers and arguments, beside the transcription.
-CREATE VIEW graphitron_macro_expansion_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- The @routine that heads a chain: the last one written at a mutation-root field.
--- An application counts where it names a routine, which is where it has a graphitron_ast_routine_entry.
-WITH head (graph_name, type_name, field_name, coordinate, source_name, source_line, source_column) AS (
-  SELECT r.graph_name, fe.type_name, fe.field_name, r.coordinate, r.source_name, r.source_line,
-         r.source_column
-    FROM graphql_directive_application r
-    JOIN graphitron_ast_routine_entry re
-      ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-     AND re.source_line = r.source_line AND re.source_column = r.source_column
-    JOIN graphql_field_element fe
-      ON fe.graph_name = r.graph_name AND fe.coordinate = r.coordinate
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
-     AND ro.operation = 'MUTATION'
-   WHERE r.directive_name = 'routine'
-     AND r.ordinal = (SELECT MAX(r2.ordinal) FROM graphql_directive_application r2
-                        JOIN graphitron_ast_routine_entry re2
-                          ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
-                         AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
-                       WHERE r2.graph_name = r.graph_name AND r2.coordinate = r.coordinate
-                         AND r2.directive_name = 'routine')
-)
--- A condition on the step out of a @routine write's result, at the element that writes it. The
--- write's statement holds its locks and joins nothing onward, so what it returns is re-read by its
--- key in a statement of its own, which the function's result is not part of for a condition to
--- join from; a later step's condition joins two tables of that statement and is no defect.
-SELECT ce.graph_name, ce.source_name, ce.source_line, ce.source_column,
-       'CONDITION_ON_WRITE_RESULT', CAST(NULL AS VARCHAR), 'macro-expansion'
-  FROM graphitron_field gf
-  JOIN graphql_root_operation ro
-    ON ro.graph_name = gf.graph_name AND ro.type_name = gf.type_name AND ro.operation = 'MUTATION'
-  JOIN graphql_ast_element_entry el
-    ON el.graph_name = gf.graph_name AND el.coordinate = gf.coordinate
-  JOIN graphitron_ast_path_entry head
-    ON head.graph_name = el.graph_name AND head.source_name = el.source_name
-   AND head.anchor_line = el.source_line AND head.anchor_column = el.source_column AND head.place = 0
-  JOIN graphitron_ast_routine_entry re
-    ON re.graph_name = head.graph_name AND re.source_name = head.source_name
-   AND re.source_line = head.element_line AND re.source_column = head.element_column
-  JOIN graphitron_ast_path_entry first_step
-    ON first_step.graph_name = head.graph_name AND first_step.source_name = head.source_name
-   AND first_step.anchor_line = head.anchor_line AND first_step.anchor_column = head.anchor_column
-   AND first_step.place = 1
-  JOIN graphitron_ast_reference_condition_step_entry ce
-    ON ce.graph_name = first_step.graph_name AND ce.source_name = first_step.source_name
-   AND ce.source_line = first_step.element_line AND ce.source_column = first_step.element_column
-UNION ALL
--- A paginated return on a write. Stated for every write and not only for the chain shape:
--- the wrapper and the write are both seat-independent facts, and this relation ranks nothing,
--- so a coordinate the seat would have answered about its carrier says this as well.
-SELECT h.graph_name, h.source_name, h.source_line, h.source_column,
-       'CONNECTION_RETURN', NULL, 'macro-expansion'
-  FROM head h
-  JOIN graphitron_field cf
-    ON cf.graph_name = h.graph_name AND cf.type_name = h.type_name
-   AND cf.field_name = h.field_name
-  JOIN graphitron_connection ce
-    ON ce.graph_name = cf.graph_name AND ce.type_name = cf.named_type
-UNION ALL
--- A facets field an author declared on a connection type no @asConnection mints, at the field's
--- declaration: a connection's facets field and its facets type are graphitron's, generated from the
--- @asFacet filters of the fields returning it, and a declared one names a facets record nothing
--- builds. A declaration standing in for a type @asConnection mints is checked against the mint by
--- MINTED_TYPE_DECLARED_SHORT instead. The detail is the connection type.
-SELECT fp.graph_name, el.source_name, el.source_line, el.source_column,
-       'CONNECTION_FACETS_FIELD_DECLARED', fp.type_name, 'macro-expansion'
-  FROM graphitron_field_position fp
-  JOIN graphql_ast_element_entry el
-    ON el.graph_name = fp.graph_name AND el.coordinate = fp.type_name || '.' || fp.field_name
- WHERE fp.position = 'FACETS'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_connection_carrier c
-                    WHERE c.graph_name = fp.graph_name AND c.connection_name = fp.type_name)
-UNION ALL
--- A connection carrier whose resolved first default is larger than the build's maximum page size,
--- so the schema advertises a default no request can receive. Reported where the author wrote the
--- default: at the first argument's declaration where the carrier declares first itself, and
--- otherwise at the @asConnection application whose defaultFirstValue set it. The minted default
--- never fires it, being lowered to the maximum where it is minted. The detail says which of the two
--- was written, the value and the maximum. A connection type an author declared without @asConnection is no carrier and is not
--- judged here; the runtime serves its oversized default at the maximum like any value a client
--- sends.
-SELECT p.graph_name, p.source_name, p.source_line, p.source_column,
-       'DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM', p.detail, 'macro-expansion'
-  FROM (SELECT c.graph_name,
-               COALESCE(el.source_name, c.source_name) AS source_name,
-               COALESCE(el.source_line, c.source_line) AS source_line,
-               COALESCE(el.source_column, c.source_column) AS source_column,
-               CASE WHEN el.source_line IS NOT NULL THEN 'first = ' ELSE 'defaultFirstValue: ' END
-                 || ga.default_value_sdl || ' against a maximum of ' || mx.max_page_size AS detail
-          FROM graphitron_connection_carrier c
-          JOIN store_graph_max_allowed_page_size mx ON mx.graph_name = c.graph_name
-          JOIN graphitron_argument ga
-            ON ga.graph_name = c.graph_name AND ga.type_name = c.type_name
-           AND ga.field_name = c.field_name AND ga.argument_name = 'first'
-          LEFT JOIN graphql_ast_element_entry el
-            ON el.graph_name = c.graph_name AND el.coordinate = c.coordinate || '(first:)'
-         -- An integer literal short enough to cast; a longer one is no Int at all, which the
-         -- schema build refuses on its own.
-         WHERE REGEXP_LIKE(ga.default_value_sdl, '^[0-9]{1,18}$')
-           AND CAST(ga.default_value_sdl AS BIGINT) > mx.max_page_size) p
- WHERE p.source_line IS NOT NULL
-UNION ALL
--- A name the expansion would mint that its applications disagree about. The coordinate is in
--- graphitron_minted_conflict and nothing is minted there, so each application coining it is told so
--- at its @asConnection, one row per carrier naming the first contested coordinate it coins by name. An
--- argument's carrier is the field the argument sits on.
-SELECT k.graph_name, c.source_name, c.source_line, c.source_column,
-       'MINTED_NAME_CONTESTED', MIN(k.coordinate),
-       'macro-expansion'
-  FROM (SELECT t.graph_name, t.carrier_coordinate, t.type_name AS coordinate
-          FROM graphitron_minted_conflict m
-          JOIN graphitron_type_minted_candidate t
-            ON t.graph_name = m.graph_name AND t.type_name = m.coordinate
-         WHERE m.element_kind = 'NAMED_TYPE'
-        UNION
-        SELECT f.graph_name, f.carrier_coordinate, f.coordinate
-          FROM graphitron_minted_conflict m
-          JOIN graphitron_field_minted_candidate f
-            ON f.graph_name = m.graph_name AND f.coordinate = m.coordinate
-         WHERE m.element_kind = 'FIELD'
-        UNION
-        SELECT a.graph_name, a.type_name || '.' || a.field_name, a.coordinate
-          FROM graphitron_minted_conflict m
-          JOIN graphitron_argument_minted_candidate a
-            ON a.graph_name = m.graph_name AND a.coordinate = m.coordinate
-         WHERE m.element_kind = 'FIELD_ARGUMENT') k
-  JOIN graphitron_connection_carrier c
-    ON c.graph_name = k.graph_name AND c.coordinate = k.carrier_coordinate
- GROUP BY k.graph_name, c.source_name, c.source_line, c.source_column
-UNION ALL
--- @issue on a type a root operation field returns, directly or as a list: the vouched decision is
--- the path from a parent A's rules admitted. A mutation payload's field is no root field.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_ISSUE_ON_ROOT_TYPE',
-       d.coordinate, 'macro-expansion'
-  FROM graphql_directive_application d
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
- WHERE d.directive_name = 'issue'
-   AND EXISTS (SELECT 1 FROM graphql_root_operation ro
-                 JOIN graphitron_field rf
-                   ON rf.graph_name = ro.graph_name AND rf.type_name = ro.type_name
-                WHERE ro.graph_name = i.graph_name AND rf.named_type = i.type_name);
-COMMENT ON VIEW graphitron_macro_expansion_entry_defect_rule IS 'One row the macro-expansion stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example a mutation field returning [Film] @asConnection with a @routine gives one CONNECTION_RETURN row at its @routine.';
-
--- The defects the directive-applications stage raises, off the applications it has just written
--- across the expanded schema.
-CREATE VIEW graphitron_directive_application_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- A @mutation with no verb, at the @mutation as written: the verb is the write graphitron
--- generates, so without one there is none. Its claim, WRITE, still conflicts with a @service.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'MUTATION_WITHOUT_VERB', CAST(NULL AS VARCHAR), 'directive-applications'
-  FROM graphitron_directive_application da
- WHERE da.directive_name = 'mutation' AND da.origin = 'AUTHORED'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_mutation_entry m
-                    WHERE m.graph_name = da.graph_name AND m.source_name = da.source_name
-                      AND m.source_line = da.source_line AND m.source_column = da.source_column)
-UNION ALL
--- A @condition with no method to call, at the @condition as written: no condition: argument, or one
--- naming no className or no method. The predicate is the method's, and @condition defaults neither
--- name, so there is none. Read off the references code-references wrote, which hold a row only where a
--- class is named and a method name only where one is written.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'CONDITION_WITHOUT_METHOD', CAST(NULL AS VARCHAR), 'directive-applications'
-  FROM graphitron_directive_application da
- WHERE da.directive_name = 'condition' AND da.origin = 'AUTHORED'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_code_reference cr
-                    WHERE cr.graph_name = da.graph_name AND cr.coordinate = da.coordinate
-                      AND cr.directive_name = da.directive_name AND cr.ordinal = da.ordinal
-                      AND cr.named_method IS NOT NULL)
-UNION ALL
--- A @service with no method to call, at the @service as written: a service: naming no className or
--- no method. The field's value is the method's, and @service defaults neither name, so there is none;
--- a service: left out altogether is the schema's to refuse, the argument being required. Read off
--- the references code-references wrote, as for @condition.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'SERVICE_WITHOUT_METHOD', CAST(NULL AS VARCHAR), 'directive-applications'
-  FROM graphitron_directive_application da
- WHERE da.directive_name = 'service' AND da.origin = 'AUTHORED'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_code_reference cr
-                    WHERE cr.graph_name = da.graph_name AND cr.coordinate = da.coordinate
-                      AND cr.directive_name = da.directive_name AND cr.ordinal = da.ordinal
-                      AND cr.named_method IS NOT NULL);
-COMMENT ON VIEW graphitron_directive_application_entry_defect_rule IS 'One row the directive-applications stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example a @mutation written with no typeName gives one MUTATION_WITHOUT_VERB row at the @mutation.';
-
--- The defects the federation-vocabulary stage raises, off graphitron_type once its federation types
--- have joined the ones macro expansion wrote.
-CREATE VIEW graphitron_federation_vocabulary_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- Two types whose names differ only in case, among the types the generator writes a file for, which
--- is every kind but a scalar and includes what a macro minted. On a filesystem that folds case the
--- two files are one, and neither name is the right one to keep. Reported at each authored type's
--- base declaration; a minted type has none, and its authored sibling carries the row. The detail
--- names a sibling, the first by name where there are several, the rest being rows of their own.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'TYPE_NAME_CASE_COLLISION',
-       (SELECT MIN(o.type_name) FROM graphitron_type o
-         WHERE o.graph_name = g.graph_name AND o.type_name_folded = g.type_name_folded
-           AND o.kind <> 'SCALAR' AND o.type_name <> g.type_name), 'federation-vocabulary'
-  FROM graphitron_type g
-  JOIN graphql_type_declaration d
-    ON d.graph_name = g.graph_name AND d.type_name = g.type_name AND NOT d.is_extension
- WHERE g.kind <> 'SCALAR'
-   AND EXISTS (SELECT 1 FROM graphitron_type o
-                WHERE o.graph_name = g.graph_name AND o.type_name_folded = g.type_name_folded
-                  AND o.kind <> 'SCALAR' AND o.type_name <> g.type_name)
-UNION ALL
--- A type the expansion would mint that the author declared instead, judged here because this stage
--- is the last to write graphitron_type, whose authored rows are the declaration. The declaration stands and the
--- mint stands down, so the declaration is checked against what each position owes: the Relay
--- specification's shape where it states one, graphitron's own where none does, nothing where the
--- position is optional. Raised at each @asConnection asking for the type, one row per carrier naming
--- the first shortfall by name. A name the applications contest is MINTED_NAME_CONTESTED's.
-SELECT s.graph_name, c.source_name, c.source_line, c.source_column,
-       'MINTED_TYPE_DECLARED_SHORT', MIN(s.detail),
-       'federation-vocabulary'
-  FROM (SELECT t.graph_name, t.carrier_coordinate, t.type_name || ' is not an object type' AS detail
-          FROM graphitron_type_minted_candidate t
-          -- The author's declaration, as the anchor holds it: a type the mint stood down to.
-          JOIN graphitron_type d
-            ON d.graph_name = t.graph_name AND d.type_name = t.type_name AND d.origin = 'AUTHORED'
-         WHERE d.kind <> 'OBJECT'
-           AND NOT EXISTS (SELECT 1 FROM graphitron_minted_conflict m
-                            WHERE m.graph_name = t.graph_name AND m.coordinate = t.type_name)
-        UNION
-        SELECT t.graph_name, t.carrier_coordinate,
-               CASE WHEN df.field_name IS NULL THEN t.type_name || ' lacks ' || f.field_name
-                    ELSE f.coordinate || ' is not ' || COALESCE(p.shape_text, f.type_sdl) END
-          FROM graphitron_type_minted_candidate t
-          JOIN graphitron_type d
-            ON d.graph_name = t.graph_name AND d.type_name = t.type_name AND d.origin = 'AUTHORED'
-           AND d.kind = 'OBJECT'
-          JOIN graphitron_field_minted_candidate f
-            ON f.graph_name = t.graph_name AND f.type_name = t.type_name
-           AND f.carrier_coordinate = t.carrier_coordinate AND f.arm = t.arm
-          JOIN graphitron_connection_position p
-            ON p.position = f.position AND p.requirement <> 'OPTIONAL'
-          -- Its fields as the anchor holds them: no machinery field is minted on a type the author
-          -- declared.
-          LEFT JOIN graphitron_field df
-            ON df.graph_name = f.graph_name AND df.type_name = f.type_name
-           AND df.field_name = f.field_name
-         WHERE NOT EXISTS (SELECT 1 FROM graphitron_minted_conflict m
-                            WHERE m.graph_name = t.graph_name AND m.coordinate = t.type_name)
-           AND NOT EXISTS (SELECT 1 FROM graphitron_minted_conflict m
-                            WHERE m.graph_name = f.graph_name AND m.coordinate = f.coordinate)
-           -- Missing, or of another shape: a column the position leaves free compares as NULL and
-           -- decides nothing.
-           AND (df.field_name IS NULL
-                OR CASE WHEN p.requirement = 'GRAPHITRON' THEN f.named_type ELSE p.named_type END
-                     <> df.named_type
-                OR CASE WHEN p.requirement = 'GRAPHITRON' THEN f.list_depth ELSE p.list_depth END
-                     <> df.list_depth
-                OR (CASE WHEN p.requirement = 'GRAPHITRON' THEN f.non_null ELSE p.requires_non_null END = TRUE
-                    AND NOT df.non_null))) s
-  JOIN graphitron_connection_carrier c
-    ON c.graph_name = s.graph_name AND c.coordinate = s.carrier_coordinate
- GROUP BY s.graph_name, c.source_name, c.source_line, c.source_column
-UNION ALL
--- An output field whose @field(name:) starts with $ and is no sigil graphitron knows, at that
--- @field: a member or column name never starts with $, so the name can never resolve. $errors, the
--- one sigil left, is inert and draws its own warning; $source, which once bound a payload's data
--- field to the producer's value, is retired, the data field binding that value without it. The
--- detail is the name as written.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'FIELD_NAME_SIGIL_UNKNOWN', f.bound_name, 'federation-vocabulary'
-  FROM graphitron_field f
-  JOIN graphitron_type t
-    ON t.graph_name = f.graph_name AND t.type_name = f.type_name AND t.kind IN ('OBJECT', 'INTERFACE')
-  JOIN graphql_directive_application da
-    ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
-   AND da.directive_name = 'field' AND da.ordinal = 0
- WHERE f.bound_name LIKE '$%' AND f.bound_name <> '$errors';
-COMMENT ON VIEW graphitron_federation_vocabulary_entry_defect_rule IS 'One row the federation-vocabulary stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example types Film and FILM in one graph give one TYPE_NAME_CASE_COLLISION row at each declaration.';
-
--- The binding-claims stage's own defects: a @nodeId or a node's id the claims just written judge, at
--- the position written.
-CREATE VIEW graphitron_binding_claim_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- A bare @nodeId on an object type's field with no @reference, where the object type is no node:
--- the id inherits its node from the type it is declared on, and there is none. A type carrying
--- @node that did not resolve to one is no such type, its own defects saying why. Reported at the
--- @nodeId, where the author either writes typeName: or makes the type a node.
-SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_CONTAINING_TYPE_NOT_NODE', f.type_name, 'binding-claims'
-  FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
-    ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
-  JOIN graphitron_field f
-    ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
-  JOIN graphitron_type t
-    ON t.graph_name = f.graph_name AND t.type_name = f.type_name AND t.kind = 'OBJECT'
- WHERE cl.kind = 'NODE_ID' AND cl.named IS NULL AND da.source_line IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_node n
-                    WHERE n.graph_name = f.graph_name AND n.type_name = f.type_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application nd
-                    WHERE nd.graph_name = f.graph_name AND nd.coordinate = f.type_name
-                      AND nd.directive_name = 'node')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application r
-                    WHERE r.graph_name = cl.graph_name AND r.coordinate = cl.coordinate
-                      AND r.directive_name = 'reference')
-UNION ALL
--- A typeName: naming a type that is neither a node nor an interface or union, which the decode of
--- a polymorphic id reads per member: there is no key to encode or decode. A type carrying @node
--- that did not resolve is left to its own defects, and a stub left undeclared to the arm below.
--- Reported at the @nodeId, the detail the name as written.
-SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_TYPE_NAME_NOT_NODE', cl.named, 'binding-claims'
-  FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
-    ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
- WHERE cl.kind = 'NODE_ID' AND cl.named IS NOT NULL AND da.source_line IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_node n
-                    WHERE n.graph_name = cl.graph_name AND n.type_name = cl.named)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application nd
-                    WHERE nd.graph_name = cl.graph_name AND nd.coordinate = cl.named
-                      AND nd.directive_name = 'node')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_type c
-                    WHERE c.graph_name = cl.graph_name AND c.type_name = cl.named
-                      AND c.kind IN ('INTERFACE', 'UNION'))
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
-                     JOIN sql_node_metadata m
-                       ON m.source_name = b.table_source_name AND m.table_schema = b.table_schema
-                      AND m.table_name = b.table_name
-                    WHERE b.graph_name = cl.graph_name AND b.type_name = cl.named)
-UNION ALL
--- The same name on a @table type over a table whose class publishes node metadata: another
--- subgraph's entity, which a @node(resolvable: false) makes a node for its id. Reported at the
--- @nodeId, the detail the name as written.
-SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_TYPE_NAME_UNDECLARED_STUB', cl.named, 'binding-claims'
-  FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
-    ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
-  JOIN graphitron_tabletype b ON b.graph_name = cl.graph_name AND b.type_name = cl.named
- WHERE cl.kind = 'NODE_ID' AND cl.named IS NOT NULL AND da.source_line IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_node n
-                    WHERE n.graph_name = cl.graph_name AND n.type_name = cl.named)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application nd
-                    WHERE nd.graph_name = cl.graph_name AND nd.coordinate = cl.named
-                      AND nd.directive_name = 'node')
-   AND EXISTS (SELECT 1 FROM sql_node_metadata m
-                WHERE m.source_name = b.table_source_name AND m.table_schema = b.table_schema
-                  AND m.table_name = b.table_name)
-UNION ALL
--- A typeName: on a node type's own id: ID, which is that node's identity by construction, so the
--- argument names what the type already answers. Reported at the @nodeId.
-SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_TYPE_NAME_ON_OWN_ID', f.type_name, 'binding-claims'
-  FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
-    ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
-  JOIN graphitron_field f
-    ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
- WHERE cl.kind = 'NODE_ID' AND cl.named IS NOT NULL AND da.source_line IS NOT NULL
-   AND f.field_name = 'id' AND f.named_type = 'ID' AND NOT f.is_list
-   AND (EXISTS (SELECT 1 FROM graphitron_node n
-                 WHERE n.graph_name = f.graph_name AND n.type_name = f.type_name)
-        OR EXISTS (SELECT 1 FROM graphitron_directive_application nd
-                    WHERE nd.graph_name = f.graph_name AND nd.coordinate = f.type_name
-                      AND nd.directive_name = 'node'))
-UNION ALL
--- A node type's own id: ID with neither @nodeId nor @field, over a table with a column of that name:
--- the encoded id and the raw column are different values and the SDL has not said which is meant.
--- Reported at the field, the detail the column.
-SELECT f.graph_name, f.source_name, f.source_line, f.source_column,
-       'NODE_ID_SHADOWS_COLUMN', MIN(c.column_name), 'binding-claims'
-  FROM graphql_field f
-  JOIN graphitron_node n
-    ON n.graph_name = f.graph_name AND n.type_name = f.type_name
-  JOIN graphitron_tabletype bt
-    ON bt.graph_name = n.graph_name AND bt.type_name = n.type_name
-  JOIN sql_column c
-    ON c.source_name = bt.table_source_name AND c.table_schema = bt.table_schema
-   AND c.table_name = bt.table_name
-   AND (c.column_name_upper = 'ID' OR c.jooq_name_upper = 'ID')
- WHERE f.field_name = 'id' AND f.named_type = 'ID' AND f.source_line IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
-                    WHERE x.graph_name = f.graph_name
-                      AND x.coordinate = f.type_name || '.' || f.field_name
-                      AND x.kind IN ('NODE_ID', 'COLUMN'))
- GROUP BY f.graph_name, f.source_name, f.source_line, f.source_column
-UNION ALL
--- A @nodeId on a slot whose type is not ID: every encode and decode is an ID's, so the directive
--- would bind the wire value undecoded. Reported at the @nodeId, the detail the type written.
-SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_NOT_ID_TYPE', COALESCE(f.named_type, a.named_type), 'binding-claims'
-  FROM graphitron_binding_claim cl
-  JOIN graphitron_directive_application da
-    ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
-   AND da.directive_name = 'nodeId' AND da.ordinal = 0
-  LEFT JOIN graphitron_field f
-    ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
-  LEFT JOIN graphitron_argument a
-    ON a.graph_name = cl.graph_name AND a.coordinate = cl.coordinate
- WHERE cl.kind = 'NODE_ID' AND da.source_line IS NOT NULL
-   AND COALESCE(f.named_type, a.named_type) <> 'ID'
-UNION ALL
--- An @error type's field carrying @nodeId(typeName:), at the field, which ERROR_FIELD_UNREADABLE's
--- code-references arm leaves here: the field encodes what its getter yields into the id, so the
--- getter has to yield the node's one key column, and the key columns are known from node-key-columns
--- on. Judged against each handler's source class, the getter named as that arm names it. Refused
--- where the type named is several node types or a node whose key has more than one column, the field
--- reading one value, and otherwise where no get or is getter returns the key column's class, or the
--- primitive of a boxed one: an accessor already yielding the encoded id, a String, is the case this
--- is for. A node whose key resolves to no column and a name that is no node draw their own defects
--- and are not judged here. One row per field, its handlers' details being several and the position
--- one; the detail names the class, the getter and what it returns, and the key column expected.
-SELECT r.graph_name, r.source_name, r.source_line, r.source_column,
-       'ERROR_FIELD_UNREADABLE', MIN(r.detail), 'binding-claims'
-  FROM (SELECT cl.graph_name, el.source_name, el.source_line, el.source_column,
-               CASE WHEN k.key_columns IS NULL
-                      THEN hs.class_name || ': ' || cl.named
-                           || ' is the id of several node types, each keyed on its own columns, and the field reads one value'
-                    WHEN k.key_columns > 1
-                      THEN hs.class_name || ': the key of ' || cl.named || ' has ' || k.key_columns
-                           || ' columns, and the field reads one value'
-                    ELSE COALESCE(
-                           (SELECT MIN(hs.class_name || '.' || s.method_name || '() returns '
-                                       || COALESCE(s.erased_class, s.slot_type))
-                              FROM code_read_slot s
-                             WHERE hs.kind = 'CLASS' AND s.source_name = hs.class_source_name
-                               AND s.class_name = hs.class_name
-                               AND s.method_name IN ('get' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2),
-                                                     'is' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2))),
-                           (SELECT MIN(hs.class_name || '.' || c.method_name || '() returns ' || c.erased_class)
-                              FROM code_contract_slot c
-                             WHERE hs.kind = 'CONTRACT' AND c.class_name = hs.class_name
-                               AND c.method_name IN ('get' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2),
-                                                     'is' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2))),
-                           hs.class_name || ' has no ' || 'get' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2) || '() or '
-                             || 'is' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2) || '()')
-                         || ', and key column ' || k.column_name || ' of ' || cl.named || ' is '
-                         || k.binding_type
-               END AS detail
-          FROM graphitron_binding_claim cl
-          JOIN graphitron_field f
-            ON f.graph_name = cl.graph_name AND f.coordinate = cl.coordinate
-           AND f.field_name NOT IN ('path', 'message')
-          JOIN graphql_directive_application ea
-            ON ea.graph_name = f.graph_name AND ea.coordinate = f.type_name AND ea.directive_name = 'error'
-          JOIN graphitron_ast_error_handler_entry h
-            ON h.graph_name = ea.graph_name AND h.source_name = ea.source_name
-           AND h.application_line = ea.source_line AND h.application_column = ea.source_column
-          JOIN graphitron_error_handler_source hs
-            ON hs.graph_name = h.graph_name AND hs.source_name = h.source_name
-           AND hs.source_line = h.source_line AND hs.source_column = h.source_column
-          JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
-          -- The named node's key: how many columns, and the one column's class where there is one.
-          LEFT JOIN (SELECT kc.graph_name, kc.type_name, COUNT(*) AS key_columns,
-                            MIN(kc.column_name) AS column_name, MIN(c.binding_type) AS binding_type
-                       FROM graphitron_node_keycolumn kc
-                       JOIN sql_column c
-                         ON c.source_name = kc.table_source_name AND c.table_schema = kc.table_schema
-                        AND c.table_name = kc.table_name AND c.column_name = kc.column_name
-                      GROUP BY kc.graph_name, kc.type_name) k
-            ON k.graph_name = cl.graph_name AND k.type_name = cl.named
-         WHERE cl.kind = 'NODE_ID' AND cl.named IS NOT NULL
-           AND ((k.key_columns IS NULL
-                 AND EXISTS (SELECT 1 FROM graphitron_binding_claim_container bc
-                              WHERE bc.graph_name = cl.graph_name AND bc.coordinate = cl.coordinate
-                                AND bc.kind = cl.kind AND bc.claimer = cl.claimer))
-                OR k.key_columns > 1
-                OR (k.key_columns = 1
-                    AND NOT EXISTS (SELECT 1 FROM code_read_slot s
-                                     WHERE hs.kind = 'CLASS' AND s.source_name = hs.class_source_name
-                                       AND s.class_name = hs.class_name
-                                       AND s.method_name IN ('get' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2),
-                                                     'is' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2))
-                                       AND (COALESCE(s.erased_class, s.slot_type) = k.binding_type
-                                            OR EXISTS (SELECT 1 FROM (VALUES ('boolean', 'java.lang.Boolean'), ('byte', 'java.lang.Byte'),
-                                                         ('char', 'java.lang.Character'), ('short', 'java.lang.Short'),
-                                                         ('int', 'java.lang.Integer'), ('long', 'java.lang.Long'),
-                                                         ('float', 'java.lang.Float'), ('double', 'java.lang.Double'))
-                                          b (prim, boxed)
-                                    WHERE b.boxed = k.binding_type AND b.prim = COALESCE(s.erased_class, s.slot_type))))
-                    AND NOT EXISTS (SELECT 1 FROM code_contract_slot c
-                                     WHERE hs.kind = 'CONTRACT' AND c.class_name = hs.class_name
-                                       AND c.method_name IN ('get' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2),
-                                                     'is' || UPPER(SUBSTRING(f.bound_name, 1, 1)) || SUBSTRING(f.bound_name, 2))
-                                       AND (c.erased_class = k.binding_type
-                                            OR EXISTS (SELECT 1 FROM (VALUES ('boolean', 'java.lang.Boolean'), ('byte', 'java.lang.Byte'),
-                                                         ('char', 'java.lang.Character'), ('short', 'java.lang.Short'),
-                                                         ('int', 'java.lang.Integer'), ('long', 'java.lang.Long'),
-                                                         ('float', 'java.lang.Float'), ('double', 'java.lang.Double'))
-                                          b (prim, boxed)
-                                    WHERE b.boxed = k.binding_type AND b.prim = c.erased_class)))))) r
- GROUP BY r.graph_name, r.source_name, r.source_line, r.source_column;
-COMMENT ON VIEW graphitron_binding_claim_entry_defect_rule IS 'One row the binding-claims stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example a bare @nodeId on a field of an object type that is no node, with no @reference, gives one NODE_ID_CONTAINING_TYPE_NOT_NODE row at the @nodeId.';
-
--- The spelled-tables stage's own defects: a written table name judged against what it resolves to,
--- and an ordering whose @mutation(table:) exemption reads the same resolution.
-CREATE VIEW graphitron_spelled_table_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- A @table naming a table-valued function. A type is not bound to a function: the field carrying
--- @routine binds its return type to the routine's result, so the directive names something a type
--- cannot stand on. Reported at the @table, with the spelling as written.
-SELECT DISTINCT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'TABLE_NAMES_ROUTINE', COALESCE(te.table_ref, t.coordinate), 'spelled-tables'
-  FROM graphql_directive_application t
-  LEFT JOIN graphitron_ast_table_entry te
-    ON te.graph_name = t.graph_name AND te.source_name = t.source_name
-   AND te.source_line = t.source_line AND te.source_column = t.source_column
-  JOIN graphitron_spelled_table sp
-    ON sp.graph_name = t.graph_name AND sp.spelling = COALESCE(te.table_ref, t.coordinate)
-  JOIN sql_table st
-    ON st.source_name = sp.table_source_name AND st.table_schema = sp.table_schema
-   AND st.table_name = sp.table_name
- WHERE t.directive_name = 'table' AND t.ordinal = 0
-   AND st.table_type = 'FUNCTION'
-UNION ALL
--- A @table naming nothing the catalog holds: no candidate at all for its spelling. Reported at the
--- @table with the spelling as written. A graph captured with no catalog has said nothing about any
--- table, so no name it writes is wrong yet, on the terms the code-reference arm states for classes.
-SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'TABLE_UNRESOLVED', COALESCE(te.table_ref, t.coordinate), 'spelled-tables'
-  FROM graphql_directive_application t
-  LEFT JOIN graphitron_ast_table_entry te
-    ON te.graph_name = t.graph_name AND te.source_name = t.source_name
-   AND te.source_line = t.source_line AND te.source_column = t.source_column
- WHERE t.directive_name = 'table' AND t.ordinal = 0
-   AND NOT EXISTS (SELECT 1 FROM graphitron_spelled_table sp
-                    WHERE sp.graph_name = t.graph_name
-                      AND sp.spelling = COALESCE(te.table_ref, t.coordinate))
-   AND EXISTS (SELECT 1 FROM store_graph_source g
-                 JOIN sql_table st ON st.source_name = g.source_name
-                WHERE g.graph_name = t.graph_name)
-UNION ALL
--- A @table naming a table two schemas declare. The spelling has candidates and more than one, so
--- the type would be bound to whichever a reader happened to pick; qualifying it with the schema
--- settles it. Reported once per @table.
-SELECT DISTINCT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'TABLE_AMBIGUOUS', COALESCE(te.table_ref, t.coordinate), 'spelled-tables'
-  FROM graphql_directive_application t
-  LEFT JOIN graphitron_ast_table_entry te
-    ON te.graph_name = t.graph_name AND te.source_name = t.source_name
-   AND te.source_line = t.source_line AND te.source_column = t.source_column
-  JOIN graphitron_spelled_table sp
-    ON sp.graph_name = t.graph_name AND sp.spelling = COALESCE(te.table_ref, t.coordinate)
- WHERE t.directive_name = 'table' AND t.ordinal = 0
-   AND sp.candidates > 1
-UNION ALL
--- A declared ordering on a field read once per participant, at the directive that declared it. The
--- branches are combined on their primary keys and nothing carries the declaration down onto one, so
--- the rows arrive in participant primary-key order whatever was declared. Graphitron does not
--- lower it yet, which is why this rests on UNSUPPORTED. One case is lowered, and it is excluded
--- by transcribing the classifier's precedence: a field on the query root, list-shaped (a list, or
--- a connection, authored or @asConnection-built), that reaches the multitable read rather than an
--- earlier route (@service, a Node named type, an argument @lookupKey, @routine). A new route ahead
--- of that read owes a clause here.
-SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
-       'ORDERING_ACROSS_PARTICIPANTS', o.detail, 'spelled-tables'
-  FROM (SELECT d.graph_name, fe.type_name, fe.field_name,
-               d.source_name, d.source_line, d.source_column, 'defaultOrder' AS detail
-          FROM graphql_directive_application d
-          JOIN graphql_field_element fe
-            ON fe.graph_name = d.graph_name AND fe.coordinate = d.coordinate
-         WHERE d.directive_name = 'defaultOrder' AND d.ordinal = 0
-        UNION ALL
-        SELECT ob.graph_name, ae.type_name, ae.field_name,
-               ob.source_name, ob.source_line, ob.source_column, 'orderBy'
-          FROM graphql_directive_application ob
-          JOIN graphql_argument_element ae
-            ON ae.graph_name = ob.graph_name AND ae.coordinate = ob.coordinate
-         WHERE ob.directive_name = 'orderBy' AND ob.ordinal = 0) o
- WHERE o.source_name IS NOT NULL
-   -- Read once per participant: the target binds no table of its own and has a table-bound
-   -- member, and no @mutation(table:) names where the statement is rooted instead.
-   AND EXISTS (SELECT 1 FROM graphitron_field_target ft
-                 JOIN graphitron_type_member m
-                   ON m.graph_name = ft.graph_name AND m.container_name = ft.target_type_name
-                 JOIN graphitron_tabletype bt
-                   ON bt.graph_name = m.graph_name AND bt.type_name = m.member_type_name
-                WHERE ft.graph_name = o.graph_name AND ft.type_name = o.type_name
-                  AND ft.field_name = o.field_name
-                  AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype cb
-                                   WHERE cb.graph_name = ft.graph_name
-                                     AND cb.type_name = ft.target_type_name))
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application mu
-                     JOIN graphitron_ast_mutation_entry me
-                       ON me.graph_name = mu.graph_name AND me.source_name = mu.source_name
-                      AND me.source_line = mu.source_line AND me.source_column = mu.source_column
-                     JOIN graphitron_spelled_table sp
-                       ON sp.graph_name = me.graph_name AND sp.spelling = me.table_ref
-                      AND sp.candidates = 1
-                    WHERE mu.graph_name = o.graph_name
-                      AND mu.coordinate = o.type_name || '.' || o.field_name
-                      AND mu.directive_name = 'mutation' AND mu.ordinal = 0)
-   AND NOT (EXISTS (SELECT 1 FROM graphql_root_operation ro
-                     WHERE ro.graph_name = o.graph_name AND ro.operation = 'QUERY'
-                       AND ro.type_name = o.type_name)
-            AND EXISTS (SELECT 1 FROM graphitron_field f
-                          JOIN graphitron_field_target ft
-                            ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name
-                           AND ft.field_name = f.field_name
-                         WHERE f.graph_name = o.graph_name AND f.type_name = o.type_name
-                           AND f.field_name = o.field_name
-                           AND (f.is_list OR ft.wrapper_type_name IS NOT NULL)
-                           AND f.named_type <> 'Node')
-            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application se
-                             WHERE se.graph_name = o.graph_name
-                               AND se.coordinate = o.type_name || '.' || o.field_name
-                               AND se.directive_name = 'service')
-            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application lk
-                              JOIN graphql_argument_element ae
-                                ON ae.graph_name = lk.graph_name AND ae.coordinate = lk.coordinate
-                             WHERE lk.graph_name = o.graph_name AND lk.directive_name = 'lookupKey'
-                               AND ae.type_name = o.type_name AND ae.field_name = o.field_name)
-            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application ra
-                              JOIN graphitron_ast_routine_entry re
-                                ON re.graph_name = ra.graph_name AND re.source_name = ra.source_name
-                               AND re.source_line = ra.source_line
-                               AND re.source_column = ra.source_column
-                             WHERE ra.graph_name = o.graph_name
-                               AND ra.coordinate = o.type_name || '.' || o.field_name
-                               AND ra.directive_name = 'routine'));
-COMMENT ON VIEW graphitron_spelled_table_entry_defect_rule IS 'One row the spelled-tables stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example a @table naming a table two schemas declare gives one TABLE_AMBIGUOUS row at the @table.';
-
--- The path-claims stage's own defects: a path claim with no table to arrive at, and two claims an
--- element cannot hold together, the path steps through a @routine among them.
-CREATE VIEW graphitron_path_claim_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
--- What the claim conflict rule weighs at each element. This rule's winners are the strongest claims
--- of each family, an overridden claim being no defect; beside them, a @routine a field's written
--- path steps through and no producer claim holds, weighed as the ROUTINE its application writes: a
--- child @routine is a step of the path and never a producer (Alf, 2026-11-25), so its pairing with
--- another claim is judged as a root routine's is, a @lookupKey beside it deferred and a @service a
--- conflict.
-WITH contender (graph_name, coordinate, kind) AS (
-  SELECT DISTINCT c.graph_name, c.coordinate, c.kind
-    FROM graphitron_claim c
-    JOIN graphitron_claim_kind k ON k.kind = c.kind
-   WHERE NOT EXISTS (SELECT 1 FROM graphitron_claim s
-                       JOIN graphitron_claim_kind sk ON sk.kind = s.kind
-                      WHERE s.graph_name = c.graph_name AND s.coordinate = c.coordinate
-                        AND sk.family = k.family AND s.priority < c.priority)
-  UNION ALL
-  SELECT DISTINCT pc.graph_name, pc.element_coordinate, 'ROUTINE'
-    FROM graphitron_join_path_claim pc
-    JOIN graphitron_ast_path_entry pe
-      ON pe.graph_name = pc.graph_name AND pe.source_name = pc.source_name
-     AND pe.anchor_line = pc.source_line AND pe.anchor_column = pc.source_column
-    JOIN graphitron_ast_routine_entry re
-      ON re.graph_name = pe.graph_name AND re.source_name = pe.source_name
-     AND re.source_line = pe.element_line AND re.source_column = pe.element_column
-   WHERE pc.claim_kind = 'FIELD'
-     AND NOT EXISTS (SELECT 1 FROM graphitron_claim r
-                      WHERE r.graph_name = pc.graph_name AND r.coordinate = pc.element_coordinate
-                        AND r.kind = 'ROUTINE')
-),
--- Each element two contenders cannot share: CLAIMS_CONFLICT where any pair is one no inclusion row
--- admits, else the code the inclusion names for the pair it reports.
-claim_conflict (graph_name, coordinate, code) AS (
-  SELECT a.graph_name, a.coordinate,
-         CASE WHEN COUNT(*) > COUNT(i.kind_a) THEN 'CLAIMS_CONFLICT' ELSE MIN(i.code) END
-    FROM contender a
-    JOIN contender b
-      ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate AND b.kind > a.kind
-    LEFT JOIN graphitron_claim_inclusion i ON i.kind_a = a.kind AND i.kind_b = b.kind
-   WHERE i.kind_a IS NULL OR i.code IS NOT NULL
-   GROUP BY a.graph_name, a.coordinate
-)
--- A claim on an output field whose target type has no one table to arrive at, at the claim's written
--- position: a path written on the field, or a @referenceFor naming a member, that reaches an object
--- type with no table, a union, or an interface with no table of its own. A single-table interface
--- has its table. Judged only where the target could bind a table: a scalar or an enum read through a
--- path takes its column wherever the path arrives, and a @pivot reads its projection from the path's
--- last table, so neither has a table to be missing; a path ending on a @routine lands on its
--- function's derived table, which needs none. The detail is the target type.
-SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
-       'REFERENCE_WITHOUT_TARGET_TABLE', c.target_type, 'path-claims'
-  FROM graphitron_join_path_claim c
-  JOIN graphitron_field f
-    ON f.graph_name = c.graph_name AND f.coordinate = c.element_coordinate
-  -- an output field: the type declaring it is an object or an interface
-  JOIN graphitron_type dt
-    ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
-   AND dt.kind IN ('OBJECT', 'INTERFACE')
-  JOIN graphitron_type t
-    ON t.graph_name = c.graph_name AND t.type_name = c.target_type
- WHERE c.claim_kind IN ('FIELD', 'REFERENCE_FOR')
-   AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
-                    WHERE tt.graph_name = c.graph_name AND tt.type_name = c.target_type)
-   -- a path ending on a @routine, its last element under the claim a @routine application
-   AND NOT EXISTS (SELECT 1 FROM graphitron_ast_path_entry lp
-                     JOIN graphitron_ast_routine_entry r
-                       ON r.graph_name = lp.graph_name AND r.source_name = lp.source_name
-                      AND r.source_line = lp.element_line AND r.source_column = lp.element_column
-                    WHERE lp.graph_name = c.graph_name AND lp.source_name = c.source_name
-                      AND lp.anchor_line = c.source_line AND lp.anchor_column = c.source_column
-                      AND NOT EXISTS (SELECT 1 FROM graphitron_ast_path_entry nx
-                                       WHERE nx.graph_name = lp.graph_name
-                                         AND nx.source_name = lp.source_name
-                                         AND nx.anchor_line = lp.anchor_line
-                                         AND nx.anchor_column = lp.anchor_column
-                                         AND nx.place > lp.place))
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application da
-                     JOIN graphql_field_element ef
-                       ON ef.graph_name = da.graph_name AND ef.coordinate = da.coordinate
-                    WHERE ef.graph_name = f.graph_name AND ef.type_name = f.type_name
-                      AND ef.field_name = f.field_name AND da.directive_name = 'pivot')
-   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application da
-                     JOIN graphql_argument_element ef
-                       ON ef.graph_name = da.graph_name AND ef.coordinate = da.coordinate
-                    WHERE ef.graph_name = f.graph_name AND ef.type_name = f.type_name
-                      AND ef.field_name = f.field_name AND da.directive_name = 'pivot')
-UNION ALL
--- A @routine naming a routine more than one schema declares with a generated call, at the @routine:
--- nothing says which it calls. The detail is the name as written.
-SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'ROUTINE_AMBIGUOUS', r.routine_ref,
-       'path-claims'
-  FROM graphitron_ast_routine_entry r
- WHERE 1 < (SELECT COUNT(*) FROM graphitron_path_element_routine pe
-             WHERE pe.graph_name = r.graph_name AND pe.source_name = r.source_name
-               AND pe.source_line = r.source_line AND pe.source_column = r.source_column)
-UNION ALL
--- Two claims a field cannot hold together, at the field's own declaration.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST(NULL AS VARCHAR), 'path-claims'
-  FROM claim_conflict x
-  JOIN graphitron_field f ON f.graph_name = x.graph_name AND f.coordinate = x.coordinate
-  JOIN graphql_ast_field_definition_entry d
-    ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
-UNION ALL
--- Two claims a type cannot hold together, at its base declaration: an extension adds to the type
--- it extends, and the author fixes the type where it is declared.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST(NULL AS VARCHAR), 'path-claims'
-  FROM claim_conflict x
-  JOIN graphql_ast_type_declaration_entry d
-    ON d.graph_name = x.graph_name AND d.name = x.coordinate AND NOT d.is_extension;
-COMMENT ON VIEW graphitron_path_claim_entry_defect_rule IS 'One row the path-claims stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example a field carrying both @service and @externalField gives one CLAIMS_CONFLICT row at the field''s declaration.';
-
 CREATE VIEW graphitron_occurrence_producer_result_rule
   (graph_name, coordinate, shape, class_name, table_source_name, table_schema,
    table_name, class_source_ref, class_name_ref) AS
@@ -24827,46 +18748,6 @@ SELECT s.graph_name, s.producer_coordinate, s.slot, MIN(d.slot)
  GROUP BY s.graph_name, s.producer_coordinate, s.slot;
 COMMENT ON VIEW graphitron_occurrence_tenant_slot_filtering_rule IS 'One row the filtering tenant slot rule computes, in the shape graphitron_occurrence_tenant_slot_filtering stores: the rule itself, evaluated on demand rather than read off disk. For example the occurrence-tenants stage writes this view''s rows for one graph into graphitron_occurrence_tenant_slot_filtering, which is the name every reader spells.';
 
--- What a written directive says wrong of the field it sits on, judged by that field's target before
--- any occurrence reads it, raised by field-targets, the first stage holding the field targets: a
--- @lookupKey on a field returning a connection, which pages where the keys answer one row each, and
--- a @referenceFor on a field with no participants to route.
-CREATE VIEW graphitron_field_target_entry_defect_rule
-  (graph_name, source_name, source_line, source_column, code, detail, stage) AS
-SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'LOOKUP_KEY_ON_CONNECTION', CAST(NULL AS VARCHAR), 'field-targets'
-  FROM graphql_directive_application da
-  JOIN graphitron_argument a ON a.graph_name = da.graph_name AND a.coordinate = da.coordinate
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = a.graph_name AND ft.type_name = a.type_name AND ft.field_name = a.field_name
- WHERE da.directive_name = 'lookupKey' AND ft.wrapper_type_name IS NOT NULL
-UNION ALL
--- A @referenceFor on an output field, at each application, the detail naming the field. It states one
--- participant's join path from the parent's row, so it means something only on a field below the
--- root whose target, unwrapped from a connection, is a union or an interface with no table of its
--- own, its participants each on a table of its own. A root field has no parent row to depart from,
--- a field returning one type has one table and no participant, and a single-table interface's
--- participants share its table, a column telling them apart. Placement alone: whether the type it
--- names is a participant, and whether its path arrives, are the path rules' to say.
-SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'REFERENCE_FOR_MISPLACED', da.coordinate, 'field-targets'
-  FROM graphql_directive_application da
-  JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
-  -- an output field: the type declaring it is an object or an interface
-  JOIN graphitron_type dt
-    ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
-   AND dt.kind IN ('OBJECT', 'INTERFACE')
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
-  JOIN graphitron_type t ON t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name
- WHERE da.directive_name = 'referenceFor'
-   AND (EXISTS (SELECT 1 FROM graphql_root_operation ro
-                 WHERE ro.graph_name = f.graph_name AND ro.type_name = f.type_name)
-        OR t.kind NOT IN ('UNION', 'INTERFACE')
-        OR EXISTS (SELECT 1 FROM graphitron_tabletype tt
-                    WHERE tt.graph_name = t.graph_name AND tt.type_name = t.type_name));
-COMMENT ON VIEW graphitron_field_target_entry_defect_rule IS 'One row the field target defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk. For example the field-targets stage inserts this view''s rows for one graph into graphitron_entry_defect, a @lookupKey on an argument of a field returning a connection giving one LOOKUP_KEY_ON_CONNECTION row at the application.';
-
 -- What a @lookupKey the keys above cannot state, at the application: a node id of a node on another
 -- table than the list reads, as the argument itself, or as a field of the input object it takes whose
 -- path's one foreign key does not carry every key position back to the list's table, either narrowing
@@ -26813,502 +20694,6 @@ COMMENT ON VIEW graphitron_occurrence_list_element_defect_rule IS 'One row the l
 -- COMMENT ON COLUMN graphitron_occurrence_list_element_defect_rule.code IS 'the code of a row of this rule, which the stage writes into graphitron_occurrence_list_element_defect.code';
 
 
-
--- A nullable list of a union or an interface with members, every one of them @error, or of one
--- @error type itself. A field whose element is or lists an @error type and falls short of this is a
--- defect where it was written.
-CREATE VIEW graphitron_errors_field_rule (graph_name, type_name, field_name, container_name) AS
-SELECT f.graph_name, f.type_name, f.field_name, f.named_type
-  FROM graphitron_field f
- WHERE f.is_list AND NOT f.non_null
-   AND ((EXISTS (SELECT 1 FROM graphitron_type_member pm
-                  WHERE pm.graph_name = f.graph_name AND pm.container_name = f.named_type)
-         AND NOT EXISTS (SELECT 1 FROM graphitron_type_member pm
-                          WHERE pm.graph_name = f.graph_name AND pm.container_name = f.named_type
-                            AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application d
-                                             WHERE d.graph_name = pm.graph_name
-                                               AND d.coordinate = pm.member_type_name
-                                               AND d.directive_name = 'error')))
-        OR EXISTS (SELECT 1 FROM graphitron_directive_application d
-                    WHERE d.graph_name = f.graph_name
-                      AND d.coordinate = f.named_type
-                      AND d.directive_name = 'error'));
-COMMENT ON VIEW graphitron_errors_field_rule IS 'One row the errors field rule computes, in the shape graphitron_errors_field stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_errors_field, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_errors_field_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_errors_field_rule.type_name IS 'the object type declaring the field';
--- COMMENT ON COLUMN graphitron_errors_field_rule.field_name IS 'the field';
--- COMMENT ON COLUMN graphitron_errors_field_rule.container_name IS 'the type the list holds: a union or interface whose members are the @error types an error is matched to, or the one @error type itself';
-
--- A producer that hands back a value, a service, a write or a routine, at a root or below one,
--- returning a type with exactly one errors field. A type with two is a defect, and one with none is a
--- plain object. An errors field on a type no such producer returns is read off the value like any other.
-CREATE VIEW graphitron_producer_outcome_rule
-  (graph_name, type_name, field_name, kind, outcome_type_name, errors_field_name) AS
-SELECT p.graph_name, p.type_name, p.field_name, p.kind, ft.target_type_name, ef.field_name
-  FROM graphitron_producer p
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name
-  JOIN graphitron_errors_field ef
-    ON ef.graph_name = ft.graph_name AND ef.type_name = ft.target_type_name
- WHERE p.kind IN ('SERVICE', 'INSERT', 'UPDATE', 'DELETE', 'ROUTINE')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_errors_field e2
-                    WHERE e2.graph_name = ef.graph_name AND e2.type_name = ef.type_name
-                      AND e2.field_name <> ef.field_name);
-COMMENT ON VIEW graphitron_producer_outcome_rule IS 'One row the outcome rule computes, in the shape graphitron_producer_outcome stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_outcome, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_producer_outcome_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_producer_outcome_rule.type_name IS 'the type declaring the field';
--- COMMENT ON COLUMN graphitron_producer_outcome_rule.field_name IS 'the field';
--- COMMENT ON COLUMN graphitron_producer_outcome_rule.kind IS 'the producer''s kind';
--- COMMENT ON COLUMN graphitron_producer_outcome_rule.outcome_type_name IS 'the type the field returns';
--- COMMENT ON COLUMN graphitron_producer_outcome_rule.errors_field_name IS 'the outcome type''s one errors field';
--- One round of the result rule: what the producers make, and one step from what this reading has
--- already reached. The fill merges it until a round changes nothing, which a view cannot state and H2
--- evaluates badly as a recursive view, re-running it per joined row and never deduplicating.
-CREATE VIEW graphitron_result_rule
-  (graph_name, type_name, shape, table_source_name, table_schema, table_name,
-   pivot_type_name, pivot_field_name) AS
-WITH
--- The results this reading has reached so far, marked with the reading's own instant, as the parents
--- a reader hands on from. A row only an earlier reading reached is no parent: the sweep removes it,
--- and a step from it would keep alive what nothing still produces. In a reading's first round none
--- carries the instant yet, so that round is the producers' alone.
-parent (graph_name, type_name, shape, table_source_name, table_schema, table_name,
-        pivot_type_name, pivot_field_name) AS (
-  SELECT x.graph_name, x.type_name, x.shape, x.table_source_name, x.table_schema, x.table_name,
-         CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
-    FROM graphitron_result_table x
-    JOIN store_graph g ON g.graph_name = x.graph_name AND g.last_captured = x.touched_at
-  UNION ALL
-  SELECT x.graph_name, x.type_name, x.shape, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-         CAST(NULL AS VARCHAR), x.pivot_type_name, x.pivot_field_name
-    FROM graphitron_result_pivot x
-    JOIN store_graph g ON g.graph_name = x.graph_name AND g.last_captured = x.touched_at
-  UNION ALL
-  SELECT x.graph_name, x.type_name, x.shape, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-         CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
-    FROM graphitron_result x
-    JOIN store_graph g ON g.graph_name = x.graph_name AND g.last_captured = x.touched_at
-   WHERE x.shape = 'OBJECT'
-),
--- What a field hands the type it returns: a producer its result, a reader what its parent holds,
--- and either the row of the function its path ends on. A producer seeds where the schema reaches its
--- type, graphitron_type_schema_reach stating that before the results, so every such producer seeds from the
--- first round: a producer nothing reaches makes nothing.
-edge (graph_name, field_type, field_name, coordinate, target, wrapped, shape,
-      table_source_name, table_schema, table_name, pivot_type_name, pivot_field_name,
-      producer_kind) AS (
-  SELECT f.graph_name, f.type_name, f.field_name, f.coordinate,
-         COALESCE(ft.wrapper_type_name, ft.target_type_name), ft.wrapper_type_name IS NOT NULL,
-         CASE WHEN re.table_name IS NOT NULL THEN 'ROW' END,
-         re.table_source_name, re.table_schema, re.table_name,
-         CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), p.kind
-    FROM graphitron_producer p
-    JOIN graphitron_field f
-      ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
-    JOIN graphitron_field_target ft
-      ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
-    LEFT JOIN graphitron_routine_result re
-      ON re.graph_name = f.graph_name AND re.type_name = f.type_name AND re.field_name = f.field_name
-   WHERE EXISTS (SELECT 1 FROM graphitron_type_schema_reach r
-                  WHERE r.graph_name = p.graph_name AND r.type_name = p.type_name)
-  UNION ALL
-  -- A producer @asConnection wraps hands its element what the field would hand it unwrapped, the
-  -- carrier only paging it, and seeds only where the arm above does: a producer nothing reaches
-  -- makes nothing.
-  SELECT f.graph_name, f.type_name, f.field_name, f.coordinate, ft.target_type_name, FALSE,
-         CASE WHEN re.table_name IS NOT NULL THEN 'ROW' END,
-         re.table_source_name, re.table_schema, re.table_name,
-         CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), p.kind
-    FROM graphitron_producer p
-    JOIN graphitron_field f
-      ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
-    JOIN graphitron_field_target ft
-      ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
-     AND ft.wrapper_type_name IS NOT NULL
-    LEFT JOIN graphitron_routine_result re
-      ON re.graph_name = f.graph_name AND re.type_name = f.type_name AND re.field_name = f.field_name
-   WHERE EXISTS (SELECT 1 FROM graphitron_type_schema_reach r
-                  WHERE r.graph_name = p.graph_name AND r.type_name = p.type_name)
-  UNION ALL
-  -- An @externalField hands down what its method's Field evaluates to, a value of the class the
-  -- Field carries and never the parent's row.
-  SELECT f.graph_name, f.type_name, f.field_name, f.coordinate, ft.target_type_name, FALSE,
-         CASE WHEN re.table_name IS NOT NULL THEN 'ROW'
-              WHEN xf.coordinate IS NOT NULL THEN 'OBJECT' ELSE pa.shape END,
-         CASE WHEN re.table_name IS NOT NULL THEN re.table_source_name
-              WHEN xf.coordinate IS NULL THEN pa.table_source_name END,
-         CASE WHEN re.table_name IS NOT NULL THEN re.table_schema
-              WHEN xf.coordinate IS NULL THEN pa.table_schema END,
-         CASE WHEN re.table_name IS NOT NULL THEN re.table_name
-              WHEN xf.coordinate IS NULL THEN pa.table_name END,
-         CASE WHEN re.table_name IS NULL AND xf.coordinate IS NULL THEN pa.pivot_type_name END,
-         CASE WHEN re.table_name IS NULL AND xf.coordinate IS NULL THEN pa.pivot_field_name END,
-         CAST(NULL AS VARCHAR)
-    FROM parent pa
-    JOIN graphitron_field f
-      ON f.graph_name = pa.graph_name AND f.type_name = pa.type_name
-    JOIN graphitron_field_target ft
-      ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
-    LEFT JOIN graphitron_producer p
-      ON p.graph_name = f.graph_name AND p.type_name = f.type_name AND p.field_name = f.field_name
-    LEFT JOIN graphitron_routine_result re
-      ON re.graph_name = f.graph_name AND re.type_name = f.type_name AND re.field_name = f.field_name
-    LEFT JOIN graphitron_directive_application xf
-      ON xf.graph_name = f.graph_name AND xf.coordinate = f.coordinate
-     AND xf.directive_name = 'externalField'
-   WHERE p.field_name IS NULL
-     -- The element of a connection is handed by the producer above, so neither the connection's
-     -- nodes nor its edge's node hands it the connection's object.
-     AND NOT EXISTS (SELECT 1 FROM graphitron_connection ce
-                       JOIN graphitron_edge ced
-                         ON ced.graph_name = ce.graph_name AND ced.type_name = ce.edge_type_name
-                      WHERE ce.graph_name = pa.graph_name AND ce.type_name = pa.type_name
-                        AND ced.item_type_name = ft.target_type_name)
-     AND NOT EXISTS (SELECT 1 FROM graphitron_edge ced
-                      WHERE ced.graph_name = pa.graph_name AND ced.type_name = pa.type_name
-                        AND ced.item_type_name = ft.target_type_name)
-),
--- Each field hands an object type itself, or each object member of a union or interface, and a
--- table-bound interface itself too, which is a row of its table as a table-bound object type is;
--- separate arms so each lands by an index probe.
-handed (graph_name, field_type, field_name, coordinate, member, wrapped, shape,
-        table_source_name, table_schema, table_name, pivot_type_name, pivot_field_name,
-        producer_kind) AS (
-  SELECT e.graph_name, e.field_type, e.field_name, e.coordinate, t.type_name, e.wrapped, e.shape,
-         e.table_source_name, e.table_schema, e.table_name, e.pivot_type_name, e.pivot_field_name,
-         e.producer_kind
-    FROM edge e
-    JOIN graphitron_type t
-      ON t.graph_name = e.graph_name AND t.type_name = e.target AND t.kind = 'OBJECT'
-  UNION ALL
-  SELECT e.graph_name, e.field_type, e.field_name, e.coordinate, mt.type_name, e.wrapped, e.shape,
-         e.table_source_name, e.table_schema, e.table_name, e.pivot_type_name, e.pivot_field_name,
-         e.producer_kind
-    FROM edge e
-    JOIN graphitron_type_member pm
-      ON pm.graph_name = e.graph_name AND pm.container_name = e.target
-    JOIN graphitron_type mt
-      ON mt.graph_name = pm.graph_name AND mt.type_name = pm.member_type_name AND mt.kind = 'OBJECT'
-  UNION ALL
-  SELECT e.graph_name, e.field_type, e.field_name, e.coordinate, t.type_name, e.wrapped, e.shape,
-         e.table_source_name, e.table_schema, e.table_name, e.pivot_type_name, e.pivot_field_name,
-         e.producer_kind
-    FROM edge e
-    JOIN graphitron_type t
-      ON t.graph_name = e.graph_name AND t.type_name = e.target AND t.kind = 'INTERFACE'
-   WHERE EXISTS (SELECT 1 FROM graphitron_tabletype ib
-                  WHERE ib.graph_name = e.graph_name AND ib.type_name = e.target)
-)
--- What each handed row becomes. A pivot field's type is the row its aggregate makes; a connection's
--- wrapper holds the page as an object its fields read; an @error type holds the exception a
--- producer caught; a table-bound type is a row of its table, whoever hands it, since moving from a
--- result back into the tables always refetches, and a row of no table where its binding names
--- several; otherwise a field whose path ends on a @routine hands the row of its function's result,
--- an @externalField hands on the value its Field carries, a reader hands on what its parent holds,
--- and a producer that hands back a value holds an object: a service's, a write's or a routine
--- write's result, and a connection's facets. A table's own record handed back is such a value, read
--- through the Record API and never as a row: nothing selected it.
-SELECT h.graph_name, h.member,
-       CASE WHEN dp.coordinate IS NOT NULL THEN 'ROW'
-            WHEN h.wrapped OR de.coordinate IS NOT NULL THEN 'OBJECT'
-            WHEN b.type_name IS NOT NULL OR amb.coordinate IS NOT NULL THEN 'ROW'
-            ELSE COALESCE(h.shape, 'OBJECT') END,
-       CASE WHEN dp.coordinate IS NOT NULL OR h.wrapped OR de.coordinate IS NOT NULL THEN NULL
-            WHEN b.type_name IS NOT NULL THEN b.table_source_name
-            WHEN amb.coordinate IS NOT NULL THEN NULL
-            ELSE h.table_source_name END,
-       CASE WHEN dp.coordinate IS NOT NULL OR h.wrapped OR de.coordinate IS NOT NULL THEN NULL
-            WHEN b.type_name IS NOT NULL THEN b.table_schema
-            WHEN amb.coordinate IS NOT NULL THEN NULL
-            ELSE h.table_schema END,
-       CASE WHEN dp.coordinate IS NOT NULL OR h.wrapped OR de.coordinate IS NOT NULL THEN NULL
-            WHEN b.type_name IS NOT NULL THEN b.table_name
-            WHEN amb.coordinate IS NOT NULL THEN NULL
-            ELSE h.table_name END,
-       CASE WHEN dp.coordinate IS NOT NULL THEN h.field_type
-            WHEN h.wrapped OR de.coordinate IS NOT NULL OR b.type_name IS NOT NULL
-                 OR amb.coordinate IS NOT NULL THEN NULL
-            ELSE h.pivot_type_name END,
-       CASE WHEN dp.coordinate IS NOT NULL THEN h.field_name
-            WHEN h.wrapped OR de.coordinate IS NOT NULL OR b.type_name IS NOT NULL
-                 OR amb.coordinate IS NOT NULL THEN NULL
-            ELSE h.pivot_field_name END
-  FROM handed h
-  LEFT JOIN graphitron_directive_application dp
-    ON dp.graph_name = h.graph_name AND dp.coordinate = h.coordinate AND dp.directive_name = 'pivot'
-  LEFT JOIN graphitron_directive_application de
-    ON de.graph_name = h.graph_name AND de.coordinate = h.member AND de.directive_name = 'error'
-  LEFT JOIN graphitron_tabletype b
-    ON b.graph_name = h.graph_name AND b.type_name = h.member
-  -- A written @table that binds no table, unresolved or ambiguous, is its own defect, and the type
-  -- is a row of no table rather than of whatever its parent holds.
-  LEFT JOIN graphitron_directive_application amb
-    ON amb.graph_name = h.graph_name AND amb.coordinate = h.member AND amb.directive_name = 'table'
- WHERE dp.coordinate IS NOT NULL OR h.wrapped OR de.coordinate IS NOT NULL
-    OR b.type_name IS NOT NULL OR amb.coordinate IS NOT NULL OR h.shape IS NOT NULL
-    OR h.producer_kind IN ('SERVICE', 'INSERT', 'UPDATE', 'DELETE', 'ROUTINE', 'FACETS')
-UNION
--- A federation entity holds its table's row, resolved through _entities; graphitron resolves only
--- table-bound entities, and a key whose resolvable is false is one no router enters by, so it hands
--- nothing, as graphitron_type_schema_reach_rule's entrances say.
-SELECT da.graph_name, da.coordinate, 'ROW',
-       b.table_source_name,
-       b.table_schema,
-       b.table_name,
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
-  FROM graphitron_directive_application da
-  JOIN graphitron_tabletype b
-    ON b.graph_name = da.graph_name AND b.type_name = da.coordinate
-   WHERE da.directive_name = 'key'
-     AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application_arg a
-                      WHERE a.graph_name = da.graph_name AND a.coordinate = da.coordinate
-                        AND a.directive_name = da.directive_name AND a.ordinal = da.ordinal
-                        AND a.directive_argument_name = 'resolvable' AND a.value_sdl = 'false');
-COMMENT ON VIEW graphitron_result_rule IS 'One round of the result rule: the results the producers seed and the ones a reader hands on from what graphitron_result already holds, in the shape graphitron_result and its two row subtypes store. For example the graphitron anchor merges this view''s rows into graphitron_result until a round adds nothing, which is the closure.';
--- COMMENT ON COLUMN graphitron_result_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_result_rule.type_name IS 'the object type the result reaches';
--- COMMENT ON COLUMN graphitron_result_rule.shape IS 'ROW or OBJECT';
--- COMMENT ON COLUMN graphitron_result_rule.table_source_name IS 'for a ROW of a table, the catalog it is read from';
--- COMMENT ON COLUMN graphitron_result_rule.table_schema IS 'for a ROW of a table, its schema';
--- COMMENT ON COLUMN graphitron_result_rule.table_name IS 'for a ROW of a table, the table';
--- COMMENT ON COLUMN graphitron_result_rule.pivot_type_name IS 'for a ROW a pivot makes, the type declaring the @pivot field';
--- COMMENT ON COLUMN graphitron_result_rule.pivot_field_name IS 'for a ROW a pivot makes, the @pivot field';
-
-CREATE VIEW graphitron_reader_rule (graph_name, type_name, field_name, reads) AS
-SELECT f.graph_name, f.type_name, f.field_name,
-       CASE
-         WHEN r.shape = 'OBJECT' THEN 'ACCESSOR'
-         WHEN EXISTS (SELECT 1 FROM graphitron_directive_application d
-                       WHERE d.graph_name = f.graph_name AND d.coordinate = f.coordinate
-                         AND d.directive_name = 'externalField') THEN 'EXPRESSION'
-         WHEN tt.kind IN ('SCALAR', 'ENUM') THEN 'COLUMN'
-         ELSE 'NESTED'
-       END
-  FROM graphitron_field f
-  JOIN graphitron_result r
-    ON r.graph_name = f.graph_name AND r.type_name = f.type_name
-   AND NOT EXISTS (SELECT 1 FROM graphitron_result r2
-                    WHERE r2.graph_name = r.graph_name AND r2.type_name = r.type_name
-                      AND r2.shape <> r.shape)
-  JOIN graphitron_field_target ft
-    ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
-  LEFT JOIN graphitron_type tt
-    ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_producer p
-                    WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
-                      AND p.field_name = f.field_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_claim c
-                     JOIN graphitron_claim_kind ck ON ck.kind = c.kind AND ck.family = 'PRODUCER'
-                    WHERE c.graph_name = f.graph_name AND c.coordinate = f.coordinate)
-   -- A union or interface under a row is fetched per table-bound participant, so one with none
-   -- reads nothing off the row and nothing fetches it: the field is left without a fetcher. Its own
-   -- @table does not count, as graphitron_producer_candidate_rule's landing says. Under an object its
-   -- value is read off the object. A participant is bound with a table resolved or written.
-   AND NOT (r.shape = 'ROW' AND tt.kind IN ('INTERFACE', 'UNION')
-            AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
-                              JOIN graphitron_tabletype b
-                                ON b.graph_name = m.graph_name AND b.type_name = m.member_type_name
-                             WHERE m.graph_name = tt.graph_name AND m.container_name = tt.type_name)
-            AND NOT EXISTS (SELECT 1 FROM graphitron_type_member m
-                              JOIN graphitron_directive_application d
-                                ON d.graph_name = m.graph_name AND d.coordinate = m.member_type_name
-                               AND d.directive_name = 'table'
-                             WHERE m.graph_name = tt.graph_name AND m.container_name = tt.type_name));
-COMMENT ON VIEW graphitron_reader_rule IS 'One row the reader rule computes, in the shape graphitron_reader stores: the rule itself, evaluated on demand rather than read off disk. For example the graphitron anchor inserts this view''s rows for one graph into graphitron_reader, which is the name every reader spells.';
--- COMMENT ON COLUMN graphitron_reader_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_reader_rule.type_name IS 'the object type declaring the field';
--- COMMENT ON COLUMN graphitron_reader_rule.field_name IS 'the field';
--- COMMENT ON COLUMN graphitron_reader_rule.reads IS 'how it reads, a graphitron_reader reads';
-
-CREATE VIEW graphitron_type_backing_rule (graph_name, type_name, class_name, declared_via) AS
--- What a producer grounds, two axes: the class a resolved @service method delivers, or the class an
--- @externalField method's Field carries, backs the field's type, and the data element a service's
--- object passes through to as well, and the class a parameter takes
--- backs the type of the argument feeding it, the parameter's own name unless the reference's
--- argMapping redirects it. Objects and input objects only.
-WITH seed (graph_name, type_name, class_name) AS (
-  SELECT s.graph_name, f.named_type,
-         CASE WHEN s.directive_name = 'service' THEN m.result_element_class
-              ELSE m.result_first_argument_class END
-    FROM graphitron_code_reference s
-    JOIN code_method m
-      ON m.source_name = s.method_source_name AND m.class_name = s.method_class_name
-     AND m.method_name = s.method_name AND m.descriptor = s.method_descriptor
-    JOIN graphql_field f
-      ON f.graph_name = s.graph_name AND f.type_name = s.type_name AND f.field_name = s.field_name
-    JOIN graphql_type t
-      ON t.graph_name = f.graph_name AND t.type_name = f.named_type
-     AND t.kind IN ('OBJECT', 'INPUT_OBJECT')
-   WHERE (s.directive_name = 'service' AND m.result_element_class IS NOT NULL)
-      OR (s.directive_name = 'externalField' AND m.result_first_argument_class IS NOT NULL)
-  UNION
-  -- A payload the service's object passes through to its one data field: the class backs the data
-  -- element too, the type its fields are read off, as the generator binds it. The payload and its
-  -- candidate fields are graphitron_payload_data_field's OBJECT rows; the data field is a payload's
-  -- one such field, and the object passes through where the class has no member the data field's
-  -- bound name finds.
-  SELECT s.graph_name, d.target_type_name, m.result_element_class
-    FROM graphitron_code_reference s
-    JOIN code_method m
-      ON m.source_name = s.method_source_name AND m.class_name = s.method_class_name
-     AND m.method_name = s.method_name AND m.descriptor = s.method_descriptor
-    JOIN graphitron_field_target pf
-      ON pf.graph_name = s.graph_name AND pf.type_name = s.type_name AND pf.field_name = s.field_name
-     AND pf.wrapper_type_name IS NULL
-    JOIN graphitron_payload_data_field o
-      ON o.graph_name = pf.graph_name AND o.type_name = pf.target_type_name AND o.kind = 'OBJECT'
-    JOIN graphitron_field_target d
-      ON d.graph_name = o.graph_name AND d.type_name = o.type_name AND d.field_name = o.field_name
-    JOIN graphitron_field df
-      ON df.graph_name = d.graph_name AND df.type_name = d.type_name AND df.field_name = d.field_name
-   WHERE s.directive_name = 'service' AND m.result_element_class IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM graphitron_payload_data_field o2
-                      WHERE o2.graph_name = o.graph_name AND o2.type_name = o.type_name
-                        AND o2.kind = 'OBJECT' AND o2.field_name <> o.field_name)
-     -- The class the graph resolves the name to, as hop reads it.
-     AND NOT EXISTS (SELECT 1 FROM code_graph_class v
-                       JOIN code_read_slot sl
-                         ON sl.source_name = v.source_name AND sl.class_name = v.class_name
-                        AND sl.slot_name = df.bound_name
-                      WHERE v.graph_name = s.graph_name AND v.class_name = m.result_element_class)
-  UNION
-  SELECT s.graph_name, a.named_type, mp.element_class
-    FROM graphitron_code_reference s
-    JOIN code_method_parameter mp
-      ON mp.source_name = s.method_source_name AND mp.class_name = s.method_class_name
-     AND mp.method_name = s.method_name AND mp.descriptor = s.method_descriptor
-    -- The @service mapping written on this reference, if one names the parameter. Keyed to the
-    -- reference the mapping is a field of rather than to the coordinate, so another directive's
-    -- mapping on the same field redirects nothing here.
-    LEFT JOIN (SELECT ms.graph_name, ms.coordinate, ms.directive_name, ms.ordinal, ms.owner,
-                      p.target_kind, p.target_name, p.root_name
-                 FROM graphitron_ast_argmapping_pair_entry p
-                 JOIN graphitron_argmapping_site ms
-                   ON ms.graph_name = p.graph_name AND ms.source_name = p.source_name
-                  AND ms.source_line = p.source_line AND ms.source_column = p.source_column
-                WHERE ms.directive_name = 'service') am
-      ON am.graph_name = s.graph_name AND am.coordinate = s.coordinate
-     AND am.directive_name = s.directive_name AND am.ordinal = s.ordinal AND am.owner = s.owner
-     AND am.target_name = mp.parameter_name AND am.target_kind = 'NAME'
-    JOIN graphql_argument a
-      ON a.graph_name = s.graph_name AND a.type_name = s.type_name
-     AND a.field_name = s.field_name
-     AND a.argument_name = COALESCE(am.root_name, mp.parameter_name)
-    JOIN graphql_type t
-      ON t.graph_name = a.graph_name AND t.type_name = a.named_type
-     AND t.kind IN ('OBJECT', 'INPUT_OBJECT')
-   WHERE s.directive_name IN ('service', 'externalField')
-     AND mp.parameter_name IS NOT NULL
-     AND mp.element_class IS NOT NULL
-)
-SELECT b.graph_name, b.type_name, t.record_class_fqn, 'BOUND_TABLE'
-  FROM graphitron_tabletype b
-  JOIN sql_table t
-    ON t.source_name = b.table_source_name AND t.table_schema = b.table_schema
-   AND t.table_name = b.table_name
- WHERE t.record_class_fqn <> 'org.jooq.Record'
-UNION
-SELECT graph_name, type_name, class_name, 'PRODUCER' FROM seed;
-COMMENT ON VIEW graphitron_type_backing_rule IS 'One row the type-backing rule computes, in the shape graphitron_type_backing stores: the rule itself, evaluated on demand rather than read off disk. For example a capture inserts this view''s rows for one graph into graphitron_type_backing, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it.';
--- COMMENT ON COLUMN graphitron_type_backing_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_type_backing_rule.type_name IS 'the type the class stands for';
--- COMMENT ON COLUMN graphitron_type_backing_rule.class_name IS 'the backing class';
--- COMMENT ON COLUMN graphitron_type_backing_rule.declared_via IS 'BOUND_TABLE, PRODUCER or ACCESSOR, on graphitron_type_backing.declared_via''s terms';
-
--- One step of the accessor closure: the types the backings this reading has reached land on, read off
--- or written into a member of the backing class. The stage applies it again until a step reaches
--- nothing new, so the closure from the producers' classes is the stored relation itself; reached is a
--- PRODUCER or ACCESSOR row, never a table binding, and a pair a producer grounds stays its producer's.
--- reached_touched_at is the reading that marked the backing stepped from, which the stage filters to
--- its own, so a backing the last reading left is never stepped from.
-CREATE VIEW graphitron_type_backing_accessor_rule
-  (graph_name, type_name, class_name, declared_via, reached_touched_at) AS
-WITH -- Where reading a field off a class lands: the member the field names, its own name unless @field
--- overrides it, read off the class for an output type and written into it for an input object, and
--- the class that member delivers. A field a producer directive supplies is not read off its parent,
--- so it is no edge, and only object and input object types are landed on.
-hop (graph_name, type_name, from_class, to_type, to_class) AS (
-  SELECT f.graph_name, f.type_name, sl.class_name, f.named_type, sl.element_class
-    FROM graphitron_field f
-    JOIN store_graph_source g ON g.graph_name = f.graph_name
-    JOIN code_read_slot sl
-      ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
-    -- A class name two of the graph's entries declare is the copy the graph sees, as a classloader
-    -- would load it: a slot read off another entry's copy is no edge.
-    JOIN code_graph_class v
-      ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
-   WHERE sl.element_class IS NOT NULL
-     -- The kinds are filters on keys, not joins: H2 searches every join order of a block up to seven
-     -- tables, and as joins they made this block seven, which cost a tenth of a second to plan.
-     AND EXISTS (SELECT 1 FROM graphitron_type owner
-                  WHERE owner.graph_name = f.graph_name AND owner.type_name = f.type_name
-                    AND owner.kind IN ('OBJECT', 'INTERFACE'))
-     -- An authored type only: graphitron_type_backing holds a backing of a type an author declared,
-     -- and a type macro expansion mints stands on no class.
-     AND EXISTS (SELECT 1 FROM graphitron_type child
-                  WHERE child.graph_name = f.graph_name AND child.type_name = f.named_type
-                    AND child.kind IN ('OBJECT', 'INPUT_OBJECT') AND child.origin = 'AUTHORED')
-     -- Read off the stored applications rather than the reference sites: H2 evaluates a view
-     -- again for every hop row, and on a consumer schema that was most of the rule's time.
-     AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
-                      WHERE x.graph_name = f.graph_name
-                        AND x.coordinate = f.type_name || '.' || f.field_name
-                        AND x.directive_name IN ('service', 'externalField'))
-  UNION ALL
-  SELECT f.graph_name, f.type_name, sl.class_name, f.named_type, sl.element_class
-    FROM graphitron_field f
-    JOIN store_graph_source g ON g.graph_name = f.graph_name
-    JOIN code_write_slot sl
-      ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
-    JOIN code_graph_class v
-      ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
-   WHERE sl.element_class IS NOT NULL
-     AND EXISTS (SELECT 1 FROM graphitron_type owner
-                  WHERE owner.graph_name = f.graph_name AND owner.type_name = f.type_name
-                    AND owner.kind = 'INPUT_OBJECT')
-     -- An authored type only: graphitron_type_backing holds a backing of a type an author declared,
-     -- and a type macro expansion mints stands on no class.
-     AND EXISTS (SELECT 1 FROM graphitron_type child
-                  WHERE child.graph_name = f.graph_name AND child.type_name = f.named_type
-                    AND child.kind IN ('OBJECT', 'INPUT_OBJECT') AND child.origin = 'AUTHORED')
-  UNION ALL
-  -- A list @asConnection pages over: graphitron_field restates it as the connection it mints, and
-  -- the member still delivers the element the author wrote, which is the type it lands on.
-  SELECT c.graph_name, c.type_name, sl.class_name, c.element_type, sl.element_class
-    FROM graphitron_connection_carrier c
-    JOIN graphitron_field f
-      ON f.graph_name = c.graph_name AND f.type_name = c.type_name AND f.field_name = c.field_name
-    JOIN store_graph_source g ON g.graph_name = c.graph_name
-    JOIN code_read_slot sl
-      ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
-    JOIN code_graph_class v
-      ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
-   WHERE sl.element_class IS NOT NULL
-     AND EXISTS (SELECT 1 FROM graphitron_type owner
-                  WHERE owner.graph_name = c.graph_name AND owner.type_name = c.type_name
-                    AND owner.kind IN ('OBJECT', 'INTERFACE'))
-     AND EXISTS (SELECT 1 FROM graphitron_type child
-                  WHERE child.graph_name = c.graph_name AND child.type_name = c.element_type
-                    AND child.kind = 'OBJECT' AND child.origin = 'AUTHORED')
-     AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
-                      WHERE x.graph_name = c.graph_name AND x.coordinate = c.coordinate
-                        AND x.directive_name IN ('service', 'externalField'))
-)
-SELECT DISTINCT b.graph_name, h.to_type, h.to_class, 'ACCESSOR', b.touched_at
-  FROM graphitron_type_backing b
-  JOIN hop h
-    ON h.graph_name = b.graph_name AND h.type_name = b.type_name AND h.from_class = b.class_name
- WHERE b.declared_via IN ('PRODUCER', 'ACCESSOR')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing p
-                    WHERE p.graph_name = b.graph_name AND p.type_name = h.to_type
-                      AND p.class_name = h.to_class AND p.declared_via = 'PRODUCER'
-                      AND p.touched_at = b.touched_at);
-COMMENT ON VIEW graphitron_type_backing_accessor_rule IS 'One step the accessor closure takes from the backings a reading has reached, in the shape graphitron_type_backing stores beside the reading that marked the backing stepped from. For example the type-backings stage inserts this view''s rows for one graph and its own reading into graphitron_type_backing until a step adds none.';
--- COMMENT ON COLUMN graphitron_type_backing_accessor_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_type_backing_accessor_rule.type_name IS 'the type a member of the reached class lands on';
--- COMMENT ON COLUMN graphitron_type_backing_accessor_rule.class_name IS 'the class that member delivers';
--- COMMENT ON COLUMN graphitron_type_backing_accessor_rule.declared_via IS 'always ACCESSOR';
--- COMMENT ON COLUMN graphitron_type_backing_accessor_rule.reached_touched_at IS 'the reading that marked the backing stepped from';
 
 CREATE VIEW intent_type_backing_conflict (graph_name, type_name, candidates) AS
 SELECT graph_name, type_name,
@@ -30531,12 +23916,6 @@ COMMENT ON VIEW meta_family_headline IS 'The headline roster: the relations a re
 -- COMMENT ON COLUMN meta_family_headline.ordinal IS 'the headline''s position within its own family''s roster, 0-based; dense from zero within each family (gated), which is the schema-gate convention here because uniqueness alone would let a gap through and a gap is how a dropped row hides. Every family carries at least one row, single-relation families listing their one resident.';
 
 CREATE VIEW meta_family_bridge (relation_name, spelled_prefix, census_prefix, rule) AS VALUES
-  ('graphitron_path_element_key_rule', 'graphitron_', 'sql_',
-   'A written key meets the foreign keys of the graph''s catalogs case-insensitively, the SQL name answering first and the generated Keys constant only where no SQL name does, a written schema binding the schema of the table holding the key.'),
-  ('graphitron_path_element_routine_rule', 'graphitron_', 'sql_',
-   'A written routine name meets the graph''s catalogs as a written table name does, through graphitron_spelled_table, and names a routine only where the catalog generated a call for it.'),
-  ('graphitron_path_element_table_rule', 'graphitron_', 'sql_',
-   'A written table name meets the graph''s catalogs case-insensitively, a written schema binding the schema and an unqualified name matching in any.'),
   ('graphitron_spelled_table', 'graphitron_', 'sql_',
    'A written table reference meets the catalog census by case-insensitive match on pre-normalized spelling columns, one row per candidate.'),
   ('intent_argmapping_key_column_candidate', 'graphitron_', 'sql_',
@@ -31070,6 +24449,115 @@ INSERT INTO meta_stage_write VALUES
 -- The earlier stages each stage whose rule is a file of its own reads from. A stage whose rule is still
 -- a view gains its rows when it moves.
 INSERT INTO meta_stage_dependency VALUES
+  ('argmapping-landings', 'field-targets'),
+  ('binding-claims', 'voucher-members'),
+  ('federation-vocabulary', 'federation-imports'),
+  ('federation-vocabulary', 'federation-link'),
+  ('fetchers', 'path-elements'),
+  ('fetchers', 'routine-results'),
+  ('producer-claims', 'directive-applications'),
+  ('producer-claims', 'macro-expansion'),
+  ('type-claims', 'directive-applications'),
+  ('type-claims', 'federation-vocabulary'),
+  ('type-claims', 'macro-expansion'),
+  ('argmapping-landings', 'binding-claims'),
+  ('call-context-keys', 'argmapping-sites'),
+  ('call-parameter-tables', 'code-references'),
+  ('federation-imports', 'directive-applications'),
+  ('federation-imports', 'federation-link'),
+  ('minted-keys', 'nodes'),
+  ('minted-keys', 'table-types'),
+  ('minted-keys', 'voucher-members'),
+  ('nodes', 'table-types'),
+  ('nodes-served-by-id', 'nodes'),
+  ('nodes-served-by-id', 'occurrence-bindings'),
+  ('nodes-served-by-id', 'occurrence-builds'),
+  ('nodes-served-by-id', 'occurrence-producers'),
+  ('nodes-served-by-id', 'occurrence-tenants'),
+  ('nodes-served-by-id', 'occurrence-values'),
+  ('nodes-served-by-id', 'table-types'),
+  ('outbox', 'code-references'),
+  ('outbox', 'field-targets'),
+  ('outbox', 'node-key-columns'),
+  ('outbox', 'nodes'),
+  ('outbox', 'occurrence-bindings'),
+  ('path-claims', 'field-targets'),
+  ('path-claims', 'tenant-columns'),
+  ('path-elements', 'spelled-tables'),
+  ('routine-results', 'field-targets'),
+  ('routine-results', 'path-elements'),
+  ('type-backings', 'argmapping-sites'),
+  ('type-backings', 'binding-claims'),
+  ('type-backings', 'code-references'),
+  ('type-backings', 'directive-applications'),
+  ('type-backings', 'federation-vocabulary'),
+  ('type-backings', 'field-targets'),
+  ('type-backings', 'macro-expansion'),
+  ('type-backings', 'producer-claims'),
+  ('type-backings', 'table-types'),
+  ('type-backings', 'type-claims'),
+  ('vouchers', 'macro-expansion'),
+  ('vouchers', 'table-types'),
+  ('argmapping-landings', 'argmapping-pairs'),
+  ('argmapping-landings', 'argmapping-sites'),
+  ('argmapping-landings', 'federation-vocabulary'),
+  ('argmapping-landings', 'macro-expansion'),
+  ('argmapping-landings', 'occurrences'),
+  ('argmapping-pairs', 'argmapping-sites'),
+  ('argmapping-pairs', 'code-references'),
+  ('binding-claims', 'code-references'),
+  ('binding-claims', 'directive-applications'),
+  ('binding-claims', 'federation-vocabulary'),
+  ('binding-claims', 'macro-expansion'),
+  ('binding-claims', 'node-key-columns'),
+  ('binding-claims', 'nodes'),
+  ('binding-claims', 'table-types'),
+  ('call-context-keys', 'code-references'),
+  ('code-references', 'macro-expansion'),
+  ('directive-applications', 'code-references'),
+  ('entity-key-alternatives', 'directive-applications'),
+  ('entity-key-alternatives', 'federation-vocabulary'),
+  ('entity-key-alternatives', 'field-targets'),
+  ('entity-key-alternatives', 'macro-expansion'),
+  ('entity-key-alternatives', 'minted-keys'),
+  ('entity-key-alternatives', 'nodes-served-by-id'),
+  ('entity-key-alternatives', 'occurrence-bindings'),
+  ('entity-key-alternatives', 'occurrence-builds'),
+  ('entity-key-alternatives', 'occurrence-producers'),
+  ('entity-key-alternatives', 'occurrence-tenants'),
+  ('entity-key-alternatives', 'occurrence-values'),
+  ('entity-key-alternatives', 'table-types'),
+  ('entity-key-alternatives', 'vouchers'),
+  ('federation-vocabulary', 'macro-expansion'),
+  ('fetchers', 'binding-claims'),
+  ('fetchers', 'code-references'),
+  ('fetchers', 'directive-applications'),
+  ('fetchers', 'federation-vocabulary'),
+  ('fetchers', 'field-targets'),
+  ('fetchers', 'macro-expansion'),
+  ('fetchers', 'path-claims'),
+  ('fetchers', 'producer-claims'),
+  ('fetchers', 'spelled-tables'),
+  ('fetchers', 'table-types'),
+  ('fetchers', 'type-backings'),
+  ('fetchers', 'type-claims'),
+  ('field-targets', 'federation-vocabulary'),
+  ('field-targets', 'macro-expansion'),
+  ('field-targets', 'table-types'),
+  ('minted-keys', 'federation-link'),
+  ('path-claims', 'binding-claims'),
+  ('path-claims', 'federation-vocabulary'),
+  ('path-claims', 'macro-expansion'),
+  ('path-claims', 'path-elements'),
+  ('path-claims', 'producer-claims'),
+  ('path-claims', 'table-types'),
+  ('path-claims', 'type-claims'),
+  ('spelled-tables', 'field-targets'),
+  ('spelled-tables', 'macro-expansion'),
+  ('spelled-tables', 'table-types'),
+  ('table-types', 'macro-expansion'),
+  ('vouchers', 'nodes'),
+  ('vouchers', 'voucher-members'),
   ('assert-types', 'federation-vocabulary'),
   ('assert-types', 'macro-expansion'),
   ('occurrence-bindings', 'argmapping-landings'),
@@ -31197,72 +24685,7 @@ INSERT INTO meta_stage_write_kind VALUES
 -- The rule views each stage inserts its relations from, read by the gates comparing a table with its
 -- rules, holding a stage to its declared kinds and keeping a defect rule to its stage.
 INSERT INTO meta_stage_rule VALUES
-  ('assert-types', 'graphitron_assert_type', 'graphitron_assert_type_rule'),
-  ('assert-types', 'graphitron_entry_defect', 'graphitron_assert_type_entry_defect_rule'),
-  ('anchor', 'graphitron_entry_defect', 'graphitron_anchor_entry_defect_rule'),
-  ('anchor', 'graphitron_entry_defect', 'graphitron_root_field_entry_defect_rule'),
-  ('anchor', 'graphitron_entry_defect', 'graphitron_discriminator_entry_defect_rule'),
-  ('argmapping-landings', 'graphitron_argmapping_landing', 'graphitron_argmapping_landing_rule'),
-  ('argmapping-landings', 'graphitron_argmapping_pair_defect', 'graphitron_argmapping_landing_entry_defect_pair_rule'),
-  ('argmapping-landings', 'graphitron_argmapping_step', 'graphitron_argmapping_step_head_rule'),
-  ('argmapping-landings', 'graphitron_argmapping_step', 'graphitron_argmapping_step_next_rule'),
-  ('argmapping-landings', 'graphitron_entry_defect', 'graphitron_argmapping_landing_entry_defect_rule'),
-  ('argmapping-pairs', 'graphitron_argmapping_pair', 'graphitron_argmapping_pair_rule'),
-  ('argmapping-pairs', 'graphitron_argmapping_pair_defect', 'graphitron_argmapping_pair_entry_defect_pair_rule'),
-  ('argmapping-pairs', 'graphitron_entry_defect', 'graphitron_argmapping_pair_entry_defect_rule'),
-  ('argmapping-sites', 'graphitron_argmapping_site', 'graphitron_argmapping_site_rule'),
-  ('binding-claims', 'graphitron_binding_claim', 'graphitron_binding_claim_rule'),
-  ('binding-claims', 'graphitron_binding_claim_container', 'graphitron_binding_claim_container_rule'),
-  ('binding-claims', 'graphitron_claim', 'graphitron_binding_claim_rule'),
-  ('binding-claims', 'graphitron_entry_defect', 'graphitron_binding_claim_entry_defect_rule'),
-  ('call-context-keys', 'graphitron_argmapping_pair_defect', 'graphitron_call_context_key_entry_defect_pair_rule'),
-  ('call-context-keys', 'graphitron_call_context_key', 'graphitron_call_context_key_rule'),
-  ('call-context-keys', 'graphitron_entry_defect', 'graphitron_call_context_key_entry_defect_rule'),
-  ('code-references', 'graphitron_entry_defect', 'graphitron_code_reference_entry_defect_rule'),
-  ('code-references', 'graphitron_error_handler_source', 'graphitron_error_handler_source_rule'),
-  ('directive-applications', 'graphitron_entry_defect', 'graphitron_directive_application_entry_defect_rule'),
-  ('entity-key-alternatives', 'graphitron_accept_key', 'graphitron_accept_key_rule'),
-  ('nodes-served-by-id', 'graphitron_node_served_by_id', 'graphitron_node_served_by_id_rule'),
-  ('entity-key-alternatives', 'graphitron_entry_defect', 'graphitron_entity_key_entry_defect_rule'),
-  ('entity-key-alternatives', 'graphitron_entry_defect', 'graphitron_entity_key_accept_entry_defect_rule'),
-  ('entity-key-alternatives', 'graphitron_entry_defect', 'graphitron_entity_key_vouched_for_entry_defect_rule'),
-  ('entity-key-alternatives', 'graphitron_key_field_binding', 'graphitron_key_field_binding_rule'),
-  ('federation-imports', 'graphitron_federation_link_import', 'graphitron_federation_link_import_rule'),
-  ('federation-link', 'graphitron_federation_link', 'graphitron_federation_link_rule'),
-  ('federation-vocabulary', 'graphitron_directive', 'graphitron_directive_rule'),
-  ('federation-vocabulary', 'graphitron_directive_argument', 'graphitron_directive_argument_rule'),
-  ('federation-vocabulary', 'graphitron_entry_defect', 'graphitron_federation_vocabulary_entry_defect_rule'),
-  ('federation-vocabulary', 'graphitron_federation_definition', 'graphitron_federation_definition_rule'),
-  ('fetchers', 'graphitron_entry_defect', 'graphitron_fetcher_entry_defect_rule'),
-  ('fetchers', 'graphitron_entry_defect', 'graphitron_write_entry_defect_rule'),
-  ('fetchers', 'graphitron_entry_defect', 'graphitron_outcome_entry_defect_rule'),
-  ('fetchers', 'graphitron_errors_field', 'graphitron_errors_field_rule'),
-  ('fetchers', 'graphitron_fetcher', 'graphitron_producer_rule'),
-  ('fetchers', 'graphitron_fetcher', 'graphitron_reader_rule'),
-  ('fetchers', 'graphitron_producer', 'graphitron_producer_rule'),
-  ('fetchers', 'graphitron_producer_candidate', 'graphitron_producer_candidate_rule'),
-  ('fetchers', 'graphitron_producer_outcome', 'graphitron_producer_outcome_rule'),
-  ('fetchers', 'graphitron_producer_routine', 'graphitron_producer_routine_rule'),
-  ('fetchers', 'graphitron_producer_service', 'graphitron_producer_service_rule'),
-  ('fetchers', 'graphitron_producer_write', 'graphitron_producer_write_rule'),
-  ('fetchers', 'graphitron_reader', 'graphitron_reader_rule'),
-  ('fetchers', 'graphitron_result', 'graphitron_result_rule'),
-  ('fetchers', 'graphitron_result_pivot', 'graphitron_result_rule'),
-  ('fetchers', 'graphitron_result_table', 'graphitron_result_rule'),
-  ('fetchers', 'graphitron_service_holder', 'graphitron_service_holder_rule'),
-  ('fetchers', 'graphitron_type_schema_reach', 'graphitron_type_schema_reach_rule'),
-  ('field-targets', 'graphitron_entry_defect', 'graphitron_field_target_entry_defect_rule'),
-  ('field-targets', 'graphitron_field_many', 'graphitron_field_many_rule'),
-  ('field-targets', 'graphitron_field_target', 'graphitron_field_target_rule'),
   ('graph-classes', 'code_graph_class', 'code_graph_class_rule'),
-  ('macro-expansion', 'graphitron_entry_defect', 'graphitron_macro_expansion_entry_defect_rule'),
-  ('macro-expansion', 'graphitron_type_arrival', 'graphitron_type_arrival_rule'),
-  ('call-parameter-tables', 'graphitron_call_parameter_table', 'graphitron_call_parameter_table_rule'),
-  ('minted-keys', 'graphitron_entry_defect', 'graphitron_minted_key_entry_defect_rule'),
-  ('minted-keys', 'graphitron_minted_key', 'graphitron_minted_key_rule'),
-  ('node-legacy-key-shapes', 'graphitron_entry_defect', 'graphitron_node_legacy_key_shape_entry_defect_rule'),
-  ('nodes', 'graphitron_entry_defect', 'graphitron_node_entry_defect_rule'),
-  ('nodes', 'graphitron_node_table', 'graphitron_node_table_rule'),
   ('occurrence-builds', 'graphitron_entry_defect', 'graphitron_occurrence_build_entry_defect_rule'),
   ('occurrence-builds', 'graphitron_entry_defect', 'graphitron_occurrence_member_fill_entry_defect_rule'),
   ('occurrence-builds', 'graphitron_entry_defect', 'graphitron_occurrence_parameter_build_entry_defect_rule'),
@@ -31393,40 +24816,7 @@ INSERT INTO meta_stage_rule VALUES
   ('occurrences', 'graphitron_occurrence', 'graphitron_occurrence_start_rule'),
   ('occurrences', 'graphitron_occurrence', 'graphitron_occurrence_step_rule'),
   ('occurrences', 'graphitron_occurrence_chain', 'graphitron_occurrence_chain_rule'),
-  ('occurrences', 'graphitron_occurrence_input_type', 'graphitron_occurrence_input_type_rule'),
-  ('outbox', 'graphitron_argmapping_pair_defect', 'graphitron_outbox_entry_defect_pair_rule'),
-  ('outbox', 'graphitron_outbox_key', 'graphitron_outbox_key_rule'),
-  ('outbox', 'graphitron_outbox_message', 'graphitron_outbox_message_rule'),
-  ('outbox', 'graphitron_outbox_routine_target', 'graphitron_outbox_routine_target_rule'),
-  ('outbox', 'graphitron_outbox_target', 'graphitron_outbox_target_rule'),
-  ('path-claims', 'graphitron_entry_defect', 'graphitron_path_claim_entry_defect_rule'),
-  ('path-claims', 'graphitron_join_path_key_move', 'graphitron_join_path_key_move_rule'),
-  ('path-claims', 'graphitron_field_first_key', 'graphitron_field_first_key_rule'),
-  ('path-claims', 'graphitron_field_tenant_fan_out', 'graphitron_field_tenant_fan_out_rule'),
-  ('path-elements', 'graphitron_path_element_key', 'graphitron_path_element_key_rule'),
-  ('path-elements', 'graphitron_path_element_method', 'graphitron_path_element_method_rule'),
-  ('path-elements', 'graphitron_path_element_primary_key', 'graphitron_path_element_primary_key_rule'),
-  ('path-elements', 'graphitron_path_element_routine', 'graphitron_path_element_routine_rule'),
-  ('path-elements', 'graphitron_path_element_table', 'graphitron_path_element_table_rule'),
-  ('producer-claims', 'graphitron_claim', 'graphitron_producer_claim_rule'),
-  ('routine-results', 'graphitron_routine_result', 'graphitron_routine_result_rule'),
-  ('spelled-tables', 'graphitron_entry_defect', 'graphitron_spelled_table_entry_defect_rule'),
-  ('spelled-tables', 'graphitron_entry_defect_table', 'graphitron_entry_defect_table_rule'),
-  ('table-types', 'graphitron_entry_defect', 'graphitron_table_type_entry_defect_rule'),
-  ('table-types', 'graphitron_entry_defect_member', 'graphitron_entry_defect_member_rule'),
-  ('tenant-columns', 'graphitron_tenant_column', 'graphitron_tenant_column_rule'),
-  ('tenant-columns', 'graphitron_tenant_fan_out_key', 'graphitron_tenant_fan_out_key_rule'),
-  ('type-backings', 'graphitron_payload_data_field', 'graphitron_payload_data_field_rule'),
-  ('type-backings', 'graphitron_type_backing', 'graphitron_type_backing_rule'),
-  ('type-backings', 'graphitron_type_backing', 'graphitron_type_backing_accessor_rule'),
-  ('type-claims', 'graphitron_claim', 'graphitron_type_claim_rule'),
-  ('voucher-members', 'graphitron_voucher_member', 'graphitron_voucher_member_rule'),
-  ('voucher-members', 'graphitron_voucher_field', 'graphitron_voucher_field_rule'),
-  ('vouchers', 'graphitron_accept_vouched_for', 'graphitron_accept_vouched_for_rule'),
-  ('vouchers', 'graphitron_entry_defect', 'graphitron_voucher_entry_defect_rule'),
-  ('vouchers', 'graphitron_entry_defect', 'graphitron_voucher_field_entry_defect_rule'),
-  ('vouchers', 'graphitron_voucher_vouched_for', 'graphitron_voucher_vouched_for_rule'),
-  ('vouchers', 'graphitron_voucher_component', 'graphitron_voucher_component_rule');
+  ('occurrences', 'graphitron_occurrence_input_type', 'graphitron_occurrence_input_type_rule');
 
 CREATE TABLE store_graph_progress (
   graph_name     VARCHAR   NOT NULL,
@@ -32989,46 +26379,22 @@ INSERT INTO meta_relation VALUES
    'One condition node of an @assertType''s requirement, with its operator and, for an atom, the type it names: one row per requirement and node.',
    'For example type: {anyOf: [{is: "Sak"}, {not: {implements: "Node"}}]} gives 0 ANY_OF, 0.anyOf.0 IS Sak, 0.anyOf.1 NOT and 0.anyOf.1.not IMPLEMENTS Node.',
    'The written TypeCondition is a @oneOf tree of atoms and combinators, and the transcription already holds it as values; decoded once into nodes named by their path, the emitter renders the predicate and the defects judge each atom without walking the value tree again. A new atom is a new operator here. Where the condition was written rides along, not keyed, so a defect about an atom points at it.'),
-  ('graphitron_assert_type_rule', 'assert-type', 'graphitron',
-   'One row the assert type rule computes, in the shape graphitron_assert_type stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the assert-types stage inserts this view''s rows for one graph into graphitron_assert_type, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads.'),
-  ('graphitron_assert_type_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the assert-types stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example @assertType(component: "end", type: {is: "Soker"}) on a Path argument gives one ASSERT_TYPE_COMPONENT_UNKNOWN row at the @assertType.',
-   'The assert-types stage''s own defects, decided from the requirements it has just stored, the generated scalars'' kinds and components, and the types the composed schema holds, so each reads only what is upstream of it.'),
   ('graphitron_field_tenant_fan_out', 'field-tenant-fan-out', 'graphitron',
    'A field routed by its parent row''s tenant: one row per field and target type whose first key fans out by tenant, with the parent''s column naming it.',
    'For example under film_id FilmEndorsement.film fans out by film_endorsement.endorsed_film, and FilmBookmark.film by film_bookmark.bookmarked_film.',
    'The producer rule, the fetchers'' deferral defect, the routes rule and the generator each ask whether a field''s first key fans out by its row''s tenant; a fact more than one rule builds on is stored (Alf, 2026-11-14), at the field''s grain since the first key is the field''s, and a part routed off the parent row reaches its column through the producer''s field here as a call''s part reaches its tenant slots.'),
-  ('graphitron_field_tenant_fan_out_rule', 'field-tenant-fan-out', 'graphitron',
-   'One row the field tenant fan-out rule computes, in the shape graphitron_field_tenant_fan_out stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the path-claims stage inserts this view''s rows for one graph into graphitron_field_tenant_fan_out.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_tenant_fan_out_key', 'tenant-fan-out-key', 'graphitron',
    'A foreign key whose rows fan out by their tenant: one row per foreign key joining a table no tenant column scopes to the tenant column of one it scopes.',
    'For example under film_id a key from film_endorsement.endorsed_film to film.film_id fans out with the parent holding the key, and under INSTITUSJONSNR a key from a scoped table''s INSTITUSJONSNR to a global table''s key fans out with the parent the referenced side.',
    'Whether a key fans out by its parent row''s tenant is a fact of the key and the graph''s tenant column alone, never of a field, so it is stated once per key beside the tenant columns it reads; a field whose first key is one of these is a producer grouping its parents by tenant, which the producer rule reads by joining a field''s first key to this.'),
-  ('graphitron_tenant_fan_out_key_rule', 'tenant-fan-out-key', 'graphitron',
-   'One row the tenant fan-out key rule computes, in the shape graphitron_tenant_fan_out_key stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the tenant-columns stage inserts this view''s rows for one graph into graphitron_tenant_fan_out_key.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_field_first_key', 'field-first-key', 'graphitron',
    'The foreign key a field''s path starts with from its declaring type''s own table: one row per field and target type whose path starts with a foreign key.',
    'For example Film.language rides film_language_id_fkey, inferred as the one key between film and language, and a {key:} written first on a Customer field rides that key where it is the one leaving customer.',
    'The depth loop and the fan-out both need the key a field''s path starts with from its declaring type''s table, and the fan-out needs it before the producers, which the loop runs after; judged once here, the loop rides it at position 0 for an occurrence starting at that table instead of inferring or walking it again. Only resolved keys are rows: a defect rule computes what is missing in a CTE of its own, and a reader reads absence. An inherited path is absent until the claim a field follows is stored per field and target type, which graphitron_join_path_claimed_rule decides per need today.'),
-  ('graphitron_field_first_key_rule', 'field-first-key', 'graphitron',
-   'One row the first key rule computes, in the shape graphitron_field_first_key stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the path-claims stage inserts this view''s rows for one graph into graphitron_field_first_key.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_join_path_key_move', 'path-key-move', 'graphitron',
    'One way a written element''s foreign key may be ridden: one row per claim, position and key move a written element offers.',
    'For example {key: "film_actor_film_id_fkey"} on Film.actors offers the key toward its declaring table film_actor, from film; a key from a table to itself offers one direction, by whether the field reads one row or many.',
    'Which way a written key is ridden from a table depends on the key and the claim''s field alone, never on where a walk stands, so it is judged once here rather than per departure in the walk: the step rule reads its key moves from this, and a field''s first key from its declaring type''s table is counted off it, one statement of the moves for both.'),
-  ('graphitron_join_path_key_move_rule', 'path-key-move', 'graphitron',
-   'One row the key move rule computes, in the shape graphitron_join_path_key_move stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the path-claims stage inserts this view''s rows for one graph into graphitron_join_path_key_move, which graphitron_join_path_step_rule reads for a written key''s moves.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_join_path_claim', 'path-claim', 'graphitron',
    'One place a path is written, by the declared element it is written on and the type it reaches: one row per field declaration writing @routine or @reference, @referenceFor application, argument and input field writing a path.',
    'For example Store.people with @referenceFor(type: "Staff") is the claim (Store.people, Staff), of kind REFERENCE_FOR.',
@@ -33040,7 +26406,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_result_rule', 'graph-occurrence', 'graphitron',
    'One row the producer result rule computes, in the shape graphitron_occurrence_producer_result stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage inserts this view''s rows for one graph into graphitron_occurrence_producer_result, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_producer_connection', 'graph-occurrence', 'graphitron',
    'A producer whose result is a connection, the connection type it builds and whether it fills that type''s count and facets, each produced from this occurrence''s own facts: one row per connection-producing occurrence.',
    'For example Query.films returning FilmsConnection, which declares totalCount, counts and carries no facets, and a nested type''s connection field has a row per place it is reached.',
@@ -33048,7 +26414,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_connection_rule', 'graph-occurrence', 'graphitron',
    'One row the producer connection rule computes, in the shape graphitron_occurrence_producer_connection stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage inserts this view''s rows for one graph into graphitron_occurrence_producer_connection, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_producer_facet', 'graph-occurrence-facet', 'graphitron',
    'One facet a faceted connection-producing occurrence surfaces from its own filter arguments: one row per such occurrence and facet name.',
    'For example Query.films(filter: FilmFilter) surfaces rating at position 1 through Query.films(filter.rating:), and a second field returning the same connection type with a filter of its own states its own rows.',
@@ -33056,7 +26422,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_facet_rule', 'graph-occurrence-facet', 'graphitron',
    'One row the producer facet rule computes, in the shape graphitron_occurrence_producer_facet stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage inserts this view''s rows for one graph into graphitron_occurrence_producer_facet, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it; its order is counted rather than ranked, no window in a rule view.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it; its order is counted rather than ranked, no window in a rule view.'),
   ('graphitron_occurrence_binding', 'graph-occurrence-binding', 'graphitron',
    'One place an occurrence binds, and what kind of thing it takes there: one row per occurrence and bound place.',
    'For example Film.title binds the column title at public.film, and Query.film(id:), written @nodeId, binds the node identity it unpacks into film_id.',
@@ -33076,7 +26442,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_binding_extraction_rule', 'graph-occurrence-binding', 'graphitron',
    'One row the binding extraction rule computes, in the shape graphitron_occurrence_binding_extraction stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-builds stage inserts this view''s rows for one graph into graphitron_occurrence_binding_extraction, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_call_parameter_written', 'graph-occurrence-call-parameter-fill', 'graphitron',
    'A fill an author wrote for one parameter of one candidate method of one service call: a $session pair, an argument path a pair lands, or a context key.',
    'For example argMapping: "ids: input.ids" on @service at Query.filmsByPath draws an ARGUMENT row landing on Query.filmsByPath(input.ids:).',
@@ -33084,7 +26450,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_parameter_written_rule', 'graph-occurrence-call-parameter-fill', 'graphitron',
    'One row the written fill rule computes, in the shape graphitron_occurrence_call_parameter_written stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage writes this view''s rows for one graph into graphitron_occurrence_call_parameter_written, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_call_parameter_candidate', 'graph-occurrence-call-parameter-candidate', 'graphitron',
    'An argument of a service call a parameter nothing else fills could take by type: one row per producer occurrence, candidate method, open parameter and argument whose list-ness and element type agree, or that are the call''s last open parameter and argument where type cannot tell them apart.',
    'For example a root call whose one argument input is a list of an input object and whose one parameter inputs is a List of a record class pairs the two, and a child call whose source fills its Set of records pairs its one Date argument with its one LocalDate parameter, whatever the two are named.',
@@ -33092,11 +26458,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_parameter_candidate_rule', 'graph-occurrence-call-parameter-candidate', 'graphitron',
    'One row the by-type candidate rule computes, in the shape graphitron_occurrence_call_parameter_candidate stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage writes this view''s rows for one graph into graphitron_occurrence_call_parameter_candidate, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_participant_rule', 'graph-occurrence-participant', 'graphitron',
    'One row the participant rule computes, in the shape graphitron_occurrence_participant stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the graphitron anchor writes this view''s rows for one graph into graphitron_occurrence_participant, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_participant', 'graph-occurrence-participant', 'graphitron',
    'One type an occurrence''s rows may be, and how a row is told apart as it: one row per occurrence whose target is polymorphic and per participant.',
    'For example Query.search, returning Searchable, has Film told apart by its table film and Actor by actor, and Query.content, returning Content, has FilmContent told apart by content_type holding FILM.',
@@ -33104,7 +26470,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_parameter_rule', 'graph-occurrence-call-parameter', 'graphitron',
    'One row the call-parameter rule computes for a service''s call, in the shape graphitron_occurrence_call_parameter stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage writes this view''s rows for one graph into graphitron_occurrence_call_parameter, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_call_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'What fills one parameter of one call: one row per call and parameter position some fill reaches.',
    'For example Query.filmsByPath''s parameter ids takes Query.filmsByPath(input.ids:), and a DSLContext parameter takes the jOOQ context.',
@@ -33212,7 +26578,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_rule', 'graph-occurrence', 'graphitron',
    'One row the occurrence producer rule computes, in the shape graphitron_occurrence_producer stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage inserts this view''s rows for one graph into graphitron_occurrence_producer, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_call', 'graph-occurrence-call', 'graphitron',
    'One call an occurrence makes: one row per occurrence and call, of whatever kind.',
    'For example Query.filmsByPath''s service call is its producer call, and each parameter of FilmService#filmsByIds is filled under it.',
@@ -33232,7 +26598,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_lift_candidate_rule', 'graph-occurrence-lift-candidate', 'graphitron',
    'One row the lift candidate rule computes, in the shape graphitron_occurrence_producer_lift_candidate stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the depth loop inserts this view''s rows for one graph and one depth into graphitron_occurrence_producer_lift_candidate, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_call_candidate', 'graph-occurrence-call-candidate', 'graphitron',
    'One method one call of one occurrence could be: one row per call and candidate method.',
    'For example Query.filmsByPath''s producer call has one candidate, the FilmService#filmsByIds its @service reference names.',
@@ -33240,7 +26606,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_candidate_rule', 'graph-occurrence-call-candidate', 'graphitron',
    'One row the call candidate rule computes, in the shape graphitron_occurrence_call_candidate stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage writes this view''s rows for one graph into graphitron_occurrence_call_candidate, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_call_candidate_fill', 'graph-occurrence-call-candidate-fill', 'graphitron',
    'What fills one parameter of one candidate method of one service call: one row per call, candidate method and parameter position some fill reaches.',
    'For example Query.filmsByPath''s candidate FilmService#filmsByIds has its parameter ids filled by Query.filmsByPath(input.ids:), and a DSLContext parameter by the jOOQ context.',
@@ -33248,7 +26614,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_candidate_fill_rule', 'graph-occurrence-call-candidate-fill', 'graphitron',
    'One row the candidate fill rule computes, in the shape graphitron_occurrence_call_candidate_fill stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage writes this view''s rows for one graph into graphitron_occurrence_call_candidate_fill, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_call_method', 'graph-occurrence-call', 'graphitron',
    'The method one call of one occurrence makes: one row per call that pinned a method.',
    'For example Query.filmsByPath''s producer call makes FilmService#filmsByIds, its one candidate.',
@@ -33256,11 +26622,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_method_rule', 'graph-occurrence-call', 'graphitron',
    'One row the call method rule computes, in the shape graphitron_occurrence_call_method stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage writes this view''s rows for one graph into graphitron_occurrence_call_method, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_call_rule', 'graph-occurrence-call', 'graphitron',
    'One row the call rule computes, in the shape graphitron_occurrence_call stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage inserts this view''s rows for one graph into graphitron_occurrence_call, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_producer_service', 'graph-occurrence', 'graphitron',
    'The call a SERVICE producer makes, its method in graphitron_occurrence_call_method, and, for an instance method, the constructor its object is made with; one row per service producer whose method resolved.',
    'For example Query.titleByFilmIdViaInstance calls SampleInstanceService.titleByFilmId on an object SampleInstanceService(DSLContext) makes.',
@@ -33268,7 +26634,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_service_rule', 'graph-occurrence', 'graphitron',
    'One row the service call rule computes, in the shape graphitron_occurrence_producer_service stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage inserts this view''s rows for one graph into graphitron_occurrence_producer_service, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_producer_node', 'graph-occurrence', 'graphitron',
    'The argument a node fetcher decodes: one row per query-root field returning the Node interface that has an argument named id, or ids where it returns a list.',
    'For example Query.node(id: ID!): Node decodes id, and Query.nodes(ids: [ID!]!): [Node]! decodes ids.',
@@ -33276,7 +26642,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_node_rule', 'graph-occurrence', 'graphitron',
    'One row the node fetcher rule computes, in the shape graphitron_occurrence_producer_node stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage inserts this view''s rows for one graph into graphitron_occurrence_producer_node, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_producer_routine', 'graph-occurrence', 'graphitron',
    'The routine a ROUTINE producer calls, its first @routine with no table before it; one row per routine producer whose routine resolved to one callable.',
    'For example Query.filmsForActor @routine(name: "films_for_actor") calls public.films_for_actor.',
@@ -33284,7 +26650,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_routine_rule', 'graph-occurrence', 'graphitron',
    'One row the routine call rule computes, in the shape graphitron_occurrence_producer_routine stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage inserts this view''s rows for one graph into graphitron_occurrence_producer_routine, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_producer_write', 'graph-occurrence', 'graphitron',
    'The statement a write producer runs: the table it mutates and, for an identifying write, how many rows one input may match; one row per write producer whose table resolved.',
    'For example Mutation.dropFilms @mutation(typeName: DELETE, multiRow: true, table: "film") deletes from film, MANY a key.',
@@ -33328,7 +26694,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_write_rule', 'graph-occurrence', 'graphitron',
    'One row the write call rule computes, in the shape graphitron_occurrence_producer_write stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage inserts this view''s rows for one graph into graphitron_occurrence_producer_write, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_field_handed_class', 'expanded-field', 'graphitron',
    'The class a field''s service or external field hands back: one row per field one of them names a class for.',
    'For example a field whose @service returns a List of FilmRecord hands back FilmRecord, and one whose @externalField''s Field carries a FilmBlurbHolder hands back that class.',
@@ -33444,7 +26810,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_lift_rule', 'graph-occurrence', 'graphitron',
    'One row the lift rule computes, in the shape graphitron_occurrence_lift stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-depths stage inserts this view''s rows for one graph into graphitron_occurrence_lift, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_reader', 'graph-occurrence', 'graphitron',
    'A field occurrence that reads from what its parent holds there, and how: one row per occurrence.',
    'For example Film.blurb.description reads a COLUMN of film''s row, and Query.filmBlurbHolder.blurb.description reads the FilmBlurb its parent hands over through an ACCESSOR.',
@@ -33452,7 +26818,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_reader_rule', 'graph-occurrence', 'graphitron',
    'One row the occurrence reader rule computes, in the shape graphitron_occurrence_reader stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-depths stage inserts this view''s rows for one graph into graphitron_occurrence_reader, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_join_path', 'path-need', 'graphitron',
    'The table a join path reaches: one row per path of kind JOIN.',
    'For example Customer.address reaches address, and Film.title, an empty path, reaches film, where it starts.',
@@ -33477,18 +26843,6 @@ INSERT INTO meta_relation VALUES
    'An @externalField computed at one table its occurrence''s values are rows of: one row per occurrence carrying @externalField and table its values are rows of whose call pinned a method.',
    'For example Film.isEnglish calls FilmExtensions#isEnglish on public.film, and OutboxMessage.payload.eventKind, under a nesting type, calls OutboxExtensions#eventKind on public.outbox, the parent''s row.',
    'The EXPRESSION subtype of graphitron_occurrence_binding and a call subtype at once, as graphitron_occurrence_condition is the second: the method is stated once for every call, in graphitron_occurrence_call_method, and the position the table fills is the call''s TABLE fill in graphitron_occurrence_call_parameter, so this relation carries only what ties the two (the fact model''s same-payload ruling, Alf 2026-11-10). The table is the occurrence''s source table, the parent''s row the manual says the method takes, which for a nesting type is the chain''s anchor. Written by occurrence-bindings with its binding, candidates, call, method and fill, marked and swept by kind.'),
-  ('graphitron_code_reference_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the code reference defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the code-references stage inserts this view''s rows for one graph into graphitron_entry_defect, an @externalField naming FilmFields#helper, which returns a String, giving one CODE_REFERENCE_METHOD_UNFIT row at that reference.',
-   'The defects judging a written reference against the code arm its directive names from, resolved or not, written by the code-references stage that writes graphitron_code_reference, since they judge no occurrence fact.'),
-  ('graphitron_argmapping_landing_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the argMapping landings stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example filter.nope on @routine at Actor.filmsNested gives one ARGMAPPING_PATH_UNRESOLVED row at the mapping string.',
-   'The landings stage''s own defects, decided from the steps and landings it has just written over the occurrences, so a path that lands nowhere is refused by the stage that walked it. Each string''s row is rolled up from its entries in a CTE, the entries being graphitron_argmapping_landing_entry_defect_pair_rule''s rows.'),
-  ('graphitron_call_context_key_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the call-context-keys stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example contextArguments: ["userId", "userId"] on one @service gives one CONTEXT_KEY_DUPLICATE row at each element; brukerId read as a Long by one @service and as a long by another gives one CONTEXT_KEY_TYPE_DISAGREES row at each element.',
-   'The stage''s own defects, decided from the context keys it has just written, so each reads only what is upstream of it and none waits for a later stage''s facts; a key''s type is its parameter''s on the method the code-references stage resolved, read off the classpath. A pair''s defect is rolled up from its entries in a CTE, the entries being graphitron_call_context_key_entry_defect_pair_rule''s rows.'),
   ('graphitron_occurrence_condition_signature', 'occurrence-condition-signature', 'graphitron',
    'The condition method a field occurrence''s table has, and what it takes beside the table and the arguments: one row per occurrence and table the field''s filter compares a term on or a @condition is applied to.',
    'For example Query.films(filter:) gives Query.films on public.film a method taking neither, SessionStore.customersOfPrincipal on public.customer has one taking the session, its condition filling a parameter from $session.principal, and a field with neither has no row.',
@@ -33725,22 +27079,6 @@ INSERT INTO meta_relation VALUES
    'One accessor of the class a graph names as its session handle, under the property name an author writes after $session.',
    'For example a handle record with components brukerId and sokerId draws two rows, and a class offering getTitle and isTitle draws two rows under one name.',
    'Derived from the configured handle row and the class the classpath corpus read, so what $session.<member> may name is a row an author''s binding can be checked against rather than a reflection result only the generator holds. The members are the slots the class declares itself, not the ones it inherits: a jOOQ record handle offers the two accessors its generated class declares, not the Record API beneath them. Kept as one row per accessor, so two accessors for one property are visible as such and the binding that names it is the defect, instead of the class being refused for a member nobody reads.'),
-  ('graphitron_argmapping_pair_entry_defect_pair_rule', 'argmapping-pair-defect', 'graphitron',
-   'One row the argMapping pairs stage''s entry-grain defect rule computes, in the shape graphitron_argmapping_pair_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example brukerId: $session.nope on a handle with no such member gives one SESSION_MEMBER_UNKNOWN row at that entry, its detail nope.',
-   'The session, context and scope sigil rules at the entry, which read the entries, the sites, the code references and the classpath, so the argmapping-pairs stage judges them. The stage''s rule view raises the string''s defect from the same statement in a CTE of its own, a view reading no view, and ArgMappingPairDefects writes these rows under it.'),
-  ('graphitron_call_context_key_entry_defect_pair_rule', 'argmapping-pair-defect', 'graphitron',
-   'One row the call-context-keys stage''s entry-grain defect rule computes, in the shape graphitron_argmapping_pair_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example userId: $context.userId on a @service whose contextArguments also lists userId gives one CONTEXT_KEY_DUPLICATE row at that entry; brukerId: $context.brukerId read as a long where another call reads a Long gives one CONTEXT_KEY_TYPE_DISAGREES row there.',
-   'A $context pair writing a key its call is also given elsewhere, or one filling a parameter of another type than the key fills elsewhere, read off the context keys the call-context-keys stage has just written. The stage''s rule view raises the string''s defect from the same statement in a CTE of its own, and ArgMappingPairDefects writes these rows under it.'),
-  ('graphitron_argmapping_landing_entry_defect_pair_rule', 'argmapping-pair-defect', 'graphitron',
-   'One row the argMapping landings stage''s entry-grain defect rule computes, in the shape graphitron_argmapping_pair_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example filter.nope on @routine at Actor.filmsNested gives one ARGMAPPING_PATH_UNRESOLVED row at that entry, its detail the path.',
-   'A written path that lands under no occurrence of its call, read off the steps and landings the argmapping-landings stage has just written. The stage''s rule view raises the string''s defect from the same statement in a CTE of its own, and ArgMappingPairDefects writes these rows under it.'),
-  ('graphitron_outbox_entry_defect_pair_rule', 'argmapping-pair-defect', 'graphitron',
-   'One row the outbox stage''s entry-grain defect rule computes, in the shape graphitron_argmapping_pair_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example h: $session on an @outbox gives one ARGMAPPING_SOURCE_MISFIT row at that entry, the handle class being no value a payload key carries.',
-   'A source found that cannot fill an @outbox payload key, read off the messages and keys the outbox stage has just written and the landings and values before it. The stage''s rule view raises the string''s defect from the same statement in a CTE of its own, and ArgMappingPairDefects writes these rows under it.'),
   ('graphitron_argmapping_pair_defect', 'argmapping-pair-defect', 'graphitron',
    'One written argMapping entry a rule refuses, under the code that names the rule: the entry-grain detail of the defect graphitron_entry_defect states once for the whole string.',
    'For example brukerId: $session.nope on a handle with no such member is one row reading SESSION_MEMBER_UNKNOWN and the member written, under the string''s one row.',
@@ -33938,46 +27276,22 @@ INSERT INTO meta_relation VALUES
    'One pair of a written argMapping, named by its mapping and the parameter it binds: one row per mapping and parameter.',
    'For example input.ids on @service at Query.filmsByPath is the pair (Query.filmsByPath, service, 0, service, ids).',
    'The pair a reader means when it asks what a call''s parameter is bound to, by the call''s names rather than by where the string sits, so the landing, the steps and the fills key by what was written and an edit above it in the file changes no row. Stored as the target the landing and the steps reference, cascading from the mapping and from the entry, whose position rides along for a defect.'),
-  ('graphitron_argmapping_pair_rule', 'graph-argmapping-pair', 'graphitron',
-   'One row the argMapping pair rule computes, in the shape graphitron_argmapping_pair stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_argmapping_pair, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_argmapping_site', 'graph-argmapping-site', 'graphitron',
    'Where one written argMapping sits: the directive and its repeat, the element it is written on, the code reference it is a field of and the path element that reference sits in.',
    'For example @reference(path: [{table: "film", condition: {className: "no.example.Conditions", method: "byActor", argMapping: "actorId: id"}}]) on Actor.films sits under reference at ordinal 0, on Actor.films, in the condition''s reference, at step 0.',
    'What a reader of the pair relation needs to know about a mapping and the string does not say. The decode the pair relation replaces carried it as one site literal welding the directive, the element kind and the path step together, and a reader filtered on nine spellings of it; these are the parts. Each is a fixed hop through keys the transcription declares, the holder of a value being its applied argument at any depth. Stored rather than left a view because every reader of a mapping joins it into a stack of views of its own, and H2 climbed it again inside each: the argMapping key-projection relations ran an order of magnitude slower over the view than over this table. The code reference is what the method a mapping binds into is resolved through, graphitron_code_reference holding it, so no reader matches a method by name again.'),
-  ('graphitron_argmapping_site_rule', 'graph-argmapping-site', 'graphitron',
-   'One row the climb from a written argMapping to where it sits computes, in the shape graphitron_argmapping_site stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_argmapping_site, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the anchor step that runs it, on the terms every stage rule is kept on: the EXCEPT between this view and the table it fills stays runnable for as long as both exist.'),
   ('graphitron_service_holder', 'graph-field', 'graphitron',
    'The constructor that makes the object an instance @service method runs on: one row per service producer whose method is an instance method and whose class has a buildable constructor, the widest.',
    'For example Query.title @service(service: {className: "SampleInstanceService", method: "titleByFilmId"}) is made by SampleInstanceService(DSLContext).',
    'What the service call reads to make its object, where the generator reflected on the class to choose. Keyed by the producer, since each call makes its own object, and keyed into code_constructor so that a constructor gone from the classpath takes it along. Stored rather than read through the rule because the call that reads it is emitted per field and the rule climbs the producer, the method and every constructor of the class. A class with no buildable constructor has no row; SERVICE_HOLDER_UNBUILDABLE says so.'),
-  ('graphitron_service_holder_rule', 'graph-field', 'graphitron',
-   'One row the holder rule computes, in the shape graphitron_service_holder stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron assembly inserts this view''s rows for one graph into graphitron_service_holder, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_call_context_key', 'sdl-context-key-writing', 'graphitron',
    'One context key written for one parameter of one call, at the place it was written: a $context pair, or a contextArguments element read as the pair naming its own parameter.',
    'For example contextArguments: ["tenantId"] on a @service fills the parameter tenantId of the method its service names with the value the request context carries under tenantId.',
    'What a call''s parameter row reads where a context value fills it, and what decides whether the context can fill a parameter at all. contextArguments is the pair naming its own parameter, so both spellings are one fact here and nothing downstream knows which was written. Keyed by the code reference as written rather than by the method it resolves to, because a key is written whether or not the method is found. Stored rather than read through the rule because its readers join it into the fill and constructor rules, and the climb from a contextArguments element to its reference crosses five relations. Every writing is a row, so the fill and the duplicate defect read one relation and cannot disagree about what was written; a parameter written twice is not written_once on either row: which of the two to believe is not the store''s to pick, and CONTEXT_KEY_DUPLICATE says so where each was written.'),
-  ('graphitron_call_context_key_rule', 'sdl-context-key-writing', 'graphitron',
-   'One row the context-key rule computes, in the shape graphitron_call_context_key stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_call_context_key, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the anchor step that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_argmapping_step', 'graph-argmapping-pair-call-step', 'graphitron',
    'One segment a written argMapping path consumes under one occurrence of its call, and the occurrence it reaches.',
    'For example filter.minLength on @routine at Actor.filmsNested reaches Actor.filmsNested(filter:) at 1 and Actor.filmsNested(filter.minLength:) at 2.',
    'The path taken a name at a time over the occurrences, one keyed join per name on their parent and name, which is what lets the landing and the defect telling a misspelt name from a cycle read the same steps. Stored rather than a recursive view, because H2 evaluates a recursive view whole, every graph''s paths with it, before a reader''s graph reaches it; written a count at a time, so each statement is over one graph''s rows, and it ends because each step consumes a name, whatever the input types do.'),
-  ('graphitron_argmapping_step_head_rule', 'graph-argmapping-pair-call-step', 'graphitron',
-   'One head step the argMapping step rule computes, in the shape graphitron_argmapping_step stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron assembly inserts this view''s rows for one graph into graphitron_argmapping_step at 1, before the next steps.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
-  ('graphitron_argmapping_step_next_rule', 'graph-argmapping-pair-call-step', 'graphitron',
-   'One next step the argMapping step rule computes from a stored step, in the shape graphitron_argmapping_step stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron assembly inserts this view''s rows for one graph and one count into graphitron_argmapping_step, a count at a time.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it. It reads the stored steps rather than itself, so the graph a writer pins reaches every join.'),
   ('graphitron_argmapping_landing_key_column', 'graph-argmapping-pair-call-node', 'graphitron',
    'The key column a written argMapping path projects out of the node id it lands on: one row per landing and node binding it projects from.',
    'For example filmId: pick.languageRef.language_id under Query.filmsByOptionalLanguage takes position 0 of the language node''s key, language_id.',
@@ -33989,15 +27303,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_parameter_pair_rule', 'graph-occurrence-call-parameter', 'graphitron',
    'One row the fill pair rule computes, in the shape graphitron_occurrence_call_parameter_pair stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-producers stage writes this view''s rows for one graph into graphitron_occurrence_call_parameter_pair after the fills, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_argmapping_landing', 'graph-argmapping-pair-call', 'graphitron',
    'Where one written argMapping entry''s argument path lands under one occurrence of its call: one row per entry and call occurrence whose path resolves.',
    'For example input.ids on @service at Query.filmsByPath lands on Query.filmsByPath(input.ids:).',
    'Where an author''s argument path goes, stated once per place its call is reached and nothing more: what the landing is, a column, a table or a node identity, is its occurrence''s own binding, so a reader joins the occurrence rather than finding a copy here. It replaces the candidate set, which enumerated every path an author might write at every coordinate to serve the few written. A path that does not land has no row and a defect at its mapping string.'),
-  ('graphitron_argmapping_landing_rule', 'graph-argmapping-pair-call', 'graphitron',
-   'One row the argMapping landing rule computes, in the shape graphitron_argmapping_landing stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron assembly inserts this view''s rows for one graph into graphitron_argmapping_landing, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_ast_argmapping_pair_entry', 'sdl-argmapping-pair', 'graphitron',
    'One entry of an argMapping as one document wrote it: at this position in this mapping, this parameter is bound to this.',
    'For example argMapping: "customerId: input.customerId, session: $session" gives two rows, customerId bound to input.customerId at position 0 and session to $session at 1.',
@@ -34026,10 +27336,6 @@ INSERT INTO meta_relation VALUES
    'One member a polymorphic @nodeId''s defect names: one row per defect and member.',
    'For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws a NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect with an Actor row under it.',
    'One defect per defect, its members a relation beneath it: a verdict about each member of a container is one defect at the @nodeId the author edits, and the members it names are a set. Keyed by the defect and the member, with a foreign key to the defect, so a swept defect takes the rows with it.'),
-  ('graphitron_entry_defect_member_rule', 'entry-defect-member', 'graphitron',
-   'One member a @discriminate''s defect names, in the shape graphitron_entry_defect_member stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a @discriminate interface whose member Missing carries no @discriminator draws a DISCRIMINATOR_MISSING row naming Missing.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms; the entry defect rule reads it for the two per-member codes of a @discriminate, so one statement says which members a defect names.'),
   ('graphitron_occurrence_build_entry_defect_member_rule', 'entry-defect-member', 'graphitron',
    'One member a polymorphic @nodeId''s defect names, in the shape graphitron_entry_defect_member stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example a union of two node types whose @nodeId lands on a parameter taking one of their records draws a NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER row for the other.',
@@ -34049,7 +27355,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_entry_defect_parameter_rule', 'entry-defect-parameter', 'graphitron',
    'One call parameter a parameter defect names, under the defect: one row per defect, occurrence, call and position.',
    'For example a @condition on a field returning a union of customer and staff whose method leaves name unfilled is one PARAMETER_UNFILLED defect at the condition with a row for each table''s call.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms; the entry defect rule reads it for the three parameter codes, so one statement says where a defect is and which parameters it names. A defect''s key is its position and code, so the calls one directive makes, under several fields or for several tables, are named here rather than packed into the detail string.'),
+   'The rule, kept in the catalog rather than in the stage that runs it; the entry defect rule reads it for the three parameter codes, so one statement says where a defect is and which parameters it names. A defect''s key is its position and code, so the calls one directive makes, under several fields or for several tables, are named here rather than packed into the detail string.'),
   ('graphitron_entry_defect_table', 'entry-defect-table', 'graphitron',
    'One table a defect names: one row per defect and candidate table.',
    'For example @table(name: "note") where multischema_a and multischema_b both declare note draws a TABLE_AMBIGUOUS defect with a row for each.',
@@ -34061,11 +27367,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_build_entry_defect_column_rule', 'entry-defect-column', 'graphitron',
    'One row the build defect column rule computes, in the shape graphitron_entry_defect_column stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example occurrence-builds inserts this view''s rows for one graph into graphitron_entry_defect_column, renamed_getter_draft.description under the VALIDATION_COLUMN_UNCHECKED at Mutation.saveDrafts.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: it reads what the defect''s own arm reads, so the columns are the defect''s and no others.'),
-  ('graphitron_entry_defect_table_rule', 'entry-defect-table', 'graphitron',
-   'One table a defect names, in the shape graphitron_entry_defect_table stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a TABLE_AMBIGUOUS defect whose spelling two schemas answer draws a row for each schema''s table.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the defect''s own detail is the spelling it matched, so the candidates are read from the defect rather than resolved a second time.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: it reads what the defect''s own arm reads, so the columns are the defect''s and no others.'),
   ('graphitron_entry_defect_path_step', 'entry-defect-path-step', 'graphitron',
    'One @routine a field''s written path steps through, under the claim defect it conflicts in: one row per defect and step.',
    'For example a field carrying @service and a @routine below a root without @splitQuery draws a CLAIMS_CONFLICT with a SERVICE claim and this row for the routine.',
@@ -34081,51 +27383,23 @@ INSERT INTO meta_relation VALUES
   ('graphitron_outbox_key', 'outbox-message-key', 'graphitron',
    'One key of one @outbox message''s payload, as the parameter of the message''s call it is, by what fills it.',
    'For example @outbox(argMapping: "filmId: $result.id, title: in.title") on Mutation.createFilm gives two keys, filmId filled by the result''s node id and title by the argument path in.title, and a configured common payload entry adds its own key to every message.',
-   'A message is a call its field''s occurrence makes, and a key the parameter of it a fill reaches, in graphitron_occurrence_call_parameter''s vocabulary: an argument or a $result path lands under the occurrence as a service''s argument path does, and the key reads its landing''s binding, a column or a node id table-side and a member''s value object-side, rather than walking the result again. A key no fill reaches has no row and is a defect at its @outbox. Written by the outbox stage from graphitron_outbox_key_rule, marked and swept; read by OutboxQuery and the outbox''s defects.'),
-  ('graphitron_outbox_key_rule', 'outbox-message-key', 'graphitron',
-   'One row the outbox key rule computes, in the shape graphitron_outbox_key stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the outbox stage inserts this view''s rows for one graph into graphitron_outbox_key, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads.'),
+   'A message is a call its field''s occurrence makes, and a key the parameter of it a fill reaches, in graphitron_occurrence_call_parameter''s vocabulary: an argument or a $result path lands under the occurrence as a service''s argument path does, and the key reads its landing''s binding, a column or a node id table-side and a member''s value object-side, rather than walking the result again. A key no fill reaches has no row and is a defect at its @outbox. Written by the outbox stage from graphitron_outbox_key''s rule, marked and swept; read by OutboxQuery and the outbox''s defects.'),
   ('graphitron_outbox_message', 'outbox-message', 'graphitron',
    'One @outbox message: one application of @outbox on a field, the message the field''s call writes on the outcome the application names, when it succeeds or when it fails.',
    'For example @outbox(event: "FilmCreated") on Mutation.createFilm is the SUCCESS message at ordinal 0 of Mutation.createFilm, with the event FilmCreated, and an @outbox(on: ERROR) beside it the ERROR message at ordinal 1, with the event Mutation.createFilm.failed.',
-   'The application stated once as the message it is, so the outbox''s rules and its emitter read a row rather than joining the application, the field element and the decoded entry again, which the outbox views did three times over. Keyed by the application, the field and the repeat, since a message is what was written, so one written on a field no query reaches is still a message and its defects still land at its position; the field''s occurrence is referenced where there is one, the call whose producer writes the message, which is how placement is judged against the occurrence model rather than against a field-keyed producer. Written by the outbox stage from graphitron_outbox_message_rule, marked and swept.'),
-  ('graphitron_outbox_message_rule', 'outbox-message', 'graphitron',
-   'One row the outbox message rule computes, in the shape graphitron_outbox_message stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the outbox stage inserts this view''s rows for one graph into graphitron_outbox_message, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads.'),
+   'The application stated once as the message it is, so the outbox''s rules and its emitter read a row rather than joining the application, the field element and the decoded entry again, which the outbox views did three times over. Keyed by the application, the field and the repeat, since a message is what was written, so one written on a field no query reaches is still a message and its defects still land at its position; the field''s occurrence is referenced where there is one, the call whose producer writes the message, which is how placement is judged against the occurrence model rather than against a field-keyed producer. Written by the outbox stage from graphitron_outbox_message''s rule, marked and swept.'),
   ('graphitron_tenant_column', 'graph-tenant-column', 'graphitron',
    'One catalog table of one graph that carries the configured tenant column, naming the column it carries.',
    'For example <tenantColumn>film_id</tenantColumn> gives public.film and public.film_actor a row each, naming film_id, and public.language none.',
-   'Which tables live in the per-tenant databases, stated once so a tenant slot, a call''s route and the entity dispatch each join a row rather than matching the configured name against the catalog again. Derived from the configuration and the catalog, both read before the graphitron gatherer anchors, through the graph''s own sources so a sibling graph''s tables never answer, with the store''s one column-match fold. The Java type is not copied: a reader joins sql_column for it. Written by the tenant-columns stage from graphitron_tenant_column_rule, marked and swept.'),
-  ('graphitron_tenant_column_rule', 'graph-tenant-column', 'graphitron',
-   'One row the tenant column rule computes, in the shape graphitron_tenant_column stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the tenant-columns stage inserts this view''s rows for one graph into graphitron_tenant_column, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads.'),
+   'Which tables live in the per-tenant databases, stated once so a tenant slot, a call''s route and the entity dispatch each join a row rather than matching the configured name against the catalog again. Derived from the configuration and the catalog, both read before the graphitron gatherer anchors, through the graph''s own sources so a sibling graph''s tables never answer, with the store''s one column-match fold. The Java type is not copied: a reader joins sql_column for it. Written by the tenant-columns stage from graphitron_tenant_column''s rule, marked and swept.'),
   ('graphitron_outbox_target', 'graph-outbox', 'graphitron',
    'The outbox table of one graph, resolved: the table the configuration names and the columns its two roles land in, the event''s type and its payload.',
    'For example <outbox><table>outbox</table></outbox> over a table with a primary key, a type and a payload column, and defaults for its other columns gives one row naming it and the two columns; a configuration that resolves to no one such table has no row and is a defect at each @outbox.',
-   'Stored by the outbox stage from graphitron_outbox_target_rule, one row per graph, so its readers, the outbox defects and OutboxQuery, read a row rather than resolving the configuration against the catalog again. A view over the configuration and the catalog, both read before the graphitron gatherer anchors, so the rule is stated once and nothing stores its answer: one row per graph, the key the configuration already has. The table resolves through the graph''s own sources, so a sibling graph''s tables never answer, and an unqualified name must be unambiguous. A role the configuration does not bind takes its own name. A message is a business event, so graphitron fills its type and its payload and nothing else: the table needs a primary key, which is the id a consumer drops a second delivery by, and every other NOT NULL column needs a default, the event''s id and timestamp being the database''s to fill. Routing and keying are the relay''s.'),
-  ('graphitron_outbox_target_rule', 'graph-outbox', 'graphitron',
-   'One row the outbox target rule computes, in the shape graphitron_outbox_target stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the outbox stage inserts this view''s rows for one graph into graphitron_outbox_target, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads.'),
+   'Stored by the outbox stage from graphitron_outbox_target''s rule, one row per graph, so its readers, the outbox defects and OutboxQuery, read a row rather than resolving the configuration against the catalog again. A view over the configuration and the catalog, both read before the graphitron gatherer anchors, so the rule is stated once and nothing stores its answer: one row per graph, the key the configuration already has. The table resolves through the graph''s own sources, so a sibling graph''s tables never answer, and an unqualified name must be unambiguous. A role the configuration does not bind takes its own name. A message is a business event, so graphitron fills its type and its payload and nothing else: the table needs a primary key, which is the id a consumer drops a second delivery by, and every other NOT NULL column needs a default, the event''s id and timestamp being the database''s to fill. Routing and keying are the relay''s.'),
   ('graphitron_outbox_routine_target', 'graph-outbox', 'graphitron',
    'The outbox routine of one graph, resolved: the procedure or function the configuration names and the parameter each role lands in.',
    'For example <outbox><function>outbox_emit</function></outbox> over a routine taking type and payload gives one row naming it and the two positions; a configuration that resolves to no one such routine has no row and is a defect at each @outbox.',
-   'Stored by the outbox stage from graphitron_outbox_routine_target_rule, one row per graph, as the table target is. Derived from the configuration and the catalog, as the table target is, and beside it: a graph configures one or the other. The routine resolves through the graph''s own sources and must be one the catalog has no table for, since it is called through its Configuration-first method; an unqualified name must be unambiguous. A role answers to the parameter whose name, underscores and case aside, the configuration binds it to, else to the role''s own name, and every parameter must answer to a role.'),
-  ('graphitron_outbox_routine_target_rule', 'graph-outbox', 'graphitron',
-   'One row the outbox routine target rule computes, in the shape graphitron_outbox_routine_target stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the outbox stage inserts this view''s rows for one graph into graphitron_outbox_routine_target, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads.'),
-  ('graphitron_minted_key_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the minted-keys stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example an @issue in a graph with no federation @link gives one VOUCHER_WITHOUT_FEDERATION_LINK row at the @issue.',
-   'Owned by the stage that already reads the federation link for the keys it mints, so "this graph is federated" is read in one place for the key and the refusal alike.'),
-  ('graphitron_argmapping_pair_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the argMapping pairs stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example $tenant written in a @condition''s argMapping gives one TENANT_SITE_UNSUPPORTED row at the mapping, its detail condition.',
-   'The pairs stage''s own defects, decided from the entries, the sites, the code references and the classpath, all read before it, so a sigil a site does not read, or one naming what the graph does not offer, is refused where the pairs are first named. The sigil codes are rolled up from their entries in a CTE, the entries being graphitron_argmapping_pair_entry_defect_pair_rule''s rows.'),
+   'Stored by the outbox stage from graphitron_outbox_routine_target''s rule, one row per graph, as the table target is. Derived from the configuration and the catalog, as the table target is, and beside it: a graph configures one or the other. The routine resolves through the graph''s own sources and must be one the catalog has no table for, since it is called through its Configuration-first method; an unqualified name must be unambiguous. A role answers to the parameter whose name, underscores and case aside, the configuration binds it to, else to the role''s own name, and every parameter must answer to a role.'),
   ('graphitron_occurrence_binding_tenant', 'graph-occurrence-binding', 'graphitron',
    'The call an argument or input field names the tenant of, as an author wrote it: one row per value occurrence and call.',
    'For example argMapping: "$tenant: input.org" on Mutation.rate binds Mutation.rate(input.org:) to the tenant of Mutation.rate''s producer call, and input.org written @tenant binds it the same way.',
@@ -34222,86 +27496,6 @@ INSERT INTO meta_relation VALUES
    'One row the occurrence-routes stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example a root @service handed a DSLContext under a tenant column, naming no tenant in its arguments, gives one UNROUTED_SERVICE_CALL row at the field.',
    'The stage''s own defects, read off the stored connection''s absence as the stage''s last statement, so every root service call and routine write of a tenanted graph has a route or a defect, and the route is decided once.'),
-  ('graphitron_root_field_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the root field defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example anchor inserts this view''s rows for one graph into graphitron_entry_defect, a read surface written on a write giving one READ_SURFACE_ON_WRITE row at its site.',
-   'What a root field''s directives state that it cannot be: a chain headed by several routines, a read surface on a write, a root path with nothing to depart from, a subscription field, an upsert. A family of the anchor stage beside its other rules, so no rule nests a union deeper than seven.'),
-  ('graphitron_discriminator_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the discriminator defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example anchor inserts this view''s rows for one graph into graphitron_entry_defect, a @discriminator value two members of one discriminated container write giving one DISCRIMINATOR_DUPLICATE row at each application.',
-   'A @discriminator no discriminated container reads, or whose value two of its members write. A family of the anchor stage beside its other rules, so no rule nests a union deeper than seven.'),
-  ('graphitron_anchor_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the anchor stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a second @referenceFor naming Staff on one declaration gives one REFERENCE_FOR_DUPLICATE_TYPE row at that application, detail Staff.',
-   'The anchor stage''s own defects, decided from the transcription, the decoded entries, the classpath reading and the graph''s sources alone, none of which a graphitron stage writes, so they are raised by the phase''s first stage and wait for no later stage''s facts. Its root field and discriminator families have rules of their own beside it, so no rule nests a union deeper than seven.'),
-  ('graphitron_macro_expansion_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the macro-expansion stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a mutation field returning [Film] @asConnection with a @routine gives one CONNECTION_RETURN row at its @routine.',
-   'The stage''s own defects, read off the expanded schema it has just written, its fields, connections, carriers and arguments, so a rule judging only those is raised where they are written rather than after the whole anchor phase.'),
-  ('graphitron_table_type_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the table-types stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a @discriminate on an interface whose @table did not resolve gives one DISCRIMINATE_WITHOUT_TABLE row at the @discriminate.',
-   'The table-types stage''s own defects, decided from the transcription, the capture entries, the catalog and the bindings the stage has just written, so each reads only what is upstream of it and none waits for a later stage''s facts. Its write and outcome families have rules of their own beside it, so no rule nests a union deeper than seven.'),
-  ('graphitron_node_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the nodes stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example Actor and Film both answering to the type id Shared give one NODE_TYPE_ID_SHARED row at each one''s @table.',
-   'The nodes stage''s own defects, read off the nodes the stage has just written, so a shared type id is raised where the ids are resolved rather than at the anchor phase''s end.'),
-  ('graphitron_directive_application_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the directive-applications stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a @mutation written with no typeName gives one MUTATION_WITHOUT_VERB row at the @mutation.',
-   'The stage''s own defects, read off the applications it has just written across the expanded schema, so a rule judging an application is raised where the application is written.'),
-  ('graphitron_federation_vocabulary_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the federation-vocabulary stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example types Film and FILM in one graph give one TYPE_NAME_CASE_COLLISION row at each declaration.',
-   'The stage''s own defects, read off graphitron_type once the federation types this stage writes have joined the ones macro expansion wrote, which is the first point every type the generator writes a file for is known.'),
-  ('graphitron_node_legacy_key_shape_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the node-legacy-key-shapes stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example an InventoryItem whose legacyKeyColumns leave out its current key column inventory_id gives one NODE_LEGACY_KEY_MISSES_KEY_COLUMN row at its @node, naming inventory_id.',
-   'The stage''s own defects, placing the verdicts it has just written into graphitron_node_legacy_key_defect, so the rules are evaluated once, in the stage, and raised there.'),
-  ('graphitron_binding_claim_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the binding-claims stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a bare @nodeId on a field of an object type that is no node, with no @reference, gives one NODE_ID_CONTAINING_TYPE_NOT_NODE row at the @nodeId.',
-   'The stage''s own defects, judging each @nodeId and each node''s own id against the binding claims it has just written, so each reads only what is upstream of it.'),
-  ('graphitron_spelled_table_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the spelled-tables stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a @table naming a table two schemas declare gives one TABLE_AMBIGUOUS row at the @table.',
-   'The stage''s own defects, judging each written table name against the resolution it has just written, so each reads only what is upstream of it.'),
-  ('graphitron_path_claim_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the path-claims stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a field carrying both @service and @externalField gives one CLAIMS_CONFLICT row at the field''s declaration.',
-   'The stage''s own defects, decided from the path claims it has just written beside every claim the claim stages wrote before it, so each reads only what is upstream of it.'),
-  ('graphitron_write_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the write defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example fetchers inserts this view''s rows for one graph into graphitron_entry_defect, a write whose return and re-reading fields are on different tables giving one WRITE_TABLES_DISAGREE row at its @mutation.',
-   'What a write and the fields reading what it hands back cannot do: a service owning its transaction off a root mutation field, a member read off a write''s keys, a re-read of deleted rows, tables that disagree. A family of the fetchers stage beside its other rules, so no rule nests a union deeper than seven.'),
-  ('graphitron_outcome_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the outcome defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example fetchers inserts this view''s rows for one graph into graphitron_entry_defect, a type with two errors fields giving one MULTIPLE_ERRORS_FIELDS row at the first.',
-   'An outcome''s errors fields and its other fields, and a checked exception no handler of the field catches. A family of the fetchers stage beside its other rules, so no rule nests a union deeper than seven.'),
-  ('graphitron_fetcher_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the fetchers stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example an UPDATE @mutation @asConnection gives one CONNECTION_RETURN row at its @mutation, and a query root field with neither a producer nor a reader one FIELD_WITHOUT_FETCHER row at its declaration.',
-   'The stage''s own defects, decided from the producers, readers, errors fields, outcomes and results it has just written, so each reads only what is upstream of it and none waits for a later stage''s facts.'),
-  ('graphitron_voucher_field_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the voucher field defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example vouchers inserts this view''s rows for one graph into graphitron_entry_defect, a vouched-for field named twice giving one VOUCHER_VOUCHED_FOR_REPEATED row at the marker.',
-   'The fields a voucher vouches for or carries: none, one named twice, one the accepting type does not declare, a member the voucher cannot carry as one scalar read off a column. A family of the vouchers stage beside its other rules, so no rule nests a union deeper than seven.'),
-  ('graphitron_voucher_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the voucher stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example an @issue whose vouchesFor names a field the type does not declare gives one VOUCHER_VOUCHED_FOR_NOT_ABSORBED row at the @issue.',
-   'The voucher stage''s own defects, decided from the transcription, the capture entries, the membership and what the stage has just written, so each reads only what is upstream of it and none waits for a later stage''s facts. Its voucher field family has a rule of its own beside it, so no rule nests a union deeper than seven.'),
-  ('graphitron_entity_key_vouched_for_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the entity key vouched-for defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example entity-key-alternatives inserts this view''s rows for one graph into graphitron_entry_defect, a vouched-for field reading no column of the accepting type''s own table giving one VOUCHER_VOUCHED_FOR_NOT_A_COLUMN row at the @accept.',
-   'What an @accept vouches for: a field reading no column of the accepting type''s table, vouched-for values of another shape than the graph''s other @accept, a connection below it not generated. A family of the entity-key-alternatives stage beside its other rules, so no rule nests a union deeper than seven.'),
-  ('graphitron_entity_key_accept_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the entity key accept defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example entity-key-alternatives inserts this view''s rows for one graph into graphitron_entry_defect, an @accept leaving key: out where the type has two authored resolvable keys giving one VOUCHER_ACCEPT_KEY_AMBIGUOUS row at the @accept.',
-   'An @accept''s vouchers and the key they resolve the type by: none, several, nested or unknown. A family of the entity-key-alternatives stage beside its other rules, so no rule nests a union deeper than seven.'),
-  ('graphitron_entity_key_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the entity key stage''s entry-defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a @key(fields: "titel") on a film type whose table has no such column gives one KEY_FIELD_NOT_A_COLUMN row at the @key.',
-   'The entity key stage''s own defects, judged from how each key field binds at its entity''s table, which the occurrence bindings state, so the rule reads stored bindings rather than the classified fields the refusals were once made from. Its @accept family has a rule of its own beside it, so no rule nests a union deeper than seven.'),
   ('graphitron_occurrence_member_fill_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
    'One row the member fill defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example occurrence-builds inserts this view''s rows for one graph into graphitron_entry_defect, two input fields filling one member of one object giving one MEMBER_FILLED_TWICE row at the second.',
@@ -34350,10 +27544,6 @@ INSERT INTO meta_relation VALUES
    'One row the routine write defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example occurrence-depth-defects inserts this view''s rows for one graph into graphitron_entry_defect, a Mutation @routine whose record field is lifted along no path out of the function''s result giving one ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED row at the field.',
    'The routine writes refused or not generated yet: a path fanning out, a plural write with no order or an order that is not a column, and the shapes the emitter does not render. A family of the occurrence-depth-defects stage beside its occurrence rule, so no rule nests a union deeper than seven.'),
-  ('graphitron_field_target_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
-   'One row the field target defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the field-targets stage inserts this view''s rows for one graph into graphitron_entry_defect, a @lookupKey on an argument of a field returning a connection giving one LOOKUP_KEY_ON_CONNECTION row at the application.',
-   'Raised at field-targets because what it judges is the field targets, which that stage is the first to hold: a defect is raised by the first stage holding its facts (Alf, 2026-11-13). A @referenceFor''s placement is judged here and not at anchor for the same reason: whether its field returns a union or an interface with no table of its own is the field''s target, unwrapped from a connection, and the target''s table binding, which the anchor stage does not yet hold.'),
   ('graphitron_occurrence_lookup_key_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
    'One row the lookup key defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-lookup-keys stage inserts this view''s rows for one graph into graphitron_entry_defect, a @lookupKey on an argument of a field returning a connection giving one LOOKUP_KEY_ON_CONNECTION row at the application.',
@@ -34365,7 +27555,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_lookup_key_rule', 'occurrence-lookup-key', 'graphitron',
    'One row the lookup key rule computes, in the shape graphitron_occurrence_lookup_key stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-lookup-keys stage inserts this view''s rows for one graph into graphitron_occurrence_lookup_key, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_input_order', 'graph-occurrence', 'graphitron',
    'One producer owing its answer in the order of its input, a plural identifying field: one row per producing occurrence answering one item per element of a list argument.',
    'For example Query.filmsByKey(film_id: [Int!] @lookupKey) owes its films in the order of film_id, declared by LOOKUP_KEY, and Mutation.createFilms(in: [FilmInput!]!) in the order of in, by WRITE_SHAPE.',
@@ -34373,7 +27563,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_input_order_rule', 'graph-occurrence', 'graphitron',
    'One row the input order rule computes, in the shape graphitron_occurrence_input_order stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-lookup-keys stage inserts this view''s rows for one graph into graphitron_occurrence_input_order, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order', 'order', 'graphitron',
    'One order read against one table: one row per written @defaultOrder, @order or @index and table its names resolve against, and one per table whose primary key a list with no @defaultOrder falls back to, whichever occurrences read it.',
    'For example FilmSort.TITLE read against public.film is one order however many fields take FilmSort, and Query.films and Query.filmRows with no @defaultOrder both read the one order film_pkey of public.film.',
@@ -34381,7 +27571,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_order_rule', 'order', 'graphitron',
    'One row the order rule computes, in the shape graphitron_order stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order_index', 'order', 'graphitron',
    'The database index an order sorts by: one row per INDEX order and table it is read against.',
    'For example Film.actorsByIndex reads public.actor by default in the order of its index idx_actor_last_name.',
@@ -34389,7 +27579,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_order_index_rule', 'order', 'graphitron',
    'One row the order index rule computes, in the shape graphitron_order_index stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order_index, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_order', 'occurrence-order', 'graphitron',
    'One order a table-bound list or connection can be read in: one row per field occurrence, table it reads, and order, the default and each choice its @orderBy argument offers.',
    'For example Query.films reads public.film by default in primary-key order, and with an @orderBy over FilmSort also in each of FilmSort.TITLE and FilmSort.FILM_ID.',
@@ -34397,7 +27587,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_order_rule', 'occurrence-order', 'graphitron',
    'One row the order rule computes, in the shape graphitron_occurrence_order stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_occurrence_order, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order_sort_key', 'order-sort-key', 'graphitron',
    'One key an order sorts by: one row per order, table it is read against, and position in it, the supertype of the column a key reads.',
    'For example Query.films ordered by its default sorts by film_id ascending at position 0, a COLUMN key.',
@@ -34405,7 +27595,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_order_sort_key_rule', 'order-sort-key', 'graphitron',
    'One row the sort key rule computes, in the shape graphitron_order_sort_key stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order_sort_key, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_identifying_key_column', 'occurrence-identifying-key', 'graphitron',
    'One column of one key identifying a row of the one table a looked-up single child reads: one row per occurrence, table, key and position in the key.',
    'For example Film.language looked up by its keys reads public.language, identified by language_pkey''s language_id.',
@@ -34413,7 +27603,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_identifying_key_column_rule', 'occurrence-identifying-key', 'graphitron',
    'One row the identifying key column rule computes, in the shape graphitron_occurrence_identifying_key_column stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_occurrence_identifying_key_column, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order_completion', 'order-sort-key', 'graphitron',
    'One row-key column an order is completed with after its written keys, so the order identifies a row: one row per order, table it is read against, and position in the row key.',
    'For example FilmSort.TITLE read against public.film is completed with film_id, ascending as title is, however many fields read it.',
@@ -34421,7 +27611,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_order_completion_rule', 'order-sort-key', 'graphitron',
    'One row the order completion rule computes, in the shape graphitron_order_completion stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order_completion, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order_sort_key_hop', 'order-sort-key-hop', 'graphitron',
    'One hop of a sort key''s path: one row per sort key and hop, the foreign key its element names, the way it runs, the tables it joins and whether it reaches one row.',
    'For example Store.films ordered by the name of each film''s original language hops once, forward along film_original_language_id_fkey from film to language, to-one.',
@@ -34429,7 +27619,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_order_sort_key_hop_rule', 'order-sort-key-hop', 'graphitron',
    'One row the sort key hop rule computes, in the shape graphitron_order_sort_key_hop stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph and one hop into graphitron_order_sort_key_hop, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order_sort_key_landing', 'order-sort-key', 'graphitron',
    'The table a PATH sort key''s whole path lands on: one row per such key whose every element is a to-one hop and none carries a condition.',
    'For example Store.films ordered by the name of each film''s original language lands on public.language.',
@@ -34437,7 +27627,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_order_sort_key_landing_rule', 'order-sort-key', 'graphitron',
    'One row the sort key landing rule computes, in the shape graphitron_order_sort_key_landing stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order_sort_key_landing, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order_sort_key_column', 'order-sort-key', 'graphitron',
    'The column a sort key reads: one row per COLUMN key, a column of the list''s own table, and per PATH key whose path resolves, the column where it lands.',
    'For example Query.films ordered by its default reads film_id of public.film at position 0.',
@@ -34445,7 +27635,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_order_sort_key_column_rule', 'order-sort-key', 'graphitron',
    'One row the sort key column rule computes, in the shape graphitron_order_sort_key_column stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order_sort_key_column, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_node_id_carried', 'occurrence-node-id-key', 'graphitron',
    'The column a node id''s key position is carried back to on the table its path departs: one row per node id occurrence, node table and key position whose one foreign-key step pairs it.',
    'For example Query.customersByKey(key.store:), a Store id under a customer list, carries the store key at position 0 back to the customer table''s own foreign-key column.',
@@ -34457,7 +27647,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_sort_enum_rule', 'expanded-type', 'graphitron',
    'One row the sort enum rule computes, in the shape graphitron_sort_enum stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_sort_enum, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_order_input', 'expanded-type', 'graphitron',
    'The input type an @orderBy argument takes, as it shapes the argument: one row per such type with one sort enum field and one direction field.',
    'For example FilmOrderBy picks an order by its field FilmOrderBy.field and its direction by FilmOrderBy.direction.',
@@ -34465,7 +27655,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_order_input_rule', 'expanded-type', 'graphitron',
    'One row the order input rule computes, in the shape graphitron_order_input stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the occurrence-orderings stage inserts this view''s rows for one graph into graphitron_order_input, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
+   'The rule, kept in the catalog rather than in the stage that runs it: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_occurrence_read_order_entry_defect_rule', 'graphitron-entry-defect', 'graphitron',
    'One row the read order defect rule computes, in the shape graphitron_entry_defect stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example occurrence-orderings inserts this view''s rows for one graph into graphitron_entry_defect, a list whose rows are read with no order stated for a table they are on giving one LIST_ORDER_UNDETERMINED row at that table.',
@@ -34482,10 +27672,6 @@ INSERT INTO meta_relation VALUES
    'The class whose accessors back the fields of one @error handler''s type: one row per handler entry that names one.',
    'For example a GENERIC handler naming FilmNotFoundException is backed by that class, a DATABASE handler by java.sql.SQLException, and a VALIDATION handler by graphql.GraphQLError.',
    'Which class backs a handler''s fields was resolved by the walk from a class name, two constants and the run''s output package, and two rules need it: the @error field no accessor answers, and in time the error router''s emitter. Stated once at the handler''s grain by the stage resolving code references, so neither re-derives it, and a contract row says graphql-java''s interface stands in where the consumer''s classpath declares nothing nameable.'),
-  ('graphitron_error_handler_source_rule', 'sdl-written-value', 'graphitron',
-   'One row the handler source rule computes, in the shape graphitron_error_handler_source stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the code-references stage inserts this view''s rows for one graph into graphitron_error_handler_source, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads, and so an EXCEPT between the table and this view stays runnable for as long as both exist.'),
   ('graphitron_ast_error_handler_entry', 'sdl-written-value', 'graphitron',
    'One element of an @error application''s handlers list, with the kind it names.',
    'For example handlers: [{handler: DATABASE, sqlState: "23503"}, {handler: VALIDATION}] gives two rows, one of each kind, under the one application.',
@@ -34570,26 +27756,14 @@ INSERT INTO meta_relation VALUES
    'One voucher member whose column and scalar resolved, the value the voucher carries for it.',
    'For example VgsResultat.id over @field(name: "vgs_resultat_id") reads vgs_resultat_id on the issuing table and serializes as an ID.',
    'The issue emitter''s input: which column each member is read from and which scalar serializes it. A relation apart from the membership because it needs the issuing type''s table, which exists only after the population is built, while the membership must exist before; and because a member whose column fails to resolve is still a member, withheld and refused, never a row here and never published.'),
-  ('graphitron_voucher_component_rule', 'voucher-component', 'graphitron',
-   'One voucher component the component rule computes, in the shape graphitron_voucher_component stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the vouchers stage writes this view''s rows for one graph into graphitron_voucher_component, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_voucher_vouched_for', 'voucher-vouched-for', 'graphitron',
    'One vouched-for field of an @issue, resolved to the voucher member it names.',
    'For example vouchesFor: "eierId" on a VgsResultat''s voucher gives one row naming the member VgsResultat.eierId.',
    'The vouched-for fields are decided into rows rather than re-parsed by each reader: the codec''s vouched-for section, the connection key''s typing and the refusals all read which member a claim names. Keyed by the application and the vouched-for field''s place, referencing the member, so a claim is an absorbed field by construction and a claim naming anything else draws no row, which is the refusal.'),
-  ('graphitron_voucher_vouched_for_rule', 'voucher-vouched-for', 'graphitron',
-   'One vouched-for field of an @issue the vouched-for rule computes, in the shape graphitron_voucher_vouched_for stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the vouchers stage writes this view''s rows for one graph into graphitron_voucher_vouched_for, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_accept_vouched_for', 'accept-vouched-for', 'graphitron',
    'One vouched-for field of an @accept, resolved to the field of its type it names.',
    'For example vouchesFor: "eierId" on a VgsResultat''s voucher gives one row naming the field VgsResultat.eierId.',
    'The vouched-for fields are decided into rows rather than re-parsed by each reader: the connection key''s typing, the mount''s typed vouched-for values and the refusals all read which field a claim names. Keyed by the application and the vouched-for field''s place, referencing the field''s graphitron_field row, so a claim is a field of the accepting type by construction and a claim naming anything else draws no row, which is the refusal. Not graphitron_voucher_vouched_for with a marker column: an @issue''s claim references a member, which is no field, and an @accept''s a field, which is no member, so one relation would carry a foreign key null on every row of the other marker. Whether the field reads a column is not decided here: that is how the field binds, which the entity key stage reads.'),
-  ('graphitron_accept_vouched_for_rule', 'accept-vouched-for', 'graphitron',
-   'One vouched-for field of an @accept the vouched-for rule computes, in the shape graphitron_accept_vouched_for stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the vouchers stage writes this view''s rows for one graph into graphitron_accept_vouched_for, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_voucher_member', 'voucher-member', 'graphitron',
    'One field declaration an @issue absorbs into its voucher, withheld from the emitted population.',
    'For example a VgsResultat marked @issue absorbs its id and eierId, two rows; the voucher field Graphitron mints on it is no declaration and no member.',
@@ -34598,14 +27772,6 @@ INSERT INTO meta_relation VALUES
    'The voucher field Graphitron mints on one type marked @issue or @accept.',
    'For example type VgsResultat @issue(...) gives one row, VgsResultat.internalGraphitronVoucher in the ISSUE role.',
    'The voucher field is minted rather than written so the issuing and accepting subgraphs cannot disagree on its name or type, which neither build can check against the other. Stored rather than an arm of the connection field mint, whose position and carrier columns are the connection''s and whose rows stand down to an authored field; this one is withheld where the name is taken, with a defect at the marker. Written by the voucher-members stage beside the membership, from the transcription alone, ahead of macro expansion, which unions it into the minted field set; the binding claim, the minted keys and the emitters read it.'),
-  ('graphitron_voucher_field_rule', 'voucher-field', 'graphitron',
-   'One voucher field the mint rule computes, in the shape graphitron_voucher_field stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the voucher-members stage writes this view''s rows for one graph into graphitron_voucher_field, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
-  ('graphitron_voucher_member_rule', 'voucher-member', 'graphitron',
-   'One voucher member the membership rule computes, in the shape graphitron_voucher_member stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the voucher-members stage writes this view''s rows for one graph into graphitron_voucher_member, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_ast_outbox_entry', 'sdl-declaration-site', 'graphitron',
    'What an @outbox application says: the event it names, the outcome it is written on and the mapping that builds its payload, as written.',
    'For example createFilm(in: FilmCreateInput!): Film @outbox(event: "FilmCreated", argMapping: "filmId: $result.id") gives one row.',
@@ -34728,26 +27894,14 @@ INSERT INTO meta_relation VALUES
    'One federation definition a graph''s link brings in, under the name the graph sees it by.',
    'For example @key as @key where the link imports it, as @federation__key where it does not, and FieldSet as federation__FieldSet unless imported.',
    'The one place a federation definition''s local name is decided, from the link''s imports and the library''s name for what it leaves out, so the directives, their argument types and the types themselves read one answer.'),
-  ('graphitron_federation_definition_rule', 'federation-definition', 'graphitron',
-   'The rule graphitron_federation_definition stores: one row per federation definition a graph''s link brings in.',
-   'For example every definition of the version the link names, under the name its imports give it.',
-   'The rule, on graphitron_federation_link_rule''s terms. It reads the stored link and imports, which the anchor fills first.'),
   ('graphitron_directive', 'expanded-directive', 'graphitron',
    'A directive the graph''s schema declares, written or brought in by its federation link.',
    'For example a graph linking federation and importing @key holds key here as FEDERATION beside every directive its documents define, and federation__shareable where the link leaves @shareable out.',
    'graphql_directive holds what documents define, which is not the vocabulary the composed schema has: the link brings federation''s in, and an editor judging against the written ones alone calls a directive the generator accepts unknown. This is the composed vocabulary, which the editor and the hover read.'),
-  ('graphitron_directive_rule', 'expanded-directive', 'graphitron',
-   'The rule graphitron_directive stores: one row per directive a graph declares.',
-   'For example what its documents define, and the federation directives its link brings in under the names it brings them in by.',
-   'The rule, on graphitron_federation_link_rule''s terms. A name a document defines and the link brings in is the document''s, the composition refusing the collision.'),
   ('graphitron_directive_argument', 'expanded-directive-argument', 'graphitron',
    'One argument a directive the graph declares takes.',
    'For example fields: federation__FieldSet! of @key in a graph whose link imports @key and not FieldSet, its type under the name the graph sees.',
    'On graphitron_directive''s terms, at the argument grain, which is what the editor''s argument checks read.'),
-  ('graphitron_directive_argument_rule', 'expanded-directive-argument', 'graphitron',
-   'The rule graphitron_directive_argument stores: one row per argument of a directive a graph declares.',
-   'For example the arguments its documents write, and those of the federation directives its link brings in.',
-   'The rule, on graphitron_directive_rule''s terms, mapping a federation argument''s type through graphitron_federation_definition.'),
   ('graphitron_type_federation', 'expanded-type', 'graphitron',
    'One of the sets graphitron_type is the union of: a type a graph''s federation link brings in.',
    'For example federation__FieldSet, the scalar @key''s fields: argument takes, in a graph whose link does not import FieldSet.',
@@ -34852,14 +28006,6 @@ INSERT INTO meta_relation VALUES
    'One name a graph''s federation link imports, in the order it is written: one row per import.',
    'For example import: ["@key", {name: "@shareable", as: "@federatedShareable"}] gives two rows, and a third importing @tag where a tag is configured.',
    'What a link brings into scope, which is what decides whether a name the schema uses is declared. The authored imports come from the decode, and graphitron adds what it applies itself, its mint and the configured tags, as the link''s version allows, so its own output is never undeclared. The composition builds the link it hands federation-jvm from these rows, authored and configured alike.'),
-  ('graphitron_federation_link_rule', 'federation-link', 'graphitron',
-   'The rule graphitron_federation_link stores: one row per graph that opts in to federation, the way it opts in.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_federation_link, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the anchor step that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
-  ('graphitron_federation_link_import_rule', 'federation-link-import', 'graphitron',
-   'The rule graphitron_federation_link_import stores: one row per name a graph''s federation link imports.',
-   'For example an authored link''s imports come across in the order written, and after them each directive graphitron applies that the link''s version lets it import.',
-   'The rule, on graphitron_federation_link_rule''s terms. It reads the stored opt-in and the stored applications, which the anchor fills first, rather than their rules, so no view is evaluated inside another. The order is the list''s as written, reached from the import through the value it is and the argument holding it to the application.'),
   ('graphitron_carrier_directive', 'carrier-directive', 'graphitron',
    'The federation directives on the fields that coined a minted type: one row per @tag or @shareable a carrier carries, authored or configured.',
    'For example films: [Film!]! @asConnection @tag(name: "public") gives QueryFilmsConnection a row naming the public tag on Query.films.',
@@ -34884,10 +28030,6 @@ INSERT INTO meta_relation VALUES
    'One class an input type''s value may be handed to a parameter or a member as: one row per type and class, or per type that may arrive as any class outside the JDK.',
    'For example Int arrives as java.lang.Integer, as int and untyped as Object, an enum as java.lang.String and as any non-JDK class, an input object as any non-JDK class or the Map.',
    'Whether a value can be handed to a declared type is asked by the rule filling a call''s parameters by type and by the rule refusing a parameter or member that cannot take what fills it. Stated once here, both read one row set and cannot disagree. The class graphql-java delivers stays graphitron_scalar_class''s fact; this states what a declared type may take it as. An input object or an enum taken as a class arrives as a class the schema names nowhere, so that row is a kind, ANY_NON_JDK, rather than a class. Object and the delivered Map take any value without telling types apart, so they are UNTYPED rows a by-type fill does not pair on.'),
-  ('graphitron_type_arrival_rule', 'type-arrival', 'graphitron',
-   'One row the type arrival rule computes, in the shape graphitron_type_arrival stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the macro-expansion stage inserts this view''s rows for one graph into graphitron_type_arrival, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads, and so an EXCEPT between the table and this view stays runnable for as long as both exist.'),
   ('graphitron_occurrence_input_type', 'graph-occurrence', 'graphitron',
    'The type an argument or input field occurrence takes, and the Java class its values arrive as: one row per such occurrence.',
    'For example Query.films(filter:) takes the input object FilmFilter and has no class, and Query.films(filter.releaseYear:) takes Int, arriving as java.lang.Integer.',
@@ -34924,18 +28066,10 @@ INSERT INTO meta_relation VALUES
    'A table at least one node of a graph declares itself over: one row per graph and table, with how many nodes do and, where one alone does, which.',
    'For example a film table only Film is bound to draws (film, 1, Film), and one Film and FilmAlias are both bound to draws (film, 2) with no node.',
    'The one node over a table stated once: the node id binding''s inferring rules, the target defects and the outbox''s node table each counted the nodes over a table themselves and probed for a second. Keyed by the table, which no reference it reads covers, so it is stored rather than a view the rules would read.'),
-  ('graphitron_node_table_rule', 'node-table', 'graphitron',
-   'A table at least one node of a graph declares itself over: one row per graph and table, with how many nodes do and, where one alone does, which, in the shape graphitron_node_table stores.',
-   'For example a film table only Film is bound to draws (film, 1, Film).',
-   'The rule the stored relation is written from, after the nodes it counts.'),
   ('graphitron_node_served_by_id', 'node-type', 'graphitron',
    'A node this subgraph fetches by its id: one row per node type that is resolvable and whose own id binds the node id at its table.',
    'For example a Customer carrying @node over customer, its id unadorned, draws a row, while a @node(resolvable: false) stub and a node whose id carries @field draw none.',
    'Which nodes the node lookup serves, stated once for its two readers: the node fetcher judges an id against these nodes alone, and the entity dispatch gives each of them the node id alternative. A fact two uses need is a relation both read, so neither carries the predicate as a condition of its own. It is not a column on graphitron_node, whose stage runs before the occurrence bindings it reads exist; it is written from the rule beside it in a stage after them, referencing the id''s node id binding so that a node whose id stops carrying one stops being served.'),
-  ('graphitron_node_served_by_id_rule', 'node-type', 'graphitron',
-   'A node this subgraph fetches by its id: one row per node type that is resolvable and whose own id binds the node id at its table, in the shape graphitron_node_served_by_id stores.',
-   'For example a Customer carrying @node over customer, its id unadorned, draws a row.',
-   'The rule the stored relation is written from, after the occurrence bindings it reads.'),
   ('graphitron_key_field_binding', 'key-field', 'graphitron',
    'One field a federation key selects on a table-bound object type, authored or synthesised, and how it binds at that type''s own table.',
    'For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row, or a COLUMN row where its id carries @field, and the @key(fields: "internalGraphitronVoucher") an @accept mints one VOUCHER row.',
@@ -34944,22 +28078,10 @@ INSERT INTO meta_relation VALUES
    'The authored federation key one @accept''s vouchers decode to.',
    'For example voucher: String! @accept(scope: "results", vouchesFor: "ownerId") on a VgsResultat whose one authored key is @key(fields: "id") gives one row naming that key.',
    'The one fact the voucher alternative needs beyond how the minted key''s field binds, which graphitron_key_field_binding states as a VOUCHER row: which authored key the lookup part decodes to, decided once from key: or the type''s one authored resolvable key. The alternative''s columns are that key''s, read through its own key field bindings, so nothing about the columns is restated here. Keyed by the @accept application, referencing the key''s application, so a decode onto a key that is gone cascades away. An @accept no key answers draws no row, which is the refusal.'),
-  ('graphitron_accept_key_rule', 'accept-key', 'graphitron',
-   'One accept key the rule computes, in the shape graphitron_accept_key stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the entity key stage writes this view''s rows for one graph into graphitron_accept_key, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
-  ('graphitron_key_field_binding_rule', 'key-field', 'graphitron',
-   'One key field binding the entity key rule computes, in the shape graphitron_key_field_binding stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the entity key stage writes this view''s rows for one graph into graphitron_key_field_binding, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_minted_key', 'minted-key', 'graphitron',
    'One federation key a graph mints on one of its table-bound types, with the rule that minted it.',
    'For example a node type of a federation-linked graph whose author wrote no id key carries one NODE row, fields id and resolvable.',
    'Which keys a macro adds was a membership rule inside the minted application view, and the argument view read that view and hardcoded what every minted key said, because the entity rule was the only one. A relation of its own lets more than one rule mint a key, each a role with its own field set and resolvability, and lets both sets that render the application read the same row, so no view reads another and no argument is assumed. Decided upstream of the emitted population, from graphitron_node, the federation link and the authored keys, so the stage that writes it runs before emitted; the application sets join graphitron_element as they did, so a key is rendered only on a type the graph emits. The ordinal is stated here for the same reason: the application and its arguments name one @key between them.'),
-  ('graphitron_minted_key_rule', 'minted-key', 'graphitron',
-   'One key the minting rules compute, in the shape graphitron_minted_key stores: the rules themselves, evaluated on demand rather than read off disk.',
-   'For example the minted-keys stage writes this view''s rows for one graph into graphitron_minted_key, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_node_keycolumn', 'node-key-position', 'graphitron',
    'A node type''s key columns, in key order and resolved against the table it is bound to: one row per position, naming a column the catalog has.',
    'For example a Customer over the customer table draws its primary key columns, an author pinning keyColumns: ["email"] draws that column instead, and a pinned name the table does not have draws nothing at all.',
@@ -34976,50 +28098,26 @@ INSERT INTO meta_relation VALUES
    'A foreign key a path element names: one row per element and candidate key.',
    'For example {key: "film_actor_actor_id_fkey"} names public.film_actor''s key to actor, and an unqualified {key: "note_event_fk"} names both schemas'' note_event_fk.',
    'What an element names, resolved from its spelling once so spelling lives only in the entry, and in the author''s terms, a key being what the author named. One row per candidate rather than a decline: the generator narrows a name two schemas share by the table its walk stands at, so the walk narrows here too, and none or several left is a defect at the step. Keyed by the element, so it is the same at every site.'),
-  ('graphitron_path_element_key_rule', 'path-element-key-candidate', 'graphitron',
-   'One row the path element key rule computes, in the shape graphitron_path_element_key stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a capture inserts this view''s rows for one graph into graphitron_path_element_key, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_path_element_primary_key', 'path-element-primary-key-candidate', 'graphitron',
    'A table''s own primary key a path element names: one row per element whose key: spelling names a table''s primary key, per candidate key.',
    'For example {key: "film_pkey"} names public.film''s primary key, which joins each film row to itself.',
    'The key: spelling a field writes to read its parent''s own row through a @table return type on the same table: the identity join. A sibling of graphitron_path_element_key rather than a widening of it, because that relation''s foreign key to sql_referential_constraint is the integrity rule that makes its rows foreign keys, and a kind column would trade it away. Keyed by the element and the table, the constraint name being sql_primary_key''s to say. Whether the walk may ride it is the walk''s question: only as a path''s only element on a field reading one row.'),
-  ('graphitron_path_element_primary_key_rule', 'path-element-primary-key-candidate', 'graphitron',
-   'One row the path element primary key rule computes, in the shape graphitron_path_element_primary_key stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a capture inserts this view''s rows for one graph into graphitron_path_element_primary_key, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_path_element_table', 'path-element-table-candidate', 'graphitron',
    'A table a path element names: one row per element and candidate table.',
    'For example {table: "film_actor"} names public.film_actor, and {table: "multischema_a.note"} names that schema''s note alone.',
    'What an element names, resolved from its spelling once and keyed by the element rather than by the spelling as graphitron_spelled_table is, so a reader starts from the element it holds. One row per candidate; the walk takes the one key from where it stands to the named table, and an element naming no table or several is a defect.'),
-  ('graphitron_path_element_table_rule', 'path-element-table-candidate', 'graphitron',
-   'One row the path element table rule computes, in the shape graphitron_path_element_table stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a capture inserts this view''s rows for one graph into graphitron_path_element_table, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_routine_result', 'graph-field', 'graphitron',
    'Where a field''s path ends on a @routine: one row per field whose last written element is a @routine naming one routine, with the function whose result the rows of the type it returns are.',
    'For example Actor.films over @routine(name: "films_for_actor") returns ActorFilm, whose rows are films_for_actor''s result; a mutation''s @routine is a write and draws no row.',
    'A @routine binds no table, so what such a type''s rows are is a fact about the field that calls the routine, stated once here from the written path for every reader that asks where the type is read: the result rule, the source table, the column claims. It needs no walk, the function being where any path ending on it lands. Stored, because those readers ask it as a probe per type, which a view answers by evaluating its whole rule again.'),
-  ('graphitron_routine_result_rule', 'graph-field', 'graphitron',
-   'One row the routine result rule computes, in the shape graphitron_routine_result stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a capture inserts this view''s rows for one graph into graphitron_routine_result, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_path_element_routine', 'path-element-routine-candidate', 'graphitron',
    'A routine a path element names: one row per @routine element and candidate routine with a generated call.',
    'For example @routine(name: "films_for_actor") names public.films_for_actor, whose call is the Routines method filmsForActor.',
    'What a @routine element names, resolved from its spelling once and keyed by the element, as a table element is in graphitron_path_element_table, so every reader of a path starts from the element it holds. One row per candidate; none or several is a defect at the element.'),
-  ('graphitron_path_element_routine_rule', 'path-element-routine-candidate', 'graphitron',
-   'One row the path element routine rule computes, in the shape graphitron_path_element_routine stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a capture inserts this view''s rows for one graph into graphitron_path_element_routine, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_path_element_method', 'path-element-method-candidate', 'graphitron',
    'A condition method a path element names: one row per element and candidate method.',
    'For example {condition: {className: "no.example.Conditions", method: "liveActor"}} names that class''s liveActor, one row per overload.',
    'What an element names, resolved once against the condition methods the graph''s classpath declares. A method alone is the steps join, its signature saying which tables it joins; beside a key or a table it is a filter on that step. One row per overload, the generator choosing among them by the arguments it maps.'),
-  ('graphitron_path_element_method_rule', 'path-element-method-candidate', 'graphitron',
-   'One row the path element method rule computes, in the shape graphitron_path_element_method stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a capture inserts this view''s rows for one graph into graphitron_path_element_method, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where the gates reading stored definitions can see what it reads.'),
   ('graphitron_spelled_table', 'spelled-table-candidate', 'graphitron',
    'How a written table name resolves against the catalog census: one row per candidate table, keyed on the spelling itself rather than on any one site that wrote it.',
    'For example a schema writing @table(name: "film") and a @reference path element naming film draws one row between them, and a name two schemas both declare draws two rows saying two candidates.',
@@ -35091,7 +28189,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_producer', 'graph-field', 'graphitron',
    'A field whose fetcher runs something, and what kind of thing it runs: one row per field.',
    'For example Query.films with nothing written is a SELECT, Mutation.addFilm @mutation(typeName: INSERT) an INSERT, and the totalCount of the connection a field returns a COUNT over that field''s statement.',
-   'The payload, the carrier and the error channel are facts about a producer, and each was restated by a relation that folded the producer away. Stated once here, at the field, from what was written and where; the rule is graphitron_producer_rule, and the anchor inserts the candidates and deletes those on a type the schema does not reach.'),
+   'The payload, the carrier and the error channel are facts about a producer, and each was restated by a relation that folded the producer away. Stated once here, at the field, from what was written and where; the rule is graphitron_producer''s rule, and the anchor inserts the candidates and deletes those on a type the schema does not reach.'),
   ('graphitron_producer_candidate', 'graph-field', 'graphitron',
    'The producer a field has wherever anything reaches it, and what kind of thing it runs: one row per field.',
    'For example Query.films with nothing written is a SELECT, and Query.rated in a schema whose query root is another type is a SERVICE candidate that nothing reaches, so it has no producer.',
@@ -35116,30 +28214,10 @@ INSERT INTO meta_relation VALUES
    'A producer whose result is an outcome, and the field its errors arrive at: one row per service, write or routine whose target declares exactly one errors field.',
    'For example Query.filmLookup @service returning FilmLookupPayload, whose one errors field is errors: [FilmLookupError], catches what the service throws and hands it to errors.',
    'Catching is the producer''s, at a root or below one: an errors field on a type no producer returns is read off the value like any other. Stated once at the producer, where the payload, the carrier and the error channel each restated it from the type.'),
-  ('graphitron_producer_write_rule', 'graph-field', 'graphitron',
-   'One row the write rule computes, in the shape graphitron_producer_write stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_write, which is the name every reader spells.',
-   'The rule as a view beside its table, so an EXCEPT between the two stays runnable for as long as both exist.'),
-  ('graphitron_producer_routine_rule', 'graph-field', 'graphitron',
-   'One row the routine rule computes, in the shape graphitron_producer_routine stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_routine, which is the name every reader spells.',
-   'The rule as a view beside its table, so an EXCEPT between the two stays runnable for as long as both exist.'),
-  ('graphitron_producer_service_rule', 'graph-field', 'graphitron',
-   'One row the service rule computes, in the shape graphitron_producer_service stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_service, which is the name every reader spells.',
-   'The rule as a view beside its table, so an EXCEPT between the two stays runnable for as long as both exist.'),
-  ('graphitron_errors_field_rule', 'graph-field', 'graphitron',
-   'One row the errors field rule computes, in the shape graphitron_errors_field stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_errors_field, which is the name every reader spells.',
-   'The rule as a view beside its table, so an EXCEPT between the two stays runnable for as long as both exist.'),
-  ('graphitron_producer_outcome_rule', 'graph-field', 'graphitron',
-   'One row the outcome rule computes, in the shape graphitron_producer_outcome stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_outcome, which is the name every reader spells.',
-   'The rule as a view beside its table, so an EXCEPT between the two stays runnable for as long as both exist.'),
   ('graphitron_result', 'type-result', 'graphitron',
    'A type holds a result of this shape: one row per type and shape.',
    'For example Film @table(name: "film") holds a ROW, a directiveless type nested under one of its fields holds a ROW of film too, and the connection a paginated field returns holds an OBJECT its edges, nodes and page info read.',
-   'The closure every fetcher stands on: a result flows down from the producer that made it, through the readers that hand it on, to every type it reaches, and its shape is how a field of the type is fetched. Filled in the graphitron anchor by merging graphitron_result_rule until a round adds nothing; stored, as the rule restates itself from these rows each round.'),
+   'The closure every fetcher stands on: a result flows down from the producer that made it, through the readers that hand it on, to every type it reaches, and its shape is how a field of the type is fetched. Filled in the graphitron anchor by merging graphitron_result''s rule until a round adds nothing; stored, as the rule restates itself from these rows each round.'),
   ('graphitron_result_table', 'result-table', 'graphitron',
    'A ROW a type holds is a row of this table: one row per type and table.',
    'For example a type nested under Film.details holds film''s rows, and a type nested under two tables'' fields holds both.',
@@ -35152,26 +28230,14 @@ INSERT INTO meta_relation VALUES
    'An OBJECT a type holds is an instance of this class: one row per type and class.',
    'For example a type a @service returns its own record for holds that record, and a carrier graphitron builds, a connection or a write''s payload, has no row.',
    'The class an object result is an instance of, read off graphitron_type_backing for the types that hold one, so a reader holding a type reaches the class in one join.'),
-  ('graphitron_result_rule', 'type-result', 'graphitron',
-   'One round of the result rule: the results the producers seed and the ones a reader hands on from what graphitron_result already holds, in the shape graphitron_result and its two row subtypes store.',
-   'For example the graphitron anchor merges this view''s rows into graphitron_result until a round adds nothing, which is the closure.',
-   'The rule as a view beside its tables, so what the closure stores stays checkable against one round of it.'),
   ('graphitron_type_schema_reach', 'expanded-type', 'graphitron',
    'A type the schema leads to from an entrance: one row per object, interface or union type an operation root or a resolvable federation entity is, or a field of a reached type returns, itself or as a union''s or interface''s member or the container of a reached member.',
    'For example under schema { query: Api } with Api.allFilms: [Film!]!, Api and Film are reached, and Query, which no field returns, is not.',
-   'Whether anything reaches a field is a fact of the schema, decided before the results flow (Alf, 2026-11-19): a field on a type nothing leads to has no producer and no fetcher. Stated once at type grain, so the producer rule, the result rule and the fetchers'' prune read one table rather than each restating the reach, and the result rounds gate on a stored fact rather than on their own progress. Filled in the graphitron anchor by merging graphitron_type_schema_reach_rule until a round adds nothing.'),
-  ('graphitron_type_schema_reach_rule', 'expanded-type', 'graphitron',
-   'One round of the type reach rule: the entrances, operation roots and resolvable federation entities, and one step from what graphitron_type_schema_reach already holds this reading, in the shape graphitron_type_schema_reach stores.',
-   'For example the graphitron anchor merges this view''s rows into graphitron_type_schema_reach until a round adds nothing, which is the closure.',
-   'The rule as a view beside its table, so what the closure stores stays checkable against one round of it.'),
+   'Whether anything reaches a field is a fact of the schema, decided before the results flow (Alf, 2026-11-19): a field on a type nothing leads to has no producer and no fetcher. Stated once at type grain, so the producer rule, the result rule and the fetchers'' prune read one table rather than each restating the reach, and the result rounds gate on a stored fact rather than on their own progress. Filled in the graphitron anchor by merging graphitron_type_schema_reach''s rule until a round adds nothing.'),
   ('graphitron_reader', 'graph-field', 'graphitron',
    'A field whose fetcher reads from the result its parent holds, and how: one row per field.',
    'For example Film.title reads a COLUMN of film''s row, and a connection''s edges reads its page through an ACCESSOR.',
    'The other side of the fetcher: a field that runs nothing reads the result its parent holds, and how it reads is a column, an expression or a nested row of a ROW, or an accessor on an OBJECT.'),
-  ('graphitron_reader_rule', 'graph-field', 'graphitron',
-   'One row the reader rule computes, in the shape graphitron_reader stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_reader, which is the name every reader spells.',
-   'The rule as a view beside its table, so an EXCEPT between the two stays runnable for as long as both exist.'),
   ('graphitron_claim', 'claim', 'graphitron',
    'One claim an element makes, by the element whose fact implies it: one row per element, kind and claimer.',
    'For example Query.filmsByKeys with @lookupKey on two arguments has two LOOKUP rows, one claimed by each argument, and a field carrying both @service and @routine has a SERVICE and a ROUTINE row.',
@@ -35180,10 +28246,6 @@ INSERT INTO meta_relation VALUES
    'One producer claim a field has: one row per field, kind and claimer.',
    'For example a field carrying both @service and @routine has two rows of two kinds, which is the conflict the entry defects report, and a field claiming nothing has none.',
    'The producer family of graphitron_claim, under the name its readers spell. A plain filter, so a reader''s graph reaches the claims'' key; a reader asking whether a field claims one kind or two counts distinct kinds.'),
-  ('graphitron_producer_claim_rule', 'claim', 'graphitron',
-   'One producer claim the rule computes, in the shape graphitron_claim stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_claim, at the priority and under the stage ProducerClaims claims.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_binding_claim', 'claim', 'graphitron',
    'What one binding claim names: one row per binding claim in graphitron_claim.',
    'For example a field carrying @field(name: "title") has a COLUMN row naming title, and an input field carrying @nodeId(typeName: "Film") @field(name: "film") a NODE_ID row naming Film with film as its target.',
@@ -35192,42 +28254,14 @@ INSERT INTO meta_relation VALUES
    'A @nodeId naming an interface or union that is no node type itself: one row per NODE_ID binding claim naming one, the claim naming the type.',
    'For example an argument carrying @nodeId(typeName: "AddressOccupant"), a union of Customer and Staff, has a row, and one naming Film has none.',
    'Whether an id is of one node type or of several is asked by the decode shape, the container defects and the member rule, each of which joined the claim, the type and the node again and spelled it slightly differently; stated once here, at the claim it details, cascading with it.'),
-  ('graphitron_binding_claim_container_rule', 'claim', 'graphitron',
-   'A @nodeId naming an interface or union that is no node type itself: one row per NODE_ID binding claim naming one, the claim naming the type, in the shape graphitron_binding_claim_container stores.',
-   'For example an argument carrying @nodeId(typeName: "AddressOccupant"), a union of Customer and Staff, has a row, and one naming Film has none.',
-   'The rule graphitron_binding_claim_container is written from, after the claims it details and the nodes it rules out.'),
-  ('graphitron_binding_claim_rule', 'claim', 'graphitron',
-   'One binding claim the rule computes, with what it names: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_claim and graphitron_binding_claim, at the priority and under the stage BindingClaims claims.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
-  ('graphitron_type_claim_rule', 'claim', 'graphitron',
-   'One type claim the rule computes, in the shape graphitron_claim stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_claim, at the priority and under the stage TypeClaims claims.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
-  ('graphitron_producer_rule', 'graph-field', 'graphitron',
-   'One row the producer rule computes, in the shape graphitron_producer stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor keeps this view''s rows for one graph in graphitron_producer, the candidates on a type the schema reaches, which is the name every reader spells.',
-   'The rule as a view beside its table, so an EXCEPT between the two stays runnable for as long as both exist. It reads the stored candidates and graphitron_type_schema_reach, never the candidate rule, so no view reads a view.'),
-  ('graphitron_producer_candidate_rule', 'graph-field', 'graphitron',
-   'One row the producer candidate rule computes, in the shape graphitron_producer_candidate stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the graphitron anchor inserts this view''s rows for one graph into graphitron_producer_candidate, which the producer rule reads.',
-   'The rule as a view beside its table, so an EXCEPT between the two stays runnable for as long as both exist.'),
   ('graphitron_field_many', 'graph-field', 'graphitron',
    'A field that returns many of its target: one row per field returning a list or a connection.',
    'For example films: [Film!]! and films: FilmsConnection are rows here, and film: Film is not.',
    'Whether a field returns many is a fact of the field''s own declaration, its list wrapper and the connection it was unwrapped from, which sit in two relations; stated once at field grain, so the ordering and lookup rules join it rather than each spelling the disjunction, and a definition fact is not keyed on its use sites. Written by the field-targets step after the targets, marked and swept.'),
-  ('graphitron_field_many_rule', 'graph-field', 'graphitron',
-   'One row the many rule computes, in the shape graphitron_field_many stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the field-targets step inserts this view''s rows for one graph into graphitron_field_many, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('graphitron_field_target', 'graph-field', 'graphitron',
    'A field''s target type, unwrapped from a connection where the field returns one, with the connection beside it: one row per field.',
    'For example films: [Film!]! @asConnection has the target Film and the wrapper the macro minted, and title: String has the target String and no wrapper.',
    'A field has a target type, and a target type is what is bound to a table. Five rules spelled the same COALESCE over the synthesis record, and all five navigated a connection only where the generator had built it, so an author-declared connection fell through to its wrapper and bound nothing. Stated once here, the wrapper''s name and not a flag, so a reader asking about the connection joins it. Total over graphitron_field, minted fields and scalar returns included, so a reader joins this rather than left-joining it. Kind, participants and table are each a join on the target''s name rather than columns here: graphql_type, graphitron_type_member and graphitron_tabletype. A mutation''s target is its payload type; the refetch is the outcome''s LOOKUP field and that field''s own target. Stored rather than left to its rule view because readers join on the target''s name, which as a column an index can lead with.'),
-  ('graphitron_field_target_rule', 'graph-field', 'graphitron',
-   'One row the field target rule computes, in the shape graphitron_field_target stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a capture inserts this view''s rows for one graph into graphitron_field_target, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it, which is a performance bug rather than a wrong answer.',
-   'The rule, kept in the catalog rather than in the stage that runs it, so it is stated once in SQL where ViewReferences and the gates reading stored definitions can see what it reads, and so an EXCEPT between the target and this view stays runnable for as long as both exist.'),
   ('intent_type_domain', 'graph-type', 'sdl',
    'The classification domain''s type members: every named type, of every kind, the generator''s intended traversal reaches from its seeds.',
    'For example a graph whose Query.films returns Film draws a row for Query and one for Film, and a type nothing reachable names draws none.',
@@ -35236,22 +28270,10 @@ INSERT INTO meta_relation VALUES
    'A field of a payload that its producer''s values go down to, and how they go: one row per such field.',
    'For example RentFilmsPayload.rentals, the payload Mutation.rentFilms @routine(name: "rent_films") returns, re-reads the rentals the routine wrote by their keys as RECORDS.',
    'Stated once because three readers derived it inline: the producer rule''s re-read arm, the producer result''s payload flag and the type backing''s passthrough, each with its own copy of what a payload and its data field are. A derived fact the readers build on is stored at the earliest stage holding its inputs (fact-model.adoc), so it is written first in type-backings, ahead of the passthrough reading it and the fetchers stage after it.'),
-  ('graphitron_payload_data_field_rule', 'graph-field', 'graphitron',
-   'One row the payload data field rule computes, in the shape graphitron_payload_data_field stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the type-backings stage inserts this view''s rows for one graph into graphitron_payload_data_field, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the step that runs it, on graphitron_field_target_rule''s terms. Each kind states the condition of the reader it was taken from, so a reader moved onto the stored relation reads what it derived before.'),
   ('graphitron_type_backing', 'type-backing', 'graphitron',
    'A Java class stands for a graph''s type, and how the store knows: one row per type, class and population.',
    'For example a type carrying @table(name: "film") is backed by FilmRecord as BOUND_TABLE, a type a @service method returns a FilmDto for is backed by FilmDto as PRODUCER, and the type of a field read off FilmDto.getActors() by ActorDto as ACCESSOR.',
    'The source object, the class a type''s objects are cast to, stated by the gatherer that owns the directives it is read from. Anchored after the classpath is read: a producer''s resolved method and a member''s delivered class are code_ facts, and a nested type''s class is the class its parent''s member delivers, so the closure follows the schema down from the producers. Three populations because readers ask three questions: which class at all, which a producer grounded rather than a hop reached, and which a table stands for. Each is its own arm and none is preferred; a type answered by two is two rows.'),
-  ('graphitron_type_backing_rule', 'type-backing', 'graphitron',
-   'One row the type-backing rule computes, in the shape graphitron_type_backing stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example a capture inserts this view''s rows for one graph into graphitron_type_backing, which is the name every reader spells; naming this relation instead asks for on-demand evaluation and gets it.',
-   'The rule, kept in the catalog rather than in the step that runs it, on graphitron_field_target_rule''s terms. It states the table bindings and what producers ground; the accessor closure from those is graphitron_type_backing_accessor_rule''s, taken a step at a time by the stage, since a recursive view costs H2 about a second to compile in every session and a capture evicts it from the session''s cache of 64 compiled views.'),
-  ('graphitron_type_backing_accessor_rule', 'type-backing', 'graphitron',
-   'One step the accessor closure takes from the backings a reading has reached, in the shape graphitron_type_backing stores beside the reading that marked the backing stepped from.',
-   'For example the type-backings stage inserts this view''s rows for one graph and its own reading into graphitron_type_backing until a step adds none.',
-   'The closure from what producers ground over the members a class reads or writes, one step: the stage repeats it until nothing new is reached, so no view recurses. It reads graphitron_type_backing, the relation its own stage writes, as a later round of a stage reads an earlier one (defects-as-facts.adoc), and only the rows its reading marked, so a backing the last reading left seeds nothing before the sweep takes it.'),
   ('graphitron_argmapping_candidate', 'argmapping-candidate', 'graphitron',
    'What an argMapping right-hand side may name: one row per writable path, under the schema coordinate the directive carrying it sits on.',
    'For example at Mutation.rentFilm(input:) the argument''s own name is one row, every field of the input type below it is another, and the input-prefixed spelling of each of those is a third row marked deprecated, so an author who writes either spelling meets a candidate.',
@@ -35380,10 +28402,6 @@ INSERT INTO meta_relation VALUES
    'A catalog table, or its records, a parameter of a method a call in the graph names can be handed: one row per graph, parameter position, table and how it fits.',
    'For example position 0 of FilmExtensions#isEnglish(Film), named by a @condition, fits public.film by its class, position 0 of FilmExtensions#titleByName(Table<?>) fits every table of the graph''s catalogs as a jOOQ type, and a service''s List<FilmRecord> fits public.film as its records, many.',
    'The one rule every call taking a table reads, the @condition and @externalField candidates and fills among them, so two kinds of call cannot disagree on what a parameter accepts. Only methods a code reference in the graph names are paired with the graph''s tables, every overload of a written name and every table each, since every reader starts from a method a call names; pairing every method on the classpath with every table answered questions nobody asks, two hundred thousand rows a capture where a reactor carries a second jOOQ model. Written by the graphitron gatherer''s anchor after the code references resolve, from code_method_parameter, the catalog and code_jooq_class upstream.'),
-  ('graphitron_call_parameter_table_rule', 'call-parameter-table', 'graphitron',
-   'One row the call parameter table rule computes, in the shape graphitron_call_parameter_table stores: the rule itself, evaluated on demand rather than read off disk.',
-   'For example the call-parameter-tables stage writes this view''s rows for one graph into graphitron_call_parameter_table, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the stage that runs it, on graphitron_argmapping_site_rule''s terms: the table is what readers join, and the rule stays runnable beside it.'),
   ('code_method_parameter', 'method-parameter', 'code',
    'One position in a method''s parameter list: the type bound there, the name it is bound under, and what the type alone says the position is for.',
    'For example position 0 of filmTitleContains, named film and playing the TABLE_CONCRETE role.',
@@ -35395,7 +28413,7 @@ INSERT INTO meta_relation VALUES
   ('code_graph_class_rule', 'graph-class', 'code',
    'One row the graph class rule computes, in the shape code_graph_class stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the code gatherer''s graph-classes stage inserts this view''s rows for one graph into code_graph_class, which is the name every reader spells.',
-   'The rule, kept in the catalog rather than in the step that runs it, on graphitron_field_target_rule''s terms, so the stage and the rule can be compared row for row on every fact document.'),
+   'The rule, kept in the catalog rather than in the step that runs it, on graphitron_field_target''s rule''s terms, so the stage and the rule can be compared row for row on every fact document.'),
   ('code_class_declared_supertype', 'class-supertype', 'code',
    'One supertype a class''s own classfile names, and the clause it names it in: one row per class and supertype.',
    'For example a generated LanguageRecord naming org.jooq.impl.UpdatableRecordImpl in its extends clause, beside a consumer''s FilmService naming nothing, java.lang.Object being left out.',

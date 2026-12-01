@@ -210,13 +210,9 @@ public final class SeededStore {
             no.sikt.graphitron.model.capture.document.MacroExpansion.connectionShape(dsl, graph, shapedAt);
         }
         dsl.execute("DELETE FROM graphitron_field_target");
-        dsl.execute("""
-            INSERT INTO graphitron_field_target
-              (graph_name, type_name, field_name, target_type_name, wrapper_type_name, touched_at)
-            SELECT graph_name, type_name, field_name, target_type_name, wrapper_type_name,
-                   CURRENT_TIMESTAMP
-              FROM graphitron_field_target_rule
-            """);
+        for (var graph : dsl.select(STORE_GRAPH.GRAPH_NAME).from(STORE_GRAPH).fetch(STORE_GRAPH.GRAPH_NAME)) {
+            no.sikt.graphitron.model.capture.document.GraphitronAssemblyCapture.targets(dsl, graph, shapedAt);
+        }
     }
 
     // ===== Anchors =====

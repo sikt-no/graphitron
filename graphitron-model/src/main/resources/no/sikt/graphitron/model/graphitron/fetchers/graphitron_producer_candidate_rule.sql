@@ -1,0 +1,162 @@
+-- Which kind of producer each field would be if anything reached it, the candidates
+-- graphitron_producer_candidate stores: its one claim where it has exactly one, and otherwise what
+-- its position and its target make it. A field with two claims is no candidate here and a defect
+-- path-claims raises; @lookupKey with a root @routine is deferred and has no row either. Below the
+-- root a @routine is a path step and no claim, so a split child with @lookupKey beside one is a
+-- LOOKUP candidate, deferred by path-claims all the same.
+-- Which kind of producer each field would be if anything reached it, the candidates
+-- graphitron_producer_candidate stores: its one claim where it has exactly one, and otherwise what
+-- its position and its target make it. A field with two claims is no candidate here and a defect
+-- path-claims raises; @lookupKey with a root @routine is deferred and has no row either. Below the
+-- root a @routine is a path step and no claim, so a split child with @lookupKey beside one is a
+-- LOOKUP candidate, deferred by path-claims all the same.
+WITH claim_count (graph_name, type_name, field_name, claims, kind) AS (
+  SELECT f.graph_name, f.type_name, f.field_name, COUNT(DISTINCT c.kind), MIN(c.kind)
+    FROM graphitron_claim c
+    JOIN graphitron_claim_kind ck ON ck.kind = c.kind AND ck.family = 'PRODUCER'
+    JOIN graphitron_field f ON f.graph_name = c.graph_name AND f.coordinate = c.coordinate
+ WHERE c.graph_name = ?1
+ GROUP BY f.graph_name, f.type_name, f.field_name
+),
+-- A type a statement lands on is one with a table, resolved or written: whether @table names a table
+-- the catalog holds is its own defect, not a reason the field runs something else.
+bound (graph_name, type_name) AS (
+  SELECT graph_name, type_name FROM graphitron_tabletype
+ WHERE graphitron_tabletype.graph_name = ?1
+  UNION
+  SELECT graph_name, coordinate FROM graphitron_directive_application WHERE graphitron_directive_application.graph_name = ?1 AND (directive_name = 'table')
+),
+-- A type a statement lands on: an object bound itself, or a union or interface with a bound
+-- participant. An interface's own @table does not land a statement: it is read per participant, so
+-- one with no bound participant has nothing to read.
+landing (graph_name, type_name) AS (
+  SELECT b.graph_name, b.type_name
+    FROM bound b
+    JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.type_name
+   WHERE b.graph_name = ?1 AND (t.kind NOT IN ('INTERFACE', 'UNION'))
+  UNION
+  SELECT pm.graph_name, pm.container_name
+    FROM graphitron_type_member pm
+    JOIN bound b ON b.graph_name = pm.graph_name AND b.type_name = pm.member_type_name
+ WHERE pm.graph_name = ?1
+),
+-- The operation a root type serves; a type serving two answers with one.
+root (graph_name, type_name, operation) AS (
+  SELECT graph_name, type_name, MIN(operation)
+    FROM graphql_root_operation
+ WHERE graphql_root_operation.graph_name = ?1
+ GROUP BY graph_name, type_name
+)
+SELECT graph_name,
+       type_name,
+       field_name,
+       kind, CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM claim_count
+ WHERE claim_count.graph_name = ?1 AND (claims = 1
+   -- An upsert is claimed and refused at its entry, so it runs nothing yet, and a write whose verb
+   -- the decode could not read runs nothing at all.
+   AND kind NOT IN ('UPSERT', 'WRITE'))
+UNION ALL
+SELECT graph_name,
+       type_name,
+       field_name,
+       kind, CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM (
+    SELECT f.graph_name, f.type_name, f.field_name,
+           CASE
+             -- node and nodes, by their signature: a query-root field returning the Node
+             -- interface looks up the ids it is handed. A position and not a claim, so a written
+             -- @service takes the field over rather than conflicting with it.
+             WHEN f.named_type = 'Node' AND tt.kind = 'INTERFACE'
+              AND EXISTS (SELECT 1 FROM graphql_root_operation q
+                           WHERE q.graph_name = f.graph_name AND q.type_name = f.type_name
+                             AND q.operation = 'QUERY')
+               THEN 'LOOKUP'
+             -- A query-root field with nothing written selects, where its target lands anywhere.
+             WHEN ro.operation = 'QUERY' THEN
+               CASE WHEN EXISTS (SELECT 1 FROM landing l
+                                  WHERE l.graph_name = f.graph_name
+                                    AND l.type_name = ft.target_type_name)
+                    THEN 'SELECT' END
+             -- Any other root field runs only what is written on it.
+             WHEN ro.operation IS NOT NULL THEN NULL
+             WHEN EXISTS (SELECT 1 FROM graphitron_field_position fp
+                           WHERE fp.graph_name = f.graph_name AND fp.type_name = f.type_name
+                             AND fp.field_name = f.field_name AND fp.position = 'TOTAL_COUNT')
+              AND EXISTS (
+                    SELECT 1 FROM graphitron_field_target w
+                     WHERE w.graph_name = f.graph_name AND w.wrapper_type_name = f.type_name)
+               THEN 'COUNT'
+             WHEN EXISTS (SELECT 1 FROM graphitron_field_position fp
+                           WHERE fp.graph_name = f.graph_name AND fp.type_name = f.type_name
+                             AND fp.field_name = f.field_name AND fp.position = 'FACETS')
+              AND EXISTS (
+                    SELECT 1 FROM graphitron_field_target w
+                     WHERE w.graph_name = f.graph_name AND w.wrapper_type_name = f.type_name)
+               THEN 'FACETS'
+             -- The rest of a connection reads the page its producer made: the wrapper's and the
+             -- edges' fields, nodes and Edge.node among them, run nothing of their own.
+             WHEN EXISTS (SELECT 1 FROM graphitron_field_target w
+                           WHERE w.graph_name = f.graph_name AND w.wrapper_type_name = f.type_name)
+               OR (NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
+                                WHERE b.graph_name = f.graph_name AND b.type_name = f.type_name)
+                   AND EXISTS (SELECT 1 FROM graphitron_field_target e
+                                WHERE e.graph_name = f.graph_name AND e.target_type_name = f.type_name
+                                  AND EXISTS (SELECT 1 FROM graphitron_field_target w
+                                               WHERE w.graph_name = e.graph_name
+                                                 AND w.wrapper_type_name = e.type_name)))
+               THEN NULL
+             -- The re-read on a payload's data field, over the keys its producer returned: a
+             -- RECORDS row, which graphitron_payload_data_field states with this arm's condition.
+             WHEN EXISTS (SELECT 1 FROM graphitron_payload_data_field d
+                           WHERE d.graph_name = f.graph_name AND d.type_name = f.type_name
+                             AND d.field_name = f.field_name AND d.kind = 'RECORDS')
+               THEN 'LOOKUP'
+             -- Taken out of the parent's statement: split, fanned out across tenants, a child
+             -- connection, which is always split, or routed by its parent row's tenant, written split
+             -- or not. A union or an interface with no table-bound participant lands nowhere, so it
+             -- runs nothing and the field is left without one.
+             WHEN (EXISTS (SELECT 1 FROM graphitron_directive_application s
+                            WHERE s.graph_name = f.graph_name AND s.coordinate = f.coordinate
+                              AND s.directive_name IN ('splitQuery', 'tenantFanOut'))
+                   OR ft.wrapper_type_name IS NOT NULL
+                   OR EXISTS (SELECT 1 FROM graphitron_field_tenant_fan_out tf
+                               WHERE tf.graph_name = f.graph_name AND tf.element_coordinate = f.coordinate
+                                 AND tf.target_type = ft.target_type_name))
+              AND (COALESCE(tt.kind, '') NOT IN ('INTERFACE', 'UNION')
+                   OR EXISTS (SELECT 1 FROM landing l
+                               WHERE l.graph_name = f.graph_name AND l.type_name = ft.target_type_name))
+               THEN 'SELECT'
+             -- A union or an interface with a table-bound participant runs a statement of its own
+             -- per participant, batched or not.
+             WHEN tt.kind IN ('INTERFACE', 'UNION') AND EXISTS (
+                    SELECT 1 FROM landing l
+                     WHERE l.graph_name = f.graph_name AND l.type_name = ft.target_type_name)
+               THEN 'SELECT'
+             -- A table-bound child of a record-backed parent re-reads by the keys the object
+             -- carries, a table's record or a key-shaped one: moving from a result back into the
+             -- tables always refetches, never reading the handed record as the row.
+             WHEN EXISTS (SELECT 1 FROM bound b
+                           WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name)
+              AND NOT EXISTS (SELECT 1 FROM bound b
+                               WHERE b.graph_name = f.graph_name AND b.type_name = f.type_name)
+              AND EXISTS (SELECT 1 FROM graphitron_type_backing tb
+                           WHERE tb.graph_name = f.graph_name AND tb.type_name = f.type_name
+                             AND tb.declared_via IN ('PRODUCER', 'ACCESSOR'))
+               THEN 'LOOKUP'
+           END AS kind
+      FROM graphitron_field f
+      JOIN graphitron_type pt
+        ON pt.graph_name = f.graph_name AND pt.type_name = f.type_name AND pt.kind = 'OBJECT'
+      JOIN graphitron_field_target ft
+        ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name
+       AND ft.field_name = f.field_name
+      LEFT JOIN graphitron_type tt
+        ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
+      LEFT JOIN root ro
+        ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
+     WHERE NOT EXISTS (SELECT 1 FROM claim_count c
+                        WHERE c.graph_name = f.graph_name AND c.type_name = f.type_name
+                          AND c.field_name = f.field_name)
+  ) unclaimed
+ WHERE unclaimed.graph_name = ?1 AND (kind IS NOT NULL)

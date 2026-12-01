@@ -1,11 +1,12 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
+import java.util.List;
+
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_MEMBER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_MEMBER_RULE;
 
 /**
  * The capture-cadence writer of {@code graphitron_voucher_member}, the field declarations each
@@ -25,24 +26,15 @@ public final class VoucherMembers {
     /** Clears and re-derives the graph's voucher members and voucher fields; see the class javadoc. */
     public static void derive(DSLContext dsl, String graphName) {
         var m = GRAPHITRON_VOUCHER_MEMBER;
-        var r = GRAPHITRON_VOUCHER_MEMBER_RULE;
         dsl.deleteFrom(m).where(m.GRAPH_NAME.eq(graphName)).execute();
-        dsl.insertInto(m)
-            .columns(m.GRAPH_NAME, m.TYPE_NAME, m.FIELD_NAME)
-            .select(dsl.select(r.GRAPH_NAME, r.TYPE_NAME, r.FIELD_NAME)
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graphName)))
-            .execute();
+        RuleText.write(dsl, m, List.of(),
+            List.of(m.GRAPH_NAME, m.TYPE_NAME, m.FIELD_NAME),
+            "graphitron", "voucher-members", "graphitron_voucher_member_rule", graphName);
         var v = GRAPHITRON_VOUCHER_FIELD;
-        var vr = GRAPHITRON_VOUCHER_FIELD_RULE;
         dsl.deleteFrom(v).where(v.GRAPH_NAME.eq(graphName)).execute();
-        dsl.insertInto(v)
-            .columns(v.GRAPH_NAME, v.TYPE_NAME, v.FIELD_NAME, v.ROLE, v.ORDINAL,
-                v.SOURCE_NAME, v.SOURCE_LINE, v.SOURCE_COLUMN)
-            .select(dsl.select(vr.GRAPH_NAME, vr.TYPE_NAME, vr.FIELD_NAME, vr.ROLE, vr.ORDINAL,
-                    vr.SOURCE_NAME, vr.SOURCE_LINE, vr.SOURCE_COLUMN)
-                .from(vr)
-                .where(vr.GRAPH_NAME.eq(graphName)))
-            .execute();
+        RuleText.write(dsl, v, List.of(),
+            List.of(v.GRAPH_NAME, v.TYPE_NAME, v.FIELD_NAME, v.ROLE, v.ORDINAL, v.SOURCE_NAME,
+                v.SOURCE_LINE, v.SOURCE_COLUMN),
+            "graphitron", "voucher-members", "graphitron_voucher_field_rule", graphName);
     }
 }

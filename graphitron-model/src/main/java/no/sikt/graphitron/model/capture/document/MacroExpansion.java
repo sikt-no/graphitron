@@ -2,12 +2,12 @@ package no.sikt.graphitron.model.capture.document;
 
 import no.sikt.graphitron.model.derive.EntryDefects;
 import no.sikt.graphitron.model.rules.RuleText;
-import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.ArrayList;
 import java.util.Arrays;
 
@@ -23,7 +23,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FACET_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_INHERITED_DIRECTIVE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SCALAR_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_ARRIVAL;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_ARRIVAL_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE_AUTHORED;
@@ -220,25 +219,23 @@ public final class MacroExpansion {
      */
     private static void arrivals(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         var t = GRAPHITRON_TYPE_ARRIVAL;
-        var r = GRAPHITRON_TYPE_ARRIVAL_RULE;
-        Condition same = r.GRAPH_NAME.eq(t.GRAPH_NAME).and(r.TYPE_NAME.eq(t.TYPE_NAME))
-            .and(r.TYPE_KIND.eq(t.TYPE_KIND)).and(r.ARRIVAL_KIND.eq(t.ARRIVAL_KIND))
-            .and(r.ARRIVAL_CLASS.isNotDistinctFrom(t.ARRIVAL_CLASS));
-        dsl.update(t)
-            .set(t.TOUCHED_AT, touchedAt)
-            .where(t.GRAPH_NAME.eq(graphName))
-            .and(exists(selectOne().from(r).where(same)))
-            .execute();
+        // Not upserted: the key holds the class through a generated column, which a merge cannot
+        // name. So the rows the rule no longer states go first, then the rows it states that are not
+        // there; a row the rule still states is left as it is.
+        List<Field<?>> stated = List.of(t.GRAPH_NAME, t.TYPE_NAME, t.TYPE_KIND, t.ARRIVAL_KIND, t.ARRIVAL_CLASS);
+        var rule = RuleText.table("graphitron", "macro-expansion", "graphitron_type_arrival_rule", graphName,
+            touchedAt).as("r");
         dsl.deleteFrom(t)
             .where(t.GRAPH_NAME.eq(graphName))
-            .and(t.TOUCHED_AT.ne(touchedAt))
+            .andNotExists(selectOne().from(rule).where(RuleText.sameRow(stated, t, "r")))
             .execute();
-        dsl.insertInto(t, t.GRAPH_NAME, t.TYPE_NAME, t.TYPE_KIND, t.ARRIVAL_KIND, t.ARRIVAL_CLASS, t.TOUCHED_AT)
-            .select(select(r.GRAPH_NAME, r.TYPE_NAME, r.TYPE_KIND, r.ARRIVAL_KIND, r.ARRIVAL_CLASS,
-                    val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graphName))
-                .andNotExists(selectOne().from(t).where(same)))
+        var present = t.as("present");
+        List<Field<?>> written = new ArrayList<>(stated);
+        written.add(t.TOUCHED_AT);
+        dsl.insertInto(t).columns(written)
+            .select(select(RuleText.columns(written, "r")).from(rule)
+                .whereNotExists(selectOne().from(present)
+                    .where(present.GRAPH_NAME.eq(graphName)).and(RuleText.sameRow(stated, present, "r"))))
             .execute();
     }
 

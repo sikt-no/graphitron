@@ -1,9 +1,11 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.vocabulary.EntryKind;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_PATH_ENTRY;
@@ -12,13 +14,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_FOR_ENTRY
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_FIRST_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_FIRST_KEY_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TENANT_FAN_OUT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TENANT_FAN_OUT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_KEY_MOVE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_KEY_MOVE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
@@ -205,24 +204,11 @@ public final class PathClaims {
     /** The key each output field's path starts with from its declaring type's table, off {@code graphitron_field_first_key_rule}, marked and swept. */
     private static void firstKeys(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         var k = GRAPHITRON_FIELD_FIRST_KEY;
-        var r = GRAPHITRON_FIELD_FIRST_KEY_RULE;
-        dsl.insertInto(k)
-            .columns(k.GRAPH_NAME, k.ELEMENT_COORDINATE, k.TARGET_TYPE, k.ORIGIN, k.CONSTRAINT_SOURCE_NAME,
-                k.CONSTRAINT_SCHEMA, k.CONSTRAINT_TABLE, k.CONSTRAINT_NAME, k.FK_ON_FROM, k.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.ELEMENT_COORDINATE, r.TARGET_TYPE, r.ORIGIN,
-                    r.CONSTRAINT_SOURCE_NAME, r.CONSTRAINT_SCHEMA, r.CONSTRAINT_TABLE, r.CONSTRAINT_NAME,
-                    r.FK_ON_FROM, val(touchedAt, k.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graphName)))
-            .onDuplicateKeyUpdate()
-            .set(k.ORIGIN, excluded(k.ORIGIN))
-            .set(k.CONSTRAINT_SOURCE_NAME, excluded(k.CONSTRAINT_SOURCE_NAME))
-            .set(k.CONSTRAINT_SCHEMA, excluded(k.CONSTRAINT_SCHEMA))
-            .set(k.CONSTRAINT_TABLE, excluded(k.CONSTRAINT_TABLE))
-            .set(k.CONSTRAINT_NAME, excluded(k.CONSTRAINT_NAME))
-            .set(k.FK_ON_FROM, excluded(k.FK_ON_FROM))
-            .set(k.TOUCHED_AT, excluded(k.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, k, k.getPrimaryKey().getFields(),
+            List.of(k.GRAPH_NAME, k.ELEMENT_COORDINATE, k.TARGET_TYPE, k.ORIGIN,
+                k.CONSTRAINT_SOURCE_NAME, k.CONSTRAINT_SCHEMA, k.CONSTRAINT_TABLE, k.CONSTRAINT_NAME,
+                k.FK_ON_FROM, k.TOUCHED_AT),
+            "graphitron", "path-claims", "graphitron_field_first_key_rule", graphName, touchedAt);
         dsl.deleteFrom(k)
             .where(k.GRAPH_NAME.eq(graphName))
             .and(k.TOUCHED_AT.ne(touchedAt))
@@ -232,23 +218,11 @@ public final class PathClaims {
     /** The fields whose first key fans out by the parent row's tenant, off {@code graphitron_field_tenant_fan_out_rule}, marked and swept. */
     private static void tenantFanOuts(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         var t = GRAPHITRON_FIELD_TENANT_FAN_OUT;
-        var r = GRAPHITRON_FIELD_TENANT_FAN_OUT_RULE;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.ELEMENT_COORDINATE, t.TARGET_TYPE, t.CONSTRAINT_SOURCE_NAME,
-                t.CONSTRAINT_SCHEMA, t.CONSTRAINT_TABLE, t.CONSTRAINT_NAME, t.PARENT_COLUMN, t.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.ELEMENT_COORDINATE, r.TARGET_TYPE, r.CONSTRAINT_SOURCE_NAME,
-                    r.CONSTRAINT_SCHEMA, r.CONSTRAINT_TABLE, r.CONSTRAINT_NAME, r.PARENT_COLUMN,
-                    val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graphName)))
-            .onDuplicateKeyUpdate()
-            .set(t.CONSTRAINT_SOURCE_NAME, excluded(t.CONSTRAINT_SOURCE_NAME))
-            .set(t.CONSTRAINT_SCHEMA, excluded(t.CONSTRAINT_SCHEMA))
-            .set(t.CONSTRAINT_TABLE, excluded(t.CONSTRAINT_TABLE))
-            .set(t.CONSTRAINT_NAME, excluded(t.CONSTRAINT_NAME))
-            .set(t.PARENT_COLUMN, excluded(t.PARENT_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, t, t.getPrimaryKey().getFields(),
+            List.of(t.GRAPH_NAME, t.ELEMENT_COORDINATE, t.TARGET_TYPE, t.CONSTRAINT_SOURCE_NAME,
+                t.CONSTRAINT_SCHEMA, t.CONSTRAINT_TABLE, t.CONSTRAINT_NAME, t.PARENT_COLUMN,
+                t.TOUCHED_AT),
+            "graphitron", "path-claims", "graphitron_field_tenant_fan_out_rule", graphName, touchedAt);
         dsl.deleteFrom(t)
             .where(t.GRAPH_NAME.eq(graphName))
             .and(t.TOUCHED_AT.ne(touchedAt))
@@ -258,19 +232,11 @@ public final class PathClaims {
     /** The key moves each claim's written elements offer, off {@code graphitron_join_path_key_move_rule}, marked and swept. */
     private static void keyMoves(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         var m = GRAPHITRON_JOIN_PATH_KEY_MOVE;
-        var r = GRAPHITRON_JOIN_PATH_KEY_MOVE_RULE;
-        dsl.insertInto(m)
-            .columns(m.GRAPH_NAME, m.CLAIM_COORDINATE, m.CLAIM_TARGET_TYPE, m.POSITION,
+        RuleText.write(dsl, m, m.getPrimaryKey().getFields(),
+            List.of(m.GRAPH_NAME, m.CLAIM_COORDINATE, m.CLAIM_TARGET_TYPE, m.POSITION,
                 m.CONSTRAINT_SOURCE_NAME, m.CONSTRAINT_SCHEMA, m.CONSTRAINT_TABLE, m.CONSTRAINT_NAME,
-                m.FK_ON_FROM, m.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.CLAIM_COORDINATE, r.CLAIM_TARGET_TYPE, r.POSITION,
-                    r.CONSTRAINT_SOURCE_NAME, r.CONSTRAINT_SCHEMA, r.CONSTRAINT_TABLE, r.CONSTRAINT_NAME,
-                    r.FK_ON_FROM, val(touchedAt, m.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graphName)))
-            .onDuplicateKeyUpdate()
-            .set(m.TOUCHED_AT, excluded(m.TOUCHED_AT))
-            .execute();
+                m.FK_ON_FROM, m.TOUCHED_AT),
+            "graphitron", "path-claims", "graphitron_join_path_key_move_rule", graphName, touchedAt);
         dsl.deleteFrom(m)
             .where(m.GRAPH_NAME.eq(graphName))
             .and(m.TOUCHED_AT.ne(touchedAt))

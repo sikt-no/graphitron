@@ -1,13 +1,13 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_KEY_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_KEY_FIELD_BINDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_KEY_FIELD_BINDING_RULE;
 
 /**
  * The entity key stage: how each field of a federation {@code @key}, authored or minted, binds at its
@@ -31,27 +31,17 @@ public final class EntityKeyAlternatives {
     /** Writes the graph's key field bindings and accept keys, then its entity key defects marked with {@code readAt}. */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime readAt) {
         var k = GRAPHITRON_KEY_FIELD_BINDING;
-        var r = GRAPHITRON_KEY_FIELD_BINDING_RULE;
         dsl.deleteFrom(k).where(k.GRAPH_NAME.eq(graphName)).execute();
-        dsl.insertInto(k)
-            .columns(k.GRAPH_NAME, k.TYPE_NAME, k.DIRECTIVE_NAME, k.ORDINAL, k.POSITION, k.FIELD_NAME,
-                k.KIND, k.TABLE_SOURCE_NAME, k.TABLE_SCHEMA, k.TABLE_NAME)
-            .select(dsl.select(r.GRAPH_NAME, r.TYPE_NAME, r.DIRECTIVE_NAME, r.ORDINAL, r.POSITION,
-                    r.FIELD_NAME, r.KIND, r.TABLE_SOURCE_NAME, r.TABLE_SCHEMA, r.TABLE_NAME)
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graphName)))
-            .execute();
+        RuleText.write(dsl, k, List.of(),
+            List.of(k.GRAPH_NAME, k.TYPE_NAME, k.DIRECTIVE_NAME, k.ORDINAL, k.POSITION, k.FIELD_NAME,
+                k.KIND, k.TABLE_SOURCE_NAME, k.TABLE_SCHEMA, k.TABLE_NAME),
+            "graphitron", "entity-key-alternatives", "graphitron_key_field_binding_rule", graphName);
         var a = GRAPHITRON_ACCEPT_KEY;
-        var ar = GRAPHITRON_ACCEPT_KEY_RULE;
         dsl.deleteFrom(a).where(a.GRAPH_NAME.eq(graphName)).execute();
-        dsl.insertInto(a)
-            .columns(a.GRAPH_NAME, a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN, a.TYPE_NAME,
-                a.DIRECTIVE_NAME, a.ORDINAL)
-            .select(dsl.select(ar.GRAPH_NAME, ar.SOURCE_NAME, ar.SOURCE_LINE, ar.SOURCE_COLUMN,
-                    ar.TYPE_NAME, ar.DIRECTIVE_NAME, ar.ORDINAL)
-                .from(ar)
-                .where(ar.GRAPH_NAME.eq(graphName)))
-            .execute();
+        RuleText.write(dsl, a, List.of(),
+            List.of(a.GRAPH_NAME, a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN, a.TYPE_NAME,
+                a.DIRECTIVE_NAME, a.ORDINAL),
+            "graphitron", "entity-key-alternatives", "graphitron_accept_key_rule", graphName);
         EntryDefects.derive(dsl, graphName, readAt, EntryDefects.ENTITY_KEYS);
         EntryDefects.derive(dsl, graphName, readAt, EntryDefects.ENTITY_KEY_ACCEPTS);
         EntryDefects.derive(dsl, graphName, readAt, EntryDefects.ENTITY_KEY_VOUCHED_FOR);

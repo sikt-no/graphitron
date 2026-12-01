@@ -1,0 +1,124 @@
+-- The spelled-tables stage's own defects: a written table name judged against what it resolves to,
+-- and an ordering whose @mutation(table:) exemption reads the same resolution.
+-- A @table naming a table-valued function. A type is not bound to a function: the field carrying
+-- @routine binds its return type to the routine's result, so the directive names something a type
+-- cannot stand on. Reported at the @table, with the spelling as written.
+SELECT DISTINCT t.graph_name, t.source_name, t.source_line, t.source_column,
+       'TABLE_NAMES_ROUTINE' AS code, COALESCE(te.table_ref, t.coordinate) AS detail, 'spelled-tables' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM graphql_directive_application t
+  LEFT JOIN graphitron_ast_table_entry te
+    ON te.graph_name = t.graph_name AND te.source_name = t.source_name
+   AND te.source_line = t.source_line AND te.source_column = t.source_column
+  JOIN graphitron_spelled_table sp
+    ON sp.graph_name = t.graph_name AND sp.spelling = COALESCE(te.table_ref, t.coordinate)
+  JOIN sql_table st
+    ON st.source_name = sp.table_source_name AND st.table_schema = sp.table_schema
+   AND st.table_name = sp.table_name
+ WHERE t.graph_name = ?1 AND (t.directive_name = 'table' AND t.ordinal = 0
+   AND st.table_type = 'FUNCTION')
+UNION ALL
+-- A @table naming nothing the catalog holds: no candidate at all for its spelling. Reported at the
+-- @table with the spelling as written. A graph captured with no catalog has said nothing about any
+-- table, so no name it writes is wrong yet, on the terms the code-reference arm states for classes.
+SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
+       'TABLE_UNRESOLVED' AS code, COALESCE(te.table_ref, t.coordinate) AS detail, 'spelled-tables' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM graphql_directive_application t
+  LEFT JOIN graphitron_ast_table_entry te
+    ON te.graph_name = t.graph_name AND te.source_name = t.source_name
+   AND te.source_line = t.source_line AND te.source_column = t.source_column
+ WHERE t.graph_name = ?1 AND (t.directive_name = 'table' AND t.ordinal = 0
+   AND NOT EXISTS (SELECT 1 FROM graphitron_spelled_table sp
+                    WHERE sp.graph_name = t.graph_name
+                      AND sp.spelling = COALESCE(te.table_ref, t.coordinate))
+   AND EXISTS (SELECT 1 FROM store_graph_source g
+                 JOIN sql_table st ON st.source_name = g.source_name
+                WHERE g.graph_name = t.graph_name))
+UNION ALL
+-- A @table naming a table two schemas declare. The spelling has candidates and more than one, so
+-- the type would be bound to whichever a reader happened to pick; qualifying it with the schema
+-- settles it. Reported once per @table.
+SELECT DISTINCT t.graph_name, t.source_name, t.source_line, t.source_column,
+       'TABLE_AMBIGUOUS' AS code, COALESCE(te.table_ref, t.coordinate) AS detail, 'spelled-tables' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM graphql_directive_application t
+  LEFT JOIN graphitron_ast_table_entry te
+    ON te.graph_name = t.graph_name AND te.source_name = t.source_name
+   AND te.source_line = t.source_line AND te.source_column = t.source_column
+  JOIN graphitron_spelled_table sp
+    ON sp.graph_name = t.graph_name AND sp.spelling = COALESCE(te.table_ref, t.coordinate)
+ WHERE t.graph_name = ?1 AND (t.directive_name = 'table' AND t.ordinal = 0
+   AND sp.candidates > 1)
+UNION ALL
+-- A declared ordering on a field read once per participant, at the directive that declared it. The
+-- branches are combined on their primary keys and nothing carries the declaration down onto one, so
+-- the rows arrive in participant primary-key order whatever was declared. Graphitron does not
+-- lower it yet, which is why this rests on UNSUPPORTED. One case is lowered, and it is excluded
+-- by transcribing the classifier's precedence: a field on the query root, list-shaped (a list, or
+-- a connection, authored or @asConnection-built), that reaches the multitable read rather than an
+-- earlier route (@service, a Node named type, an argument @lookupKey, @routine). A new route ahead
+-- of that read owes a clause here.
+SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
+       'ORDERING_ACROSS_PARTICIPANTS' AS code, o.detail, 'spelled-tables' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM (SELECT d.graph_name, fe.type_name, fe.field_name,
+               d.source_name, d.source_line, d.source_column, 'defaultOrder' AS detail
+          FROM graphql_directive_application d
+          JOIN graphql_field_element fe
+            ON fe.graph_name = d.graph_name AND fe.coordinate = d.coordinate
+         WHERE d.directive_name = 'defaultOrder' AND d.ordinal = 0
+        UNION ALL
+        SELECT ob.graph_name, ae.type_name, ae.field_name,
+               ob.source_name, ob.source_line, ob.source_column, 'orderBy'
+          FROM graphql_directive_application ob
+          JOIN graphql_argument_element ae
+            ON ae.graph_name = ob.graph_name AND ae.coordinate = ob.coordinate
+         WHERE ob.directive_name = 'orderBy' AND ob.ordinal = 0) o
+ WHERE o.graph_name = ?1 AND (o.source_name IS NOT NULL
+   -- Read once per participant: the target binds no table of its own and has a table-bound
+   -- member, and no @mutation(table:) names where the statement is rooted instead.
+   AND EXISTS (SELECT 1 FROM graphitron_field_target ft
+                 JOIN graphitron_type_member m
+                   ON m.graph_name = ft.graph_name AND m.container_name = ft.target_type_name
+                 JOIN graphitron_tabletype bt
+                   ON bt.graph_name = m.graph_name AND bt.type_name = m.member_type_name
+                WHERE ft.graph_name = o.graph_name AND ft.type_name = o.type_name
+                  AND ft.field_name = o.field_name
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype cb
+                                   WHERE cb.graph_name = ft.graph_name
+                                     AND cb.type_name = ft.target_type_name))
+   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application mu
+                     JOIN graphitron_ast_mutation_entry me
+                       ON me.graph_name = mu.graph_name AND me.source_name = mu.source_name
+                      AND me.source_line = mu.source_line AND me.source_column = mu.source_column
+                     JOIN graphitron_spelled_table sp
+                       ON sp.graph_name = me.graph_name AND sp.spelling = me.table_ref
+                      AND sp.candidates = 1
+                    WHERE mu.graph_name = o.graph_name
+                      AND mu.coordinate = o.type_name || '.' || o.field_name
+                      AND mu.directive_name = 'mutation' AND mu.ordinal = 0)
+   AND NOT (EXISTS (SELECT 1 FROM graphql_root_operation ro
+                     WHERE ro.graph_name = o.graph_name AND ro.operation = 'QUERY'
+                       AND ro.type_name = o.type_name)
+            AND EXISTS (SELECT 1 FROM graphitron_field f
+                          JOIN graphitron_field_target ft
+                            ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name
+                           AND ft.field_name = f.field_name
+                         WHERE f.graph_name = o.graph_name AND f.type_name = o.type_name
+                           AND f.field_name = o.field_name
+                           AND (f.is_list OR ft.wrapper_type_name IS NOT NULL)
+                           AND f.named_type <> 'Node')
+            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application se
+                             WHERE se.graph_name = o.graph_name
+                               AND se.coordinate = o.type_name || '.' || o.field_name
+                               AND se.directive_name = 'service')
+            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application lk
+                              JOIN graphql_argument_element ae
+                                ON ae.graph_name = lk.graph_name AND ae.coordinate = lk.coordinate
+                             WHERE lk.graph_name = o.graph_name AND lk.directive_name = 'lookupKey'
+                               AND ae.type_name = o.type_name AND ae.field_name = o.field_name)
+            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application ra
+                              JOIN graphitron_ast_routine_entry re
+                                ON re.graph_name = ra.graph_name AND re.source_name = ra.source_name
+                               AND re.source_line = ra.source_line
+                               AND re.source_column = ra.source_column
+                             WHERE ra.graph_name = o.graph_name
+                               AND ra.coordinate = o.type_name || '.' || o.field_name
+                               AND ra.directive_name = 'routine')))

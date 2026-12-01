@@ -1,23 +1,23 @@
 package no.sikt.graphitron.model.capture.document;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.derive.EntryDefects;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_ARGUMENT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_ARGUMENT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_DEFINITION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_DEFINITION_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_FEDERATION;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.notExists;
+import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.val;
 
@@ -46,74 +46,44 @@ final class FederationVocabulary {
     }
 
     private static void definitions(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var r = GRAPHITRON_FEDERATION_DEFINITION_RULE;
         var t = GRAPHITRON_FEDERATION_DEFINITION;
-        // A local name is unique in the graph, and the upsert below matches on it as well as on the
-        // name, so a definition whose local name the rule now gives another (an import alias handed
-        // on) goes first; it is stale, and its own row is written again under its new local name.
+        // Not upserted: a local name is unique in the graph, and an import alias handed on gives a
+        // local name to another definition, which an upsert on the name would meet as a conflict.
+        // So the rows the rule no longer states go first, then the rows it states that are not
+        // there; a row the rule still states is left as it is.
+        List<Field<?>> stated = List.of(t.GRAPH_NAME, t.NAME, t.LOCAL_NAME, t.KIND, t.SOURCE_NAME, t.VERSION);
+        var rule = RuleText.table("graphitron", "federation-vocabulary", "graphitron_federation_definition_rule",
+            graph, touchedAt).as("r");
         dsl.deleteFrom(t)
             .where(t.GRAPH_NAME.eq(graph))
-            .and(exists(selectOne().from(r)
-                .where(r.GRAPH_NAME.eq(t.GRAPH_NAME), r.LOCAL_NAME.eq(t.LOCAL_NAME), r.NAME.ne(t.NAME))))
+            .andNotExists(selectOne().from(rule).where(RuleText.sameRow(stated, t, "r")))
             .execute();
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.NAME, t.LOCAL_NAME, t.KIND, t.SOURCE_NAME, t.VERSION, t.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.NAME, r.LOCAL_NAME, r.KIND, r.SOURCE_NAME, r.VERSION,
-                    val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onDuplicateKeyUpdate()
-            .set(t.LOCAL_NAME, excluded(t.LOCAL_NAME))
-            .set(t.KIND, excluded(t.KIND))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.VERSION, excluded(t.VERSION))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
+        var present = t.as("present");
+        List<Field<?>> written = new java.util.ArrayList<>(stated);
+        written.add(t.TOUCHED_AT);
+        dsl.insertInto(t).columns(written)
+            .select(select(RuleText.columns(written, "r")).from(rule)
+                .whereNotExists(selectOne().from(present)
+                    .where(present.GRAPH_NAME.eq(graph)).and(RuleText.sameRow(stated, present, "r"))))
             .execute();
-        dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
     }
 
     private static void directives(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var r = GRAPHITRON_DIRECTIVE_RULE;
         var t = GRAPHITRON_DIRECTIVE;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ORIGIN, t.REPEATABLE, t.DESCRIPTION, t.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.DIRECTIVE_NAME, r.ORIGIN, r.REPEATABLE, r.DESCRIPTION,
-                    val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onDuplicateKeyUpdate()
-            .set(t.ORIGIN, excluded(t.ORIGIN))
-            .set(t.REPEATABLE, excluded(t.REPEATABLE))
-            .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, t, t.getPrimaryKey().getFields(),
+            List.of(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ORIGIN, t.REPEATABLE, t.DESCRIPTION, t.TOUCHED_AT),
+            "graphitron", "federation-vocabulary", "graphitron_directive_rule", graph, touchedAt);
         // A directive the graph stopped declaring takes its arguments by cascade.
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
     }
 
     private static void arguments(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var r = GRAPHITRON_DIRECTIVE_ARGUMENT_RULE;
         var t = GRAPHITRON_DIRECTIVE_ARGUMENT;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ARGUMENT_NAME, t.ORDINAL, t.TYPE_SDL,
-                t.NAMED_TYPE, t.NON_NULL, t.IS_LIST, t.ITEM_NON_NULL, t.DEFAULT_VALUE_SDL,
-                t.DESCRIPTION, t.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.DIRECTIVE_NAME, r.ARGUMENT_NAME, r.ORDINAL, r.TYPE_SDL,
-                    r.NAMED_TYPE, r.NON_NULL, r.IS_LIST, r.ITEM_NON_NULL, r.DEFAULT_VALUE_SDL,
-                    r.DESCRIPTION, val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onDuplicateKeyUpdate()
-            .set(t.ORDINAL, excluded(t.ORDINAL))
-            .set(t.TYPE_SDL, excluded(t.TYPE_SDL))
-            .set(t.NAMED_TYPE, excluded(t.NAMED_TYPE))
-            .set(t.NON_NULL, excluded(t.NON_NULL))
-            .set(t.IS_LIST, excluded(t.IS_LIST))
-            .set(t.ITEM_NON_NULL, excluded(t.ITEM_NON_NULL))
-            .set(t.DEFAULT_VALUE_SDL, excluded(t.DEFAULT_VALUE_SDL))
-            .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, t, t.getPrimaryKey().getFields(),
+            List.of(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ARGUMENT_NAME, t.ORDINAL, t.TYPE_SDL, t.NAMED_TYPE,
+                t.NON_NULL, t.IS_LIST, t.ITEM_NON_NULL, t.DEFAULT_VALUE_SDL, t.DESCRIPTION,
+                t.TOUCHED_AT),
+            "graphitron", "federation-vocabulary", "graphitron_directive_argument_rule", graph, touchedAt);
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
     }
 

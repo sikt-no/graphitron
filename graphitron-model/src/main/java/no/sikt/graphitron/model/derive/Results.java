@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.tables.GraphitronResult;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
@@ -10,10 +11,11 @@ import java.time.LocalDateTime;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_RESULT_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_RESULT_PIVOT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_RESULT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_RESULT_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
 import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.val;
@@ -56,63 +58,71 @@ public final class Results {
         var result = GRAPHITRON_RESULT;
         var table = GRAPHITRON_RESULT_TABLE;
         var pivot = GRAPHITRON_RESULT_PIVOT;
-        var rule = GRAPHITRON_RESULT_RULE;
+        var rule = RuleText.table("graphitron", "fetchers", "graphitron_result_rule", graph).as("r");
+        Field<String> ruleGraphName = field(name("r", "GRAPH_NAME"), String.class);
+        Field<String> rulePivotFieldName = field(name("r", "PIVOT_FIELD_NAME"), String.class);
+        Field<String> rulePivotTypeName = field(name("r", "PIVOT_TYPE_NAME"), String.class);
+        Field<String> ruleShape = field(name("r", "SHAPE"), String.class);
+        Field<String> ruleTableName = field(name("r", "TABLE_NAME"), String.class);
+        Field<String> ruleTableSchema = field(name("r", "TABLE_SCHEMA"), String.class);
+        Field<String> ruleTableSourceName = field(name("r", "TABLE_SOURCE_NAME"), String.class);
+        Field<String> ruleTypeName = field(name("r", "TYPE_NAME"), String.class);
 
-        var supertypes = dsl.selectDistinct(rule.GRAPH_NAME, rule.TYPE_NAME, rule.SHAPE)
-            .from(rule).where(rule.GRAPH_NAME.eq(graph)).asTable("s");
+        var supertypes = dsl.selectDistinct(ruleGraphName, ruleTypeName, ruleShape)
+            .from(rule).where(ruleGraphName.eq(graph)).asTable("s");
         var mark = val(touchedAt, result.TOUCHED_AT);
         int changed = dsl.mergeInto(result)
             .using(supertypes)
-            .on(result.GRAPH_NAME.eq(supertypes.field(rule.GRAPH_NAME))
-                .and(result.TYPE_NAME.eq(supertypes.field(rule.TYPE_NAME)))
-                .and(result.SHAPE.eq(supertypes.field(rule.SHAPE))))
+            .on(result.GRAPH_NAME.eq(supertypes.field(ruleGraphName))
+                .and(result.TYPE_NAME.eq(supertypes.field(ruleTypeName)))
+                .and(result.SHAPE.eq(supertypes.field(ruleShape))))
             .whenMatchedAnd(result.TOUCHED_AT.ne(mark)).thenUpdate().set(result.TOUCHED_AT, mark)
             .whenNotMatchedThenInsert(result.GRAPH_NAME, result.TYPE_NAME, result.SHAPE, result.TOUCHED_AT)
-            .values(supertypes.field(rule.GRAPH_NAME), supertypes.field(rule.TYPE_NAME),
-                supertypes.field(rule.SHAPE), mark)
+            .values(supertypes.field(ruleGraphName), supertypes.field(ruleTypeName),
+                supertypes.field(ruleShape), mark)
             .execute();
 
-        var tables = dsl.selectDistinct(rule.GRAPH_NAME, rule.TYPE_NAME, rule.SHAPE,
-                rule.TABLE_SOURCE_NAME, rule.TABLE_SCHEMA, rule.TABLE_NAME)
-            .from(rule).where(rule.GRAPH_NAME.eq(graph))
-            .and(rule.TABLE_NAME.isNotNull())
-            .and(supertypeMarked(result, rule.GRAPH_NAME, rule.TYPE_NAME, rule.SHAPE, touchedAt))
+        var tables = dsl.selectDistinct(ruleGraphName, ruleTypeName, ruleShape,
+                ruleTableSourceName, ruleTableSchema, ruleTableName)
+            .from(rule).where(ruleGraphName.eq(graph))
+            .and(ruleTableName.isNotNull())
+            .and(supertypeMarked(result, ruleGraphName, ruleTypeName, ruleShape, touchedAt))
             .asTable("t");
         var tableMark = val(touchedAt, table.TOUCHED_AT);
         changed += dsl.mergeInto(table)
             .using(tables)
-            .on(table.GRAPH_NAME.eq(tables.field(rule.GRAPH_NAME))
-                .and(table.TYPE_NAME.eq(tables.field(rule.TYPE_NAME)))
-                .and(table.TABLE_SOURCE_NAME.eq(tables.field(rule.TABLE_SOURCE_NAME)))
-                .and(table.TABLE_SCHEMA.eq(tables.field(rule.TABLE_SCHEMA)))
-                .and(table.TABLE_NAME.eq(tables.field(rule.TABLE_NAME))))
+            .on(table.GRAPH_NAME.eq(tables.field(ruleGraphName))
+                .and(table.TYPE_NAME.eq(tables.field(ruleTypeName)))
+                .and(table.TABLE_SOURCE_NAME.eq(tables.field(ruleTableSourceName)))
+                .and(table.TABLE_SCHEMA.eq(tables.field(ruleTableSchema)))
+                .and(table.TABLE_NAME.eq(tables.field(ruleTableName))))
             .whenMatchedAnd(table.TOUCHED_AT.ne(tableMark)).thenUpdate().set(table.TOUCHED_AT, tableMark)
             .whenNotMatchedThenInsert(table.GRAPH_NAME, table.TYPE_NAME, table.SHAPE,
                 table.TABLE_SOURCE_NAME, table.TABLE_SCHEMA, table.TABLE_NAME, table.TOUCHED_AT)
-            .values(tables.field(rule.GRAPH_NAME), tables.field(rule.TYPE_NAME),
-                tables.field(rule.SHAPE), tables.field(rule.TABLE_SOURCE_NAME),
-                tables.field(rule.TABLE_SCHEMA), tables.field(rule.TABLE_NAME), tableMark)
+            .values(tables.field(ruleGraphName), tables.field(ruleTypeName),
+                tables.field(ruleShape), tables.field(ruleTableSourceName),
+                tables.field(ruleTableSchema), tables.field(ruleTableName), tableMark)
             .execute();
 
-        var pivots = dsl.selectDistinct(rule.GRAPH_NAME, rule.TYPE_NAME, rule.SHAPE,
-                rule.PIVOT_TYPE_NAME, rule.PIVOT_FIELD_NAME)
-            .from(rule).where(rule.GRAPH_NAME.eq(graph))
-            .and(rule.PIVOT_FIELD_NAME.isNotNull())
-            .and(supertypeMarked(result, rule.GRAPH_NAME, rule.TYPE_NAME, rule.SHAPE, touchedAt))
+        var pivots = dsl.selectDistinct(ruleGraphName, ruleTypeName, ruleShape,
+                rulePivotTypeName, rulePivotFieldName)
+            .from(rule).where(ruleGraphName.eq(graph))
+            .and(rulePivotFieldName.isNotNull())
+            .and(supertypeMarked(result, ruleGraphName, ruleTypeName, ruleShape, touchedAt))
             .asTable("p");
         var pivotMark = val(touchedAt, pivot.TOUCHED_AT);
         changed += dsl.mergeInto(pivot)
             .using(pivots)
-            .on(pivot.GRAPH_NAME.eq(pivots.field(rule.GRAPH_NAME))
-                .and(pivot.TYPE_NAME.eq(pivots.field(rule.TYPE_NAME)))
-                .and(pivot.PIVOT_TYPE_NAME.eq(pivots.field(rule.PIVOT_TYPE_NAME)))
-                .and(pivot.PIVOT_FIELD_NAME.eq(pivots.field(rule.PIVOT_FIELD_NAME))))
+            .on(pivot.GRAPH_NAME.eq(pivots.field(ruleGraphName))
+                .and(pivot.TYPE_NAME.eq(pivots.field(ruleTypeName)))
+                .and(pivot.PIVOT_TYPE_NAME.eq(pivots.field(rulePivotTypeName)))
+                .and(pivot.PIVOT_FIELD_NAME.eq(pivots.field(rulePivotFieldName))))
             .whenMatchedAnd(pivot.TOUCHED_AT.ne(pivotMark)).thenUpdate().set(pivot.TOUCHED_AT, pivotMark)
             .whenNotMatchedThenInsert(pivot.GRAPH_NAME, pivot.TYPE_NAME, pivot.SHAPE,
                 pivot.PIVOT_TYPE_NAME, pivot.PIVOT_FIELD_NAME, pivot.TOUCHED_AT)
-            .values(pivots.field(rule.GRAPH_NAME), pivots.field(rule.TYPE_NAME),
-                pivots.field(rule.SHAPE), pivots.field(rule.PIVOT_TYPE_NAME),
-                pivots.field(rule.PIVOT_FIELD_NAME), pivotMark)
+            .values(pivots.field(ruleGraphName), pivots.field(ruleTypeName),
+                pivots.field(ruleShape), pivots.field(rulePivotTypeName),
+                pivots.field(rulePivotFieldName), pivotMark)
             .execute();
         return changed;
     }

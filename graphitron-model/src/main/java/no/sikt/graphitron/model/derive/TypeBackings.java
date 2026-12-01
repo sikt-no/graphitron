@@ -1,16 +1,13 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_DATA_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_DATA_FIELD_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING_ACCESSOR_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING_RULE;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.val;
 
 /**
  * The writer of {@code graphitron_payload_data_field} and {@code graphitron_type_backing}: the fields
@@ -48,36 +45,20 @@ public final class TypeBackings {
         dataFields(dsl, graphName, touchedAt);
 
         var target = GRAPHITRON_TYPE_BACKING;
-        var rule = GRAPHITRON_TYPE_BACKING_RULE;
 
-        dsl.insertInto(target)
-            .columns(target.GRAPH_NAME, target.TYPE_NAME, target.CLASS_NAME, target.DECLARED_VIA,
-                target.TOUCHED_AT)
-            .select(dsl
-                .select(rule.GRAPH_NAME, rule.TYPE_NAME, rule.CLASS_NAME, rule.DECLARED_VIA,
-                    val(touchedAt, target.TOUCHED_AT))
-                .from(rule)
-                .where(rule.GRAPH_NAME.eq(graphName)))
-            .onDuplicateKeyUpdate()
-            .set(target.TOUCHED_AT, excluded(target.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, target, target.getPrimaryKey().getFields(),
+            List.of(target.GRAPH_NAME, target.TYPE_NAME, target.CLASS_NAME, target.DECLARED_VIA,
+                target.TOUCHED_AT),
+            "graphitron", "type-backings", "graphitron_type_backing_rule", graphName, touchedAt);
 
         // The closure, a step a round, from this reading's backings only: a backing the last reading
         // left seeds nothing before the sweep takes it.
-        var step = GRAPHITRON_TYPE_BACKING_ACCESSOR_RULE;
         int reached = marked(dsl, graphName, touchedAt);
         while (true) {
-            dsl.insertInto(target)
-                .columns(target.GRAPH_NAME, target.TYPE_NAME, target.CLASS_NAME, target.DECLARED_VIA,
-                    target.TOUCHED_AT)
-                .select(dsl
-                    .selectDistinct(step.GRAPH_NAME, step.TYPE_NAME, step.CLASS_NAME, step.DECLARED_VIA,
-                        val(touchedAt, target.TOUCHED_AT))
-                    .from(step)
-                    .where(step.GRAPH_NAME.eq(graphName), step.REACHED_TOUCHED_AT.eq(touchedAt)))
-                .onDuplicateKeyUpdate()
-                .set(target.TOUCHED_AT, excluded(target.TOUCHED_AT))
-                .execute();
+            RuleText.write(dsl, target, target.getPrimaryKey().getFields(),
+                List.of(target.GRAPH_NAME, target.TYPE_NAME, target.CLASS_NAME, target.DECLARED_VIA,
+                    target.TOUCHED_AT),
+                "graphitron", "type-backings", "graphitron_type_backing_accessor_rule", graphName, touchedAt);
             int now = marked(dsl, graphName, touchedAt);
             if (now == reached) {
                 break;
@@ -94,19 +75,10 @@ public final class TypeBackings {
     /** Marks the graph's payload data fields the reading finds, then sweeps the ones it did not. */
     private static void dataFields(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         var target = GRAPHITRON_PAYLOAD_DATA_FIELD;
-        var rule = GRAPHITRON_PAYLOAD_DATA_FIELD_RULE;
-        dsl.insertInto(target)
-            .columns(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME, target.KIND, target.TOUCHED_AT)
-            .select(dsl
-                .select(rule.GRAPH_NAME, rule.TYPE_NAME, rule.FIELD_NAME, rule.KIND,
-                    val(touchedAt, target.TOUCHED_AT))
-                .from(rule)
-                .where(rule.GRAPH_NAME.eq(graphName)))
-            .onConflict(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME)
-            .doUpdate()
-            .set(target.KIND, excluded(target.KIND))
-            .set(target.TOUCHED_AT, excluded(target.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, target, List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME),
+            List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME, target.KIND,
+                target.TOUCHED_AT),
+            "graphitron", "type-backings", "graphitron_payload_data_field_rule", graphName, touchedAt);
         dsl.deleteFrom(target)
             .where(target.GRAPH_NAME.eq(graphName))
             .and(target.TOUCHED_AT.ne(touchedAt))

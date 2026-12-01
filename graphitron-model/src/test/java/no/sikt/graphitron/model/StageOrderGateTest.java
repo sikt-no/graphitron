@@ -143,8 +143,8 @@ class StageOrderGateTest {
     @DisplayName("a stage placed ahead of the step that writes what it reads is caught")
     void aStageAheadOfItsPrerequisiteIsCaught() {
         withStore(dsl -> {
-            var reader = new Step("FieldTargets", "graphitron_field_target_rule",
-                Set.of("graphitron_field_target"));
+            var reader = new Step("PolyMembers", "graphql_poly_member",
+                Set.of("graphitron_type_member"));
             var reached = readSetOf(dsl, reader);
             assertThat(reached).as("the rule reaches a stored relation to write ahead of it").isNotEmpty();
             var writer = new Step("Prerequisite", null, Set.of(reached.iterator().next()));
