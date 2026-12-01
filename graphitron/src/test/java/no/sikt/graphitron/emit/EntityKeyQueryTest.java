@@ -22,7 +22,9 @@ import static org.assertj.core.api.Assertions.tuple;
  * and a compound key beside one this subgraph does not resolve by; over
  * {@code scenarios/node-id-decode-record}, a graph with nodes and no federation, where every
  * resolvable node is an entity by its id; over {@code scenarios/synthesized-node-type-id}, a
- * federation stub, which is no entity here; and over the accepting voucher scenarios, the section each
+ * federation stub with no key of its own, which is no entity here; over
+ * {@code scenarios/node-stub-entity-key}, a stub keyed by its own id, an entity here decoded by its
+ * own type id; and over the accepting voucher scenarios, the section each
  * field of the key a voucher decodes onto is supplied by.
  */
 @PipelineTier
@@ -34,12 +36,14 @@ class EntityKeyQueryTest {
     private static List<Entity> federated;
     private static List<Entity> unfederated;
     private static List<Entity> withStub;
+    private static List<Entity> keyedStub;
 
     @BeforeAll
     static void read() {
         federated = FACTS.read("scenarios/entity-key-alternatives", graph -> EntityKeyQuery.read(graph.handle()));
         unfederated = FACTS.read("scenarios/node-id-decode-record", graph -> EntityKeyQuery.read(graph.handle()));
         withStub = FACTS.read("scenarios/synthesized-node-type-id", graph -> EntityKeyQuery.read(graph.handle()));
+        keyedStub = FACTS.read("scenarios/node-stub-entity-key", graph -> EntityKeyQuery.read(graph.handle()));
     }
 
     private static Entity entity(List<Entity> entities, String typeName) {
@@ -113,7 +117,17 @@ class EntityKeyQueryTest {
     }
 
     @Test
-    void aStubIsNoEntityHere() {
+    void aStubKeyedByItsOwnIdIsResolvedByItsIdDecodedWithItsOwnTypeId() {
+        var stub = entity(keyedStub, "Level");
+        assertThat(stub.alternatives()).singleElement().isInstanceOfSatisfying(Alternative.NodeId.class, id -> {
+            assertThat(id.typeId()).isEqualTo("LV");
+            assertThat(id.resolvable()).isTrue();
+            assertThat(id.keyColumns()).extracting(Column::columnName).containsExactly("code");
+        });
+    }
+
+    @Test
+    void aStubWithNoKeyOfItsOwnIsNoEntityHere() {
         assertThat(withStub).extracting(Entity::typeName).contains("Film").doesNotContain("Level");
     }
 

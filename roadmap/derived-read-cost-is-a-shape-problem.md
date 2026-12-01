@@ -2472,6 +2472,25 @@ real failure look like noise. The LSP test JVM crash seen once is in the two
   query's token list is worth about 7 MB. So the levers are less view text, R876's simplification,
   and fewer stores; the measure for a change is the probe's view text in characters.
 
+### Query.node and _entities resolve apart `open`
+
+Neither resolver may depend on the other (Alf, 2026-12-01; `code-generation-triggers.adoc`): _entities
+reads the entity key facts and a node id key's decode, `Query.node` reads `graphitron_node_served_by_id`,
+and the one link is the minted `@key(fields: "id")` of a resolvable node in a federation-linked graph.
+
+* **`Query.node` selects through a path of its own** `open`. `QueryNodeFetcher` decodes each id against
+  its served node's key columns and selects by them, batched per type and routed per tenant, reading
+  only the node facts, where it now hands a representation to `EntityFetcherDispatch`.
+* **The entity query reads entity facts alone** `blocked`,
+  on "`Query.node` selects through a path of its own". `EntityKeyQuery`'s rows are the table types an entity key states, with no
+  `graphitron_node_served_by_id` in its driver and no node id alternative synthesised for a served node.
+* **The walk's entities are the keyed types alone** `blocked`,
+  on "`Query.node` selects through a path of its own". `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
+  its node id alternative, and `Query.node`'s tenant routing no longer comes from `EntityTenantRouting`.
+* **Each direction is pinned** `blocked`, on the three above. `Query.node` over a node with no `@key`,
+  federated and not, and in a multi-tenant build; _entities over a node whose minted key is its only
+  alternative; a stub keyed by its id, resolved by _entities and not by `Query.node`.
+
 ## User documentation (first-client check): paths
 
 User-visible authoring, so the docs draft is part of the design of

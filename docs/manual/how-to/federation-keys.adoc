@@ -75,7 +75,7 @@ This matters for cross-subgraph contracts: a federation gateway may route a repr
 
 Graphitron's xref:../reference/directives/node.adoc[`@node`] directive synthesises a `@key(fields: "id", resolvable: true)` per type in a federation-linked graph. The opaque `id:` is decoded through the same `NodeIdEncoder` the Relay-side `Query.node` uses, and the resulting column values feed the same dispatcher as a `@key(fields: "...")` would. Point being: `@node` is enough on its own; you don't need to add `@key(fields: "id")` for the synthesised path.
 
-An authored `@key(fields: "id")` always takes the synthesised key's place: federation looks entities up by their keys, and one key spelling `id` is enough. How it resolves follows from what `id` reads. The node's own `id`, with no `@field`, carries the encoded node id and is decoded; an `id` carrying `@field(name:)` reads a column like any other field, so the key matches that column, and the type is not resolved by a decoded node id at all. A resolvable compound key that includes the node's own `id` is refused with `KEY_FIELD_NOT_A_COLUMN`, since the encoded id is not a column value.
+An authored `@key(fields: "id")` always takes the synthesised key's place: federation looks entities up by their keys, and one key spelling `id` is enough. How it resolves follows from what `id` reads. The node's own `id`, with no `@field`, carries the encoded node id and is decoded, on a xref:../reference/directives/node.adoc#federation-stubs[stub] as on any node; an `id` carrying `@field(name:)` reads a column like any other field, so the key matches that column, and the type is not resolved by a decoded node id at all. A resolvable compound key that includes the node's own `id` is refused with `KEY_FIELD_NOT_A_COLUMN`, since the encoded id is not a column value.
 
 A `@node` type with an additional explicit `@key` gets *both* alternatives:
 
@@ -97,7 +97,7 @@ This layered shape is the right pattern when:
 * The Relay path (`Query.node(id:)`) and the federation path (`_entities`) both need to work, and the Relay path must use opaque IDs (no leaking column values to clients).
 * External subgraphs may reference the entity by either form (gateway-supplied opaque IDs from a previous Relay traversal, or column values from a fresh subgraph join).
 
-The synthesised alternative is always added; explicit `@key(fields: "id")` on a `@node` type is folded into the same NODE_ID alternative, with the `resolvable:` value coming from the user's directive (so `@key(fields: "id", resolvable: false)` on a `@node` carries `resolvable: false` through to the synthesised alternative).
+The synthesised alternative is always added; explicit `@key(fields: "id")` on a `@node` type is folded into the same NODE_ID alternative, with the `resolvable:` value coming from the user's directive (so `@key(fields: "id", resolvable: false)` on a `@node` carries `resolvable: false` through to the synthesised alternative). On a `@node(resolvable: false)` stub nothing is synthesised, and an authored `@key(fields: "id")` is its one NODE_ID alternative, decoded with the stub's own `typeId`.
 
 [[resolvable-false]]
 == `resolvable: false`: keys for reference
@@ -131,7 +131,7 @@ Two distinct uses:
 
 `resolvable: false` is also legal on `@node` types via the synthesised path: `@node @key(fields: "id", resolvable: false)` declares the type as a reference-only entity even though `@node` would normally make it resolvable.
 
-A type this subgraph only decodes ids of goes further: xref:../reference/directives/node.adoc#federation-stubs[`@node(resolvable: false)`] makes it a node like any other, implementing `Node`, so xref:../reference/directives/nodeId.adoc[`@nodeId(typeName:)`] can name it, while `Query.node` answers its id with `null` and no `@key(fields: "id")` is synthesised for it.
+A type this subgraph only decodes ids of goes further: xref:../reference/directives/node.adoc#federation-stubs[`@node(resolvable: false)`] makes it a node like any other, implementing `Node`, so xref:../reference/directives/nodeId.adoc[`@nodeId(typeName:)`] can name it, while `Query.node` answers its id with `null` and no `@key(fields: "id")` is synthesised for it. Where this subgraph contributes fields to such a stub, an authored `@key(fields: "id")` on it makes `_entities` resolve it here, its `id` decoded with the stub's own `typeId`; `Query.node` still answers `null`. `_entities` follows the type's keys and `Query.node` the nodes this subgraph serves by id, independently of each other; the key a resolvable `@node` is given is the one link.
 
 Where even a stub is too much, because this subgraph holds no table for the entity and only has to name it, a field can hand out the owner's id from key columns on its own row with xref:../reference/directives/nodeId.adoc#foreign-node-id[`@nodeId(typeId:, keyColumns:)`]: no type, no table and no resolution through the owner, so the id still stands after the owner has deleted the entity.
 

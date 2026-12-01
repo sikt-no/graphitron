@@ -29,6 +29,7 @@ scalar LocalDate @scalarType(scalar: "graphql.scalars.ExtendedScalars.Date")
   @tag(name: "stable")
 
 type Query {
+    node(id: ID!): Node
     customers: [Customer!]!
     films: [Film!]!
     filmSameRows: [FilmSameRow!]!
@@ -42,6 +43,9 @@ type Query {
     # R286 fixture: producer for FilmRefStub, a non-table-bound record-carrier type carrying
     # @key(resolvable: false). Binds the carrier to FilmRecord via the shared service so the
     # reference-only stub is reachable (classified, not orphan) and its @key reaches the SDL.
+    # A node another subgraph owns, which this subgraph contributes name to: reachable here so its
+    # authored @key reaches the entity dispatch.
+    languageStubs: [LanguageStub!]!
     filmRefStubs(ids: [Int!]!): [FilmRefStub!]! @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
         method: "filmsByIds"
@@ -138,6 +142,16 @@ type FilmActor implements Node @table(name: "film_actor") @node @key(fields: "fi
 type Language @table(name: "language") @key(fields: "languageId", resolvable: false) {
     languageId: Int!    @field(name: "LANGUAGE_ID")
     name:       String! @field(name: "NAME")
+}
+
+# A node this subgraph does not resolve by its id, owned by another subgraph, which this one
+# contributes name to. Its authored @key(fields: "id") makes _entities resolve a representation
+# here, decoding the id with the stub's own type id over its key columns; Query.node still answers
+# its id with null.
+type LanguageStub implements Node @table(name: "language")
+        @node(typeId: "LS", resolvable: false) @key(fields: "id") {
+    id:   ID!
+    name: String! @field(name: "NAME")
 }
 
 # R286 (second-loop / non-table-bound branch): a reference-only entity stub on a type that is

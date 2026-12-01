@@ -112,6 +112,29 @@ class FederationEntitiesDispatchTest {
     }
 
     /**
+     * A node another subgraph owns, which this one contributes {@code name} to: its authored
+     * {@code @key(fields: "id")} makes {@code _entities} resolve a representation here, the id decoded
+     * with the stub's own type id over its key columns, while {@code Query.node} answers the same id
+     * with {@code null}, the stub being no node this subgraph serves by its id.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void entities_resolveAStubByItsAuthoredNodeIdKey_whileQueryNodeAnswersNull() {
+        String id = NodeIdEncoder.encode("LS", 1);
+        Map<String, Object> data = execute(
+            "query Q($reps: [_Any!]!, $id: ID!) { _entities(representations: $reps) {"
+            + " __typename ... on LanguageStub { name } } node(id: $id) { id } }",
+            Map.of("reps", List.of(Map.of("__typename", "LanguageStub", "id", id)), "id", id));
+
+        List<Map<String, Object>> entities = (List<Map<String, Object>>) data.get("_entities");
+        assertThat(entities).singleElement().satisfies(entity -> {
+            assertThat(entity).containsEntry("__typename", "LanguageStub");
+            assertThat(((String) entity.get("name")).strip()).isEqualTo("English");
+        });
+        assertThat(data).containsEntry("node", null);
+    }
+
+    /**
      * Address carries a legacy key shape, {@code (address_id, city_id)}: a rep whose id was minted
      * in it resolves to the row, the conversion running inside the dispatcher's decode, and the id
      * the entity answers is the current form.

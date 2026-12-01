@@ -165,7 +165,7 @@ class FederationBuildSmokeTest {
             .toList();
         assertThat(memberNames)
             .as("_Entity union must contain every classified federation entity")
-            .containsExactlyInAnyOrder("Customer", "Address", "Film", "FilmActor", "Language", "City", "FilmRefStub");
+            .containsExactlyInAnyOrder("Customer", "Address", "Film", "FilmActor", "Language", "City", "FilmRefStub", "LanguageStub");
     }
 
     /**

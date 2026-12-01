@@ -1,0 +1,35 @@
+"A node another subgraph owns, which this subgraph contributes a field to, keyed by its own id: the authored key is one this subgraph resolves by, its id field binding the node's id, though the stub is no node this subgraph serves by its id. study_level's class publishes key code."
+type Level implements Node @table(name: "study_level") @node(typeId: "LV", resolvable: false)
+    @key(fields: "id") {
+  id: ID!
+  code: String
+}
+
+# A node this subgraph resolves, for contrast: its key is minted.
+type Film implements Node @table(name: "film") @node { id: ID! }
+
+interface Node { id: ID! }
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+type Query {
+  levels: [Level!]!
+  films: [Film!]!
+}
+
+# The stub's authored key binds in full and is resolvable, its one field the node's id.
+extend schema @expectEquals(relation: "graphitron_entity_key", where: "type_name = 'Level'", rows: """
+  type_name, ordinal, resolvable, binds_in_full
+  Level,     0,       TRUE,       TRUE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_key_field_binding", where: "type_name = 'Level'", rows: """
+  type_name, ordinal, position, field_name, kind,    bound
+  Level,     0,       0,        id,         NODE_ID, public.study_level
+  """)
+
+# Only the node this subgraph resolves is served by its id; the stub is not.
+extend schema @expectEquals(relation: "graphitron_node_served_by_id", rows: """
+  type_name
+  Film
+  """)

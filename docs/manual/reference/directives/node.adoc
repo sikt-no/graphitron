@@ -33,7 +33,7 @@ directive @node(
 | `typeId` | `String` | type's GraphQL name | The discriminator embedded in the ID that tells `Query.node` which type (and table) to dispatch to. Defaults to the GraphQL type name. Set explicitly when you want shorter IDs, or stable IDs that survive a GraphQL type rename.
 | `keyColumns` | `[String!]` | primary-key columns | Ordered column list embedded in the ID. Must correspond to a primary key or another unique key on the bound table. Defaults to the primary key in declaration order. Set explicitly to decouple the ID from primary-key changes.
 | `legacyKeyColumns` | `[String!]` | none | The column list ids of this type were encoded from before `keyColumns` was narrowed. An id in this shape is still accepted everywhere an id of the type is read, and is read as the id of the row its `keyColumns` values name; its other values are checked to be valid values of their columns and otherwise ignored. Ids Graphitron emits always use `keyColumns`. Must contain every `keyColumns` column plus at least one more, each once. Its order is the order the old ids were written in. See <<narrowing-the-key>>.
-| `resolvable` | `Boolean` | `true` | Whether this subgraph fetches the type by its id. Set it to `false` on a node another subgraph owns: it is a node like any other, implementing `Node`, its ids encoding and decoding so xref:nodeId.adoc[`@nodeId(typeName:)`] can name it, but `Query.node` and `Query.nodes` answer its id with `null`. See <<federation-stubs>>.
+| `resolvable` | `Boolean` | `true` | Whether this subgraph serves the type through `Query.node` and `Query.nodes`, and synthesises a `@key(fields: "id")` for it. Set it to `false` on a node another subgraph owns: it is a node like any other, implementing `Node`, its ids encoding and decoding so xref:nodeId.adoc[`@nodeId(typeName:)`] can name it, but `Query.node` and `Query.nodes` answer its id with `null`. An authored `@key(fields: "id")` on it still resolves `_entities` here. See <<federation-stubs>>.
 |===
 
 == Canonical example
@@ -189,6 +189,19 @@ type StudyLevel implements Node @table(name: "study_level") @node(resolvable: fa
 ----
 
 It is a node like any other: it implements `Node`, and its `typeId` and key columns resolve exactly as any node's do, from `@node`, else from the table class's published metadata, else from the type's name and primary key, so its id encodes and decodes and its `typeId` counts towards the uniqueness rule below. Whether this subgraph resolves it is the one thing `resolvable: false` says: `Query.node` and `Query.nodes` answer its id with `null`, well formed or not, since this subgraph does not judge an id of a type it does not serve, and a federated graph gets no `@key(fields: "id")` synthesised for it. The owning subgraph does those.
+
+Where this subgraph contributes fields to the entity, author the key on the stub:
+
+[source,graphql]
+----
+type StudyLevel implements Node @table(name: "study_level")
+        @node(typeId: "SL", resolvable: false) @key(fields: "id") {
+    id: ID!
+    code: String!
+}
+----
+
+`_entities` then resolves a representation of it here: its `id` decodes with the stub's own `typeId` over its key columns, and the fields come from this subgraph's row. `Query.node` and `Query.nodes` still answer its id with `null`, since it is still a node this subgraph does not serve. The two are resolved apart: `_entities` follows the type's keys and `Query.node` the nodes this subgraph serves by id, and neither depends on the other. The one link between them is the key a resolvable node is given in a federation-linked graph.
 
 The build refuses a xref:nodeId.adoc[`@nodeId(typeName:)`] naming a `@table` type over a table that publishes node metadata without `@node` on it.
 

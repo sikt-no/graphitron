@@ -50,9 +50,11 @@ import static org.jooq.impl.DSL.selectOne;
  * node's {@code id} does, the node id, or the column where the {@code id} carries {@code @field}. A resolvable node none of whose keys is the node id alternative is
  * given one ahead of the rest, so {@code Query.node} resolves it, unless its {@code id} is a column
  * mapping: an {@code id} carrying {@code @field} reads that column and encodes no node id, so neither
- * {@code Query.node} nor a representation's {@code id} is decoded for it. An entity whose node id alternative
- * belongs to a node this subgraph does not resolve, a federation stub, is no entity here: the subgraph
- * owning it resolves it. A key the store refuses never reaches here, since a refused graph is not
+ * {@code Query.node} nor a representation's {@code id} is decoded for it. A federation stub, a node this
+ * subgraph does not resolve, gets no node id alternative of its own, so {@code Query.node} never
+ * resolves it; but where an authored resolvable {@code @key(fields: "id")} names its id, the subgraph
+ * contributing fields to it resolves a representation of it, decoding the {@code id} with the stub's
+ * own type id over its key columns, as {@code graphitron_node} states them. A key the store refuses never reaches here, since a refused graph is not
  * generated.
  *
  * <p>Each alternative carries its {@link Identity}, the {@code @key} application's ordinal or the
@@ -226,7 +228,7 @@ public final class EntityKeyQuery {
 
     private record RawKey(int ordinal, boolean resolvable, List<RawField> fields) {}
 
-    private record RawNode(String typeId, List<Column> keyColumns) {}
+    private record RawNode(String typeId, List<Column> keyColumns, boolean served) {}
 
     private record RawAccept(int ordinal, String voucherField, String scope, int decodesOnto,
                              List<KeyField> vouchedFor) {}
@@ -310,8 +312,8 @@ public final class EntityKeyQuery {
                     ae.SOURCE_LINE.eq(ak.SOURCE_LINE), ae.SOURCE_COLUMN.eq(ak.SOURCE_COLUMN))
                 .where(amk.GRAPH_NAME.eq(tt.GRAPH_NAME), amk.TYPE_NAME.eq(tt.TYPE_NAME), amk.ROLE.eq("ACCEPT")))
             .convertFrom(r -> r.map(Records.mapping(RawAccept::new)));
-        // The type as a node this subgraph serves by its id, with its type id and key columns in key
-        // order.
+        // The type as a node, with its type id, its key columns in key order and whether this subgraph
+        // serves it by its id.
         var node = multiset(
             select(n.TYPE_ID, multiset(
                     select(nk.COLUMN_NAME, nc.JOOQ_NAME, nc.BINDING_TYPE, nc.DATABASE_TYPE)
@@ -320,10 +322,11 @@ public final class EntityKeyQuery {
                             nc.TABLE_NAME.eq(nk.TABLE_NAME), nc.COLUMN_NAME.eq(nk.COLUMN_NAME))
                         .where(nk.GRAPH_NAME.eq(n.GRAPH_NAME), nk.TYPE_NAME.eq(n.TYPE_NAME))
                         .orderBy(nk.POSITION))
-                    .convertFrom(r -> r.map(Records.mapping(Column::new))))
-                .from(s)
-                .join(n).on(n.GRAPH_NAME.eq(s.GRAPH_NAME), n.TYPE_NAME.eq(s.TYPE_NAME))
-                .where(s.GRAPH_NAME.eq(tt.GRAPH_NAME), s.TYPE_NAME.eq(tt.TYPE_NAME)))
+                    .convertFrom(r -> r.map(Records.mapping(Column::new))),
+                    field(exists(selectOne().from(s)
+                        .where(s.GRAPH_NAME.eq(n.GRAPH_NAME), s.TYPE_NAME.eq(n.TYPE_NAME)))))
+                .from(n)
+                .where(n.GRAPH_NAME.eq(tt.GRAPH_NAME), n.TYPE_NAME.eq(tt.TYPE_NAME)))
             .convertFrom(r -> r.map(Records.mapping(RawNode::new)));
 
         var out = new ArrayList<Entity>();
@@ -346,10 +349,7 @@ public final class EntityKeyQuery {
         return List.copyOf(out);
     }
 
-    /**
-     * The entity a type's keys and nodehood make, or none where a node id alternative names a node this
-     * subgraph does not resolve.
-     */
+    /** The entity a type's keys and nodehood make, or none where a node id key names no node. */
     private static java.util.Optional<Entity> entity(String typeName, String schema, String table,
                                                      String tableClass, String tableField, String tablesClass,
                                                      RawNode node, List<RawKey> keys, RawAccept accept) {
@@ -383,7 +383,7 @@ public final class EntityKeyQuery {
                     .toList(), key.resolvable()));
             }
         }
-        if (node != null && alternatives.stream().noneMatch(Alternative.NodeId.class::isInstance)) {
+        if (node != null && node.served() && alternatives.stream().noneMatch(Alternative.NodeId.class::isInstance)) {
             alternatives.addFirst(new Alternative.NodeId(node.typeId(), node.keyColumns(), true));
         }
         return java.util.Optional.of(new Entity(typeName, schema, table, tableClass, tableField, tablesClass,
