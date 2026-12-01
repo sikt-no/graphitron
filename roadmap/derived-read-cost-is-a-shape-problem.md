@@ -1092,8 +1092,8 @@ static method needs no holder.
       emitter's query admits, and `RootQuery` with its `Result`, `NotYet` and `Reason` goes.
     * **The fetcher is called a fetcher** `open`. "Frame" is not graphitron vocabulary (Alf,
       2026-12-01, in `pipeline-overview.adoc`), so as the root emitters split, `FrameEmitter`,
-      `FrameQuery`, `FrameConnections` and `RootFrame` are renamed for the fetcher they render, clear
-      of the walk's `FetcherEmitter`, and the word leaves their javadoc, the architecture docs and
+      `FrameQuery`, `FrameConnections` and `RootFrame` are renamed for the fetcher they render, a name the
+      walk's `rewrite.generators.FetcherEmitter` does not keep from them (Alf, 2026-12-01), and the word leaves their javadoc, the architecture docs and
       this item's nodes, recorded under `## Retired vocabulary` when it lands.
 * **What a filter means does not depend on where it is written** `open`, off the critical path.
   Today an empty list drops its predicate where a polymorphic participant's all-foreign ids answer
