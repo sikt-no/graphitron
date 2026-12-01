@@ -144,6 +144,11 @@ such stage declares the write; every declared code is raised by some stage; and 
 a rule view may read what it reaches. An author reads one finding per position and code: `graphitron_entry_defect_site`
 collapses the stages, two stages raising one rule word it alike, and `FactExpectationTest` holds
 every fact document to that.
+One mistake may draw more than one defect, but only where the second finding is worth something to
+the author or keeping it out would cost substantial complexity (Alf, 2026-12-01). A skip list
+threaded through several rules so a refused element draws no second defect is that cost: a foreign
+`@nodeId` refused on an argument also draws the filter's `COLUMN_UNRESOLVED`, rather than six
+filter arms and their table companions each naming the claim kind they step around.
 `StageRosterGateTest` holds the order: the gatherer runs the stages its roster states, and no
 stage's rule view reaches a relation a later stage writes. `StageWriteGateTest` holds the writes:
 every relation a stage wrote in any step of a fact document's scenario, as each step's

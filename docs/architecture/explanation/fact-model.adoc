@@ -296,6 +296,12 @@ One tell is worth carrying away from that example, stated as a tell and not as t
 the third: bound from a column of the table the step departs or from an argument, two key shapes, it
 splits into a column subtype and an argument subtype (Alf, 2026-11-25), rather than carrying a
 column and an argument coordinate one of which is always null.
+A `@nodeId` is the fourth: naming a node this subgraph knows (`typeName:`, or nothing for the
+build to infer) and naming one another subgraph owns (`typeId:` with `keyColumns:`) are two different
+things said, not two attributes of one, so each is a relation of its own and only the second has key
+columns (Alf, 2026-12-01). An application writing both forms writes a row in each, and the two claims
+drawn from them conflict, rather than one relation carrying a `type_id` every row of the other form
+leaves null.
 
 `@asConnection` is the counter-case that keeps the rule honest. A page size and an overridden type
 name are two optional attributes of one assertion, both left out by most authors and neither changing
