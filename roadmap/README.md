@@ -14,6 +14,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 
 | ID | Item | Status | Updated | Plan |
 |---|---|---|---|---|
+| `R1228` | Generated code is emitted from the store, each emitter owning its query and its side of every seam | Spec | 2026-12-01 | [plan](emitters-read-the-store.md) |
 | `R876` | Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject | In Progress | 2026-11-12 <sub>created 2026-08-28</sub> | [plan](derived-read-cost-is-a-shape-problem.md) |
 | `R857` | A dev round refreshes what the edit touched <sub>blocked by: [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)</sub> | Spec | 2026-09-04 <sub>created 2026-08-27</sub> | [plan](refresh-what-the-edit-touched.md) |
 | `R923` | A grain declares its corpora, so a cross-corpus grain can say so | Spec | 2026-09-05 | [plan](grain-declares-its-corpora.md) |
@@ -730,6 +731,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 ### model-cleanup
 
 - `R876` [**Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject**](derived-read-cost-is-a-shape-problem.md) — In Progress, architecture
+- `R1228` [**Generated code is emitted from the store, each emitter owning its query and its side of every seam**](emitters-read-the-store.md) — Spec, architecture
 - `R979` [**The spec is a Mikado graph, because a plan written before the work is a guess and four sessions cannot share a phase list**](mikado-graph-replaces-the-phase-plan.md) — Backlog, architecture
 - `R973` [**A first capture into an empty store writes no classpath facts, so every verdict the store derives from the classpath comes out short**](first-capture-writes-no-classpath-facts.md) — Backlog, architecture
 - `R923` [**A grain declares its corpora, so a cross-corpus grain can say so**](grain-declares-its-corpora.md) — Spec, architecture
