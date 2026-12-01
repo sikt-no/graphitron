@@ -1,7 +1,7 @@
 ---
 id: R1211
 title: "A tenant-routed service refuses a node id its tenant slot cannot decode before it runs, and an error channel that claims the client error gets it typed"
-status: Ready
+status: In Progress
 bucket: testing
 priority: 2
 theme: runtime-connection
