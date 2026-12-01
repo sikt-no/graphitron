@@ -1,7 +1,7 @@
 ---
 id: R1212
 title: "A multi-table child list returns each parent's rows in no defined order"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 3
 theme: codegen-correctness
@@ -88,15 +88,19 @@ All in `graphitron/src/main/java/no/sikt/graphitron/rewrite/generators/MultiTabl
 
 `keyOrderReferences` here is a walk-fed stand-in for an order the store already models:
 `graphitron_occurrence_order` holds one row per list occurrence and participant table it reads,
-including the `PRIMARY_KEY` default a list with no `@defaultOrder` falls back to. When the batched
-child fetcher is emitted from the store (the derived-read-cost Mikado node "A batched child's
-fetcher is emitted from the store"), this arm reads its order from that relation the way the
-multi-table root flip does, and this call goes. The scenario below pins the store half so that
-flip can rely on it.
+including the `PRIMARY_KEY` default a list with no `@defaultOrder` falls back to. What is walk-fed
+at this site is the *decision*, hard-coded here, not the rendering: the store-fed multi-table root
+reads that relation (`RootQuery.ordered`), and when the only order is each participant table's own
+key it passes no ordering on and `buildMainFetcher` renders the fallback through this same helper.
+When the batched child fetcher is emitted from the store (the derived-read-cost Mikado node "A
+batched child's fetcher is emitted from the store"), this arm takes its order from the store's
+verdict the way the root does and renders it through the same helper, so the helper stays. The
+scenario below records the store fact that flip will read.
 
 ## Tests
 
-The authoritative test calls the generated rows method directly, so the batch is fixed by the test
+The authoritative test of the behaviour is `MultiTableChildListExecutionTest`, which calls the
+generated rows method directly, so the batch is fixed by the test
 rather than by DataLoader dispatch (the precedent is
 `ConnectionProducersExecutionTest.thePolymorphicBatchedProducerBuildsOneConnectionPerParent_andCountsTheBatchInOneStatement`,
 which does the same for the connection arm over the same union).
@@ -106,7 +110,8 @@ which does the same for the connection arm over the same union).
   with a reachable root, described as a batched child list over a union whose rows a test reads
   per parent. `connection-producers.graphqls` and `as-connection.graphqls` already carry the
   union, but their subject is connections, and the list here would sit in them only as a contrast.
-  The scenario states an `@expectEquals` over `graphitron_occurrence_order` for
+  The scenario is that test's example; it also states, as a supporting claim rather than the
+  pin of the behaviour, an `@expectEquals` over `graphitron_occurrence_order` for
   `Address.occupants`: one `DEFAULT` row per participant table, `order_kind` `PRIMARY_KEY`, at
   `customer_pkey` and `staff_pkey`. If the store writes no such rows, that is a separate defect:
   record it as a `defects/` document and file a Backlog item rather than widen this one; the
@@ -124,7 +129,8 @@ which does the same for the connection arm over the same union).
   Keys out of ascending order pin that buckets follow the keys list, not the sort. Against today's
   emitter this fails in practice, since the customer branch comes first.
 * `graphitron-sakila-example` `GraphQLQueryTest`: tighten the existing assertions rather than add
-  another request-level test of the same behaviour.
+  another request-level test of the same behaviour. These cover the wiring (DataLoader dispatch
+  keeps each bucket's order through to the response), not a second statement of the order.
   `addressOccupants_returnsCustomersAndStaffForAddress` asserts the occupants' first names
   `containsExactly("Mike", "Linda")` in place of the group-by-type check, and
   `addressOccupants_perBranchWhereScopesToAddress` asserts `containsExactly("Mary", "Barbara")` and
@@ -145,3 +151,43 @@ the natural place to pin this arm's composite order once it exists.
 * The inline single-valued child's order (keys without the type name). It returns the first
   stage-1 row, so on a key tie across participants which one it returns is undefined; whether that
   shape should order on the type name too, or refuse more than one row, is its own question.
+
+## Implementation notes
+
+Shipped as planned, in one commit:
+
+* `MultiTablePolymorphicEmitter.buildBatchedListRowsMethod` orders stage 1 on
+  `keyOrderReferences(participantPkArity, true)`; the generated rows method for `Address.occupants`
+  in the new scenario now calls
+  `.orderBy(DSL.field(DSL.name("__pk0__")), DSL.field(DSL.name("__typename")))` before `.fetch()`. The scatter carries a one-line comment that walking `outerIdx` ascending keeps
+  stage 1's order within each bucket; the stage-1 comment and both javadocs say the order.
+* `multitable-child-list.graphqls` with the `graphitron_occurrence_order` claim: the store writes
+  the two `PRIMARY_KEY` default rows (`customer_pkey`, `staff_pkey`), so no defect was filed.
+* `MultiTableChildListExecutionTest` asserts the four buckets with `containsExactly`, identifying
+  each occupant by type and first name (the rows method projects only selected fields, so the test
+  selects `firstName` through the shared `emit.stub` selection stubs). Verified to fail against the emitter
+  without the `orderBy`: it returned `Customer Linda, Staff Mike` and
+  `Customer Patricia, Customer Elizabeth, Staff Jon`, the union's branch order.
+* `GraphQLQueryTest`'s `addressOccupants_returnsCustomersAndStaffForAddress` and
+  `addressOccupants_perBranchWhereScopesToAddress` assert with `containsExactly`.
+* `PolymorphicProjectionQueryTest` (sakila example), not named in the plan, already asserted the
+  occupants with `containsExactly` and so pinned the old branch order (every customer, then every
+  staff member); the verification build caught it, and its three expectations now read key order.
+
+Architect consultation at take-up: it found nothing against the design (keep the walk-fed
+`keyOrderReferences` call, since the store can only ever say "primary key per participant" at a
+site where `ORDERING_ACROSS_PARTICIPANTS` refuses declared orders, and a half-flip read would add a
+seam with no decision behind it; keep the stage-1 assembly unfolded). It raised three wording
+points, all taken into the body above: the helper stays at the flip (the store-fed root renders
+through it), the scenario claim is supporting rather than the authoritative pin, and the
+`GraphQLQueryTest` tightening covers wiring. It also noted, for the child-flip Mikado node rather
+than this item, that how the per-participant orders combine (key slot by key slot, then
+`__typename`) is decided in Java by `RootQuery.ordered`, so the child flip should share that read
+or store the combined order rather than copy it; not acted on here.
+
+Architect consultation at handover: the code matches the plan. Taken: the test uses the shared
+`no.sikt.graphitron.emit.stub` `Selection`/`Selected` stubs instead of a third private proxy copy,
+its javadoc names the selection a request actually sends (the two inline fragments), and these
+notes say generated Java rather than SQL. Left: migrating the two older private proxy copies
+(`ConnectionProducersExecutionTest`, `SharedFacetedConnectionExecutionTest`) onto the stubs is
+outside this item.
