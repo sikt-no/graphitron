@@ -2150,7 +2150,9 @@ population's move to fewer stores (R1131 step 22).
   between two gatherers' commits, and whether it waits on `store_graph_progress` or reads what is there.
 * **A capture analyses what each gatherer wrote before the next plans** `open`. `ModelCapture` analyses the tables each
   gatherer changed before the next gatherer plans, through the one decision `WriteTimes` keeps of
-  what changed, rather than at its two call sites around the derivations.
+  what changed, rather than at its two call sites around the derivations. The skip it replaces
+  takes every classpath entry being `Unchanged` as this graph's, which is the store's answer, so
+  an entry another graph re-read leaves this graph's statistics unrefreshed.
 * **A second writer captures beside the first in one store** `open`.
   `GraphitronModelStore` hands out one writer, its single connection, and `WriteTimes` holds one
   capture's state per instance; a second writer is a session of its own with its own listener, on a
