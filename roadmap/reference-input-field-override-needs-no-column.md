@@ -1,13 +1,13 @@
 ---
 id: R1213
 title: "A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column"
-status: In Review
+status: Ready
 bucket: bug
 priority: 3
 theme: classification-model
 depends-on: []
 created: 2026-11-27
-last-updated: 2026-11-30
+last-updated: 2026-12-01
 ---
 
 # A @condition on an argument or input field with a @reference path is never called, and under override it still demands a column
@@ -257,3 +257,27 @@ On the "Open for Alf or Filip" bullet: `graphitron_occurrence_filter_term` lande
 Non-blocking:
 - `FILTER_CONDITION_PATHS_DIVERGE` compares step count, step tables and column pairs. A step can also be a method or routine hop (`graphitron_join_path_step_method`, `graphitron_join_path_step_routine`) with no column pairs, so two needs that differ only in which method hop they take would compare equal, and the read would collapse them silently. Compare whatever identifies a step, not just its tables and pairs. The case is narrow, since it needs `@referenceFor` with condition hops under a single-table interface.
 - The relation's DDL comment should say that it carries no join, so a later edit does not add step columns to it.
+
+### Round 4: In Review → Done, rework requested (session_01FY5Uvw5sG1YwVvGJPgEk6f, 2026-12-01)
+
+Reviewed at trunk `8625236`, which carries the implementation `f2dab33d2`. The verification build (`mvn install -Plocal-db`) passes on that tree, `ConditionEmitterExecutionTest` (32 tests) and `FactExpectationTest` included.
+
+Question 1 passes. The delivery is the change the spec approved, and the code is correct as far as this review read it. `graphitron_occurrence_filter_condition` has the approved per-need key, the superkey foreign key into `graphitron_path_need_table`, the foreign keys into `graphitron_occurrence_row_input` and `graphitron_occurrence_condition`, the DDL note that it carries no join, and registration in `meta_relation`, `meta_grain`, `meta_stage_write` and `RelationRegistrationGateTest`. Both readers now read it. `callTargets`, the `NODE_ID` disjunct in `ConditionQuery.read` and the single-target guard are gone. The read pairs a term with its call by `(coordinate, target_type)` and keeps one call per row input and `bound`. The emitter renders a paired term and its call as `and(compare, invoke)` inside one `reached(...)`, and it guards an unpaired call over a path on null and, for a list, on empty. The walk's `@reference` arm admits a column miss under the field's own override. No walk consumer renders that carrier: `TypeFetcherGenerator` and `ParentSourceBinding` list `ConditionOwnedField` as not dispatched, and the UPDATE and DELETE walkers refuse it. The departures from the plan are recorded under Implementation notes with their reasons: no new list-element defect, the node-id fallback arm, the defect rule in its own file, no `COLUMN_UNRESOLVED` near miss, and the to-many seed on `address`. Each is sound, and R1221 and R1222 hold the two duplicated spellings they leave. The docs in `condition.adoc`, `reference.adoc`, `condition-cascade.adoc` and `argument-resolution.adoc` match what shipped.
+
+Question 2 fails on one point. The evidence for two of the stated behaviours is matching on generated code, which this gate's preconditions rule out (`docs/architecture/how-to/testing.adoc`: "Banned in every test that reads generated source: code-string body matching").
+
+1. **Two new assertions in `ConditionEmitterExecutionTest` match the text of the emitted method body (question 2).**
+   - `authoredBesideTheComparisonOverAPath` splits `results.get("Query.customersByAddressBoth").method().toString()` on `.exists(` and asserts one `EXISTS`.
+   - `authoredOnceForSeveralNeeds` splits the `Query.contentBy` body on `contentFilmTitlePrefix(` and `contentTitlePrefix(` and asserts each method is called once.
+
+   The first is redundant. On a to-one path one `EXISTS` and two select the same rows, and the to-many tests (`authoredBesideTheComparisonOverAPathToMany`, `authoredBesideANodeIdOverAPathToMany`) already pin the one-`EXISTS` rule by what they select. The second is the only evidence for a behaviour the spec's Tests section names ("calls each method once"), and the row assertions beside it cannot tell one call from two, since the predicate is idempotent.
+
+   To satisfy this:
+   - Drop the `.exists(` count.
+   - Replace the method-name counts with an observation of behaviour. For example, the two `content` fixtures in `InputFieldConditionFixtures` can count their own invocations, and the test asserts one call each while building the condition for `Query.contentBy`.
+
+   No other change is asked. The pre-existing `emittedShape` test in the same class predates this item and is not part of this finding.
+
+Non-blocking, for the next pass if convenient:
+- `referenceInput_overrideTrueWithoutMatchingColumn_classifiesAsConditionOwnedField` asserts there is no diagnostic and no `GeneratedConditionFilter`. It does not assert the `ConditionOwnedField` its name and the spec promise. Asserting the carrier would make the name true.
+- The execution tests cover value, `null` and omitted for the input-field shapes. For `customersByAddressArgument`, `customersInDistrict`, `customersByCityName` and the node-id shape they check a value and omitted only. The node-id `!= null` guard is exercised elsewhere, so this is a gap in thoroughness, not in evidence.
