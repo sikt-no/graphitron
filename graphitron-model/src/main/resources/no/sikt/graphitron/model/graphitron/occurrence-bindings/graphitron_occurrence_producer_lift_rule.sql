@@ -39,21 +39,13 @@ SELECT p.graph_name,
 UNION ALL
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key.
--- Under a write's payload the write says how many rows a parent holds: many where it matches many or
--- takes a list, one otherwise, whatever the field declares; elsewhere the field does.
+-- Under a write's payload the write says how many rows a parent holds, whatever the field declares;
+-- elsewhere the field does.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
        CASE WHEN pw.coordinate IS NULL THEN CASE WHEN f.is_list THEN 'MANY' ELSE 'ONE' END
-            WHEN pw.matches = 'MANY'
-                 OR EXISTS (SELECT 1 FROM graphitron_occurrence po
-                              JOIN graphitron_field pf
-                                ON pf.graph_name = po.graph_name AND pf.coordinate = po.element_coordinate
-                              JOIN graphitron_argument a
-                                ON a.graph_name = pf.graph_name AND a.type_name = pf.type_name
-                               AND a.field_name = pf.field_name AND a.is_list
-                             WHERE po.graph_name = pw.graph_name AND po.coordinate = pw.coordinate)
-              THEN 'MANY' ELSE 'ONE' END AS arity,
+            ELSE pw.hands END AS arity,
        st.table_source_name AS key_source_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
@@ -102,16 +94,7 @@ UNION ALL
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
-       CASE WHEN pw.coordinate IS NULL THEN 'ONE'
-            WHEN pw.matches = 'MANY'
-                 OR EXISTS (SELECT 1 FROM graphitron_occurrence po
-                              JOIN graphitron_field pf
-                                ON pf.graph_name = po.graph_name AND pf.coordinate = po.element_coordinate
-                              JOIN graphitron_argument a
-                                ON a.graph_name = pf.graph_name AND a.type_name = pf.type_name
-                               AND a.field_name = pf.field_name AND a.is_list
-                             WHERE po.graph_name = pw.graph_name AND po.coordinate = pw.coordinate)
-              THEN 'MANY' ELSE 'ONE' END AS arity,
+       COALESCE(pw.hands, 'ONE') AS arity,
        st.table_source_name AS key_source_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
@@ -299,65 +282,19 @@ SELECT p.graph_name,
   LEFT JOIN sql_constraint pk
     ON pk.source_name = src.table_source_name AND pk.table_schema = src.table_schema
    AND pk.table_name = src.table_name AND pk.constraint_type = 'PRIMARY KEY'
-  LEFT JOIN (
-    SELECT s.graph_name, s.coordinate, k.source_name AS key_source_name, k.table_schema AS key_schema,
-           k.table_name AS key_table, k.constraint_name AS key_constraint
-      FROM graphitron_join_path_step s
-      JOIN sql_constraint k
-        ON k.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
-       AND ((k.source_name = s.to_source_name AND k.table_schema = s.to_schema AND k.table_name = s.to_table)
-            OR (k.source_name = s.from_source_name AND k.table_schema = s.from_schema
-                AND k.table_name = s.from_table))
-     WHERE s.position = 0
-       AND EXISTS (SELECT 1 FROM graphitron_join_path_step_column sc
-                    WHERE sc.graph_name = s.graph_name AND sc.coordinate = s.coordinate
-                      AND sc.target_type = s.target_type AND sc.position = s.position)
-       AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step s1
-                        WHERE s1.graph_name = s.graph_name AND s1.coordinate = s.coordinate
-                          AND s1.target_type = s.target_type AND s1.position > 0)
-       AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_method sm
-                        WHERE sm.graph_name = s.graph_name AND sm.coordinate = s.coordinate
-                          AND sm.target_type = s.target_type AND sm.position = 0)
-       AND NOT EXISTS (SELECT 1 FROM graphitron_path_need n
-                        WHERE n.graph_name = s.graph_name AND n.coordinate = s.coordinate
-                          AND n.target_type <> s.target_type)
-       -- The key's columns are exactly the hop's columns on its table: on the target where the
-       -- target's columns are a key, else on the source.
-       AND NOT EXISTS (SELECT 1 FROM sql_constraint_column kc
-                        WHERE kc.source_name = k.source_name AND kc.table_schema = k.table_schema
-                          AND kc.table_name = k.table_name AND kc.constraint_name = k.constraint_name
-                          AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_column sc
-                                           WHERE sc.graph_name = s.graph_name AND sc.coordinate = s.coordinate
-                                             AND sc.target_type = s.target_type AND sc.position = s.position
-                                             AND kc.column_name = CASE WHEN k.table_name = s.to_table
-                                                                         AND k.table_schema = s.to_schema
-                                                                       THEN sc.to_column ELSE sc.from_column END))
-       AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_column sc
-                        WHERE sc.graph_name = s.graph_name AND sc.coordinate = s.coordinate
-                          AND sc.target_type = s.target_type AND sc.position = s.position
-                          AND NOT EXISTS (SELECT 1 FROM sql_constraint_column kc
-                                           WHERE kc.source_name = k.source_name AND kc.table_schema = k.table_schema
-                                             AND kc.table_name = k.table_name AND kc.constraint_name = k.constraint_name
-                                             AND kc.column_name = CASE WHEN k.table_name = s.to_table
-                                                                         AND k.table_schema = s.to_schema
-                                                                       THEN sc.to_column ELSE sc.from_column END))
-       -- The target's key where both sides' columns are keys, a hop between two rows sharing one.
-       AND NOT (k.table_name <> s.to_table
-                AND EXISTS (SELECT 1 FROM sql_constraint k2
-                             WHERE k2.source_name = s.to_source_name AND k2.table_schema = s.to_schema
-                               AND k2.table_name = s.to_table AND k2.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
-                               AND NOT EXISTS (SELECT 1 FROM sql_constraint_column kc
-                                                WHERE kc.source_name = k2.source_name
-                                                  AND kc.table_schema = k2.table_schema
-                                                  AND kc.table_name = k2.table_name
-                                                  AND kc.constraint_name = k2.constraint_name
-                                                  AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_column sc
-                                                                   WHERE sc.graph_name = s.graph_name
-                                                                     AND sc.coordinate = s.coordinate
-                                                                     AND sc.target_type = s.target_type
-                                                                     AND sc.position = s.position
-                                                                     AND kc.column_name = sc.to_column))))) t
-    ON t.graph_name = p.graph_name AND t.coordinate = p.coordinate
+  -- The key the one hop's columns are exactly, where the occurrence's one need's path is that hop,
+  -- joining on columns alone.
+  LEFT JOIN graphitron_join_path_step_column_key t
+    ON t.graph_name = p.graph_name AND t.coordinate = p.coordinate AND t.position = 0
+   AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step s1
+                    WHERE s1.graph_name = t.graph_name AND s1.coordinate = t.coordinate
+                      AND s1.target_type = t.target_type AND s1.position > 0)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_method sm
+                    WHERE sm.graph_name = t.graph_name AND sm.coordinate = t.coordinate
+                      AND sm.target_type = t.target_type AND sm.position = 0)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_path_need n
+                    WHERE n.graph_name = t.graph_name AND n.coordinate = t.coordinate
+                      AND n.target_type <> t.target_type)
  WHERE p.graph_name = ?1 AND (p.start = 'CHILD' AND p.kind <> 'SERVICE'
    AND (EXISTS (SELECT 1 FROM graphitron_tabletype dt
                  WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name)

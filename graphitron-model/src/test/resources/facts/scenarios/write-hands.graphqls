@@ -1,0 +1,28 @@
+# How many rows a write hands its payload's fields: many where one input may match many rows or the
+# write's field takes a list argument, one otherwise. An insert matches no row, so a list argument
+# alone makes it hand many. A multi-row write is not pinned here: the generator does not yet compile
+# a list returned from one.
+
+type Film @table(name: "film") { title: String }
+
+input FilmInput { title: String }
+
+input FilmKeyInput {
+  filmId: Int! @field(name: "film_id")
+  title: String
+}
+
+type Query { films: [Film!]! }
+
+type Mutation {
+  addFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  addFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT)
+  updateFilm(in: FilmKeyInput!): Film @mutation(typeName: UPDATE)
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_write", rows: """
+  coordinate,           kind,   matches, hands
+  Mutation.addFilm,     INSERT,        , ONE
+  Mutation.addFilms,    INSERT,        , MANY
+  Mutation.updateFilm,  UPDATE, ONE,     ONE
+  """)

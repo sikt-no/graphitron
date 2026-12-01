@@ -152,7 +152,7 @@ public final class OccurrenceProducers {
             "graphitron_occurrence_producer_node_rule", graph, touchedAt);
         var pw = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
         write(dsl, pw, List.of(pw.GRAPH_NAME, pw.COORDINATE),
-            List.of(pw.GRAPH_NAME, pw.COORDINATE, pw.KIND, pw.MATCHES, pw.TABLE_SOURCE_NAME, pw.TABLE_SCHEMA,
+            List.of(pw.GRAPH_NAME, pw.COORDINATE, pw.KIND, pw.MATCHES, pw.HANDS, pw.TABLE_SOURCE_NAME, pw.TABLE_SCHEMA,
                 pw.TABLE_NAME, pw.TOUCHED_AT),
             "graphitron_occurrence_producer_write_rule", graph, touchedAt);
         // A write's call and a root routine's, read off the producer, since neither pins a method.

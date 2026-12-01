@@ -1,9 +1,16 @@
 -- Write call rule: the rows the occurrence-producers stage writes into graphitron_occurrence_producer_write.
--- The table a write producer writes and, for an identifying write, how many rows one input may match.
+-- The table a write producer writes, for an identifying write how many rows one input may match,
+-- and how many rows it hands its payload's fields: many where one input may match many or the
+-- write's field takes a list argument, one otherwise.
 SELECT p.graph_name,
        p.coordinate,
        p.kind,
        w.matches,
+       CASE WHEN w.matches = 'MANY'
+                 OR EXISTS (SELECT 1 FROM graphitron_argument a
+                             WHERE a.graph_name = f.graph_name AND a.type_name = f.type_name
+                               AND a.field_name = f.field_name AND a.is_list)
+            THEN 'MANY' ELSE 'ONE' END AS hands,
        w.table_source_name,
        w.table_schema,
        w.table_name,

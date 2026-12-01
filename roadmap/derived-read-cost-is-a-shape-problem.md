@@ -1622,7 +1622,7 @@ classified records have no reader left and can go with the walk.
     `graphitron_result`. The details move to `graphitron_entry_defect_occurrence` with its table and
     method rows, where a field filled differently under two parents now keeps one. The fill rule's
     service arm stops reading `org.jooq.Record`/`Row` key types off the class name.
-  * **A source says whether graphitron selected its rows** `open`, F's.
+  * **A source says whether graphitron selected its rows, claimed by C** `open`.
     `graphitron_occurrence_source` carries its basis, `SELECTED` or `HANDED`, so a lift tells a row
     graphitron selected from a record a service or a write handed over, which guarantees only its key.
     `edges.node` under a page graphitron selected is `SELECTED`, the case where an element and the
@@ -1918,6 +1918,23 @@ the store is not, each emitter's query being its own.
     document went to `undecided` by ruling (Alf, 2026-11-13), the folder's ceiling raised once for
     it. When the DML write family of `TypeFetcherGenerator` reads the store, the carrier generates
     from those sources, the document moves back to `scenarios` and the ceiling comes down.
+* **A multi-row write returning a list emits a list** `open`. The generator accepts a multi-row
+  `DELETE` or `UPDATE` whose field returns a list of node ids and emits Java that does not compile:
+  the rows the statement returns are read with `fetchOne` into a `List<String>`, so javac stops with
+  "inference variable E has incompatible bounds". A consumer with this schema cannot build:
+
+  ```graphql
+  interface Node { id: ID! }
+  type Film implements Node @table(name: "film") @node { id: ID! title: String }
+  input FilmTitleInput { title: String }
+  type Mutation {
+    deleteFilms(in: FilmTitleInput!): [ID!] @mutation(typeName: DELETE, multiRow: true, table: "film")
+  }
+  ```
+
+  `fetch` with the encoder mapped over every returned row is the shape. When it lands,
+  `scenarios/write-hands` gains this delete and pins `matches = MANY` handing `MANY`, which no
+  generating scenario states today.
 
 ### A dev round costs what its reads' shapes ask `open`
 
@@ -2225,7 +2242,7 @@ ceiling, and it falls only when the rules above it are split, never by an except
   it repeats them; which intermediate fact to store first is the node's question.
 * **The occurrence node id rule stores what its arms share** `open`. As the lift rule, its arms
   sharing the joins that find a node id's table.
-* **The join path step rule stores what its arms share** `open`. As the lift rule, its arms sharing
+* **The join path step rule stores what its arms share, claimed by C** `open`. As the lift rule, its arms sharing
   the claim and position a step departs from.
 * **The rules two or three deep are split** `open`. The 50 left once the deeper ones are, by the same
   rule: one file per kind of row.
@@ -2234,7 +2251,7 @@ ceiling, and it falls only when the rules above it are split, never by an except
   step 27): every rule split into files a stage runs, every union-depth split above among them, is
   priced by what a cold capture prepares, and a rule whose text is the heavy part is the shape to
   fix.
-* **The gate holds every rule at one UNION** `blocked`, on "The entry-defect rules are one file per code" and "The other rules deeper than three are one file per arm" and "The producer lift rule stores what its arms share" and "The occurrence node id rule stores what its arms share" and "The join path step rule stores what its arms share" and "The rules two or three deep are split".
+* **The gate holds every rule at one UNION** `blocked`, on "The entry-defect rules are one file per code" and "The other rules deeper than three are one file per arm" and "The producer lift rule stores what its arms share" and "The occurrence node id rule stores what its arms share" and "The join path step rule stores what its arms share, claimed by C" and "The rules two or three deep are split".
   `ViewComplexityTest`'s ceiling is 1, in the commit that splits the last rule above it.
 
 ### Every rule joins at most six tables `open`

@@ -200,6 +200,18 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", row
   Customer.address,                             COLUMNS,  ONE,   customer,  customer_pkey
   """)
 
+# The key each column step's columns are exactly: the arrival's where they are a key there, as film
+# to language on language_id, else the departure's, as language back to film on the same column; a
+# step of a longer path has one too, as film to film_actor on film_id, the film's primary key.
+extend schema @expectEquals(relation: "graphitron_join_path_step_column_key",
+    where: "coordinate IN ('Film.languageSplit', 'Language.films', 'Film.actors')", rows: """
+  coordinate,         target_type, position, key_table,  key_constraint
+  Film.languageSplit, Language,    0,        language,   language_pkey
+  Language.films,     Film,        0,        language,   language_pkey
+  Film.actors,        Actor,       0,        film,       film_pkey
+  Film.actors,        Actor,       1,        actor,      actor_pkey
+  """)
+
 # A key read through a member names the member, its one candidate: the record component the
 # payload's class offers, so the frame calls that member on the parent.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_accessor", rows: """

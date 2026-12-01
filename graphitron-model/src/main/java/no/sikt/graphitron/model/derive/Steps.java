@@ -37,6 +37,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETER;
@@ -211,6 +212,7 @@ public final class Steps {
         // edited step is judged by the columns it joins on now; the depth's sweep finds none left.
         sweepColumns(dsl, graph, depth, touchedAt);
         toOne(dsl, graph, depth, touchedAt);
+        columnKey(dsl, graph, depth, touchedAt);
         methods(dsl, graph, touchedAt, written, defects);
         parameters(dsl, graph, touchedAt, routines, defects);
         paths(dsl, graph, touchedAt, walks.values(), defects);
@@ -620,6 +622,20 @@ public final class Steps {
         RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.TARGET_TYPE, t.POSITION),
             List.of(t.GRAPH_NAME, t.COORDINATE, t.TARGET_TYPE, t.POSITION, t.TO_ONE, t.TOUCHED_AT),
             "graphitron", STAGE, "graphitron_join_path_step_to_one_rule", graph, touchedAt, depth);
+    }
+
+    /**
+     * The primary or unique key each step this reading took for an occurrence at {@code depth} matches
+     * its rows through, off the stage's column key rule file: a row per step whose columns on one of
+     * its tables are exactly a key of it.
+     */
+    private static void columnKey(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+        var k = GRAPHITRON_JOIN_PATH_STEP_COLUMN_KEY;
+        RuleText.write(dsl, k, List.of(k.GRAPH_NAME, k.COORDINATE, k.TARGET_TYPE, k.POSITION),
+            List.of(k.GRAPH_NAME, k.COORDINATE, k.TARGET_TYPE, k.POSITION, k.KEY_SOURCE_NAME, k.KEY_SCHEMA,
+                k.KEY_TABLE, k.KEY_CONSTRAINT, k.TOUCHED_AT, k.KEY_SOURCE_REF, k.KEY_SCHEMA_REF, k.KEY_TABLE_REF,
+                k.KEY_CONSTRAINT_REF),
+            "graphitron", STAGE, "graphitron_join_path_step_column_key_rule", graph, touchedAt, depth);
     }
 
     /**
@@ -1155,7 +1171,8 @@ public final class Steps {
                 GRAPHITRON_JOIN_PATH_STEP_KEY, GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY,
                 GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY, GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY,
                 GRAPHITRON_JOIN_PATH_STEP_METHOD, GRAPHITRON_JOIN_PATH_STEP_ROUTINE,
-                GRAPHITRON_JOIN_PATH_STEP_TO_ONE, GRAPHITRON_JOIN_PATH_STEP, GRAPHITRON_JOIN_PATH_STOP,
+                GRAPHITRON_JOIN_PATH_STEP_TO_ONE, GRAPHITRON_JOIN_PATH_STEP_COLUMN_KEY, GRAPHITRON_JOIN_PATH_STEP,
+                GRAPHITRON_JOIN_PATH_STOP,
                 GRAPHITRON_JOIN_PATH_CLAIMED)) {
             dsl.deleteFrom(t).where(field(t, "GRAPH_NAME", String.class).eq(graph))
                 .and(field(t, "TOUCHED_AT", LocalDateTime.class).ne(touchedAt))
