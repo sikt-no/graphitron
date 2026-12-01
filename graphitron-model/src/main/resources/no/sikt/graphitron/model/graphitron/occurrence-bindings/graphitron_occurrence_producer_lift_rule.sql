@@ -64,17 +64,12 @@ SELECT p.graph_name,
  WHERE p.graph_name = ?1 AND (p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
    AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
                     WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name)
-   -- The parent handed the record over: a service, a write or a routine produced it, or an
-   -- @externalField's Field carries it; a plain type under a table-bound one passes a selected row.
-   AND (EXISTS (SELECT 1 FROM graphitron_occurrence_producer pp
-                 WHERE pp.graph_name = o.graph_name AND pp.coordinate = o.parent_coordinate
-                   AND pp.kind IN ('SERVICE', 'INSERT', 'UPDATE', 'DELETE', 'ROUTINE'))
-        OR EXISTS (SELECT 1 FROM graphitron_occurrence po
-                     JOIN graphitron_code_reference xr
-                       ON xr.graph_name = po.graph_name AND xr.coordinate = po.element_coordinate
-                      AND xr.directive_name = 'externalField' AND xr.kind = 'ROOT'
-                      AND xr.method_descriptor IS NOT NULL
-                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate))
+   -- The rows are a record handed over, by a service, a write or an @externalField's Field, the
+   -- source's basis says, or a routine's; a plain type under a table-bound one passes a selected row.
+   AND (st.basis = 'HANDED'
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_producer pp
+                    WHERE pp.graph_name = o.graph_name AND pp.coordinate = o.parent_coordinate
+                      AND pp.kind = 'ROUTINE'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st2
                     WHERE st2.graph_name = st.graph_name AND st2.coordinate = st.coordinate
                       AND (st2.table_source_name <> st.table_source_name
@@ -125,17 +120,12 @@ SELECT p.graph_name,
                       AND (pa.origin IS NULL OR pa.origin <> 'EMPTY')))
    AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
                     WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name)
-   -- The parent handed the record over: a service, a write or a routine produced it, or an
-   -- @externalField's Field carries it; a plain type under a table-bound one passes a selected row.
-   AND (EXISTS (SELECT 1 FROM graphitron_occurrence_producer pp
-                 WHERE pp.graph_name = o.graph_name AND pp.coordinate = o.parent_coordinate
-                   AND pp.kind IN ('SERVICE', 'INSERT', 'UPDATE', 'DELETE', 'ROUTINE'))
-        OR EXISTS (SELECT 1 FROM graphitron_occurrence po
-                     JOIN graphitron_code_reference xr
-                       ON xr.graph_name = po.graph_name AND xr.coordinate = po.element_coordinate
-                      AND xr.directive_name = 'externalField' AND xr.kind = 'ROOT'
-                      AND xr.method_descriptor IS NOT NULL
-                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate))
+   -- The rows are a record handed over, by a service, a write or an @externalField's Field, the
+   -- source's basis says, or a routine's; a plain type under a table-bound one passes a selected row.
+   AND (st.basis = 'HANDED'
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_producer pp
+                    WHERE pp.graph_name = o.graph_name AND pp.coordinate = o.parent_coordinate
+                      AND pp.kind = 'ROUTINE'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st2
                     WHERE st2.graph_name = st.graph_name AND st2.coordinate = st.coordinate
                       AND (st2.table_source_name <> st.table_source_name
@@ -300,6 +290,8 @@ SELECT p.graph_name,
                  WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name)
         OR EXISTS (SELECT 1 FROM graphitron_occurrence_nesting ns
                     WHERE ns.graph_name = o.graph_name AND ns.coordinate = o.parent_coordinate))
+   -- A nesting under a record handed over is the handed record's, which the arms above lift.
+   AND src.basis = 'SELECTED'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st2
                     WHERE st2.graph_name = src.graph_name AND st2.coordinate = src.coordinate
                       AND (st2.table_source_name <> src.table_source_name OR st2.table_schema <> src.table_schema

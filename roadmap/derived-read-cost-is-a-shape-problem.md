@@ -1622,11 +1622,6 @@ classified records have no reader left and can go with the walk.
     `graphitron_result`. The details move to `graphitron_entry_defect_occurrence` with its table and
     method rows, where a field filled differently under two parents now keeps one. The fill rule's
     service arm stops reading `org.jooq.Record`/`Row` key types off the class name.
-  * **A source says whether graphitron selected its rows, claimed by C** `open`.
-    `graphitron_occurrence_source` carries its basis, `SELECTED` or `HANDED`, so a lift tells a row
-    graphitron selected from a record a service or a write handed over, which guarantees only its key.
-    `edges.node` under a page graphitron selected is `SELECTED`, the case where an element and the
-    result set it sits in come from one statement.
   * **A child producer's source is its parent's value** `open`, F's. `keyRow` has left
     `OccurrenceSources`; `ownServiceRecord` and `rootRoutine` leave it, and
     `writePayload`/`writePayloadMember` read the written rows; the § Source bullets of `code-generation-triggers.adoc` change with them (Alf,

@@ -6,6 +6,11 @@
 # routine, and FilmLookupOutcome.film under a @service whose payload carries errors beside it. The same directive on Film, whose rows graphitron reads, splits a query and draws nothing,
 # and neither does FilmDetails's languageInline, written without it.
 #
+# The same holds a level down: FilmBoxDetails is nested in FilmBox, a plain type FilmCarrierService.filmById
+# hands back a FilmRecord for, so its fields read the handed record too, their sources' basis HANDED,
+# taken from the parent, so its @splitQuery draws the warning (Alf, 2026-12-01); field-key-row pins the
+# lift such a field takes, the handed record's, keyed on film_pkey.
+#
 # A child connection is fetched in a query of its own whether @splitQuery is written or not, each
 # parent paging its own rows (Alf, 2026-11-25), so the directive is redundant there too: on a
 # table-backed child connection, Film.actorsSplit, and on a routine-backed one, Actor.filmsSplit,
@@ -39,6 +44,13 @@ type FilmDetails {
   languageInline: Language @reference(path: [{key: "film_language_id_fkey"}])
 }
 
+type FilmBox { details: FilmBoxDetails }
+
+type FilmBoxDetails {
+  language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+  languageInline: Language @reference(path: [{key: "film_language_id_fkey"}])
+}
+
 type AddFilmPayload { film: Film @splitQuery }
 
 type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
@@ -55,6 +67,8 @@ type Query {
   film: Film
   actors: [Actor!]!
   details(id: Int!): FilmDetails
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  filmBox(id: Int!): FilmBox
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
   filmLookupOutcome(id: Int!): FilmLookupOutcome
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierWithErrorsService", method: "filmById"})
@@ -73,6 +87,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   Actor.filmsSplit,         FALSE
   AddFilmPayload.film,      FALSE
   Film.actorsSplit,         FALSE
+  FilmBoxDetails.language,  FALSE
   FilmDetails.language,     FALSE
   FilmLookupOutcome.film,   FALSE
   RentFilmsPayload.rentals, FALSE
@@ -81,4 +96,11 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
 extend schema @assertContains(relation: "diagnostic", rows: """
   lsp_code,                                severity
   GRAPHITRON_SPLIT_QUERY_REDUNDANT,        warning
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_source_table",
+    where: "coordinate IN ('Query.filmBox.details', 'Query.filmBox.details.language')", rows: """
+  coordinate,                      table_name, basis
+  Query.filmBox.details,           film,       HANDED
+  Query.filmBox.details.language,  film,       HANDED
   """)

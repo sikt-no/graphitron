@@ -95,6 +95,13 @@ name the tables or the class.
   table record is rows of its table, any other class an object.
 * A field of a root type has no source. It executes from nothing, so `Query.films` has no row.
 
+A table source of a field also states its *basis*: `SELECTED` where graphitron selected the rows,
+`HANDED` where a `@service`, a write or an `@externalField` handed them over as records, which
+guarantee only their primary key. A field nested in a plain type takes its parent's basis, so a
+field under a plain type a service handed back reads a handed record however deep it sits, and is
+lifted as one, keyed on that record's primary key (Alf, 2026-12-01). An argument's or input field's
+source is `HANDED` too: the caller hands its values in, and graphitron never selects them.
+
 A type can be reached both ways, nested in a table's row and handed back as an object by a
 producer. That mix is served where the object's class is read by accessor, each field dispatching on
 which it was handed. An object that is a jOOQ record, of any catalog, does not mix with a row: the

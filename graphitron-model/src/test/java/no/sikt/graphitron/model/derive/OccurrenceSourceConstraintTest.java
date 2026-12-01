@@ -53,7 +53,7 @@ class OccurrenceSourceConstraintTest {
             assertRefused("Check constraint", () -> dsl.insertInto(t)
                 .set(t.GRAPH_NAME, GRAPH).set(t.COORDINATE, COORDINATE)
                 .set(t.TABLE_SOURCE_NAME, table.value1()).set(t.TABLE_SCHEMA, table.value2())
-                .set(t.TABLE_NAME, "address").set(t.KIND, "OBJECT").set(t.TOUCHED_AT, NOW).execute());
+                .set(t.TABLE_NAME, "address").set(t.KIND, "OBJECT").set(t.BASIS, "SELECTED").set(t.TOUCHED_AT, NOW).execute());
         }
     }
 

@@ -210,7 +210,7 @@ public final class EntryDefects {
     /**
      * The keys and lift defects' rule, {@link OccurrenceDepthDefects}. The stage raises its other
      * families from rules of their own beside it, {@link #RESULT_SHAPES}, {@link #PARTICIPANT_DETAILS}, {@link #COLUMNS},
-     * {@link #NEEDS}, {@link #FILTERS} and {@link #ROUTINE_WRITES}: H2 keeps a parsed copy of a union
+     * {@link #NEEDS}, {@link #FILTERS}, {@link #ROUTINE_WRITES} and {@link #SPLIT_QUERIES}: H2 keeps a parsed copy of a union
      * at every level of its nesting, so no rule nests one deeper than seven.
      */
     public static final Rule DEPTHS = Rule.file("graphitron", "occurrence-depth-defects",
@@ -244,6 +244,11 @@ public final class EntryDefects {
     public static final Rule ROUTINE_WRITES =
         Rule.file("graphitron", "occurrence-depth-defects",
             "graphitron_occurrence_routine_write_entry_defect_rule");
+
+    /** A {@code @splitQuery} that changes nothing, the field's rows being fetched on their own anyway. */
+    public static final Rule SPLIT_QUERIES =
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_split_query_entry_defect_rule");
 
     /**
      * The entity key stage's rule, {@link EntityKeyAlternatives}. The stage raises its @accept family

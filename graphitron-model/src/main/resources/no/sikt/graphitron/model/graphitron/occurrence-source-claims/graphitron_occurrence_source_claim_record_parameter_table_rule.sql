@@ -1,4 +1,5 @@
 SELECT DISTINCT o.graph_name, o.coordinate, 'recordParameter' AS rule, 'TABLE' AS kind, bc.record_source_name AS table_source_name, bc.record_schema AS table_schema, bc.record_table AS table_name,
+       'HANDED' AS basis,
        CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_built_class bc

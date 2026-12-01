@@ -1,5 +1,5 @@
 Reported at the `@splitQuery`. A warning: the build continues, and the directive is ignored.
 
-The field's rows already arrive from a query of their own. Under a type a Java object backs, the object's record is handed to the field, which opens a DataLoader-backed scope for it; on a payload's data field, the field re-reads its producer's records by their keys. Either way there is no parent query left to split, so `@splitQuery` changes nothing.
+The field's rows already arrive from a query of their own, so there is no parent query left to split and `@splitQuery` changes nothing. That holds in two places. Where every place the field is reached reads a record a service, a write or an external field handed over, the field re-reads that record's rows by their keys: under a type a Java object backs, on a payload's data field, and on any field nested under those without a table of its own, which reads its parent's record. And a child connection pages each parent's rows on its own, which one query shared with the parent cannot do.
 
 *Next step.* Remove the `@splitQuery`. To keep it, list SPLIT_QUERY_REDUNDANT under `<lint><disabledRules>`. xref:directives/splitQuery.adoc[`@splitQuery`] describes where the directive applies.

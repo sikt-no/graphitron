@@ -67,7 +67,7 @@ public final class OccurrenceSources {
         var t = GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
         RuleText.write(dsl, t,
             List.of(t.GRAPH_NAME, t.COORDINATE, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME),
-            List.of(t.GRAPH_NAME, t.COORDINATE, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.KIND,
+            List.of(t.GRAPH_NAME, t.COORDINATE, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.KIND, t.BASIS,
                 t.TABLE_SOURCE_REF, t.TABLE_SCHEMA_REF, t.TABLE_NAME_REF, t.TOUCHED_AT),
             "graphitron", STAGE, "graphitron_occurrence_source_table_rule", graph, touchedAt, depth);
 

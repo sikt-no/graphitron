@@ -1,4 +1,5 @@
 SELECT DISTINCT o.graph_name, o.coordinate, 'writePayload' AS rule, 'TABLE' AS kind, tt.table_source_name, tt.table_schema, tt.table_name,
+       'HANDED' AS basis,
        CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence p ON p.graph_name = o.graph_name AND p.coordinate = o.parent_coordinate

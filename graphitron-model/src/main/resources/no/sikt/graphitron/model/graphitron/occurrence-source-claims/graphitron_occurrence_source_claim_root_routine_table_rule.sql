@@ -1,4 +1,5 @@
 SELECT DISTINCT o.graph_name, o.coordinate, 'rootRoutine' AS rule, 'TABLE' AS kind, st.source_name AS table_source_name, st.table_schema, st.table_name,
+       CASE WHEN ro.operation = 'MUTATION' THEN 'HANDED' ELSE 'SELECTED' END AS basis,
        CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

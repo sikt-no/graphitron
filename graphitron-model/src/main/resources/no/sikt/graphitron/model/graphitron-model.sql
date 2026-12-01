@@ -8348,6 +8348,7 @@ CREATE TABLE graphitron_occurrence_source_table (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   kind              VARCHAR   NOT NULL,
+  basis             VARCHAR   NOT NULL,
   touched_at        TIMESTAMP NOT NULL,
   table_source_ref  VARCHAR,
   table_schema_ref  VARCHAR,
@@ -8362,7 +8363,8 @@ CREATE TABLE graphitron_occurrence_source_table (
   CHECK (table_source_ref IS NULL OR table_source_ref = table_source_name),
   CHECK (table_schema_ref IS NULL OR table_schema_ref = table_schema),
   CHECK (table_name_ref IS NULL OR table_name_ref = table_name),
-  CHECK (kind = 'TABLE')
+  CHECK (kind = 'TABLE'),
+  CHECK (basis IN ('SELECTED', 'HANDED'))
 );
 COMMENT ON TABLE graphitron_occurrence_source_table IS 'One table an occurrence''s values are rows of: one row per occurrence and table. For example Film.details.length is read from film, and an argument of a field returning a union of Film and Language has a row for film and one for language.';
 COMMENT ON COLUMN graphitron_occurrence_source_table.graph_name IS 'the owning graph''s partition, carried from the source';
@@ -8370,6 +8372,7 @@ COMMENT ON COLUMN graphitron_occurrence_source_table.coordinate IS 'the occurren
 COMMENT ON COLUMN graphitron_occurrence_source_table.table_source_name IS 'the table''s catalog partition; with the schema and the name, an sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_source_table.table_schema IS 'the table''s SQL schema';
 COMMENT ON COLUMN graphitron_occurrence_source_table.table_name IS 'the table the values are rows of, a function''s derived table included; with the coordinate the key, so a source over several tables has a row per table';
+COMMENT ON COLUMN graphitron_occurrence_source_table.basis IS 'SELECTED where graphitron selected the rows, HANDED where they were handed over, which guarantees only their key: by a service, a write or an external field as records, or by the caller, whose argument and input field values graphitron never selects. A field nested under a parent with no path of its own takes its parent''s';
 COMMENT ON COLUMN graphitron_occurrence_source_table.kind IS 'always TABLE, pinned so the foreign key holds the row to a source of kind TABLE';
 COMMENT ON COLUMN graphitron_occurrence_source_table.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 COMMENT ON COLUMN graphitron_occurrence_source_table.table_source_ref IS 'the catalog half of the table''s key, nullable so the table''s removal sets the reference null rather than cascading';
@@ -13209,11 +13212,13 @@ CREATE TABLE graphitron_occurrence_source_claim_table (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
+  basis             VARCHAR   NOT NULL,
   touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, rule, table_source_name, table_schema, table_name),
   FOREIGN KEY (graph_name, coordinate, rule, kind)
     REFERENCES graphitron_occurrence_source_claim (graph_name, coordinate, rule, kind) ON DELETE CASCADE,
-  CHECK (kind = 'TABLE')
+  CHECK (kind = 'TABLE'),
+  CHECK (basis IN ('SELECTED', 'HANDED'))
 );
 COMMENT ON TABLE graphitron_occurrence_source_claim_table IS 'A table a rule claims one occurrence''s values are rows of: one row per occurrence, rule and table. For example nestedPath claims a field under a parent field that writes a path reads each table the parent''s join path reaches, a row per table.';
 COMMENT ON COLUMN graphitron_occurrence_source_claim_table.graph_name IS 'the owning graph''s partition';
@@ -13223,6 +13228,7 @@ COMMENT ON COLUMN graphitron_occurrence_source_claim_table.kind IS 'TABLE, pinne
 COMMENT ON COLUMN graphitron_occurrence_source_claim_table.table_source_name IS 'the codegen source the claimed table came from, the first of the three columns naming it';
 COMMENT ON COLUMN graphitron_occurrence_source_claim_table.table_schema IS 'the claimed table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_source_claim_table.table_name IS 'the claimed table''s own name';
+COMMENT ON COLUMN graphitron_occurrence_source_claim_table.basis IS 'the basis the rule claims the rows on, as graphitron_occurrence_source_table.basis states it';
 COMMENT ON COLUMN graphitron_occurrence_source_claim_table.touched_at IS 'the reading that last wrote this row; swept with its claim';
 
 CREATE TABLE graphitron_occurrence_source_claim_object (

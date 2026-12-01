@@ -129,7 +129,7 @@ public final class OccurrenceSourceClaims {
             RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.RULE, t.TABLE_SOURCE_NAME,
                     t.TABLE_SCHEMA, t.TABLE_NAME),
                 List.of(t.GRAPH_NAME, t.COORDINATE, t.RULE, t.KIND, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA,
-                    t.TABLE_NAME, t.TOUCHED_AT),
+                    t.TABLE_NAME, t.BASIS, t.TOUCHED_AT),
                 "graphitron", rule.stage(), rule.detail(), parameters);
         } else {
             var b = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT;

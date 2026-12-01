@@ -28,6 +28,11 @@ type Language @table(name: "language") {
   films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
 }
 type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+# A plain type a service hands a FilmRecord for, and a plain type nested in it: the nested field reads
+# the handed record too, so its reference is the handed record's lift, keyed on film_pkey, not a target
+# lift on the language key its path rides.
+type FilmBox { details: FilmBoxDetails }
+type FilmBoxDetails { language: Language @reference(path: [{key: "film_language_id_fkey"}]) }
 # Not bound to a table, but passing on its parent's selected film row rather than a record handed
 # over, so the split field under it is lifted off the film row, as one under the film row is.
 type FilmSplitDetails {
@@ -155,6 +160,8 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MultiSchemaEventRecordService", method: "schemaAEvents"})
   referredFilm(id: Int): ReferredFilm
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+  filmBox(id: Int!): FilmBox
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
   handedReferredFilm: HandedReferredFilm
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.HandedFilmService", method: "make"})
 }
@@ -186,6 +193,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", row
   Query.referredFilm.referrer,                  COLUMNS,  ONE,   film,      film_pkey
   Query.referredFilm.referrers,                 COLUMNS,  ONE,   film,      film_pkey
   Query.handedReferredFilm.film,                ACCESSOR, ONE,   film,      film_pkey
+  Query.filmBox.details.language,               COLUMNS,  ONE,   film,      film_pkey
   Film.titleUppercase,                          COLUMNS,  ONE,   film,      film_pkey
   Film.languageByService,                       COLUMNS,  ONE,   film,      film_pkey
   Film.castMembers,                             COLUMNS,  ONE,   film,      film_pkey

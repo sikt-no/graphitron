@@ -36,5 +36,6 @@ public final class OccurrenceDepthDefects {
         EntryDefects.derive(dsl, graph, readAt, EntryDefects.NEEDS);
         EntryDefects.derive(dsl, graph, readAt, EntryDefects.FILTERS);
         EntryDefects.derive(dsl, graph, readAt, EntryDefects.ROUTINE_WRITES);
+        EntryDefects.derive(dsl, graph, readAt, EntryDefects.SPLIT_QUERIES);
     }
 }

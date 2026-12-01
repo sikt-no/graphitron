@@ -167,8 +167,8 @@ class SupertypeSignatureGateTest {
         // An occurrence's binding, whose payload is its kind alone: what each kind takes is its
         // subtype's. A node id's member slot joins it on the same terms: its payload is the kind its
         // supertype pins, and the bound it is keyed by is its own MEMBER binding's, which it
-        // references rather than restates. A claimed table carries the kind beside the table its rule
-        // claims; the source claim itself also carries its rule's priority, and so leaves the set.
+        // references rather than restates. A claimed table carries the basis its rule claims on beside
+        // the kind, and the source claim its rule's priority, so both leave the set.
         // A payload's data field carries its kind alone too, at another grain: a field of a type,
         // stated once whoever returns the type, where a binding is an occurrence's. So does a
         // producer candidate, the kind a field would run if anything reached it, keyed to the field
@@ -177,8 +177,8 @@ class SupertypeSignatureGateTest {
         // was written: a token of another closed list that shares the column's name, not a fact
         // any of the others states.
         Set.of("graphitron_occurrence_binding", "graphitron_occurrence_node_id_slot_member",
-            "graphitron_occurrence_source_claim_table", "graphitron_payload_data_field",
-            "graphitron_producer_candidate", "graphitron_ast_generated_scalar_entry"),
+            "graphitron_payload_data_field", "graphitron_producer_candidate",
+            "graphitron_ast_generated_scalar_entry"),
         // A call and the methods it could make, whose payload is the call's kind alone: a candidate is
         // stated before the pin that decides which call exists, so it cannot key into the call, and
         // the call keeps the kind its subtypes key on. Two grains, not one fact under two keys.
