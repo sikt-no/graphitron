@@ -10734,40 +10734,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.parameter_name IS 
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.code IS 'PARAMETER_UNFILLED, PARAMETER_AMBIGUOUS, PARAMETER_FILLED_TWICE, PARAMETER_NAMES_MISSING, PARAMETER_MISMATCH, ROUTINE_SOURCE_AT_ROOT, ROUTINE_BOUND_INPUT_FILTERED, ROUTINE_ARGUMENT_PATH_UNSUPPORTED or ROUTINE_ENUM_ARRAY_UNSUPPORTED, completing the key';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.touched_at IS 'the reading that last wrote this row; the stage writing its kind sweeps the rows an older reading wrote';
 
--- Where a call's parameter defect is reported, and what it is about: the reference the directive the
--- call came from names its method by, or the directive itself where it names none, with the
--- occurrence, the call and the parameter under it, so one written directive whose parameter is unfilled in several
--- calls, under several fields or for several tables, is one defect naming each.
-CREATE VIEW graphitron_entry_defect_parameter_rule
-  (graph_name, source_name, source_line, source_column, code, coordinate, call, position,
-   parameter_name) AS
-SELECT d.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source_line, da.source_line),
-       COALESCE(r.source_column, da.source_column), d.code, d.coordinate, d.call, d.position,
-       d.parameter_name
-  FROM graphitron_occurrence_call_parameter_defect d
-  JOIN graphitron_occurrence_call oc
-    ON oc.graph_name = d.graph_name AND oc.coordinate = d.coordinate AND oc.call = d.call
-  JOIN graphitron_directive_application da
-    ON da.graph_name = oc.graph_name AND da.coordinate = oc.application_coordinate
-   AND da.directive_name = oc.application_directive AND da.ordinal = oc.application_ordinal
-  -- The method reference the directive names its method by, where it names one: a routine names
-  -- none and is reported at its application.
-  LEFT JOIN graphitron_code_reference r
-    ON r.graph_name = oc.graph_name AND r.coordinate = oc.application_coordinate
-   AND r.directive_name = oc.application_directive AND r.ordinal = oc.application_ordinal
-   AND r.owner = oc.application_directive AND r.method_descriptor IS NOT NULL
- WHERE COALESCE(r.source_name, da.source_name) IS NOT NULL;
-COMMENT ON VIEW graphitron_entry_defect_parameter_rule IS 'One call parameter a parameter defect names, under the defect: one row per defect, occurrence, call and position. For example a @condition on a field returning a union of customer and staff whose method leaves name unfilled is one PARAMETER_UNFILLED defect at the condition with a row for each table''s call.';
--- COMMENT ON COLUMN graphitron_entry_defect_parameter_rule.graph_name IS 'the owning graph''s partition';
--- COMMENT ON COLUMN graphitron_entry_defect_parameter_rule.source_name IS 'the defect''s file';
--- COMMENT ON COLUMN graphitron_entry_defect_parameter_rule.source_line IS 'the defect''s line, 1-based';
--- COMMENT ON COLUMN graphitron_entry_defect_parameter_rule.source_column IS 'the defect''s column, 1-based';
--- COMMENT ON COLUMN graphitron_entry_defect_parameter_rule.code IS 'the defect''s code, PARAMETER_UNFILLED, PARAMETER_AMBIGUOUS, PARAMETER_FILLED_TWICE or PARAMETER_NAMES_MISSING';
--- COMMENT ON COLUMN graphitron_entry_defect_parameter_rule.coordinate IS 'the occurrence making the call, at its nested coordinate';
--- COMMENT ON COLUMN graphitron_entry_defect_parameter_rule.call IS 'which of its calls, as graphitron_occurrence_call spells it';
--- COMMENT ON COLUMN graphitron_entry_defect_parameter_rule.position IS 'the parameter''s position in the call''s method';
--- COMMENT ON COLUMN graphitron_entry_defect_parameter_rule.parameter_name IS 'the parameter''s name, what a message names; NULL where the class was compiled without -parameters';
-
 -- Where a @nodeId's decoded value lands in Java, one row per place: a call parameter taking it, the
 -- member of the class its input object is built into, or the jOOQ record its parent is built into.
 -- The supertype carries what every landing is judged on, the class one decoded value meets and the
@@ -13399,10 +13365,6 @@ INSERT INTO meta_stated_relation VALUES
    'One accessor graphql-java''s error interface offers graphitron, as graphitron reads it: one row per class and slot.',
    'For example graphql.GraphQLError offers message through getMessage, a java.lang.String.',
    'What a VALIDATION handler and the client exception a run emits hand an @error type''s fields is graphql-java''s error interface, which graphitron itself relies on and which sits on no classpath entry a consumer''s build makes nameable, so no reading of the consumer''s classpath could produce it. Stated as the accessors graphitron uses, and held to the library by a test reflecting on graphql.GraphQLError and graphql.GraphqlErrorException, so an upgrade that changes one fails the build rather than the generated code.'),
-  ('meta_stage_rule',
-   'One rule view a stage inserts a relation from: one row per stage, relation and view.',
-   'For example graph-classes inserts code_graph_class from code_graph_class_rule.',
-   'Which rule views a stage writes each relation from is this file''s own vocabulary, stated once here rather than as Java lists beside the gates that read it: the agreement of every stage-written table with the union of its rules, the kinds a stage declares in meta_stage_write_kind held to what its views yield, and one defect rule view per raising stage. A stage taking a rule view adds its row, and the gates cover it the day it lands.'),
   ('meta_stage_dependency',
    'One earlier stage of its own gatherer whose writes a stage reads.',
    'For example outbox reads the rows occurrence-producers writes.',
@@ -14269,18 +14231,6 @@ COMMENT ON COLUMN meta_stage_write_kind.stage_name IS 'the writing stage; with t
 COMMENT ON COLUMN meta_stage_write_kind.relation_name IS 'the shared relation, lower case as meta_stage_write declares it';
 COMMENT ON COLUMN meta_stage_write_kind.kind_column IS 'the column the relation is split by, lower case';
 COMMENT ON COLUMN meta_stage_write_kind.kind IS 'a value of that column whose rows the stage writes and sweeps, completing the key';
-
-CREATE TABLE meta_stage_rule (
-  stage_name    VARCHAR NOT NULL,
-  relation_name VARCHAR NOT NULL,
-  rule_view     VARCHAR NOT NULL,
-  PRIMARY KEY (stage_name, relation_name, rule_view),
-  FOREIGN KEY (stage_name, relation_name) REFERENCES meta_stage_write (stage_name, relation_name)
-);
-COMMENT ON TABLE meta_stage_rule IS 'One rule view a stage inserts a relation from: one row per stage, relation and view. Empty now that every stage writes from its rule files; for example the graph-classes stage once inserted code_graph_class from a view of that name with a _rule suffix.';
-COMMENT ON COLUMN meta_stage_rule.stage_name IS 'the inserting stage; with the relation, its meta_stage_write';
-COMMENT ON COLUMN meta_stage_rule.relation_name IS 'the relation the stage inserts, lower case as meta_stage_write declares it';
-COMMENT ON COLUMN meta_stage_rule.rule_view IS 'the rule view the stage inserts from, lower case, completing the key; where the relation is split between stages, its kind column carries only kinds meta_stage_write_kind declares for the stage';
 
 -- The claim precedences name the stage owning each rule, a reference added once the roster holds
 -- the stages.
@@ -15414,9 +15364,6 @@ INSERT INTO meta_grain VALUES
   ('occurrence-list-element-defect',
    'one rule an input-field occurrence read per element of a list breaks there, in one graph',
    'graph_name, coordinate, code', 'sdl'),
-  ('entry-defect-parameter',
-   'one call parameter one defect names, in one graph',
-   'graph_name, source_name, source_line, source_column, code, coordinate, call, position', 'sdl'),
   ('entry-defect-table',
    'one table one defect names, in one graph',
    'graph_name, source_name, source_line, source_column, code, stage, table_source_name, table_schema, table_name', 'sdl'),
@@ -17243,10 +17190,6 @@ INSERT INTO meta_relation VALUES
    'A list of input objects a filter compares as rows that cannot be compared so, at one occurrence: one row per occurrence and rule it breaks there, an element field that cannot be one cell of its row or a @condition taking a value read per element.',
    'For example Query.filmsByCells(cells.filmId:), a node id read per element of cells, draws a LIST_ELEMENT_NODE_ID row.',
    'The predicate the list element defects share, which list an occurrence is read through, whether its field filters and whether its argument is a lookup key, stated once at the occurrence and stored, so the defect rule groups its rows to the declaration over one table rather than repeating the joins per code. Written by occurrence-depth-defects before its defect rule, which reads it, and swept by its mark.'),
-  ('graphitron_entry_defect_parameter_rule', 'entry-defect-parameter', 'graphitron',
-   'One call parameter a parameter defect names, under the defect: one row per defect, occurrence, call and position.',
-   'For example a @condition on a field returning a union of customer and staff whose method leaves name unfilled is one PARAMETER_UNFILLED defect at the condition with a row for each table''s call.',
-   'The rule, kept in the catalog rather than in the stage that runs it; the entry defect rule reads it for the three parameter codes, so one statement says where a defect is and which parameters it names. A defect''s key is its position and code, so the calls one directive makes, under several fields or for several tables, are named here rather than packed into the detail string.'),
   ('graphitron_entry_defect_table', 'entry-defect-table', 'graphitron',
    'One table a defect names: one row per defect and candidate table.',
    'For example @table(name: "note") where multischema_a and multischema_b both declare note draws a TABLE_AMBIGUOUS defect with a row for each.',

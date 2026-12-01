@@ -29,13 +29,12 @@ import static org.jooq.impl.DSL.table;
  * and again in a CTE of the rule raising the defect. The defect is written first, since a detail row
  * hangs off it by foreign key, and no view may read a view, so the raising rule cannot read the
  * detail rule and copies it instead. Nothing in the schema holds the two equal; this test does, over
- * what the stages stored. {@link StageAnswerAgreementTest} holds each stored relation equal to the
- * rule views writing it, and a stage writing from a rule file of its own writes what the file says,
- * so the stored rows stand for both rules here.
+ * what the stages stored: a stage writes what its rule files say, so the stored rows stand for both
+ * rules here.
  *
  * <p>One direction is the schema's: a detail row's foreign key names its defect, so a detail rule
- * yielding a row its stage does not raise leaves a row its writer cannot store, and the stage answer
- * fails on it. The other is this test's: a defect a stage raises under a detailed code, with no
+ * yielding a row its stage does not raise leaves a row its writer cannot store, and the stage's
+ * write fails on it. The other is this test's: a defect a stage raises under a detailed code, with no
  * detail row, names none.
  */
 @ReadsWholePopulation
@@ -47,8 +46,8 @@ public class DetailRuleAgreementTest {
     /**
      * A detail rule, the stage writing it and the relation it writes, and the defects of that stage it
      * details: their codes, and where the stage raises a code at sites the detail rule does not cover,
-     * the condition on the stored defect saying which. Named rather than read off
-     * {@code meta_stage_rule}, which declares rule views and not a stage's rule files.
+     * the condition on the stored defect saying which. Named here, a rule being its stage's own file
+     * and declared nowhere.
      */
     record Copy(String detailRule, String stage, String relation, Set<String> codes, Condition copied) {}
 
@@ -79,17 +78,6 @@ public class DetailRuleAgreementTest {
         new Copy("graphitron_occurrence_build_entry_defect_member_rule", "occurrence-builds",
             "graphitron_entry_defect_member",
             Set.of("NODE_ID_MEMBER_NOT_NODE_TYPE", "NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER"), noCondition()));
-
-    @Test
-    @DisplayName("the stage answer stands for both rules: no detail rule's rows are filtered in Java")
-    void theStageAnswerCoversEveryDetailRule() {
-        var filtered = StageAnswerAgreementTest.FILTERED_IN_JAVA.keySet();
-        assertThat(COPIES.stream().map(Copy::detailRule)
-                .filter(rule -> filtered.stream().anyMatch(pair -> pair.endsWith(" " + rule))).toList())
-            .as("a detail rule its stage stores only part of is not its stored rows, so the comparison"
-                + " below would not stand for it")
-            .isEmpty();
-    }
 
     @Test
     @DisplayName("every defect a stage raises under a detailed code has a detail row")

@@ -543,7 +543,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_argmapping_pair_defect", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_claim", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_member", Arm.UNSHADOWED);
-        registrations.put("graphitron_entry_defect_parameter_rule", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_key_column", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_table", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_column", Arm.UNSHADOWED);
@@ -592,7 +591,6 @@ class RelationRegistrationGateTest {
         registrations.put("meta_stage_write", Arm.DERIVED);
         registrations.put("meta_stage_dependency", Arm.DERIVED);
         registrations.put("meta_stage_write_kind", Arm.DERIVED);
-        registrations.put("meta_stage_rule", Arm.DERIVED);
         registrations.put("meta_stated_relation", Arm.DERIVED);
         // The lint vocabulary, on the meta_ rosters' terms: rows this file supplies, so there
         // is no gatherer whose reading could be compared against anything. What pins it is

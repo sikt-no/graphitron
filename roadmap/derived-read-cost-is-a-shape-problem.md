@@ -2199,14 +2199,9 @@ stage's constants and its mark given as values in the lists. Whether a private r
 files to them meanwhile, as `fact-model.adoc` § grain states.
 
 * **Every rule runs from its text** `open`. The rest go in mechanical slices, each moving a stage's
-  rules into its folder and dropping their views and their `meta_relation` and `meta_stage_rule` rows;
+  rules into its folder and dropping their views and their `meta_relation` rows;
   the 47 rules carrying columns their table has not, which a stage reads in Java before it writes
-  (`RuleStatementProbe#everyRuleAgainstItsTable` lists them, the occurrence source claims among
-  them), move as text and keep that Java step.
-* **`meta_stage_rule` is gone** `blocked`, on "Every rule runs from its text". With no rule a view,
-  the gates reading it read each stage's folder, and `defects-as-facts.adoc` says so.
-* **A fact document claims a stored relation, not a rule** `open`. A document claiming a rule view's
-  rows claims the relation its stage writes instead, or reads the rule through the stage's select.
+  (the occurrence source claims among them), move as text and keep that Java step.
 
 ### Every rule is at most one UNION deep `open`
 

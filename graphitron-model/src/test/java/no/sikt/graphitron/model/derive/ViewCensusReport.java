@@ -40,7 +40,7 @@ import java.util.stream.Stream;
  * <li>{@code test-only}: only statements test code issued reach it, a fact document's claim among
  * them, so it is tested model no main code reads;</li>
  * <li>{@code untested}: no statement reaches it, but main source names it, as a jOOQ constant, a
- * table or record class or a word in a string, or a {@code meta_stage_rule} row dispatches on it;</li>
+ * table or record class or a word in a string;</li>
  * <li>{@code dead}: nothing reaches it and nothing names it.</li>
  * </ul>
  *
@@ -78,9 +78,6 @@ class ViewCensusReport {
         var owner = new TreeMap<String, String>();
         dsl.fetch("SELECT LOWER(relation_name), owner_name FROM meta_relation")
             .forEach(row -> owner.put(row.get(0, String.class), row.get(1, String.class)));
-        var dispatched = new TreeSet<String>();
-        dsl.fetch("SELECT DISTINCT LOWER(rule_view) FROM meta_stage_rule")
-            .forEach(row -> dispatched.add(row.get(0, String.class)));
 
         // What the run executed, by origin and module.
         var directByMain = new TreeMap<String, Set<String>>();
@@ -130,7 +127,7 @@ class ViewCensusReport {
                 verdict = "read";
             } else if (readByTest.contains(view)) {
                 verdict = "test-only";
-            } else if (mainReferences.containsKey(view) || dispatched.contains(view)) {
+            } else if (mainReferences.containsKey(view)) {
                 verdict = "untested";
             } else {
                 verdict = "dead";
@@ -139,9 +136,6 @@ class ViewCensusReport {
             tally.merge(verdict + (dissolving ? "/dissolving" : ""), 1, Integer::sum);
             chars.merge(verdict, (long) length.get(view), Long::sum);
             var named = new ArrayList<>(mainReferences.getOrDefault(view, Set.of()));
-            if (dispatched.contains(view)) {
-                named.add("meta_stage_rule");
-            }
             var readsViews = new TreeSet<String>();
             for (var relation : ViewReferences.relationsReadBy(dsl, view)) {
                 var name = relation.toLowerCase(Locale.ROOT);

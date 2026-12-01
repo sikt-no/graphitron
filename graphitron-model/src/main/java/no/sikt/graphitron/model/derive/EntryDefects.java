@@ -27,11 +27,11 @@ import static org.jooq.impl.DSL.val;
  * the stage that raised it.
  *
  * <p>Nobody owns a code: a rule is raised by the first stage holding its facts, and two stages may
- * raise one code, each its own rows. Each raising stage has its own rule view, whose rows name the
- * stage, given in a {@link Rule} beside the stage that runs it, and the writer is one statement over
- * that view; the sweep is the gatherer's, once after its last stage, taking the rows its stages raised.
- * A stage raising defects adds its view, a {@link Rule} and the view's {@code meta_stage_rule} row, and
- * calls {@link #derive} as its last statement, touching no other stage's rows. What this class adds is who evaluates a rule
+ * raise one code, each its own rows. Each raising stage has its own rule files in its folder, whose rows
+ * name the stage, given in a {@link Rule} beside the stage that runs it, and the writer is one statement
+ * over each file; the sweep is the gatherer's, once after its last stage, taking the rows its stages
+ * raised. A stage raising defects adds its files and a {@link Rule}, and calls {@link #derive} as its
+ * last statement, touching no other stage's rows. What this class adds is who evaluates a rule
  * and when.
  *
  * <p>{@link Outboxes} raises the {@code OUTBOX_} codes its relations judge, from

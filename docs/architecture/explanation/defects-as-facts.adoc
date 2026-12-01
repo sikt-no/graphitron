@@ -90,7 +90,7 @@ one rule, each where its own facts are, and the stage that raised a row is part 
 stages, and `meta_stage` rosters them, each with its gatherer, its position in that gatherer's order
 and its class; the gatherer runs its stages from that order, and `meta_stage_write` states the
 relations each one writes. A stage writes its codes as its last statement, once the facts they
-judge are in: from a rule view of its own that `EntryDefects` writes for it, or directly where the
+judge are in: from rule files of its own that `EntryDefects` writes for it, or directly where the
 rule needs work a view cannot state, as the `occurrence-depths` stage writes the route defects of
 the walk it takes. So no one statement reaches every relation a gatherer derives, and a stage's rule
 reads only what that stage and the stages before it wrote; one that read a later stage's relation
@@ -124,24 +124,25 @@ A root read with no connection draws `TENANT_READ_ACROSS_SCOPES`, `UNROUTED_ROOT
 `TENANT_SLOTS_OPTIONAL_ONLY` from the same rule. A node fetcher and a read marked `@tenantFanOut` have
 no stored route yet, and draw none of these until their routes are stated.
 
-Every graphitron code is raised so, by a stage's own rule view or Java writer; no stage runs after
+Every graphitron code is raised so, by a stage's own rule file or Java writer; no stage runs after
 the others to raise what they leave. A stage takes a rule by raising it, and the details a defect
 names go with it: `occurrence-builds` writes the node-id slot and container defects with the members
 a polymorphic id's names, and `table-types` the `@discriminate`'s, each from a member rule file of its
 own stage that writes `graphitron_entry_defect_member`. A rule judging the
-entries of an `argMapping` string computes the entries in a CTE of its stage's rule view, which
-raises the string's defect from them, a rule view reading no other view; the stage then writes the
+entries of an `argMapping` string computes the entries in a CTE of its stage's rule, which
+raises the string's defect from them, a rule reading no view; the stage then writes the
 same entries under that defect into `graphitron_argmapping_pair_defect`, from a pair rule beside the
-rule view. `argmapping-pairs` judges the session, context and scope sigils, `call-context-keys` a
+rule. `argmapping-pairs` judges the session, context and scope sigils, `call-context-keys` a
 `$context` pair's duplicate key, `argmapping-landings` a path that lands nowhere, and `outbox` a
 source that cannot fill a payload key.
 
-Which rule view a stage raises its defects from is a row of `meta_stage_rule`, beside every other
-relation a stage inserts from a rule view, so moving a defect rule view between stages moves its row
-and the gates follow it. `DefectStageGateTest` holds this together: every stage raising defects has
-one rule view, whose rows name that stage and no other, or a Java writer stating its stage; every
-such stage declares the write; every declared code is raised by some stage; and the gatherer owning
-a rule view may read what it reaches. An author reads one finding per position and code: `graphitron_entry_defect_site`
+A stage raises its defects from the `*_entry_defect_rule` files in its folder, `<gatherer>/<stage>/`,
+so moving a defect rule between stages moves its file and the gates follow it, reading the folders
+rather than a register. No stage's rule is a view, which `StageRuleGateTest` holds.
+`DefectStageGateTest` holds the rest together: every stage raising defects has rule files whose rows
+name that stage and no other, or a Java writer stating its stage; every such stage declares the write;
+every declared code is raised by some stage; and the gatherer whose folder holds a rule may read what
+it reaches. An author reads one finding per position and code: `graphitron_entry_defect_site`
 collapses the stages, two stages raising one rule word it alike, and `FactExpectationTest` holds
 every fact document to that.
 One mistake may draw more than one defect, but only where the second finding is worth something to
@@ -150,7 +151,7 @@ threaded through several rules so a refused element draws no second defect is th
 `@nodeId` refused on an argument also draws the filter's `COLUMN_UNRESOLVED`, rather than six
 filter arms and their table companions each naming the claim kind they step around.
 `StageRosterGateTest` holds the order: the gatherer runs the stages its roster states, and no
-stage's rule view reaches a relation a later stage writes. `StageWriteGateTest` holds the writes:
+stage's defect rule reaches a relation a later stage writes. `StageWriteGateTest` holds the writes:
 every relation a stage wrote in any step of a fact document's scenario, as each step's
 `store_graph_write_stage` rows record it, is one `meta_stage_write` declares.
 
@@ -163,7 +164,7 @@ keyed by the defect's key plus whatever the detail is about, with a foreign key 
 The detail goes in such a relation, not packed into the detail string. The defect is written first, so
 its details can key into it and go with it (Alf, 2026-11-14), which means a rule raising a defect from
 what its details say cannot read the stored detail relation: that relation is written after the
-defect. It computes the detail rows in a CTE of its own rule view and aggregates the defect from that
+defect. It computes the detail rows in a CTE of its own rule file and aggregates the defect from that
 CTE, and the detail writer, run after the stage writes its defects, writes the same rows under them. A detail no longer found under a defect still found is the owner's to remove as well, by
 marking and sweeping the detail rows or by rewriting them each reading.
 
@@ -177,7 +178,7 @@ and worded to hold for both, as is `PARAMETER_NAMES_MISSING`, an unfilled parame
 compiled without the names anything binds by. A finding is its position and code, so one written directive that
 leaves parameters unfilled in several calls, a field binding two tables or an input field consumed
 under several fields, is one defect; which call, which bound table and which parameter is a row of
-`graphitron_entry_defect_parameter_rule`, keyed by the defect plus the occurrence, the call and the
+`graphitron_occurrence_call_parameter_defect`, keyed by the code plus the occurrence, the call and the
 parameter's position, never the detail string. Only locating the written directive differs by kind (Alf, 2026-11-10).
 
 A projection out of a node id splits its refusals by grain the same way. One that resolves to no key
@@ -191,7 +192,7 @@ A defect is raised as early as possible, by the first stage that holds the facts
 are written, a service's and a root routine's at `occurrence-producers`, a child routine step's at
 `occurrence-depths`, a condition's at `occurrence-bindings`. The stage writing a kind's fills
 stores that kind's parameter outcomes beside them, in `graphitron_occurrence_call_parameter_defect`
-from the kind's own rule view, and its defect rule finds the directive through the call's provenance,
+from the kind's own rule file, and its defect rule finds the directive through the call's provenance,
 the application the call came from. Another rule at the call's grain is `occurrence-builds'`, one rule over the node-id slots and their decode
 shapes: a key column a pair projects into a parameter where no decode shape fits, its parameters
 `graphitron_occurrence_node_id_slot_projection`'s rows.
@@ -208,8 +209,8 @@ built jOOQ record each key position lands in is stated beside the record slot, t
 where it is the node's table and no path is written, or the columns one path step carries back
 (`OWN_RECORD` and `REFERENCING_RECORD`, Alf, 2026-11-13). A longer path lands nothing, none of
 FS-plattform's record landings writing one, and a record nothing lands in is `NODE_ID_LANDS_ON_TABLE`. And the node-id slot defects go to
-`occurrence-builds`, whose rule view already reports the build's defects, rather than to a stage of
-their own: the stage is cheap, and one rule view per stage reads simplest. The record-or-tuple rule holds
+`occurrence-builds`, whose rule already reports the build's defects, rather than to a stage of
+their own: the stage is cheap, and one rule file per stage reads simplest. The record-or-tuple rule holds
 at a `@condition`'s parameter as at a `@service`'s, at an argument or an input field (Alf, 2026-11-13),
 and a consumer handing a single-column key whole to a parameter of the column's type migrates by
 projecting the column with `argMapping` (Alf, 2026-11-14).
@@ -244,7 +245,7 @@ wherever it stops, and where the parameter takes neither the node's record nor a
   statement.
 . Raise it from the first stage holding the facts the rule reads, the last of them where it reads
   several. That stage's gatherer must own or declare a dependency on every relation the rule reads.
-. Write it as the stage's last statement, as a branch of the stage's rule view or directly, under
+. Write it as the stage's last statement, as a branch of the stage's rule or directly, under
   the stage's name and marked with the reading's instant; the gatherer sweeps it by that stage.
 . Add a detail relation where the defect has more to say, keyed and cascaded as above.
 . Write its fix guidance. The guidance is part of the defect type, and every code has it: what

@@ -27,56 +27,33 @@ import static org.jooq.impl.DSL.table;
 /**
  * A defect is raised by the stage holding its facts and keyed by it: nobody owns a code, so two stages
  * may raise one rule, and each stage writes and sweeps the rows it raised under its own name. Each
- * stage that raises defects does so from a rule view of its own, whose rows name that stage, or from
+ * stage that raises defects does so from rule files of its own, whose rows name that stage, or from
  * a Java writer stating its stage beside its statement; every such stage declares the write; and every
  * code the vocabulary declares is raised by some stage.
  *
- * <p>Read off the store's own definitions rather than a roster kept here. A stored writer is a stage's
- * rule view in {@code meta_stage_rule}, usually one per stage; a stage may raise from a second where
- * its first is a long union, since H2 keeps a parsed copy of a union at every level of its nesting and
- * each further arm costs every session holding the rule more than a short rule of its own does. The
- * codes it emits are the code literals in
- * the view bodies its read expands, and the {@code CHECK} lists of the tables it reaches that carry a
- * code column, which is how a defect relation of its own feeds a rule. A Java writer states its stage
- * and codes as constants beside the statement that writes them, and is listed here.
+ * <p>Read off the stages' folders rather than a roster kept here. A stage's defect rules are the
+ * {@code *_entry_defect_rule} files in its folder, read as views for the length of a case so their
+ * relations are named as H2 states them. The codes a rule emits are its code literals and the
+ * {@code CHECK} lists of the tables it reaches that carry a code column, which is how a defect
+ * relation of its own feeds a rule. A Java writer states its stage and codes as constants beside the
+ * statement that writes them, and is listed here.
  */
 class DefectStageGateTest {
-
-    /** The suffix a stage's rule view is named with, after its family's prefix. */
-    private static final String RULE_SUFFIX = "_ENTRY_DEFECT_RULE";
 
     private static final Pattern CODE_LITERAL = Pattern.compile("'([A-Z][A-Z0-9_]*)'");
 
     private static final Pattern STAGE_LITERAL = Pattern.compile("'([a-z][a-z0-9-]*)'");
 
     @Test
-    @DisplayName("every defect rule view is one meta_stage_rule states")
-    void everyRuleViewIsWritten() {
-        ThreadConfinedStore.run(dsl -> {
-            var declared = new TreeSet<String>(dsl.select(field(name("TABLE_NAME"), String.class))
-                .from(table(name("INFORMATION_SCHEMA", "VIEWS")))
-                .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
-                .and(field(name("TABLE_NAME"), String.class).endsWith(RULE_SUFFIX))
-                .fetch(0, String.class));
-            var written = new TreeSet<String>();
-            for (var rule : StageAnswerAgreementTest.defectRules(dsl)) {
-                written.add(rule.view().toUpperCase(java.util.Locale.ROOT));
-            }
-            assertThat(written).as("the defect rule views meta_stage_rule names, against the views"
-                    + " named *" + RULE_SUFFIX.toLowerCase() + " in the store; a view no Rule names"
-                    + " is a rule nobody writes")
-                .isEqualTo(declared);
-        });
-    }
-
-    @Test
-    @DisplayName("each rule view names its own stage and no other, and emits codes")
+    @DisplayName("each defect rule names its own stage and no other, and emits codes")
     void eachRuleNamesItsOwnStage() {
         ThreadConfinedStore.run(dsl -> {
             var stages = new HashSet<>(dsl.select(META_STAGE.STAGE_NAME).from(META_STAGE)
                 .fetch(META_STAGE.STAGE_NAME));
-            for (var rule : StageAnswerAgreementTest.defectRules(dsl)) {
-                String view = rule.view();
+            var files = defectFiles();
+            assertThat(files).as("the stages' defect rule files, or this gate checks nothing").isNotEmpty();
+            StageRuleFiles.withViews(dsl, files, () -> files.forEach(rule -> {
+                String view = rule.rule();
                 assertThat(definitionColumns(dsl, view)).as(view + " has a stage column").contains("STAGE");
                 var named = new TreeSet<String>();
                 // A literal compared against, a directive name such as 'outbox' among them, names
@@ -95,7 +72,7 @@ class DefectStageGateTest {
                     .containsExactly(rule.stage());
                 assertThat(codesEmittedBy(dsl, view)).as(view + " emits codes, or this gate checks nothing")
                     .isNotEmpty();
-            }
+            }));
         });
     }
 
@@ -114,7 +91,7 @@ class DefectStageGateTest {
     void everyRaisingStageDeclaresTheWrite() {
         ThreadConfinedStore.run(dsl -> {
             var raising = new TreeSet<String>(javaWriters().keySet());
-            StageAnswerAgreementTest.defectRules(dsl).forEach(rule -> raising.add(rule.stage()));
+            defectFiles().forEach(rule -> raising.add(rule.stage()));
             var declared = new TreeSet<String>(dsl.select(META_STAGE_WRITE.STAGE_NAME).from(META_STAGE_WRITE)
                 .where(META_STAGE_WRITE.RELATION_NAME.eq("graphitron_entry_defect"))
                 .fetch(META_STAGE_WRITE.STAGE_NAME));
@@ -129,10 +106,6 @@ class DefectStageGateTest {
     void everyCodeIsRaised() {
         ThreadConfinedStore.run(dsl -> {
             var raised = new TreeSet<String>();
-            for (var rule : StageAnswerAgreementTest.defectRules(dsl)) {
-                raised.addAll(codesEmittedBy(dsl, rule.view()));
-            }
-            // A stage's rule kept as a file of its own raises codes the same way.
             var files = defectFiles();
             StageRuleFiles.withViews(dsl, files,
                 () -> files.forEach(file -> raised.addAll(codesEmittedBy(dsl, file.rule()))));
@@ -148,16 +121,17 @@ class DefectStageGateTest {
     @DisplayName("each rule's gatherer may read every table its rule reaches")
     void eachRulesGathererCanReadItsInputs() {
         ThreadConfinedStore.run(dsl -> {
-            for (var rule : StageAnswerAgreementTest.defectRules(dsl)) {
-                String view = rule.view();
+            var files = defectFiles();
+            StageRuleFiles.withViews(dsl, files, () -> files.forEach(rule -> {
+                String view = rule.rule();
                 String gatherer = gathererOf(dsl, rule.stage());
-                assertThat(gatherer).as("the gatherer running " + view + "'s stage is the view's owner")
-                    .isEqualTo(ownerOf(dsl, view));
+                assertThat(gatherer).as("the gatherer running " + view + "'s stage is the one whose folder holds it")
+                    .isEqualTo(rule.gatherer());
                 assertThat(unreadable(dsl, gatherer, view))
                     .as("tables " + view + " reaches whose owner " + gatherer
                         + " neither owns nor declares a dependency on in meta_gatherer_dependency")
                     .isEmpty();
-            }
+            }));
         });
     }
 
@@ -196,11 +170,6 @@ class DefectStageGateTest {
     private static String gathererOf(DSLContext dsl, String stage) {
         return dsl.select(META_STAGE.GATHERER_NAME).from(META_STAGE)
             .where(META_STAGE.STAGE_NAME.eq(stage)).fetchSingle(META_STAGE.GATHERER_NAME);
-    }
-
-    private static String ownerOf(DSLContext dsl, String relation) {
-        return dsl.select(META_RELATION.OWNER_NAME).from(META_RELATION)
-            .where(META_RELATION.RELATION_NAME.eq(relation)).fetchSingle(META_RELATION.OWNER_NAME);
     }
 
     /** The gatherer itself and every gatherer it declares it may read. */

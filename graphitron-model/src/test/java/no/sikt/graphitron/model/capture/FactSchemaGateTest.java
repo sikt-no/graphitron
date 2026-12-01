@@ -641,9 +641,7 @@ class FactSchemaGateTest {
      * <p>This is where a stage's scoping is held: both graphs capture the stage fixture over one
      * catalog, so the sibling's stage-written tables hold rows and the snapshot covers them, inputs
      * and stages alike. An unpopulated sibling cannot tell "left the sibling alone" from "there was
-     * nothing to disturb", which the populated-stages assertion refuses. That each stage table holds
-     * exactly its rule's rows, per graph, is {@code StageAnswerAgreementTest}'s, over every fact
-     * document's graph.
+     * nothing to disturb", which the populated-stages assertion refuses.
      *
      * <p>It holds a refresh too: a second capture of the own graph, under a revised recipe, leaves
      * the sibling's partition as it was, its {@code store_graph} row and recipe included, while

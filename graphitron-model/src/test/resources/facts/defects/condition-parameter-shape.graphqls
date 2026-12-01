@@ -33,7 +33,7 @@ type Query {
       method: "byHeldMember"}, override: true)
 }
 
-extend schema @expectEquals(relation: "graphitron_entry_defect_parameter_rule",
+extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter_defect",
     where: "code IN ('PARAMETER_MISMATCH', 'PARAMETER_TYPE_UNSPELLED')", rows: """
   code,                     coordinate,        parameter_name
   PARAMETER_TYPE_UNSPELLED, Query.filmsByHeld, held

@@ -1,7 +1,6 @@
 package no.sikt.graphitron.model.capture.document;
 
 import no.sikt.graphitron.model.capture.code.CodeCapture;
-import no.sikt.graphitron.model.derive.StageAnswerAgreementTest;
 import no.sikt.graphitron.model.derive.ViewReferences;
 import no.sikt.graphitron.model.test.StageRuleFiles;
 import no.sikt.graphitron.model.test.ThreadConfinedStore;
@@ -33,8 +32,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * to the roster here. The declared writes are held to what the stages write by
  * {@code StageWriteGateTest}, over every fact document's captures.
  *
- * <p>The rule views checked are the owner stages' defect rules, {@code meta_stage_rule}; a stage
- * whose rule is Java code states no read set this gate can see, as {@code StageOrderGateTest} says of
+ * <p>The rules checked are the owner stages' defect rule files, read from each stage's folder; a
+ * stage whose rule is Java code states no read set this gate can see, as {@code StageOrderGateTest} says of
  * the derivation gatherer.
  */
 class StageRosterGateTest {
@@ -92,20 +91,17 @@ class StageRosterGateTest {
     }
 
     @Test
-    @DisplayName("no stage's rule view reads a relation a later stage of its gatherer writes")
+    @DisplayName("no stage's rule reads a relation a later stage of its gatherer writes")
     void aStagesRuleReadsNothingALaterStageWrites() {
         ThreadConfinedStore.run(dsl -> {
             var declared = declaredWrites(dsl);
             var kinds = declaredKinds(dsl);
             var violations = new TreeSet<String>();
-            var rules = new java.util.ArrayList<>(StageAnswerAgreementTest.defectRules(dsl));
-            // A stage's defect rule kept as a file of its own, under the stage its folder names.
+            // Each stage's defect rule files, under the stage their folder names.
             var files = StageRuleFiles.all().stream()
                 .filter(file -> file.rule().endsWith("_entry_defect_rule")).toList();
-            files.forEach(file ->
-                rules.add(new StageAnswerAgreementTest.DefectRule(file.stage(), file.rule())));
             StageRuleFiles.withViews(dsl, files, () -> {
-                for (var rule : rules) {
+                for (var rule : files) {
                     var stage = dsl.selectFrom(META_STAGE)
                         .where(META_STAGE.STAGE_NAME.eq(rule.stage())).fetchSingle();
                     var later = dsl.select(META_STAGE.STAGE_NAME).from(META_STAGE)
@@ -116,7 +112,7 @@ class StageRosterGateTest {
                         .where(META_STAGE.GATHERER_NAME.eq(stage.getGathererName()))
                         .and(META_STAGE.POSITION.le(stage.getPosition()))
                         .fetch(META_STAGE.STAGE_NAME);
-                    String view = rule.view();
+                    String view = rule.rule();
                     var reached = ViewReferences.tablesReachedBy(dsl, view);
                     for (String laterStage : later) {
                         for (String written : declared.getOrDefault(laterStage, Set.of())) {
