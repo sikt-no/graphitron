@@ -53,7 +53,8 @@ session_binding_type (graph_name, source_name, source_line, source_column, posit
                       parameter_name, parameter_type, expected) AS (
   SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position, sp.bound_to,
          cp.parameter_name, cp.parameter_type,
-         CASE WHEN sp.member IS NULL THEN hf.handle_class
+         CASE WHEN sp.member IS NULL
+              THEN (SELECT h.handle_class FROM store_graph_session_handle h WHERE h.graph_name = sp.graph_name)
               ELSE (SELECT MAX(s.slot_type)
                       FROM handle_member m
                       JOIN code_read_slot s
@@ -61,7 +62,6 @@ session_binding_type (graph_name, source_name, source_line, source_column, posit
                        AND s.method_name = m.method_name AND s.descriptor = m.descriptor
                      WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) END
     FROM session_pair sp
-    JOIN session_handle_found hf ON hf.graph_name = sp.graph_name
     JOIN graphitron_argmapping_site site
       ON site.graph_name = sp.graph_name AND site.source_name = sp.source_name
      AND site.source_line = sp.source_line AND site.source_column = sp.source_column
@@ -73,7 +73,9 @@ session_binding_type (graph_name, source_name, source_line, source_column, posit
       ON cp.source_name = reference.method_source_name AND cp.class_name = reference.method_class_name
      AND cp.method_name = reference.method_name AND cp.descriptor = reference.method_descriptor
      AND cp.parameter_name = sp.target_name AND sp.target_kind = 'NAME'
-   WHERE sp.graph_name = ?1 AND (sp.member IS NULL
+   -- The handle found is a filter rather than a join, so the site is looked up by the entry's position.
+   WHERE sp.graph_name = ?1 AND EXISTS (SELECT 1 FROM session_handle_found hf WHERE hf.graph_name = sp.graph_name)
+     AND (sp.member IS NULL
       OR (SELECT COUNT(*) FROM handle_member m
            WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) = 1)
 )

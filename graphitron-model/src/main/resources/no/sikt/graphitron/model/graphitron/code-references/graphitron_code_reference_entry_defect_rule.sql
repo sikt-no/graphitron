@@ -86,9 +86,7 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
            -- A graph whose classpath was never read has told the store nothing about any class, so
            -- no name it writes is wrong yet: a store before its first build, or a capture with no
            -- classpath at all. Only a reading that read something can say a class is absent.
-           AND EXISTS (SELECT 1 FROM store_graph_source g
-                         JOIN code_class k ON k.source_name = g.source_name
-                        WHERE g.graph_name = c.graph_name)) s
+           AND EXISTS (SELECT 1 FROM code_graph_class k WHERE k.graph_name = ?1)) s
  WHERE s.graph_name = ?1 AND (s.classes = 0 OR s.methods = 0
     OR (s.descriptors > 1 AND s.directive_name IN ('service', 'externalField')))
 UNION ALL

@@ -23,9 +23,10 @@ SELECT DISTINCT el.graph_name,
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
  WHERE el.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
                     WHERE tt.graph_name = f.graph_name AND tt.type_name = f.named_type)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_nesting ns
-                     JOIN graphitron_occurrence no ON no.graph_name = ns.graph_name AND no.coordinate = ns.coordinate
-                    WHERE ns.graph_name = f.graph_name AND no.element_coordinate = f.coordinate))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence no
+                    WHERE no.graph_name = f.graph_name AND no.element_coordinate = f.coordinate
+                      AND EXISTS (SELECT 1 FROM graphitron_occurrence_nesting ns
+                                   WHERE ns.graph_name = no.graph_name AND ns.coordinate = no.coordinate)))
 UNION ALL
 -- A field of a participant a discriminator tells apart under a @service, answering a value read off
 -- another table than the shared one, by a path of more than one step or one not departing the shared

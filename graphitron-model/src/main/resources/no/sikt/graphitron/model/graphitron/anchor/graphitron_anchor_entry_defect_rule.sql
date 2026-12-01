@@ -56,9 +56,7 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
    AND NOT EXISTS (SELECT 1 FROM store_graph_source g
                      JOIN code_class k ON k.source_name = g.source_name
                     WHERE g.graph_name = e.graph_name AND k.class_name = e.scalar_ref_class_part)
-   AND EXISTS (SELECT 1 FROM store_graph_source g
-                 JOIN code_class k ON k.source_name = g.source_name
-                WHERE g.graph_name = e.graph_name))
+   AND EXISTS (SELECT 1 FROM code_graph_class k WHERE k.graph_name = ?1))
 UNION ALL
 -- A @scalarType naming a class the reading read and a constant it does not declare as a public
 -- static GraphQLScalarType, which code_scalar_constant is exactly: absent, not public static, or

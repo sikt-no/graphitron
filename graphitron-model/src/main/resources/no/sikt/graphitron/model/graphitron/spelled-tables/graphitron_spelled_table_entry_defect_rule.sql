@@ -30,9 +30,9 @@ SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_spelled_table sp
                     WHERE sp.graph_name = t.graph_name
                       AND sp.spelling = COALESCE(te.table_ref, t.coordinate))
-   AND EXISTS (SELECT 1 FROM store_graph_source g
-                 JOIN sql_table st ON st.source_name = g.source_name
-                WHERE g.graph_name = t.graph_name))
+   AND EXISTS (SELECT 1 FROM sql_table st
+                WHERE st.source_name IN (SELECT g.source_name FROM store_graph_source g
+                                          WHERE g.graph_name = ?1)))
 UNION ALL
 -- A @table naming a table two schemas declare. The spelling has candidates and more than one, so
 -- the type would be bound to whichever a reader happened to pick; qualifying it with the schema
