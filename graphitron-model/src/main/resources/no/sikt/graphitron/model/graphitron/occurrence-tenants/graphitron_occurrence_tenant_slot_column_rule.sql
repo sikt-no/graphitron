@@ -1,7 +1,7 @@
--- Column tenant slot rule: the slots a column binding carries, the rows the occurrence-tenants stage
--- reads and writes into graphitron_occurrence_tenant_slot, with how each value is present, and into its
--- subtype graphitron_occurrence_tenant_slot_column. For example Mutation.rateFilms(input.filmId:),
--- bound to film_rating.film_id where film_id is the tenant column.
+-- Column tenant slot rule: the slots a column binding carries, the subtype rows the occurrence-tenants
+-- stage writes into graphitron_occurrence_tenant_slot_column once their slots are written from
+-- graphitron_occurrence_tenant_slot_rule. For example Mutation.rateFilms(input.filmId:), bound to
+-- film_rating.film_id where film_id is the tenant column.
 -- An argument or input field bound to the tenant column of the table it lands on: under a @service
 -- call, an input field of an input object built into a jOOQ record of that table; under a root read,
 -- any one its predicate lands on, its own table's or one a @reference reaches, as the walk routes on
@@ -11,8 +11,8 @@ SELECT DISTINCT oc.graph_name,
        oc.coordinate || ' ' || oc.bound || ' column' AS slot,
        'COLUMN' AS kind,
        oc.coordinate,
-       CAST(NULL AS INT) AS key_position,
-       oc.bound
+       oc.bound,
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_occurrence_column oc
   JOIN graphitron_tenant_column tc
     ON tc.graph_name = oc.graph_name AND tc.source_name = oc.table_source_name
@@ -29,7 +29,7 @@ SELECT DISTINCT oc.graph_name,
  WHERE oc.graph_name = ?1
 UNION ALL
 SELECT oc.graph_name, p.coordinate, oc.coordinate || ' ' || oc.bound || ' column', 'COLUMN', oc.coordinate,
-       CAST(NULL AS INT), oc.bound
+       oc.bound, CAST(?2 AS TIMESTAMP)
   FROM graphitron_occurrence_column oc
   JOIN graphitron_tenant_column tc
     ON tc.graph_name = oc.graph_name AND tc.source_name = oc.table_source_name

@@ -1,7 +1,7 @@
--- Node id key tenant slot rule: the slots a node id carries, the rows the occurrence-tenants stage reads
--- and writes into graphitron_occurrence_tenant_slot, with how each value is present, and into its
--- subtype graphitron_occurrence_tenant_slot_node_id_key. For example
--- Mutation.rateFilmsAsRecords(input.film:), a Film id whose key is film_id, the tenant column.
+-- Node id key tenant slot rule: the slots a node id carries, the subtype rows the occurrence-tenants
+-- stage writes into graphitron_occurrence_tenant_slot_node_id_key once their slots are written from
+-- graphitron_occurrence_tenant_slot_rule. For example Mutation.rateFilmsAsRecords(input.film:), a
+-- Film id whose key is film_id, the tenant column.
 -- A node id argument or input field whose node's key holds the tenant column, under the @service
 -- call or the root read of the field it is read by.
 SELECT n.graph_name,
@@ -9,8 +9,9 @@ SELECT n.graph_name,
        n.coordinate || ' ' || n.bound || ' ' || n.position AS slot,
        'NODE_ID_KEY' AS kind,
        n.coordinate,
-       n.position AS key_position,
-       n.bound
+       n.bound,
+       n.position,
+       CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_occurrence_node_id n
   JOIN graphitron_tenant_column tc
     ON tc.graph_name = n.graph_name AND tc.source_name = n.table_source_name
