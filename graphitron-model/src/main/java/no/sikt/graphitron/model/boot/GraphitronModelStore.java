@@ -80,7 +80,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * than at {@code generate-sources}.
  *
  * <p>Instances are {@link AutoCloseable}. An in-memory store owns its database and drops it on
- * close; a file-backed one only releases its connection, leaving the file for the next run. The
+ * close; a file-backed one leaves its file on disk, for the next run where its {@link StoreUse}
+ * keeps the file. The
  * in-memory name carries a fresh {@link UUID}, so concurrent stores (a parallel reactor, forked
  * test JVMs, an LSP session beside a build) never collide.
  *
@@ -139,25 +140,26 @@ public final class GraphitronModelStore implements AutoCloseable {
 
     /**
      * How many live stores this JVM holds on each file-backed location, so the last one to let go
-     * can compact it. H2 gives one process one database per file however many connections reach for
-     * it, so the file is JVM-wide state and the count that guards it has to be too.
+     * can shut the database down, compacting it where its use keeps the file. H2 gives one process
+     * one database per file however many connections reach for it, so the file is JVM-wide state
+     * and the count that guards it has to be too.
      *
      * <p>A slot is reserved before the connection is opened rather than when the store is
      * constructed, because the window between the two is exactly where a concurrent close would
-     * otherwise find no holders and compact the database out from under an opener that has already
-     * connected. Every arm of {@link #openAt} that does not go on to hand back a file-backed store
-     * releases its reservation.
+     * otherwise find no holders and shut the database down out from under an opener that has
+     * already connected. Every arm of {@link #openAt} that does not go on to hand back a file-backed
+     * store releases its reservation.
      *
      * <p>Keyed on the absolute normalised path rather than on the {@link Path} a caller handed in.
      * Two spellings of one directory are two keys but one file, and that arithmetic is the failure
-     * this count exists to prevent: each spelling would reach zero on its own and compact while the
-     * other still held the database open. {@link #openAt} is public, so the spelling is not this
-     * class's to assume.
+     * this count exists to prevent: each spelling would reach zero on its own and shut the database
+     * down while the other still held it open. {@link #openAt} is public, so the spelling is not
+     * this class's to assume.
      *
-     * <p>{@link #close} decrements inside {@link Map#compute}, and compacts inside the same call
-     * rather than after it. The lambda holds the map's lock for that key, which is what makes
-     * "nobody else holds this file" still true while the compaction runs: an opener reserving the
-     * same location blocks until it finishes and then connects to a compacted file.
+     * <p>{@link #close} decrements inside {@link Map#compute}, and shuts the database down inside
+     * the same call rather than after it. The lambda holds the map's lock for that key, which is what
+     * makes "nobody else holds this file" still true while the shutdown runs: an opener reserving the
+     * same location blocks until it finishes and then connects to the file it left.
      */
     private static final Map<Path, Integer> OPEN_HANDLES = new ConcurrentHashMap<>();
 
@@ -194,19 +196,25 @@ public final class GraphitronModelStore implements AutoCloseable {
     private final DSLContext dsl;
     private final Path location;
     private final boolean dropOnClose;
+    /**
+     * Whether the file outlives this store, as its {@link StoreUse} says; if so, compacted when this
+     * is the last handle to close on it.
+     */
+    private final boolean keepsFile;
     private final String url;
     private final Reaped reaped;
     private boolean closed;
     private Compaction compaction;
 
-    private GraphitronModelStore(Connection connection, Path location,
-                                 boolean dropOnClose, String url, Reaped reaped) {
+    private GraphitronModelStore(Connection connection, Path location, boolean dropOnClose,
+                                 boolean keepsFile, String url, Reaped reaped) {
         this.connection = connection;
         // The writer times its own writes; readers mint connections of their own and are not timed.
         this.dsl = DSL.using(StatementObserver.observed(new DefaultConfiguration().set(connection)
             .set(SQLDialect.H2).set(new DefaultExecuteListenerProvider(new WriteTimes()))));
         this.location = location;
         this.dropOnClose = dropOnClose;
+        this.keepsFile = keepsFile;
         this.url = url;
         this.reaped = reaped;
     }
@@ -256,7 +264,8 @@ public final class GraphitronModelStore implements AutoCloseable {
 
     /**
      * What this store's close spent compacting, present only on the handle that was the last one
-     * on a file-backed location and only after {@link #close} has run.
+     * on a file-backed location whose {@link StoreUse} keeps the file, and only after
+     * {@link #close} has run.
      */
     public Optional<Compaction> compaction() {
         return Optional.ofNullable(compaction);
@@ -287,7 +296,7 @@ public final class GraphitronModelStore implements AutoCloseable {
         create(connection);
         stamp(connection);
         analyzeSeeded(connection);
-        return new GraphitronModelStore(connection, null, true, url, Reaped.none());
+        return new GraphitronModelStore(connection, null, true, use.keepsFile(), url, Reaped.none());
     }
 
     /**
@@ -371,7 +380,7 @@ public final class GraphitronModelStore implements AutoCloseable {
             if (stampMatches(connection)) {
                 markInterrupted(directory, connection);
                 markUsed(directory);
-                return new GraphitronModelStore(connection, directory, false, url, reaped);
+                return new GraphitronModelStore(connection, directory, false, use.keepsFile(), url, reaped);
             }
             if (existing) {
                 // A file at the stamped path whose stamp still mismatches was moved or damaged by
@@ -390,7 +399,7 @@ public final class GraphitronModelStore implements AutoCloseable {
             stamp(connection);
             analyzeSeeded(connection);
             markUsed(directory);
-            return new GraphitronModelStore(connection, directory, false, url, reaped);
+            return new GraphitronModelStore(connection, directory, false, use.keepsFile(), url, reaped);
         } catch (StoreUnavailableException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -493,10 +502,11 @@ public final class GraphitronModelStore implements AutoCloseable {
      * <p>Each call mints a fresh reader, and the caller owns it: readers do not pool, and closing
      * one leaves this store and any sibling reader untouched. Closing <em>this</em> store while a
      * reader is open is the one ordering that matters, and it matters in both shapes for different
-     * reasons: an in-memory database goes with its owner, and a file-backed one is compacted by
-     * {@link #close()} when this is the last store handle on the file, which shuts the database
-     * under any reader still on it. A reader is a connection off the same database and not a store
-     * handle, so it does not hold that compaction off. Close the readers first.
+     * reasons: an in-memory database goes with its owner, and a file-backed one is shut down by
+     * {@link #close()} when this is the last store handle on the file, compacted on the way where
+     * its {@link StoreUse} keeps the file, which closes the database under any reader still on it.
+     * A reader is a connection off the same database and not a store handle, so it does not hold
+     * that shutdown off. Close the readers first.
      *
      * <p>Every reader states a {@link ReadBudget}, and there is deliberately no overload that
      * defaults one. A caller minting a reader knows what its reads answer for (a keystroke, a
@@ -610,13 +620,13 @@ public final class GraphitronModelStore implements AutoCloseable {
 
     /**
      * Shuts the database down and releases the connection. An in-memory database goes with it; a
-     * file-backed one is left on disk for the next run.
+     * file-backed one is left on disk, for the next run where its {@link StoreUse} keeps the file.
      *
      * <p>Close every {@link StoreReader} minted from this store first. A reader is a second
      * connection off the same database rather than a store handle, so it is not counted among the
-     * holders this close consults, and the last handle to let a file go compacts it: that shuts the
-     * database, and a reader still on it fails rather than degrades. Nothing orders this for a
-     * caller, so a caller that holds both owns the order.
+     * holders this close consults, and the last handle to let a file go shuts the database down,
+     * compacting a file its use keeps: a reader still on it fails rather than degrades. Nothing
+     * orders this for a caller, so a caller that holds both owns the order.
      */
     @Override
     public void close() {
@@ -632,15 +642,20 @@ public final class GraphitronModelStore implements AutoCloseable {
         // the database for every other handle in the JVM, since H2 gives one process one database
         // per file however many connections reach for it.
         if (dropOnClose) {
-            try (Statement statement = connection.createStatement()) {
-                statement.execute("SHUTDOWN");
-            } catch (SQLException e) {
-                // Nothing of record to lose, and nothing a caller could do about it either.
-            }
+            shutdown(connection);
         } else if (location != null) {
-            compactIfLast();
+            releaseLast();
         }
         closeQuietly(connection);
+    }
+
+    /** Shuts the database down for every connection on it, without compacting. */
+    private static void shutdown(Connection connection) {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("SHUTDOWN");
+        } catch (SQLException e) {
+            // Nothing of record to lose, and nothing a caller could do about it either.
+        }
     }
 
     /**
@@ -683,13 +698,15 @@ public final class GraphitronModelStore implements AutoCloseable {
     }
 
     /**
-     * Gives this store's handle back and, if it was the last one on the file, compacts before the
-     * connection closes.
+     * Gives this store's handle back and, if it was the last one on the file, shuts the database
+     * down before the connection closes, compacting the file where its use keeps it.
      *
      * <p>Compacting is what keeps the file a cache rather than a ledger. A plain close gives H2 its
      * default 200 ms of compaction, which on a store that has been cleared and rewritten a few
      * hundred times reclaims nothing, so the file grows without bound while the rows in it do not.
-     * {@code SHUTDOWN COMPACT} rewrites the live pages and drops the rest.
+     * {@code SHUTDOWN COMPACT} rewrites the live pages and drops the rest. A file its use does not
+     * keep is deleted by its owner once the store is closed, so rewriting it would be work thrown
+     * away: that file is shut down plainly, and no compaction is reported.
      *
      * <p>A refused compaction is recorded, not retried: the file is left as a plain close leaves
      * it, which costs space and nothing else.
@@ -698,10 +715,14 @@ public final class GraphitronModelStore implements AutoCloseable {
      * what stops an opener reserving this location while the database is being shut down. The cost
      * is recorded rather than logged, because this package reports and its callers log.
      */
-    private void compactIfLast() {
+    private void releaseLast() {
         OPEN_HANDLES.compute(handleKey(location), (key, held) -> {
             if (held != null && held > 1) {
                 return held - 1;
+            }
+            if (!keepsFile) {
+                shutdown(connection);
+                return null;
             }
             long before = fileBytes();
             long startedAt = System.nanoTime();
@@ -811,11 +832,14 @@ public final class GraphitronModelStore implements AutoCloseable {
      *
      * <p>The statement cache is the opener's {@link StoreUse}, stated on this URL because it is a
      * database-level setting H2 reads once, when the first connection opens the database: a reader
-     * inherits it, and a later connection that stated another size would be ignored.
+     * inherits it, and a later connection that stated another size would be ignored. So is
+     * {@code MAX_COMPACT_TIME}, zero where the use does not keep the file: H2 otherwise spends up to
+     * that long compacting even a plain {@code SHUTDOWN}, in rounds it checks the time only after.
      */
     private static String fileUrl(Path directory, StoreUse use) {
         return "jdbc:h2:retry:" + directory.toAbsolutePath().resolve(DATABASE)
-            + ";LOCK_TIMEOUT=" + LOCK_TIMEOUT_MILLIS + ";ANALYZE_AUTO=0;QUERY_CACHE_SIZE=" + use.cacheSize();
+            + ";LOCK_TIMEOUT=" + LOCK_TIMEOUT_MILLIS + ";ANALYZE_AUTO=0;QUERY_CACHE_SIZE=" + use.cacheSize()
+            + (use.keepsFile() ? "" : ";MAX_COMPACT_TIME=0");
     }
 
     /**

@@ -4,6 +4,7 @@ import no.sikt.graphitron.model.boot.GraphitronModelStore;
 import no.sikt.graphitron.model.boot.ReadBudget;
 import no.sikt.graphitron.model.boot.StoreReaper;
 import no.sikt.graphitron.model.boot.StoreUnavailableException;
+import no.sikt.graphitron.model.boot.StoreUse;
 import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.grammar.NodeDeclaration;
 import org.h2.jdbcx.JdbcDataSource;
@@ -550,6 +551,39 @@ class PersistentStoreTest {
         held.close();
         assertThat(held.compaction())
             .as("the last handle to let the file go compacts it")
+            .isPresent();
+    }
+
+    /**
+     * A file its use does not keep is not compacted, since its owner deletes it next: the test
+     * population's stores spent half a minute of every model test run rewriting files nobody read
+     * again. It is still shut down, so a reader left on it fails rather than holding the database
+     * open under an owner about to delete its files; with no reader, closing the last connection
+     * would close the database anyway and the shutdown would go unseen. The handle is still given
+     * back, which the second open shows by being the last handle and compacting, a file under the
+     * default use being kept.
+     */
+    @Test
+    @DisplayName("the last handle on a file its use does not keep shuts it down without compacting")
+    void aFileNotKeptIsNotCompacted(@TempDir Path tmp) {
+        Path directory = tmp.resolve("graphitron-model");
+        seedOneRow(directory);
+
+        GraphitronModelStore discarded = GraphitronModelStore.openAt(directory, StoreUse.POPULATION);
+        try (var reader = discarded.reader(new ReadBudget.Unbounded())) {
+            discarded.close();
+            assertThatThrownBy(() -> reader.readStoreWide(dsl -> dsl.fetchCount(STORE_GRAPH)))
+                .as("the last handle shut the database down under the reader still on it")
+                .isInstanceOf(IllegalStateException.class);
+        }
+        assertThat(discarded.compaction())
+            .as("a file the population deletes next is not rewritten first")
+            .isEmpty();
+
+        GraphitronModelStore kept = GraphitronModelStore.openAt(directory);
+        kept.close();
+        assertThat(kept.compaction())
+            .as("the handle the first close gave back leaves this one the last, so it compacts")
             .isPresent();
     }
 

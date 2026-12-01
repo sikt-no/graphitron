@@ -2,7 +2,8 @@ package no.sikt.graphitron.model.boot;
 
 /**
  * What a caller will do with the store it opens, which is what decides how many prepared
- * statements each of the store's sessions keeps.
+ * statements each of the store's sessions keeps, and whether a file-backed store's file outlives
+ * it.
  *
  * <p>A capture runs roughly six hundred distinct statements, a set the code fixes rather than the
  * schema captured, in the same order every round. A statement cache holds a statement only while
@@ -28,6 +29,11 @@ package no.sikt.graphitron.model.boot;
  *
  * <p>The system property {@value #CACHE_SIZE_PROPERTY} replaces the number for every use in one
  * JVM, for an operator or a measurement; callers still state the use.
+ *
+ * <p>A file is kept for the next open by every use but the test population's, whose files are the
+ * run's alone and deleted with it. The last handle to close on a file decides by its own use:
+ * {@link GraphitronModelStore#close} compacts a file that use keeps and only shuts down one it does
+ * not, since compacting rewrites every live page of a file nobody will read again.
  */
 public enum StoreUse {
 
@@ -37,14 +43,14 @@ public enum StoreUse {
      * each depth after the first reuses what the depth before it prepared, and no more: a capture's
      * other statements run once each, and keeping them would only cost memory.
      */
-    ONE_CAPTURE(64),
+    ONE_CAPTURE(64, true),
 
     /**
      * A connection that captures again and again, or reads again and again, and lives long enough
      * for the second round to matter: the dev loop, a language server or tool server, a test
      * harness capturing many graphs into one store. Room for a capture's statements with headroom.
      */
-    LONG_LIVED(1024),
+    LONG_LIVED(1024, true),
 
     /**
      * Many captures into one store held open for a whole test run, beside other such stores: the
@@ -54,9 +60,9 @@ public enum StoreUse {
      * before it comes round again. A cached statement keeps its compiled plan and the tokens it was
      * parsed from, so this is paid per store, and the population keeps its stores few for that
      * reason. The system property {@value #POPULATION_CACHE_SIZE_PROPERTY} replaces the number, for a
-     * measurement.
+     * measurement. Its file is deleted with the run, so closing the store does not compact it.
      */
-    POPULATION(1024);
+    POPULATION(1024, false);
 
     /** The system property that replaces the cache size of every use for one JVM. */
     public static final String CACHE_SIZE_PROPERTY = "graphitron.queryCacheSize";
@@ -65,9 +71,16 @@ public enum StoreUse {
     public static final String POPULATION_CACHE_SIZE_PROPERTY = "graphitron.populationCacheSize";
 
     private final int cacheSize;
+    private final boolean keepsFile;
 
-    StoreUse(int cacheSize) {
+    StoreUse(int cacheSize, boolean keepsFile) {
         this.cacheSize = cacheSize;
+        this.keepsFile = keepsFile;
+    }
+
+    /** Whether a file-backed store opened for this use leaves its file for the next open. */
+    boolean keepsFile() {
+        return keepsFile;
     }
 
     /** Prepared statements each session of a store opened for this use keeps. */
