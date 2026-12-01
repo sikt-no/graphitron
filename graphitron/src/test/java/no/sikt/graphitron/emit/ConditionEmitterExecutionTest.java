@@ -7,6 +7,7 @@ import no.sikt.graphitron.rewrite.generators.util.ColumnValuesClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.NodeIdEncoderClassGenerator;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
+import no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures;
 import no.sikt.graphitron.rewrite.test.db.TestDatabase;
 import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
@@ -413,11 +414,13 @@ class ConditionEmitterExecutionTest {
         assertThat(customersBy("customersByAddressOverride", args("filter", args())))
             .isEqualTo(customers(DSL.noCondition()));
         assertThat(customersBy("customersByAddressArgument", args("addressId", 2))).isEqualTo(inAlberta());
+        assertThat(customersBy("customersByAddressArgument", args("addressId", null)))
+            .isEqualTo(customers(DSL.noCondition()));
         assertThat(customersBy("customersByAddressArgument", args())).isEqualTo(customers(DSL.noCondition()));
     }
 
     @Test
-    @DisplayName("without the override, the comparison and the method share one EXISTS over the path")
+    @DisplayName("without the override, the comparison and the method both hold over the path")
     void authoredBesideTheComparisonOverAPath() throws Exception {
         var address = Tables.ADDRESS;
         assertThat(customersBy("customersByAddressBoth", args("filter", args("addressId", 1))))
@@ -426,8 +429,6 @@ class ConditionEmitterExecutionTest {
         assertThat(customersBy("customersByAddressBoth", args("filter", args("addressId", 2)))).isEmpty();
         assertThat(customersBy("customersByAddressBoth", args("filter", args("addressId", null))))
             .isEqualTo(customers(DSL.noCondition()));
-        var emitted = ((ConditionEmitter.Result.Emitted) results.get("Query.customersByAddressBoth")).method().toString();
-        assertThat(emitted.split("\\.exists\\(", -1)).as("one EXISTS").hasSize(2);
     }
 
     @Test
@@ -449,6 +450,7 @@ class ConditionEmitterExecutionTest {
         assertThat(customersBy("customersInDistrict", args("inDistrict", "Lazio")))
             .isNotEmpty().isEqualTo(customers(Tables.CUSTOMER.ADDRESS_ID.in(DSL.select(address.ADDRESS_ID)
                 .from(address).where(address.DISTRICT.eq("Lazio")))));
+        assertThat(customersBy("customersInDistrict", args("inDistrict", null))).isEqualTo(customers(DSL.noCondition()));
         assertThat(customersBy("customersInDistrict", args())).isEqualTo(customers(DSL.noCondition()));
     }
 
@@ -460,6 +462,8 @@ class ConditionEmitterExecutionTest {
         assertThat(customersBy("customersByCityName", args("filter", args("cityName", "Rome"))))
             .isNotEmpty().isEqualTo(customers(Tables.CUSTOMER.ADDRESS_ID.in(DSL.select(address.ADDRESS_ID)
                 .from(address).join(city).on(city.CITY_ID.eq(address.CITY_ID)).where(city.CITY_.eq("Rome")))));
+        assertThat(customersBy("customersByCityName", args("filter", args("cityName", null))))
+            .isEqualTo(customers(DSL.noCondition()));
         assertThat(customersBy("customersByCityName", args("filter", args()))).isEqualTo(customers(DSL.noCondition()));
     }
 
@@ -485,6 +489,8 @@ class ConditionEmitterExecutionTest {
         assertThat(addressesBy("addressesByResidentId", args("filter", args("residentId", id("R", 1))))).isEmpty();
         assertThat(addressesBy("addressesByResidentId", args("filter", args("residentId", id("R", 4)))))
             .containsExactly(1);
+        assertThat(addressesBy("addressesByResidentId", args("filter", args("residentId", null))))
+            .isEqualTo(addresses(DSL.noCondition()));
         assertThat(addressesBy("addressesByResidentId", args("filter", args()))).isEqualTo(addresses(DSL.noCondition()));
     }
 
@@ -492,9 +498,13 @@ class ConditionEmitterExecutionTest {
     @DisplayName("on a single-table interface, a row input's method is called once though each member has a need")
     void authoredOnceForSeveralNeeds() throws Exception {
         var content = Tables.CONTENT;
-        var emitted = ((ConditionEmitter.Result.Emitted) results.get("Query.contentBy")).method().toString();
-        assertThat(emitted.split("contentFilmTitlePrefix\\(", -1)).hasSize(2);
-        assertThat(emitted.split("contentTitlePrefix\\(", -1)).hasSize(2);
+        // Building the condition calls each method; the fixtures count their calls on this thread.
+        InputFieldConditionFixtures.resetCalls();
+        var both = on("contentBy", content, args("contentPrefix", "ACE", "filter", args("filmPrefix", "ACA")));
+        assertThat(InputFieldConditionFixtures.calls("contentTitlePrefix")).as("the argument's method").isEqualTo(1);
+        assertThat(InputFieldConditionFixtures.calls("contentFilmTitlePrefix")).as("the input field's method").isEqualTo(1);
+        assertThat(contentBy(both)).isEqualTo(contentBy(content.TITLE.startsWith("ACE")
+            .and(content.FILM_ID.in(DSL.select(FILM.FILM_ID).from(FILM).where(FILM.TITLE.startsWith("ACA"))))));
         assertThat(contentBy(on("contentBy", content, args("contentPrefix", "ACE"))))
             .isNotEmpty().isEqualTo(contentBy(content.TITLE.startsWith("ACE")));
         assertThat(contentBy(on("contentBy", content, args("filter", args("filmPrefix", "ACA")))))

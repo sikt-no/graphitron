@@ -4148,6 +4148,10 @@ class GraphitronSchemaBuilderTest {
         assertThat(schema.diagnostics()).noneMatch(d -> "FilmInput.languageName".equals(d.coordinate()));
         var f = (QueryField.QueryTableField) schema.field("Query", "films");
         assertThat(f.filters()).noneMatch(GeneratedConditionFilter.class::isInstance);
+        // The carrier's mark, as for the plain sibling: the field's own method is the one explicit
+        // filter, and the field holds no column.
+        assertThat(f.filters().stream().filter(ConditionFilter.class::isInstance).map(ConditionFilter.class::cast)
+            .map(ConditionFilter::methodName)).containsExactly("inputRefCondition");
     }
 
     /**

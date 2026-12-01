@@ -13,6 +13,7 @@ import org.jooq.Condition;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
 
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -286,18 +287,41 @@ public final class InputFieldConditionFixtures {
     }
 
     /**
+     * How many times each counted fixture below was called on this thread since {@link #resetCalls()},
+     * by method name. A condition method is called while the condition is built, on the caller's
+     * thread, so a test reads how often the emitted condition calls it without reading the code.
+     */
+    private static final ThreadLocal<Map<String, Integer>> CALLS = ThreadLocal.withInitial(HashMap::new);
+
+    /** Forgets this thread's counted calls. */
+    public static void resetCalls() {
+        CALLS.get().clear();
+    }
+
+    /** The calls this thread made to the named counted fixture since {@link #resetCalls()}. */
+    public static int calls(String method) {
+        return CALLS.get().getOrDefault(method, 0);
+    }
+
+    private static void called(String method) {
+        CALLS.get().merge(method, 1, Integer::sum);
+    }
+
+    /**
      * An argument's {@code @condition(override: true)} on a field whose rows are the single-table
-     * interface over {@code content}: content whose title starts with the prefix.
+     * interface over {@code content}: content whose title starts with the prefix. Counted.
      */
     public static Condition contentTitlePrefix(Content content, String contentPrefix) {
+        called("contentTitlePrefix");
         return contentPrefix == null ? DSL.noCondition() : content.TITLE.startsWith(contentPrefix);
     }
 
     /**
      * An input field's {@code @condition(override: true)} over {@code content_film_id_fkey} from that
-     * interface's table: content of a film whose title starts with the prefix.
+     * interface's table: content of a film whose title starts with the prefix. Counted.
      */
     public static Condition contentFilmTitlePrefix(Film film, String filmPrefix) {
+        called("contentFilmTitlePrefix");
         return film.TITLE.startsWith(filmPrefix);
     }
 

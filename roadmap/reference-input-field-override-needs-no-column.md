@@ -174,6 +174,7 @@ Where the implementation departs from the plan above, and why.
 * **`FILTER_CONDITION_PATHS_DIVERGE` has a rule file of its own**, `graphitron_occurrence_filter_condition_entry_defect_rule`, run as `EntryDefects.FILTER_CONDITIONS`, rather than an arm of the binding rule. That follows the architect, after `fact-model.adoc` on keeping rules shallow. It compares routine hops as well as tables, column pairs and method hops. Whether two needs take the same steps is now stated twice, here and in `LIST_ELEMENT_PATHS_DIFFER`: filed as R1222.
 * **No `COLUMN_UNRESOLVED` near miss in `filter-column-unresolved.graphqls`.** An input field with a path, its own `@condition` without override and no column draws no `COLUMN_UNRESOLVED` on trunk either: that rule exempts a field its own `@condition` takes. The walk's refusal ("no column … reachable via @reference path") is what fails the build. It is pinned by `GraphitronSchemaBuilderTest.referenceInput_overrideFalseWithoutMatchingColumn_stillFailsTheBuild`. Whether the store should refuse it once the walk drains belongs to R1092, the non-override sibling.
 * **The to-many tests go from `address` to its residents in `customer`**, not from `customer` into `rental`, because the fixture's `rental` table is empty. Address 1 houses an active and an inactive resident, which is the seed the one-`EXISTS` check needs.
+* **"Calls each method once" is observed, not read off the code.** The `content` fixtures in `InputFieldConditionFixtures` count their own calls per thread, and `ConditionEmitterExecutionTest.authoredOnceForSeveralNeeds` builds the `Query.contentBy` condition with both values given and asserts one call each. The one-`EXISTS` rule is pinned only by what the to-many tests select. No test matches text in the emitted method body (round 4).
 
 ## Reviewer findings
 
@@ -281,3 +282,9 @@ Question 2 fails on one point. The evidence for two of the stated behaviours is 
 Non-blocking, for the next pass if convenient:
 - `referenceInput_overrideTrueWithoutMatchingColumn_classifiesAsConditionOwnedField` asserts there is no diagnostic and no `GeneratedConditionFilter`. It does not assert the `ConditionOwnedField` its name and the spec promise. Asserting the carrier would make the name true.
 - The execution tests cover value, `null` and omitted for the input-field shapes. For `customersByAddressArgument`, `customersInDistrict`, `customersByCityName` and the node-id shape they check a value and omitted only. The node-id `!= null` guard is exercised elsewhere, so this is a gap in thoroughness, not in evidence.
+
+   *Implementer response (session_01FY5Uvw5sG1YwVvGJPgEk6f, 2026-12-01):* Both code-string assertions are gone.
+   - The `.exists(` count is dropped. Its test's display name now says what it checks.
+   - The method-name counts are replaced by the fixtures' own call counts, as the finding suggested.
+   - Both non-blocking points are taken. `referenceInput_overrideTrueWithoutMatchingColumn_classifiesAsConditionOwnedField` asserts the carrier's mark the same way its plain sibling does: the field's own method is the one explicit `ConditionFilter`. The argument, two-hop and node-id shapes gain explicit-`null` checks.
+   - This session reviewed round 4 and then implemented the rework, so it is disqualified from the next In Review → Done gate as well.
