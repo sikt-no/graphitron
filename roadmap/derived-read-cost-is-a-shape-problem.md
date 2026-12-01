@@ -392,12 +392,16 @@ preparation over a `graphitron` test phase (`roadmap/audits/2026-11-02-where-the
 * **A connection's producer returns the connection, and its fields read it** `open`.
   A connection's producer returns an instance of a class graphitron generates for the connection
   type, holding the page and closures over how the result set was produced, and each field of the
-  connection, its edge and its page info is registered to read one member (Alf, 2026-11-11:
+  connection, its edge and its page info has a fetcher reading one member (Alf, 2026-11-11:
   generated code changes authorised, it simplifies the model and makes it more powerful; every
   field is wired, `emitter-conventions.adoc` § Return types). The store states which position each
   field fills; the class names and members are the emitter's. `ConnectionHelper`'s resolvers, the
   per-type fetcher delegates and the maps behind `pageInfo` and facets go.
   The design, with the principles-architect:
+  * Each such fetcher is a `public static` method on its type's `<TypeName>Fetchers`
+    (`QueryFilmsConnectionFetchers.edges`, `PageInfoFetchers.hasNextPage`, one class per facets and
+    facet value type), never a lambda in the registration as `ConnectionsEmitter` writes today:
+    321 of the example's registrations (Alf, 2026-12-01, `emitter-conventions.adoc` § Return types).
   * One class per connection type and one per edge type, not generic: graphql-java registers a
     fetcher per type and field, so what differs per producer (table, condition, ordering, the
     tenant's `DSLContext`, how a hit's `node` is fetched) is supplied by the producer as closures
@@ -1032,6 +1036,8 @@ static method needs no holder.
     and nothing the store states is rebuilt as the walk's launcher, ordering or participant types (Alf,
     2026-12-01: an emitter knows best what it needs and in what form, root reads take no exception, and
     code that reads badly means the shape is wrong; `fact-model.adoc` § "One base, many views"). Every
+    root read's fetcher is a `public static` method on its query type's `<TypeName>Fetchers`, as every
+    fetcher is (`emitter-conventions.adoc` § Return types). Every
     root shape the store states whole is the store's today through `RootQuery`'s
     one verdict, so what is left is that split, the children below, and the held-back shapes under
     "The walk's root read arm retires, but for the fan-out"; how each shape arrived is in
@@ -1861,6 +1867,12 @@ the store is not, each emitter's query being its own.
   * **The `@error` handlers are stated** `open`.
   * **Each field's wiring is stated** `open`. The cases `FetcherEmitter.bind` switches on, read with
     the families of "`TypeFetcherGenerator` reads the store, one family of field at a time".
+    * **A voucher field's fetcher is a method of its type's Fetchers class** `open`. The store's
+      voucher emitter registers `internalGraphitronVoucher` on `FilmVoucher` and `VgsResultat` to
+      methods of the shared `Vouchers` class; each moves to its own type's `<TypeName>Fetchers` (Alf, 2026-12-01).
+    * **No field is left to `PropertyDataFetcher`** `open`. `FilmLookupInvalid.attempted` is
+      registered as `PropertyDataFetcher.fetching("attemptedId")`, against the rule that every field
+      is wired (Alf, 2026-11-11); it gets a fetcher on `FilmLookupInvalidFetchers` naming its member.
 * **The type and input generators read the emitted schema and the store** `open`. The enum, input
   and object type generators, `InputRecordGenerator` and `ConnectionFetcherClassGenerator` stop
   taking the walk's types, and the variants stop carrying forms nothing renders.
