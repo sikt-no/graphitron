@@ -1,7 +1,7 @@
 ---
 id: R1210
 title: "A federation key declared resolvable: false may select a field read through a reference"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 3
 theme: diagnostics
@@ -90,6 +90,19 @@ The user-visible behaviour is a refusal relaxed, so its first-client docs are th
 - **The relation and the reader, on a generated graph.** `graphitron-model/src/test/resources/facts/scenarios/entity-key-alternatives.graphqls` gains a third key on its `Rental`, `@key(fields: "rentalId inventoryId customerEmail", resolvable: false)` with `customerEmail: String @field(name: "email") @reference(path: [{key: "rental_customer_id_fkey"}])`, whose binding fields equal the resolvable key 0's: the shape that made `partnerOf` collide. The scenario gains a `graphitron_entity_key` claim (every key there, the minted node keys included, with `resolvable` resolved; the new key alone with `binds_in_full` false) and its `graphitron_key_field_binding` claim gains the new key's two rows. `EntityKeyQueryTest.aKeyOverColumnsPairsEachFieldWithItsColumnInKeyOrder` keeps asserting exactly `Key(0)` resolvable and `Key(1)` not, which now also says the new key contributes no alternative. `GraphitronTypeEntriesTest` and `VoucherRuntimeGateTest` read the same scenario and are re-run against it.
 - **The walk.** `EntityResolutionBuilderTest` gains a case beside `keyNotResolvable_carriesResolvableFalseThrough`: a table type with a resolvable column key, a non-resolvable key over a `@reference` field and a non-resolvable nested key (`language { name }`) gets an entity resolution holding the resolvable alternative alone. A unit test on `EntityTenantRouting.fromWalk` pins the new throw for a resolvable store entity the walk lacks.
 - **End to end.** In `graphitron-sakila-example`'s `federated-schema.graphqls`, `City` gains `countryName: String @field(name: "COUNTRY") @reference(path: [{key: "city_country_id_fkey"}])` and `@key(fields: "cityId countryName", resolvable: false)`. `FederationEntitiesDispatchTest` gains two cases. A `City` representation carrying the non-resolvable key's fields, `cityId` and `countryName`, resolves its row: the dispatch skips the non-resolvable alternative and the most specific resolvable one the representation covers is `cityId`, so the type is still an entity with its dispatch and the extra field is not matched. A `City` representation carrying `countryName` alone matches no resolvable alternative and yields a `null` slot with no error, as `entities_compoundKey_partialMatchYieldsNullSlot` pins for `FilmActor`; it is not `Language`'s case, whose type has no resolvable key and so gets `null` with the "Cannot resolve entity" error. `FederationBuildSmokeTest`'s served-SDL check asserts the non-resolvable key reaches `_service { sdl }`.
+
+## Implementation notes
+
+Shipped at `d4905db`. Where the implementation departs from the plan above, or settles something it left open:
+
+- **The rule is a file, not a view.** The entity key stage's rules moved to rule text before this item was taken up, so `graphitron_entity_key_rule.sql` sits beside its siblings under `graphitron/entity-key-alternatives/` and is written through `RuleText.write`; no `meta_stage_rule` row, as none of the stage's siblings has one. The relation has a grain of its own, `entity-key`, and a second cascading foreign key to `graphitron_tabletype`, so "table-bound" holds by construction.
+- **The `titel` example is gone already.** The defect rule's `COMMENT ON VIEW` went with the move to rule text, and no `meta_relation` row carries the example, so only the rule file's leading comment gained the exemption.
+- **The refusal's join.** On the principles architect's advice the `KEY_FIELD_NOT_A_COLUMN` arm joins `graphitron_entity_key` (resolvable and not binding in full) in place of its `graphitron_tabletype` join rather than beside it; an entity key row already implies a table-bound object type.
+- **The accept key rule** reads its candidates and the `key_fields IS NULL` arm's "no other resolvable key" check from `graphitron_entity_key`, so its join to `graphitron_ast_federation_key_entry` is gone. Its two count comparisons stay: with `binds_in_full` they compare field sets, which is what remains for them to decide.
+- **Prose beyond the plan.** `graphitron_key_field_binding`'s `meta_relation` rationale names `graphitron_entity_key` among the relations stating what an alternative carries, and the how-to's `resolvable: false` section gains a short `City` example over a path field.
+- **Raised by the architect and left out:** moving `SESSION_PROJECTION_PATH_UNSUPPORTED`'s `COALESCE(ke, mk, TRUE)` onto `graphitron_entity_key`. The open question below already puts that reader out of this item's scope.
+
+Verification: `mvn install -Plocal-db -T 1C` green on `d4905db`. The tests the Tests section names all ran there: the two fact documents (`FactExpectationTest`), `EntityKeyQueryTest`, `GraphitronTypeEntriesTest`, `VoucherRuntimeGateTest`, `EntityResolutionBuilderTest`, the new `EntityTenantRoutingTest`, `FederationEntitiesDispatchTest` and `FederationBuildSmokeTest`.
 
 ## Other solutions we've considered
 
