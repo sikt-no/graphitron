@@ -1,7 +1,7 @@
 ---
 id: R1212
 title: "A multi-table child list returns each parent's rows in no defined order"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 3
 theme: codegen-correctness
