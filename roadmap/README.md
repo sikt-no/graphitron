@@ -36,7 +36,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1212` | A multi-table child list returns each parent's rows in no defined order | In Progress | 2026-12-01 <sub>created 2026-11-27</sub> | [plan](multi-table-child-list-unordered.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-11-23 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
-| `R1210` | A federation key declared resolvable: false may select a field read through a reference | In Review | 2026-12-01 <sub>created 2026-11-26</sub> | [plan](non-resolvable-key-selects-any-field.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
@@ -490,7 +489,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 ### diagnostics
 
 - `R411` [**Wire-coercion cast guard for @condition and @externalField (R261 Slice 2)**](reject-wire-coercion-nonservice-sites.md) — Backlog, architecture
-- `R1210` [**A federation key declared resolvable: false may select a field read through a reference**](non-resolvable-key-selects-any-field.md) — In Review, bug
 - `R1225` [**An @accept whose vouchers decode onto a node id key is refused in the store**](accept-onto-node-id-key-refused.md) — Backlog, bug
 - `R625` [**Honour coercing argMapping leaf extractions on routine bindings**](routine-coercing-arg-extractions.md) — Backlog, validation
 - `R1203` [**Regenerating after a schema edit stops on a duplicate row the participant MERGE meets, where a fresh store builds**](regenerate-after-edit-participant-merge-duplicate.md) — Backlog, bug
