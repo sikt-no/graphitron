@@ -1,6 +1,5 @@
 package no.sikt.graphitron.model;
 
-import no.sikt.graphitron.model.catalog.GeneratedColumns;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jooq.exception.IntegrityConstraintViolationException;
 import org.junit.jupiter.api.DisplayName;
@@ -54,9 +53,9 @@ class DirectiveAnchorKeyTest {
                     t.ARGUMENT_NAME.eq("size")).fetchOne();
             assertThat(row).isNotNull();
             row.setArgumentName("unanchored");
-            // The row as written, without what the store generates from it, which no insert names.
+            // The row as written, without is_list, which the store generates from list_depth.
             var written = row.intoMap();
-            GeneratedColumns.of(dsl, t).forEach(field -> written.remove(field.getName()));
+            written.remove(t.IS_LIST.getName());
             assertRefused(() -> dsl.insertInto(t).set(written).execute());
         });
     }
