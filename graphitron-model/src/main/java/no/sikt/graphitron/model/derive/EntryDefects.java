@@ -330,6 +330,10 @@ public final class EntryDefects {
     /** The nodes stage's rule, {@link Nodes}. */
     public static final Rule NODES = Rule.file("graphitron", "nodes", "graphitron_node_entry_defect_rule");
 
+    /** The nodes-served-by-id stage's rule, {@link NodesServedById}: a served node's key and its tenant. */
+    public static final Rule NODES_SERVED_BY_ID = Rule.file("graphitron", "nodes-served-by-id",
+        "graphitron_node_served_by_id_entry_defect_rule");
+
     /** The directive-applications stage's rule, judging the applications across the expanded schema. */
     public static final Rule DIRECTIVE_APPLICATIONS =
         Rule.file("graphitron", "directive-applications", "graphitron_directive_application_entry_defect_rule");

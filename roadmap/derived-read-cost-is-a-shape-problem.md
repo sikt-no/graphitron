@@ -2484,18 +2484,12 @@ judges each id against `NodeQuery`. Which argument a node fetcher decodes is sta
 has it (Alf, 2026-11-19): `graphitron_occurrence_producer_node`; the fetcher still spells the two
 names and reads the row once it renders from the node query.
 
-* **A served node whose key lacks its table's tenant column is a store defect, claimed by D** `open`. The walk refuses
-  it today in `TenantBindingIndex.classifyNodeDispatch`; the store states it as a defect at the `@node`,
-  with the walk's message, so a `Query.node` read from the store never meets a scoped table with no tenant
-  position.
-
-* **`Query.node` selects through a path of its own** `blocked`,
-  on "A served node whose key lacks its table's tenant column is a store defect, claimed by D". An emitter in `emit` decodes each id against its served node's key columns and selects by them, batched per type and routed per tenant by the key's tenant position, reading only `NodeQuery`, widened with the node's table, key columns and tenant position, where `QueryNodeFetcher` now hands a representation to `EntityFetcherDispatch`; `QueryNodeFetcherClassGenerator` goes. This node starts from that node query and does not write a second one.
+* **`Query.node` selects through a path of its own, claimed by D** `open`. An emitter in `emit` decodes each id against its served node's key columns and selects by them, batched per type and routed per tenant by the key's tenant position, reading only `NodeQuery`, widened with the node's table, key columns and tenant position, where `QueryNodeFetcher` now hands a representation to `EntityFetcherDispatch`; `QueryNodeFetcherClassGenerator` goes. This node starts from that node query and does not write a second one.
 * **The entity query reads entity facts alone** `blocked`,
-  on "`Query.node` selects through a path of its own". `EntityKeyQuery`'s rows are the table types an entity key states and its alternatives exactly their `@key` applications, with no
+  on "`Query.node` selects through a path of its own, claimed by D". `EntityKeyQuery`'s rows are the table types an entity key states and its alternatives exactly their `@key` applications, with no
   `graphitron_node_served_by_id` in its driver and no node id alternative synthesised for a served node; what is an entity is then a stored fact.
 * **The walk's entities are the keyed types alone** `blocked`,
-  on "`Query.node` selects through a path of its own". `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
+  on "`Query.node` selects through a path of its own, claimed by D". `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
   its node id alternative, and `Query.node`'s tenant routing no longer comes from `EntityTenantRouting`.
 * **Each direction is pinned** `blocked`, on the three above. `Query.node` over a node with no `@key`,
   federated and not, and in a multi-tenant build; _entities over a node whose minted key is its only

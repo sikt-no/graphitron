@@ -1,0 +1,5 @@
+Reported at the `@table` of the node type, the detail naming the tenant column.
+
+In a build with a `<tenantColumn>`, `Query.node` reads a node on the database its id names, and the id names one only through the tenant column among its key columns. A node this subgraph serves by its id over a table that carries the tenant column, whose node id key leaves the column out, mints ids that name no tenant, so a decoded id cannot say where to fetch the row from.
+
+*Next step.* Add the tenant column to the node's key with xref:directives/node.adoc[`@node(keyColumns:)`]. If another subgraph serves the node by its id, mark it `@node(resolvable: false)` instead, which this subgraph then does not fetch by id.

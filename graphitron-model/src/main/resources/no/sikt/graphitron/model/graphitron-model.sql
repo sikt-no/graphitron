@@ -14615,6 +14615,7 @@ INSERT INTO meta_stage_write VALUES
   ('entity-key-alternatives', 'graphitron_entity_key'),
   ('entity-key-alternatives', 'graphitron_accept_key'),
   ('nodes-served-by-id', 'graphitron_node_served_by_id'),
+  ('nodes-served-by-id', 'graphitron_entry_defect'),
   ('outbox', 'graphitron_entry_defect'),
   ('outbox', 'graphitron_argmapping_pair_defect'),
   ('outbox', 'graphitron_outbox_key'),
@@ -14653,6 +14654,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('minted-keys', 'table-types'),
   ('minted-keys', 'voucher-members'),
   ('nodes', 'table-types'),
+  ('nodes-served-by-id', 'node-key-columns'),
   ('nodes-served-by-id', 'nodes'),
   ('nodes-served-by-id', 'occurrence-bindings'),
   ('nodes-served-by-id', 'occurrence-builds'),
@@ -14660,6 +14662,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('nodes-served-by-id', 'occurrence-tenants'),
   ('nodes-served-by-id', 'occurrence-values'),
   ('nodes-served-by-id', 'table-types'),
+  ('nodes-served-by-id', 'tenant-columns'),
   ('outbox', 'code-references'),
   ('outbox', 'field-targets'),
   ('outbox', 'node-key-columns'),
@@ -14993,7 +14996,8 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-tenants', 'graphitron_entry_defect', 'stage', 'occurrence-tenants'),
   ('occurrence-depth-defects', 'graphitron_entry_defect', 'stage', 'occurrence-depth-defects'),
   ('entity-key-alternatives', 'graphitron_entry_defect', 'stage', 'entity-key-alternatives'),
-  ('outbox', 'graphitron_entry_defect', 'stage', 'outbox');
+  ('outbox', 'graphitron_entry_defect', 'stage', 'outbox'),
+  ('nodes-served-by-id', 'graphitron_entry_defect', 'stage', 'nodes-served-by-id');
 
 CREATE TABLE store_graph_progress (
   graph_name     VARCHAR   NOT NULL,
@@ -16393,6 +16397,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A @splitQuery on a field whose rows arrive from a query of their own anyway, under a type a Java object backs or on a payload''s data field, changes nothing, so the directive is ignored. Remove it.'),
   ('NODE_METADATA_UNREADABLE', 'warning', 'GRAPHITRON', 'GRAPHITRON_NODE_METADATA_UNREADABLE',
    'The table''s generated class declares node metadata graphitron cannot use, so a node over it encodes its ids from what the schema declares, or from the type''s name and the table''s primary key; fix the generator configuration that writes __NODE_TYPE_ID and __NODE_KEY_COLUMNS.'),
+  ('NODE_KEY_WITHOUT_TENANT_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_KEY_WITHOUT_TENANT_COLUMN',
+   'A node this subgraph serves by its id is over a tenant-scoped table and its node id key does not embed the tenant column, so a decoded id cannot name the tenant to fetch from: add the tenant column to @node(keyColumns:).'),
   ('NODE_TYPE_ID_SHARED', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_TYPE_ID_SHARED',
    'Two node types answer to one type id, so an id carrying it names either and Query.node cannot tell which to fetch; give one of them its own with @node(typeId:).'),
   ('NODE_LEGACY_KEY_COLUMN_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_NODE_LEGACY_KEY_COLUMN_UNRESOLVED',
