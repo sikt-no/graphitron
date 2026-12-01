@@ -712,7 +712,7 @@ public class GraphQLRewriteGenerator {
         // is projected from the same plan this run rendered from and the fixed classes it wrote,
         // so it is always consistent with the sources just written.
         CompileDependencyGraph graph = projection.compileGraph()
-            ? PlanCompileGraph.fromPlan(plan, fixedRuntime, schema)
+            ? PlanCompileGraph.fromPlan(plan, fixedRuntime, schema, store)
             : null;
         return new PassProducts(captured.walkErrors(), captured.errors(), warnings, storedWarnings,
             new IncrementalGeneration(result, graph));
@@ -774,8 +774,7 @@ public class GraphQLRewriteGenerator {
             case ERROR_MAPPINGS -> ErrorMappingsClassGenerator.generate(schema, outputPackage, errorChannels);
             case SCHEMA_CLASS -> GraphitronSchemaClassGenerator.generate(schema, assembled, schemaShapeRows, outputPackage,
                 federationLink, connections, vouchers, generatedScalars, generatedScalarNames);
-            case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(outputPackage, connectionKeyShape,
-                no.sikt.graphitron.emit.NodeQuery.read(store));
+            case QUERY_NODE_FETCHER -> QueryNodeFetcherClassGenerator.generate(store);
             case FACADE -> GraphitronFacadeGenerator.generate(schema, outputPackage, federationLink,
                 no.sikt.graphitron.model.schema.OneOfDirectiveSdl.usesOneOf(assembled), sessionIdentity, vouches,
                 connectionKeyShape.vouchedFor().isEmpty());

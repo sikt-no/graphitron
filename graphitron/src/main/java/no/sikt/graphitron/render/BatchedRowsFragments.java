@@ -1,5 +1,6 @@
 package no.sikt.graphitron.render;
 
+import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
 import no.sikt.graphitron.emit.ConnectionConstruction;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
@@ -298,7 +299,7 @@ public final class BatchedRowsFragments {
         body.addStatement("$T condition = $L", ClassName.get("org.jooq", "Condition"),
             whereCondition(row, chain, prelude));
         body.add(DiscriminatedTableFragments.projection(
-            chain.discriminated(), List.of(), baseLocal, ProjectionCall.SelectionScope.of(row.result()),
+            chain.discriminated(), List.of(), baseLocal, ProjectionCall.scopeOf(row.result()),
             TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
 
         if (row.result() instanceof no.sikt.graphitron.command.ResultShape.Connection conn) {

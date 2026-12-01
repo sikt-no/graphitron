@@ -13,7 +13,7 @@ import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.emit.ConnectionKeyShape;
 import no.sikt.graphitron.emit.EntityKeyQuery;
 import no.sikt.graphitron.render.ConnectionKeyHandDown;
-import no.sikt.graphitron.render.LoaderConstruction;
+import no.sikt.graphitron.emit.LoaderConstruction;
 import no.sikt.graphitron.rewrite.model.TenantBinding;
 
 import javax.lang.model.element.Modifier;
@@ -21,8 +21,9 @@ import java.util.List;
 
 /**
  * Generates the {@code EntityFetcherDispatch} class, the runtime dispatcher for the
- * Apollo Federation {@code Query._entities(representations:)} field, and the one way
- * {@code Query.node} and {@code Query.nodes} read an entity too.
+ * Apollo Federation {@code Query._entities(representations:)} field. {@code Query.node} and
+ * {@code Query.nodes} are resolved apart ({@link QueryNodeFetcherClassGenerator}), so nothing here is
+ * public but the field's fetcher and the type resolver.
  *
  * <p>Rendered from the store's entities ({@link no.sikt.graphitron.emit.EntityKeyQuery}), and
  * nothing when there are none. In a build without a tenant column the generated class reads every
@@ -76,8 +77,8 @@ import java.util.List;
  * and runs the same {@code select<TypeName>Alt<N>} per group. Its resolved slots are
  * {@code DataFetcherResult<Record>}s, stamped with the tenant their group was routed on for a
  * tenant-scoped entity (so an inherited child below the entity reads that tenant) and unstamped
- * for a global one. {@code fetchEntities}, {@code Query.node} and {@code Query.nodes} pass the
- * entries through as field values or list elements, which graphql-java unwraps one level each.
+ * for a global one. {@code fetchEntities} passes the entries through as list elements, which
+ * graphql-java unwraps one level each.
  *
  * <p>Each rep gets a per-rep DFE (with {@code arguments(rep)}) so any in-rep argument reads
  * inside the dispatched alternative resolve against the individual rep, not the outer
@@ -92,15 +93,15 @@ public final class EntityFetcherDispatchClassGenerator {
 
     public static final String CLASS_NAME = "EntityFetcherDispatch";
     public static final String FETCH_ENTITIES_METHOD = "fetchEntities";
-    public static final String RESOLVE_BY_REPS_METHOD = "resolveByReps";
+    static final String RESOLVE_BY_REPS_METHOD = "resolveByReps";
     /** A build without a tenant column: one representation's entity, read through its loader. */
-    public static final String LOAD_METHOD = "load";
+    static final String LOAD_METHOD = "load";
     /** The keyed sibling of {@link #LOAD_METHOD}, in a build that accepts vouchers. */
-    public static final String LOAD_KEYED_METHOD = "loadKeyed";
+    static final String LOAD_KEYED_METHOD = "loadKeyed";
     /** A build without a tenant column: one list slot's answer, its failure routed at the slot. */
-    public static final String LOAD_SLOT_METHOD = "loadSlot";
+    static final String LOAD_SLOT_METHOD = "loadSlot";
     /** A build without a tenant column: list slots combined, in order, into the list field's result. */
-    public static final String IN_ORDER_METHOD = "inOrder";
+    static final String IN_ORDER_METHOD = "inOrder";
     public static final String RESOLVE_TYPE_METHOD = "resolveType";
     /** The emitted set of the entity typenames this subgraph resolves: the {@code fetchEntities} gate. */
     public static final String RESOLVABLE_TYPENAMES_FIELD = "RESOLVABLE_TYPENAMES";
@@ -125,14 +126,6 @@ public final class EntityFetcherDispatchClassGenerator {
      * scope and outcome of every redemption and rejection, never the token, its values or the key.
      */
     public static final String VOUCHER_AUDIT_LOGGER = "no.sikt.graphitron.voucher.audit";
-    /**
-     * The message a representation carrying a voucher fails with where it reaches the dispatch other than
-     * through {@code _entities}, the one field that closes an operation's vouched-for set: a generator
-     * fault, since a representation built from a node id carries no voucher.
-     */
-    public static final String VOUCHER_OUTSIDE_ENTITIES_MESSAGE =
-        "A representation carrying a voucher reached the entity dispatch outside _entities, where no"
-            + " vouched-for set closes";
     /** The simple name of the dispatch's nested holder of an {@code _entities} field's pending loads. */
     static final String PENDING_LOADS_CLASS_NAME = "PendingLoads";
 
@@ -202,15 +195,13 @@ public final class EntityFetcherDispatchClassGenerator {
                     .addMethod(loaders.rejectVoucher())
                     .addType(loaders.pendingLoads());
             }
-            spec.addMethod(loaders.fetchEntities())
-                .addMethod(loaders.load(entities));
+            spec.addMethod(loaders.fetchEntities());
             if (accepts) {
-                spec.addMethod(loaders.loadKeyed(entities))
-                    .addMethod(loaders.loadKeyedPending(entities));
-            }
-            spec.addMethod(loaders.loadSlot());
-            if (accepts) {
-                spec.addMethod(loaders.loadSlotPending());
+                spec.addMethod(loaders.loadKeyedPending(entities))
+                    .addMethod(loaders.loadSlotPending());
+            } else {
+                spec.addMethod(loaders.load(entities))
+                    .addMethod(loaders.loadSlot());
             }
             spec
                 .addMethod(loaders.inOrder())
@@ -328,14 +319,12 @@ public final class EntityFetcherDispatchClassGenerator {
         var listOfMap = ParameterizedTypeName.get(LIST,
             ParameterizedTypeName.get(MAP, ClassName.get(String.class), ClassName.get(Object.class)));
         return MethodSpec.methodBuilder(RESOLVE_BY_REPS_METHOD)
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
             .returns(com.palantir.javapoet.ArrayTypeName.of(ClassName.get(Object.class)))
             .addParameter(listOfMap, "reps")
             .addParameter(ENV, "env")
-            .addJavadoc("Synchronous dispatch core of a multi-tenant build. Takes a representations list\n"
-                + "directly (not via {@code DataFetchingEnvironment.getArgument}) so callers like\n"
-                + "{@code QueryNodeFetcher.rowsNodes} can synthesise reps from a list of\n"
-                + "Relay node ids and reuse the same SELECT path.\n"
+            .addJavadoc("Synchronous dispatch core of a multi-tenant build, over the representations\n"
+                + "{@code fetchEntities} admitted.\n"
                 + "Returns an {@code Object[]} sized to {@code reps.size()}; entries are\n"
                 + "{@code DataFetcherResult<Record>}s for resolved reps or {@code null} for unresolved.\n"
                 + "Each is the field value graphql-java completes for its rep: a tenant-scoped\n"
@@ -440,9 +429,8 @@ public final class EntityFetcherDispatchClassGenerator {
 
     /**
      * The read path of a build without a tenant column: every representation's entity is read through
-     * the loader for its (type, key alternative, connection key), so {@code _entities},
-     * {@code Query.node} and {@code Query.nodes} read an entity one way and batch per type and
-     * alternative under the request's {@code DataLoaderOptions}.
+     * the loader for its (type, key alternative, connection key), batching per type and alternative
+     * under the request's {@code DataLoaderOptions}.
      */
     private static final class EntityLoaders {
         final String outputPackage;
@@ -536,10 +524,10 @@ public final class EntityFetcherDispatchClassGenerator {
                     + "gets {@code null} and a client error located at its slot\n"
                     + "({@code [\"_entities\", <index>]}); the router only sends a subgraph the types it\n"
                     + "declared resolvable, so either means the supergraph and this subgraph disagree. Every\n"
-                    + "other representation is read through {@link #$L}, which answers {@code null} with no\n"
-                    + "error for one that names no row; a batch that fails answers {@code null} and an error\n"
-                    + "at each of its own slots, and no other.\n",
-                    RESOLVABLE_TYPENAMES_FIELD, LOAD_METHOD)
+                    + "other representation is read through the loader for its type, which answers\n"
+                    + "{@code null} with no error for one that names no row; a batch that fails answers\n"
+                    + "{@code null} and an error at each of its own slots, and no other.\n",
+                    RESOLVABLE_TYPENAMES_FIELD)
                 .addCode(b.build())
                 .build();
         }
@@ -556,22 +544,6 @@ public final class EntityFetcherDispatchClassGenerator {
 
         MethodSpec load(List<EntityKeyQuery.Entity> entities) {
             var b = CodeBlock.builder();
-            if (keyed) {
-                b.addStatement("return $L(rep, env).thenApply(keyed -> keyed == null ? null : keyed.getData())",
-                    LOAD_KEYED_METHOD);
-                return MethodSpec.methodBuilder(LOAD_METHOD)
-                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                    .returns(ParameterizedTypeName.get(CF, RECORD))
-                    .addParameter(repType(), "rep")
-                    .addParameter(ENV, "env")
-                    .addJavadoc("Reads one representation's entity, as {@link #$L} does, without the key it was\n"
-                        + "read on: {@code Query.node} hands no key down, so a field below the node runs on\n"
-                        + "the request's own connection.\n"
-                        + "@param rep the representation, {@code __typename} and the key fields\n"
-                        + "@param env the dispatching field's environment\n", LOAD_KEYED_METHOD)
-                    .addCode(b.build())
-                    .build();
-            }
             b.addStatement("Object tn = rep == null ? null : rep.get($S)", TYPENAME_COLUMN);
             b.beginControlFlow("if (!(tn instanceof String typeName))");
             b.addStatement("return $T.completedFuture(null)", CF);
@@ -583,13 +555,12 @@ public final class EntityFetcherDispatchClassGenerator {
             }
             b.addStatement("return $T.completedFuture(null)", CF);
             return MethodSpec.methodBuilder(LOAD_METHOD)
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
                 .returns(ParameterizedTypeName.get(CF, RECORD))
                 .addParameter(repType(), "rep")
                 .addParameter(ENV, "env")
                 .addJavadoc("Reads one representation's entity through the loader for its type, its\n"
-                    + "most-specific key alternative and its connection key, the one way {@code _entities},\n"
-                    + "{@code Query.node} and {@code Query.nodes} read an entity. Completes with the row, or\n"
+                    + "most-specific key alternative and its connection key. Completes with the row, or\n"
                     + "{@code null} when the representation names no row: no known {@code __typename}, no\n"
                     + "matching alternative, a key value that is not a value of its column, or a connection\n"
                     + "key the request's source refuses.\n"
@@ -600,30 +571,8 @@ public final class EntityFetcherDispatchClassGenerator {
         }
 
         /**
-         * {@code loadKeyed(rep, env)}: the row one representation names together with the connection
-         * key it was read on, as its {@code localContext}, so a field below a vouched entity runs on
-         * the vouched key. In a build that accepts vouchers only.
-         */
-        MethodSpec loadKeyed(List<EntityKeyQuery.Entity> entities) {
-            return MethodSpec.methodBuilder(LOAD_KEYED_METHOD)
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(ParameterizedTypeName.get(CF, keyedRow()))
-                .addParameter(repType(), "rep")
-                .addParameter(ENV, "env")
-                .addStatement("return $L(rep, env, null)", LOAD_KEYED_METHOD)
-                .addJavadoc("Reads one representation's entity as {@link #$L} does, completing with the row\n"
-                    + "and, as its {@code localContext}, the connection key it was read on, so the entity's\n"
-                    + "subtree reads on that key; {@code null} where the representation names no row. Outside\n"
-                    + "{@code _entities} no operation's vouched-for set closes, so a representation carrying a\n"
-                    + "voucher fails here, as the generator fault it would be.\n"
-                    + "@param rep the representation, {@code __typename} and the key fields\n"
-                    + "@param env the dispatching field's environment\n", LOAD_METHOD)
-                .build();
-        }
-
-        /**
          * {@code loadKeyed(rep, env, pending)}: the dispatch on {@code __typename}, with the
-         * {@code _entities} field's pending loads, {@code null} where no set closes.
+         * {@code _entities} field's pending loads, in a build that accepts vouchers.
          */
         MethodSpec loadKeyedPending(List<EntityKeyQuery.Entity> entities) {
             var b = CodeBlock.builder();
@@ -729,11 +678,6 @@ public final class EntityFetcherDispatchClassGenerator {
             arm.add("// that is null matches no row, so the slot is null and nothing is checked or acquired.\n");
             arm.beginControlFlow("if (presented == null)");
             arm.addStatement("return $T.completedFuture(null)", CF);
-            arm.endControlFlow();
-            arm.add("// Only _entities closes an operation's vouched-for set; a representation built from a node id\n");
-            arm.add("// carries no voucher, so one reaching here by another path is a generator fault.\n");
-            arm.beginControlFlow("if (pending == null)");
-            arm.addStatement("throw new $T($S)", IllegalStateException.class, VOUCHER_OUTSIDE_ENTITIES_MESSAGE);
             arm.endControlFlow();
             arm.add("// A voucher is verified, never matched: checked whole, or the request is rejected.\n");
             arm.addStatement("$T token", codec.nestedClass("Token"));
@@ -926,7 +870,7 @@ public final class EntityFetcherDispatchClassGenerator {
 
         MethodSpec loadSlot() {
             var method = MethodSpec.methodBuilder(LOAD_SLOT_METHOD)
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
                 .returns(ParameterizedTypeName.get(CF, slotResult()))
                 .addParameter(repType(), "rep")
                 .addParameter(ENV, "env")
@@ -937,16 +881,12 @@ public final class EntityFetcherDispatchClassGenerator {
                     + "@param rep the slot's representation\n"
                     + "@param env the list field's environment\n"
                     + "@param index the slot's index in the list\n", LOAD_METHOD);
-            if (keyed) {
-                // Outside _entities no vouched-for set closes, so this path defers nothing.
-                return method.addStatement("return $L(rep, env, index, null)", LOAD_SLOT_METHOD).build();
-            }
             return method.addCode(slotBody(CodeBlock.of("$L(rep, env)", LOAD_METHOD))).build();
         }
 
         /**
          * {@code loadSlot(rep, env, index, pending)}, in a keyed build: the slot read with the
-         * {@code _entities} field's pending loads, {@code null} where no set closes.
+         * {@code _entities} field's pending loads.
          */
         MethodSpec loadSlotPending() {
             return MethodSpec.methodBuilder(LOAD_SLOT_METHOD)
@@ -995,7 +935,7 @@ public final class EntityFetcherDispatchClassGenerator {
             b.unindent();
             b.add("});\n");
             return MethodSpec.methodBuilder(IN_ORDER_METHOD)
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
                 .returns(ParameterizedTypeName.get(CF, listResult()))
                 .addParameter(slotsType, "slots")
                 .addJavadoc("The list field's result from its slots, in order: each slot's value, and every\n"

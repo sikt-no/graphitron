@@ -14,6 +14,7 @@ import no.sikt.graphitron.command.UnitRef;
 import no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter;
 import no.sikt.graphitron.plan.EmitPlan;
 import no.sikt.graphitron.plan.GeneratedUnits;
+import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.model.CallSiteCompaction;
 import no.sikt.graphitron.rewrite.model.ChildField;
@@ -126,14 +127,14 @@ public final class PlanCompileGraph {
 
     /** The production entry point: the full graph for one run's plan and fixed classes. */
     public static CompileDependencyGraph fromPlan(EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime,
-                                                  GraphitronSchema schema) {
-        return project(plan, fixedRuntime, schema).graph();
+                                                  GraphitronSchema schema, StoreHandle store) {
+        return project(plan, fixedRuntime, schema, store).graph();
     }
 
     /** The graph plus its declared-superset view, for the oracle's bounded-gap leg. */
     public static Projection project(EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime,
-                                     GraphitronSchema schema) {
-        return new Builder(plan, fixedRuntime, schema).build();
+                                     GraphitronSchema schema, StoreHandle store) {
+        return new Builder(plan, fixedRuntime, schema, store).build();
     }
 
     /** The frozen-scaffold units of one run, resolved by kind (never re-minted). */
@@ -157,6 +158,7 @@ public final class PlanCompileGraph {
         private final EmitPlan plan;
         private final List<FixedRuntimeEmitter.Unit> fixedRuntime;
         private final GraphitronSchema schema;
+        private final StoreHandle store;
         private final MapCompileDependencyGraph.Accumulator graph = new MapCompileDependencyGraph.Accumulator();
         private final MapCompileDependencyGraph.Accumulator superset = new MapCompileDependencyGraph.Accumulator();
         private final Map<GlobalUnitKind, List<UnitRef>> byKind = new LinkedHashMap<>();
@@ -164,8 +166,10 @@ public final class PlanCompileGraph {
         private final Map<String, UnitRef> fetchersBySimpleName = new LinkedHashMap<>();
         private final Map<String, UnitRef> schemaShapeBySimpleName = new LinkedHashMap<>();
 
-        private Builder(EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime, GraphitronSchema schema) {
+        private Builder(EmitPlan plan, List<FixedRuntimeEmitter.Unit> fixedRuntime, GraphitronSchema schema,
+                        StoreHandle store) {
             this.plan = plan;
+            this.store = java.util.Objects.requireNonNull(store, "store");
             this.fixedRuntime = List.copyOf(fixedRuntime);
             this.schema = schema;
             for (GlobalCommand command : plan.globals()) {
@@ -479,15 +483,24 @@ public final class PlanCompileGraph {
                 }
                 case QUERY_NODE_FETCHER -> {
                     var nodeFetcher = units.get(0);
+                    // Each served node's select projects through its own type's unit, the nodes read off
+                    // the store as the emitter reads them, never off the entity dispatch's targets.
+                    var generated = new GeneratedUnits(nodeFetcher.packageName().substring(0,
+                        nodeFetcher.packageName().lastIndexOf('.')));
+                    for (var node : no.sikt.graphitron.emit.NodeQuery.read(store)) {
+                        precise(nodeFetcher, generated.typeClass(node.typeName()));
+                    }
                     precise(nodeFetcher, require(GlobalUnitKind.NODE_ID_ENCODER));
                     // The judgement of an id refuses a malformed one with the client error.
                     precise(nodeFetcher, require(GlobalUnitKind.CLIENT_EXCEPTION));
-                    refOf(GlobalUnitKind.ENTITY_FETCHER_DISPATCH).ifPresent(d -> precise(nodeFetcher, d));
-                    // A multi-tenant build's dispatchNodes builds its own loader with the router's
-                    // options and keeps the context helper; a build without a tenant column reads
-                    // through the entity dispatch's loaders and names neither.
-                    declared(nodeFetcher, require(GlobalUnitKind.GRAPHITRON_CONTEXT));
-                    declared(nodeFetcher, require(GlobalUnitKind.ERROR_ROUTER));
+                    // Each node type's loader is built with the router's options, and a list slot's
+                    // failure is answered through it.
+                    precise(nodeFetcher, require(GlobalUnitKind.ERROR_ROUTER));
+                    precise(nodeFetcher, require(GlobalUnitKind.SELECTION_OCCURRENCES));
+                    // Every node read acquires through the carrier, keyed by the connection key.
+                    runtimeUnit("OwnedConnections").ifPresent(t -> precise(nodeFetcher, t));
+                    runtimeUnit(no.sikt.graphitron.emit.ConnectionKeyShape.CLASS_NAME)
+                        .ifPresent(ck -> precise(nodeFetcher, ck));
                 }
                 case FACADE -> {
                     var facade = units.get(0);

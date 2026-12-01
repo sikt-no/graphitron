@@ -227,6 +227,26 @@ public final class TestSchemaHelper {
         return storeBacked(directory, schemaText, ctx, projections).plan();
     }
 
+    /**
+     * The compile-dependency graph a run projects for {@code schemaText}: its store-backed plan and the
+     * fixed runtime classes, projected inside the capture window, since the projection reads the store as
+     * the emitters do.
+     */
+    public static no.sikt.graphitron.rewrite.compile.PlanCompileGraph.Projection storeBackedCompileGraph(
+            java.nio.file.Path directory, String schemaText) {
+        var ctx = TestConfiguration.testContext();
+        var bundle = buildBundle(schemaText, ctx);
+        return FactGraphs.inline().read(STEM, schemaText,
+            no.sikt.graphitron.model.test.CatalogInput.of(ctx), testClasspath(),
+            no.sikt.graphitron.model.run.SubjectConfig.none(),
+            graph -> no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(
+                no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
+                    bundle.usesOneOf(), ctx.outputPackage(),
+                    no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections.empty(), graph.handle()),
+                no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(ctx.outputPackage()),
+                bundle.model(), graph.handle()));
+    }
+
     /** A store-backed plan and the store's record accessors, read in the one capture window. */
     private record StoreBacked(no.sikt.graphitron.plan.EmitPlan plan,
                                no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors,

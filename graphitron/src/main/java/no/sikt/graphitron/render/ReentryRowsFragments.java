@@ -1,5 +1,6 @@
 package no.sikt.graphitron.render;
 
+import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.ResultShape;
@@ -136,7 +137,7 @@ public final class ReentryRowsFragments {
             b.add(valuesJoinDecls(correlation))
                 .addStatement("$T condition = $T.noCondition()", CONDITION, DSL)
                 .add(DiscriminatedTableFragments.assembly(disc, List.of(), tableLocal,
-                    ProjectionCall.SelectionScope.of(row.result()),
+                    ProjectionCall.scopeOf(row.result()),
                     TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())))
                 .addStatement("return step.join($L).on($L).where(condition).orderBy($L).fetch()",
                     KEYS_INPUT, ValuesJoinRowBuilder.onCondition(
@@ -145,7 +146,7 @@ public final class ReentryRowsFragments {
         } else {
             b.addStatement("$T condition = $L", CONDITION, keyEquality(correlation))
                 .add(DiscriminatedTableFragments.assembly(disc, List.of(), tableLocal,
-                    ProjectionCall.SelectionScope.of(row.result()),
+                    ProjectionCall.scopeOf(row.result()),
                     TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())))
                 .addStatement("return step.where(condition).fetchOne()");
         }

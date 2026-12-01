@@ -159,11 +159,11 @@ class RootLauncherRendererTest {
     void selectionScope_isEntailedByTheResultShape() {
         // A connection's unit fields sit at its node level; reading its own immediate fields
         // (edges/nodes/pageInfo) would match no arm and project only the row-present sentinel.
-        assertThat(ProjectionCall.SelectionScope.of(new ResultShape.Connection(
+        assertThat(ProjectionCall.scopeOf(new ResultShape.Connection(
             pkDesc(), 100, UNITS.connectionHelper(), null)))
-            .isEqualTo(ProjectionCall.SelectionScope.CONNECTION_NODES);
-        assertThat(ProjectionCall.SelectionScope.of(list(null)))
-            .isEqualTo(ProjectionCall.SelectionScope.OWN_FIELDS);
+            .isEqualTo(no.sikt.graphitron.emit.ProjectionCalls.SelectionScope.CONNECTION_NODES);
+        assertThat(ProjectionCall.scopeOf(list(null)))
+            .isEqualTo(no.sikt.graphitron.emit.ProjectionCalls.SelectionScope.OWN_FIELDS);
     }
 
     @Test

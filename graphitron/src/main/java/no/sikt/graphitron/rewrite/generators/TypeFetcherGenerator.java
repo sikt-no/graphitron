@@ -22,7 +22,7 @@ import no.sikt.graphitron.render.ArgumentValueSource;
 import no.sikt.graphitron.render.PreviousNodeRef;
 import no.sikt.graphitron.render.ProjectionCall;
 import no.sikt.graphitron.render.RoutineCallEmitter;
-import no.sikt.graphitron.render.ValuesJoinRowBuilder;
+import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.model.BatchKeyField;
@@ -868,12 +868,12 @@ public class TypeFetcherGenerator {
                 // A node fetcher the store states renders from it; the walk's field otherwise.
                 case QueryField.QueryNodeField f -> builder.addMethod(
                     launchers.nodeFetcherFor(f.parentTypeName(), f.name())
-                        .map(node -> buildQueryNodeFetcher(node.fieldName(), node.multiTenant(), outputPackage))
-                        .orElseGet(() -> buildQueryNodeFetcher(f.name(), multiTenant(ctx), outputPackage)));
+                        .map(node -> buildQueryNodeFetcher(node.fieldName(), outputPackage))
+                        .orElseGet(() -> buildQueryNodeFetcher(f.name(), outputPackage)));
                 case QueryField.QueryNodesField f -> builder.addMethod(
                     launchers.nodeFetcherFor(f.parentTypeName(), f.name())
-                        .map(node -> buildQueryNodesFetcher(node.fieldName(), node.multiTenant(), outputPackage))
-                        .orElseGet(() -> buildQueryNodesFetcher(f.name(), multiTenant(ctx), outputPackage)));
+                        .map(node -> buildQueryNodesFetcher(node.fieldName(), outputPackage))
+                        .orElseGet(() -> buildQueryNodesFetcher(f.name(), outputPackage)));
                 case QueryField.QueryTableInterfaceField f    -> {
                     var interfaceRow = launchers.rowFor(f.parentTypeName(), f.name())
                         .orElseThrow(() -> new IllegalStateException(
@@ -1634,7 +1634,7 @@ public class TypeFetcherGenerator {
         // single record, so the participants' fields are the fetched field's own.
         return no.sikt.graphitron.render.DiscriminatedTableFragments.assembly(
             source, alwaysProject, tableLocal,
-            no.sikt.graphitron.render.ProjectionCall.SelectionScope.OWN_FIELDS,
+            no.sikt.graphitron.emit.ProjectionCalls.SelectionScope.OWN_FIELDS,
             no.sikt.graphitron.render.TableAliasFragments.tableAliasesClass(outputPackage));
     }
 
@@ -4930,78 +4930,37 @@ public class TypeFetcherGenerator {
         return code.build();
     }
 
-    /** Whether this run generates a multi-tenant ({@code <tenantColumn>}) build. */
-    private static boolean multiTenant(TypeFetcherEmissionContext ctx) {
-        return ctx.graphitronSchema() != null
-            && ctx.graphitronSchema().tenantScopes()
-                instanceof no.sikt.graphitron.rewrite.model.TenantScopes.Configured;
-    }
-
-    /** A node fetcher's root method named {@code name}, handing the request to the node dispatcher. */
-    private static MethodSpec buildQueryNodeFetcher(String name, boolean multiTenant, String outputPackage) {
-        var queryNodeFetcher = ClassName.get(outputPackage + ".fetchers",
-            no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator.CLASS_NAME);
-        TypeName valueType = RECORD;
-        if (!multiTenant) {
-            // The node is read through the entity loader, so the field is asynchronous; a failed
-            // read is routed as any loader-backed field's is.
-            return MethodSpec.methodBuilder(name)
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(asyncResultType(valueType))
-                .addParameter(ENV, "env")
-                .addCode(CodeBlock.builder()
-                    .add("return $T.$L(env)\n", queryNodeFetcher,
-                        no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator.DISPATCH_METHOD)
-                    .add("    ").add(asyncWrapTail(valueType, outputPackage)).add(";\n")
-                    .build())
-                .build();
-        }
-        var builder = MethodSpec.methodBuilder(name)
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(syncResultType(valueType))
-            .addParameter(ENV, "env");
-        builder.beginControlFlow("try");
-        // The dispatcher's envelope is the field value as is: it carries the node's tenant
-        // down to its subtree, and wrapping it again would nest one envelope in another,
-        // which graphql-java does not unwrap.
-        builder.addStatement("return $T.$L(env)", queryNodeFetcher,
+    /**
+     * A node fetcher's root method named {@code name}, handing the request to the node dispatcher. The
+     * dispatcher answers the field's envelope itself, which in a multi-tenant build carries the node's
+     * tenant down; only a throw is routed here, so the envelope is never wrapped again.
+     */
+    private static MethodSpec buildQueryNodeFetcher(String name, String outputPackage) {
+        return buildNodeDispatch(name, RECORD, outputPackage,
             no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator.DISPATCH_METHOD);
-        builder.nextControlFlow("catch ($T e)", Exception.class);
-        builder.addCode(noChannelCatchArm(outputPackage));
-        builder.endControlFlow();
-        return builder.build();
     }
 
-    /** A plural node fetcher's root method named {@code name}, handing the request to the node dispatcher. */
-    private static MethodSpec buildQueryNodesFetcher(String name, boolean multiTenant, String outputPackage) {
+    /**
+     * A plural node fetcher's root method named {@code name}, handing the request to the node
+     * dispatcher, which answers the list's result itself, each element null with an error at its own
+     * path when its id is malformed or its batch failed; only a throw outside every slot is routed here.
+     */
+    private static MethodSpec buildQueryNodesFetcher(String name, String outputPackage) {
+        return buildNodeDispatch(name, ParameterizedTypeName.get(LIST, ClassName.get(Object.class)), outputPackage,
+            no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator.DISPATCH_NODES_METHOD);
+    }
+
+    private static MethodSpec buildNodeDispatch(String name, TypeName valueType, String outputPackage,
+                                                String dispatchMethod) {
         var queryNodeFetcher = ClassName.get(outputPackage + ".fetchers",
             no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator.CLASS_NAME);
-        if (!multiTenant) {
-            // The dispatcher answers the list's result itself, each element null with an error at
-            // its own path when its batch failed; only a throw outside every slot is routed here.
-            TypeName valueType = ParameterizedTypeName.get(LIST, ClassName.get(Object.class));
-            return MethodSpec.methodBuilder(name)
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(asyncResultType(valueType))
-                .addParameter(ENV, "env")
-                .addCode(CodeBlock.builder()
-                    .add("return $T.$L(env)\n", queryNodeFetcher,
-                        no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator.DISPATCH_NODES_METHOD)
-                    .add("    .exceptionally(t -> ").add(asyncRouterCall(outputPackage, "t")).add(");\n")
-                    .build())
-                .build();
-        }
-        // Multi-tenant elements are the dispatcher's per-node envelopes, each handing its own
-        // tenant down; the list itself is wrapped in the field's envelope as usual.
-        TypeName valueType = ParameterizedTypeName.get(LIST, ClassName.get(Object.class));
         return MethodSpec.methodBuilder(name)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(asyncResultType(valueType))
             .addParameter(ENV, "env")
             .addCode(CodeBlock.builder()
-                .add("return $T.$L(env)\n", queryNodeFetcher,
-                    no.sikt.graphitron.rewrite.generators.util.QueryNodeFetcherClassGenerator.DISPATCH_NODES_METHOD)
-                .add("    ").add(asyncWrapTail(valueType, outputPackage)).add(";\n")
+                .add("return $T.$L(env)\n", queryNodeFetcher, dispatchMethod)
+                .add("    .exceptionally(t -> ").add(asyncRouterCall(outputPackage, "t")).add(");\n")
                 .build())
             .build();
     }

@@ -182,13 +182,13 @@ public final class RootLauncherRenderer {
                     // shape-forked here, over the same fetch tail the anchor arm chains.
                     case ResultShape.SingleRecord ignored -> {
                         builder.addCode(DiscriminatedTableFragments.assembly(disc,
-                            java.util.List.of(), tableLocal, ProjectionCall.SelectionScope.of(row.result()),
+                            java.util.List.of(), tableLocal, ProjectionCall.scopeOf(row.result()),
                             TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
                         builder.addCode(directReturn(stepChain(false, false)));
                     }
                     case ResultShape.RecordList list -> {
                         builder.addCode(DiscriminatedTableFragments.assembly(disc,
-                            java.util.List.of(), tableLocal, ProjectionCall.SelectionScope.of(row.result()),
+                            java.util.List.of(), tableLocal, ProjectionCall.scopeOf(row.result()),
                             TableAliasFragments.tableAliasesBeside(row.selectionOccurrences())));
                         boolean ordered = list.ordering() != null;
                         if (ordered) {
@@ -408,7 +408,7 @@ public final class RootLauncherRenderer {
             CarrierDsl carrierDsl, ClassName tableAliases) {
         var code = CodeBlock.builder();
         code.add(DiscriminatedTableFragments.projection(disc, java.util.List.of(), tableLocal,
-            ProjectionCall.SelectionScope.of(connection), tableAliases));
+            ProjectionCall.scopeOf(connection), tableAliases));
         code.add(OrderingBlock.declareBothViews(connection.ordering(), tableLocal));
         code.addStatement("Integer first = env.getArgument($S)", "first");
         code.addStatement("Integer last = env.getArgument($S)", "last");

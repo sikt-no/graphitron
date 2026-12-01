@@ -12,9 +12,9 @@ import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.render.ColumnComparison;
 import no.sikt.graphitron.render.CompositeDecodeHelperRegistry;
-import no.sikt.graphitron.render.LoaderConstruction;
+import no.sikt.graphitron.emit.LoaderConstruction;
 import no.sikt.graphitron.render.ProjectionCall;
-import no.sikt.graphitron.render.ValuesJoinRowBuilder;
+import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
 import no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator;
 import no.sikt.graphitron.model.diagnostics.Arity;
 import no.sikt.graphitron.rewrite.model.BatchKeyField;
@@ -1917,7 +1917,7 @@ public final class MultiTablePolymorphicEmitter {
             arrayListOfField, arrayListOfField,
             ProjectionCall.fromGrouped(typeClass,
                 CodeBlock.of("$T.restrictTo($L, $S)", occurrences,
-                    ProjectionCall.envSelection(occurrences, ProjectionCall.SelectionScope.of(includeKey)),
+                    ProjectionCall.envSelection(occurrences, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope.of(includeKey)),
                     participant.typeName()),
                 CodeBlock.of("$L", tableLocal)));
         b.addStatement("fields.add($T.inline($S).as($S))", DSL, participant.typeName(), TYPENAME_COLUMN);

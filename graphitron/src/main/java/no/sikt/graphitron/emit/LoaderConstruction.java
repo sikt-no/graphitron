@@ -1,4 +1,4 @@
-package no.sikt.graphitron.render;
+package no.sikt.graphitron.emit;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
@@ -12,7 +12,8 @@ import com.palantir.javapoet.CodeBlock;
  * effect. The expression belongs inside the registry's {@code computeIfAbsent} lambda, so the
  * options are looked up once per loader per request, with the environment of the first field
  * that needed the loader. The two entry points are the two container shapes a batch lambda
- * comes in; they take the generated router they name, as {@link ErrorDispatchFragments} does.
+ * comes in; they take the generated router they name, as {@code ErrorDispatchFragments} does.
+ * Here in {@code emit} so a store-reading emitter and the walk's renderers build a loader one way.
  */
 public final class LoaderConstruction {
 

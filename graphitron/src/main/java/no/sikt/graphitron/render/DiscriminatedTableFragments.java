@@ -121,7 +121,7 @@ public final class DiscriminatedTableFragments {
      * halves itself.
      */
     public static CodeBlock assembly(LaunchSource.DiscriminatedTable source,
-            List<ColumnRef> alwaysProject, String tableLocal, ProjectionCall.SelectionScope scope,
+            List<ColumnRef> alwaysProject, String tableLocal, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope scope,
             ClassName tableAliases) {
         return CodeBlock.builder()
             .add(projection(source, alwaysProject, tableLocal, scope, tableAliases))
@@ -144,7 +144,7 @@ public final class DiscriminatedTableFragments {
      * subselects ({@link TableAliasFragments}).
      */
     public static CodeBlock projection(LaunchSource.DiscriminatedTable source,
-            List<ColumnRef> alwaysProject, String tableLocal, ProjectionCall.SelectionScope scope,
+            List<ColumnRef> alwaysProject, String tableLocal, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope scope,
             ClassName tableAliases) {
         var b = CodeBlock.builder();
         b.add(discriminatorFilter(source, tableLocal));
@@ -256,7 +256,7 @@ public final class DiscriminatedTableFragments {
      * arrives pre-deduplicated by output alias).
      */
     private static CodeBlock fieldsList(LaunchSource.DiscriminatedTable source, String tableLocal,
-            ProjectionCall.SelectionScope scope) {
+            no.sikt.graphitron.emit.ProjectionCalls.SelectionScope scope) {
         var b = CodeBlock.builder();
         var fieldType = ParameterizedTypeName.get(
             ClassName.get("org.jooq", "Field"),

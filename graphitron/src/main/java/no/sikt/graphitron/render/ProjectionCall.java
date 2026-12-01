@@ -5,6 +5,8 @@ import no.sikt.graphitron.command.ResultShape;
 import no.sikt.graphitron.command.UnitRef;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import no.sikt.graphitron.emit.ProjectionCalls;
+import no.sikt.graphitron.emit.ProjectionCalls.SelectionScope;
 
 /**
  * The shared {@code $project} call-expression emitter every projection consumer reads: the
@@ -20,46 +22,17 @@ import com.palantir.javapoet.CodeBlock;
  * children, or the node level of a connection), and a nested descent reads one result-key
  * bucket through {@code mergeByResultKey}. The {@code env} argument is the enclosing fetcher's
  * environment, in scope as {@code env} at every consumer, threaded for request-scoped context
- * reads only.
+ * reads only. The spellings that take no command live in {@link ProjectionCalls}; the ones here
+ * delegate to them.
  */
 public final class ProjectionCall {
 
-    /**
-     * The projection method's name. The {@code $} prefix can never collide with a GraphQL field
-     * name ({@code /[_A-Za-z][_0-9A-Za-z]*&#47;} by spec).
-     */
-    public static final String METHOD_NAME = "$project";
+    /** The projection method's name; its one spelling is {@link ProjectionCalls#METHOD_NAME}. */
+    public static final String METHOD_NAME = ProjectionCalls.METHOD_NAME;
 
-    /**
-     * Where a launcher's unit fields sit relative to the fetched field, derived from what the
-     * launcher returns rather than chosen per call site: a connection's unit fields sit at its
-     * node level ({@code edges.node} and {@code nodes}, merged), every other launcher's are the
-     * fetched field's immediate children. A connection launcher reading the immediate children
-     * would see only {@code edges} / {@code nodes} / {@code pageInfo}, match no arm, and silently
-     * project the row-present sentinel, which is why the scope is never spelled by hand.
-     */
-    public enum SelectionScope {
-        OWN_FIELDS("ownFields"),
-        CONNECTION_NODES("connectionNodes");
-
-        private final String adapter;
-
-        SelectionScope(String adapter) {
-            this.adapter = adapter;
-        }
-
-        /** The scope a launcher returning {@code shape} reads its unit's fields at. */
-        public static SelectionScope of(ResultShape shape) {
-            return of(shape instanceof ResultShape.Connection);
-        }
-
-        /**
-         * The scope for an emitter that holds no {@link ResultShape} but already branches on the
-         * connection fact.
-         */
-        public static SelectionScope of(boolean connection) {
-            return connection ? CONNECTION_NODES : OWN_FIELDS;
-        }
+    /** The scope a launcher returning {@code shape} reads its unit's fields at. */
+    public static SelectionScope scopeOf(ResultShape shape) {
+        return SelectionScope.of(shape instanceof ResultShape.Connection);
     }
 
     private ProjectionCall() {}
@@ -71,7 +44,7 @@ public final class ProjectionCall {
      */
     public static CodeBlock fromLauncher(ClassName unitClass, String tableLocal, LauncherCommand row) {
         return fromEnvSelection(unitClass, tableLocal,
-            className(row.selectionOccurrences()), SelectionScope.of(row.result()),
+            className(row.selectionOccurrences()), scopeOf(row.result()),
             row.dslProjections().stream().anyMatch(u -> u.fqcn().equals(unitClass.canonicalName())));
     }
 
@@ -95,12 +68,9 @@ public final class ProjectionCall {
             CodeBlock.of("$L", tableLocal), takesDsl);
     }
 
-    /**
-     * {@code SelectionOccurrences.<scope>(env.getSelectionSet())}: the fetched field's selection,
-     * grouped at the level its unit fields sit at.
-     */
+    /** {@link ProjectionCalls#envSelection}. */
     public static CodeBlock envSelection(ClassName selectionOccurrences, SelectionScope scope) {
-        return CodeBlock.of("$T.$L(env.getSelectionSet())", selectionOccurrences, scope.adapter);
+        return ProjectionCalls.envSelection(selectionOccurrences, scope);
     }
 
     /** {@code <Unit>.$project(SelectionOccurrences.mergeByResultKey(<occurrences>), <table>, env)}. */
@@ -135,30 +105,24 @@ public final class ProjectionCall {
             tableExpr, rkPathExpr, dslTail(takesDsl));
     }
 
-    /** {@code <Unit>.$project(<grouped>, <table>, env)} for an already-grouped map expression. */
+    /** {@link ProjectionCalls#fromGrouped(ClassName, CodeBlock, CodeBlock)}. */
     public static CodeBlock fromGrouped(ClassName unitClass, CodeBlock groupedExpr, CodeBlock tableExpr) {
-        return fromGrouped(unitClass, groupedExpr, tableExpr, false);
+        return ProjectionCalls.fromGrouped(unitClass, groupedExpr, tableExpr);
     }
 
-    /** {@link #fromGrouped(ClassName, CodeBlock, CodeBlock)} appending {@code dsl} for a callee that takes it. */
+    /** {@link ProjectionCalls#fromGrouped(ClassName, CodeBlock, CodeBlock, boolean)}. */
     public static CodeBlock fromGrouped(ClassName unitClass, CodeBlock groupedExpr, CodeBlock tableExpr,
             boolean takesDsl) {
-        return CodeBlock.of("$T.$L($L, $L, env$L)",
-            unitClass, METHOD_NAME, groupedExpr, tableExpr, dslTail(takesDsl));
+        return ProjectionCalls.fromGrouped(unitClass, groupedExpr, tableExpr, takesDsl);
     }
 
-    /**
-     * The trailing {@code , dsl} argument of a {@code $project} call whose callee takes the
-     * executing {@code DSLContext}: the connection a session-reading condition reads the handle
-     * off. Last on every form, after the alias path a nested unit takes.
-     */
     private static String dslTail(boolean takesDsl) {
-        return takesDsl ? ", dsl" : "";
+        return ProjectionCalls.dslTail(takesDsl);
     }
 
-    /** The generated {@code <outputPackage>.util.SelectionOccurrences} runtime scaffold. */
+    /** {@link ProjectionCalls#selectionOccurrencesClass}. */
     public static ClassName selectionOccurrencesClass(String outputPackage) {
-        return ClassName.get(outputPackage + ".util", "SelectionOccurrences");
+        return ProjectionCalls.selectionOccurrencesClass(outputPackage);
     }
 
     static ClassName className(UnitRef unit) {

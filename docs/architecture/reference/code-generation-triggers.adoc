@@ -488,10 +488,11 @@ this subgraph serves the node by its id. `Query.node` and `Query.nodes` read
 served, and a served node is not thereby an entity. The one link is the schema's: a resolvable node in
 a federation-linked graph is minted `@key(fields: "id")`, which is then an entity key like any other.
 So a stub, `@node(resolvable: false)`, keyed by an authored `@key(fields: "id")`, is resolved by
-_entities here while `Query.node` answers its id with `null`. Today `Query.node` still selects
-through the entity dispatch, which is why the entity query still lists the nodes served by id and
-gives one with no node id key an alternative of its own; that coupling is debt, ended by the roadmap
-node "Query.node and _entities resolve apart".
+_entities here while `Query.node` answers its id with `null`. `Query.node` selects through a path of
+its own (`QueryNodeEmitter`, reading `NodeQuery` alone): a loader per node type and connection key,
+one `VALUES` join per batch, the tenant read off the key's tenant position. The entity query still
+lists the nodes served by id and gives one with no node id key an alternative of its own; that half of
+the coupling is debt, ended by the roadmap node "Query.node and _entities resolve apart".
 
 An argument filling a parameter with a table's jOOQ record writes, for each column, what the input
 sent for it: a value, or an explicit `null` written as `NULL`, whatever else the input decodes into

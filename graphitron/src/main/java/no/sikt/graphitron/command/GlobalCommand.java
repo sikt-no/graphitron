@@ -16,7 +16,8 @@ import java.util.Objects;
  * the arm and the rows carry only the committed refs. The one family whose outbound references
  * depend on the classified schema's population carries them as data
  * ({@link EntityDispatch#dispatchTargets()}), mandatory and non-empty, because no arm-entailed
- * rule can name which per-type projection classes the emitted dispatch will reference.
+ * rule can name which per-type projection classes the emitted dispatch will reference. The node
+ * lookup's are read off the store by the compile graph, the row carrying none.
  */
 public sealed interface GlobalCommand {
 

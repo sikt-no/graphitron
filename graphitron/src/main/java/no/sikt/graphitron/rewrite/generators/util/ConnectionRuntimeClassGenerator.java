@@ -117,6 +117,8 @@ public final class ConnectionRuntimeClassGenerator {
      * tenantKey)}, shared by the fan-out union and node and entity dispatch.
      */
     public static final String HAND_DOWN_METHOD = "handDown";
+    /** The carrier's static naming a {@code Query.node} loader per (node type, connection key). */
+    public static final String NODE_LOADER_NAME_METHOD = "nodeLoaderName";
     /**
      * The consumer-implemented callback that decides how a fetcher exception is logged, both one no
      * {@code @error} mapping claims and one a handler caught; held by the runtime and read by
@@ -1740,6 +1742,7 @@ public final class ConnectionRuntimeClassGenerator {
             .addMethod(staticKeyedDslFor(self, connectionKey))
             .addMethod(staticKeyedDslForIfPermitted(self, clientException, connectionKey))
             .addMethod(entityLoaderName(self, connectionKey))
+            .addMethod(nodeLoaderName(self, connectionKey))
             .addMethod(rejectionCause(requestRejected, acquisitionFailed))
             .addMethod(isRequestRejection())
             .addMethod(MutationFieldScopeEmitter.beginField(self))
@@ -3256,6 +3259,34 @@ public final class ConnectionRuntimeClassGenerator {
                 + "@param env the dispatching field's {@code DataFetchingEnvironment}\n"
                 + "@param typeName the entity type\n"
                 + "@param alternative the key alternative's declaration index\n"
+                + "@param key the connection key the batch acquires on\n")
+            .build();
+    }
+
+    /**
+     * {@code static String nodeLoaderName(env, typeName, key)}: the name of the {@code Query.node} and
+     * {@code Query.nodes} loader for one (served node type, connection key). Shaped as
+     * {@link #entityLoaderName}'s, under a {@code node:} segment where that one has its alternative, so
+     * a node loader and an entity loader never share a name.
+     */
+    private static MethodSpec nodeLoaderName(ClassName self, ClassName connectionKey) {
+        return MethodSpec.methodBuilder(NODE_LOADER_NAME_METHOD)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(String.class)
+            .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
+            .addParameter(String.class, "typeName")
+            .addParameter(connectionKey, "key")
+            .addStatement("$T carrier = env.getGraphQlContext().get($T.class)", self, self)
+            .addComment("The escape hatch serves only the key with no parts, so it has one key to name.")
+            .addStatement("int keyIndex = carrier == null ? 0 : carrier.keyIndex(key)")
+            .addStatement("return String.join($S, env.getExecutionStepInfo().getPath().getKeysOnly()) + $S + typeName"
+                + " + $S + keyIndex", "/", "@", " node key:")
+            .addJavadoc("The DataLoader name for the node lookup: the field's named path segments joined by\n"
+                + "{@code \"/\"}, {@code \"@\"} and the node type, then the connection key's number in the\n"
+                + "request as an opaque segment, so each batch is one (field, type, key), no part of a key\n"
+                + "reaches a name, and no entity loader shares it.\n"
+                + "@param env the node field's {@code DataFetchingEnvironment}\n"
+                + "@param typeName the node type\n"
                 + "@param key the connection key the batch acquires on\n")
             .build();
     }

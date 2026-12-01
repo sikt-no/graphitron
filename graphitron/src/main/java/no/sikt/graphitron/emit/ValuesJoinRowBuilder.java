@@ -1,4 +1,4 @@
-package no.sikt.graphitron.render;
+package no.sikt.graphitron.emit;
 
 import com.palantir.javapoet.ArrayTypeName;
 import com.palantir.javapoet.ClassName;
@@ -6,6 +6,8 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import no.sikt.graphitron.model.jooq.ColumnRef;
+import no.sikt.graphitron.render.CatalogRefs;
+import no.sikt.graphitron.render.ColumnComparison;
 
 import java.util.List;
 import java.util.function.BiFunction;
@@ -14,12 +16,11 @@ import java.util.function.Function;
 /**
  * Shared row-construction core for the emitters that produce
  * {@code VALUES (idx, c1, …) JOIN <table> … ORDER BY idx} SELECTs:
- * {@link LookupRows} (root and inline-child
- * lookup paths), {@code SelectMethodBody} (federated {@code _entities} and
- * {@code Query.node} / {@code Query.nodes} dispatch), and the parent-input
- * {@code VALUES} cells of the DataLoader rows methods
- * ({@link no.sikt.graphitron.rewrite.generators.SplitRowsMethodEmitter} and
- * {@link no.sikt.graphitron.rewrite.generators.MultiTablePolymorphicEmitter}'s batched arms).
+ * {@code LookupRows} (root and inline-child lookup paths), {@code SelectMethodBody} (federated
+ * {@code _entities} dispatch), {@link QueryNodeEmitter} ({@code Query.node} / {@code Query.nodes}),
+ * and the parent-input {@code VALUES} cells of the DataLoader rows methods
+ * ({@code SplitRowsMethodEmitter} and {@code MultiTablePolymorphicEmitter}'s batched arms).
+ * Here in {@code emit} so a store-reading emitter and the walk's renderers share one spelling.
  * All routes go through {@link #cellsCode}, so every VALUES cell in the generator binds as
  * {@code DSL.val(value, col.getDataType())} through the column's registered Converter.
  *
@@ -28,7 +29,7 @@ import java.util.function.Function;
  * the property the emitted VALUES table's readability rests on. It is not a general property of
  * {@code DSL.val(value, dataType)}: a Postgres-enum column's binding renders
  * {@code cast(? as "<schema>"."<enum_type>")}, deliberately, because that is the operand the
- * database accepts (see {@link DiscriminatedTableFragments#discriminatorValue}). Should an enum
+ * database accepts (see {@code DiscriminatedTableFragments.discriminatorValue}). Should an enum
  * column ever become reachable as a VALUES cell, the cast is correct there too; only the "plain
  * bind" reading of the emitted SQL would need revisiting.
  *

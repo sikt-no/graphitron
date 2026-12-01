@@ -456,11 +456,10 @@ class FederationEntitiesDispatchTest {
         assertThat(((Number) entities.get(1).get("rentalRate")).doubleValue()).isEqualTo(0.99);
     }
 
-    // The per-tenant partition proof lives with the multi-tenant fixture: the dispatcher's
-    // grouping widens per decoded tenant, so one batch spanning tenants issues one SELECT per
-    // tenant-homogeneous group, proven with inferred bindings (no getTenantId override) in
-    // TenantDivinedRoutingExecutionTest.nodes_batchSpanningTenants_partitionsPerDecodedTenant
-    // (Query.nodes rides the same resolveByReps dispatch surface as _entities).
+    // The per-tenant partition proof lives with the multi-tenant fixture: a batch spanning tenants
+    // issues one SELECT per tenant-homogeneous group, proven with inferred bindings (no getTenantId
+    // override) in TenantDivinedRoutingExecutionTest.nodes_batchSpanningTenants_partitionsPerDecodedTenant
+    // for Query.nodes, which reads apart from _entities, through loaders per node type and tenant.
 
     /**
      * Multi-alternative dispatch: Film carries both a synthesised NODE_ID alternative

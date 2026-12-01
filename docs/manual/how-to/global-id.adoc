@@ -273,9 +273,9 @@ type Query {
 }
 ----
 
-`Query.node(id:)` peeks the typeId via `NodeIdEncoder.peekTypeId(id)`, dispatches through the entity-fetcher table for that type, and `SELECT`s the requested fields plus a synthetic `__typename` column. The `Node` `TypeResolver` reads `__typename` to route the row at scatter time. A null ID, an ID of a type this subgraph does not serve, and an ID naming no row return `null`; an ID that is not base64 of `<typeId>:<key>`, or whose key does not decode for its type, is the client error.
+`Query.node(id:)` peeks the typeId via `NodeIdEncoder.peekTypeId(id)`, decodes the id against that node type's key columns, and `SELECT`s the requested fields plus a synthetic `__typename` column. The `Node` `TypeResolver` reads `__typename` to route the row at scatter time. A null ID, an ID of a type this subgraph does not serve, and an ID naming no row return `null`; an ID that is not base64 of `<typeId>:<key>`, or whose key does not decode for its type, is the client error.
 
-`Query.nodes(ids:)` is the batched form. The dispatcher groups IDs by typeId, fans out one batched `SELECT` per type (DataLoader-backed so siblings sharing a typeId collapse into one round trip), and scatters rows back to each request's original positions. Mixing `Customer`, `Address`, and `Film` IDs in one call still produces just three queries.
+`Query.nodes(ids:)` is the batched form. It groups IDs by node type, and in a multi-tenant build by tenant too, fans out one batched `SELECT` per group (DataLoader-backed so siblings sharing a typeId collapse into one round trip), and scatters rows back to each request's original positions. Mixing `Customer`, `Address`, and `Film` IDs in one call still produces just three queries.
 
 Both entry points only project the fields the client actually selects. The framework knows the type's table from `@node`, so the projection respects xref:../reference/directives/field.adoc[`@field(name:)`] aliases, xref:../reference/directives/reference.adoc[`@reference`] joins, and the rest of the directive surface uniformly.
 

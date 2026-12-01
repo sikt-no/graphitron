@@ -2,7 +2,6 @@ package no.sikt.graphitron.rewrite.compile;
 
 import no.sikt.graphitron.plan.GeneratedUnits;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
-import no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -49,10 +48,7 @@ class StoreRootRecompileTest {
 
     @BeforeAll
     static void projectGraph(@TempDir Path directory) {
-        var bundle = TestSchemaHelper.buildBundle(SDL);
-        var plan = TestSchemaHelper.storeBackedPlan(directory, SDL);
-        graph = PlanCompileGraph.fromPlan(plan, FixedRuntimeEmitter.render(testContext().outputPackage()),
-            bundle.model());
+        graph = TestSchemaHelper.storeBackedCompileGraph(directory, SDL).graph();
     }
 
     /** What an edit to {@code edited}'s signature recompiles. */
@@ -76,6 +72,14 @@ class StoreRootRecompileTest {
     @Test
     void anEditToTheNodeDispatchRecompilesTheNodeRoot() {
         assertThat(recompiledBy(UNITS.queryNodeFetcher().fqcn())).contains(QUERY_FETCHERS);
+    }
+
+    @Test
+    void anEditToAServedNodesProjectionRecompilesTheNodeDispatchUnit() {
+        // The node lookup's row carries the nodes served by id, read off the store, so its edges to
+        // their projection classes are its own and not the entity dispatch's.
+        assertThat(recompiledBy(UNITS.typeClass("Customer").fqcn())).contains(UNITS.queryNodeFetcher().fqcn());
+        assertThat(recompiledBy(UNITS.typeClass("Staff").fqcn())).contains(UNITS.queryNodeFetcher().fqcn());
     }
 
     @Test

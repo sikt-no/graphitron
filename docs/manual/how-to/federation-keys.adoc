@@ -170,7 +170,7 @@ Three wiring concerns surface once `@key` is in play. xref:apollo-federation.ado
 
 == Pitfalls
 
-* *`@key` requires `@table`.* The dispatcher SELECTs from a table; a resolvable `@key` on a non-table-bound type is refused (`KEY_TYPE_NOT_TABLE_BOUND`). The exception is `@node` types (which always carry an entity entry for the `Query.node` path, regardless of `@key`).
+* *`@key` requires `@table`.* The dispatcher SELECTs from a table; a resolvable `@key` on a non-table-bound type is refused (`KEY_TYPE_NOT_TABLE_BOUND`). A `@node` type is always bound to its table, so its key is never refused for this.
 * *`@key` is refused on table-bound interface types in graphitron (`KEY_ON_INTERFACE`).* The federation spec allows it, but graphitron's dispatcher does not yet support `@key` on interfaces; declare `@key` on the implementing types instead.
 * *Most-specific-wins applies across keys, not within.* Within a single `@key`, all required fields are mandatory; the alternative matches only when *every* required field is supplied. Across alternatives, the dispatcher picks the largest matching one.
 * *`resolvable: false` is honoured but advisory.* The dispatcher skips the alternative; if another, resolvable alternative exists but none matches, the result is `null`. If the entity has no resolvable key at all, a representation of it gets `null` and an error, as for a type this subgraph does not declare. A non-resolvable key with no resolvable counterpart on any subgraph is a federation-graph composition error, not a graphitron build error; it surfaces at the gateway, not at build time.

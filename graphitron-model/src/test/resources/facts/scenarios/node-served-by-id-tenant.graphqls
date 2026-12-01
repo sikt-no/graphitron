@@ -1,0 +1,30 @@
+# The nodes a database-per-tenant subgraph fetches by their id, whose tenant column is film_id: each
+# node's key names its tenant where its table carries the column, at that column's place in the key.
+# Film's key is film_id alone; FilmActor's key holds film_id beside actor_id; language carries no
+# tenant column, so Language is a global node whose key names no tenant.
+
+extend schema @withConfiguration(tenantColumn: "film_id",
+  outputPackage: "no.sikt.graphitron.generated.facts.node_served_by_id_tenant",
+  outputJooqPackage: "no.sikt.graphitron.rewrite.test.jooq",
+  outputDirectory: "/build/generated")
+
+interface Node { id: ID! }
+
+type Film implements Node @table(name: "film") @node { id: ID! }
+type FilmActor implements Node @table(name: "film_actor") @node { id: ID! }
+type Language implements Node @table(name: "language") @node { id: ID! }
+
+type Query {
+  node(id: ID!): Node
+  "Bound to the tenant column, so the root read names its tenant."
+  films(filmIds: [Int!]! @field(name: "film_id")): [Film!]!
+  filmActors(filmIds: [Int!]! @field(name: "film_id")): [FilmActor!]!
+  languages: [Language!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_node_served_by_id", rows: """
+  type_name, table_name, coordinate,   bound,             kind
+  Film,      film,       Film.id,      public.film,       NODE_ID
+  FilmActor, film_actor, FilmActor.id, public.film_actor, NODE_ID
+  Language,  language,   Language.id,  public.language,   NODE_ID
+  """)

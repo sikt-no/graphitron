@@ -1,7 +1,13 @@
 # The nodes a subgraph fetches by their id, which Query.node judges an id against: a node that is
 # resolvable and whose own id binds the node id at its table. A stub another subgraph owns is a node
 # like any other but is not fetched here, and a node whose id carries @field reads a column, so no
-# node id is decoded for it.
+# node id is decoded for it. Generated under the output package it states, which the node lookup's
+# emitter reads.
+
+extend schema @withConfiguration(
+  outputPackage: "no.sikt.graphitron.generated.facts.node_served_by_id",
+  outputJooqPackage: "no.sikt.graphitron.rewrite.test.jooq",
+  outputDirectory: "/build/generated")
 
 interface Node { id: ID! }
 

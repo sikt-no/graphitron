@@ -72,7 +72,6 @@ import static no.sikt.graphitron.model.Tables.SQL_ROUTINE_PARAMETER;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
@@ -139,12 +138,11 @@ public final class RootQuery {
 
     /**
      * A node fetcher, a root returning the {@code Node} interface by the id or ids it decodes: its
-     * field, whether it answers a list, and whether the build is multi-tenant, which decides whether
-     * it answers through the entity loader or in the tenant's envelope. What it dispatches to is the
-     * node dispatcher's, generated from the store's served nodes.
+     * field and whether it answers a list. What it dispatches to is the node dispatcher's, generated
+     * from the store's served nodes, which answers the field's envelope in every build.
      */
-    public record NodeFetcher(String coordinate, String parentType, String fieldName, boolean plural,
-                              boolean multiTenant) implements Result {
+    public record NodeFetcher(String coordinate, String parentType, String fieldName, boolean plural)
+            implements Result {
         public NodeFetcher {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(parentType, "parentType");
@@ -587,13 +585,11 @@ public final class RootQuery {
         var ts = GRAPHITRON_TABLETYPE_SESSION;
         var sessionTypes = java.util.Set.copyOf(store.dsl().select(ts.TYPE_NAME).from(ts)
             .where(ts.GRAPH_NAME.eq(graph)).fetch(ts.TYPE_NAME));
-        boolean multiTenant = store.dsl().fetchExists(STORE_GRAPH_TENANT_COLUMN,
-            STORE_GRAPH_TENANT_COLUMN.GRAPH_NAME.eq(graph));
         var out = new LinkedHashMap<String, Result>();
         for (var row : producers) {
             if (Boolean.TRUE.equals(row.value19())) {
                 out.put(row.value1(), new NodeFetcher(row.value1(), row.value4(), row.value5(),
-                    "RECORD_LIST".equals(row.value3()), multiTenant));
+                    "RECORD_LIST".equals(row.value3())));
                 continue;
             }
             boolean connection = row.value11() != null;

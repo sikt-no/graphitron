@@ -169,7 +169,7 @@ class IncrementalCompileHarnessTest {
     @Test
     void threeLegOracle_projectedGraphMatchesTheEmitArtifact() throws Exception {
         Generated generated = oracleRun();
-        var projection = PlanCompileGraph.project(generated.plan, generated.fixedRuntime, generated.model);
+        var projection = generated.projection();
         var graph = projection.graph();
         var references = javacReferences(generated);
 
@@ -229,7 +229,7 @@ class IncrementalCompileHarnessTest {
     @Test
     void emitLeg_reportsAnEdgeDroppedFromTheGraph() throws Exception {
         Generated generated = oracleRun();
-        var graph = PlanCompileGraph.fromPlan(generated.plan, generated.fixedRuntime, generated.model);
+        var graph = generated.projection().graph();
         var references = javacReferences(generated);
         Set<String> frozen = frozenScaffoldFqcns(generated);
         var units = new GeneratedUnits(OUTPUT_PACKAGE);
@@ -251,7 +251,7 @@ class IncrementalCompileHarnessTest {
     @Test
     void boundedGapLeg_reportsAnUndeclaredEdgeAddedToTheGraph() throws Exception {
         Generated generated = oracleRun();
-        var projection = PlanCompileGraph.project(generated.plan, generated.fixedRuntime, generated.model);
+        var projection = generated.projection();
         var references = javacReferences(generated);
         var units = new GeneratedUnits(OUTPUT_PACKAGE);
 
@@ -287,7 +287,7 @@ class IncrementalCompileHarnessTest {
             // Edit S0 -> S1 in the same source dir: the writer reports the delta.
             Generated g1 = generate(incWork, SCHEMA_EDITED);
             Map<String, String> hashes1 = abiHashes(g1.emittedUnits);
-            var graph1 = PlanCompileGraph.fromPlan(g1.plan, g1.fixedRuntime, g1.model);
+            var graph1 = g1.projection().graph();
             Set<String> abiChanged = RecompileSet.abiChanged(g1.changedUnits, hashes0, hashes1);
             Set<String> recompile = RecompileSet.compute(graph1, g1.changedUnits, abiChanged);
 
@@ -325,7 +325,7 @@ class IncrementalCompileHarnessTest {
     @Test
     void clauseB_bodyEditPrunesButAbiEditPropagates(@TempDir Path workDir) throws Exception {
         Generated g = generate(workDir, SCHEMA);
-        var graph = PlanCompileGraph.fromPlan(g.plan, g.fixedRuntime, g.model);
+        var graph = g.projection().graph();
         var units = new GeneratedUnits(OUTPUT_PACKAGE);
         String filmType = units.typeClass("Film").fqcn();            // referenced by the root + DML fetchers
         String queryFetchers = units.fetchers("Query").fqcn();
@@ -354,9 +354,11 @@ class IncrementalCompileHarnessTest {
         return frozen;
     }
 
+    /** One run's products, its compile-graph projection made while its store was open, which it reads. */
     private record Generated(GraphitronSchema model, no.sikt.graphitron.plan.EmitPlan plan,
                              List<no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.Unit> fixedRuntime,
-                             Map<String, TypeSpec> emittedUnits, Set<String> changedUnits, Path sourceRoot) {}
+                             Map<String, TypeSpec> emittedUnits, Set<String> changedUnits, Path sourceRoot,
+                             PlanCompileGraph.Projection projection) {}
 
     @TempDir
     static Path oracleWorkDir;
@@ -435,17 +437,21 @@ class IncrementalCompileHarnessTest {
             OUTPUT_PACKAGE,
             TestConfiguration.DEFAULT_JOOQ_PACKAGE);
 
-        GraphQLRewriteGenerator.GenerationResult result;
-        result = CapturedGraphs.read(ctx, store -> new GraphQLRewriteGenerator(ctx, store.handle(), store.schema())
-                .generate());
-
         // The model, from the same SDL the generator classified (plain untagged schema, so a direct
         // parse + buildBundle matches the generator's attributed pipeline). The plan rides the
-        // result: the projection reads what the run actually rendered from.
+        // result: the projection reads what the run actually rendered from, and the store it read,
+        // so it is made inside the run's window.
         TypeDefinitionRegistry registry = new SchemaParser().parse(directivesPrelude() + schemaText);
         var model = GraphitronSchemaBuilder.buildBundle(registry, ctx).model();
+        record Run(GraphQLRewriteGenerator.GenerationResult result, PlanCompileGraph.Projection projection) {}
+        var run = CapturedGraphs.read(ctx, store -> {
+            var result = new GraphQLRewriteGenerator(ctx, store.handle(), store.schema()).generate();
+            return new Run(result, PlanCompileGraph.project(result.plan(), result.fixedRuntime(), model,
+                store.handle()));
+        });
+        var result = run.result();
         return new Generated(model, result.plan(), result.fixedRuntime(), result.emittedUnits(),
-            result.changedUnits(), ctx.outputDirectory());
+            result.changedUnits(), ctx.outputDirectory(), run.projection());
     }
 
     /** Renders the selected emitted units to in-memory source compilation units. */

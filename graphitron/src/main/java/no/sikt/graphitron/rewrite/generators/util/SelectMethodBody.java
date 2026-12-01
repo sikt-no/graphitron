@@ -5,7 +5,7 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.CodeBlock;
 import no.sikt.graphitron.render.ProjectionCall;
-import no.sikt.graphitron.render.ValuesJoinRowBuilder;
+import no.sikt.graphitron.emit.ValuesJoinRowBuilder;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
@@ -123,7 +123,7 @@ final class SelectMethodBody {
             arrayListOfField, arrayListOfField,
             ProjectionCall.fromGrouped(typeClass,
                 CodeBlock.of("$T.restrictTo($L, $S)", occurrences,
-                    ProjectionCall.envSelection(occurrences, ProjectionCall.SelectionScope.OWN_FIELDS),
+                    ProjectionCall.envSelection(occurrences, no.sikt.graphitron.emit.ProjectionCalls.SelectionScope.OWN_FIELDS),
                     entity.typeName()),
                 CodeBlock.of("$L", tableLocal)));
         b.addStatement("fields.add($T.inline($S).as($S))",

@@ -5,7 +5,7 @@ import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
-import no.sikt.graphitron.render.LoaderConstruction;
+import no.sikt.graphitron.emit.LoaderConstruction;
 import no.sikt.graphitron.rewrite.model.LoaderRegistration;
 
 import javax.lang.model.element.Modifier;

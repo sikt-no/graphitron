@@ -1,10 +1,7 @@
 package no.sikt.graphitron.rewrite.compile;
 
 import no.sikt.graphitron.command.UnitRef;
-import no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter;
-import no.sikt.graphitron.plan.EmitPlan;
 import no.sikt.graphitron.plan.GeneratedUnits;
-import no.sikt.graphitron.rewrite.GraphitronSchemaBuilder;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.BeforeAll;
@@ -28,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @PipelineTier
 class PlanCompileGraphTest {
 
-    private static final String PKG = "com.example.gen";
+    private static final String PKG = no.sikt.graphitron.common.configuration.TestConfiguration.testContext()
+        .outputPackage();
     private static final GeneratedUnits UNITS = new GeneratedUnits(PKG);
 
     /**
@@ -73,12 +71,13 @@ class PlanCompileGraphTest {
 
     private static CompileDependencyGraph graph;
 
+    private static PlanCompileGraph.Projection projection;
+
     @BeforeAll
-    static void projectGraph() {
-        GraphitronSchemaBuilder.Bundle bundle = TestSchemaHelper.buildBundle(SDL);
-        EmitPlan plan = EmitPlan.produceWithoutStore(bundle.model(), bundle.federationLink(), bundle.usesOneOf(),
-            PKG);
-        graph = PlanCompileGraph.fromPlan(plan, FixedRuntimeEmitter.render(PKG), bundle.model());
+    static void projectGraph(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+        // Store-backed: the projection reads the store as the emitters do.
+        projection = TestSchemaHelper.storeBackedCompileGraph(directory, SDL);
+        graph = projection.graph();
     }
 
     private static Set<String> nodes() {
@@ -142,10 +141,15 @@ class PlanCompileGraphTest {
 
     @Test
     void nodeFetcherAndEntityDispatchCarryTheirFixedEdges() {
+        // Query.node reads apart from _entities: no edge to the entity dispatch, and its own edges
+        // to the encoder, the router, the carrier and the served nodes' projection units, read off
+        // the store as the emitter reads them.
         assertThat(refs(UNITS.queryNodeFetcher())).contains(
             PKG + ".util.NodeIdEncoder",
-            PKG + ".util.EntityFetcherDispatch",
-            PKG + ".schema.GraphitronContext");
+            PKG + ".schema.ErrorRouter",
+            PKG + ".schema.GraphitronClientException",
+            PKG + ".types.Film");
+        assertThat(refs(UNITS.queryNodeFetcher())).doesNotContain(PKG + ".util.EntityFetcherDispatch");
         // The dispatch row's schema-dependent targets (the node type joins through the
         // @node-to-@key synthesis) plus its fixed encoder/context edges.
         assertThat(refs(UNITS.singleton(GeneratedUnits.SUB_UTIL, "EntityFetcherDispatch"))).contains(
@@ -160,9 +164,6 @@ class PlanCompileGraphTest {
     void contextInterfaceReachesItsCarrierPrecisely() {
         // GraphitronContext always names OwnedConnections, so the edge is precise: in the graph,
         // and not covered by the declared superset, where the oracle would stop checking it.
-        GraphitronSchemaBuilder.Bundle bundle = TestSchemaHelper.buildBundle(SDL);
-        var projection = PlanCompileGraph.project(EmitPlan.produceWithoutStore(bundle.model(),
-            bundle.federationLink(), bundle.usesOneOf(), PKG), FixedRuntimeEmitter.render(PKG), bundle.model());
         var context = UNITS.singleton(GeneratedUnits.SUB_SCHEMA, "GraphitronContext");
         assertThat(projection.graph().directReferences(context)).contains(UNITS.ownedConnections());
         assertThat(projection.declaredSuperset().directReferences(context)).doesNotContain(UNITS.ownedConnections());

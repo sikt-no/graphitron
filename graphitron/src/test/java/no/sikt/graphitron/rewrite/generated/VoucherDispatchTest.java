@@ -12,9 +12,7 @@ import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.schema.KeyNotP
 import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.schema.VoucherCodec;
 import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.schema.VoucherKeys;
 import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.schema.VoucherRejectedException;
-import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.util.EntityFetcherDispatch;
 import no.sikt.graphitron.emit.VoucherRuntime;
-import no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator;
 import no.sikt.graphitron.rewrite.test.tier.UnitTier;
 import org.jooq.SQLDialect;
 import org.junit.jupiter.api.AfterEach;
@@ -47,8 +45,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * carrying every vouched-for value the operation admitted; one that fails any check rejects the request
  * before any key is asked for, among plain-key and valid representations alike; a representation whose
  * vouched-for value is past the cap, or not in a set an earlier lookup field closed, fails alone, at its
- * own index, naming the limit and no value. A voucher reaching the dispatch other than through
- * {@code _entities}, where no set closes, fails loudly. A null voucher is none: the issuing
+ * own index, naming the limit and no value. A null voucher is none: the issuing
  * side gives a row it cannot sign none, so its slot is {@code null}, as a key value that is null matches
  * no row, and it never rejects the request.
  */
@@ -299,18 +296,6 @@ class VoucherDispatchTest {
             "second", List.of(rep(valid("peter", "3")), rep(valid("olivia", "2")))));
         assertThat(result.getErrors()).isEmpty();
         assertThat(asked).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("peter", "olivia"));
-    }
-
-    @Test
-    void aVoucherReachingTheDispatchOutsideEntitiesFailsLoudly_whereNoSetCloses() {
-        var env = graphql.schema.DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
-            .graphQLContext(graphql.GraphQLContext.newContext().build()).build();
-        assertThatThrownBy(() -> EntityFetcherDispatch.loadKeyed(rep(valid("olivia", "1")), env))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessage(EntityFetcherDispatchClassGenerator.VOUCHER_OUTSIDE_ENTITIES_MESSAGE);
-        assertThatThrownBy(() -> EntityFetcherDispatch.load(rep(valid("olivia", "1")), env))
-            .isInstanceOf(IllegalStateException.class);
-        assertThat(EntityFetcherDispatch.loadKeyed(rep(null), env).join()).as("a null voucher is still none").isNull();
     }
 
     @Test

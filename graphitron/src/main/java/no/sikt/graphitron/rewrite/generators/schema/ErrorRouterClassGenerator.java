@@ -933,13 +933,13 @@ public final class ErrorRouterClassGenerator {
     /**
      * {@code loaderOptions(env)}: the {@code DataLoaderOptions} a loader is built with, carrying the
      * configured {@code BatchSizeLimit}'s answer for the field. Every loader construction names it
-     * (the render fragment {@link no.sikt.graphitron.render.LoaderConstruction} is their one
+     * (the fragment {@link no.sikt.graphitron.emit.LoaderConstruction} is their one
      * spelling), inside the registry's {@code computeIfAbsent}, so the limit is asked once per
      * loader per request. The hook interface carries only the consumer's contract; the call into
      * it lives here with the other hook calls, through the same containment.
      */
     private static MethodSpec buildLoaderOptionsMethod(ClassName batchSizeLimit) {
-        return MethodSpec.methodBuilder(no.sikt.graphitron.render.LoaderConstruction.LOADER_OPTIONS_METHOD)
+        return MethodSpec.methodBuilder(no.sikt.graphitron.emit.LoaderConstruction.LOADER_OPTIONS_METHOD)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(DATA_LOADER_OPTIONS)
             .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
