@@ -1,7 +1,7 @@
 ---
 id: R1224
 title: "@outbox on a transactionControl: SERVICE field writes its success messages in every transaction the service commits"
-status: Spec
+status: Ready
 bucket: feature
 priority: 5
 theme: runtime-connection
@@ -150,3 +150,12 @@ What would satisfy it: add the key rule to Store. Its service `$result` arm (and
 * The autocommit warning keys on `ExecuteContext.type()` being `WRITE` or `BATCH`. Before relying on that, confirm how jOOQ 3.20 classifies an `insertInto(...).returning(...).fetch()`, which is a `ResultQuery`. If it reports `READ`, the warning misses the most common service write shape. That belongs in `outbox.adoc`'s list of what the check cannot see, or the check should also look at the rendered statement.
 
   > Response: confirmed against jOOQ 3.20.11 over a `MockConnection`. `INSERT`, `UPDATE` and `DELETE`, with or without `RETURNING` and fetched or executed, report `WRITE`; a plain-SQL insert reports `WRITE`; a batch reports `BATCH`; a `select` of a function reports `READ`, which is already on the list of what the check cannot see. The autocommit-warning section states this.
+
+### Round 2 (Spec → Ready, 2026-12-01, session_01FY5UvwHefxwWLJ9Uy3cEEe): sign off
+
+Both questions pass. The goal reads cleanly: on a `transactionControl: SERVICE` field, the success messages move from one after-the-field write into each outermost transaction the service commits on the handed `DSLContext`, so the message shares the transaction id of the rows it explains. `$result` is refused on those messages, the escape hatch keeps writing after return, and a write outside any transaction gets a warning. The plan extends the seams already in the tree: the emitted `GraphitronTransactionProvider`'s commit path, which the owned path's `DSLContext` already carries (`dsl.configuration().set(provider)`), and timing and ownership stated once in the store. The round 1 finding is resolved where it belongs, since the key rule's `$result` arms now gate on `written_in`.
+
+**Non-blocking.**
+
+* Execution tests: `ServiceOutboxExecutionTest` runs only on the escape hatch (`Graphitron.newGraphQL()` over the caller's `DSLContext`). The owned-path and dev-mode cases listed under it need the owned runtime, which `MutationScopeExecutionTest` sets up. That class also holds `aServiceControlledField_thatFailsAfterItsServiceCommitted_writesItsFailureMessageOnly`, which asserts no `MarkerOwnThrown` message, the opposite of the "commits then throws leaves both" decision, so it has to be rewritten rather than kept. The `outboxServiceWriteOne` fixture has no `$result` key, so the escape-hatch test has nothing to drop.
+* "Has written something": on PostgreSQL `SELECT ... FOR UPDATE` assigns a transaction id, and on Oracle a row lock starts a local transaction. A transaction that only locks rows therefore gets a message. Worth one clause in `outbox.adoc`, and the "only reads" execution case should use a plain read.
