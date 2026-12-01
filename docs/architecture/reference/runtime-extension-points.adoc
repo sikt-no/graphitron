@@ -268,7 +268,13 @@ still settles in document order, but there is nothing to commit or roll back:
 when it fails, what the service committed stands, and the field's error says
 the service failed and nothing was rolled back. Its `@outbox` messages follow
 the field's outcome in a transaction of their own, at most once (see the
-`@outbox` page). The connection carrier records the field as service-controlled
+`@outbox` page). That is to change for its success messages, which are to be
+written as the last statements of every outermost transaction the service
+opens and commits on the `DSLContext` Graphitron hands it, and only in one that
+wrote something, replacing the after-the-field write rather than sitting beside
+it as an option; its `ERROR` messages stay after the field in a transaction of
+their own, written also when the service committed something before it failed
+(Filip, 2026-12-01). The connection carrier records the field as service-controlled
 before its fetcher acquires anything, so every acquisition under the field,
 payload re-reads included, hands out the connection in autocommit. Under
 `CommitPolicy.ROLLBACK_ONLY` the field's first acquisition starts the
