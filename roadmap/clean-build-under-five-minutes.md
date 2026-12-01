@@ -1012,6 +1012,34 @@ parallelises a module's tests is priced against that before it is tried.
         store while the warm runs: 2,018 to 2,310 samples a run, about 40 to 46 s of a thread beside
         the warm, unchanged by either lever. Step 32's retention setting is its neighbour.
       - Garbage collection is unchanged: 121 to 141 full collections a run, 183 to 212 s of pauses.
+37. **A staged relation writes nothing on an unchanged recapture.** R876's "A relation is staged,
+    written only where a reading changes it". Priced by `StageMergeProbe`: one long-lived
+    file-backed store holding 39 fact documents' graphs, three subjects recaptured unchanged ten
+    rounds, then one recaptured from another document. Single-test runs, `-Xmx4g`, `vmstat` beside.
+    - Before, at `c11a710edc`: the 30 unchanged recaptures wrote 37,370 rows in 27,670 statements,
+      6,282 ms of write time, about 1,246 rows a recapture. The file grew from 1,165,312 KB after
+      the first round to 1,205,412 KB after the tenth, about 4 MB a round of three recaptures, and
+      was 34,716 KB after close. `vmstat` showed swapping only in the first 25 s, Maven and the JVM
+      starting, so the milliseconds are soft and the rows and kilobytes are not.
+    - The first relation staged is `graphitron_directive_argument`, the heaviest rewriter that
+      passes the selection: one writer, no depth loop, a leaf, no reader of its mark. Before, it
+      wrote 1,860 rows in 60 statements over the unchanged recaptures. It is cheap, so this proves
+      the mechanism and its accounting rather than the gain; the payoff is the element and
+      occurrence families.
+    - After, at `71b41b9383`: `graphitron_directive_argument` wrote no row on an unchanged
+      recapture, 0 against 1,860, in 120 statements against 60, the stage table's emptying and
+      filling counted under it; its write time is 1 ms against 4. On the changed recapture it wrote
+      the 21 rows that changed, in 4 statements, where marking rewrote all 83 in 2. H2's merge
+      count is the condition-matched rows alone, so `ROWS_WRITTEN` is the true sum. The whole
+      store's unchanged recaptures wrote 35,510 rows in 27,730 statements, 5,636 ms, which is
+      before less exactly this relation's rows.
+    - The file grew 2,704 KB over the ten rounds against 40,100 KB before, flat after the second
+      round. One relation of 62 rows a recapture does not explain that, so it is not booked here:
+      the before side's growth wants a repeat before any of it is attributed.
+    - What the open file holds, from MVStore's own figures after the changed recapture: 1,226,813,440
+      bytes in 443 chunks at a chunk fill rate of 11%, 98,601 live pages of 570,220. About nine
+      tenths of the open file is superseded page copies the store has not compacted yet, which is
+      why it closes to 34,644 KB. That is the cost staging removes at its source.
 
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every

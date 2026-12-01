@@ -29,7 +29,8 @@ import static org.jooq.impl.DSL.val;
  *
  * <p>The last step of the graphitron-ast anchor, after the link's imports, since what a definition
  * is called depends on them and the imports on what the mint applied. Every graph gets its directives,
- * a graph with no link its written ones alone. Marked and swept per graph on the reading's instant.
+ * a graph with no link its written ones alone. The arguments are staged, written only where they
+ * changed; the rest are marked and swept per graph on the reading's instant.
  * The federation types are elements like any other, of origin {@code FEDERATION} in
  * {@code graphitron_type}: this step marks and sweeps them, and {@link MacroExpansion}'s sweep
  * leaves them be. A name an author or the mint holds stays theirs.
@@ -41,7 +42,7 @@ final class FederationVocabulary {
     static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         definitions(dsl, graph, touchedAt);
         directives(dsl, graph, touchedAt);
-        arguments(dsl, graph, touchedAt);
+        arguments(dsl, graph);
         types(dsl, graph, touchedAt);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FEDERATION_VOCABULARY);
     }
@@ -70,14 +71,16 @@ final class FederationVocabulary {
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
     }
 
-    private static void arguments(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    /**
+     * The directives' arguments, staged: an argument the reading states again unchanged is not
+     * written, and one it no longer states goes.
+     */
+    private static void arguments(DSLContext dsl, String graph) {
         var t = GRAPHITRON_DIRECTIVE_ARGUMENT;
-        RuleText.write(dsl, t, t.getPrimaryKey().getFields(),
+        RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
             List.of(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ARGUMENT_NAME, t.ORDINAL, t.TYPE_SDL, t.NAMED_TYPE,
-                t.NON_NULL, t.IS_LIST, t.ITEM_NON_NULL, t.DEFAULT_VALUE_SDL, t.DESCRIPTION,
-                t.TOUCHED_AT),
-            "graphitron", "federation-vocabulary", "graphitron_directive_argument_rule", graph, touchedAt);
-        dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
+                t.NON_NULL, t.IS_LIST, t.ITEM_NON_NULL, t.DEFAULT_VALUE_SDL, t.DESCRIPTION),
+            noCondition(), "graphitron", "federation-vocabulary", "graphitron_directive_argument_rule", graph);
     }
 
     private static void types(DSLContext dsl, String graph, LocalDateTime touchedAt) {

@@ -184,6 +184,76 @@ public final class RuleText {
             .execute();
     }
 
+    /**
+     * Writes the rows {@code rule} yields into {@code target} through a stage table, so a row the
+     * reading states again unchanged is not written at all. The rule's rows go into the session's own
+     * {@code stage_<target>}, emptied first; the target's rows in the graph {@code parameters} binds
+     * first, among those {@code only} admits, that the stage lacks by {@code key} are deleted; and the
+     * stage is merged in, a row updated only where a column outside {@code key} differs and inserted
+     * where it is new. {@code columns} are the target's, which carry no mark, in the rule's select
+     * list's order; {@code parameters} bind {@code ?1} and on as {@link #write} binds them.
+     *
+     * <p>The stage table is created {@code LOCAL TEMPORARY}, so no other session sees it, {@code NOT
+     * PERSISTENT}, so its rows never reach the store's file, and {@code TRANSACTIONAL}, so creating it
+     * commits nothing of the gatherer's open transaction; it is created where the session has none and
+     * never dropped, since dropping a table empties every session's statement cache. It is emptied
+     * with {@code DELETE}, since {@code TRUNCATE} would commit.
+     *
+     * @return the rows deleted, updated and inserted
+     */
+    public static int stage(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                            List<? extends Field<?>> columns, org.jooq.Condition only, String gatherer,
+                            String stage, String rule, Object... parameters) {
+        String path = gatherer + "/" + stage + "/" + rule;
+        String text = templated(filtered(path, of(gatherer, stage, rule)));
+        QueryPart[] values = new QueryPart[parameters.length];
+        for (int i = 0; i < parameters.length; i++) {
+            values[i] = DSL.val(parameters[i]);
+        }
+        if (Boolean.TRUE.equals(dsl.configuration().data(VERIFY_SHAPES))
+                && VERIFIED.add(path + " " + names(columns))) {
+            verify(dsl, path, text, columns, values);
+        }
+        String name = STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT);
+        String staged = dsl.render(DSL.name(name));
+        // The key named, since a name the database picks may be one a store relation's key holds.
+        dsl.execute("create local temporary table if not exists " + staged + " ("
+            + columns.stream().map(c -> dsl.render(DSL.name(c.getName())) + " "
+                + c.getDataType().getCastTypeName(dsl.configuration()))
+                .collect(Collectors.joining(", "))
+            + ", constraint " + dsl.render(DSL.name(name + "_PK")) + " primary key (" + quoted(dsl, key) + "))"
+            + " not persistent transactional");
+        dsl.execute("delete from " + staged);
+        dsl.query("insert into " + staged + " (" + quoted(dsl, columns) + ")\n" + text, values).execute();
+        String table = dsl.render(target);
+        String graph = dsl.render(DSL.name("GRAPH_NAME"));
+        String keyed = key.stream()
+            .map(k -> "s." + dsl.render(DSL.name(k.getName())) + " = t." + dsl.render(DSL.name(k.getName())))
+            .collect(Collectors.joining(" and "));
+        int changed = dsl.query("delete from " + table + " t where t." + graph + " = {0} and {1}"
+                + " and not exists (select 1 from " + staged + " s where " + keyed + ")",
+            DSL.val(parameters[0]), only).execute();
+        var rest = columns.stream().filter(c -> !key.contains(c)).toList();
+        String update = rest.isEmpty() ? "" : " when matched and ("
+            + rest.stream().map(c -> "t." + dsl.render(DSL.name(c.getName())) + " is distinct from s."
+                + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(" or "))
+            + ") then update set "
+            + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s." + dsl.render(DSL.name(c.getName())))
+                .collect(Collectors.joining(", "));
+        changed += dsl.query("merge into " + table + " t using " + staged + " s on (t." + graph + " = {0} and "
+                + keyed + ")" + update + " when not matched then insert (" + quoted(dsl, columns) + ") values ("
+                + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
+                + ")",
+            DSL.val(parameters[0])).execute();
+        return changed;
+    }
+
+    /**
+     * The prefix of a stage table's name: {@code WriteTimes} counts a stage table's statements under
+     * the relation it stages for, and no rows of it.
+     */
+    public static final String STAGE_PREFIX = "STAGE_";
+
     @SuppressWarnings("unchecked")
     private static <T> org.jooq.Condition matching(Field<T> stored, Field<?> rule) {
         Field<T> typed = (Field<T>) rule;

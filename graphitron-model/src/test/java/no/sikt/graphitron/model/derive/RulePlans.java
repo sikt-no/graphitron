@@ -81,13 +81,19 @@ final class RulePlans {
 
     /**
      * How many columns each unique index has, by name: a probe binding all of them is a key lookup,
-     * and one binding fewer, or probing an index that is not unique, reads every row it matches.
+     * and one binding fewer, or probing an index that is not unique, reads every row it matches. A
+     * session's stage tables are no relation of the store, and an index the database named on one may
+     * share its name with a relation's, so only base tables' indexes count.
      */
     static Map<String, Integer> keyWidths(DSLContext dsl) {
         return dsl.fetch("""
                 SELECT c.index_name, COUNT(*) FROM information_schema.index_columns c
                   JOIN information_schema.indexes i
                     ON i.index_schema = c.index_schema AND i.index_name = c.index_name
+                   AND i.table_name = c.table_name
+                  JOIN information_schema.tables t
+                    ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+                   AND t.table_type = 'BASE TABLE'
                  WHERE c.table_schema = 'PUBLIC' AND i.index_type_name IN ('PRIMARY KEY', 'UNIQUE INDEX')
                  GROUP BY c.index_name""")
             .intoMap(r -> r.get(0, String.class), r -> r.get(1, Integer.class));

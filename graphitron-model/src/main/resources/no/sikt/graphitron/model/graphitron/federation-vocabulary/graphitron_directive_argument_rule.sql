@@ -8,7 +8,7 @@ SELECT a.graph_name,
        a.is_list,
        a.item_non_null,
        a.default_value_sdl,
-       a.description, CAST(?2 AS TIMESTAMP) AS touched_at
+       a.description
   FROM graphql_directive_argument a
  WHERE a.graph_name = ?1
 UNION ALL
@@ -23,7 +23,7 @@ SELECT f.graph_name,
        a.is_list,
        a.item_non_null,
        a.default_value_sdl,
-       a.description, CAST(?2 AS TIMESTAMP) AS touched_at
+       a.description
   FROM graphitron_federation_definition f
   JOIN federation_version_directive_argument a
     ON a.source_name = f.source_name AND a.version = f.version AND a.name = f.name

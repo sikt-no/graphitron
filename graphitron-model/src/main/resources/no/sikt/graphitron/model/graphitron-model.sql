@@ -6856,7 +6856,6 @@ CREATE TABLE graphitron_directive_argument (
   item_non_null     BOOLEAN,
   default_value_sdl VARCHAR,
   description       VARCHAR,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, directive_name, argument_name),
   FOREIGN KEY (graph_name, directive_name)
     REFERENCES graphitron_directive (graph_name, directive_name) ON DELETE CASCADE
@@ -6873,7 +6872,6 @@ COMMENT ON COLUMN graphitron_directive_argument.is_list IS 'whether the type is 
 COMMENT ON COLUMN graphitron_directive_argument.item_non_null IS 'whether a list''s innermost item is non-null; NULL where the type is no list';
 COMMENT ON COLUMN graphitron_directive_argument.default_value_sdl IS 'its default as written, NULL where none is declared';
 COMMENT ON COLUMN graphitron_directive_argument.description IS 'its description, NULL where none is written';
-COMMENT ON COLUMN graphitron_directive_argument.touched_at IS 'the reading that last wrote this row, on graphitron_directive''s terms';
 
 CREATE VIEW graphitron_type_federation (graph_name, type_name, coordinate, kind, description) AS
 SELECT f.graph_name, f.local_name, f.local_name, f.kind, d.description
@@ -14124,7 +14122,7 @@ SELECT LOWER(t.table_name), t.table_type, f.prefix, x.relation_name IS NOT NULL
   FROM INFORMATION_SCHEMA.TABLES t
   LEFT JOIN meta_family f ON LEFT(LOWER(t.table_name), CHAR_LENGTH(f.prefix)) = f.prefix
   LEFT JOIN meta_prefixless_relation x ON LOWER(t.table_name) = x.relation_name
- WHERE t.table_schema = 'PUBLIC';
+ WHERE t.table_schema = 'PUBLIC' AND t.table_type IN ('BASE TABLE', 'VIEW');
 COMMENT ON VIEW meta_relation_family IS 'The census that closes the roster: every relation in the schema, its kind, the family whose prefix covers it, and whether an exemption row places it. The one relational answer to which family a relation belongs to: the schema gates, the generated reference and the docs drift guard all read this view rather than re-deriving the match, so two mechanisms of different fidelity can never answer the question differently.';
 -- COMMENT ON COLUMN meta_relation_family.relation_name IS 'the relation''s name as declared, lowercased from the engine''s catalog spelling';
 -- COMMENT ON COLUMN meta_relation_family.relation_type IS 'the engine''s kind for the relation: BASE TABLE or VIEW; both carry comments and columns and both render in the reference, but only base tables additionally carry keys and constraints';

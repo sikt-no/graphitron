@@ -1,5 +1,7 @@
 package no.sikt.graphitron.model.sink;
 
+import no.sikt.graphitron.model.rules.RuleText;
+
 import org.jooq.DSLContext;
 import org.jooq.ExecuteContext;
 import org.jooq.ExecuteListener;
@@ -287,8 +289,16 @@ public final class WriteTimes implements ExecuteListener {
         if (UNCOUNTED.contains(relation)) {
             return;
         }
+        // A stage table's statement is its relation's write, the rule evaluated inside it: its time
+        // counts there, and no row of it, the stage table being no relation of the store.
+        boolean staging = relation.startsWith(RuleText.STAGE_PREFIX);
+        if (staging) {
+            relation = relation.substring(RuleText.STAGE_PREFIX.length());
+        }
         long rows = 0;
-        if (!writes) {
+        if (staging) {
+            rows = 0;
+        } else if (!writes) {
             rows = ctx.result() == null ? 0 : ctx.result().size();
         } else if (ctx.batchRows().length > 0) {
             for (int n : ctx.batchRows()) {

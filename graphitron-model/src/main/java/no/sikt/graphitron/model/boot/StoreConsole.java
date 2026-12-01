@@ -442,11 +442,13 @@ public final class StoreConsole implements AutoCloseable {
 
     /**
      * Every relation of the store's {@code PUBLIC} schema, base tables and views alike. Views are
-     * most of the fact schema and they link and read like tables, so nothing here filters by type.
+     * most of the fact schema and they link and read like tables. A writer's stage table is left
+     * out: it is local to the session that created it, so a link from another connection finds no
+     * such table, and it is no relation of the model.
      */
     private static List<String> relationsOf(Connection storeConnection, int port) {
         String sql = "SELECT table_name FROM information_schema.tables "
-            + "WHERE table_schema = 'PUBLIC' ORDER BY table_name";
+            + "WHERE table_schema = 'PUBLIC' AND table_type IN ('BASE TABLE', 'VIEW') ORDER BY table_name";
         var relations = new ArrayList<String>();
         try (PreparedStatement statement = storeConnection.prepareStatement(sql);
              ResultSet rows = statement.executeQuery()) {

@@ -153,6 +153,7 @@ class GraphKeyedScanGateTest {
                         || !PLANNED.contains(firstWord(sql)) || SHAPE_CHECK.matcher(sql).matches()) {
                         return;
                     }
+                    staged(conn, sql, statements, unplannable);
                     String plan = plan(conn, sql, binds, counts, unplannable);
                     if (plan == null) {
                         return;
@@ -261,6 +262,59 @@ class GraphKeyedScanGateTest {
             .singleElement().extracting(Scan::filtered).isEqualTo(true);
         assertThat(readings.get(6)).as("an index read whose condition names no graph")
             .singleElement().isEqualTo(new Scan("GRAPHITRON_OCCURRENCE_SOURCE_CLAIM", "C", false, true));
+    }
+
+    /** A stage table a statement names, {@code RuleText}'s per-session staging of a relation. */
+    private static final Pattern STAGE = Pattern.compile("\"?(STAGE_\\w+)\"?", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Puts each stage table {@code sql} names into this session as the capture had it before running
+     * {@code sql}: created, emptied and filled by the capture's own statements, with the binds they
+     * ran with. A stage table is local to the session that wrote it, so a replay in another session
+     * has none until its write is replayed too.
+     */
+    private static void staged(Connection conn, String sql, Map<String, List<Object>> statements,
+                               Map<String, String> unplannable) {
+        // A name counts where the capture created a stage table of it; a column may be named alike.
+        var names = new TreeSet<String>();
+        var m = STAGE.matcher(sql);
+        while (m.find()) {
+            String candidate = "create local temporary table if not exists \"" + m.group(1).toUpperCase() + "\"";
+            if (statements.keySet().stream().anyMatch(s -> s.startsWith(candidate))) {
+                names.add(m.group(1).toUpperCase());
+            }
+        }
+        for (String name : names) {
+            String quoted = "\"" + name + "\"";
+            try {
+                for (var e : statements.entrySet()) {
+                    if (e.getKey().startsWith("create local temporary table if not exists " + quoted)) {
+                        try (var s = conn.createStatement()) {
+                            s.execute(e.getKey());
+                        }
+                    }
+                }
+                if (sql.startsWith("insert into " + quoted)) {
+                    continue;
+                }
+                try (var s = conn.createStatement()) {
+                    s.execute("delete from " + quoted);
+                }
+                for (var e : statements.entrySet()) {
+                    if (e.getKey().startsWith("insert into " + quoted)) {
+                        try (var fill = conn.prepareStatement(e.getKey())) {
+                            for (int i = 0; i < e.getValue().size(); i++) {
+                                Object value = e.getValue().get(i);
+                                fill.setObject(i + 1, value instanceof Enum<?> en ? en.name() : value);
+                            }
+                            fill.execute();
+                        }
+                    }
+                }
+            } catch (SQLException e) {
+                unplannable.put(brief(sql), "stage " + name + " not replayed: " + e.getMessage());
+            }
+        }
     }
 
     /** The base tables keyed by graph name. */

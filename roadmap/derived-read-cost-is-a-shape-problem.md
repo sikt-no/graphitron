@@ -1502,6 +1502,17 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
   or failing for any other reason, still fails the goal. A test truncates a store mid-page and
   shows the next capture succeeds with the old file beside it. Seen 2026-11-07, when sakila-example's
   warm store from before a machine restart failed a build every other module of which was green.
+* **A relation is staged, written only where a reading changes it, claimed by C** `open`. A stage
+  writes its rule's rows into a session-local stage table and merges them in, a row updated only
+  where a column differs, and deletes the rows the stage lacks, so an unchanged recapture writes no
+  row and the file gains no superseded page copies (Alf, 2026-11-29). A staged relation carries no
+  `touched_at`; every reader of its mark reads it whole in the same change. The measurements live in
+  R1131's step for it. Relations move a group at a time; `graphitron_directive_argument`, a cheap
+  leaf, moved first and proved the mechanism:
+  * **The element family is staged** `open`. `graphitron_element` and its subtypes, the supertype
+    derived from the staged subtypes as fact-model.adoc orders it.
+  * **The occurrence family is staged** `open`. The per-depth writers, with their readers' mark
+    filters, about 30 sites.
 
 ### A signature's type is a fact about the position that writes it `open`
 
