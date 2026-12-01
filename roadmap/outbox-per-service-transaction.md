@@ -125,3 +125,18 @@ This is also the seam R1129's transaction-start hook would use: a begin phase be
   * a service that writes outside a transaction commits its row with no message and logs the warning once;
   * off the owned path the message is written after the service returns, as today (`offTheOwnedPath_aServiceControlledField_writesItsMessageAtOnce_afterItsServiceReturned` kept, its `$result` key dropped).
 * **Retirement**: the retired names gone from main and test sources (grep at the Done gate).
+
+## Reviewer findings
+
+### Round 1 (Spec → Ready, 2026-12-01): request revisions
+
+The goal is clear and reachable. Every symbol, relation, fixture and test the spec names exists as named, and the provider seam is the right one to extend. The `scopes.size() == 1` test holds in dev mode too, because a service-controlled field's acquisition only turns autocommit off and pushes no scope. `outbox` → `occurrence-producers` is declared in `meta_stage_dependency`. One gap fails question 2: as written, the `$result` refusal cannot fire for the case it exists for.
+
+**Question 2: the `$result` refusal is planned in the wrong rule.** Store § third bullet puts the refusal in `outbox_unkeyed`, the CTE shared by `graphitron_outbox_entry_defect_pair_rule.sql` and `graphitron_outbox_entry_defect_rule.sql`. But `outbox_unkeyed` admits only entries with `NOT EXISTS (... graphitron_outbox_key ...)`, meaning entries the key rule did not resolve. `graphitron_outbox_key_rule.sql`'s service-value arm (the `UNION ALL` branch "A $result over a service's returned value", `WHERE ... m.outcome = 'SUCCESS'`) resolves a well-formed `$result` or `$result.<member>` on every `SUCCESS` message of a `SERVICE` producer, service-controlled ones included. Two consequences follow. A carriable `$result` on a `SERVICE_COMMIT` message gets a `graphitron_outbox_key` row, never reaches `outbox_unkeyed`, and raises no defect. And the key then reaches `OutboxEmitter.renderService`, which the plan has dropping its `result` parameter for exactly these rows. Today `ERROR` stays out of that arm through `m.outcome = 'SUCCESS'`, and that exclusion is what lets the defect rule's `ERROR` + `$result` arm see the entry.
+
+What would satisfy it: add the key rule to Store. Its service `$result` arm (and the DML `$result` arms, if `written_in` is meant to be checked independently of producer kind) stops resolving when `m.written_in = 'SERVICE_COMMIT'`, so the entry falls into `outbox_unkeyed` and the new `CASE` arm names it. Then restate the `outbox_unkeyed` bullet to match: `$result` is already in the defect rule's `WHERE`, and `$result.%` needs the new `written_in` disjunct because `rl.key_name` is only set for a path that lands. The planned fact document (`$result` and `$result.<member>` refused on a service-controlled `SUCCESS` message) pins exactly this, so the Tests section needs no change.
+
+**Non-blocking.**
+
+* The wrapper sketch's escape-hatch arm opens `dsl.transaction(...)` directly. `OwnedScopeSeamGuardTest` refuses any emitted transaction not rendered through `OwnedScope.transactionResult`, so the implementer keeps today's `OwnedScope.transactionResult(outbox.provider(), "dsl")`. The sketch says names are the implementer's, so this is a note, not a finding.
+* The autocommit warning keys on `ExecuteContext.type()` being `WRITE` or `BATCH`. Before relying on that, confirm how jOOQ 3.20 classifies an `insertInto(...).returning(...).fetch()`, which is a `ResultQuery`. If it reports `READ`, the warning misses the most common service write shape. That belongs in `outbox.adoc`'s list of what the check cannot see, or the check should also look at the rendered statement.
