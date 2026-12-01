@@ -1837,19 +1837,6 @@ the store is not, each emitter's query being its own.
 * **The node id encoder is not planned** `open`. It renders from the store already and is written
   straight from it, as `FixedRuntimeEmitter`'s classes are, and `GlobalUnitKind.NODE_ID_ENCODER`
   goes, with `PlanCompileGraph`'s edge to it.
-* **`Query.node` and `_entities` each read their own query, claimed by C** `open`. Node resolution and entity
-  resolution are separate lookups with a query each against the store (ruled 2026-11-12, in
-  `fact-model.adoc`). `Query.node` reads the nodes off `graphitron_node`, filtered to those whose
-  `id` binds `NODE_ID`, with their type ids and key columns; `EntityKeyQuery`'s alternatives become
-  exactly the type's `@key` applications, so its prepended node id alternative and the resolvable-node
-  disjunct in its entity selection go, as does the matching prepend in `EntityResolutionBuilder`. A
-  key whose field binds the node id still decodes as `Query.node` does; today the two stay apart only
-  because a synthesised key covers every federated node, which this makes a matter of shape. Which argument a node fetcher decodes is stated, by name as Relay has it (Alf, 2026-11-19): `graphitron_occurrence_producer_node`, a subtype of its producer that the `NODE` taken row and the implicit node id rule read, so `Query.node`'s `id` is no longer also compared as a filter's node id, and a fetcher with no `id` (`ids` for a list) is `NODE_FETCHER_WITHOUT_ID`. The fetcher still spells the two names; it reads the row when it renders from a node query.
-  `EntityKeyQuery` also decides in its own query what is an entity, an object type with a `@key`
-  application or a resolvable node whose id binds `NODE_ID`; once its alternatives are exactly the
-  `@key` applications, that is a stored fact both queries read.
-  * **The dispatch's read emitters render from a plain keyed read** `open`. `EntityLoaders`, `HandleMethodBody` and `SelectMethodBody` take `EntityKeyQuery`'s entities, so a node query cannot render its own reads through them; they take a value of the type, its table, key columns and tenant position instead, with nothing changing, proven by the execution tests, `VoucherAcceptExecutionTest` among them.
-  * **`Query.node` renders its own unit from a node query** `blocked`, on "The dispatch's read emitters render from a plain keyed read". Its own loads and tenant routing, planned from the node query; then `EntityKeyQuery`'s prepend, its resolvable-node disjunct and the walk's prepend go together. The node query itself, the type-id map rendered from it on the node fetcher and the removal of `typenameForTypeId` were R1146's (Filip, 2026-11-20) and landed with it at `a2e24973`: the fetcher judges each id against `NodeQuery`, read off `graphitron_node_served_by_id`, and `typenameForTypeId` is gone. This node starts from that node query and does not write a second one.
 * **The facade, dev executor, registrations and schema class read the store** `open`.
   `GraphitronFacadeGenerator`, `GraphitronDevExecutorGenerator`, `FetcherRegistrationsEmitter` and
   `GraphitronSchemaClassGenerator` take roots, nodes, scalars, error types and entities from the
@@ -2490,13 +2477,23 @@ real failure look like noise. The LSP test JVM crash seen once is in the two
 Neither resolver may depend on the other (Alf, 2026-12-01; `code-generation-triggers.adoc`): _entities
 reads the entity key facts and a node id key's decode, `Query.node` reads `graphitron_node_served_by_id`,
 and the one link is the minted `@key(fields: "id")` of a resolvable node in a federation-linked graph.
+Node resolution and entity resolution are separate lookups with a query each (ruled 2026-11-12, in
+`fact-model.adoc`). The node query, the type-id map rendered from it on the node fetcher and the
+removal of `typenameForTypeId` were R1146's (Filip, 2026-11-20) and landed at `a2e24973`: the fetcher
+judges each id against `NodeQuery`. Which argument a node fetcher decodes is stated, by name as Relay
+has it (Alf, 2026-11-19): `graphitron_occurrence_producer_node`; the fetcher still spells the two
+names and reads the row once it renders from the node query.
 
-* **`Query.node` selects through a path of its own** `open`. `QueryNodeFetcher` decodes each id against
-  its served node's key columns and selects by them, batched per type and routed per tenant, reading
-  only the node facts, where it now hands a representation to `EntityFetcherDispatch`.
+* **A served node whose key lacks its table's tenant column is a store defect, claimed by D** `open`. The walk refuses
+  it today in `TenantBindingIndex.classifyNodeDispatch`; the store states it as a defect at the `@node`,
+  with the walk's message, so a `Query.node` read from the store never meets a scoped table with no tenant
+  position.
+
+* **`Query.node` selects through a path of its own** `blocked`,
+  on "A served node whose key lacks its table's tenant column is a store defect, claimed by D". An emitter in `emit` decodes each id against its served node's key columns and selects by them, batched per type and routed per tenant by the key's tenant position, reading only `NodeQuery`, widened with the node's table, key columns and tenant position, where `QueryNodeFetcher` now hands a representation to `EntityFetcherDispatch`; `QueryNodeFetcherClassGenerator` goes. This node starts from that node query and does not write a second one.
 * **The entity query reads entity facts alone** `blocked`,
-  on "`Query.node` selects through a path of its own". `EntityKeyQuery`'s rows are the table types an entity key states, with no
-  `graphitron_node_served_by_id` in its driver and no node id alternative synthesised for a served node.
+  on "`Query.node` selects through a path of its own". `EntityKeyQuery`'s rows are the table types an entity key states and its alternatives exactly their `@key` applications, with no
+  `graphitron_node_served_by_id` in its driver and no node id alternative synthesised for a served node; what is an entity is then a stored fact.
 * **The walk's entities are the keyed types alone** `blocked`,
   on "`Query.node` selects through a path of its own". `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
   its node id alternative, and `Query.node`'s tenant routing no longer comes from `EntityTenantRouting`.
