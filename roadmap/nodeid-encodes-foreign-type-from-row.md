@@ -1,7 +1,7 @@
 ---
 id: R1220
 title: "@nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 4
 theme: nodeid
@@ -51,6 +51,22 @@ The need comes from FS's `hendelseslogg` (sikt-no/graphitron#587): it records ev
 - A fact document with a `@table` type holding such a field, pinning the captured entry (`typeId`, the key-column entries), the `FOREIGN_NODE_ID` claim, and the two binding relations with their resolved columns; the refusals of step 5 as defect rows, `COLUMN_UNRESOLVED` at the written element.
 - A unit test that compiles the generated encoder and calls the foreign helper, checking it returns the bytes the local helper returns over the same typeId and values; `NodeIdEncoderQueryTest` extended for the foreign rows.
 - An execution test: the field returns exactly the id a node of that `typeId` and key encodes to (compared with the encoder's output for a local node over the same key values), `null` when a key column is `null`, and one value per row of a list without an extra query.
+
+## Implementation handover
+
+Implemented in `feat(R1220)` (ec3a5e6) with Alf's two rulings recorded in `docs` (182fe42); verification build green on the tree pushed, the last trunk move carried forward (disjoint files, R1212's emitter).
+
+What the principles-architect raised before handover, and what was done:
+
+- One store read served the encoder and the walk, folded in Java. Split: `NodeIdEncoderQuery.readForeignShapes` drives one row per typeId and key shape in SQL; `readForeign` one row per declared field.
+- The keyColumns `COLUMN_UNRESOLVED` re-derived the resolution. It now reports where the stage wrote no binding, and the walk refuses a `typeId:` it was handed no binding for rather than reading it as a bare `@nodeId`.
+- The foreign form was a nullable `type_id` beside `node_type_ref`, read by `IS NULL`. Alf ruled the two forms are two assertions: `graphitron_ast_foreign_node_id_entry` of its own, both forms written being two claims and their `CLAIMS_CONFLICT`.
+- A skip list in six filter arms kept a refused foreign argument from drawing `COLUMN_UNRESOLVED` too. Alf ruled a second defect is acceptable where suppressing it costs substantial complexity; the skip list is gone, the second finding stands.
+- Not changed: the column rule joins the need's landing by the spelled `bound`, as every occurrence relation does.
+
+Bridges the flip deletes, the fetcher still being classified: the branch in `FieldBuilder.classifyChildFieldOnTableType`, `BuildContext.foreignNodeIds`, and the `GraphitronSchemaBuilder.buildBundle` overload carrying it. No new leaf, `HelperRef` variant or compaction arm.
+
+The claim arms are stated twice, in `graphitron_binding_claim_rule.sql` and `graphitron_claim_binding_rule.sql`, as R876 left every claim arm; a reviewer should check they agree.
 
 ## Plan amendments at take-up
 
