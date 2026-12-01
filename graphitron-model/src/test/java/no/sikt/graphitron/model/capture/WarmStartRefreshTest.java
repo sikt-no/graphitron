@@ -41,6 +41,7 @@ import java.util.zip.ZipOutputStream;
 import static no.sikt.graphitron.model.test.TestRunContext.JOOQ_PACKAGE;
 import no.sikt.graphitron.model.test.TestRunContext;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_EXTENSION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
@@ -254,6 +255,51 @@ class WarmStartRefreshTest {
             assertThat(capture.getAsInt()).as("a changed output package analyses again").isPositive();
             assertThat(capture.getAsInt()).as("and its stamp is the one compared next time").isZero();
             assertThat(unsampled).as("a table analysed over every row it holds rather than a sample").isEmpty();
+            return null;
+        });
+    }
+
+    /**
+     * A recapture finding the graph's configuration as its classes were derived under, and no entry
+     * read since, leaves the graph's classes as they are. An entry read since rewrites them, whichever
+     * graph's capture read it, the entry being the store's; so do the entries reordered, the order
+     * being the graph's and deciding which entry's copy of a name the graph sees.
+     *
+     * <p>A mixed key, the test reading one graph under two orders of its classpath. Another graph's
+     * reading of an entry is stood in for by moving the entry's {@code read_at}, which is all such a
+     * reading leaves that this graph's capture reads.
+     */
+    @Test
+    @DisplayName("an unchanged recapture rewrites no graph class; an entry read since, or a reordered classpath, rewrites them")
+    void anUnchangedRecaptureLeavesTheGraphsClasses() {
+        var jooq = new CatalogInput(JOOQ_PACKAGE, TestRunContext.of().codegenLoader());
+        var catalog = no.sikt.graphitron.model.test.ClasspathCorpus.catalog();
+        var service = no.sikt.graphitron.model.test.ClasspathCorpus.service();
+        FACTS.lendMixed("graph-class-order", jooq, lent -> {
+            CapturedStore.writeSource(lent.directory(), SDL);
+            var corpus = CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq);
+            var graph = new GraphIdentity(lent.graphName(), lent.directory());
+            var g = CODE_GRAPH_CLASS;
+            java.util.function.Function<List<ClasspathEntry>, Integer> rewritten = classpath -> {
+                var readAt = now();
+                ModelCapture.capture(lent.dsl(), graph, corpus, classpath, CapturedStore.loaderOf(jooq), readAt);
+                return lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName()).and(g.TOUCHED_AT.eq(readAt)));
+            };
+            int cold = rewritten.apply(List.of(catalog, service));
+            assertThat(cold).as("the cold capture writes the graph's classes").isPositive();
+            assertThat(rewritten.apply(List.of(catalog, service)))
+                .as("the same entries in the same order rewrite none").isZero();
+            assertThat(lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName())))
+                .as("and keep every one").isEqualTo(cold);
+            lent.dsl().update(STORE_SOURCE).set(STORE_SOURCE.READ_AT, now())
+                .where(STORE_SOURCE.SOURCE_NAME.eq(service.path().toString()))
+                .execute();
+            assertThat(rewritten.apply(List.of(catalog, service)))
+                .as("an entry read since, by any graph's capture, rewrites them").isEqualTo(cold);
+            assertThat(rewritten.apply(List.of(catalog, service)))
+                .as("and the next recapture rewrites none again").isZero();
+            assertThat(rewritten.apply(List.of(service, catalog)))
+                .as("the same entries in another order rewrite them").isEqualTo(cold);
             return null;
         });
     }

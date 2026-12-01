@@ -8,13 +8,18 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_DECLARED_SUPERTYPE;
 import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS_READING;
 import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS_RULE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
+import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.jooq.impl.DSL.any;
 import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.select;
+import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.val;
 import static org.jooq.impl.DSL.when;
 
@@ -27,9 +32,11 @@ import static org.jooq.impl.DSL.when;
  * graph sees is a question about the graph, answered here once from the graph's entries and their
  * positions, which the gatherers this one depends on have already written.
  *
- * <p>Run on every capture of the graph and never skipped because no entry changed: the order is the
- * graph's, and a winning entry leaving hands its names to the next entry declaring them, which no
- * reading of the remaining entries would notice. Marked and swept: every row the rule computes is
+ * <p>Run on every capture of the graph whose configuration, its classpath in order among it, is not
+ * the one {@code code_graph_class_reading} says the rows were derived under, or one of whose entries
+ * was read since, by this graph's capture or another's: the order is the graph's, and a winning entry
+ * leaving hands its names to the next entry declaring them, which no reading of the remaining entries
+ * would notice. Any other capture leaves the rows as they are. Marked and swept: every row the rule computes is
  * written or touched with the reading's instant, the declaring entry updated where it moved, and the
  * graph's rows carrying any other instant are names no entry declares any longer.
  *
@@ -56,6 +63,17 @@ public final class GraphClasses {
 
     /** Marks every name the graph's classpath declares, then sweeps the graph's names it did not. */
     public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+        // A reading for no graph is the classpath census alone: there is no graph whose classes to
+        // state, and no reading of them to record.
+        if (graph == null) {
+            return;
+        }
+        var g = STORE_GRAPH;
+        String configuration = dsl.select(g.CONFIGURATION_STAMP).from(g)
+            .where(g.GRAPH_NAME.eq(graph)).fetchOne(g.CONFIGURATION_STAMP);
+        if (derivedFrom(dsl, graph, configuration)) {
+            return;
+        }
         var target = CODE_GRAPH_CLASS;
         var rule = CODE_GRAPH_CLASS_RULE;
         // Each row written once, as no record: the reachabilities below raise the records and the
@@ -79,6 +97,33 @@ public final class GraphClasses {
             .and(target.TOUCHED_AT.ne(touchedAt))
             .execute();
         jooqRecords(dsl, graph);
+        var r = CODE_GRAPH_CLASS_READING;
+        dsl.deleteFrom(r).where(r.GRAPH_NAME.eq(graph)).execute();
+        dsl.insertInto(r, r.GRAPH_NAME, r.CONFIGURATION_STAMP, r.DERIVED_AT)
+            .values(graph, configuration, touchedAt)
+            .execute();
+    }
+
+    /**
+     * Whether the graph's rows were derived under {@code configuration} and no entry the graph claims
+     * was read since. An entry is read by whichever graph's capture found it changed, and its
+     * {@code store_source.read_at} moves then, so a reading by another graph counts as surely as this
+     * one's. The configuration's stamp is committed before this gatherer runs, so a capture stopped
+     * in between leaves a stamp the record does not hold, and the next one derives.
+     */
+    private static boolean derivedFrom(DSLContext dsl, String graph, String configuration) {
+        var r = CODE_GRAPH_CLASS_READING;
+        var record = dsl.selectFrom(r).where(r.GRAPH_NAME.eq(graph)).fetchOne();
+        if (configuration == null || record == null
+                || !configuration.equals(record.getConfigurationStamp())) {
+            return false;
+        }
+        var m = STORE_GRAPH_SOURCE;
+        var s = STORE_SOURCE;
+        return !dsl.fetchExists(selectOne().from(m)
+            .join(s).on(s.SOURCE_NAME.eq(m.SOURCE_NAME))
+            .where(m.GRAPH_NAME.eq(graph))
+            .and(s.READ_AT.gt(record.getDerivedAt())));
     }
 
     /**

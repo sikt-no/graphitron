@@ -92,8 +92,10 @@ public final class ClasspathSourceCapture {
          * them and are outside every sweep this reading performs, a sweep being scoped to the
          * entries it read.
          *
-         * <p>Per graph, not per entry: the same jar read by two graphs is unchanged for whichever
-         * of them last transcribed these bytes and changed for the other.
+         * <p>The store's answer, not the graph's: the entry's rows are every graph's, so a jar
+         * another graph's capture transcribed is unchanged here too. A graph's own derivations
+         * over the entry are therefore not vouched for by it; they keep a record of what they
+         * were derived from.
          */
         record Unchanged(String sourceName) implements ClasspathSource {}
     }

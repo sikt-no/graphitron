@@ -69,11 +69,11 @@ class GraphKeyedScanGateTest {
     private static final Set<String> PLANNED = Set.of("SELECT", "WITH", "INSERT", "MERGE", "UPDATE", "DELETE");
 
     /**
-     * H2's SQL states for a unique or primary key violation and for a foreign key one: what a
-     * statement meets when the warm store already holds the rows it wrote, or still holds rows its
-     * capture had removed first.
+     * H2's SQL states for a unique or primary key violation and for the two foreign key ones: what a
+     * statement meets when the warm store already holds the rows it wrote, still holds rows its
+     * capture had removed first, or no longer holds a parent a later capture of its graph removed.
      */
-    private static final Set<String> KEY_CONFLICTS = Set.of("23505", "23503");
+    private static final Set<String> KEY_CONFLICTS = Set.of("23505", "23503", "23506");
 
     /**
      * A read of a graph-keyed table no index confines to one graph: a full scan, {@code filtered}

@@ -5761,7 +5761,7 @@ COMMENT ON COLUMN code_graph_class.class_name IS 'the fully-qualified binary nam
 COMMENT ON COLUMN code_graph_class.source_name IS 'the entry whose copy the graph sees: of the graph''s entries declaring the name, the one with the lowest store_graph_dependency.position, as the JVM would load it. An entry the graph claims without a position, a capture handed no build classpath being the case, stands after every positioned entry, and two of those are ordered by name. Not part of the key, which is the point: a reader joining code_ rows on this column and the class name reads one copy, where joining through store_graph_source reads every entry''s';
 COMMENT ON COLUMN code_graph_class.is_jooq_record IS 'whether the class is, itself counting, an org.jooq.Record through any number of extends and implements clauses, read over code_class_declared_supertype for the copy each name resolves to here: TRUE where the chain reaches org.jooq.Record, FALSE where every name the chain reaches is a class the graph reads or a java. name and none of them is the record, NULL where the chain reaches a name the graph reads no class of, which unread_supertype_name gives. A java. name counts as read and as no record without a row: the JVM defines a class in a java. package only from the platform, and the platform cannot depend on jOOQ, so the chain is complete there and FALSE is a fact rather than a guess. NULL is refused where a producer hands such a class over, CLASS_SUPERTYPE_NOT_READ, since whether its fields are read through the Record API or by getters is then unknown. A member rule reads it because a jOOQ record is read through the Record API and never by its getters. Written by the graph-classes stage after the names resolve, by reachability anchored at org.jooq.Record and at the unread names and grown downward over the graph''s edges until a round changes nothing, never by an all-pairs closure';
 COMMENT ON COLUMN code_graph_class.unread_supertype_name IS 'where is_jooq_record is NULL, the least by name of the supertype names the class''s chain reaches that the graph reads no class of and that are no java. name: what the jar the graph is captured against lacks. NULL wherever is_jooq_record is not';
-COMMENT ON COLUMN code_graph_class.touched_at IS 'when the reading that last wrote this row ran. Every capture of the graph rewrites the whole partition and deletes the graph''s rows carrying another instant, never skipping it because no entry changed: the order is the graph''s and can move under unchanged entries, and a winning entry leaving hands its names to the next entry declaring them';
+COMMENT ON COLUMN code_graph_class.touched_at IS 'when the reading that last wrote this row ran. Every capture of the graph whose configuration moved, or one of whose entries was read since by any graph''s capture, rewrites the whole partition and deletes the graph''s rows carrying another instant: the order is the graph''s and can move under unchanged entries, and a winning entry leaving hands its names to the next entry declaring them. Any other capture leaves the partition as it is, code_graph_class_reading saying what it was derived from';
 CREATE INDEX code_graph_class_graph_source_ix ON code_graph_class (graph_name, source_name, class_name);
 COMMENT ON INDEX code_graph_class_graph_source_ix IS 'Serves a type backing''s member hop, which reads the class a graph resolves by its source and name.';
 
@@ -5786,6 +5786,18 @@ COMMENT ON VIEW code_graph_class_rule IS 'One row the graph class rule computes,
 -- COMMENT ON COLUMN code_graph_class_rule.graph_name IS 'the graph_name of a row of this rule, which the stage writes into code_graph_class.graph_name';
 -- COMMENT ON COLUMN code_graph_class_rule.class_name IS 'the class_name of a row of this rule, which the stage writes into code_graph_class.class_name';
 -- COMMENT ON COLUMN code_graph_class_rule.source_name IS 'the source_name of a row of this rule, which the stage writes into code_graph_class.source_name';
+
+CREATE TABLE code_graph_class_reading (
+  graph_name          VARCHAR   NOT NULL,
+  configuration_stamp VARCHAR,
+  derived_at          TIMESTAMP NOT NULL,
+  PRIMARY KEY (graph_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE code_graph_class_reading IS 'The configuration a graph''s class rows were last derived under, and when: one row per graph. For example the sakila example graph, derived at its last capture under the stamp of its configuration and ordered classpath, which a recapture finding both unchanged leaves as it is.';
+COMMENT ON COLUMN code_graph_class_reading.graph_name IS 'the graph, a store_graph key';
+COMMENT ON COLUMN code_graph_class_reading.configuration_stamp IS 'store_graph.configuration_stamp as it stood when the rows were derived, the classpath in order among what it stamps. NULL where the graph had none, a capture run without its configuration, which no later capture takes as unchanged';
+COMMENT ON COLUMN code_graph_class_reading.derived_at IS 'the instant of the reading that derived them; an entry the graph claims whose store_source.read_at is later was read since, by this graph''s capture or another''s, and the next capture derives again';
 
 CREATE TABLE code_type (
   source_name  VARCHAR NOT NULL,
@@ -14563,6 +14575,7 @@ INSERT INTO meta_stage_write VALUES
   ('tenant-columns', 'graphitron_tenant_column'),
   ('tenant-columns', 'graphitron_tenant_fan_out_key'),
   ('graph-classes', 'code_graph_class'),
+  ('graph-classes', 'code_graph_class_reading'),
   ('call-parameter-tables', 'graphitron_call_parameter_table');
 
 -- The earlier stages each stage whose rule is a file of its own reads from. A stage whose rule is still
@@ -15854,6 +15867,9 @@ INSERT INTO meta_grain VALUES
   ('class-supertype',
    'one supertype one class''s own classfile names',
    'source_name, class_name, supertype_name', 'classpath'),
+  ('graph-classpath',
+   'one graph''s classpath, as its class names resolve',
+   'graph_name', 'classpath'),
   ('class-constructor',
    'one public constructor of one class, overloads told apart by descriptor',
    'source_name, class_name, descriptor', 'classpath'),
@@ -18093,6 +18109,10 @@ INSERT INTO meta_relation VALUES
    'One row the graph class rule computes, in the shape code_graph_class stores: the rule itself, evaluated on demand rather than read off disk.',
    'For example the code gatherer''s graph-classes stage inserts this view''s rows for one graph into code_graph_class, which is the name every reader spells.',
    'The rule, kept in the catalog rather than in the step that runs it, on graphitron_field_target''s rule''s terms, so the stage and the rule can be compared row for row on every fact document.'),
+  ('code_graph_class_reading', 'graph-classpath', 'code',
+   'The configuration a graph''s class rows were last derived under, and when: one row per graph.',
+   'For example the sakila example graph, derived at its last capture under the stamp of its configuration and ordered classpath, which a recapture finding both unchanged leaves as it is.',
+   'The graph-classes stage rewrites a graph''s whole partition, and most captures change nothing it reads: the graph''s configuration and the entries its classes resolve among. An entry is the store''s, read by whichever graph''s capture found it changed, so whether this graph''s rows still hold is not something its own reading can say; this record says what they were derived from, compared by a join with the configuration stamp and with store_source.read_at, and written in the gatherer''s transaction with the rows it vouches for.'),
   ('code_class_declared_supertype', 'class-supertype', 'code',
    'One supertype a class''s own classfile names, and the clause it names it in: one row per class and supertype.',
    'For example a generated LanguageRecord naming org.jooq.impl.UpdatableRecordImpl in its extends clause, beside a consumer''s FilmService naming nothing, java.lang.Object being left out.',

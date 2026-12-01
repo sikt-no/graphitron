@@ -451,10 +451,11 @@ class FactSchemaGateTest {
      * key-freedom. For {@code code_} the argument is the sharing itself: what a classpath entry
      * declares is true of the entry whoever reads it, so a second graph reading the same entry
      * reads the same rows rather than a copy of them, and a reading replaces the rows of the
-     * entries it read and no others. The one graph-keyed relation in the family is
+     * entries it read and no others. The graph-keyed relations in the family are
      * {@code code_graph_class}, which class a graph's name resolves to: a question about the graph's
      * classpath order rather than about any entry, so it leads with {@code graph_name}, written by
-     * the code gatherer's anchor stage over the entry rows.
+     * the code gatherer's anchor stage over the entry rows; and {@code code_graph_class_reading},
+     * the reading those rows were derived under, on the same terms.
      * {@code federation_} leads with {@code source_name} on the same terms: the federation library
      * is one source every graph claims, and what it supports is true of it whoever reads it.
      * {@code java_} partitions by source too, at the grain its refresh runs at, and its dimension
@@ -493,7 +494,7 @@ class FactSchemaGateTest {
                 }
                 continue;
             }
-            if ("code_graph_class".equals(table)) {
+            if ("code_graph_class".equals(table) || "code_graph_class_reading".equals(table)) {
                 expected = "graph_name";
             } else if (table.startsWith("sql_")
                 || table.startsWith("code_")

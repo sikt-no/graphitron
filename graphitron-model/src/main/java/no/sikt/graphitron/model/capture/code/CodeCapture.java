@@ -134,8 +134,9 @@ public final class CodeCapture {
         Progress.started(dsl, reading.graph(), GATHERER);
         dsl.transaction(tx -> {
             gather(tx.dsl(), reading, loader, touchedAt);
-            // Whatever the reading re-read or skipped: what the graph sees is a function of its
-            // entries' order as well as of their rows, and the order is the graph's own.
+            // Each stage asks the store whether what it derived from has moved: an entry is the
+            // store's, read by whichever graph's capture found it changed, and the order is the
+            // graph's.
             AnchorStage.runAll(tx.dsl(), reading.graph(), touchedAt, STAGES);
         });
         Progress.completed(dsl, reading.graph(), GATHERER);
