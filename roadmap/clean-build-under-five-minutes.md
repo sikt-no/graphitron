@@ -909,6 +909,45 @@ parallelises a module's tests is priced against that before it is tried.
       came first (step 28, and `code_graph_class` written once); the size is to be measured again
       at H2's default retention before this is weighed again.
 
+33. **A test reading a captured graph takes no part in the population's store lock, and the model
+    module waits on the warm, not the lock.** Done 2026-11-30, at `cba2d4e939`. `Shard.ensure` took
+    the store's fair lock before looking whether its graph was captured, and `Shard.reader()` took it
+    to mint a reader, so a read could queue behind the warm's capture of another graph. Both now
+    look first and take the lock only to capture or boot. One JFR test-phase run each, quiet
+    machine, `mvn test -T 1C -pl graphitron-model,graphitron`:
+    - before (`f6d62a9314`): model 23:03, graphitron 10:32; after: model 21:27, graphitron 11:20.
+    - What the model fork's workers wait on, after: 2,748 thread-seconds in `FactGraphs.warm`, the
+      four population-wide classes each waiting for the whole warm (`FactExpectationTest` 975 s,
+      `CapturedGraphInvariantsTest` 586, `DetailRuleAgreementTest` 580, `StageAnswerAgreementTest`
+      576), against 80 s on the store lock. The 3,000-odd seconds parked on the fair lock were the
+      warm's own pool threads, one per store for every concurrent `warm()` call, waiting on each
+      other, and about 100 s H2's `MVStore` lock in compaction; none of it held a worker.
+    - So the module's critical path is the warm: the main store capturing about 450 documents in
+      series. Step 31 shortened it; more stores per catalog is the next lever, bounded by heap
+      (step 34).
+
+34. **Two stores a catalog, priced.** Measured 2026-12-01 at `cba2d4e939`: graphitron-model's test
+    phase alone, one pass of four arms in order on a quiet machine, every JVM recorded, all green
+    (746 tests each), no `OutOfMemoryError`. The heap is the model fork's `-Xmx`, the stores are
+    `graphitron.populationShards`, the cache is `graphitron.populationCacheSize`; the wait is the
+    test workers' parked time in `FactGraphs.warm`, the four population-wide classes waiting for the
+    warm.
+    - A, 4 GB, one store a catalog at 1,024 statements (today): 21:01; 81 full collections (76 s),
+      the heap at its ceiling; waiting on the warm 2,528 s.
+    - B, 4 GB, two stores at 512 each: 27:39; 232 full collections (239 s), at the ceiling; waiting
+      3,983 s. Two stores do not fit 4 GB even with half the statement cache each.
+    - C, 6 GB, one store at 1,024: 17:53; 4 full collections (5 s); waiting 2,077 s. Heap headroom
+      alone, step 30's lever (4), is worth about three minutes.
+    - D, 6 GB, two stores at 1,024: 13:15; 52 full collections (66 s), at the 6 GB ceiling; waiting
+      884 s. Step 30's lever (1) by its first route: 37% off the module, wanting a little more than
+      6 GB to run without full collections.
+    - So there is no gain from more stores inside 4 GB, and at 6 GB the module goes 21:01 to 13:15 at
+      the ceiling. The second route, parallel captures in one store, shares the store but not the
+      per-writer statement cache: H2 keeps the cache per session, so each writer carries its own
+      (about 475 MB at 1,024 statements), and the route saves only what two stores duplicate, about
+      54 MB of parsed views, the page cache and the shared source rows. Whether a test fork may have
+      more than 4 GB is Alf's question, and it decides either route.
+
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
 session on the database, the writer's included. The model suite runs it four times, so it costs the

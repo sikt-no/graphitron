@@ -2147,48 +2147,49 @@ The call order already follows it; what is left is a gate that holds it and the 
 
 A capture is no longer all-or-nothing across gatherers: each gatherer's family is consistent on its
 own commit, and a later gatherer's failure leaves the earlier ones' facts in place (Alf, 2026-11-27,
-`fact-model.adoc` § Ownership). Today one transaction spans the pass, so a gatherer cannot analyse
-what it wrote before the next plans, and every row the gatherers share is held until the last one
-commits. That second cost is what made parallel captures in one store fail on `store_source`; the
-read-before-write fix there is the symptom's, and this branch is the structure behind it. What it
-unblocks: statistics per gatherer, an `ANALYZE` after each over what it wrote; shared source rows
-held no longer than one gatherer's write; parallel captures in one store; and so the test
+`fact-model.adoc` § Ownership). The capture already runs that way: no transaction spans the pass,
+each gatherer commits its own (`CaptureCommitsAsItGoesTest`), and a read of a graph mid-capture or
+after a failed one answers that rather than reading it. What is left is statistics per gatherer, an
+`ANALYZE` after each over what it wrote, where `ModelCapture` analyses twice, before and after the
+derivations; and the shared rows a gatherer still holds through its own long transaction, which is
+what makes parallel captures in one store fail on `store_source` and so blocks the test
 population's move to fewer stores (R1131 step 22).
 
 * **The warm dev loop and the sweeps read a store mid-capture** `open`. Each states what it sees
   between two gatherers' commits, and whether it waits on `store_graph_progress` or reads what is there.
-* **A reader refuses a graph still being captured** `open`. A reader never reads a graph between
-  two gatherers' commits (Alf, 2026-11-28), and how (Alf, 2026-11-30): the schema is parsed before
-  any gatherer commits, so a document that will not parse writes only its problems and begins no
-  capture; a capture that stops past the parse leaves its capture row of `store_graph_progress`
-  unfinished, and `StoreReader`'s read of that graph answers with one sealed `StoreAnswer` variant,
-  an unfinished capture carrying its last start, last completion and the gatherer it stopped at,
-  read in the same snapshot. Every graph-scoped read goes through that door, the store-wide door
-  renamed to say so and a census test holding the graph-scoped reads to the guard. The LSP and MCP
-  answer "graph is being captured" and keep what they last showed. "It should be trivial to have a
-  broken capture report a failure state instead of just a missing stage completion. We shouldn't
-  leave the database in an inconsistent state." (Alf, 2026-11-30). Asked whether he meant a capture
-  that is atomic as a whole, he answered (Alf, 2026-12-01): "I mean that we should know if a capture
-  is running and if the last capture completed. If it didn't, we should know how far it came." So a
-  capture is not atomic; the store states whether one is running, whether the last completed, and
-  how far one that did not came, by its gatherers' progress and its failure row. A capture that
-  throws past the parse records when it
-  failed, the gatherer that was running and the error's text in `store_graph_capture_failure`, one
-  row per graph in a transaction of its own, which the capture's next start deletes. What any
-  gatherer committed before the throw stands, and the row names the gatherer. The unfinished answer
-  carries the failure, so a reader tells a capture under way from one that failed at a named
-  gatherer, and MCP says "graph X's last capture failed at G: error". A killed JVM, a throw before
-  the capture's try, or a failed write of the record leaves only the unfinished capture row, which
-  readers refuse the same way, as in progress or died. The guarantee is that a graph is never read
-  inconsistent: the store can hold two readings side by side after a failure, and the guard keeps
-  readers from seeing them. Unbuilt today: each gatherer already commits on its own and
-  no reader checks the progress, so a read between two commits sees a graph half captured.
-* **Each gatherer runs in its own transaction** `blocked`, on "The warm dev loop and the sweeps read a store mid-capture" and "A reader refuses a graph still being captured". `ModelCapture`
-  opens one boundary per gatherer, the derivation exception becoming the normal shape, and analyses
-  the tables each wrote before the next plans.
-* **Parallel captures share one store** `blocked`, on "Each gatherer runs in its own transaction" and "`sql_name_matched_key_column` is gone". `ParallelCaptureSpike`'s
-  full and mixed arms run with no failure and the rows of a store per combination, including two
-  cold captures finding one shared source row missing at once, which read-before-write still races.
+* **A capture analyses what each gatherer wrote before the next plans** `open`. `ModelCapture` analyses the tables each
+  gatherer changed before the next gatherer plans, through the one decision `WriteTimes` keeps of
+  what changed, rather than at its two call sites around the derivations.
+* **A second writer captures beside the first in one store** `open`.
+  `GraphitronModelStore` hands out one writer, its single connection, and `WriteTimes` holds one
+  capture's state per instance; a second writer is a session of its own with its own listener, on a
+  statement cache the caller states. H2 keeps the statement cache per session, about 475 MB a writer
+  at 1,024 statements, so this waits on Alf's answer on a test fork's heap (R1131 step 34).
+* **The catalog derivations are keyed by the sources they read** `open`.
+  When a capture reads a catalog, or names none, the jooq gatherer's transaction runs four
+  derivations that rewrite whole tables, so under the store's 1 ms lock timeout a second capture
+  doing the same fails at once. None reads graph order. `ColumnSpellings` derives
+  `sql_column_spelling` from one source, so it is keyed and swept by that source.
+  `ReferentialReaches` derives `sql_referential_constraint_reach` from a pair of sources where a
+  foreign key crosses schemas, so it is keyed by the sources it was computed from, with a record of
+  reading committed with or after its rows (2026-11-15). `RowIdentifyingKeys` updates every
+  `sql_constraint` row, though the reading that writes a key holds its columns and their
+  nullability, so `identifies_row` is captured there and the class goes. `NameMatchedKeys`
+  cross-joins every routine against every primary key across catalogs, a fact no graph reads;
+  "`sql_name_matched_key_column` is gone" deletes it. Single-writer this costs nothing worth having,
+  a catalog being read once a store (about 15 s across a population warm), but a shared dev-loop
+  store meets the same locks.
+* **A shared source is read whole in a transaction of its own** `open`.
+  A jar's or catalog's source rows are read and then written inside a gatherer's long transaction,
+  so two graphs finding one source missing or changed transcribe the same keys and the second fails
+  on the first's uncommitted rows. The point to serialize on is the whole reading of the source:
+  claim it, transcribe it, run its source-scoped derivations, commit, then vouch, a transaction of
+  its own inside the gatherer (2026-11-27), the stamp committing after what it vouches for. Two
+  captures needing one source then wait on that reading only.
+* **Parallel captures share one store** `blocked`, on "A second writer captures beside the first in one store", "The catalog derivations are keyed by the sources they read" and "A shared source is read whole in a transaction of its own".
+  Two captures of different graphs run at once in one store, each on a writer of its own. What it
+  saves against a store per writer (R1131 step 34): about 54 MB of parsed views, the page cache and
+  the shared source rows; what it does not save is the statement cache, one per writer.
 
 ### A stage runs its rule's text, and the store's schema holds no rule view `open`
 
