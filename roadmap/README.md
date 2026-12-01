@@ -41,8 +41,8 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
-| `R1220` | @nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns | Ready | 2026-11-30 | [plan](nodeid-encodes-foreign-type-from-row.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
+| `R1220` | @nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns | In Progress | 2026-12-01 <sub>created 2026-11-30</sub> | [plan](nodeid-encodes-foreign-type-from-row.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
@@ -548,7 +548,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R929` [**A @referenceFor route is a discovered key in the store**](store-reads-no-referencefor-step.md) — Backlog, bug
 - `R1205` [**An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve**](unrouted-nodeid-under-field-level-override-refused.md) — Spec, bug
 - `R897` [**typeId uniqueness is enforced per graph and claimed at supergraph scope**](typeid-unique-at-supergraph-scope.md) — Backlog, validation
-- `R1220` [**@nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns**](nodeid-encodes-foreign-type-from-row.md) — Ready, feature
+- `R1220` [**@nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns**](nodeid-encodes-foreign-type-from-row.md) — In Progress, feature
 - `R588` [**Diagnostics for `implements Node @table` over a table with no node metadata**](node-without-metadata-diagnostics.md) — Backlog, dx
 - `R267` [**Replace deprecated-for-removal DataType.convert(Object) in NodeIdEncoder.decode<Type>**](nodeid-encoder-deprecated-convert.md) — Backlog, tech-debt
 - `R1033` [**The @nodeId decode census covers a @table-only target with catalog node metadata**](nodeid-census-of-table-only-targets.md) — Backlog, architecture

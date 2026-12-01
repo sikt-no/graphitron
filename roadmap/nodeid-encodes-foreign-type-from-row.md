@@ -1,13 +1,13 @@
 ---
 id: R1220
 title: "@nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 4
 theme: nodeid
 depends-on: []
 created: 2026-11-30
-last-updated: 2026-11-30
+last-updated: 2026-12-01
 ---
 
 # @nodeId(typeId:, keyColumns:) encodes another subgraph's node id from the row's own columns
@@ -30,23 +30,31 @@ The need comes from FS's `hendelseslogg` (sikt-no/graphitron#587): it records ev
 
 1. **Directive and capture.** `@nodeId` gains `typeId: String` and `keyColumns: [String!]`, used together and mutually exclusive with `typeName:`. `typeName:` names a node this subgraph knows; `typeId:` names one it does not.
    - `typeId` is a nullable column of `graphitron_ast_node_id_entry`, beside `node_type_ref`, with a CHECK that at most one of the two is set.
-   - `keyColumns` gets a positional entry relation of its own, `graphitron_ast_node_id_key_column_entry` (the entry's key, position, the name as written), as other list arguments are captured.
-2. **The binding, a sibling of `graphitron_occurrence_node_id`, not a widening of it.** That relation holds `node_type_name NOT NULL` with a foreign key into `graphitron_node_keycolumn`, and every reader of the key shape joins through it; a foreign id has no node to point at, and widening it would make each of those readers handle a missing node. So the foreign case is stated in its own two relations, written by the same stage that writes `graphitron_occurrence_node_id`:
-   - `graphitron_occurrence_foreign_node_id` (graph, coordinate, type_id): the field occurrence and the owner's typeId;
-   - `graphitron_occurrence_foreign_node_id_column` (graph, coordinate, position, the resolved column of the parent table, with a foreign key to the catalog column): the key columns in the order written. A name that is no column of the parent table is `COLUMN_UNRESOLVED`, as any column reference.
-3. **Scope, first cut.** Output only, on a field of a `@table` type, the columns the row's own (no `@reference` path). Reading such an id as an argument or input field would mean decoding another subgraph's id, which is a separate question.
-4. **Refusals.**
+   - `keyColumns` gets a positional entry relation of its own, `graphitron_ast_node_id_keycolumn_entry`, shaped as `graphitron_ast_node_keycolumn_entry`: keyed by the element's own written position (a foreign key to `graphql_ast_value_entry`), the application it hangs off, its index and the name as written, with `UNIQUE (application, position)`. It joins the capture's sweep list ahead of its parent. Keying by the written element is what lets `COLUMN_UNRESOLVED` land on the element that is wrong.
+2. **The claim decides the form.** `graphitron_binding_claim_rule` turns every `@nodeId` into a `NODE_ID` claim with `named = node_type_ref`, and every inferring arm of the node-id rules keys on `named IS NULL`; left there, the new form would read as a bare `@nodeId` and bind silently as a node parent's own id. So the claim rule splits on the entry: an application with `type_id` set claims a new kind, `FOREIGN_NODE_ID`, added to the kind CHECK of `graphitron_occurrence_binding`, and no `NODE_ID` arm or skip list needs touching.
+3. **The binding, a subtype of `graphitron_occurrence_binding` beside `graphitron_occurrence_node_id`, not a widening of the latter.** That relation holds `node_type_name NOT NULL` with a foreign key into `graphitron_node_keycolumn`, and every reader of the key shape joins through it; a foreign id has no node to point at, and widening it would make each of those readers handle a missing node. So the foreign case is stated in its own two relations, written by the stage that writes `graphitron_occurrence_node_id` (`occurrence-bindings`), with the same sweep style:
+   - `graphitron_occurrence_foreign_node_id` (graph, coordinate, bound, kind, type_id): a binding row of kind `FOREIGN_NODE_ID` whose `bound` is the parent table, schema-qualified, referencing `graphitron_occurrence_binding (graph, coordinate, bound, kind)` as the other subtypes do, so a place bound twice fails on the supertype's key and the row is swept by cascade;
+   - `graphitron_occurrence_foreign_node_id_column` (graph, coordinate, bound, position, the resolved column of the parent table, with a foreign key to the catalog column, cascading): the key columns in the order written. A name that is no column of the parent table is `COLUMN_UNRESOLVED` at the written element, as any column reference.
+   Each relation owes a `meta_relation` row with its grain: "one field occurrence that encodes another subgraph's node id", "one key column of that id, by position", "one keyColumns element of a @nodeId application, as written".
+4. **Scope, first cut.** Output only, on a field of a `@table` type, the columns the row's own (no `@reference` path). Reading such an id as an argument or input field would mean decoding another subgraph's id, which is a separate question.
+5. **Refusals.** Each a defect code with a `docs/manual/reference/diagnostics-glossary.adoc` entry.
    - `typeId:` without `keyColumns:`, or the reverse, or either beside `typeName:`.
    - A `typeId:` that belongs to a node of this subgraph (`graphitron_node`): the same id could then be encoded two ways; the guidance is to write `typeName:`.
    - On an argument, an input field, or a field whose type is not `ID` or a list of `ID`.
-   A foreign `typeId:` does not count towards the local `typeId` uniqueness rule (`node.adoc`, Constraints), since it is the owner's.
-5. **Emission: an encode helper per foreign typeId and key shape.** The encode helpers are per node type today (`NodeIdEncoderQuery` reads one row per `graphitron_node`; `NodeIdHelperNames.encode(nodeTypeName)`). `NodeIdEncoderQuery` also reads the distinct (type_id, key column types) of `graphitron_occurrence_foreign_node_id` and its columns, and the encoder class gains one helper for each, named by typeId and shape through `NodeIdHelperNames`, using the same codec as the per-type helpers, so a foreign id and a local node with that typeId and key encode to the same bytes. The field's fetcher calls that helper with the row's column values, from the parent's own select: no join and no query of its own. A call straight to the codec at each site was the alternative; the helper keeps the encoding in one place the census and the encoder's own tests already cover.
-6. **Docs.** `docs/manual/reference/directives/nodeId.adoc` gains the two parameters and a section on ids of another subgraph's nodes, saying plainly that the id matches the owner's only when the columns hold the owner's key values in the same representation (a `bigint` here against an `integer` there encodes alike, a `numeric` with a scale does not), which Graphitron cannot check since it does not see the owner's catalog. `docs/manual/how-to/federation-keys.adoc` points to it from the stub section.
+   - Outside the first cut of step 4: on a field whose parent is not a `@table` type, or beside `@reference`.
+   A foreign `typeId:` does not count towards the local `typeId` uniqueness rule (`node.adoc`, Constraints), since it is the owner's; whoever specs supergraph-scope typeId uniqueness leaves foreign typeIds out of it too.
+6. **Emission: an encode helper per foreign typeId and key shape.** The encode helpers are per node type today (`NodeIdEncoderQuery` reads one row per `graphitron_node`; `NodeIdHelperNames.encode(nodeTypeName)`). `NodeIdEncoderQuery` also reads the distinct (type_id, key column types) of `graphitron_occurrence_foreign_node_id` and its columns, and the encoder class gains one helper for each, a typed wrapper over the public `encode(typeId, Object...)` as the per-type helpers are, so a foreign id and a local node with that typeId and key encode to the same bytes. `NodeIdHelperNames` names it from the typeId and the shape, made a valid Java identifier and kept apart from the per-type names, since the typeId is any string the author writes. The helper earns its place by letting the fetcher reuse what exists unchanged: the field classifies as a `ColumnBackedField` with `CallSiteCompaction.NodeIdEncodeKeys(HelperRef.Encode(...))`, built from the store's foreign-binding rows (not by re-reading the directive or resolving the columns again), before the bare-`@nodeId` branch; no new leaf, `HelperRef` variant or compaction arm. On the store side the foreign column rows join the `nodeKeys` multiset `ProjectionQuery` reads, so the parent's own select carries them: no join and no query of its own.
+7. **Docs.** `docs/manual/reference/directives/nodeId.adoc` gains the two parameters and a section on ids of another subgraph's nodes, saying plainly that the id matches the owner's only when the columns hold the owner's key values in the same representation (a `bigint` here against an `integer` there encodes alike, a `numeric` with a scale does not), which Graphitron cannot check since it does not see the owner's catalog; its Constraints line that `@nodeId` does not stand alone on a non-node type is revised for the foreign form. `docs/manual/how-to/federation-keys.adoc` points to it from the stub section. The new defect codes enter the diagnostics glossary.
 
 ## Tests
 
-- A fact document with a `@table` type holding such a field, pinning the captured entry (`typeId`, the key-column entries) and the two binding relations with their resolved columns; the refusals of step 4 as defect rows.
+- A fact document with a `@table` type holding such a field, pinning the captured entry (`typeId`, the key-column entries), the `FOREIGN_NODE_ID` claim, and the two binding relations with their resolved columns; the refusals of step 5 as defect rows, `COLUMN_UNRESOLVED` at the written element.
+- A unit test that compiles the generated encoder and calls the foreign helper, checking it returns the bytes the local helper returns over the same typeId and values; `NodeIdEncoderQueryTest` extended for the foreign rows.
 - An execution test: the field returns exactly the id a node of that `typeId` and key encodes to (compared with the encoder's output for a local node over the same key values), `null` when a key column is `null`, and one value per row of a list without an extra query.
+
+## Plan amendments at take-up
+
+Amended 2026-12-01 at Ready → In Progress, after the principles-architect take-up consultation; Alf approved amending in place rather than reopening to Spec. What changed against the reviewed plan: the claim rule splits the form into its own kind `FOREIGN_NODE_ID` (step 2, new: the reviewed plan would have bound the new form as a bare `@nodeId`); the foreign binding is a subtype of `graphitron_occurrence_binding` keyed with `bound` and `kind` rather than free-standing on `(graph, coordinate, type_id)` (step 3); the key-column entry is spelled `keycolumn` after its `@node` twin and keyed by the written element (step 1); refusals for the step 4 scope limits and glossary entries (step 5); the emission names its hook points (step 6); a unit test for the emitted helper (Tests).
 
 ## Reviewer findings
 
