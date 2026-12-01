@@ -274,7 +274,11 @@ opens and commits on the `DSLContext` Graphitron hands it, and only in one that
 wrote something, replacing the after-the-field write rather than sitting beside
 it as an option; its `ERROR` messages stay after the field in a transaction of
 their own, written also when the service committed something before it failed
-(Filip, 2026-12-01). The connection carrier records the field as service-controlled
+(Filip, 2026-12-01). On the escape hatch, where the provider is not
+Graphitron's, the success messages stay as they are, written once after the
+service returns; and a jOOQ write the service runs on the owned path while no
+transaction is open is warned about once per calling method, knowing the check
+cannot see raw JDBC or a function's own writes (Filip, 2026-12-01). The connection carrier records the field as service-controlled
 before its fetcher acquires anything, so every acquisition under the field,
 payload re-reads included, hands out the connection in autocommit. Under
 `CommitPolicy.ROLLBACK_ONLY` the field's first acquisition starts the
