@@ -594,15 +594,73 @@ class TenantDivinedRoutingExecutionTest {
         assertThat(TENANT_1_OPENED.get()).isZero();
     }
 
+    private static final String UNDECODABLE_FILM = "Invalid node id \"abc!!\" for this argument: not a valid Film id";
+
     @Test
-    void service_malformedIdAtItsTenantSlot_isTheDecodeFailure_notATenantNamedByNothing() {
-        var result = execute("mutation { rateFilmActors(in: [{ id: \"not-a-node-id\" }]) { ranOn } }");
-        assertThat(result.getErrors().toString())
-            .as("routing decodes the slot strictly, so the client reads the decode failure a @nodeId"
-                + " argument gives, not that the call names no tenant")
-            .contains("not-a-node-id", "not a valid FilmActor id")
-            .doesNotContain("names no tenant");
-        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get()).isZero();
+    void service_undecodableIdAfterAGoodOne_isTheDecodeFailure_beforeAnyConnectionOrAgreement() {
+        // The first id names tenant 1, yet tenant 1 is never opened: every slot is read before a
+        // connection is acquired, and the bad slot is a decode failure, not a disagreeing tenant.
+        var result = execute("mutation { rateFilms(in: [{ film: \"" + NodeIdEncoder.encodeFilm(1)
+            + "\" }, { film: \"abc!!\" }]) { ranOn } }");
+        assertThat(result.getErrors())
+            .as("errors: " + result.getErrors())
+            .singleElement()
+            .satisfies(e -> {
+                assertThat(e.getMessage()).isEqualTo(UNDECODABLE_FILM);
+                assertThat(e.getPath()).containsExactly("rateFilms");
+            });
+        assertThat((Map<String, Object>) result.getData()).containsEntry("rateFilms", null);
+        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get())
+            .as("the service did not run, and no tenant connection was acquired").isZero();
+    }
+
+    @Test
+    void service_undecodableIdOnTheListAnswerArm_isTheError_notTheEmptyAnswerOfNoTenant() {
+        // rateFilmsAsRecords answers a batch naming no tenant with an empty list without calling
+        // the service; a refused id must not take that arm, where skipping the error looks like success.
+        var result = execute("mutation { rateFilmsAsRecords(in: [{ film: \"abc!!\" }])"
+            + " { films { title } errors { __typename } } }");
+        assertThat(result.getErrors())
+            .as("errors: " + result.getErrors())
+            .singleElement()
+            .satisfies(e -> {
+                assertThat(e.getMessage()).isEqualTo(UNDECODABLE_FILM);
+                assertThat(e.getPath()).containsExactly("rateFilmsAsRecords");
+            });
+        assertThat((Map<String, Object>) result.getData())
+            .as("the data field is null, not an empty list").containsEntry("rateFilmsAsRecords", null);
+        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get()).as("no tenant database is opened").isZero();
+    }
+
+    private static Map<String, Object> claimedClientError(ExecutionResult result) {
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        var payload = (Map<String, Object>) ((Map<String, Object>) result.getData()).get("rateFilmsClaimed");
+        assertThat(payload).containsEntry("ranOn", null).containsEntry("films", null);
+        var errors = (List<Map<String, Object>>) payload.get("errors");
+        assertThat(errors).hasSize(1);
+        var error = errors.get(0);
+        assertThat(error.get("__typename")).isEqualTo("FilmWriteClientError");
+        // The client exception carries no path of its own, so path answers the payload's field.
+        assertThat(error.get("path")).isEqualTo(List.of("rateFilmsClaimed"));
+        return error;
+    }
+
+    @Test
+    void service_aGenericHandlerOnTheGeneratedClientException_claimsTheUndecodableTenantSlot() {
+        var result = execute("mutation { rateFilmsClaimed(in: [{ film: \"abc!!\" }])"
+            + " { ranOn films { title } errors { __typename ... on FilmWriteClientError { path message } } } }");
+        assertThat(claimedClientError(result).get("message")).isEqualTo(UNDECODABLE_FILM);
+        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get()).as("no tenant database is opened").isZero();
+    }
+
+    @Test
+    void service_aGenericHandlerOnTheGeneratedClientException_claimsTheTenantRefusal() {
+        var result = execute("mutation { rateFilmsClaimed(in: [{ film: \"" + NodeIdEncoder.encodeFilm(2) + "\" }])"
+            + " { ranOn films { title } errors { __typename ... on FilmWriteClientError { path message } } } }",
+            List.of(1));
+        assertThat(claimedClientError(result).get("message"))
+            .isEqualTo("Tenant '2' is not permitted for this request.");
+        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get()).as("no tenant database is opened").isZero();
     }
 
     // ===== @service routed on a @tenant-marked scalar: no row or id names the tenant =====

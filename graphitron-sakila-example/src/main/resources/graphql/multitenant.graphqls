@@ -385,6 +385,14 @@ type FilmWriteClientError @error(handlers: [{
 
 union FilmWriteClaimedError = FilmWriteDbError | FilmWriteClientError
 
+# A tenant-routed service whose channel claims the same client errors: a node id whose tenant slot
+# does not decode is refused before the service runs, and lands in the payload as the typed error.
+type RateFilmsClaimedPayload {
+    ranOn: String
+    films: [Film!]
+    errors: [FilmWriteClaimedError]
+}
+
 # The carrier shape on the error channel: the service returns the rated films' records, and the
 # data field re-reads them. An empty batch names no tenant, so it answers an empty list here
 # without calling the service.
@@ -409,6 +417,10 @@ type Mutation {
         className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService",
         method: "rateFilmsOffline", argMapping: "ratings: in"})
     rateFilmsChecked(in: [FilmRatingInput!]!): RateFilmsCheckedPayload @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService",
+        method: "rateFilmsChecked", argMapping: "ratings: in"})
+    # The routing error throws before the service runs, so this reuses rateFilmsChecked's method.
+    rateFilmsClaimed(in: [FilmRatingInput!]!): RateFilmsClaimedPayload @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService",
         method: "rateFilmsChecked", argMapping: "ratings: in"})
     rateFilmsByFilmId(in: [RateByFilmIdInput!]!): RateFilmsPayload @service(service: {
