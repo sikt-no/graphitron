@@ -56,18 +56,25 @@ final class RulePlans {
     private static Map<String, String> files() {
         var files = new java.util.TreeMap<String, String>();
         try {
-            var root = java.nio.file.Path.of(RuleText.class.getResource(RuleText.ROOT).toURI());
-            try (var walk = java.nio.file.Files.walk(root, 3)) {
-                walk.filter(f -> root.relativize(f).getNameCount() == 3 && f.toString().endsWith(".sql"))
-                    .forEach(f -> {
-                        var relative = root.relativize(f);
-                        String rule = relative.getFileName().toString().replaceFirst("\\.sql$", "");
-                        files.put(rule.toUpperCase(java.util.Locale.ROOT), RuleText.of(relative.getName(0).toString(),
-                            relative.getName(1).toString(), rule));
-                    });
+            // Every classpath root holding the package, the test classes' among them, which hold none.
+            var roots = RuleText.class.getClassLoader().getResources(RuleText.ROOT.substring(1));
+            while (roots.hasMoreElements()) {
+                var root = java.nio.file.Path.of(roots.nextElement().toURI());
+                try (var walk = java.nio.file.Files.walk(root, 3)) {
+                    walk.filter(f -> root.relativize(f).getNameCount() == 3 && f.toString().endsWith(".sql"))
+                        .forEach(f -> {
+                            var relative = root.relativize(f);
+                            String rule = relative.getFileName().toString().replaceFirst("\\.sql$", "");
+                            files.put(rule.toUpperCase(java.util.Locale.ROOT), RuleText.of(
+                                relative.getName(0).toString(), relative.getName(1).toString(), rule));
+                        });
+                }
             }
         } catch (java.net.URISyntaxException | java.io.IOException e) {
             throw new IllegalStateException("the rule files under " + RuleText.ROOT + " could not be listed", e);
+        }
+        if (files.isEmpty()) {
+            throw new IllegalStateException("no rule file under " + RuleText.ROOT + " on the classpath");
         }
         return files;
     }
@@ -89,7 +96,8 @@ final class RulePlans {
     /**
      * The plan for {@code rule} as its stage reads it, filtered to {@code graphName}: a view read
      * with the graph filter its stage adds, a file's text with the graph and an instant bound as its
-     * stage binds them.
+     * stage binds them, and any further parameter, a depth, a hop or a stage, bound null: the plan
+     * is the one the statement is prepared with, before any value is known.
      */
     static String plan(DSLContext dsl, String rule, String graphName) {
         var text = FILES.get(rule);
@@ -99,8 +107,14 @@ final class RulePlans {
         }
         return dsl.connectionResult(connection -> {
             try (var statement = connection.prepareStatement("EXPLAIN " + text)) {
+                int parameters = statement.getParameterMetaData().getParameterCount();
                 statement.setString(1, graphName);
-                statement.setTimestamp(2, java.sql.Timestamp.valueOf(java.time.LocalDateTime.now()));
+                if (parameters > 1) {
+                    statement.setTimestamp(2, java.sql.Timestamp.valueOf(java.time.LocalDateTime.now()));
+                }
+                for (int i = 3; i <= parameters; i++) {
+                    statement.setObject(i, null);
+                }
                 try (var result = statement.executeQuery()) {
                     result.next();
                     return result.getString(1);
