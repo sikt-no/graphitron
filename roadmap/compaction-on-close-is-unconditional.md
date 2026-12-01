@@ -7,7 +7,7 @@ priority: 3
 theme: tooling
 depends-on: []
 created: 2026-09-08
-last-updated: 2026-09-08
+last-updated: 2026-12-01
 ---
 
 # The fact store compacts on every close, at full price, whether or not there is anything to reclaim
@@ -20,9 +20,10 @@ not there is a single dead page to drop, which on a real store is about **1.6 se
 close** for a 2% reclaim.
 
 A *compaction* here is `SHUTDOWN COMPACT`, which rewrites the live pages of an H2 database and drops
-the rest. `GraphitronModelStore.close` issues it from `compactIfLast` when the closing handle is the
-last one on a file-backed store; an in-memory store takes a plain `SHUTDOWN` instead and is not
-affected by any of this.
+the rest. `GraphitronModelStore.close` issues it from `releaseLast` when the closing handle is the
+last one on a file-backed store whose `StoreUse` keeps the file; a store whose use does not keep it
+(today only `POPULATION`, opened with `MAX_COMPACT_TIME=0`) and an in-memory store take a plain
+`SHUTDOWN` instead and are not affected by any of this.
 
 ## Why it is worth an item
 
@@ -60,7 +61,9 @@ every language-server or MCP shutdown, each closing a store of the size in the l
   the shape, but it needs a home for the "when did we last compact" fact.
 * **Where a throwaway store opts out entirely.** A test that copies a template store and deletes it
   moments later should never compact. That is 39 to 93 ms of pure waste per case today, and it is
-  the one place the answer is unambiguous.
+  the one place the answer is unambiguous. `StoreUse.keepsFile` already states this opt-out for the
+  test population's stores (R1131 step 36); another throwaway store extends that statement rather
+  than adding a second switch.
 * **Whether the reclaim is even needed once the census is cut.** R762 removes 97% of the census,
   which is 99.3% of this store's rows, so it takes the store from 34 MB to a few hundred KB and this
   cost with it. Sequenced after R762 this item may be worth much less; sequenced before, it is worth

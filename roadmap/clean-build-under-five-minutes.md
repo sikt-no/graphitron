@@ -7,7 +7,7 @@ priority: 5
 theme: tooling
 depends-on: [tests-read-shared-fact-stores]
 created: 2026-10-30
-last-updated: 2026-11-30
+last-updated: 2026-12-01
 ---
 
 # A clean build runs in under five minutes
@@ -842,7 +842,8 @@ parallelises a module's tests is priced against that before it is tried.
         no more, since R876's "A stage runs its rule's text" moves the rule views the class finds
         through `meta_stage_rule`.
       - (7) The plan gate's recording copies the bind values of every execution (`FactGraphs`'
-        `putIfAbsent`); `computeIfAbsent` copies them once a text: about 30 to 35 s. It makes a
+        `putIfAbsent`); `computeIfAbsent` copies them once a text: about 30 to 35 s by this
+        reading, about 15 s of the capture threads' sampled time as step 36 measured it. It makes a
         ruled enforcer cheaper.
       - (8) `LIKE` out of the statements a capture runs: about 27 s of the warm, more off it, and
         every consumer's capture. With the direction if each predicate becomes a stored fact rather
@@ -857,9 +858,11 @@ parallelises a module's tests is priced against that before it is tried.
         which R876's "No rule parses or classifies an input string" names, and ties rule authoring
         to a parser flag no gate states. It goes ahead of the rule-file slices that would move the
         seventeen views.
-      - (9) A population store is compacted at close and then deleted: 29 s. Stated as the store's
-        use, discarded at close, as `dropOnClose` already is for an in-memory store, rather than a
-        `SHUTDOWN` the harness issues.
+      - (9) A population store is compacted at close and then deleted. Booked here at 29 s, which
+        was wrong: that is the two forks' tails after their last test (11.5 and 17.8 s), mostly JVM
+        exit and the recording's own dump, of which the compaction was a few seconds (step 36).
+        Stated as the store's use, discarded at close, as `dropOnClose` already is for an in-memory
+        store, rather than a `SHUTDOWN` the harness issues.
       - (10) Claim checks cache their `INFORMATION_SCHEMA` lookups: about 25 s. By asking
         `GraphPartition`, once it also answers for the graph-keyed views that claims name (fifteen
         today, `graphitron_entry_defect_parameter_rule` among them), and reading each relation's
@@ -977,6 +980,38 @@ parallelises a module's tests is priced against that before it is tried.
     - So the reads crossing graphs were real but small beside the warm: they were about 8% of its
       writes, and writes are about a ninth of its wall time. Where the rest goes is the next
       question; `code_graph_class` alone is about 88 s of those writes.
+
+36. **The population's recording copies a statement's binds once, and a population store's close
+    no longer compacts a file deleted next.** Done 2026-12-01, step 30's levers (7) and (9).
+    - (7) `FactGraphs`' plan-gate recording built a copy of every executed query's bind values and
+      kept the first per text; it now copies once a text (`computeIfAbsent`).
+    - (9) `StoreUse` now says whether a file-backed store's file outlives it, and every use keeps it
+      but `POPULATION`. The last handle on a file its use does not keep shuts the database down
+      plainly instead of with `SHUTDOWN COMPACT`, the file opened with `MAX_COMPACT_TIME=0` so that
+      shutdown compacts nothing either. `PersistentStoreTest.aFileNotKeptIsNotCompacted` holds both,
+      and that a reader left on the file fails once the store is shut.
+    - Measured on graphitron-model's test phase alone, JFR in every JVM, all green (757 tests on the
+      base, 758 with the new case): base `8437c80d` against the two commits in four runs, base,
+      change, change, base, the change before `MAX_COMPACT_TIME=0`; then one run of the final code
+      with stacks 256 deep, the four having kept JFR's default 64, which cut two thirds of the
+      fork's stacks short.
+      - surefire:test: base 1,089.6 and 1,075.1 s, change 1,173.6 and 1,067.8 s, final 1,069.8 s.
+        The first change run overlapped a review's agents on the machine, and the spread is wider
+        than both levers together, so the wall clock does not resolve them.
+      - The recording listener: 787 and 766 execution samples on the base, 57 and 59 with the
+        change, 59 on the final code, so about 14 s of the capture threads' sampled time is gone,
+        the warm's serial captures among them.
+      - The fork's tail after its last test: 13.9 and 5.4 s on the base, 4.8 and 6.9 s with the
+        change, 2.1 s on the final code. The compaction is mostly file I/O, which execution samples
+        do not see (7 and 8 of them on the base), so the tail is the measure: a few seconds a fork.
+      - Step 30 booked lever (9) at 29 s. That was the two forks' tails at `36482eca` (11.5 and
+        17.8 s), which hold JVM exit and the recording's own dump beside the compaction; the checks
+        of step 30 compared each figure with the analysis that produced it, so they could not catch
+        it.
+      - The compaction that does cost is H2's background writer compacting the main population
+        store while the warm runs: 2,018 to 2,310 samples a run, about 40 to 46 s of a thread beside
+        the warm, unchanged by either lever. Step 32's retention setting is its neighbour.
+      - Garbage collection is unchanged: 121 to 141 full collections a run, 183 to 212 s of pauses.
 
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
@@ -1390,3 +1425,5 @@ tests, and a test that asserts something about its own boot or lifecycle keeps a
 
 * `docs-build`, the CI job that rebuilt the reactor to render the site (step 26).
 * The `inference-axis-coverage` workflow artifact, which carried the leaf-coverage page to it.
+* `GraphitronModelStore.compactIfLast`, now `releaseLast`, and with it the rule that every
+  file-backed store's last close compacts its file (step 36).
