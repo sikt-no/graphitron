@@ -717,7 +717,9 @@ public final class FactGraphs implements AutoCloseable {
                 @Override
                 public void executeEnd(org.jooq.ExecuteContext ctx) {
                     if (ctx.sql() != null && ctx.query() != null) {
-                        statements.putIfAbsent(ctx.sql(), new ArrayList<>(ctx.query().getBindValues()));
+                        // Copied once a text: collecting a query's binds walks the whole query, which
+                        // done at every execution was about half a minute of the warm.
+                        statements.computeIfAbsent(ctx.sql(), sql -> new ArrayList<>(ctx.query().getBindValues()));
                     }
                 }
             };
