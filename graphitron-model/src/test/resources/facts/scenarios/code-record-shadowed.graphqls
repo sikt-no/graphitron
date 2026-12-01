@@ -1,0 +1,41 @@
+# Whether a class is a jOOQ record is the graph's question, though most of the answer is an entry's.
+# Each entry states, once for every graph reading it, the names outside the entry its classes'
+# chains reach: a generated FilmRecord leaves the catalog's entry at jOOQ's updatable record base,
+# and the runtime's TableRecordImpl reaches org.jooq.Record inside the runtime's own entry. A graph
+# composes those where it sees the entry's own copy of every class, and climbs edge by edge where
+# it does not.
+#
+# This graph reads a library ahead of the corpus that declares a non-record class under the name of
+# the updatable record base. The graph sees that copy, so the runtime's entry is not its own here,
+# and the FilmRecord whose chain leaves the catalog at that name is no record in this graph, where
+# over the corpus alone it is one. TableRecordImpl, whose chain the shadow does not touch, still is.
+
+extend schema @withConfiguration(classpath: "record-shadowed")
+
+type Film @table(name: "film") { title: String }
+type Query { films: [Film!]! }
+
+# The entries' own facts, the same whichever graph reads them.
+extend schema @assertContains(relation: "code_class_exit",
+    where: "class_name IN ('no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord', 'org.jooq.impl.TableRecordImpl')", rows: """
+  class_name,                                                              exit_name
+  no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,  org.jooq.impl.UpdatableRecordImpl
+  org.jooq.impl.TableRecordImpl,                                           org.jooq.Record
+  """)
+
+# The graph's answers: the shadowing copy decides FilmRecord, and TableRecordImpl is untouched.
+extend schema @assertContains(relation: "code_graph_class",
+    where: "class_name IN ('no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord', 'org.jooq.impl.UpdatableRecordImpl', 'org.jooq.impl.TableRecordImpl')", rows: """
+  class_name,                                                              unread_supertype_name, is_jooq_record
+  no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,  ,                      FALSE
+  org.jooq.impl.UpdatableRecordImpl,                                       ,                      FALSE
+  org.jooq.impl.TableRecordImpl,                                           ,                      TRUE
+  """)
+
+# The near miss: the runtime's own answer for its copy does not reach this graph.
+extend schema @assertAbsent(relation: "code_graph_class",
+    where: "class_name IN ('no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord', 'org.jooq.impl.UpdatableRecordImpl')", rows: """
+  class_name,                                                              is_jooq_record
+  no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,  TRUE
+  org.jooq.impl.UpdatableRecordImpl,                                       TRUE
+  """)

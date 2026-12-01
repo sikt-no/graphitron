@@ -150,6 +150,7 @@ public final class CodeCapture {
      * gatherer: after the reading, so a name resolves among the rows the reading has just written.
      */
     public static final List<AnchorStage> STAGES = List.of(
+        new AnchorStage("class-exits", ClassExits.class, ClassExits::write),
         new AnchorStage("graph-classes", GraphClasses.class, GraphClasses::write));
 
     private static void gather(DSLContext dsl, ClasspathSourceCapture.Reading reading,

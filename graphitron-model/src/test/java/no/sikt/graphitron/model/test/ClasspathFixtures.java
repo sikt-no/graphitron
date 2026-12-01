@@ -85,6 +85,15 @@ public final class ClasspathFixtures {
                     entry.coordinate(), entry.suppliedStamp())
                 : entry)
             .toList());
+        // A non-record class under the name of jOOQ's updatable record base, ahead of the corpus: the
+        // graph sees it rather than the runtime's copy, so the runtime's entry is not its own in that
+        // graph, and a generated record extending the name is no record there.
+        fixtures.put("record-shadowed", () -> {
+            var entries = new ArrayList<ClasspathEntry>();
+            entries.add(library("record-shadow"));
+            entries.addAll(ClasspathCorpus.entries());
+            return List.copyOf(entries);
+        });
         return Map.copyOf(fixtures);
     }
 

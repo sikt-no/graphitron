@@ -288,10 +288,6 @@ census it replaced is gone.
     alone, so a store holding two source roots that declare one class answers a hover or a goto from
     either; they read through the graph's source roots as the `code_` readers read through
     `code_graph_class`.
-* **Whether a jar's class is a jOOQ record is stated once per jar** `open`. The graph-classes stage
-  decides `code_graph_class.is_jooq_record` per graph, so graphs on one classpath decide it again
-  each, the jOOQ runtime's thousands of classes among them (R1131 step 27); the answer for a class
-  whose whole chain lies in one jar is that jar's, a grain question for the code family.
 
 ### A resolution keeps what a diagnostic needs `open`
 

@@ -1,19 +1,25 @@
 package no.sikt.graphitron.model.capture.code;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
+import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_DECLARED_SUPERTYPE;
+import static no.sikt.graphitron.model.Tables.CODE_CLASS_EXIT;
 import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS_READING;
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS_RULE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.jooq.impl.DSL.any;
+import static org.jooq.impl.DSL.count;
 import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
@@ -42,8 +48,9 @@ import static org.jooq.impl.DSL.when;
  *
  * <p>Then whether each class is a jOOQ record, which is a question about the graph for the same
  * reason: the chain above a class runs through whichever copy of each supertype name the graph
- * sees. Decided over the edges the reading stated, {@code code_class_declared_supertype}, and never
- * by reading a class the reading did not read.
+ * sees. Decided over the edges the reading stated, {@code code_class_declared_supertype}, and the
+ * names {@link ClassExits} derived from them per entry, and never by reading a class the reading did
+ * not read.
  */
 public final class GraphClasses {
 
@@ -51,12 +58,6 @@ public final class GraphClasses {
 
     /** The type every jOOQ record is, and the anchor the reachability grows down from. */
     private static final String JOOQ_RECORD = "org.jooq.Record";
-
-    /**
-     * The package only the platform may define a class in, which is why a name in it needs no row
-     * to be complete: no classpath entry can declare one, and the platform depends on no jOOQ type.
-     */
-    private static final String PLATFORM_ONLY = "java.%";
 
     /** Far more rounds than any hierarchy is deep; reaching it means a round stopped converging. */
     private static final int ROUND_LIMIT = 1000;
@@ -75,28 +76,17 @@ public final class GraphClasses {
             return;
         }
         var target = CODE_GRAPH_CLASS;
-        var rule = CODE_GRAPH_CLASS_RULE;
         // Each row written once, as no record: the reachabilities below raise the records and the
         // classes reaching an unread name, and leave the rest as written.
-        dsl.insertInto(target)
-            .columns(target.GRAPH_NAME, target.CLASS_NAME, target.SOURCE_NAME, target.IS_JOOQ_RECORD,
-                target.UNREAD_SUPERTYPE_NAME, target.TOUCHED_AT)
-            .select(dsl
-                .select(rule.GRAPH_NAME, rule.CLASS_NAME, rule.SOURCE_NAME, inline(false),
-                    inline((String) null), val(touchedAt, target.TOUCHED_AT))
-                .from(rule)
-                .where(rule.GRAPH_NAME.eq(graph)))
-            .onDuplicateKeyUpdate()
-            .set(target.SOURCE_NAME, excluded(target.SOURCE_NAME))
-            .set(target.IS_JOOQ_RECORD, inline(false))
-            .set(target.UNREAD_SUPERTYPE_NAME, (String) null)
-            .set(target.TOUCHED_AT, excluded(target.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, target, List.of(target.GRAPH_NAME, target.CLASS_NAME),
+            List.of(target.GRAPH_NAME, target.CLASS_NAME, target.SOURCE_NAME, target.IS_JOOQ_RECORD,
+                target.UNREAD_SUPERTYPE_NAME, target.TOUCHED_AT),
+            "code", "graph-classes", "code_graph_class_rule", graph, touchedAt);
         dsl.deleteFrom(target)
             .where(target.GRAPH_NAME.eq(graph))
             .and(target.TOUCHED_AT.ne(touchedAt))
             .execute();
-        jooqRecords(dsl, graph);
+        jooqRecords(dsl, graph, Entries.of(dsl, graph));
         var r = CODE_GRAPH_CLASS_READING;
         dsl.deleteFrom(r).where(r.GRAPH_NAME.eq(graph)).execute();
         dsl.insertInto(r, r.GRAPH_NAME, r.CONFIGURATION_STAMP, r.DERIVED_AT)
@@ -127,24 +117,50 @@ public final class GraphClasses {
     }
 
     /**
+     * The graph's entries split by whether the graph sees the entry's own copy of every class it
+     * declares. A clean entry's chains run through the entry's copies until they leave it, so its
+     * {@code code_class_exit} rows say what each chain reaches there; the rest are read edge by edge.
+     */
+    private record Entries(List<String> clean, List<String> unclean) {
+
+        static Entries of(DSLContext dsl, String graph) {
+            var c = CODE_GRAPH_CLASS;
+            var k = CODE_CLASS;
+            Field<Integer> n = count();
+            Map<String, Integer> seen = dsl.select(c.SOURCE_NAME, n).from(c)
+                .where(c.GRAPH_NAME.eq(graph))
+                .groupBy(c.SOURCE_NAME)
+                .fetchMap(c.SOURCE_NAME, n);
+            Map<String, Integer> declared = seen.isEmpty() ? Map.of() : dsl.select(k.SOURCE_NAME, n).from(k)
+                .where(k.SOURCE_NAME.eq(any(val(seen.keySet().toArray(String[]::new)))))
+                .groupBy(k.SOURCE_NAME)
+                .fetchMap(k.SOURCE_NAME, n);
+            var clean = new ArrayList<String>();
+            var unclean = new ArrayList<String>();
+            seen.forEach((source, rows) -> (rows.equals(declared.get(source)) ? clean : unclean).add(source));
+            return new Entries(List.copyOf(clean), List.copyOf(unclean));
+        }
+    }
+
+    /**
      * Whether each of the graph's classes is a jOOQ record: TRUE where its chain reaches
      * {@code org.jooq.Record}, NULL with the least unread name where it reaches a name the graph
      * reads no class of, FALSE otherwise.
      *
-     * <p>Two anchored reachabilities, each grown downward one hop per round over the graph's own
-     * edges until a round changes nothing, and never an all-pairs closure: the classes reaching the
-     * record, then, among the rest, the classes reaching a name the graph does not read. Each round
-     * reaches only the classes naming what the round before settled, through the edges by supertype
-     * name, so the work follows the records and the unread chains rather than the graph's classes.
-     * Every row arrives written FALSE, with no unread name, so a class neither reachability reaches
-     * is never written again. A round only ever raises a FALSE or lowers a name, so it terminates on
-     * any edge set, a cycle a broken classpath could hold included; the round limit is the guard
-     * should that ever fail. Recomputed whole on every capture, as the names it reads are.
+     * <p>Two anchored reachabilities, each grown downward one hop per round until a round changes
+     * nothing, and never an all-pairs closure: the classes reaching the record, then, among the rest,
+     * the classes reaching a name the graph does not read. A hop is an edge of an unclean entry's
+     * class, or a clean entry's class to a name its chain leaves the entry at: inside a clean entry
+     * every name is one the graph reads as the entry's, so the record and the unread names lie at
+     * those names or beyond them. Each round reaches only the classes naming what the round before
+     * settled, so the work follows the records and the unread chains rather than the graph's
+     * classes. Every row arrives written FALSE, with no unread name, so a class neither reachability
+     * reaches is never written again. A round only ever raises a FALSE or lowers a name, so it
+     * terminates on any edge set, a cycle a broken classpath could hold included; the round limit is
+     * the guard should that ever fail. Recomputed whole on every capture, as the names it reads are.
      */
-    private static void jooqRecords(DSLContext dsl, String graph) {
+    private static void jooqRecords(DSLContext dsl, String graph, Entries entries) {
         var c = CODE_GRAPH_CLASS;
-        var p = CODE_GRAPH_CLASS.as("p");
-        var e = CODE_CLASS_DECLARED_SUPERTYPE;
         dsl.update(c)
             .set(c.IS_JOOQ_RECORD, inline(true))
             .where(c.GRAPH_NAME.eq(graph))
@@ -157,7 +173,7 @@ public final class GraphClasses {
         var frontier = List.of(JOOQ_RECORD);
         for (int rounds = 0; !frontier.isEmpty(); rounds++) {
             guard("is_jooq_record", rounds);
-            var reached = namingAny(dsl, graph, frontier, c.IS_JOOQ_RECORD.isFalse());
+            var reached = naming(dsl, graph, entries, frontier, c.IS_JOOQ_RECORD.isFalse());
             if (!reached.isEmpty()) {
                 dsl.update(c)
                     .set(c.IS_JOOQ_RECORD, inline(true))
@@ -167,62 +183,131 @@ public final class GraphClasses {
             }
             frontier = reached;
         }
-        // Among the rest, the least name the chain reaches that the graph reads no class of: a
-        // supertype with no row here is that name itself, one with a row hands on what it reached.
-        Field<String> least = field(select(min(
-                when(p.CLASS_NAME.isNull(), e.SUPERTYPE_NAME).otherwise(p.UNREAD_SUPERTYPE_NAME)))
-            .from(e)
-            .leftJoin(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME)).and(p.CLASS_NAME.eq(e.SUPERTYPE_NAME))
-            .where(e.SOURCE_NAME.eq(c.SOURCE_NAME))
-            .and(e.CLASS_NAME.eq(c.CLASS_NAME))
-            .and(e.SUPERTYPE_NAME.notLike(PLATFORM_ONLY)));
-        // Not a record: written FALSE, or NULL once a round gave it an unread name.
+        // Among the rest, the least name the chain reaches that the graph reads no class of: a name
+        // with no row here is that name itself, one with a row hands on what it reached.
         var unsettled = c.IS_JOOQ_RECORD.isFalse().or(c.IS_JOOQ_RECORD.isNull());
-        var lowerable = unsettled.and(least.isNotNull())
-            .and(c.UNREAD_SUPERTYPE_NAME.isNull().or(least.lt(c.UNREAD_SUPERTYPE_NAME)));
-        // One pass over the graph's classes settles every class naming an unread name itself; after
-        // it a class's name can only lower where a supertype's did, so each later round reaches only
-        // the classes naming one the round before touched, and stops when none lowers.
-        dsl.update(c)
-            .set(c.IS_JOOQ_RECORD, (Boolean) null)
-            .set(c.UNREAD_SUPERTYPE_NAME, least)
-            .where(c.GRAPH_NAME.eq(graph))
-            .and(lowerable)
-            .execute();
+        // One pass settles every class naming an unread name itself, over a clean entry's classes
+        // that leave it and every unclean entry's class; after it a class's name can only lower where
+        // a supertype's did, so each later round reaches only the classes naming one the round before
+        // touched, and stops when none lowers.
+        if (!entries.clean().isEmpty()) {
+            var x = CODE_CLASS_EXIT;
+            List<String> leaving = dsl.selectDistinct(x.CLASS_NAME).from(x)
+                .where(x.SOURCE_NAME.eq(any(val(entries.clean().toArray(String[]::new)))))
+                .and(x.EXIT_NAME.ne(inline(JOOQ_RECORD)))
+                .fetch(x.CLASS_NAME);
+            lower(dsl, graph, entries, leaving, true, unsettled);
+        }
+        if (!entries.unclean().isEmpty()) {
+            dsl.update(c)
+                .set(c.IS_JOOQ_RECORD, (Boolean) null)
+                .set(c.UNREAD_SUPERTYPE_NAME, leastDeclared())
+                .where(c.GRAPH_NAME.eq(graph))
+                .and(c.SOURCE_NAME.eq(any(val(entries.unclean().toArray(String[]::new)))))
+                .and(lowerable(leastDeclared(), unsettled))
+                .execute();
+        }
         List<String> touched = dsl.select(c.CLASS_NAME).from(c)
             .where(c.GRAPH_NAME.eq(graph))
             .and(c.UNREAD_SUPERTYPE_NAME.isNotNull())
             .fetch(c.CLASS_NAME);
         for (int rounds = 0; !touched.isEmpty(); rounds++) {
             guard("unread_supertype_name", rounds);
-            var reached = namingAny(dsl, graph, touched, unsettled);
-            int lowered = reached.isEmpty() ? 0 : dsl.update(c)
-                .set(c.IS_JOOQ_RECORD, (Boolean) null)
-                .set(c.UNREAD_SUPERTYPE_NAME, least)
-                .where(c.GRAPH_NAME.eq(graph))
-                .and(c.CLASS_NAME.eq(any(val(reached.toArray(String[]::new)))))
-                .and(lowerable)
-                .execute();
+            var reached = naming(dsl, graph, entries, touched, unsettled);
+            int lowered = lower(dsl, graph, entries, reached, true, unsettled)
+                + lower(dsl, graph, entries, reached, false, unsettled);
             touched = lowered == 0 ? List.of() : reached;
         }
     }
 
     /**
-     * The graph's classes meeting {@code condition} whose own classfile names one of {@code names}
-     * as a supertype: read from the edges by supertype name, so a round costs what its frontier
-     * reaches rather than a pass over the graph's classes. The names bind as one array, so every
-     * round runs one statement.
+     * Gives {@code classes} of the clean entries, or of the unclean ones, the least unread name
+     * their hops reach, where that lowers what they hold.
      */
-    private static List<String> namingAny(DSLContext dsl, String graph, List<String> names,
-                                          org.jooq.Condition condition) {
+    private static int lower(DSLContext dsl, String graph, Entries entries, List<String> classes,
+                             boolean clean, org.jooq.Condition unsettled) {
+        var sources = clean ? entries.clean() : entries.unclean();
+        if (classes.isEmpty() || sources.isEmpty()) {
+            return 0;
+        }
         var c = CODE_GRAPH_CLASS;
+        Field<String> least = clean ? leastExit() : leastDeclared();
+        return dsl.update(c)
+            .set(c.IS_JOOQ_RECORD, (Boolean) null)
+            .set(c.UNREAD_SUPERTYPE_NAME, least)
+            .where(c.GRAPH_NAME.eq(graph))
+            .and(c.CLASS_NAME.eq(any(val(classes.toArray(String[]::new)))))
+            .and(c.SOURCE_NAME.eq(any(val(sources.toArray(String[]::new)))))
+            .and(lowerable(least, unsettled))
+            .execute();
+    }
+
+    /** Not a record, and {@code least} names an unread name below the one the class holds. */
+    private static org.jooq.Condition lowerable(Field<String> least, org.jooq.Condition unsettled) {
+        var c = CODE_GRAPH_CLASS;
+        return unsettled.and(least.isNotNull())
+            .and(c.UNREAD_SUPERTYPE_NAME.isNull().or(least.lt(c.UNREAD_SUPERTYPE_NAME)));
+    }
+
+    /** The least unread name over the class's own edges, a {@code java.} name never one. */
+    private static Field<String> leastDeclared() {
+        var c = CODE_GRAPH_CLASS;
+        var p = CODE_GRAPH_CLASS.as("p");
         var e = CODE_CLASS_DECLARED_SUPERTYPE;
-        return dsl.selectDistinct(c.CLASS_NAME).from(e)
-            .join(c).on(c.GRAPH_NAME.eq(graph)).and(c.SOURCE_NAME.eq(e.SOURCE_NAME))
-                .and(c.CLASS_NAME.eq(e.CLASS_NAME))
-            .where(e.SUPERTYPE_NAME.eq(any(val(names.toArray(String[]::new)))))
-            .and(condition)
-            .fetch(c.CLASS_NAME);
+        return field(select(min(
+                when(p.CLASS_NAME.isNull(), e.SUPERTYPE_NAME).otherwise(p.UNREAD_SUPERTYPE_NAME)))
+            .from(e)
+            .leftJoin(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME)).and(p.CLASS_NAME.eq(e.SUPERTYPE_NAME))
+            .where(e.SOURCE_NAME.eq(c.SOURCE_NAME))
+            .and(e.CLASS_NAME.eq(c.CLASS_NAME))
+            .and(ClassExits.notPlatform(e.SUPERTYPE_NAME)));
+    }
+
+    /** The least unread name over the names the class's chain leaves its clean entry at. */
+    private static Field<String> leastExit() {
+        var c = CODE_GRAPH_CLASS;
+        var p = CODE_GRAPH_CLASS.as("p");
+        var x = CODE_CLASS_EXIT;
+        return field(select(min(
+                when(p.CLASS_NAME.isNull(), x.EXIT_NAME).otherwise(p.UNREAD_SUPERTYPE_NAME)))
+            .from(x)
+            .leftJoin(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME)).and(p.CLASS_NAME.eq(x.EXIT_NAME))
+            .where(x.SOURCE_NAME.eq(c.SOURCE_NAME))
+            .and(x.CLASS_NAME.eq(c.CLASS_NAME)));
+    }
+
+    /**
+     * The graph's classes meeting {@code condition} that name one of {@code names}: an unclean
+     * entry's class by its own edges, a clean entry's by the names its chain leaves the entry at.
+     * Read by name, so a round costs what its frontier reaches rather than a pass over the graph's
+     * classes; the names bind as one array, so each side of a round runs one statement.
+     */
+    private static List<String> naming(DSLContext dsl, String graph, Entries entries, List<String> names,
+                                       org.jooq.Condition condition) {
+        var c = CODE_GRAPH_CLASS;
+        var bound = val(names.toArray(String[]::new));
+        var reached = new LinkedHashSet<String>();
+        if (!entries.unclean().isEmpty()) {
+            var e = CODE_CLASS_DECLARED_SUPERTYPE;
+            reached.addAll(dsl.selectDistinct(c.CLASS_NAME).from(e)
+                .join(c).on(c.GRAPH_NAME.eq(graph)).and(c.SOURCE_NAME.eq(e.SOURCE_NAME))
+                    .and(c.CLASS_NAME.eq(e.CLASS_NAME))
+                .where(e.SUPERTYPE_NAME.eq(any(bound)))
+                .and(e.SOURCE_NAME.eq(any(val(entries.unclean().toArray(String[]::new)))))
+                .and(condition)
+                .fetch(c.CLASS_NAME));
+        }
+        if (!entries.clean().isEmpty()) {
+            var x = CODE_CLASS_EXIT;
+            reached.addAll(dsl.selectDistinct(c.CLASS_NAME).from(x)
+                .join(c).on(c.GRAPH_NAME.eq(graph)).and(c.SOURCE_NAME.eq(x.SOURCE_NAME))
+                    .and(c.CLASS_NAME.eq(x.CLASS_NAME))
+                .where(x.EXIT_NAME.eq(any(bound)))
+                .and(x.SOURCE_NAME.eq(any(val(entries.clean().toArray(String[]::new)))))
+                .and(condition)
+                .fetch(c.CLASS_NAME));
+        }
+        return List.copyOf(reached);
     }
 
     /** Fails a reachability that has run more rounds than any hierarchy is deep. */

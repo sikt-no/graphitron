@@ -229,6 +229,8 @@ class RelationRegistrationGateTest {
         // need not derive them again. WarmStartRefreshTest pins that an unchanged recapture leaves
         // them and a moved entry or order rewrites them.
         registrations.put("code_graph_class_reading", Arm.UNSHADOWED);
+        // The reading an entry's class exits were last derived from, on the same terms.
+        registrations.put("code_entry_exit_reading", Arm.UNSHADOWED);
         // The classfile census: what the compiled classes on the classpath declare, read with no
         // vocabulary from any schema: what an author may name at one directive, admitted by that
         // arm's own rule rather than by a census's. GraphitronSchema has no counterpart because the
@@ -396,7 +398,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_payload_data_field", Arm.DERIVED);
         registrations.put("graphitron_type_backing", Arm.DERIVED);
         registrations.put("code_graph_class", Arm.DERIVED);
-        registrations.put("code_graph_class_rule", Arm.DERIVED);
+        registrations.put("code_class_exit", Arm.DERIVED);
         registrations.put("intent_resolved_node_key_shape", Arm.DERIVED);
         registrations.put("graphitron_argmapping_match", Arm.DERIVED);
         registrations.put("intent_argmapping_bound_parameter_type", Arm.DERIVED);
