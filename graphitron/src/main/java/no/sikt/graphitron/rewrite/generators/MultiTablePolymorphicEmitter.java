@@ -287,7 +287,8 @@ public final class MultiTablePolymorphicEmitter {
      * {@code rows<Field>(List<K>, env)} batch loader that runs ONE polymorphic UNION ALL with
      * {@code JOIN parentInput} per branch, scattering typed Records into per-parent
      * {@code List<Record>} buckets. Same SQL shape as the connection arm minus the windowed-CTE
-     * pagination. The rows-method name is the caller's read of a
+     * pagination; stage 1 is ordered on the key slots then {@code __typename}, the order the scatter
+     * carries into each bucket. The rows-method name is the caller's read of a
      * {@code GeneratedUnits} ref, never recomputed here; the loader dispatch is the
      * leaf's {@link BatchKeyField#loaderRegistration()} read as data.
      */
@@ -2053,8 +2054,9 @@ public final class MultiTablePolymorphicEmitter {
      * DataLoader batch and returns {@code List<List<Record>>} indexed 1:1 with the keys list.
      * Same SQL shape as {@link #buildBatchedConnectionRowsMethod} minus the windowed CTE: stage
      * 1 unions per-participant {@code SELECT ... JOIN parentInput} branches projecting
-     * {@code (typename, pk0..pkN, __idx__)}; stage 2 dispatches per typename and scatters typed
-     * Records into per-parent buckets via {@code __idx__}.
+     * {@code (typename, pk0..pkN, __idx__)}, ordered on {@code __pk0__ .. __pkN__} then
+     * {@code __typename}; stage 2 dispatches per typename and scatters typed Records into
+     * per-parent buckets via {@code __idx__}, keeping that order within each bucket.
      */
     private static MethodSpec buildBatchedListRowsMethod(
             TypeFetcherEmissionContext ctx,
@@ -2092,7 +2094,9 @@ public final class MultiTablePolymorphicEmitter {
         b.add(buildParentInputValuesEmitter(parentSourceKey, parentKeyOwnerTable));
 
         // Stage 1: per-branch UNION ALL projecting (typename, pk0..pkN, __idx__) plus
-        // JOIN parentInput. No windowed CTE — list arm has no per-parent pagination.
+        // JOIN parentInput, ordered on the key slots then __typename (the root list's fallback).
+        // No windowed CTE: the list arm has no per-parent pagination, and the scatter below
+        // separates parents, so batch position is no part of the order.
         TypeName resultBound = ParameterizedTypeName.get(RESULT, WildcardTypeName.subtypeOf(RECORD));
         b.add("$T stage1 = ", resultBound);
         for (int p = 0; p < participants.size(); p++) {
@@ -2111,6 +2115,7 @@ public final class MultiTablePolymorphicEmitter {
                 b.add("    )\n");
             }
         }
+        b.add("    .orderBy($L)\n", keyOrderReferences(participantPkArity, true));
         b.add("    .fetch();\n");
 
         // idx slot — used both for bucketing and per-typename dispatch carrying.
@@ -2152,6 +2157,7 @@ public final class MultiTablePolymorphicEmitter {
         b.beginControlFlow("for (int i = 0; i < keys.size(); i++)");
         b.addStatement("buckets.add(new $T<>())", ARRAY_LIST);
         b.endControlFlow();
+        // Walking outerIdx ascending keeps stage 1's order within each bucket: that is the order.
         b.beginControlFlow("for (int outerIdx = 0; outerIdx < result.length; outerIdx++)");
         b.beginControlFlow("if (result[outerIdx] instanceof $T r)", RECORD);
         b.addStatement("buckets.get(parentIdxByOuter[outerIdx]).add(r)");

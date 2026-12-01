@@ -25,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Fixture: active customers Mary (address 1), Patricia (address 2) and Linda (address 3).
  * Address 1 also houses inactive customer Barbara; address 2 houses inactive Elizabeth and
- * staff Jon; address 3 houses staff Mike.
+ * staff Jon; address 3 houses staff Mike. Each address's occupants come in key order, then by type
+ * name: customer 2, staff 2 and customer 5 at address 2; staff 1 before customer 3 at address 3.
  */
 @ExecutionTier
 class PolymorphicProjectionQueryTest {
@@ -60,8 +61,8 @@ class PolymorphicProjectionQueryTest {
 
         assertThat(occupantsPerCustomer(data)).containsExactly(
             List.of("Customer:Mary", "Customer:Barbara"),
-            List.of("Customer:Patricia", "Customer:Elizabeth", "Staff"),
-            List.of("Customer:Linda", "Staff"));
+            List.of("Customer:Patricia", "Staff", "Customer:Elizabeth"),
+            List.of("Staff", "Customer:Linda"));
     }
 
     @Test
@@ -77,8 +78,8 @@ class PolymorphicProjectionQueryTest {
 
         assertThat(occupantsPerCustomer(data)).containsExactly(
             List.of("Customer", "Customer"),
-            List.of("Customer", "Customer", "Staff:Jon"),
-            List.of("Customer", "Staff:Mike"));
+            List.of("Customer", "Staff:Jon", "Customer"),
+            List.of("Staff:Mike", "Customer"));
     }
 
     @Test
@@ -93,8 +94,8 @@ class PolymorphicProjectionQueryTest {
 
         assertThat(occupantsPerCustomer(data)).containsExactly(
             List.of("Customer:Mary", "Customer:Barbara"),
-            List.of("Customer:Patricia", "Customer:Elizabeth", "Staff:Jon"),
-            List.of("Customer:Linda", "Staff:Mike"));
+            List.of("Customer:Patricia", "Staff:Jon", "Customer:Elizabeth"),
+            List.of("Staff:Mike", "Customer:Linda"));
     }
 
     /**

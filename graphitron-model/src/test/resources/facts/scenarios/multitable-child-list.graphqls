@@ -1,0 +1,18 @@
+"A list batched over its parents whose elements sit on several tables, read by a test one parent at a time: each address's occupants, the customers and staff living there, as the union Occupant = Customer | Staff. Nothing declares an order, so each parent's occupants come in the order every multi-table list falls back to, on the participants' primary keys and then on the type name."
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
+union Occupant = Customer | Staff
+type Address @table(name: "address") {
+  occupants: [Occupant!]!
+}
+
+type Query {
+  address(addressId: Int! @field(name: "address_id")): Address
+}
+
+# The order nobody wrote, stated once per participant table the list reads: that table's primary key.
+extend schema @expectEquals(relation: "graphitron_occurrence_order", where: "coordinate = 'Address.occupants'", rows: """
+  coordinate,        bound,           choice,            kind,    argument_coordinate, order_kind,  order_choice
+  Address.occupants, public.customer, Address.occupants, DEFAULT,                    ,PRIMARY_KEY, customer_pkey
+  Address.occupants, public.staff,    Address.occupants, DEFAULT,                    ,PRIMARY_KEY, staff_pkey
+  """)

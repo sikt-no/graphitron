@@ -7068,13 +7068,11 @@ class GraphQLQueryTest {
         var address = (Map<String, Object>) customers.get(0).get("address");
         assertThat(address.get("addressId")).isEqualTo(3);
         var occupants = (List<Map<String, Object>>) address.get("occupants");
-        assertThat(occupants).hasSize(2);
-        var byType = occupants.stream()
-            .collect(java.util.stream.Collectors.groupingBy(o -> (String) o.get("__typename")));
-        assertThat(byType.get("Customer")).hasSize(1);
-        assertThat(byType.get("Staff")).hasSize(1);
-        assertThat((String) byType.get("Customer").get(0).get("firstName")).isEqualTo("Linda");
-        assertThat((String) byType.get("Staff").get(0).get("firstName")).isEqualTo("Mike");
+        // Key order across the participants: Staff 1 (Mike) before Customer 3 (Linda).
+        assertThat(occupants).extracting(o -> o.get("__typename"))
+            .containsExactly("Staff", "Customer");
+        assertThat(occupants).extracting(o -> o.get("firstName"))
+            .containsExactly("Mike", "Linda");
     }
 
     @Test
@@ -7163,11 +7161,11 @@ class GraphQLQueryTest {
         var maryOccupants = (List<Map<String, Object>>) addressOfMary.get("occupants");
         var lindaOccupants = (List<Map<String, Object>>) addressOfLinda.get("occupants");
         assertThat(maryOccupants).extracting(o -> o.get("firstName"))
-            .as("address 1 occupants are only Customers (Mary, Barbara) — no Staff there")
-            .containsExactlyInAnyOrder("Mary", "Barbara");
+            .as("address 1 occupants are only Customers (Mary, Barbara), in key order")
+            .containsExactly("Mary", "Barbara");
         assertThat(lindaOccupants).extracting(o -> o.get("firstName"))
-            .as("address 3 occupants are mixed (Customer Linda + Staff Mike)")
-            .containsExactlyInAnyOrder("Linda", "Mike");
+            .as("address 3 occupants are mixed, in key order (Staff 1 Mike, Customer 3 Linda)")
+            .containsExactly("Mike", "Linda");
     }
 
     // ===== ChildField.UnionField + @asConnection =====
