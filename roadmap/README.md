@@ -21,7 +21,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
 | `R1211` | A tenant-routed service refuses a node id its tenant slot cannot decode before it runs, and an error channel that claims the client error gets it typed | In Progress | 2026-12-01 <sub>created 2026-11-26</sub> | [plan](tenant-slot-refused-node-id-client-error.md) |
-| `R1210` | A federation key declared resolvable: false may select a field read through a reference | Spec | 2026-11-26 | [plan](non-resolvable-key-selects-any-field.md) |
 | `R899` | A registration's alternative is counted from the schema, so the last lever stops being the first one reached for | Spec | 2026-09-08 <sub>created 2026-08-31</sub> | [plan](read-budget-with-nothing-materialized.md) |
 | `R942` | A rule that evaluates an unregistered view once per driving row fails the build, whoever writes the next one | Spec | 2026-09-09 | [plan](per-row-view-naming-fails-the-build.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-11-25 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
@@ -31,6 +30,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R836` | The fact schema's prose is written for its author, not its reader | Spec | 2026-08-26 | [plan](fact-schema-prose-plain-language.md) |
 | `R941` | The owner-read gate resolves a declared relation through the register, so a registration cannot hide a family crossing | Spec | 2026-09-09 | [plan](owner-read-gate-skips-registered-rule-bodies.md) |
 | `R1206` | A class in a declared dependency is nameable where the schema names it | Ready | 2026-11-24 | [plan](declared-dependency-class-nameable.md) |
+| `R1210` | A federation key declared resolvable: false may select a field read through a reference | Ready | 2026-12-01 <sub>created 2026-11-26</sub> | [plan](non-resolvable-key-selects-any-field.md) |
 | `R838` | Agents write archeological, deliberation-narrating javadoc; the conventions and guards only cover roadmap citations | Ready | 2026-08-26 | [plan](declarative-comment-style.md) |
 | `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
@@ -490,7 +490,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 ### diagnostics
 
 - `R411` [**Wire-coercion cast guard for @condition and @externalField (R261 Slice 2)**](reject-wire-coercion-nonservice-sites.md) — Backlog, architecture
-- `R1210` [**A federation key declared resolvable: false may select a field read through a reference**](non-resolvable-key-selects-any-field.md) — Spec, bug
+- `R1210` [**A federation key declared resolvable: false may select a field read through a reference**](non-resolvable-key-selects-any-field.md) — Ready, bug
 - `R1225` [**An @accept whose vouchers decode onto a node id key is refused in the store**](accept-onto-node-id-key-refused.md) — Backlog, bug
 - `R625` [**Honour coercing argMapping leaf extractions on routine bindings**](routine-coercing-arg-extractions.md) — Backlog, validation
 - `R1203` [**Regenerating after a schema edit stops on a duplicate row the participant MERGE meets, where a fresh store builds**](regenerate-after-edit-participant-merge-duplicate.md) — Backlog, bug
