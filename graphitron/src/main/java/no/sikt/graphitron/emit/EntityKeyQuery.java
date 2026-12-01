@@ -10,9 +10,9 @@ import java.util.Objects;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_VOUCHED_FOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FEDERATION_KEY_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_KEY_FIELD_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
@@ -23,7 +23,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
-import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
@@ -38,9 +37,11 @@ import static org.jooq.impl.DSL.selectOne;
  * node this subgraph serves by its id ({@code graphitron_node_served_by_id}), which {@code Query.node}
  * resolves the same way in a graph with no federation at all.
  *
- * <p>The alternatives are the type's {@code @key} applications in ordinal order, so the authored keys
- * come first and a minted one after them. A key whose fields bind columns of the type's own table
- * ({@code graphitron_key_field_binding}, kind {@code COLUMN}) is {@link Alternative.Direct}, each
+ * <p>The alternatives are the type's {@code @key} applications that bind in full
+ * ({@code graphitron_entity_key}) in ordinal order, so the authored keys come first and a minted one
+ * after them; a key that does not, which the store refuses where it is resolvable, is one this
+ * subgraph never looks a row up by and is no alternative. A key whose fields bind columns of the
+ * type's own table ({@code graphitron_key_field_binding}, kind {@code COLUMN}) is {@link Alternative.Direct}, each
  * field's column read off {@code graphitron_occurrence_column}; a key whose one field binds the node's
  * own id ({@code NODE_ID}) is {@link Alternative.NodeId}, decoded with the node's type id and key
  * columns; a key minted for an {@code @accept}, whose one field binds the voucher ({@code VOUCHER}), is
@@ -236,8 +237,7 @@ public final class EntityKeyQuery {
         var n = GRAPHITRON_NODE;
         var nk = GRAPHITRON_NODE_KEYCOLUMN;
         var a = GRAPHITRON_DIRECTIVE_APPLICATION;
-        var ke = GRAPHITRON_AST_FEDERATION_KEY_ENTRY;
-        var mk = GRAPHITRON_MINTED_KEY;
+        var ek = GRAPHITRON_ENTITY_KEY;
         var k = GRAPHITRON_KEY_FIELD_BINDING;
         var oc = GRAPHITRON_OCCURRENCE_COLUMN;
         var c = SQL_COLUMN;
@@ -266,24 +266,18 @@ public final class EntityKeyQuery {
                     oc.BOUND.eq(k.BOUND))
                 .leftJoin(c).on(c.SOURCE_NAME.eq(oc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(oc.TABLE_SCHEMA),
                     c.TABLE_NAME.eq(oc.TABLE_NAME), c.COLUMN_NAME.eq(oc.COLUMN_NAME))
-                .where(k.GRAPH_NAME.eq(a.GRAPH_NAME), k.TYPE_NAME.eq(a.COORDINATE),
-                    k.DIRECTIVE_NAME.eq(a.DIRECTIVE_NAME), k.ORDINAL.eq(a.ORDINAL))
+                .where(k.GRAPH_NAME.eq(ek.GRAPH_NAME), k.TYPE_NAME.eq(ek.TYPE_NAME),
+                    k.DIRECTIVE_NAME.eq(ek.DIRECTIVE_NAME), k.ORDINAL.eq(ek.ORDINAL))
                 .orderBy(k.POSITION))
             .convertFrom(r -> r.map(f -> new RawField(f.value1(), f.value2(),
                 f.value3() == null ? null : new Column(f.value3(), f.value4(), f.value5(), f.value6()),
                 Boolean.TRUE.equals(f.value7()))));
-        // A key's resolvable: an authored key's as written, true where the author left it out; a
-        // minted key's as the rule that minted it states.
+        // The type's keys that bind in full, each with its resolvable as the store resolves it.
         var keys = multiset(
-            select(a.ORDINAL, coalesce(ke.RESOLVABLE, mk.RESOLVABLE, inline(true)), fields)
-                .from(a)
-                .leftJoin(ke).on(ke.GRAPH_NAME.eq(a.GRAPH_NAME), ke.SOURCE_NAME.eq(a.SOURCE_NAME),
-                    ke.SOURCE_LINE.eq(a.SOURCE_LINE), ke.SOURCE_COLUMN.eq(a.SOURCE_COLUMN))
-                .leftJoin(mk).on(mk.GRAPH_NAME.eq(a.GRAPH_NAME), mk.TYPE_NAME.eq(a.COORDINATE),
-                    mk.ORDINAL.eq(a.ORDINAL), a.ORIGIN.eq("MINTED"))
-                .where(a.GRAPH_NAME.eq(tt.GRAPH_NAME), a.COORDINATE.eq(tt.TYPE_NAME),
-                    a.DIRECTIVE_NAME.eq("key"))
-                .orderBy(a.ORDINAL))
+            select(ek.ORDINAL, ek.RESOLVABLE, fields)
+                .from(ek)
+                .where(ek.GRAPH_NAME.eq(tt.GRAPH_NAME), ek.TYPE_NAME.eq(tt.TYPE_NAME), ek.BINDS_IN_FULL.isTrue())
+                .orderBy(ek.ORDINAL))
             .convertFrom(r -> r.map(Records.mapping(RawKey::new)));
         // The type's @accept: the minted key's ordinal and field, the scope, the authored key its vouchers
         // decode onto, and its vouched-for fields with the columns they read, in name order.
@@ -361,9 +355,6 @@ public final class EntityKeyQuery {
                                                      RawNode node, List<RawKey> keys, RawAccept accept) {
         var alternatives = new ArrayList<Alternative>();
         for (var key : keys) {
-            if (key.fields().isEmpty()) {
-                continue;
-            }
             // A voucher key is resolved by verifying the voucher, not by matching columns: it decodes
             // onto the authored key the store pairs the @accept with, by identity, each of that key's
             // fields from the section that supplies it.

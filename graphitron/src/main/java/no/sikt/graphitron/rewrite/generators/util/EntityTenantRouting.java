@@ -47,15 +47,23 @@ public final class EntityTenantRouting {
      * The routing the walk's tenant fold classified, paired with the store's alternatives: each walk
      * alternative carrying a source is matched by content to the one store alternative it states, the
      * node id to the node id and a key over columns to the store's key over the same fields. A walk
-     * alternative with no partner or with several, a routed entity the store does not resolve, and a
-     * resolvable store alternative left without a source each throw, since then the walk and the store
-     * disagree on what the entity is.
+     * alternative with no partner or with several, a routed entity the store does not resolve, a
+     * resolvable store alternative left without a source, and a resolvable store entity the walk has no
+     * entry for each throw, since then the walk and the store disagree on what the entity is.
      */
     public static EntityTenantRouting fromWalk(Map<String, TenantBinding.EntityRepBound> walkRouting,
                                                Map<String, EntityResolution> walkEntities,
                                                List<EntityKeyQuery.Entity> storeEntities) {
         var stored = new HashMap<String, EntityKeyQuery.Entity>();
         storeEntities.forEach(e -> stored.put(e.typeName(), e));
+        // The walk decides which entities route per tenant; one it lost would be dispatched with no
+        // routing at all, which nothing downstream notices.
+        for (var entity : storeEntities) {
+            if (entity.resolvable() && !walkEntities.containsKey(entity.typeName())) {
+                throw new IllegalStateException("Entity '" + entity.typeName() + "' is resolved here, but the"
+                    + " walk the tenant routing is read from has no such entity");
+            }
+        }
         var out = new HashMap<String, Map<EntityKeyQuery.Identity, Source>>();
         walkRouting.forEach((typeName, bound) -> {
             var walk = walkEntities.get(typeName);
@@ -85,9 +93,15 @@ public final class EntityTenantRouting {
         return new EntityTenantRouting(out);
     }
 
+    /**
+     * The one resolvable store alternative a walk alternative states. A walk alternative carrying a
+     * tenant source is always resolvable, so a store alternative this subgraph does not resolve by,
+     * which may share the fields of one it does, is never its partner.
+     */
     private static EntityKeyQuery.Alternative partnerOf(String typeName, KeyAlternative walkAlternative,
                                                         List<EntityKeyQuery.Alternative> storeAlternatives) {
         var matches = storeAlternatives.stream()
+            .filter(EntityKeyQuery.Alternative::resolvable)
             .filter(alternative -> switch (walkAlternative) {
                 case KeyAlternative.NodeId ignored -> alternative instanceof EntityKeyQuery.Alternative.NodeId;
                 case KeyAlternative.Direct direct -> alternative instanceof EntityKeyQuery.Alternative.Direct

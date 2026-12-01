@@ -206,6 +206,36 @@ class EntityResolutionBuilderTest {
     }
 
     @Test
+    void keyNotResolvable_overNoColumn_isPassedOverAndTheTypeStaysAnEntity() {
+        var schema = TestSchemaHelper.buildSchema(FEDERATION_DIRECTIVES + """
+            type Query { film: Film }
+            type Film @table(name: "film")
+                @key(fields: "filmId")
+                @key(fields: "filmId languageName", resolvable: false)
+                @key(fields: "language { name }", resolvable: false) {
+                filmId: Int @field(name: "film_id")
+                language: Language @reference(path: [{key: "film_language_id_fkey"}])
+                languageName: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])
+            }
+            type Language @table(name: "language") {
+                name: String
+            }
+            """);
+        var resolution = schema.entityResolution("Film");
+        assertThat(resolution)
+            .as("a key another subgraph resolves by, over a path field or a nested selection, keeps the type an entity")
+            .isNotNull();
+        assertThat(resolution.alternatives())
+            .as("the non-resolvable keys over no column of film's are no alternative; the resolvable key alone is")
+            .singleElement()
+            .satisfies(alt -> {
+                assertThat(alt).isInstanceOf(KeyAlternative.Direct.class);
+                assertThat(alt.requiredFields()).containsExactly("filmId");
+                assertThat(alt.resolvable()).isTrue();
+            });
+    }
+
+    @Test
     void typeWithoutKeyOrNode_hasNoEntityResolution() {
         var schema = TestSchemaHelper.buildSchema(FEDERATION_DIRECTIVES + """
             type Query { language: Language }

@@ -276,6 +276,26 @@ class FederationBuildSmokeTest {
     }
 
     /**
+     * A key this subgraph does not resolve by, over a field read through a {@code @reference} path,
+     * reaches the served {@code _service { sdl }} with its {@code resolvable: false}: the composer
+     * reads it there to know another subgraph resolves City by it.
+     */
+    @Test
+    void serviceSdlExposesANonResolvableKeyOverAPathField() {
+        GraphQLSchema schema = Graphitron.buildSchema(b -> {}, fed -> {});
+        var result = GraphQL.newGraphQL(schema).build().execute(
+            ExecutionInput.newExecutionInput().query("{ _service { sdl } }").build());
+        assertThat(result.getErrors()).isEmpty();
+        @SuppressWarnings("unchecked")
+        var sdl = (String) ((Map<String, Object>) ((Map<String, Object>) result.getData())
+            .get("_service")).get("sdl");
+        assertThat(sdl)
+            .as("City's non-resolvable key, with its path field, in the served SDL")
+            .containsPattern("type\\s+City\\b[^{]*@key\\s*\\(\\s*fields\\s*:\\s*\"cityId countryName\"\\s*,"
+                + "\\s*resolvable\\s*:\\s*false\\s*\\)");
+    }
+
+    /**
      * Pipeline ↔ runtime parity: the on-classpath
      * {@code schema.graphqls} emitted by {@code SchemaSdlEmitter} must
      * describe the same schema a consumer rebuilding via

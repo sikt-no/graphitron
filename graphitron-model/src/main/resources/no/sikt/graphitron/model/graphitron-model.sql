@@ -13993,11 +13993,39 @@ COMMENT ON COLUMN graphitron_key_field_binding.table_source_name IS 'the catalog
 COMMENT ON COLUMN graphitron_key_field_binding.table_schema IS 'the schema of the type''s table';
 COMMENT ON COLUMN graphitron_key_field_binding.table_name IS 'the type''s table';
 
+-- Each federation key on a table-bound object type, authored or minted, with the two facts every
+-- reader of the keys asks: whether this subgraph resolves the entity by it, resolved once, and
+-- whether every field it selects binds at the type's table, which graphitron_key_field_binding,
+-- written by the same stage just before, states field by field. Every key rather than the keys that
+-- bind, because the refusal of a key that does not bind reads the resolved flag of exactly those.
+CREATE TABLE graphitron_entity_key (
+  graph_name     VARCHAR NOT NULL,
+  type_name      VARCHAR NOT NULL,
+  directive_name VARCHAR NOT NULL,
+  ordinal        INT     NOT NULL,
+  resolvable     BOOLEAN NOT NULL,
+  binds_in_full  BOOLEAN NOT NULL,
+  PRIMARY KEY (graph_name, type_name, directive_name, ordinal),
+  FOREIGN KEY (graph_name, type_name, directive_name, ordinal)
+    REFERENCES graphitron_directive_application (graph_name, coordinate, directive_name, ordinal)
+    ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_tabletype (graph_name, type_name)
+    ON DELETE CASCADE,
+  CHECK (directive_name = 'key')
+);
+COMMENT ON TABLE graphitron_entity_key IS 'One federation key applied to a table-bound object type, authored or minted, with whether this subgraph resolves the entity by it and whether it binds in full. For example @key(fields: "filmId languageName", resolvable: false) on a film type whose languageName reads language''s column through a @reference path draws a row neither resolvable nor binding in full.';
+COMMENT ON COLUMN graphitron_entity_key.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_entity_key.type_name IS 'the entity type the key is applied to, the coordinate of its directive application';
+COMMENT ON COLUMN graphitron_entity_key.directive_name IS 'always key; carried so the row references its directive application whole';
+COMMENT ON COLUMN graphitron_entity_key.ordinal IS 'the key''s place among the type''s @key applications, the application''s own ordinal';
+COMMENT ON COLUMN graphitron_entity_key.resolvable IS 'whether this subgraph resolves the entity by the key: an authored key''s resolvable: as written, true where the author left it out; a minted key''s as graphitron_minted_key states it';
+COMMENT ON COLUMN graphitron_entity_key.binds_in_full IS 'whether every field the key selects binds at the type''s own table, which graphitron_key_field_binding states: a binding at every position the key selects, an authored key selecting at least one and a minted key one, at 0. A resolvable key that does not is refused; a key that does not is no alternative of the entity dispatch';
+
 -- The authored key each @accept's vouchers decode to: the one its key: names, field set for field set,
 -- or, where the author left key: out, the type's one authored resolvable key. An @accept no key
--- answers draws no row, which is the entity key stage's refusal. The key's fields are read as they
--- bind, graphitron_key_field_binding, which the stage writes first: a key with a nested selection or
--- a field binding nothing is refused as a key, so it is not told apart here.
+-- answers draws no row, which is the entity key stage's refusal. The candidate keys come from
+-- graphitron_entity_key, which the stage writes first: resolvable here and binding in full, so their
+-- fields are read as they bind, graphitron_key_field_binding.
 CREATE TABLE graphitron_accept_key (
   graph_name     VARCHAR NOT NULL,
   source_name    VARCHAR NOT NULL,
@@ -24433,6 +24461,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-participants', 'graphitron_occurrence_participant'),
   ('entity-key-alternatives', 'graphitron_entry_defect'),
   ('entity-key-alternatives', 'graphitron_key_field_binding'),
+  ('entity-key-alternatives', 'graphitron_entity_key'),
   ('entity-key-alternatives', 'graphitron_accept_key'),
   ('nodes-served-by-id', 'graphitron_node_served_by_id'),
   ('outbox', 'graphitron_entry_defect'),
@@ -25575,6 +25604,9 @@ INSERT INTO meta_grain VALUES
   ('key-field',
    'one field one federation key selects, at its place in the key, on one type in one graph',
    'graph_name, type_name, directive_name, ordinal, position', 'sdl'),
+  ('entity-key',
+   'one federation key, authored or minted, applied to one table-bound object type in one graph',
+   'graph_name, type_name, directive_name, ordinal', 'sdl'),
   ('node-key-position',
    'one position of one node type''s key tuple, in one graph',
    'graph_name, type_name, position', 'catalog'),
@@ -26240,7 +26272,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('VOUCHER_VOUCHED_FOR_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_VOUCHED_FOR_NOT_A_COLUMN',
    '@accept''s vouchesFor names a field that does not read one column of the type''s own table, a list or a field read some other way, and the voucher''s vouched-for values parse into each as one scalar value, as a key field''s value does: vouched-for fields that read the table''s columns.'),
   ('KEY_FIELD_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_FIELD_NOT_A_COLUMN',
-   'A federation @key selects a field that is not a column of the entity''s own table, a nested selection or a field read some other way, and an entity is resolved by matching its key''s values against that table''s columns: key on fields that read the table''s columns, or on the node''s own id alone.'),
+   'A resolvable federation @key selects a field that is not a column of the entity''s own table, a nested selection or a field read some other way, and an entity is resolved by matching its resolvable key''s values against that table''s columns: key on fields that read the table''s columns, or on the node''s own id alone, or mark the key resolvable: false when another subgraph resolves the entity by it.'),
   ('COLUMN_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_COLUMN_UNRESOLVED',
    'A field reads a column the table it reads from does not have, its parent''s or the one its @reference path arrives at, or an input field writes one the table whose jOOQ record its input object is built into does not have, or a filter''s argument or input field compares one the table it filters does not have, under its own name or the one @field(name:) gives it, or an ordering''s fields element names one, so there is nothing to select, write, compare or sort by: the name is misspelt, or the column lives on another table.'),
   ('FIELD_NAME_SIGIL_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_FIELD_NAME_SIGIL_UNKNOWN',
@@ -28073,7 +28105,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_key_field_binding', 'key-field', 'graphitron',
    'One field a federation key selects on a table-bound object type, authored or synthesised, and how it binds at that type''s own table.',
    'For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row, or a COLUMN row where its id carries @field, and the @key(fields: "internalGraphitronVoucher") an @accept mints one VOUCHER row.',
-   'The one fact an entity key alternative needs that no other relation states: which of the type''s occurrence bindings each key field resolves to at the entity''s table. Everything else an alternative carries, the column, the node''s type id and key columns, the resolvability, is stated elsewhere, so only the binding is stored and a reader composes the rest from the relations that state it. Keyed by the key''s directive application and the field''s place in the parse, since a key on an extension can name a field declared in another file; referencing the application, the occurrence binding (which carries the kind) and the type''s table, so a row is a binding at the type''s own table by construction. A selection with no row binds nothing there, which is the entity key stage''s refusal.'),
+   'The one fact an entity key alternative needs that no other relation states: which of the type''s occurrence bindings each key field resolves to at the entity''s table. Everything else an alternative carries, the column, the node''s type id and key columns, the resolvability and whether the key binds in full (graphitron_entity_key), is stated elsewhere, so only the binding is stored and a reader composes the rest from the relations that state it. Keyed by the key''s directive application and the field''s place in the parse, since a key on an extension can name a field declared in another file; referencing the application, the occurrence binding (which carries the kind) and the type''s table, so a row is a binding at the type''s own table by construction. A selection with no row binds nothing there, which is the entity key stage''s refusal.'),
+  ('graphitron_entity_key', 'entity-key', 'graphitron',
+   'One federation key applied to a table-bound object type, authored or minted, with whether this subgraph resolves the entity by it and whether it binds in full.',
+   'For example @key(fields: "filmId languageName", resolvable: false) on a film type whose languageName reads language''s column through a @reference path draws a row neither resolvable nor binding in full.',
+   'Two facts every reader of a type''s keys asks, stated once: whether this subgraph resolves the entity by the key, resolved from what the author wrote or what the minting rule states, and whether every field it selects binds at the type''s table. The KEY_FIELD_NOT_A_COLUMN refusal, the entity dispatch''s query and the accept key rule each spelled both before, the first two never asking about resolvability together. Every key rather than the keys that bind, since the refusal reads the resolved flag of exactly the keys that do not; a key that does not bind in full is no alternative of the dispatch, and a resolvable one is refused. Keyed by the key''s directive application and cascading from it and from the type''s table binding; written by the entity key stage after graphitron_key_field_binding, which it reads, clearing the graph''s rows first, so a key the corpus no longer has leaves with the reading.'),
   ('graphitron_accept_key', 'accept-key', 'graphitron',
    'The authored federation key one @accept''s vouchers decode to.',
    'For example voucher: String! @accept(scope: "results", vouchesFor: "ownerId") on a VgsResultat whose one authored key is @key(fields: "id") gives one row naming that key.',

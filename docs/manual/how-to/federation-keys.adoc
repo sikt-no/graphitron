@@ -51,7 +51,7 @@ type FilmActor @table(name: "film_actor") @key(fields: "filmId actorId") {
 
 The dispatcher emits a multi-column VALUES join: each representation must carry both `filmId` and `actorId`, and the SELECT WHERE clause is `(film_id, actor_id) IN ((?, ?), (?, ?), ...)`. The arity of the VALUES-derived table matches the key's column count.
 
-The fields named in `fields:` must each be a field the type declares, on any type, or the key is refused with `KEY_FIELD_MISSING`. On a table-bound type each must also read a column of the type's own table. A nested selection, a field read through a `@reference` path, an `@externalField` or computed scalar, or an `@nodeId` field carrying another node's encoded id can't participate in a key: each is refused with `KEY_FIELD_NOT_A_COLUMN` at the `@key`, naming the field. A `fields:` that selects nothing is `KEY_SELECTS_NOTHING`.
+The fields named in `fields:` must each be a field the type declares, on any type, or the key is refused with `KEY_FIELD_MISSING`. On a table-bound type each field of a resolvable key must also read a column of the type's own table. A nested selection, a field read through a `@reference` path, an `@externalField` or computed scalar, or an `@nodeId` field carrying another node's encoded id can't participate in a resolvable key: each is refused with `KEY_FIELD_NOT_A_COLUMN` at the `@key`, naming the field. A key marked `resolvable: false` may select any of them (see <<resolvable-false>>). A `fields:` that selects nothing is `KEY_SELECTS_NOTHING`.
 
 == Multiple `@key` alternatives
 
@@ -75,7 +75,7 @@ This matters for cross-subgraph contracts: a federation gateway may route a repr
 
 Graphitron's xref:../reference/directives/node.adoc[`@node`] directive synthesises a `@key(fields: "id", resolvable: true)` per type in a federation-linked graph. The opaque `id:` is decoded through the same `NodeIdEncoder` the Relay-side `Query.node` uses, and the resulting column values feed the same dispatcher as a `@key(fields: "...")` would. Point being: `@node` is enough on its own; you don't need to add `@key(fields: "id")` for the synthesised path.
 
-An authored `@key(fields: "id")` always takes the synthesised key's place: federation looks entities up by their keys, and one key spelling `id` is enough. How it resolves follows from what `id` reads. The node's own `id`, with no `@field`, carries the encoded node id and is decoded; an `id` carrying `@field(name:)` reads a column like any other field, so the key matches that column, and the type is not resolved by a decoded node id at all. A compound key that includes the node's own `id` is refused with `KEY_FIELD_NOT_A_COLUMN`, since the encoded id is not a column value.
+An authored `@key(fields: "id")` always takes the synthesised key's place: federation looks entities up by their keys, and one key spelling `id` is enough. How it resolves follows from what `id` reads. The node's own `id`, with no `@field`, carries the encoded node id and is decoded; an `id` carrying `@field(name:)` reads a column like any other field, so the key matches that column, and the type is not resolved by a decoded node id at all. A resolvable compound key that includes the node's own `id` is refused with `KEY_FIELD_NOT_A_COLUMN`, since the encoded id is not a column value.
 
 A `@node` type with an additional explicit `@key` gets *both* alternatives:
 
@@ -99,15 +99,26 @@ This layered shape is the right pattern when:
 
 The synthesised alternative is always added; explicit `@key(fields: "id")` on a `@node` type is folded into the same NODE_ID alternative, with the `resolvable:` value coming from the user's directive (so `@key(fields: "id", resolvable: false)` on a `@node` carries `resolvable: false` through to the synthesised alternative).
 
+[[resolvable-false]]
 == `resolvable: false`: keys for reference
 
-A federation entity can declare a key that this subgraph *does not* resolve. The federation spec calls this a non-resolvable key, and graphitron honours it: the dispatcher records the alternative but skips it at match time, so it never fires a SELECT for it. When the entity has another, resolvable key, a representation matching only the non-resolvable one yields `null`. When every key of the entity is non-resolvable, as below, this subgraph resolves no representation of the type at all, and one that arrives anyway gets `null` and an error (see <<what-entities-answers>>).
+A federation entity can declare a key that this subgraph *does not* resolve. The federation spec calls this a non-resolvable key, and graphitron honours it: the dispatcher skips it at match time, so it never fires a SELECT for it. When the entity has another, resolvable key, a representation matching only the non-resolvable one yields `null`. When every key of the entity is non-resolvable, as below, this subgraph resolves no representation of the type at all, and one that arrives anyway gets `null` and an error (see <<what-entities-answers>>).
 
 [source,graphql]
 ----
 type Language @table(name: "language") @key(fields: "languageId", resolvable: false) {
     languageId: Int!    @field(name: "LANGUAGE_ID")
     name:       String! @field(name: "NAME")
+}
+----
+
+Because this subgraph never looks a row up by a non-resolvable key, the key's fields need not read columns of the type's own table: it may select a field read through a `@reference` path or a nested selection, which a resolvable key may not. This subgraph only serves the key's fields on the references it returns, and the router reads them to build the representation it sends to the subgraph that resolves the entity.
+
+[source,graphql]
+----
+type City @table(name: "city") @key(fields: "cityId") @key(fields: "cityId countryName", resolvable: false) {
+    cityId:      Int!   @field(name: "CITY_ID")
+    countryName: String @field(name: "COUNTRY") @reference(path: [{key: "city_country_id_fkey"}])
 }
 ----
 
@@ -161,7 +172,7 @@ Three wiring concerns surface once `@key` is in play. xref:apollo-federation.ado
 * *`@key` is refused on table-bound interface types in graphitron (`KEY_ON_INTERFACE`).* The federation spec allows it, but graphitron's dispatcher does not yet support `@key` on interfaces; declare `@key` on the implementing types instead.
 * *Most-specific-wins applies across keys, not within.* Within a single `@key`, all required fields are mandatory; the alternative matches only when *every* required field is supplied. Across alternatives, the dispatcher picks the largest matching one.
 * *`resolvable: false` is honoured but advisory.* The dispatcher skips the alternative; if another, resolvable alternative exists but none matches, the result is `null`. If the entity has no resolvable key at all, a representation of it gets `null` and an error, as for a type this subgraph does not declare. A non-resolvable key with no resolvable counterpart on any subgraph is a federation-graph composition error, not a graphitron build error; it surfaces at the gateway, not at build time.
-* *Keys must list columns of the type's own table only.* A field that is `@externalField`, read through a `@reference` path, or otherwise not one of the table's columns can't participate in a `@key`; `KEY_FIELD_NOT_A_COLUMN` names the offending field. The fix: use a column-backed field, or restructure the key to avoid the non-column field.
+* *Resolvable keys must list columns of the type's own table only.* A field that is `@externalField`, read through a `@reference` path, or otherwise not one of the table's columns can't participate in a resolvable `@key`; `KEY_FIELD_NOT_A_COLUMN` names the offending field. The fix: use a column-backed field, restructure the key to avoid the non-column field, or mark the key `resolvable: false` when another subgraph resolves the entity by it.
 
 == See also
 

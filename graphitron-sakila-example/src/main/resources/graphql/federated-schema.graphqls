@@ -107,9 +107,13 @@ type FilmSameRow @table(name: "film") {
 # via the representation and is NOT re-selected in the sub-selection) is the exact Apollo
 # Router shape that surfaced the bug: the entity dispatch SELECT must still project CITY_ID
 # (the child's SourceKey column) or the DataLoader key extraction has no column to read.
-type City @table(name: "city") @key(fields: "cityId") {
+# Its second key is one another subgraph resolves City by: it selects a field read through a
+# @reference path, which no resolvable key may, and this subgraph only serves its fields.
+type City @table(name: "city") @key(fields: "cityId")
+    @key(fields: "cityId countryName", resolvable: false) {
     cityId:   Int!    @field(name: "CITY_ID")
     cityName: String! @field(name: "CITY")
+    countryName: String @field(name: "COUNTRY") @reference(path: [{key: "city_country_id_fkey"}])
     cityUppercase: String @service(service: {
         className: "no.sikt.graphitron.rewrite.test.services.CityService",
         method: "cityUppercase"

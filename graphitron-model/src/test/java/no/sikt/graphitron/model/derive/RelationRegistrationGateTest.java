@@ -266,6 +266,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_node", Arm.DERIVED);
         registrations.put("graphitron_node_table", Arm.DERIVED);
         registrations.put("graphitron_key_field_binding", Arm.DERIVED);
+        registrations.put("graphitron_entity_key", Arm.DERIVED);
         registrations.put("graphitron_node_served_by_id", Arm.DERIVED);
         registrations.put("graphitron_minted_key", Arm.DERIVED);
         registrations.put("graphitron_voucher_member", Arm.DERIVED);

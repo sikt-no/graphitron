@@ -48,6 +48,17 @@ type Film @table(name: "film")
   languageName: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])
 }
 
+# The path field and the nested selection Film is refused for, in keys another subgraph resolves:
+# this one never looks a row up by them, so nothing is matched against film's columns.
+type FilmReference @table(name: "film")
+    @key(fields: "filmId")
+    @key(fields: "filmId languageName", resolvable: false)
+    @key(fields: "language { name }", resolvable: false) {
+  filmId: Int @field(name: "film_id")
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  languageName: String @field(name: "name") @reference(path: [{key: "film_language_id_fkey"}])
+}
+
 type Language @table(name: "language") {
   name: String
 }
@@ -89,6 +100,7 @@ type Query {
   mixed: [Mixed!]!
   contents: [Content!]!
   films: [Film!]!
+  filmReferences: [FilmReference!]!
   actors: [Actor!]!
   staff: [Staff!]!
   rentals: [Rental!]!
@@ -123,12 +135,30 @@ extend schema @expectEquals(relation: "graphitron_minted_key", rows: """
 # the table, or the node's own id alone. A field with no row binds nothing there, which is the refusal
 # above: Staff's id beside a
 # column, Payment's node id reference, and Film's name it does not declare, nested selection and path.
+# FilmReference's filmId binds in its non-resolvable key as in its resolvable one: a binding states how
+# a field binds, whatever becomes of its key.
 extend schema @expectEquals(relation: "graphitron_key_field_binding", rows: """
-  type_name, ordinal, position, field_name, kind
-  Actor,     0,       0,        id,         NODE_ID
-  Film,      0,       0,        filmId,     COLUMN
-  Rental,    0,       0,        id,         COLUMN
-  Staff,     0,       1,        firstName,  COLUMN
-  Staff,     1,       0,        id,         NODE_ID
-  Store,     0,       0,        storeId,    COLUMN
+  type_name,     ordinal, position, field_name, kind
+  Actor,         0,       0,        id,         NODE_ID
+  Film,          0,       0,        filmId,     COLUMN
+  FilmReference, 0,       0,        filmId,     COLUMN
+  FilmReference, 1,       0,        filmId,     COLUMN
+  Rental,        0,       0,        id,         COLUMN
+  Staff,         0,       1,        firstName,  COLUMN
+  Staff,         1,       0,        id,         NODE_ID
+  Store,         0,       0,        storeId,    COLUMN
+  """)
+
+# Whether each key is resolvable here and binds in full. Film's resolvable keys that do not bind are
+# the ones refused above; FilmReference's keys that do not bind are not resolvable, so none is refused.
+extend schema @expectEquals(relation: "graphitron_entity_key", where: "type_name IN ('Film', 'FilmReference')", rows: """
+  type_name,     ordinal, resolvable, binds_in_full
+  Film,          0,       TRUE,       TRUE
+  Film,          1,       TRUE,       FALSE
+  Film,          2,       TRUE,       FALSE
+  Film,          3,       TRUE,       FALSE
+  Film,          4,       TRUE,       FALSE
+  FilmReference, 0,       TRUE,       TRUE
+  FilmReference, 1,       FALSE,      FALSE
+  FilmReference, 2,       FALSE,      FALSE
   """)

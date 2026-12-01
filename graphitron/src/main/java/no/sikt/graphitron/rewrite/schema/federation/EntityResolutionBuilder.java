@@ -54,12 +54,14 @@ import no.sikt.graphitron.model.schema.federation.KeyNodeSynthesiser;
  * </ul>
  *
  * <h3>Refusals</h3>
- * <p>A {@code @key} this builder cannot resolve is refused by the store, as an entry defect the
- * entity key stage writes ({@code no.sikt.graphitron.model.derive.EntityKeyAlternatives}), and a
- * schema carrying one does not generate. So a type with such a key is skipped here without a
- * diagnostic of its own, as is a type whose {@code @key} directives are all
- * {@code resolvable: false}, a reference-only stub this subgraph emits no {@code _entities}
- * handler for.
+ * <p>A resolvable {@code @key} this builder cannot resolve is refused by the store, as an entry
+ * defect the entity key stage writes ({@code no.sikt.graphitron.model.derive.EntityKeyAlternatives}),
+ * and a schema carrying one does not generate. So a type with such a key is skipped here without a
+ * diagnostic of its own. A {@code resolvable: false} key is another subgraph's to resolve by and may
+ * select any field, a nested selection or one read through a path included: one this builder cannot
+ * resolve is no alternative, and the type stays an entity by its other keys, as the store's entities
+ * say. A type whose {@code @key} directives are all {@code resolvable: false} is a reference-only
+ * stub this subgraph emits no {@code _entities} handler for.
  */
 public final class EntityResolutionBuilder {
 
@@ -73,7 +75,8 @@ public final class EntityResolutionBuilder {
     /**
      * Walks the classified type map and returns an entity-resolution entry for every type
      * whose schema element carries at least one {@code @key} directive it can resolve, and every
-     * node type. A key it cannot resolve is the store's refusal, so the type is skipped.
+     * node type. A resolvable key it cannot resolve is the store's refusal, so the type is skipped;
+     * a non-resolvable one is passed over.
      *
      * @param registry the classifier's type registry (read-only here)
      * @param fields the classifier's field map (read-only)
@@ -106,6 +109,9 @@ public final class EntityResolutionBuilder {
             boolean refused = false;
             for (var key : keys) {
                 var alt = buildAlternative(typeName, gType, key, fields);
+                if (alt == null && !readResolvableArg(key)) {
+                    continue;
+                }
                 if (alt == null) {
                     refused = true;
                     break;
@@ -142,8 +148,8 @@ public final class EntityResolutionBuilder {
 
     /**
      * The alternative one {@code @key} resolves to, or {@code null} where it resolves to none,
-     * which the store refuses. The node's own id alone, which carries an encoded node id, is the
-     * node-id alternative; an {@code id} carrying {@code @field(name:)} reads a column like any
+     * which the store refuses where the key is resolvable and lets pass where it is not. The node's
+     * own id alone, which carries an encoded node id, is the node-id alternative; an {@code id} carrying {@code @field(name:)} reads a column like any
      * other field, so a key over it is direct (the id-contract ruling in {@code docs/architecture/explanation/fact-model.adoc}).
      */
     private static KeyAlternative buildAlternative(
@@ -152,6 +158,7 @@ public final class EntityResolutionBuilder {
         GraphQLAppliedDirective keyDirective,
         Map<FieldCoordinates, GraphitronField> fields
     ) {
+        boolean resolvable = readResolvableArg(keyDirective);
         String fieldsValue = readFieldsArg(keyDirective);
         if (fieldsValue == null) return null;
         List<String> required;
@@ -160,7 +167,6 @@ public final class EntityResolutionBuilder {
         } catch (FederationKeyFieldsParser.ParseException e) {
             return null;
         }
-        boolean resolvable = readResolvableArg(keyDirective);
 
         if (gType instanceof NodeType nodeType
             && required.size() == 1

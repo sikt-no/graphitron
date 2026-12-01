@@ -2,8 +2,9 @@
 -- its entity's table. An entity is resolved by a SELECT on its table, so a key needs a table-bound
 -- object type (an interface is keyed on its implementations), selects at least one field, and each
 -- field it selects binds a column of that table, the one exception being a key whose only field is
--- the node's own id, which binds the node id and is decoded. A type whose every key is
--- resolvable: false is another subgraph's to resolve and needs no table. A @key on a type whose
+-- the node's own id, which binds the node id and is decoded. A key that is resolvable: false is
+-- another subgraph's to resolve by: this one never looks a row up by it, so its fields need not bind,
+-- and a type whose every key is so needs no table. A @key on a type whose
 -- @table did not resolve is that defect's, and is not judged again here. Reported at the @key. And
 -- an @accept's refusals that read which key its vouchers decode to and how its vouched-for fields bind,
 -- both decided here, reported at the @accept: the shape of what it vouches for against the graph's
@@ -114,15 +115,19 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_FIELD_M
                       AND f.field_name = g.segment_name))
  GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column
 UNION ALL
--- One row per selection of a declared field that binds nothing at the entity's table, which
--- graphitron_key_field_binding states: a nested selection, or a field binding anything but a column
--- there, the node's own id alone excepted. A name the type does not declare is KEY_FIELD_MISSING
--- above. The detail is the selection's first segment, the name the author wrote.
+-- One row per resolvable key with a selection of a declared field that binds nothing at the
+-- entity's table, which graphitron_key_field_binding states: a nested selection, or a field binding
+-- anything but a column there, the node's own id alone excepted. A key graphitron_entity_key states
+-- this subgraph does not resolve by is exempt, nothing being matched against the table for it. A name
+-- the type does not declare is KEY_FIELD_MISSING above. The detail is the selection's first segment,
+-- the name the author wrote.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_FIELD_NOT_A_COLUMN' AS code,
        MIN(g.segment_name) AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphql_directive_application d
-  JOIN graphitron_tabletype tt
-    ON tt.graph_name = d.graph_name AND tt.type_name = d.coordinate AND tt.named_type_kind = 'OBJECT'
+  JOIN graphitron_entity_key ek
+    ON ek.graph_name = d.graph_name AND ek.type_name = d.coordinate
+   AND ek.directive_name = d.directive_name AND ek.ordinal = d.ordinal
+   AND ek.resolvable = TRUE AND ek.binds_in_full = FALSE
   JOIN graphitron_ast_federation_key_selection_entry p
     ON p.graph_name = d.graph_name AND p.source_name = d.source_name
    AND p.source_line = d.source_line AND p.source_column = d.source_column

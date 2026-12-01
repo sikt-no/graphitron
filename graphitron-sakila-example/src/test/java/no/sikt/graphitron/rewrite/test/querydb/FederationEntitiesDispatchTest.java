@@ -524,6 +524,43 @@ class FederationEntitiesDispatchTest {
     }
 
     /**
+     * City's {@code @key(fields: "cityId countryName", resolvable: false)} selects a field read
+     * through a {@code @reference} path, which only a key this subgraph does not resolve by may. City
+     * stays an entity by its {@code cityId} key: a representation carrying both fields resolves
+     * through it, the dispatch skipping the non-resolvable alternative, so {@code countryName} is
+     * never matched, here a value that is not the city's country at all.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void entities_nonResolvableKeyOverAPathField_resolvesThroughTheResolvableKeyItCovers() {
+        Map<String, Object> data = execute(
+            "query Q($reps: [_Any!]!) { _entities(representations: $reps) {"
+            + " __typename ... on City { cityId cityName } } }",
+            Map.of("reps", List.of(Map.of(
+                "__typename", "City", "cityId", 1, "countryName", "NOT ITS COUNTRY"))));
+        List<Map<String, Object>> entities = (List<Map<String, Object>>) data.get("_entities");
+        assertThat(entities).hasSize(1);
+        assertThat(entities.get(0))
+            .containsEntry("__typename", "City")
+            .containsEntry("cityId", 1)
+            .containsKey("cityName");
+    }
+
+    /**
+     * A City representation carrying only the non-resolvable key's path field matches no
+     * alternative this subgraph resolves by: a {@code null} slot with no error, as for a resolvable
+     * entity whose keys the representation does not cover, unlike Language, which has no
+     * resolvable key at all and answers with an error.
+     */
+    @Test
+    void entities_onlyANonResolvableKeysPathField_yieldsNullSlotWithNoError() {
+        var result = executeRaw(TYPENAME_ONLY,
+            Map.of("reps", List.of(Map.of("__typename", "City", "countryName", "Canada"))));
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(entitiesOf(result)).containsExactly((Map<String, Object>) null);
+    }
+
+    /**
      * Most-specific tie-break: Film carries {@code @key(fields: "filmId")} and
      * {@code @key(fields: "filmId title")}. A representation that supplies both fields must
      * select the compound alternative (more required fields wins; ties broken by declaration
