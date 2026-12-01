@@ -948,6 +948,36 @@ parallelises a module's tests is priced against that before it is tried.
       54 MB of parsed views, the page cache and the shared source rows. Whether a test fork may have
       more than 4 GB is Alf's question, and it decides either route.
 
+35. **No capture statement reads another graph's rows.** Done 2026-12-01, on `0c4b237b5d`.
+    `GraphKeyedScanGateTest` plans every statement the fact documents' captures ran and now reads
+    the plans as a cost would: a scan counts as narrowed only through a bound graph, followed across
+    join equalities, arm by arm; an index read whose condition names no graph is a finding; each
+    statement is planned in the store of most graphs that ran it, the population's store of 452
+    graphs, arities of one IN list being one statement. A statement reading a graph-keyed table
+    that only stores of fewer than 50 graphs ran is judged where it ran and named.
+    - The census found 34 reads crossing graphs on trunk, then 14 once planned in the store of
+      many. Most were a rule arm taking its graph from a late alias, often one joined after the
+      first LEFT JOIN, which H2 does not reorder, so the outer `graph_name = ?` landed there and
+      the driver was read in every graph; fourteen arms of the anchor stages' defect rules first,
+      then about forty more across thirteen views. The rest bound no graph at the probe: a join to
+      `store_graph_source` by source alone, the entry-defect detail writers, the assert-type node
+      rule's recursion (now a rule file anchored in the graph). It now finds none;
+      `ACROSS_GRAPHS` holds the `store_source` delete alone, and three `GraphClasses` statements
+      run only in the classpath fixtures' stores are judged there.
+    - Where H2 has an index led by a foreign key's columns it takes it over a graph-led primary key
+      even with the graph bound. An index carrying the graph beside such a key was measured for all
+      89 keys from a graph-keyed table to a table of no graph; four are kept, for the reads that
+      needed them, two of them declared before their key so the key takes them as its own.
+    - Three arms, A B C A B C, each a clean compile of graphitron-model warming the population at
+      cache 64 (`WarmCostProbe`, a spike) beside the gate: A trunk, B the rule fixes, C the fixes
+      and the 89 indexes. Warm wall time A 1,575 / 1,556 s, B 1,586 / 1,546 s, C 1,570 / 1,579 s:
+      no arm apart. Writes, `store_graph_write` over every graph's latest capture, A 187.7 / 189.4 s,
+      B 183.5 / 166.6 s, C 169.6 / 175.3 s, the rule fixes taking `graphitron_entry_defect` from
+      31 s to 13.5 s. Rows the gate's plans read A 323,558 on average, B 280,463, C 277,470.
+    - So the reads crossing graphs were real but small beside the warm: they were about 8% of its
+      writes, and writes are about a ninth of its wall time. Where the rest goes is the next
+      question; `code_graph_class` alone is about 88 s of those writes.
+
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
 session on the database, the writer's included. The model suite runs it four times, so it costs the
