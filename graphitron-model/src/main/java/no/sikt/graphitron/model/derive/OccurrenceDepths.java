@@ -29,6 +29,8 @@ import static org.jooq.impl.DSL.max;
  * next depth begins; the paths no claim covers, an empty one where the need starts on its landing and
  * an inferred one over the one foreign key; and the claimed needs walked into their steps, each to its
  * written or inherited path or to a stop, {@link Steps} writing the defects of the walk as it takes it.
+ * Once the depth is swept, the table and node each of its needs reaches, off its join path or its
+ * landing.
  *
  * <p>After the last depth: which producers lift their records, off every depth's paths, and how each
  * field occurrence reads what its parent holds there, off every depth's sources.
@@ -60,6 +62,8 @@ public final class OccurrenceDepths {
                 // The depth is complete, so its rows this reading did not mark go now: the next depth
                 // reads only what this one stated.
                 sweep(dsl, graph, depth, touchedAt);
+                // What each need reaches, off the join paths the depth now holds alone.
+                PathNeeds.writeReached(dsl, graph, depth, touchedAt);
             }
         }
         // Rows of an occurrence no depth reached; the cascade from the occurrences usually took them.

@@ -2165,6 +2165,9 @@ population's move to fewer stores (R1131 step 22).
   what changed, rather than at its two call sites around the derivations. The skip it replaces
   takes every classpath entry being `Unchanged` as this graph's, which is the store's answer, so
   an entry another graph re-read leaves this graph's statistics unrefreshed.
+  A skip by sample prefix (the graphs among the first rows `ANALYZE` samples) was built and dropped
+  unharvested on 2026-12-01: staging then merging gives exact changed-row counts per table, and a
+  rule over the fraction changed replaces it, so the node is redone on that base.
 * **A second writer captures beside the first in one store** `open`.
   `GraphitronModelStore` hands out one writer, its single connection, and `WriteTimes` holds one
   capture's state per instance; a second writer is a session of its own with its own listener, on a
@@ -2235,8 +2238,15 @@ ceiling, and it falls only when the rules above it are split, never by an except
   per arm in their stage's folder.
 * **The producer lift rule stores what its arms share** `open`. Its arms share joins, so splitting
   it repeats them; which intermediate fact to store first is the node's question.
-* **The occurrence node id rule stores what its arms share** `open`. As the lift rule, its arms
-  sharing the joins that find a node id's table.
+* **graphitron_occurrence_node_id reads its node and basis from graphitron_occurrence_node_id_type** `open`, E's.
+  The node a node id belongs to and the rule that chose it are stored once per occurrence and node
+  table in `graphitron_occurrence_node_id_type`, and again on every key position of
+  `graphitron_occurrence_node_id` as `node_type_name` and `basis`. The readers move first: nine rule
+  files and five generator and model classes read `node_type_name` there (the key field binding,
+  binding entry defect, build entry defect and its member arm, member fill entry defect, connection,
+  connection part, route entry defect and outbox key rules; `NodeIdDecodeCoverageFacts`,
+  `ConditionQuery`, `ConnectionQuery`, `NodeIdDecodeQuery`, `RootQuery`), and sixteen fact documents
+  claim one of the two columns, six of them `basis`, which no main code reads. Then the two columns go.
 * **The join path step rule stores what its arms share, claimed by C** `open`. As the lift rule, its arms sharing
   the claim and position a step departs from.
 * **The rules two or three deep are split** `open`. The 50 left once the deeper ones are, by the same
@@ -2246,7 +2256,7 @@ ceiling, and it falls only when the rules above it are split, never by an except
   step 27): every rule split into files a stage runs, every union-depth split above among them, is
   priced by what a cold capture prepares, and a rule whose text is the heavy part is the shape to
   fix.
-* **The gate holds every rule at one UNION** `blocked`, on "The entry-defect rules are one file per code" and "The other rules deeper than three are one file per arm" and "The producer lift rule stores what its arms share" and "The occurrence node id rule stores what its arms share" and "The join path step rule stores what its arms share, claimed by C" and "The rules two or three deep are split".
+* **The gate holds every rule at one UNION** `blocked`, on "The entry-defect rules are one file per code" and "The other rules deeper than three are one file per arm" and "The producer lift rule stores what its arms share" and "The join path step rule stores what its arms share, claimed by C" and "The rules two or three deep are split".
   `ViewComplexityTest`'s ceiling is 1, in the commit that splits the last rule above it.
 
 ### Every rule joins at most six tables `open`

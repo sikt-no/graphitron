@@ -81,3 +81,21 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id", rows: """
   Query.inventories(filmId:),        public.film,  0,        EXPLICIT_TYPE_NAME,     Film,           film_id
   Query.inventories(where.filmId:),  public.film,  0,        EXPLICIT_TYPE_NAME,     Film,           film_id
   """)
+
+# The decision each of those ids rests on, once per occurrence and node table: the node and the rule
+# that chose it, which every key column above repeats.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_type", rows: """
+  coordinate,                        bound,        basis,                   node_type_name, table_name
+  Actor.id,                          public.actor, OWN_ID_FIELD,            Actor,          actor
+  Film.id,                           public.film,  CONTAINING_NODE_TYPE,    Film,           film
+  Inventory.filmNodeId,              public.film,  EXPLICIT_TYPE_NAME,      Film,           film
+  Mutation.createActorByKey(in.id:), public.actor, TARGET_ID_NAME,          Actor,          actor
+  Mutation.createFilm(in.filmId:),   public.film,  TARGET_TABLE_NODE_TYPE,  Film,           film
+  Mutation.createFilmByKey(in.id:),  public.film,  TARGET_ID_NAME,          Film,           film
+  Mutation.deleteFilm,               public.film,  WRITTEN_TABLE_NODE_TYPE, Film,           film
+  Mutation.deleteFilm(in.filmId:),   public.film,  TARGET_TABLE_NODE_TYPE,  Film,           film
+  Mutation.updateFilm(in.id:),       public.film,  TARGET_ID_NAME,          Film,           film
+  Query.films(filmId:),              public.film,  TARGET_TABLE_NODE_TYPE,  Film,           film
+  Query.inventories(filmId:),        public.film,  EXPLICIT_TYPE_NAME,      Film,           film
+  Query.inventories(where.filmId:),  public.film,  EXPLICIT_TYPE_NAME,      Film,           film
+  """)

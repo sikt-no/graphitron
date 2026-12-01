@@ -8476,6 +8476,10 @@ CREATE TABLE graphitron_path_need_table (
   landing_source_ref   VARCHAR,
   landing_schema_ref   VARCHAR,
   landing_table_ref    VARCHAR,
+  reached_source_name  VARCHAR,
+  reached_schema       VARCHAR,
+  reached_table        VARCHAR,
+  reached_node_type_name VARCHAR,
   PRIMARY KEY (graph_name, coordinate, target_type),
   -- What a subtype holding a copy of the start references, so the copy cannot disagree with it.
   UNIQUE (graph_name, coordinate, target_type, start_source_name, start_schema, start_table),
@@ -8502,7 +8506,10 @@ CREATE TABLE graphitron_path_need_table (
          AND (landing_schema IS NULL) = (landing_table IS NULL)),
   CHECK (landing_source_ref IS NULL OR landing_source_ref = landing_source_name),
   CHECK (landing_schema_ref IS NULL OR landing_schema_ref = landing_schema),
-  CHECK (landing_table_ref IS NULL OR landing_table_ref = landing_table)
+  CHECK (landing_table_ref IS NULL OR landing_table_ref = landing_table),
+  -- A reached table is a table or none, all three of its columns together.
+  CHECK ((reached_source_name IS NULL) = (reached_table IS NULL)
+         AND (reached_schema IS NULL) = (reached_table IS NULL))
 );
 COMMENT ON TABLE graphitron_path_need_table IS 'One type an occurrence with a table source must reach: one row per occurrence and target type, with the source table it starts on and the table it lands on. For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film from film and Language from language, and Film.languageName, a scalar that writes a path, needs String from film with its landing not yet known.';
 COMMENT ON COLUMN graphitron_path_need_table.graph_name IS 'the owning graph''s partition, carried from the occurrence';
@@ -8525,6 +8532,10 @@ COMMENT ON COLUMN graphitron_path_need_table.start_table_ref IS 'the table half 
 COMMENT ON COLUMN graphitron_path_need_table.landing_source_ref IS 'the catalog half of the landing table''s sql_table key, nullable so the table''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_path_need_table.landing_schema_ref IS 'the schema half of the landing table''s key, equal to landing_schema while the table stands';
 COMMENT ON COLUMN graphitron_path_need_table.landing_table_ref IS 'the name half of the landing table''s key, equal to landing_table while the table stands';
+COMMENT ON COLUMN graphitron_path_need_table.reached_source_name IS 'the catalog partition of the table the need reaches, null with reached_table';
+COMMENT ON COLUMN graphitron_path_need_table.reached_schema IS 'the SQL schema of the table the need reaches, null with reached_table';
+COMMENT ON COLUMN graphitron_path_need_table.reached_table IS 'the table the need reaches: the one its join path reaches, else the one it lands on where no join path meets it, and null where neither says. Written by the occurrence-depths stage once the depth''s paths and steps are written and swept, so Film.languageName, landing on no table, reaches language by its written path';
+COMMENT ON COLUMN graphitron_path_need_table.reached_node_type_name IS 'the node the need reaches: its target type where that is a node, else the one node over reached_table, and null where neither is. Stated where no table is reached too, the target type alone deciding there, so a node id rule comparing the nodes a slot''s needs reach reads one column';
 
 CREATE TABLE graphitron_path_need_object (
   graph_name           VARCHAR   NOT NULL,
@@ -9937,6 +9948,38 @@ ALTER TABLE graphitron_occurrence_binding_member ADD FOREIGN KEY
 -- The key columns a node id at an occurrence packs or unpacks: the NODE_ID subtype of the binding,
 -- one row per key position, keyed as the binding is with the position added and pinned to its kind
 -- through the binding's unique key.
+CREATE TABLE graphitron_occurrence_node_id_type (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  bound             VARCHAR   NOT NULL,
+  basis             VARCHAR   NOT NULL,
+  node_type_name    VARCHAR   NOT NULL,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  touched_at        TIMESTAMP NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, bound),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  -- The node and its own table, on the key graphitron_node_keycolumn references, so the decision
+  -- goes with a type that stops being bound to that table, and the next reading decides again.
+  FOREIGN KEY (graph_name, node_type_name, table_source_name, table_schema, table_name)
+    REFERENCES graphitron_tabletype (graph_name, type_name, table_source_name, table_schema, table_name)
+    ON DELETE CASCADE,
+  CHECK (basis IN ('EXPLICIT_TYPE_NAME', 'CONTAINING_NODE_TYPE', 'TARGET_TABLE_NODE_TYPE',
+                   'RECORD_TABLE_NODE_TYPE', 'OWN_ID_FIELD', 'TARGET_ID_NAME', 'WRITTEN_TABLE_NODE_TYPE'))
+);
+COMMENT ON TABLE graphitron_occurrence_node_id_type IS 'Which node a node id at an occurrence belongs to at one table, and the rule that decided it: one row per occurrence and node table. For example Film.id, a node''s own id, is Film at public.film by OWN_ID_FIELD, and Query.films(filmId:), a bare @nodeId, is Film at public.film by TARGET_TABLE_NODE_TYPE.';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.coordinate IS 'the occurrence carrying the id, at its nested coordinate; with the graph, a reference into graphitron_occurrence, so the decision goes with the occurrence';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.bound IS 'the node''s table, schema-qualified, as the NODE_ID binding spells it, the rule writing it from table_schema and table_name; one per member table where the written type is an interface or union whose members are nodes, and one per table a bare @nodeId argument''s needs reach. With the two columns before it, the key';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.basis IS 'which rule decided the node type: EXPLICIT_TYPE_NAME, @nodeId(typeName:) naming a node or an interface or union over nodes; CONTAINING_NODE_TYPE, a bare @nodeId on a field with no @reference whose declaring type is a node; TARGET_TABLE_NODE_TYPE, a bare @nodeId on a @reference field, an argument or an input field, the node each of its needs reaches; RECORD_TABLE_NODE_TYPE, a bare @nodeId on an argument or input field a @service takes as a table''s generated record, as a parameter or a bean member: the one node over the record''s table; OWN_ID_FIELD, a node type''s id: ID with neither @nodeId nor @field; TARGET_ID_NAME, an argument''s or input field''s id: ID with neither, the node each of its needs reaches; neither of those two where the node''s table has a column named id, which the manual makes an error; WRITTEN_TABLE_NODE_TYPE, a write''s ID return with neither, the one node over the table it mutates';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.node_type_name IS 'the node type the id belongs to, whose typeId the id carries and whose key columns graphitron_occurrence_node_id lists';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_source_name IS 'the catalog source of the node''s table';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_schema IS 'the node table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_name IS 'the node''s own table, graphitron_tabletype''s for the node type';
+COMMENT ON COLUMN graphitron_occurrence_node_id_type.touched_at IS 'the reading that last wrote this row; the binding and key column rules read this reading''s rows alone, and the sweep deletes the rows an older reading wrote';
+
 CREATE TABLE graphitron_occurrence_node_id (
   graph_name        VARCHAR   NOT NULL,
   coordinate        VARCHAR   NOT NULL,
@@ -14494,6 +14537,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_node_id'),
   ('occurrence-bindings', 'graphitron_occurrence_foreign_node_id'),
   ('occurrence-bindings', 'graphitron_occurrence_foreign_node_id_column'),
+  ('occurrence-bindings', 'graphitron_occurrence_node_id_type'),
   ('occurrence-bindings', 'graphitron_occurrence_binding_table'),
   ('occurrence-bindings', 'graphitron_occurrence_read_scope'),
   ('occurrence-bindings', 'graphitron_occurrence_row_input'),
@@ -14768,6 +14812,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-depths', 'fetchers'),
   ('occurrence-depths', 'field-targets'),
   ('occurrence-depths', 'macro-expansion'),
+  ('occurrence-depths', 'nodes'),
   ('occurrence-depths', 'occurrence-producers'),
   ('occurrence-depths', 'occurrence-source-claims'),
   ('occurrence-depths', 'occurrences'),
@@ -16596,6 +16641,10 @@ INSERT INTO meta_relation VALUES
    'An occurrence that is a nesting field, its fields read off its parent''s row: one row per such occurrence.',
    'For example Film.details, a single FilmDetails with no table of its own reached by an empty path, whose length and lastUpdate are columns of the film row.',
    'Stated at the occurrence, not the field: whether a field''s fields are read off its parent''s row is its path''s, and one field reached from two places can be a nesting field at one and read down a path at the other. Stored once for every reader that projects a row, the projection unit and the discriminated lift, rather than each deriving it from the reader, target, list and path facts it rests on.'),
+  ('graphitron_occurrence_node_id_type', 'graph-occurrence-binding', 'graphitron',
+   'Which node a node id at an occurrence belongs to at one table, and the rule that decided it: one row per occurrence and node table.',
+   'For example Film.id, a node''s own id, is Film at public.film by OWN_ID_FIELD, and Query.films(filmId:), a bare @nodeId, is Film at public.film by TARGET_TABLE_NODE_TYPE.',
+   'The decision every node id rule shares, stored once at the binding''s grain rather than repeated on every key position of graphitron_occurrence_node_id: the NODE_ID binding is a select from it and the key columns a join of it with graphitron_node_keycolumn. Not a subtype of graphitron_occurrence_binding, which is written from it and so cannot be referenced before the decision exists. Written by occurrence-bindings ahead of the binding and the key columns from one rule file, merged on its key and swept by its mark.'),
   ('graphitron_occurrence_node_id', 'occurrence-node-id-key', 'graphitron',
    'One key column a node id at an occurrence packs or unpacks: one row per occurrence, node table and key position.',
    'For example Film.id packs film_id at public.film under Film, and Query.filmsByNodeIdArg(ids:), written @nodeId(typeName: "Film"), unpacks into the same column.',
@@ -16735,7 +16784,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_path_need_table', 'path-need', 'graphitron',
    'One type an occurrence with a table source must reach: one row per occurrence and target type, with the source table it starts on and the table it lands on.',
    'For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film from film and Language from language, and Film.languageName, a scalar that writes a path, needs String from film with its landing not yet known.',
-   'What an occurrence must reach is decided by its target types, each expanded to its members with a table, before any path is looked for, so a need no path meets is a defect at its claim rather than a row a reader fails to find. Keyed by the occurrence''s nested coordinate and the target type, as a claim by its element and target type, so a fork is a target of its own. Only an occurrence with a table source has needs, its start one of its source table rows, and an argument or input field copies its parent''s. The start, the target type and the landing are referenced through copies of their keys their removal sets null, so the sweep, not a cascade, removes a need the reading no longer finds.'),
+   'What an occurrence must reach is decided by its target types, each expanded to its members with a table, before any path is looked for, so a need no path meets is a defect at its claim rather than a row a reader fails to find. Keyed by the occurrence''s nested coordinate and the target type, as a claim by its element and target type, so a fork is a target of its own. Only an occurrence with a table source has needs, its start one of its source table rows, and an argument or input field copies its parent''s. The start, the target type and the landing are referenced through copies of their keys their removal sets null, so the sweep, not a cascade, removes a need the reading no longer finds. The table and node a need reaches are attributes the same stage adds once the depth''s paths are written and swept, the join path''s table where one meets the need and the landing where none does, so the node id rules read one row rather than each joining the join path and the nodes again.'),
   ('graphitron_path', 'path-need', 'graphitron',
    'How one need is met: one row per need a path meets, with its kind and where it came from.',
    'For example Staff.homeAddress, inherited from Person.homeAddress, meets its need for Address by a JOIN path of origin INHERITED, and Film.title by an EMPTY one ending where it starts.',

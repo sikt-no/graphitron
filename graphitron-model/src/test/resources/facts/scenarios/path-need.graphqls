@@ -268,3 +268,16 @@ extend schema @assertContains(relation: "graphitron_path_need_table", rows: """
   FilmActor.credits,        Film,        fieldMember
   FilmActor.credits,        Language,    fieldMember
   """)
+
+# The table and node each need reaches once its steps have said: Film.languageName and
+# filmsByLanguageName(name:) land on no table and reach language by their written paths, the one node
+# over it being Language; languages(id:) targets the node Language itself; Film.title reaches film,
+# where its empty path ends, with no node over it.
+extend schema @expectEquals(relation: "graphitron_path_need_table",
+    where: "coordinate IN ('Film.languageName', 'Film.title', 'Query.filmsByLanguageName(name:)', 'Query.languages(id:)')", rows: """
+  coordinate,                       target_type, landing_table, reached_table, reached_node_type_name
+  Film.languageName,                String,      ,              language,      Language
+  Film.title,                       String,      film,          film,
+  Query.filmsByLanguageName(name:), Film,        ,              language,      Language
+  Query.languages(id:),             Language,    language,      language,      Language
+  """)

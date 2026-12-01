@@ -227,6 +227,20 @@ public final class PathNeeds {
             "graphitron", STAGE, "graphitron_path_need_table_rule", graph, touchedAt, depth);
     }
 
+    /**
+     * Adds to the needs of the occurrences at {@code depth} the table and node each reaches, from the
+     * stage's reached rule file: the join path's table, else the landing, and the target where it is a
+     * node, else the one node over that table. Runs once the depth's paths and steps are written and
+     * swept, so it reads only the join paths this reading stated.
+     */
+    public static void writeReached(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+        var nt = GRAPHITRON_PATH_NEED_TABLE;
+        RuleText.write(dsl, nt, List.of(nt.GRAPH_NAME, nt.COORDINATE, nt.TARGET_TYPE),
+            List.of(nt.GRAPH_NAME, nt.COORDINATE, nt.TARGET_TYPE, nt.REACHED_SOURCE_NAME, nt.REACHED_SCHEMA,
+                nt.REACHED_TABLE, nt.REACHED_NODE_TYPE_NAME),
+            "graphitron", STAGE, "graphitron_path_need_table_reached_rule", graph, touchedAt, depth);
+    }
+
     /** A need that starts on one of the occurrence's source tables. */
     private static final String TABLE = "TABLE";
 }

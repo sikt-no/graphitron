@@ -41,3 +41,10 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   ROUTE_AMBIGUOUS,         Film.spokenIn
   NO_ROUTE_FROM_DEPARTURE, Query.castOf
   """)
+
+# A need its walk stops on has no join path, so what it reaches is where it lands: Film.spokenIn
+# reaches language, with no node over it.
+extend schema @expectEquals(relation: "graphitron_path_need_table", where: "coordinate = 'Film.spokenIn'", rows: """
+  coordinate,    target_type, landing_table, reached_table, reached_node_type_name
+  Film.spokenIn, Language,    language,      language,
+  """)
