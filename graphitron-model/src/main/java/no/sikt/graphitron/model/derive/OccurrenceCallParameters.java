@@ -2,27 +2,18 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
-import org.jooq.Table;
+import org.jooq.Field;
+import org.jooq.impl.DSL;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_DEFECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ROUTINE_PARAMETER_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ROUTINE_PARAMETER_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SERVICE_PARAMETER_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_WRITE_PARAMETER_RULE;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.selectOne;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Writes {@code graphitron_occurrence_call_parameter}: what fills each parameter of each call, from
@@ -46,54 +37,21 @@ public final class OccurrenceCallParameters {
 
     private static final String PARAMETER = "PARAMETER";
 
+    /** The stage whose folder holds the service, write and root routine calls' rule files. */
+    private static final String PRODUCERS = "occurrence-producers";
+
     /**
-     * States what fills each parameter of the service calls, the method each pinned. The rule states
-     * the pinned method's fills and the record table each takes, so its rows are written as they stand.
+     * States what fills each parameter of the service calls, the method each pinned, from the stage's
+     * rule file {@code graphitron_occurrence_call_parameter_rule}, which states the pinned method's
+     * fills and the record table each takes.
      */
     public static void writeServices(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var p = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-        var r = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_RULE;
-        dsl.deleteFrom(p)
-            .where(p.GRAPH_NAME.eq(graph), p.CALL_KIND.eq("SERVICE"))
-            .andNotExists(selectOne().from(r)
-                .where(r.GRAPH_NAME.eq(p.GRAPH_NAME), r.COORDINATE.eq(p.CALL_COORDINATE), r.CALL.eq(p.CALL),
-                    r.POSITION.eq(p.POSITION), r.FILL.eq(inline("ARGUMENT")),
-                    r.LANDING_COORDINATE.eq(p.COORDINATE)))
-            .execute();
-        var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
-        dsl.insertInto(c)
-            .columns(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.CALL_KIND, c.POSITION, c.PARAMETER_NAME, c.FILL,
-                c.LANDING_COORDINATE, c.CONTEXT_KEY, c.SESSION_MEMBER, c.RECORD_SOURCE_NAME, c.RECORD_SCHEMA,
-                c.RECORD_TABLE, c.TOUCHED_AT, c.RECORD_SOURCE_REF, c.RECORD_SCHEMA_REF, c.RECORD_TABLE_REF,
-                c.EXTRACTION, c.VALUE_CLASS)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.CALL, r.CALL_KIND, r.POSITION, r.PARAMETER_NAME,
-                    r.FILL, r.LANDING_COORDINATE, r.CONTEXT_KEY, r.SESSION_MEMBER, r.RECORD_SOURCE_NAME,
-                    r.RECORD_SCHEMA, r.RECORD_TABLE, val(touchedAt, c.TOUCHED_AT), r.RECORD_SOURCE_NAME,
-                    r.RECORD_SCHEMA, r.RECORD_TABLE, r.EXTRACTION, r.VALUE_CLASS)
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onConflict(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.POSITION)
-            .doUpdate()
-            .set(c.CALL_KIND, excluded(c.CALL_KIND))
-            .set(c.PARAMETER_NAME, excluded(c.PARAMETER_NAME))
-            .set(c.FILL, excluded(c.FILL))
-            .set(c.LANDING_COORDINATE, excluded(c.LANDING_COORDINATE))
-            .set(c.CONTEXT_KEY, excluded(c.CONTEXT_KEY))
-            .set(c.SESSION_MEMBER, excluded(c.SESSION_MEMBER))
-            .set(c.RECORD_SOURCE_NAME, excluded(c.RECORD_SOURCE_NAME))
-            .set(c.RECORD_SCHEMA, excluded(c.RECORD_SCHEMA))
-            .set(c.RECORD_TABLE, excluded(c.RECORD_TABLE))
-            .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT))
-            .set(c.RECORD_SOURCE_REF, excluded(c.RECORD_SOURCE_REF))
-            .set(c.RECORD_SCHEMA_REF, excluded(c.RECORD_SCHEMA_REF))
-            .set(c.RECORD_TABLE_REF, excluded(c.RECORD_TABLE_REF))
-            .set(c.EXTRACTION, excluded(c.EXTRACTION))
-            .set(c.VALUE_CLASS, excluded(c.VALUE_CLASS))
-            .execute();
+        unbind(dsl, graph, touchedAt, "SERVICE", PRODUCERS, "graphitron_occurrence_call_parameter_rule");
+        writeFills(dsl, graph, touchedAt, "graphitron_occurrence_call_parameter_rule");
         pairs(dsl, graph, touchedAt, "SERVICE");
         bindings(dsl, graph, touchedAt, "SERVICE");
         OccurrenceValueSlots.write(dsl, graph, touchedAt, OccurrenceValueSlots.PARAMETER, "SERVICE");
-        defects(dsl, graph, touchedAt, GRAPHITRON_OCCURRENCE_SERVICE_PARAMETER_DEFECT_RULE);
+        defects(dsl, graph, touchedAt, "graphitron_occurrence_service_parameter_defect_rule");
     }
 
     /**
@@ -102,42 +60,8 @@ public final class OccurrenceCallParameters {
      * the rule's rows as they stand.
      */
     public static void writeWrites(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var p = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-        var r = GRAPHITRON_OCCURRENCE_WRITE_PARAMETER_RULE;
-        dsl.deleteFrom(p)
-            .where(p.GRAPH_NAME.eq(graph), p.CALL_KIND.eq("WRITE"))
-            .andNotExists(selectOne().from(r)
-                .where(r.GRAPH_NAME.eq(p.GRAPH_NAME), r.COORDINATE.eq(p.CALL_COORDINATE), r.CALL.eq(p.CALL),
-                    r.POSITION.eq(p.POSITION), r.LANDING_COORDINATE.eq(p.COORDINATE)))
-            .execute();
-        var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
-        dsl.insertInto(c)
-            .columns(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.CALL_KIND, c.POSITION, c.PARAMETER_NAME, c.FILL,
-                c.LANDING_COORDINATE, c.RECORD_SOURCE_NAME, c.RECORD_SCHEMA, c.RECORD_TABLE, c.TOUCHED_AT,
-                c.RECORD_SOURCE_REF, c.RECORD_SCHEMA_REF, c.RECORD_TABLE_REF)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.CALL, r.CALL_KIND, r.POSITION, r.PARAMETER_NAME,
-                    r.FILL, r.LANDING_COORDINATE, r.RECORD_SOURCE_NAME, r.RECORD_SCHEMA, r.RECORD_TABLE,
-                    val(touchedAt, c.TOUCHED_AT), r.RECORD_SOURCE_NAME, r.RECORD_SCHEMA, r.RECORD_TABLE)
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onConflict(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.POSITION)
-            .doUpdate()
-            .set(c.CALL_KIND, excluded(c.CALL_KIND))
-            .set(c.PARAMETER_NAME, excluded(c.PARAMETER_NAME))
-            .set(c.FILL, excluded(c.FILL))
-            .set(c.LANDING_COORDINATE, excluded(c.LANDING_COORDINATE))
-            .set(c.CONTEXT_KEY, (String) null)
-            .set(c.SESSION_MEMBER, (String) null)
-            .set(c.RECORD_SOURCE_NAME, excluded(c.RECORD_SOURCE_NAME))
-            .set(c.RECORD_SCHEMA, excluded(c.RECORD_SCHEMA))
-            .set(c.RECORD_TABLE, excluded(c.RECORD_TABLE))
-            .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT))
-            .set(c.RECORD_SOURCE_REF, excluded(c.RECORD_SOURCE_REF))
-            .set(c.RECORD_SCHEMA_REF, excluded(c.RECORD_SCHEMA_REF))
-            .set(c.RECORD_TABLE_REF, excluded(c.RECORD_TABLE_REF))
-            .set(c.EXTRACTION, (String) null)
-            .set(c.VALUE_CLASS, (String) null)
-            .execute();
+        unbind(dsl, graph, touchedAt, "WRITE", PRODUCERS, "graphitron_occurrence_write_parameter_rule");
+        writeFills(dsl, graph, touchedAt, "graphitron_occurrence_write_parameter_rule");
         bindings(dsl, graph, touchedAt, "WRITE");
     }
 
@@ -147,38 +71,49 @@ public final class OccurrenceCallParameters {
      * fills are the rule's rows as they stand.
      */
     public static void writeRoutines(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var p = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-        var r = GRAPHITRON_OCCURRENCE_ROUTINE_PARAMETER_RULE;
-        dsl.deleteFrom(p)
-            .where(p.GRAPH_NAME.eq(graph), p.CALL_KIND.eq("ROUTINE"))
-            .andNotExists(selectOne().from(r)
-                .where(r.GRAPH_NAME.eq(p.GRAPH_NAME), r.COORDINATE.eq(p.CALL_COORDINATE), r.CALL.eq(p.CALL),
-                    r.POSITION.eq(p.POSITION), r.LANDING_COORDINATE.eq(p.COORDINATE)))
-            .execute();
-        var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
-        dsl.insertInto(c)
-            .columns(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.CALL_KIND, c.POSITION, c.PARAMETER_NAME, c.FILL,
-                c.LANDING_COORDINATE, c.TOUCHED_AT, c.EXTRACTION, c.VALUE_CLASS)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.CALL, r.CALL_KIND, r.POSITION, r.PARAMETER_NAME,
-                    r.FILL, r.LANDING_COORDINATE, val(touchedAt, c.TOUCHED_AT), r.EXTRACTION, r.VALUE_CLASS)
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onConflict(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.POSITION)
-            .doUpdate()
-            .set(c.CALL_KIND, excluded(c.CALL_KIND))
-            .set(c.PARAMETER_NAME, excluded(c.PARAMETER_NAME))
-            .set(c.FILL, excluded(c.FILL))
-            .set(c.LANDING_COORDINATE, excluded(c.LANDING_COORDINATE))
-            .set(c.CONTEXT_KEY, (String) null)
-            .set(c.SESSION_MEMBER, (String) null)
-            .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT))
-            .set(c.EXTRACTION, excluded(c.EXTRACTION))
-            .set(c.VALUE_CLASS, excluded(c.VALUE_CLASS))
-            .execute();
+        unbind(dsl, graph, touchedAt, "ROUTINE", PRODUCERS, "graphitron_occurrence_routine_parameter_rule");
+        writeFills(dsl, graph, touchedAt, "graphitron_occurrence_routine_parameter_rule");
         pairs(dsl, graph, touchedAt, "ROUTINE");
         bindings(dsl, graph, touchedAt, "ROUTINE");
         OccurrenceValueSlots.write(dsl, graph, touchedAt, OccurrenceValueSlots.PARAMETER, "ROUTINE");
-        defects(dsl, graph, touchedAt, GRAPHITRON_OCCURRENCE_ROUTINE_PARAMETER_DEFECT_RULE);
+        defects(dsl, graph, touchedAt, "graphitron_occurrence_routine_parameter_defect_rule");
+    }
+
+    /**
+     * Deletes the parameter bindings of the calls of {@code callKind} whose fill {@code fillRule}, the
+     * rule the fills are written from next, no longer states as the argument it lands on: a binding
+     * names its fill, so one whose fill changes away goes before the fill is rewritten, and one whose
+     * fill stays is left as it is. The cascade takes the deleted bindings' extractions, which
+     * occurrence-builds states again later in the same reading; {@link #bindings} states any new
+     * binding once the fills are written.
+     */
+    private static void unbind(DSLContext dsl, String graph, LocalDateTime touchedAt, String callKind,
+                               String fillStage, String fillRule) {
+        var p = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
+        RuleText.sweep(dsl, p, p.CALL_KIND.eq(callKind),
+            p.CALL_COORDINATE.eq(ruleColumn("COORDINATE", String.class))
+                .and(p.CALL.eq(ruleColumn("CALL", String.class)))
+                .and(p.POSITION.eq(ruleColumn("POSITION", Integer.class)))
+                .and(p.CALL_KIND.eq(ruleColumn("CALL_KIND", String.class)))
+                .and(p.FILL.eq(ruleColumn("FILL", String.class)))
+                .and(p.COORDINATE.isNotDistinctFrom(ruleColumn("LANDING_COORDINATE", String.class))),
+            "graphitron", fillStage, fillRule, graph, touchedAt);
+    }
+
+    /** A column of the fill rule's rows, under the alias a sweep gives them. */
+    private static <T> Field<T> ruleColumn(String column, Class<T> type) {
+        return DSL.field(DSL.name("r", column), type);
+    }
+
+    /** Writes the fills {@code rule}, a rule file of the producers stage, states. */
+    private static void writeFills(DSLContext dsl, String graph, LocalDateTime touchedAt, String rule) {
+        var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
+        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.POSITION),
+            List.of(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.CALL_KIND, c.POSITION, c.PARAMETER_NAME, c.FILL,
+                c.LANDING_COORDINATE, c.CONTEXT_KEY, c.SESSION_MEMBER, c.RECORD_SOURCE_NAME, c.RECORD_SCHEMA,
+                c.RECORD_TABLE, c.RECORD_SOURCE_REF, c.RECORD_SCHEMA_REF, c.RECORD_TABLE_REF, c.EXTRACTION,
+                c.VALUE_CLASS, c.TOUCHED_AT),
+            "graphitron", PRODUCERS, rule, graph, touchedAt);
     }
 
     /**
@@ -187,11 +122,7 @@ public final class OccurrenceCallParameters {
      * {@code PARAMETER} bindings of the occurrences they take and the parameters nothing binds.
      */
     public static void writeConditions(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        // Every condition binding goes before the fills are rewritten: a fill that changes away from an
-        // argument would otherwise leave a binding naming it. The cascade takes their extractions,
-        // which occurrence-builds states again later in the same reading.
-        var bound = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-        dsl.deleteFrom(bound).where(bound.GRAPH_NAME.eq(graph), bound.CALL_KIND.eq(inline("CONDITION"))).execute();
+        unbind(dsl, graph, touchedAt, "CONDITION", "occurrence-bindings", "graphitron_occurrence_condition_parameter_rule");
         var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
         RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.POSITION),
             List.of(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.CALL_KIND, c.POSITION, c.PARAMETER_NAME, c.FILL,
@@ -228,34 +159,19 @@ public final class OccurrenceCallParameters {
 
     /**
      * The {@code PARAMETER} binding of each occurrence an {@code ARGUMENT} fill of the calls of
-     * {@code callKind} takes, read off the fills just written.
+     * {@code callKind} takes, read off the fills just written by the producers stage's rule files.
      */
     private static void bindings(DSLContext dsl, String graph, LocalDateTime touchedAt, String callKind) {
         var b = GRAPHITRON_OCCURRENCE_BINDING;
+        RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND),
+            List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT),
+            "graphitron", PRODUCERS, "graphitron_occurrence_parameter_binding_rule", graph, touchedAt, callKind);
+        // The parameter's own key, every column of it written: the primary key's bound is generated.
         var p = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-        var r = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER_RULE;
-        dsl.insertInto(b)
-            .columns(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.BOUND, r.KIND, val(touchedAt, b.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph), r.CALL_KIND.eq(callKind)))
-            .onConflict(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND)
-            .doUpdate()
-            .set(b.TOUCHED_AT, excluded(b.TOUCHED_AT))
-            .execute();
-        dsl.insertInto(p)
-            .columns(p.GRAPH_NAME, p.COORDINATE, p.CALL_COORDINATE, p.CALL, p.POSITION, p.CALL_KIND, p.FILL,
-                p.KIND, p.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.CALL_COORDINATE, r.CALL, r.POSITION, r.CALL_KIND,
-                    r.FILL, r.KIND, val(touchedAt, p.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph), r.CALL_KIND.eq(callKind)))
-            // The parameter's own key, every column of it inserted: the primary key's bound is
-            // generated, so a conflict on it never matches and a second reading would insert again.
-            .onConflict(p.GRAPH_NAME, p.CALL_COORDINATE, p.CALL, p.POSITION)
-            .doUpdate()
-            .set(p.TOUCHED_AT, excluded(p.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, p, List.of(p.GRAPH_NAME, p.CALL_COORDINATE, p.CALL, p.POSITION),
+            List.of(p.GRAPH_NAME, p.COORDINATE, p.CALL_COORDINATE, p.CALL, p.POSITION, p.CALL_KIND, p.FILL, p.KIND,
+                p.TOUCHED_AT),
+            "graphitron", PRODUCERS, "graphitron_occurrence_binding_parameter_rule", graph, touchedAt, callKind);
     }
 
     /**
@@ -278,50 +194,23 @@ public final class OccurrenceCallParameters {
      */
     private static void pairs(DSLContext dsl, String graph, LocalDateTime touchedAt, String callKind) {
         var t = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR;
-        var r = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR_RULE;
-        var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.CALL, t.POSITION, t.PAIR_COORDINATE, t.DIRECTIVE_NAME,
-                t.ORDINAL, t.OWNER, t.TARGET_KIND, t.TARGET_NAME, t.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.CALL, r.POSITION, r.PAIR_COORDINATE,
-                    r.DIRECTIVE_NAME, r.ORDINAL, r.OWNER, r.TARGET_KIND, r.TARGET_NAME, val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .join(c).on(c.GRAPH_NAME.eq(r.GRAPH_NAME), c.COORDINATE.eq(r.COORDINATE), c.CALL.eq(r.CALL),
-                    c.POSITION.eq(r.POSITION))
-                .where(r.GRAPH_NAME.eq(graph), c.CALL_KIND.eq(callKind), c.TOUCHED_AT.eq(touchedAt)))
-            .onConflict(t.GRAPH_NAME, t.COORDINATE, t.CALL, t.POSITION)
-            .doUpdate()
-            .set(t.PAIR_COORDINATE, excluded(t.PAIR_COORDINATE))
-            .set(t.DIRECTIVE_NAME, excluded(t.DIRECTIVE_NAME))
-            .set(t.ORDINAL, excluded(t.ORDINAL))
-            .set(t.OWNER, excluded(t.OWNER))
-            .set(t.TARGET_KIND, excluded(t.TARGET_KIND))
-            .set(t.TARGET_NAME, excluded(t.TARGET_NAME))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.CALL, t.POSITION),
+            List.of(t.GRAPH_NAME, t.COORDINATE, t.CALL, t.POSITION, t.PAIR_COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL,
+                t.OWNER, t.TARGET_KIND, t.TARGET_NAME, t.TOUCHED_AT),
+            "graphitron", PRODUCERS, "graphitron_occurrence_call_parameter_pair_rule", graph, touchedAt, callKind);
     }
 
     /**
-     * The parameters of one kind's calls that nothing binds, or two fills bind, read off {@code rule}
-     * once that kind's fills are written: the facts the stage's own defect rule raises them from.
+     * The parameters of one kind's calls that nothing binds, or two fills bind, from the producers
+     * stage's rule file {@code rule} once that kind's fills are written: the facts the stage's own
+     * defect rule raises them from.
      */
-    private static void defects(DSLContext dsl, String graph, LocalDateTime touchedAt, Table<?> rule) {
-        var t = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_DEFECT;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.CALL, t.CALL_KIND, t.POSITION, t.PARAMETER_NAME, t.CODE,
-                t.TOUCHED_AT)
-            .select(dsl.select(rule.field("GRAPH_NAME", String.class), rule.field("COORDINATE", String.class),
-                    rule.field("CALL", String.class), rule.field("CALL_KIND", String.class),
-                    rule.field("POSITION", Integer.class), rule.field("PARAMETER_NAME", String.class),
-                    rule.field("CODE", String.class), val(touchedAt, t.TOUCHED_AT))
-                .from(rule)
-                .where(rule.field("GRAPH_NAME", String.class).eq(graph)))
-            .onConflict(t.GRAPH_NAME, t.COORDINATE, t.CALL, t.POSITION, t.CODE)
-            .doUpdate()
-            .set(t.CALL_KIND, excluded(t.CALL_KIND))
-            .set(t.PARAMETER_NAME, excluded(t.PARAMETER_NAME))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+    private static void defects(DSLContext dsl, String graph, LocalDateTime touchedAt, String rule) {
+        var d = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_DEFECT;
+        RuleText.write(dsl, d, List.of(d.GRAPH_NAME, d.COORDINATE, d.CALL, d.POSITION, d.CODE),
+            List.of(d.GRAPH_NAME, d.COORDINATE, d.CALL, d.CALL_KIND, d.POSITION, d.PARAMETER_NAME, d.CODE,
+                d.TOUCHED_AT),
+            "graphitron", PRODUCERS, rule, graph, touchedAt);
     }
 
     /**

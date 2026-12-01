@@ -1,6 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
-import no.sikt.graphitron.model.catalog.GeneratedColumns;
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
@@ -11,45 +11,26 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_NODE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_NODE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_FILL;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_FILL_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_WRITTEN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_WRITTEN_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ROUTINE_CALL_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_WRITE_CALL_RULE;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.selectOne;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Writes {@code graphitron_occurrence_producer} and its subtypes, the start, the call and the result,
  * the result's connection subtype and its facets with it: which
- * occurrences execute something and produce a result, from the rule view beside each, marking what
- * this reading states; and {@code graphitron_occurrence_call} for each producer's call, the supertype
+ * occurrences execute something and produce a result, from the stage's rule file for each, marking
+ * what this reading states; and {@code graphitron_occurrence_call} for each producer's call, the supertype
  * the call is a subtype of too.
  *
  * <p>The {@code occurrence-producers} stage, ahead of {@link OccurrenceDepths}, whose sources read
@@ -95,54 +76,100 @@ public final class OccurrenceProducers {
      * once the calls are filled.
      */
     private static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+        // A producer whose kind changed keeps its key, and a subtype row naming the old kind would hold
+        // the update back: a subtype row whose producer the rule no longer states with that kind goes
+        // first, and every other is left as it is.
+        for (Table<?> t : List.of(GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE, GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE,
+                GRAPHITRON_OCCURRENCE_PRODUCER_NODE, GRAPHITRON_OCCURRENCE_PRODUCER_WRITE)) {
+            RuleText.sweep(dsl, t, List.of(t.field("COORDINATE"), t.field("KIND")), org.jooq.impl.DSL.noCondition(),
+                "graphitron", "occurrence-producers", "graphitron_occurrence_producer_rule", graph, touchedAt);
+        }
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
-        var r = GRAPHITRON_OCCURRENCE_PRODUCER_RULE;
-        // A producer whose kind changed keeps its key, and a subtype row naming the old kind would
-        // hold the update back; it is no longer true, so it goes, its subtypes with it.
-        dsl.deleteFrom(p)
-            .where(p.GRAPH_NAME.eq(graph))
-            .andNotExists(selectOne().from(r)
-                .where(r.GRAPH_NAME.eq(p.GRAPH_NAME), r.COORDINATE.eq(p.COORDINATE), r.KIND.eq(p.KIND)))
-            .execute();
-        refresh(dsl, p, r, graph, null, touchedAt);
+        write(dsl, p, List.of(p.GRAPH_NAME, p.COORDINATE),
+            List.of(p.GRAPH_NAME, p.COORDINATE, p.KIND, p.START, p.TOUCHED_AT),
+            "graphitron_occurrence_producer_rule", graph, touchedAt);
         // The calls' candidates, stored before the pin and the fills read them; a candidate this
         // reading no longer states goes now, or the pin would weigh it.
         var k = GRAPHITRON_OCCURRENCE_CALL_CANDIDATE;
-        var kr = GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_RULE;
-        refresh(dsl, k, kr, graph, null, touchedAt);
+        write(dsl, k, List.of(k.GRAPH_NAME, k.COORDINATE, k.CALL, k.METHOD_SOURCE_NAME, k.METHOD_CLASS_NAME,
+                k.METHOD_NAME, k.METHOD_DESCRIPTOR),
+            List.of(k.GRAPH_NAME, k.COORDINATE, k.CALL, k.CALL_KIND, k.METHOD_SOURCE_NAME, k.METHOD_CLASS_NAME,
+                k.METHOD_NAME, k.METHOD_DESCRIPTOR, k.APPLICATION_COORDINATE, k.APPLICATION_DIRECTIVE,
+                k.APPLICATION_ORDINAL, k.TOUCHED_AT),
+            "graphitron_occurrence_call_candidate_rule", graph, touchedAt);
         sweepCandidates(dsl, graph, touchedAt, "SERVICE");
         // What fills each candidate's parameters, stored before the pin weighs it: the fills an author
         // wrote, the arguments a parameter could take by type, then each position's fill, which reads
         // the two. Each is swept as soon as it is stated, or the next would read a stale row.
-        refreshAndSweep(dsl, GRAPHITRON_OCCURRENCE_CALL_PARAMETER_WRITTEN,
-            GRAPHITRON_OCCURRENCE_CALL_PARAMETER_WRITTEN_RULE, graph, touchedAt);
-        refreshAndSweep(dsl, GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE,
-            GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE_RULE, graph, touchedAt);
-        refreshAndSweep(dsl, GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_FILL,
-            GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_FILL_RULE, graph, touchedAt);
+        var w = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_WRITTEN;
+        write(dsl, w, List.of(w.GRAPH_NAME, w.COORDINATE, w.CALL, w.METHOD_SOURCE_NAME, w.METHOD_CLASS_NAME,
+                w.METHOD_NAME, w.METHOD_DESCRIPTOR, w.POSITION, w.FILL, w.FILL_VALUE),
+            List.of(w.GRAPH_NAME, w.COORDINATE, w.CALL, w.METHOD_SOURCE_NAME, w.METHOD_CLASS_NAME, w.METHOD_NAME,
+                w.METHOD_DESCRIPTOR, w.POSITION, w.PARAMETER_NAME, w.FILL, w.FILL_VALUE, w.TOUCHED_AT),
+            "graphitron_occurrence_call_parameter_written_rule", graph, touchedAt);
+        sweep(dsl, w, graph, touchedAt);
+        var a = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE;
+        write(dsl, a, List.of(a.GRAPH_NAME, a.COORDINATE, a.CALL, a.METHOD_SOURCE_NAME, a.METHOD_CLASS_NAME,
+                a.METHOD_NAME, a.METHOD_DESCRIPTOR, a.POSITION, a.ARGUMENT_COORDINATE),
+            List.of(a.GRAPH_NAME, a.COORDINATE, a.CALL, a.METHOD_SOURCE_NAME, a.METHOD_CLASS_NAME, a.METHOD_NAME,
+                a.METHOD_DESCRIPTOR, a.POSITION, a.PARAMETER_NAME, a.ARGUMENT_COORDINATE, a.TOUCHED_AT),
+            "graphitron_occurrence_call_parameter_candidate_rule", graph, touchedAt);
+        sweep(dsl, a, graph, touchedAt);
+        var f = GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_FILL;
+        write(dsl, f, List.of(f.GRAPH_NAME, f.COORDINATE, f.CALL, f.METHOD_SOURCE_NAME, f.METHOD_CLASS_NAME,
+                f.METHOD_NAME, f.METHOD_DESCRIPTOR, f.POSITION),
+            List.of(f.GRAPH_NAME, f.COORDINATE, f.CALL, f.METHOD_SOURCE_NAME, f.METHOD_CLASS_NAME, f.METHOD_NAME,
+                f.METHOD_DESCRIPTOR, f.POSITION, f.PARAMETER_NAME, f.FILL, f.LANDING_COORDINATE, f.CONTEXT_KEY,
+                f.SESSION_MEMBER, f.TOUCHED_AT),
+            "graphitron_occurrence_call_candidate_fill_rule", graph, touchedAt);
+        sweep(dsl, f, graph, touchedAt);
         // The calls and the methods they pin, before the subtypes that are calls as well as producers;
         // a service's only, a condition's call waiting on the bindings.
-        refresh(dsl, GRAPHITRON_OCCURRENCE_CALL, GRAPHITRON_OCCURRENCE_CALL_RULE, graph, null, touchedAt,
-            GRAPHITRON_OCCURRENCE_CALL_RULE.CALL_KIND.eq("SERVICE"));
-        refresh(dsl, GRAPHITRON_OCCURRENCE_CALL_METHOD, GRAPHITRON_OCCURRENCE_CALL_METHOD_RULE, graph, null,
-            touchedAt, GRAPHITRON_OCCURRENCE_CALL_METHOD_RULE.CALL_KIND.eq("SERVICE"));
+        var c = GRAPHITRON_OCCURRENCE_CALL;
+        write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.CALL), CALL_COLUMNS, "graphitron_occurrence_call_rule",
+            graph, touchedAt);
+        var m = GRAPHITRON_OCCURRENCE_CALL_METHOD;
+        write(dsl, m, List.of(m.GRAPH_NAME, m.COORDINATE, m.CALL),
+            List.of(m.GRAPH_NAME, m.COORDINATE, m.CALL, m.CALL_KIND, m.METHOD_SOURCE_NAME, m.METHOD_CLASS_NAME,
+                m.METHOD_NAME, m.METHOD_DESCRIPTOR, m.TOUCHED_AT),
+            "graphitron_occurrence_call_method_rule", graph, touchedAt);
         // Every service call is stated by now, so one this reading did not mark is stale; it goes
         // before the fills and results read the method it pinned last time.
         sweepCalls(dsl, graph, touchedAt, "SERVICE");
-        refresh(dsl, GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE, GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE_RULE,
-            graph, null, touchedAt);
-        refresh(dsl, GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE, GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE_RULE,
-            graph, null, touchedAt);
-        refresh(dsl, GRAPHITRON_OCCURRENCE_PRODUCER_NODE, GRAPHITRON_OCCURRENCE_PRODUCER_NODE_RULE,
-            graph, null, touchedAt);
-        refresh(dsl, GRAPHITRON_OCCURRENCE_PRODUCER_WRITE, GRAPHITRON_OCCURRENCE_PRODUCER_WRITE_RULE,
-            graph, null, touchedAt);
+        var s = GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
+        write(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE),
+            List.of(s.GRAPH_NAME, s.COORDINATE, s.KIND, s.CALL, s.CALL_KIND, s.CONSTRUCTOR_SOURCE_NAME,
+                s.CONSTRUCTOR_CLASS_NAME, s.CONSTRUCTOR_DESCRIPTOR, s.VALIDATES, s.TOUCHED_AT),
+            "graphitron_occurrence_producer_service_rule", graph, touchedAt);
+        var r = GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
+        write(dsl, r, List.of(r.GRAPH_NAME, r.COORDINATE),
+            List.of(r.GRAPH_NAME, r.COORDINATE, r.KIND, r.ROUTINE_SOURCE_NAME, r.TABLE_SCHEMA, r.ROUTINE_NAME,
+                r.TOUCHED_AT),
+            "graphitron_occurrence_producer_routine_rule", graph, touchedAt);
+        var n = GRAPHITRON_OCCURRENCE_PRODUCER_NODE;
+        write(dsl, n, List.of(n.GRAPH_NAME, n.COORDINATE),
+            List.of(n.GRAPH_NAME, n.COORDINATE, n.KIND, n.ARGUMENT_COORDINATE, n.TOUCHED_AT),
+            "graphitron_occurrence_producer_node_rule", graph, touchedAt);
+        var pw = GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
+        write(dsl, pw, List.of(pw.GRAPH_NAME, pw.COORDINATE),
+            List.of(pw.GRAPH_NAME, pw.COORDINATE, pw.KIND, pw.MATCHES, pw.TABLE_SOURCE_NAME, pw.TABLE_SCHEMA,
+                pw.TABLE_NAME, pw.TOUCHED_AT),
+            "graphitron_occurrence_producer_write_rule", graph, touchedAt);
         // A write's call and a root routine's, read off the producer, since neither pins a method.
-        refresh(dsl, GRAPHITRON_OCCURRENCE_CALL, GRAPHITRON_OCCURRENCE_WRITE_CALL_RULE, graph, null, touchedAt);
+        write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.CALL), CALL_COLUMNS,
+            "graphitron_occurrence_write_call_rule", graph, touchedAt);
         sweepCalls(dsl, graph, touchedAt, "WRITE");
-        refresh(dsl, GRAPHITRON_OCCURRENCE_CALL, GRAPHITRON_OCCURRENCE_ROUTINE_CALL_RULE, graph, null, touchedAt);
+        write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.CALL), CALL_COLUMNS,
+            "graphitron_occurrence_routine_call_rule", graph, touchedAt);
         sweepCalls(dsl, graph, touchedAt, "ROUTINE");
     }
+
+    /** The columns every call rule of the stage names, in order. */
+    private static final List<Field<?>> CALL_COLUMNS = List.of(GRAPHITRON_OCCURRENCE_CALL.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_CALL.COORDINATE, GRAPHITRON_OCCURRENCE_CALL.CALL,
+        GRAPHITRON_OCCURRENCE_CALL.CALL_KIND, GRAPHITRON_OCCURRENCE_CALL.APPLICATION_COORDINATE,
+        GRAPHITRON_OCCURRENCE_CALL.APPLICATION_DIRECTIVE, GRAPHITRON_OCCURRENCE_CALL.APPLICATION_ORDINAL,
+        GRAPHITRON_OCCURRENCE_CALL.TOUCHED_AT);
 
     /**
      * States what the producers produce, after their calls are pinned and filled: a service's result
@@ -155,14 +182,23 @@ public final class OccurrenceProducers {
         // both again right after the results, so the graph's go first.
         var c = GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
         dsl.deleteFrom(c).where(c.GRAPH_NAME.eq(graph)).execute();
-        refresh(dsl, GRAPHITRON_OCCURRENCE_PRODUCER_RESULT, GRAPHITRON_OCCURRENCE_PRODUCER_RESULT_RULE,
-            graph, null, touchedAt);
-        refresh(dsl, GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION, GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION_RULE,
-            graph, null, touchedAt);
-        refresh(dsl, GRAPHITRON_OCCURRENCE_PRODUCER_FACET, GRAPHITRON_OCCURRENCE_PRODUCER_FACET_RULE,
-            graph, null, touchedAt);
-        refresh(dsl, GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY, GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY_RULE,
-            graph, null, touchedAt);
+        var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
+        write(dsl, r, List.of(r.GRAPH_NAME, r.COORDINATE),
+            List.of(r.GRAPH_NAME, r.COORDINATE, r.SHAPE, r.CLASS_NAME, r.TABLE_SOURCE_NAME, r.TABLE_SCHEMA,
+                r.TABLE_NAME, r.CLASS_SOURCE_REF, r.CLASS_NAME_REF, r.TOUCHED_AT),
+            "graphitron_occurrence_producer_result_rule", graph, touchedAt);
+        write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE),
+            List.of(c.GRAPH_NAME, c.COORDINATE, c.SHAPE, c.CONNECTION_TYPE_NAME, c.COUNTS, c.FACETED, c.TOUCHED_AT),
+            "graphitron_occurrence_producer_connection_rule", graph, touchedAt);
+        var f = GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
+        write(dsl, f, List.of(f.GRAPH_NAME, f.COORDINATE, f.FACET_NAME),
+            List.of(f.GRAPH_NAME, f.COORDINATE, f.FACET_NAME, f.POSITION, f.FILTER_ARGUMENT_NAME,
+                f.FILTER_COORDINATE, f.FACET_TYPE_NAME, f.TOUCHED_AT),
+            "graphitron_occurrence_producer_facet_rule", graph, touchedAt);
+        var e = GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
+        write(dsl, e, List.of(e.GRAPH_NAME, e.COORDINATE),
+            List.of(e.GRAPH_NAME, e.COORDINATE, e.EMPTY, e.TOUCHED_AT),
+            "graphitron_occurrence_producer_empty_rule", graph, touchedAt);
     }
 
     /**
@@ -194,17 +230,18 @@ public final class OccurrenceProducers {
             .execute();
     }
 
-    /**
-     * {@link #refresh} of the whole graph, then deletes the rows of {@code target} this reading did not
-     * mark.
-     */
-    private static void refreshAndSweep(DSLContext dsl, Table<?> target, Table<?> rule, String graph,
-                                        LocalDateTime touchedAt) {
-        refresh(dsl, target, rule, graph, null, touchedAt);
+    /** Deletes the rows of {@code target} this reading did not mark. */
+    private static void sweep(DSLContext dsl, Table<?> target, String graph, LocalDateTime touchedAt) {
         dsl.deleteFrom(target)
             .where(target.field("GRAPH_NAME", String.class).eq(graph))
             .and(target.field("TOUCHED_AT", LocalDateTime.class).ne(touchedAt))
             .execute();
+    }
+
+    /** Writes {@code target} from the stage's rule file {@code rule}, keyed by {@code key}. */
+    private static void write(DSLContext dsl, Table<?> target, List<? extends Field<?>> key,
+                              List<? extends Field<?>> columns, String rule, String graph, LocalDateTime touchedAt) {
+        RuleText.write(dsl, target, key, columns, "graphitron", "occurrence-producers", rule, graph, touchedAt);
     }
 
     /**
@@ -220,52 +257,6 @@ public final class OccurrenceProducers {
                 .and(t.field("TOUCHED_AT", LocalDateTime.class).ne(touchedAt))
                 .execute();
         }
-    }
-
-    /**
-     * Upserts {@code target}'s rows at {@code depth}, or the whole graph's where it is null, from
-     * {@code rule}, whose columns are the target's own but for the instant, matched by name. A column
-     * the database generates is left out, the store being what says which those are
-     * ({@link GeneratedColumns}).
-     */
-    private static void refresh(DSLContext dsl, Table<?> target, Table<?> rule, String graph, Integer depth,
-                                LocalDateTime touchedAt) {
-        refresh(dsl, target, rule, graph, depth, touchedAt, org.jooq.impl.DSL.noCondition());
-    }
-
-    /** {@link #refresh} of the rule's rows that {@code only} admits. */
-    static void refresh(DSLContext dsl, Table<?> target, Table<?> rule, String graph, Integer depth,
-                        LocalDateTime touchedAt, org.jooq.Condition only) {
-        var key = target.getPrimaryKey().getFields();
-        var columns = new java.util.ArrayList<Field<?>>();
-        var selected = new java.util.ArrayList<Field<?>>();
-        var updates = new java.util.LinkedHashMap<Field<?>, Field<?>>();
-        Field<LocalDateTime> touched = target.field("TOUCHED_AT", LocalDateTime.class);
-        var generated = GeneratedColumns.of(dsl, target);
-        for (Field<?> column : target.fields()) {
-            if (column.getName().equals(touched.getName()) || generated.contains(column)) {
-                continue;
-            }
-            columns.add(column);
-            selected.add(rule.field(column.getName()));
-            if (!key.contains(column)) {
-                updates.put(column, excluded(column));
-            }
-        }
-        columns.add(touched);
-        selected.add(val(touchedAt, touched));
-        updates.put(touched, excluded(touched));
-        var ruleGraph = rule.field("GRAPH_NAME", String.class);
-        var ruleCoordinate = rule.field("COORDINATE", String.class);
-        dsl.insertInto(target).columns(columns)
-            .select(dsl.select(selected).from(rule)
-                .where(ruleGraph.eq(graph))
-                .and(atDepth(ruleGraph, ruleCoordinate, depth))
-                .and(only))
-            .onConflict(key)
-            .doUpdate()
-            .set(updates)
-            .execute();
     }
 
     /** Whether the occurrence at {@code coordinate} sits at {@code depth}; any, where it is null. */

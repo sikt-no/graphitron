@@ -1,7 +1,7 @@
 -- The written argMapping pair a @condition call's fill came from: an ARGUMENT fill this reading wrote
 -- whose landing is the pair's under the call's occurrence, the pair of the @condition that wrote the
 -- call. A fill a name or a type inferred has none. The occurrence-producers stage writes its own
--- calls' pairs from the view graphitron_occurrence_call_parameter_pair_rule.
+-- calls' pairs from a rule file of its own.
 SELECT c.graph_name,
        c.coordinate,
        c.call,

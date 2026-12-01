@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
@@ -10,21 +11,15 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TENANT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TENANT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_INPUT_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIST_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_OPTIONAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TAKEN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TAKEN_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_AUTHORED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_AUTHORED_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_COLUMN_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING_RULE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.exists;
@@ -33,6 +28,7 @@ import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.not;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.table;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -41,7 +37,7 @@ import static org.jooq.impl.DSL.val;
  * read from, into {@code graphitron_occurrence_tenant_slot} and the subtype naming what the slot rests
  * on, and the slots that only filter, into {@code graphitron_occurrence_tenant_slot_filtering}, then
  * what takes each argument and input field, into {@code graphitron_occurrence_taken}, then the stage's
- * own defects; each marked and swept.
+ * own defects; each from the stage's rule files, marked and swept.
  *
  * <p>Runs after {@link OccurrenceBuilds}, off the landings, the column and node id bindings and the
  * classes the inputs are built into, all upstream of it.
@@ -52,14 +48,17 @@ public final class OccurrenceTenants {
 
     private static final String TENANT = "TENANT";
 
+    /** This stage, whose folder holds its rule files. */
+    private static final String STAGE = "occurrence-tenants";
+
     /** States the graph's tenant bindings, slots and defects, and sweeps what the reading no longer finds. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         bindings(dsl, graph, touchedAt);
-        slots(dsl, graph, touchedAt, GRAPHITRON_OCCURRENCE_TENANT_SLOT_AUTHORED_RULE,
+        slots(dsl, graph, touchedAt, "graphitron_occurrence_tenant_slot_authored_rule",
             GRAPHITRON_OCCURRENCE_TENANT_SLOT_AUTHORED, List.of());
-        slots(dsl, graph, touchedAt, GRAPHITRON_OCCURRENCE_TENANT_SLOT_COLUMN_RULE,
+        slots(dsl, graph, touchedAt, "graphitron_occurrence_tenant_slot_column_rule",
             GRAPHITRON_OCCURRENCE_TENANT_SLOT_COLUMN, List.of("BOUND"));
-        slots(dsl, graph, touchedAt, GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY_RULE,
+        slots(dsl, graph, touchedAt, "graphitron_occurrence_tenant_slot_node_id_key_rule",
             GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY, List.of("BOUND", "KEY_POSITION:POSITION"));
         var s = GRAPHITRON_OCCURRENCE_TENANT_SLOT;
         dsl.deleteFrom(s).where(s.GRAPH_NAME.eq(graph), s.TOUCHED_AT.ne(touchedAt)).execute();
@@ -80,18 +79,9 @@ public final class OccurrenceTenants {
      */
     private static void filtering(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var f = GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING;
-        var r = GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING_RULE;
-        dsl.insertInto(f)
-            .columns(f.GRAPH_NAME, f.PRODUCER_COORDINATE, f.SLOT, f.DECIDING_SLOT, f.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.PRODUCER_COORDINATE, r.SLOT, r.DECIDING_SLOT,
-                    val(touchedAt, f.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onConflict(f.GRAPH_NAME, f.PRODUCER_COORDINATE, f.SLOT)
-            .doUpdate()
-            .set(f.DECIDING_SLOT, excluded(f.DECIDING_SLOT))
-            .set(f.TOUCHED_AT, excluded(f.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, f, List.of(f.GRAPH_NAME, f.PRODUCER_COORDINATE, f.SLOT),
+            List.of(f.GRAPH_NAME, f.PRODUCER_COORDINATE, f.SLOT, f.DECIDING_SLOT, f.TOUCHED_AT),
+            "graphitron", STAGE, "graphitron_occurrence_tenant_slot_filtering_rule", graph, touchedAt);
         dsl.deleteFrom(f).where(f.GRAPH_NAME.eq(graph), f.TOUCHED_AT.ne(touchedAt)).execute();
     }
 
@@ -101,56 +91,38 @@ public final class OccurrenceTenants {
      */
     private static void taken(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var t = GRAPHITRON_OCCURRENCE_TAKEN;
-        var r = GRAPHITRON_OCCURRENCE_TAKEN_RULE;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.TAKEN_BY, t.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.TAKEN_BY, val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onConflict(t.GRAPH_NAME, t.COORDINATE, t.TAKEN_BY)
-            .doUpdate()
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.TAKEN_BY),
+            List.of(t.GRAPH_NAME, t.COORDINATE, t.TAKEN_BY, t.TOUCHED_AT),
+            "graphitron", STAGE, "graphitron_occurrence_taken_rule", graph, touchedAt);
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph), t.TOUCHED_AT.ne(touchedAt)).execute();
     }
 
     /** The {@code TENANT} binding of each value an author names a call's tenant by, and its supertype row. */
     private static void bindings(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var b = GRAPHITRON_OCCURRENCE_BINDING;
+        RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND),
+            List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT),
+            "graphitron", STAGE, "graphitron_occurrence_binding_tenant_binding_rule", graph, touchedAt);
         var t = GRAPHITRON_OCCURRENCE_BINDING_TENANT;
-        var r = GRAPHITRON_OCCURRENCE_BINDING_TENANT_RULE;
-        dsl.insertInto(b)
-            .columns(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.BOUND, r.KIND, val(touchedAt, b.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onConflict(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND)
-            .doUpdate()
-            .set(b.TOUCHED_AT, excluded(b.TOUCHED_AT))
-            .execute();
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.CALL_COORDINATE, t.CALL, t.KIND, t.ORIGIN, t.KEY_POSITION,
-                t.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.CALL_COORDINATE, r.CALL, r.KIND, r.ORIGIN,
-                    r.KEY_POSITION, val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            // The binding's own key, every column of it inserted: the primary key's bound is generated.
-            .onConflict(t.GRAPH_NAME, t.COORDINATE, t.CALL_COORDINATE, t.CALL)
-            .doUpdate()
-            .set(t.ORIGIN, excluded(t.ORIGIN))
-            .set(t.KEY_POSITION, excluded(t.KEY_POSITION))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        // The binding's own key, every column of it written: the primary key's bound is generated.
+        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.CALL_COORDINATE, t.CALL),
+            List.of(t.GRAPH_NAME, t.COORDINATE, t.CALL_COORDINATE, t.CALL, t.KIND, t.ORIGIN, t.KEY_POSITION,
+                t.TOUCHED_AT),
+            "graphitron", STAGE, "graphitron_occurrence_binding_tenant_rule", graph, touchedAt);
     }
 
     /**
-     * The slots {@code rule} states, as supertype rows and as {@code subtype} rows carrying what each
-     * rests on: the subtype's columns beyond the supertype's key and kind, each named {@code COLUMN}
-     * or {@code RULE_COLUMN:SUBTYPE_COLUMN} where the two spell it differently.
+     * The slots the rule file {@code ruleFile} states, as supertype rows and as {@code subtype} rows
+     * carrying what each rests on: the subtype's columns beyond the supertype's key and kind, each named
+     * {@code COLUMN} or {@code RULE_COLUMN:SUBTYPE_COLUMN} where the two spell it differently.
      */
-    private static void slots(DSLContext dsl, String graph, LocalDateTime touchedAt, Table<?> rule,
+    private static void slots(DSLContext dsl, String graph, LocalDateTime touchedAt, String ruleFile,
                               Table<?> subtype, List<String> carried) {
+        var rows = dsl.selectFrom(RuleText.table("graphitron", STAGE, ruleFile, graph)).fetch();
+        if (rows.isEmpty()) {
+            return;
+        }
+        Table<?> rule = table(rows);
         var s = GRAPHITRON_OCCURRENCE_TENANT_SLOT;
         Field<String> ruleGraph = rule.field("GRAPH_NAME", String.class);
         Field<String> ruleCoordinate = rule.field("COORDINATE", String.class);

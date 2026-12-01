@@ -1,46 +1,32 @@
 package no.sikt.graphitron.model.derive;
 
-import org.jooq.Condition;
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER_RULE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INDEX;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INDEX_RULE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_COLUMN_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_HOP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_HOP_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_LANDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_LANDING_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SORT_ENUM;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_SORT_ENUM_RULE;
-import static org.jooq.impl.DSL.and;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.selectOne;
-import static org.jooq.impl.DSL.val;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The {@code occurrence-orderings} stage: the orders each table-bound list or connection can be read
  * in and the keys each sorts by, with the {@code @orderBy} input types' shapes they read, each from
- * its rule view over the whole graph; last, the
- * defects of an ordering these cannot state, from the stage's own rule.
+ * its rule file of the stage's folder over the whole graph; last, the defects of an ordering these
+ * cannot state, from the stage's own rules.
  *
  * <p>After {@link OccurrenceLookupKeys}, reading only what {@link OccurrenceBindings} and the stages
  * before it wrote: the table a list's binding reads and the catalog. Each relation is written after the one its rule reads, the argument shapes before the
@@ -55,22 +41,25 @@ public final class OccurrenceOrderings {
 
     private OccurrenceOrderings() {}
 
+    /** This stage, whose folder holds its rule files. */
+    static final String STAGE = "occurrence-orderings";
+
     /** Writes the stage's relations and its defects, marked with this reading. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        replace(dsl, GRAPHITRON_SORT_ENUM, GRAPHITRON_SORT_ENUM_RULE, graph, touchedAt);
-        replace(dsl, GRAPHITRON_ORDER_INPUT, GRAPHITRON_ORDER_INPUT_RULE, graph, touchedAt);
-        replace(dsl, GRAPHITRON_ORDER, GRAPHITRON_ORDER_RULE, graph, touchedAt);
-        replace(dsl, GRAPHITRON_OCCURRENCE_ORDER, GRAPHITRON_OCCURRENCE_ORDER_RULE, graph, touchedAt);
-        replace(dsl, GRAPHITRON_ORDER_INDEX, GRAPHITRON_ORDER_INDEX_RULE, graph, touchedAt);
-        replace(dsl, GRAPHITRON_ORDER_SORT_KEY, GRAPHITRON_ORDER_SORT_KEY_RULE, graph, touchedAt);
+        replace(dsl, GRAPHITRON_SORT_ENUM, "graphitron_sort_enum_rule", graph, touchedAt);
+        replace(dsl, GRAPHITRON_ORDER_INPUT, "graphitron_order_input_rule", graph, touchedAt);
+        replace(dsl, GRAPHITRON_ORDER, "graphitron_order_rule", graph, touchedAt);
+        replace(dsl, GRAPHITRON_OCCURRENCE_ORDER, "graphitron_occurrence_order_rule", graph, touchedAt);
+        replace(dsl, GRAPHITRON_ORDER_INDEX, "graphitron_order_index_rule", graph, touchedAt);
+        replace(dsl, GRAPHITRON_ORDER_SORT_KEY, "graphitron_order_sort_key_rule", graph, touchedAt);
         hops(dsl, graph, touchedAt);
-        replace(dsl, GRAPHITRON_ORDER_SORT_KEY_LANDING, GRAPHITRON_ORDER_SORT_KEY_LANDING_RULE, graph,
+        replace(dsl, GRAPHITRON_ORDER_SORT_KEY_LANDING, "graphitron_order_sort_key_landing_rule", graph,
             touchedAt);
-        replace(dsl, GRAPHITRON_ORDER_SORT_KEY_COLUMN, GRAPHITRON_ORDER_SORT_KEY_COLUMN_RULE, graph,
+        replace(dsl, GRAPHITRON_ORDER_SORT_KEY_COLUMN, "graphitron_order_sort_key_column_rule", graph,
             touchedAt);
-        replace(dsl, GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN, GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN_RULE,
+        replace(dsl, GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN, "graphitron_occurrence_identifying_key_column_rule",
             graph, touchedAt);
-        replace(dsl, GRAPHITRON_ORDER_COMPLETION, GRAPHITRON_ORDER_COMPLETION_RULE, graph, touchedAt);
+        replace(dsl, GRAPHITRON_ORDER_COMPLETION, "graphitron_order_completion_rule", graph, touchedAt);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.ORDERINGS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.READ_ORDERS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.SORT_KEY_PATHS);
@@ -78,72 +67,45 @@ public final class OccurrenceOrderings {
 
     /**
      * The sort keys' hops, a hop at a time: the rule reads the hop before from the table it feeds, so
-     * each pass writes the hops whose predecessor the pass before wrote. Nothing references a hop, so
-     * the graph's rows go first and each reading writes them anew.
+     * each pass writes the hops whose predecessor the pass before wrote, the hop binding {@code ?3}.
+     * Nothing references a hop, so the graph's rows go first and each reading writes them anew.
      */
-    @SuppressWarnings("unchecked")
     private static void hops(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var h = GRAPHITRON_ORDER_SORT_KEY_HOP;
-        var r = GRAPHITRON_ORDER_SORT_KEY_HOP_RULE;
         dsl.deleteFrom(h).where(h.GRAPH_NAME.eq(graph)).execute();
-        var columns = new ArrayList<Field<?>>();
-        var selected = new ArrayList<Field<?>>();
-        for (Field<?> column : h.fields()) {
-            if (column.equals(h.TOUCHED_AT)) continue;
-            columns.add(column);
-            selected.add(r.field(column.getName()));
-        }
-        columns.add(h.TOUCHED_AT);
-        selected.add(val(touchedAt, h.TOUCHED_AT));
+        var columns = List.of(h.GRAPH_NAME, h.ORDER_KIND, h.CHOICE, h.READ_SOURCE_NAME, h.READ_SCHEMA, h.READ_TABLE,
+            h.POSITION, h.HOP, h.CONSTRAINT_SOURCE_NAME, h.CONSTRAINT_SCHEMA, h.CONSTRAINT_TABLE, h.CONSTRAINT_NAME,
+            h.DIRECTION, h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE, h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE,
+            h.TO_ONE, h.TOUCHED_AT);
         int hop = 0;
-        while (dsl.insertInto(h).columns(columns)
-                .select(dsl.select(selected).from(r).where(r.GRAPH_NAME.eq(graph), r.HOP.eq(hop)))
-                .execute() > 0) {
+        while (RuleText.write(dsl, h, List.of(), columns, "graphitron", STAGE, "graphitron_order_sort_key_hop_rule",
+                graph, touchedAt, hop) > 0) {
             hop++;
         }
     }
 
     /**
-     * Makes {@code target}'s rows of {@code graph} be {@code rule}'s, whose columns are the target's
-     * own but for the instant, matched by name. A row the rule no longer computes, every column
-     * compared, goes first, its subtypes with it by cascade, so a key whose kind changed is not held
-     * back by a subtype naming the old one; the rest are upserted and marked with this reading.
+     * Makes {@code target}'s rows of {@code graph} be those of {@code rule}, a file of this stage's
+     * folder whose select list names the target's columns in its order, the mark last. A row the rule
+     * no longer states, every column compared and a null matching a null, goes first, its subtypes with
+     * it by cascade, so a key whose kind changed is not held back by a subtype naming the old one; the
+     * rest are merged on the primary key and marked with this reading.
      */
-    @SuppressWarnings("unchecked")
-    private static void replace(DSLContext dsl, Table<?> target, Table<?> rule, String graph,
+    private static void replace(DSLContext dsl, Table<?> target, String rule, String graph,
                                 LocalDateTime touchedAt) {
-        var key = target.getPrimaryKey().getFields();
         Field<LocalDateTime> touched = target.field("TOUCHED_AT", LocalDateTime.class);
         var columns = new ArrayList<Field<?>>();
-        var selected = new ArrayList<Field<?>>();
-        var same = new ArrayList<Condition>();
-        var updates = new LinkedHashMap<Field<?>, Field<?>>();
         for (Field<?> column : target.fields()) {
-            if (column.getName().equals(touched.getName())) {
-                continue;
-            }
-            var ruled = (Field<Object>) rule.field(column.getName());
-            columns.add(column);
-            selected.add(ruled);
-            same.add(ruled.isNotDistinctFrom((Field<Object>) column));
-            if (!key.contains(column)) {
-                updates.put(column, excluded(column));
+            if (!column.getName().equals(touched.getName())) {
+                columns.add(column);
             }
         }
-        var targetGraph = target.field("GRAPH_NAME", String.class);
-        dsl.deleteFrom(target)
-            .where(targetGraph.eq(graph))
-            .andNotExists(selectOne().from(rule).where(and(same)))
-            .execute();
+        RuleText.sweep(dsl, target, columns, noCondition(), "graphitron", STAGE, rule, graph, touchedAt);
         columns.add(touched);
-        selected.add(val(touchedAt, touched));
-        updates.put(touched, excluded(touched));
-        dsl.insertInto(target).columns(columns)
-            .select(dsl.select(selected).from(rule).where(rule.field("GRAPH_NAME", String.class).eq(graph)))
-            .onConflict(key)
-            .doUpdate()
-            .set(updates)
+        RuleText.write(dsl, target, target.getPrimaryKey().getFields(), columns, "graphitron", STAGE, rule, graph,
+            touchedAt);
+        dsl.deleteFrom(target)
+            .where(target.field("GRAPH_NAME", String.class).eq(graph), touched.ne(touchedAt))
             .execute();
-        dsl.deleteFrom(target).where(targetGraph.eq(graph), touched.ne(touchedAt)).execute();
     }
 }

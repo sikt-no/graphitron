@@ -137,6 +137,35 @@ public final class RuleText {
         return named;
     }
 
+    /**
+     * Deletes the rows of {@code target} in the graph {@code parameters} binds first, among those
+     * {@code only} admits, whose {@code key} none of {@code rule}'s rows state, the rule read as
+     * {@link #table} reads it and matched by {@link #sameRow}: what a reading no longer finds, so a row
+     * the reading states again is left as it is rather than deleted and written anew.
+     *
+     * @return the rows deleted
+     */
+    public static int sweep(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                            org.jooq.Condition only, String gatherer, String stage, String rule,
+                            Object... parameters) {
+        return sweep(dsl, target, only, sameRow(key, target, "r"), gatherer, stage, rule, parameters);
+    }
+
+    /**
+     * {@link #sweep(DSLContext, org.jooq.Table, List, org.jooq.Condition, String, String, String, Object...)}
+     * where {@code stated}, over {@code target} and the rule's rows under the alias {@code r}, says which
+     * rule row states a target row: for a rule naming the key otherwise, or one whose rows must still
+     * state a row before a row it hangs on is rewritten, as a parameter binding its fill.
+     */
+    public static int sweep(DSLContext dsl, org.jooq.Table<?> target, org.jooq.Condition only,
+                            org.jooq.Condition stated, String gatherer, String stage, String rule,
+                            Object... parameters) {
+        return dsl.deleteFrom(target)
+            .where(target.field("GRAPH_NAME", String.class).eq((String) parameters[0]), only)
+            .andNotExists(DSL.selectOne().from(table(gatherer, stage, rule, parameters).as("r")).where(stated))
+            .execute();
+    }
+
     @SuppressWarnings("unchecked")
     private static <T> org.jooq.Condition matching(Field<T> stored, Field<?> rule) {
         Field<T> typed = (Field<T>) rule;

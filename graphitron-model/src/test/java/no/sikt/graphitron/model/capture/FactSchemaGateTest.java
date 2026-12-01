@@ -9,7 +9,6 @@ import no.sikt.graphitron.model.test.FactStores;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import no.sikt.graphitron.model.derive.StageAnswerAgreementTest;
 import org.jooq.DSLContext;
 import org.jooq.Record;
 
@@ -32,6 +31,7 @@ import static no.sikt.graphitron.model.Tables.META_FAMILY;
 import static no.sikt.graphitron.model.Tables.META_GATHERER;
 import static no.sikt.graphitron.model.Tables.META_PREFIXLESS_RELATION;
 import static no.sikt.graphitron.model.Tables.META_RELATION_FAMILY;
+import static no.sikt.graphitron.model.Tables.META_STAGE_WRITE;
 import static no.sikt.graphitron.model.Tables.SQL_NODE_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_ROUTINE;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
@@ -665,14 +665,14 @@ class FactSchemaGateTest {
             // The graphs the lent store already holds, which the captures below must leave alone too.
             var held = graphNamesByTable(dsl);
             captureStageFixture(dsl, sibling, siblingDir);
-            // The tables whose rows name the stage that wrote them are the defects, which the walk
-            // writes beside the rules; the rest a capture fills from its rules alone.
-            var stages = StageAnswerAgreementTest.stages(dsl).stream()
-                .filter(stage -> !columnNames(dsl, stage.target()).contains("STAGE"))
-                .filter(stage -> !StageAnswerAgreementTest.WALK_WRITTEN.contains(stage.target()))
+            // The graph-keyed tables a stage declares it writes, which its rule files fill.
+            var stageTables = dsl.selectDistinct(META_STAGE_WRITE.RELATION_NAME).from(META_STAGE_WRITE)
+                .fetch(META_STAGE_WRITE.RELATION_NAME).stream()
+                .filter(relation -> columnNames(dsl, relation).contains("GRAPH_NAME"))
                 .toList();
-            assertThat(stages.stream()
-                    .filter(stage -> !materializedRows(dsl, List.of(stage.target()), stage, sibling).isEmpty())
+            assertThat(stageTables.stream()
+                    .filter(relation -> dsl.fetchExists(table(name(relation.toUpperCase(Locale.ROOT))),
+                        field(name("GRAPH_NAME"), String.class).eq(sibling)))
                     .count())
                 .as("stages the fixture populates in the sibling graph; with none, the snapshot below"
                     + " has no stage rows to disturb")
@@ -779,32 +779,6 @@ class FactSchemaGateTest {
     private static CatalogInput fixtureCatalog() {
         var ctx = TestRunContext.of();
         return CatalogInput.of(ctx);
-    }
-
-    /**
-     * The rows the relations hold for one graph together, distinct and sorted, as strings, over the
-     * columns the table and every rule view writing it carry. Content rather than order: a target is
-     * the set its views fill, and neither side promises an order; a supertype several rules write
-     * carries the rule's key and not its payload, which its subtype compares.
-     */
-    private static List<String> materializedRows(DSLContext dsl, List<String> relationNames,
-                                                 StageAnswerAgreementTest.Stage stage, String graphName) {
-        var shared = new java.util.ArrayList<>(columnNames(dsl, stage.target()));
-        stage.ruleViews().forEach(view -> shared.retainAll(columnNames(dsl, view)));
-        var columns = shared.stream().map(column -> field(name(column))).toList();
-        var graph = field(name("GRAPH_NAME"), String.class);
-        var rows = new java.util.TreeSet<String>();
-        for (String relationName : relationNames) {
-            var relation = table(name(relationName.toUpperCase(Locale.ROOT)));
-            // A rule view read through the projection its table's NOT NULL columns state.
-            var held = relationName.equals(stage.target()) ? org.jooq.impl.DSL.noCondition()
-                : StageAnswerAgreementTest.projection(dsl, stage.target(), columns);
-            var query = dsl.select(columns).from(relation).where(held);
-            rows.addAll(columnNames(dsl, relationName).contains("GRAPH_NAME")
-                ? query.and(graph.eq(graphName)).fetch(Record::toString)
-                : query.fetch(Record::toString));
-        }
-        return List.copyOf(rows);
     }
 
     private static List<String> columnNames(DSLContext dsl, String relationName) {

@@ -1,14 +1,14 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIFT_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READER_RULE;
 import static org.jooq.impl.DSL.max;
 
 /**
@@ -37,6 +37,9 @@ public final class OccurrenceDepths {
 
     private OccurrenceDepths() {}
 
+    /** This stage, whose folder holds its rule files. */
+    static final String STAGE = "occurrence-depths";
+
     /** Writes every depth of {@code graph}'s occurrences, then sweeps what no depth marked. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var o = GRAPHITRON_OCCURRENCE;
@@ -63,13 +66,16 @@ public final class OccurrenceDepths {
         sweep(dsl, graph, null, touchedAt);
         // Which producers lift their records, once every depth's paths are stated.
         var lift = GRAPHITRON_OCCURRENCE_LIFT;
-        OccurrenceProducers.refresh(dsl, lift, GRAPHITRON_OCCURRENCE_LIFT_RULE, graph, null, touchedAt,
-            org.jooq.impl.DSL.noCondition());
+        RuleText.write(dsl, lift, List.of(lift.GRAPH_NAME, lift.COORDINATE),
+            List.of(lift.GRAPH_NAME, lift.COORDINATE, lift.SHAPE, lift.ANCHOR_SOURCE_NAME, lift.ANCHOR_SCHEMA,
+                lift.ANCHOR_TABLE, lift.TOUCHED_AT),
+            "graphitron", STAGE, "graphitron_occurrence_lift_rule", graph, touchedAt);
         dsl.deleteFrom(lift).where(lift.GRAPH_NAME.eq(graph), lift.TOUCHED_AT.ne(touchedAt)).execute();
         // How each field occurrence reads, once every depth's sources are stated.
         var reader = GRAPHITRON_OCCURRENCE_READER;
-        OccurrenceProducers.refresh(dsl, reader, GRAPHITRON_OCCURRENCE_READER_RULE, graph, null, touchedAt,
-            org.jooq.impl.DSL.noCondition());
+        RuleText.write(dsl, reader, List.of(reader.GRAPH_NAME, reader.COORDINATE),
+            List.of(reader.GRAPH_NAME, reader.COORDINATE, reader.READS, reader.TOUCHED_AT),
+            "graphitron", STAGE, "graphitron_occurrence_reader_rule", graph, touchedAt);
         dsl.deleteFrom(reader).where(reader.GRAPH_NAME.eq(graph), reader.TOUCHED_AT.ne(touchedAt)).execute();
     }
 

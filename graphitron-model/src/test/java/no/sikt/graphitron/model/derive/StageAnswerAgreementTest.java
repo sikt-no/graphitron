@@ -68,15 +68,14 @@ public class StageAnswerAgreementTest {
      * keyed relation then view, each with the node whose debt it is: the table's rows are still each
      * one its rules compute, but not every row of the view is the table's. The list only shrinks.
      */
-    public static final Map<String, String> FILTERED_IN_JAVA = Map.of(
-        // The claims of the needs the walk reaches.
-        "graphitron_join_path_claimed graphitron_join_path_claimed_rule", WALK);
+    public static final Map<String, String> FILTERED_IN_JAVA = Map.of();
 
     /**
      * Relations the walk writes beside the rule view stating them, so the two disagree both ways:
-     * debt of {@value #WALK}, which closes as the walk dissolves; the list only shrinks.
+     * debt of {@value #WALK}, which closes as the walk dissolves; the list only shrinks. The walk's
+     * rules are its stage's files now, which no view states, so none is compared.
      */
-    public static final Set<String> WALK_WRITTEN = Set.of("graphitron_join_path_step");
+    public static final Set<String> WALK_WRITTEN = Set.of();
 
     /**
      * Every stage-written table and its rule views, read from the store's own statement of them, so

@@ -1,0 +1,35 @@
+-- Empty answer rule: the rows the occurrence-producers stage writes into graphitron_occurrence_producer_empty.
+-- A list of table-bound records answers an empty list: a service's whatever the method returns them
+-- in, and a root lookup's, keyed by its own list of keys, given none of which it finds no row. A node
+-- fetcher decodes its ids rather than keying a table, and a filter's empty list filters nothing, so
+-- neither answers empty.
+SELECT r.graph_name,
+       r.coordinate,
+       'LIST' AS empty,
+       CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM graphitron_occurrence_producer_result r
+  JOIN graphitron_occurrence_producer p
+    ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
+ WHERE r.graph_name = ?1 AND r.table_name IS NOT NULL AND r.shape = 'RECORD_LIST'
+   AND (p.kind = 'SERVICE'
+        OR p.kind = 'LOOKUP' AND p.start = 'ROOT'
+           AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
+                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate))
+UNION ALL
+-- Any other result answers the collection its method returns, where it is one.
+SELECT r.graph_name,
+       r.coordinate,
+       CASE m.result_erased_class WHEN 'java.util.Set' THEN 'SET' WHEN 'org.jooq.Result' THEN 'RESULT'
+            ELSE 'LIST' END,
+       CAST(?2 AS TIMESTAMP)
+  FROM graphitron_occurrence_producer_result r
+  JOIN graphitron_occurrence_producer p
+    ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate AND p.kind = 'SERVICE'
+  JOIN graphitron_occurrence_call_method cm
+    ON cm.graph_name = r.graph_name AND cm.coordinate = r.coordinate AND cm.call = 'producer'
+  JOIN code_method m
+    ON m.source_name = cm.method_source_name AND m.class_name = cm.method_class_name
+   AND m.method_name = cm.method_name AND m.descriptor = cm.method_descriptor
+ WHERE r.graph_name = ?1 AND r.table_name IS NULL
+   AND m.result_erased_class IN ('java.util.List', 'java.util.Collection', 'java.lang.Iterable', 'java.util.Set',
+                                 'org.jooq.Result')

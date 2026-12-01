@@ -1,8 +1,7 @@
 -- The PARAMETER binding each argument or input field a @condition call's ARGUMENT fill takes hangs
 -- its parameter under, read off the fills: graphitron_occurrence_condition_binding_parameter_rule's
 -- query with the select list cut to the binding's columns, written first, since the parameter
--- references it. The occurrence-producers stage writes its own calls' from the view
--- graphitron_occurrence_binding_parameter_rule.
+-- references it. The occurrence-producers stage writes its own calls' from rule files of its own.
 SELECT c.graph_name,
        c.landing_coordinate AS coordinate,
        c.coordinate || ' ' || c.call || ' ' || c.position AS bound,

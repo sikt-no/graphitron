@@ -1,0 +1,178 @@
+-- Connection part rule: the rows the occurrence-routes stage writes into
+-- graphitron_occurrence_connection_part, the TENANT part of each routed connection:
+-- graphitron_occurrence_connection_rule's query with its rows cut to the ROUTED outcome and its select
+-- list to the part's columns. Its arm for a child producer of a graph that accepts vouchers states
+-- INHERIT alone, so it routes nothing and is not repeated here.
+-- Each root producer of a graph with a tenant column that a route is stated for, and what decides it:
+-- a service call; a routine write, a ROUTINE producer on the mutation root; and a root read, a SELECT
+-- or LOOKUP. A routine write mints no tenant slot and is handed no connection, so its result's table
+-- alone decides: a global table's runs on the key with an empty tenant part, and a tenant's table's has
+-- no row, which the stage's defect rule refuses. A root read is routed by its slots as a service call
+-- is, over the tables it reads; a node fetcher, which routes by the id it decodes, and a read marked
+-- @tenantFanOut, which reads every tenant the request may see, are routes the connection does not
+-- state yet, and have no row.
+WITH root (graph_name, coordinate, element_coordinate, kind) AS (
+  SELECT p.graph_name, p.coordinate, o.element_coordinate, p.kind
+    FROM graphitron_occurrence_producer p
+    JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
+    JOIN store_graph_tenant_column t ON t.graph_name = p.graph_name
+   WHERE p.graph_name = ?1 AND p.start = 'ROOT'
+     AND ((p.kind = 'SERVICE'
+           OR p.kind = 'ROUTINE'
+              AND EXISTS (SELECT 1 FROM graphitron_field f
+                            JOIN graphql_root_operation ro
+                              ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
+                             AND ro.operation = 'MUTATION'
+                           WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate))
+          AND EXISTS (SELECT 1 FROM graphitron_occurrence_call c
+                       WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate
+                         AND c.call = 'producer')
+          OR p.kind IN ('SELECT', 'LOOKUP')
+             AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
+                              WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate)
+             AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application fo
+                              WHERE fo.graph_name = o.graph_name AND fo.coordinate = o.element_coordinate
+                                AND fo.directive_name = 'tenantFanOut'))
+),
+-- The slots that decide a producer's tenant: every slot but one that only filters inside the tenant
+-- another decides.
+deciding (graph_name, producer_coordinate, slot, kind, coordinate, guaranteed, per_element, own_argument) AS (
+  SELECT s.graph_name, s.producer_coordinate, s.slot, s.kind, s.coordinate, s.guaranteed, s.per_element,
+         s.own_argument
+    FROM graphitron_occurrence_tenant_slot s
+   WHERE s.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot_filtering sf
+                      WHERE sf.graph_name = s.graph_name AND sf.producer_coordinate = s.producer_coordinate
+                        AND sf.slot = s.slot)
+),
+fact (graph_name, coordinate, kind, result_scope, bound, several_types, guaranteed,
+      per_element, own_argument, has_empty) AS (
+  SELECT r.graph_name, r.coordinate, r.kind,
+         -- The tables the producer's rows are read from: a read's scope as the bindings state it,
+         -- across both a read no one route reaches; a call's the table its records are re-read from,
+         -- none, one a tenant's database holds, or one the default source holds.
+         CASE WHEN r.kind IN ('SELECT', 'LOOKUP') THEN rsc.scope
+              WHEN pr.table_name IS NULL THEN 'NONE'
+              WHEN rtc.table_name IS NOT NULL THEN 'TENANT' ELSE 'GLOBAL' END,
+         -- Handed a connection: a parameter of its call filled with the jOOQ context or the session,
+         -- or a holder made with the jOOQ context.
+         EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter cp
+                  WHERE cp.graph_name = r.graph_name AND cp.coordinate = r.coordinate AND cp.call = 'producer'
+                    AND cp.fill IN ('DSL_CONTEXT', 'SESSION', 'SESSION_MEMBER'))
+           OR EXISTS (SELECT 1 FROM graphitron_occurrence_producer_service ps
+                       WHERE ps.graph_name = r.graph_name AND ps.coordinate = r.coordinate
+                         AND ps.constructor_descriptor = '(Lorg/jooq/DSLContext;)V'),
+         -- A slot read off a node id of several node types, an interface's or a union's, each member
+         -- decoding the id with its own key: one slot reads one node's key, so none routes the call.
+         EXISTS (SELECT 1 FROM deciding s
+                   JOIN graphitron_occurrence_node_id n
+                     ON n.graph_name = s.graph_name AND n.coordinate = s.coordinate
+                   JOIN graphitron_occurrence_node_id m
+                     ON m.graph_name = n.graph_name AND m.coordinate = n.coordinate
+                    AND m.node_type_name <> n.node_type_name
+                  WHERE s.graph_name = r.graph_name AND s.producer_coordinate = r.coordinate
+                    AND s.kind = 'NODE_ID_KEY'),
+         EXISTS (SELECT 1 FROM deciding s
+                  WHERE s.graph_name = r.graph_name AND s.producer_coordinate = r.coordinate
+                    AND s.guaranteed = TRUE),
+         EXISTS (SELECT 1 FROM deciding s
+                  WHERE s.graph_name = r.graph_name AND s.producer_coordinate = r.coordinate
+                    AND s.per_element = TRUE),
+         NOT EXISTS (SELECT 1 FROM deciding s
+                      WHERE s.graph_name = r.graph_name AND s.producer_coordinate = r.coordinate
+                        AND s.per_element = TRUE AND s.own_argument = FALSE),
+         EXISTS (SELECT 1 FROM graphitron_occurrence_producer_empty e
+                  WHERE e.graph_name = r.graph_name AND e.coordinate = r.coordinate)
+    FROM root r
+    LEFT JOIN graphitron_occurrence_producer_result pr
+      ON pr.graph_name = r.graph_name AND pr.coordinate = r.coordinate
+    LEFT JOIN graphitron_tenant_column rtc
+      ON rtc.graph_name = pr.graph_name AND rtc.source_name = pr.table_source_name
+     AND rtc.table_schema = pr.table_schema AND rtc.table_name = pr.table_name
+    LEFT JOIN graphitron_occurrence_read_scope rsc
+      ON rsc.graph_name = r.graph_name AND rsc.coordinate = r.coordinate
+   WHERE r.graph_name = ?1
+),
+verdict (graph_name, coordinate, outcome, guaranteed, own_argument, has_empty) AS (
+  SELECT graph_name, coordinate,
+         -- Global records are re-read on the key with an empty tenant part whatever the arguments name.
+         -- A root no route reaches has none, and no row: a read across a tenant's tables and global
+         -- ones; a call needing a tenant, reading or re-reading a tenant's records or handed a
+         -- connection, whose only tenant slots are read off a node id of several node types, whatever
+         -- else names it, or may all be left out, or that names no tenant at all; and a routine write
+         -- onto a tenant's table. A call needing none runs on the empty tenant part beside such slots,
+         -- which then route nothing.
+         CASE WHEN result_scope = 'GLOBAL' THEN 'UNSCOPED'
+              WHEN result_scope = 'ACROSS' THEN CAST(NULL AS VARCHAR)
+              WHEN several_types = TRUE AND (result_scope = 'TENANT' OR bound = TRUE)
+                THEN CAST(NULL AS VARCHAR)
+              WHEN several_types = TRUE THEN 'UNSCOPED'
+              WHEN guaranteed = TRUE OR per_element = TRUE THEN 'ROUTED'
+              WHEN result_scope = 'TENANT' OR bound = TRUE THEN CAST(NULL AS VARCHAR)
+              ELSE 'UNSCOPED' END,
+         guaranteed, own_argument, has_empty
+    FROM fact
+   WHERE graph_name = ?1
+)
+SELECT graph_name, coordinate, 'TENANT' AS part, outcome,
+       CASE WHEN outcome <> 'ROUTED' THEN CAST(NULL AS VARCHAR)
+            WHEN guaranteed = TRUE THEN 'UNREACHABLE'
+            WHEN own_argument = TRUE AND has_empty = TRUE THEN 'EMPTY'
+            ELSE 'REFUSE' END AS when_empty,
+       CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM verdict
+ WHERE graph_name = ?1 AND outcome IS NOT NULL AND outcome = 'ROUTED'
+UNION ALL
+-- A child producer of a graph with a tenant column, by the table of the parent it starts from: the
+-- declaring type's table for a field of a table-bound type, the parent occurrence's source tables for a
+-- field of a nesting type. Routed by its parent row's tenant where its field's first key fans out, the
+-- part EMPTY where the parent's column may hold none. Else a child answering rows of a table no tenant
+-- column scopes runs on the key with an empty tenant part, even below a tenant's row; one under a
+-- tenant's rows, or under an object with no table, whose producer chain hands its key down, runs on the
+-- key handed down; and one answering no table's rows under a table no tenant scopes runs on the key
+-- with an empty tenant part. A child answering a tenant's rows under a table no tenant scopes has no
+-- row: nothing says which tenant's database to read, which the stage's defect rule refuses.
+SELECT x.graph_name, x.coordinate, 'TENANT', x.outcome,
+       CASE WHEN x.outcome <> 'ROUTED' THEN CAST(NULL AS VARCHAR)
+            WHEN x.parent_nullable THEN 'EMPTY' ELSE 'UNREACHABLE' END,
+       CAST(?2 AS TIMESTAMP)
+  FROM (SELECT p.graph_name, p.coordinate,
+               CASE WHEN tf.parent_column IS NOT NULL THEN 'ROUTED'
+                    WHEN pr.table_name IS NOT NULL AND rtc.table_name IS NULL THEN 'UNSCOPED'
+                    WHEN dt.type_name IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table pst
+                                          WHERE pst.graph_name = o.graph_name
+                                            AND pst.coordinate = o.parent_coordinate) THEN 'INHERIT'
+                    WHEN EXISTS (SELECT 1 FROM graphitron_tenant_column ptc
+                                  WHERE ptc.graph_name = p.graph_name
+                                    AND ptc.source_name = dt.table_source_name AND ptc.table_schema = dt.table_schema
+                                    AND ptc.table_name = dt.table_name)
+                      OR EXISTS (SELECT 1 FROM graphitron_occurrence_source_table pst
+                                   JOIN graphitron_tenant_column ptc
+                                     ON ptc.graph_name = pst.graph_name AND ptc.source_name = pst.table_source_name
+                                    AND ptc.table_schema = pst.table_schema AND ptc.table_name = pst.table_name
+                                  WHERE dt.type_name IS NULL AND pst.graph_name = o.graph_name
+                                    AND pst.coordinate = o.parent_coordinate) THEN 'INHERIT'
+                    WHEN pr.table_name IS NULL THEN 'UNSCOPED' END AS outcome,
+               COALESCE(pc.nullable, FALSE) AS parent_nullable
+          FROM graphitron_occurrence_producer p
+          JOIN store_graph_tenant_column t ON t.graph_name = p.graph_name
+          LEFT JOIN graphitron_occurrence_producer_result pr
+            ON pr.graph_name = p.graph_name AND pr.coordinate = p.coordinate
+          LEFT JOIN graphitron_tenant_column rtc
+            ON rtc.graph_name = pr.graph_name AND rtc.source_name = pr.table_source_name
+           AND rtc.table_schema = pr.table_schema AND rtc.table_name = pr.table_name
+          -- The field the producer is an occurrence of, routed by its parent row's tenant where its
+          -- first key fans out, the parent's column naming the tenant and an empty one naming none.
+          JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
+          LEFT JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+          LEFT JOIN graphitron_field_target ft
+            ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
+          LEFT JOIN graphitron_field_tenant_fan_out tf
+            ON tf.graph_name = f.graph_name AND tf.element_coordinate = f.coordinate
+           AND tf.target_type = ft.target_type_name
+          LEFT JOIN graphitron_tabletype dt ON dt.graph_name = f.graph_name AND dt.type_name = f.type_name
+          LEFT JOIN sql_column pc
+            ON pc.source_name = dt.table_source_name AND pc.table_schema = dt.table_schema
+           AND pc.table_name = dt.table_name AND pc.column_name = tf.parent_column
+         WHERE p.graph_name = ?1 AND p.start = 'CHILD') x
+ WHERE x.graph_name = ?1 AND x.outcome IS NOT NULL AND x.outcome = 'ROUTED'

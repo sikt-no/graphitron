@@ -1,31 +1,25 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
-import org.jooq.Record11;
-import org.jooq.Select;
+import org.jooq.Field;
+import org.jooq.Table;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_MEMBER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_MEMBER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_COLUMN_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_STEP_PARAMETER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_STEP_PARAMETER_RULE;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.inline;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Writes {@code graphitron_occurrence_node_id_slot} and its four subtypes, where each node id lands
- * in Java, from one rule per subtype, marked and swept.
+ * in Java, from the stage's rule files, two per subtype: its supertype rows, then its own, marked and
+ * swept.
  *
  * <p>A step of {@link OccurrenceBuilds}' stage, after its own built classes and member bindings, which
  * the member and record rules read, and before {@link OccurrenceNodeIdShapes}, which reads the slots.
@@ -36,146 +30,59 @@ public final class OccurrenceNodeIdSlots {
 
     /** States every place the graph's node ids land, each supertype row before its subtype's. */
     public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var p = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER_RULE;
+        writeSlots(dsl, graph, touchedAt, "graphitron_occurrence_node_id_slot_parameter_slot_rule");
         var sp = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
-        writeSlots(dsl, dsl
-            .select(p.GRAPH_NAME, p.COORDINATE, p.SLOT, inline("PARAMETER"), p.LIST_DEPTH, p.ERASED_CLASS,
-                p.ELEMENT_CLASS, p.DELIVERY, p.TYPE_SOURCE_NAME, p.DECLARED_TYPE, val(touchedAt, sp.TOUCHED_AT))
-            .from(p)
-            .where(p.GRAPH_NAME.eq(graph)));
-        dsl.insertInto(sp)
-            .columns(sp.GRAPH_NAME, sp.CALL_COORDINATE, sp.CALL, sp.POSITION, sp.COORDINATE, sp.KIND,
-                sp.TOUCHED_AT)
-            .select(dsl
-                .select(p.GRAPH_NAME, p.CALL_COORDINATE, p.CALL, p.POSITION, p.COORDINATE, inline("PARAMETER"),
-                    val(touchedAt, sp.TOUCHED_AT))
-                .from(p)
-                .where(p.GRAPH_NAME.eq(graph)))
-            .onConflict(sp.GRAPH_NAME, sp.CALL_COORDINATE, sp.CALL, sp.POSITION)
-            .doUpdate()
-            .set(sp.COORDINATE, excluded(sp.COORDINATE))
-            .set(sp.TOUCHED_AT, excluded(sp.TOUCHED_AT))
-            .execute();
-        var j = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION_RULE;
+        write(dsl, sp, List.of(sp.GRAPH_NAME, sp.CALL_COORDINATE, sp.CALL, sp.POSITION),
+            List.of(sp.GRAPH_NAME, sp.CALL_COORDINATE, sp.CALL, sp.POSITION, sp.COORDINATE, sp.KIND, sp.TOUCHED_AT),
+            "graphitron_occurrence_node_id_slot_parameter_rule", graph, touchedAt);
         var pj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
-        dsl.insertInto(pj)
-            .columns(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.COORDINATE, pj.BOUND,
-                pj.KEY_POSITION, pj.TOUCHED_AT)
-            .select(dsl
-                .select(j.GRAPH_NAME, j.CALL_COORDINATE, j.CALL, j.POSITION, j.COORDINATE, j.BOUND,
-                    j.KEY_POSITION, val(touchedAt, pj.TOUCHED_AT))
-                .from(j)
-                .where(j.GRAPH_NAME.eq(graph)))
-            .onConflict(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.BOUND)
-            .doUpdate()
-            .set(pj.COORDINATE, excluded(pj.COORDINATE))
-            .set(pj.KEY_POSITION, excluded(pj.KEY_POSITION))
-            .set(pj.TOUCHED_AT, excluded(pj.TOUCHED_AT))
-            .execute();
+        write(dsl, pj, List.of(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.BOUND),
+            List.of(pj.GRAPH_NAME, pj.CALL_COORDINATE, pj.CALL, pj.POSITION, pj.COORDINATE, pj.BOUND,
+                pj.KEY_POSITION, pj.TOUCHED_AT),
+            "graphitron_occurrence_node_id_slot_projection_rule", graph, touchedAt);
 
-        var t = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_STEP_PARAMETER_RULE;
+        writeSlots(dsl, graph, touchedAt, "graphitron_occurrence_node_id_slot_step_parameter_slot_rule");
         var st = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_STEP_PARAMETER;
-        writeSlots(dsl, dsl
-            .select(t.GRAPH_NAME, t.COORDINATE, t.SLOT, inline("STEP_PARAMETER"), t.LIST_DEPTH, t.ERASED_CLASS,
-                inline(null, t.ERASED_CLASS), inline(null, t.ERASED_CLASS), inline(null, t.ERASED_CLASS),
-                inline(null, t.ERASED_CLASS), val(touchedAt, st.TOUCHED_AT))
-            .from(t)
-            .where(t.GRAPH_NAME.eq(graph)));
-        dsl.insertInto(st)
-            .columns(st.GRAPH_NAME, st.STEP_COORDINATE, st.TARGET_TYPE, st.POSITION, st.PARAMETER_POSITION,
-                st.COORDINATE, st.KIND, st.TOUCHED_AT)
-            .select(dsl
-                .select(t.GRAPH_NAME, t.STEP_COORDINATE, t.TARGET_TYPE, t.POSITION, t.PARAMETER_POSITION,
-                    t.COORDINATE, inline("STEP_PARAMETER"), val(touchedAt, st.TOUCHED_AT))
-                .from(t)
-                .where(t.GRAPH_NAME.eq(graph)))
-            .onConflict(st.GRAPH_NAME, st.STEP_COORDINATE, st.TARGET_TYPE, st.POSITION, st.PARAMETER_POSITION)
-            .doUpdate()
-            .set(st.COORDINATE, excluded(st.COORDINATE))
-            .set(st.TOUCHED_AT, excluded(st.TOUCHED_AT))
-            .execute();
+        write(dsl, st, List.of(st.GRAPH_NAME, st.STEP_COORDINATE, st.TARGET_TYPE, st.POSITION, st.PARAMETER_POSITION),
+            List.of(st.GRAPH_NAME, st.STEP_COORDINATE, st.TARGET_TYPE, st.POSITION, st.PARAMETER_POSITION,
+                st.COORDINATE, st.KIND, st.TOUCHED_AT),
+            "graphitron_occurrence_node_id_slot_step_parameter_rule", graph, touchedAt);
 
-        var m = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_MEMBER_RULE;
+        writeSlots(dsl, graph, touchedAt, "graphitron_occurrence_node_id_slot_member_slot_rule");
         var sm = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_MEMBER;
-        writeSlots(dsl, dsl
-            .select(m.GRAPH_NAME, m.COORDINATE, m.BOUND, inline("MEMBER"), m.LIST_DEPTH, m.ERASED_CLASS,
-                m.ELEMENT_CLASS, m.DELIVERY, m.TYPE_SOURCE_NAME, m.DECLARED_TYPE, val(touchedAt, sm.TOUCHED_AT))
-            .from(m)
-            .where(m.GRAPH_NAME.eq(graph)));
-        dsl.insertInto(sm)
-            .columns(sm.GRAPH_NAME, sm.COORDINATE, sm.BOUND, sm.KIND, sm.TOUCHED_AT)
-            .select(dsl
-                .select(m.GRAPH_NAME, m.COORDINATE, m.BOUND, inline("MEMBER"), val(touchedAt, sm.TOUCHED_AT))
-                .from(m)
-                .where(m.GRAPH_NAME.eq(graph)))
-            .onConflict(sm.GRAPH_NAME, sm.COORDINATE, sm.BOUND)
-            .doUpdate()
-            .set(sm.TOUCHED_AT, excluded(sm.TOUCHED_AT))
-            .execute();
+        write(dsl, sm, List.of(sm.GRAPH_NAME, sm.COORDINATE, sm.BOUND),
+            List.of(sm.GRAPH_NAME, sm.COORDINATE, sm.BOUND, sm.KIND, sm.TOUCHED_AT),
+            "graphitron_occurrence_node_id_slot_member_rule", graph, touchedAt);
 
-        var r = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_RULE;
+        writeSlots(dsl, graph, touchedAt, "graphitron_occurrence_node_id_slot_record_slot_rule");
         var sr = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD;
-        writeSlots(dsl, dsl
-            .select(r.GRAPH_NAME, r.COORDINATE, r.CLASS_NAME, inline("RECORD"), r.LIST_DEPTH, r.CLASS_NAME,
-                inline(null, r.CLASS_NAME), inline(null, r.CLASS_NAME), r.TYPE_SOURCE_NAME, r.DECLARED_TYPE,
-                val(touchedAt, sr.TOUCHED_AT))
-            .from(r)
-            .where(r.GRAPH_NAME.eq(graph)));
-        dsl.insertInto(sr)
-            .columns(sr.GRAPH_NAME, sr.COORDINATE, sr.CLASS_NAME, sr.PARENT_COORDINATE, sr.KIND, sr.TOUCHED_AT)
-            .select(dsl
-                .select(r.GRAPH_NAME, r.COORDINATE, r.CLASS_NAME, r.PARENT_COORDINATE, inline("RECORD"),
-                    val(touchedAt, sr.TOUCHED_AT))
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph)))
-            .onConflict(sr.GRAPH_NAME, sr.COORDINATE, sr.CLASS_NAME)
-            .doUpdate()
-            .set(sr.PARENT_COORDINATE, excluded(sr.PARENT_COORDINATE))
-            .set(sr.TOUCHED_AT, excluded(sr.TOUCHED_AT))
-            .execute();
+        write(dsl, sr, List.of(sr.GRAPH_NAME, sr.COORDINATE, sr.CLASS_NAME),
+            List.of(sr.GRAPH_NAME, sr.COORDINATE, sr.CLASS_NAME, sr.PARENT_COORDINATE, sr.KIND, sr.TOUCHED_AT),
+            "graphitron_occurrence_node_id_slot_record_rule", graph, touchedAt);
         var rc = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_COLUMN;
-        var rcr = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_COLUMN_RULE;
-        dsl.insertInto(rc)
-            .columns(rc.GRAPH_NAME, rc.COORDINATE, rc.CLASS_NAME, rc.BOUND, rc.KEY_POSITION,
-                rc.COLUMN_SOURCE_NAME, rc.COLUMN_SCHEMA, rc.COLUMN_TABLE, rc.COLUMN_NAME, rc.TOUCHED_AT)
-            .select(dsl
-                .select(rcr.GRAPH_NAME, rcr.COORDINATE, rcr.CLASS_NAME, rcr.BOUND, rcr.KEY_POSITION,
-                    rcr.COLUMN_SOURCE_NAME, rcr.COLUMN_SCHEMA, rcr.COLUMN_TABLE, rcr.COLUMN_NAME,
-                    val(touchedAt, rc.TOUCHED_AT))
-                .from(rcr)
-                .where(rcr.GRAPH_NAME.eq(graph)))
-            .onConflict(rc.GRAPH_NAME, rc.COORDINATE, rc.CLASS_NAME, rc.BOUND, rc.KEY_POSITION)
-            .doUpdate()
-            .set(rc.COLUMN_SOURCE_NAME, excluded(rc.COLUMN_SOURCE_NAME))
-            .set(rc.COLUMN_SCHEMA, excluded(rc.COLUMN_SCHEMA))
-            .set(rc.COLUMN_TABLE, excluded(rc.COLUMN_TABLE))
-            .set(rc.COLUMN_NAME, excluded(rc.COLUMN_NAME))
-            .set(rc.TOUCHED_AT, excluded(rc.TOUCHED_AT))
-            .execute();
+        write(dsl, rc, List.of(rc.GRAPH_NAME, rc.COORDINATE, rc.CLASS_NAME, rc.BOUND, rc.KEY_POSITION),
+            List.of(rc.GRAPH_NAME, rc.COORDINATE, rc.CLASS_NAME, rc.BOUND, rc.KEY_POSITION,
+                rc.COLUMN_SOURCE_NAME, rc.COLUMN_SCHEMA, rc.COLUMN_TABLE, rc.COLUMN_NAME, rc.TOUCHED_AT),
+            "graphitron_occurrence_node_id_slot_record_column_rule", graph, touchedAt);
     }
 
     /**
-     * The supertype rows one rule states: graph, coordinate, slot, kind, list depth, erased class,
-     * element class, delivery, the declared type's key and the mark, in that order.
+     * The supertype rows one subtype's rule states, from the stage's rule file {@code rule}: graph,
+     * coordinate, slot, kind, list depth, erased class, element class, delivery, the declared type's
+     * key and the mark, in that order.
      */
-    private static void writeSlots(DSLContext dsl, Select<? extends Record11<String, String, String,
-            String, Integer, String, String, String, String, String, LocalDateTime>> rows) {
+    private static void writeSlots(DSLContext dsl, String graph, LocalDateTime touchedAt, String rule) {
         var s = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT;
-        dsl.insertInto(s)
-            .columns(s.GRAPH_NAME, s.COORDINATE, s.SLOT, s.KIND, s.LIST_DEPTH, s.ERASED_CLASS,
-                s.ELEMENT_CLASS, s.DELIVERY, s.TYPE_SOURCE_NAME, s.DECLARED_TYPE, s.TOUCHED_AT)
-            .select(rows)
-            .onConflict(s.GRAPH_NAME, s.COORDINATE, s.SLOT)
-            .doUpdate()
-            .set(s.KIND, excluded(s.KIND))
-            .set(s.LIST_DEPTH, excluded(s.LIST_DEPTH))
-            .set(s.ERASED_CLASS, excluded(s.ERASED_CLASS))
-            .set(s.ELEMENT_CLASS, excluded(s.ELEMENT_CLASS))
-            .set(s.DELIVERY, excluded(s.DELIVERY))
-            .set(s.TYPE_SOURCE_NAME, excluded(s.TYPE_SOURCE_NAME))
-            .set(s.DECLARED_TYPE, excluded(s.DECLARED_TYPE))
-            .set(s.TOUCHED_AT, excluded(s.TOUCHED_AT))
-            .execute();
+        write(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT),
+            List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT, s.KIND, s.LIST_DEPTH, s.ERASED_CLASS, s.ELEMENT_CLASS,
+                s.DELIVERY, s.TYPE_SOURCE_NAME, s.DECLARED_TYPE, s.TOUCHED_AT),
+            rule, graph, touchedAt);
+    }
+
+    /** Writes {@code target} from the stage's rule file {@code rule}, keyed by {@code key}. */
+    private static void write(DSLContext dsl, Table<?> target, List<? extends Field<?>> key,
+                              List<? extends Field<?>> columns, String rule, String graph, LocalDateTime touchedAt) {
+        RuleText.write(dsl, target, key, columns, "graphitron", "occurrence-builds", rule, graph, touchedAt);
     }
 
     /**

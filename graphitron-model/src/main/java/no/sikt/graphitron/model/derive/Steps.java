@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
@@ -32,7 +33,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIMED;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIMED_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
@@ -45,9 +45,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETE
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETER_PAIR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_TO_ONE_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
@@ -88,11 +86,10 @@ import static org.jooq.impl.DSL.when;
  * need's target, or to a {@code graphitron_join_path_stop} where an element allows no move or
  * several; and the one step of every {@code INFERRED} path {@link Paths} wrote. Marked and swept.
  *
- * <p>Which claim a need follows is {@code graphitron_join_path_claimed_rule}'s, and what one element
- * allows from a table is {@code graphitron_join_path_step_rule}'s. A depth at a time, and within it
- * a position at a time, one statement with the graph, the depth, the position and the instant bound
- * joins the two, from each need's start at position 0 and from the step it took at the position
- * before after that; the moves each need finds are counted here. Exactly one is the step, none or several the stop, a stopped need keeping
+ * <p>Which claim a need follows is the stage's claimed rule file's, and what one element allows from
+ * a table its step rule file's. A depth at a time, and within it a position at a time, one statement
+ * with the graph, the depth, the position and the instant bound joins the two, from each need's start
+ * at position 0 and from the step it took at the position before after that; the moves each need finds are counted here. Exactly one is the step, none or several the stop, a stopped need keeping
  * the steps it took. A move that no element writes, the step after a path ending on a routine, is
  * taken where it is the only one and otherwise leaves the path where it stands.
  *
@@ -265,22 +262,18 @@ public final class Steps {
      */
     private static Map<NeedKey, Walk> claimed(DSLContext dsl, String graph, int depth,
                                               LocalDateTime touchedAt) {
-        var n = GRAPHITRON_PATH_NEED_TABLE.as("n");
-        var cr = GRAPHITRON_JOIN_PATH_CLAIMED_RULE.as("cr");
         var out = new LinkedHashMap<NeedKey, Walk>();
-        dsl.select(n.COORDINATE, n.TARGET_TYPE, n.START_SOURCE_NAME, n.START_SCHEMA, n.START_TABLE,
-                n.LANDING_SOURCE_NAME, n.LANDING_SCHEMA, n.LANDING_TABLE, cr.CLAIM_COORDINATE,
-                cr.CLAIM_TARGET_TYPE, cr.ORIGIN)
-            .from(n)
-            .join(cr).on(cr.GRAPH_NAME.eq(n.GRAPH_NAME), cr.COORDINATE.eq(n.COORDINATE),
-                cr.TARGET_TYPE.eq(n.TARGET_TYPE))
-            .where(n.GRAPH_NAME.eq(graph), n.TOUCHED_AT.eq(touchedAt))
-            .and(atDepth(n.GRAPH_NAME, n.COORDINATE, depth))
+        dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_claimed_rule", graph, touchedAt, depth))
+            .fetch()
             .forEach(r -> {
-                var key = new NeedKey(r.value1(), r.value2());
-                var landing = r.value8() == null ? null : new Tbl(r.value6(), r.value7(), r.value8());
-                out.put(key, new Walk(key, new Tbl(r.value3(), r.value4(), r.value5()), landing,
-                    r.value9(), r.value10(), r.value11()));
+                var key = new NeedKey(r.get("COORDINATE", String.class), r.get("TARGET_TYPE", String.class));
+                String landingTable = r.get("LANDING_TABLE", String.class);
+                var landing = landingTable == null ? null : new Tbl(r.get("LANDING_SOURCE_NAME", String.class),
+                    r.get("LANDING_SCHEMA", String.class), landingTable);
+                out.put(key, new Walk(key, new Tbl(r.get("START_SOURCE_NAME", String.class),
+                        r.get("START_SCHEMA", String.class), r.get("START_TABLE", String.class)), landing,
+                    r.get("CLAIM_COORDINATE", String.class), r.get("CLAIM_TARGET_TYPE", String.class),
+                    r.get("ORIGIN", String.class)));
             });
         return out;
     }
@@ -292,46 +285,8 @@ public final class Steps {
      */
     private static Result<Record> position(DSLContext dsl, String graph, int depth,
                                            LocalDateTime touchedAt, int position) {
-        var cr = GRAPHITRON_JOIN_PATH_CLAIMED_RULE.as("cr");
-        var r = GRAPHITRON_JOIN_PATH_STEP_RULE.as("r");
-        var fields = new ArrayList<Field<?>>();
-        if (position == 0) {
-            var n = GRAPHITRON_PATH_NEED_TABLE.as("n");
-            fields.add(n.COORDINATE.as("NEED_COORDINATE"));
-            fields.add(n.TARGET_TYPE.as("NEED_TARGET_TYPE"));
-            fields.addAll(List.of(r.fields()));
-            return dsl.select(fields)
-                .from(n)
-                .join(cr).on(cr.GRAPH_NAME.eq(n.GRAPH_NAME), cr.COORDINATE.eq(n.COORDINATE),
-                    cr.TARGET_TYPE.eq(n.TARGET_TYPE))
-                .join(r).on(r.GRAPH_NAME.eq(cr.GRAPH_NAME), r.CLAIM_COORDINATE.eq(cr.CLAIM_COORDINATE),
-                    r.CLAIM_TARGET_TYPE.eq(cr.CLAIM_TARGET_TYPE), r.POSITION.eq(position),
-                    departs(r, n.START_SOURCE_NAME, n.START_SCHEMA, n.START_TABLE))
-                .where(n.GRAPH_NAME.eq(graph), n.TOUCHED_AT.eq(touchedAt))
-                .and(atDepth(n.GRAPH_NAME, n.COORDINATE, depth))
-                .fetch();
-        }
-        var s = GRAPHITRON_JOIN_PATH_STEP.as("s");
-        fields.add(s.COORDINATE.as("NEED_COORDINATE"));
-        fields.add(s.TARGET_TYPE.as("NEED_TARGET_TYPE"));
-        fields.addAll(List.of(r.fields()));
-        return dsl.select(fields)
-            .from(s)
-            .join(cr).on(cr.GRAPH_NAME.eq(s.GRAPH_NAME), cr.COORDINATE.eq(s.COORDINATE),
-                cr.TARGET_TYPE.eq(s.TARGET_TYPE))
-            .join(r).on(r.GRAPH_NAME.eq(cr.GRAPH_NAME), r.CLAIM_COORDINATE.eq(cr.CLAIM_COORDINATE),
-                r.CLAIM_TARGET_TYPE.eq(cr.CLAIM_TARGET_TYPE), r.POSITION.eq(position),
-                departs(r, s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE))
-            .where(s.GRAPH_NAME.eq(graph), s.TOUCHED_AT.eq(touchedAt), s.POSITION.eq(position - 1))
-            .and(atDepth(s.GRAPH_NAME, s.COORDINATE, depth))
-            .fetch();
-    }
-
-    /** Whether the rule's row departs the table named, or any table, or is the element's own row. */
-    private static Condition departs(no.sikt.graphitron.model.tables.GraphitronJoinPathStepRule r,
-                                     Field<String> source, Field<String> schema, Field<String> table) {
-        return r.FROM_TABLE.isNull()
-            .or(r.FROM_SOURCE_NAME.eq(source).and(r.FROM_SCHEMA.eq(schema)).and(r.FROM_TABLE.eq(table)));
+        return dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_step_rule", graph, touchedAt,
+            depth, position)).fetch();
     }
 
     /**
@@ -342,7 +297,6 @@ public final class Steps {
                              Result<Record> rows, Map<NeedKey, Walk> walks,
                              Map<DefectKey, String> defects, List<WrittenStep> written,
                              List<RoutineStep> routines) {
-        var r = GRAPHITRON_JOIN_PATH_STEP_RULE;
         var byNeed = new LinkedHashMap<NeedKey, List<Record>>();
         for (var row : rows) {
             byNeed.computeIfAbsent(new NeedKey(row.get("NEED_COORDINATE", String.class),
@@ -363,20 +317,20 @@ public final class Steps {
             Record element = null;
             var moves = new LinkedHashSet<Move>();
             for (var row : entry.getValue()) {
-                if (row.get(r.TO_TABLE.getName(), String.class) == null) {
+                if (row.get("TO_TABLE", String.class) == null) {
                     element = row;
                     continue;
                 }
                 moves.add(new Move(
-                    tbl(row, r.TO_SOURCE_NAME, r.TO_SCHEMA, r.TO_TABLE),
-                    row.get(r.MOVE.getName(), String.class),
-                    tbl(row, r.CONSTRAINT_SOURCE_NAME, r.CONSTRAINT_SCHEMA, r.CONSTRAINT_TABLE),
-                    row.get(r.CONSTRAINT_NAME.getName(), String.class),
-                    tbl(row, r.ROUTINE_SOURCE_NAME, r.ROUTINE_SCHEMA, r.ROUTINE_NAME)));
+                    tbl(row, "TO_SOURCE_NAME", "TO_SCHEMA", "TO_TABLE"),
+                    row.get("MOVE", String.class),
+                    tbl(row, "CONSTRAINT_SOURCE_NAME", "CONSTRAINT_SCHEMA", "CONSTRAINT_TABLE"),
+                    row.get("CONSTRAINT_NAME", String.class),
+                    tbl(row, "ROUTINE_SOURCE_NAME", "ROUTINE_SCHEMA", "ROUTINE_NAME")));
             }
             var need = entry.getKey();
             if (element != null && walk.landing != null
-                    && Boolean.TRUE.equals(element.get(r.LAST_ELEMENT.getName(), Boolean.class))
+                    && Boolean.TRUE.equals(element.get("LAST_ELEMENT", Boolean.class))
                     && moves.stream().anyMatch(m -> m.kind().equals("METHOD")
                         && m.to().equals(walk.landing))) {
                 // A condition alone written last lands on the need's target where one of its
@@ -384,10 +338,10 @@ public final class Steps {
                 moves.removeIf(m -> m.kind().equals("METHOD") && !m.to().equals(walk.landing));
             }
             Pos pos = element == null ? null : new Pos(
-                element.get(r.ELEMENT_SOURCE_NAME.getName(), String.class),
-                element.get(r.ELEMENT_LINE.getName(), Integer.class),
-                element.get(r.ELEMENT_COLUMN.getName(), Integer.class));
-            Integer place = element == null ? null : element.get(r.ELEMENT_PLACE.getName(), Integer.class);
+                element.get("ELEMENT_SOURCE_NAME", String.class),
+                element.get("ELEMENT_LINE", Integer.class),
+                element.get("ELEMENT_COLUMN", Integer.class));
+            Integer place = element == null ? null : element.get("ELEMENT_PLACE", Integer.class);
             if (moves.size() != 1) {
                 if (element == null) {
                     // The step after a routine, taken only where it is the one way on.
@@ -397,7 +351,7 @@ public final class Steps {
                 stops.add(new Object[] {graph, need.coordinate(), need.targetType(), position, place,
                     moves.size(), touchedAt});
                 String code = moves.size() > 1 ? ROUTE_AMBIGUOUS
-                    : Boolean.TRUE.equals(element.get(r.RESOLVED.getName(), Boolean.class))
+                    : Boolean.TRUE.equals(element.get("RESOLVED", Boolean.class))
                         ? NO_ROUTE_FROM_DEPARTURE : ELEMENT_UNRESOLVED;
                 defects.putIfAbsent(new DefectKey(pos, code), null);
                 continue;
@@ -405,7 +359,7 @@ public final class Steps {
             var move = moves.iterator().next();
             var from = walk.at;
             var to = move.to();
-            String asName = element == null ? null : element.get(r.AS_NAME.getName(), String.class);
+            String asName = element == null ? null : element.get("AS_NAME", String.class);
             steps.add(new Object[] {graph, need.coordinate(), need.targetType(), position,
                 from.source(), from.schema(), from.name(), to.source(), to.schema(), to.name(), place,
                 asName, touchedAt, from.source(), from.schema(), from.name(), to.source(), to.schema(),
@@ -658,28 +612,14 @@ public final class Steps {
 
     /**
      * Whether each step this reading took for an occurrence at {@code depth} reaches one row of the
-     * table it arrives at, off {@code graphitron_join_path_step_to_one_rule}: a row per step its
-     * column pairs were just written for, none for a step joining by none.
+     * table it arrives at, off the stage's to-one rule file: a row per step its column pairs were just
+     * written for, none for a step joining by none.
      */
     private static void toOne(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        var r = GRAPHITRON_JOIN_PATH_STEP_TO_ONE_RULE.as("r");
-        var s = GRAPHITRON_JOIN_PATH_STEP.as("s");
         var t = GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.TARGET_TYPE, t.POSITION, t.TO_ONE, t.TOUCHED_AT)
-            .select(dsl.select(r.GRAPH_NAME, r.COORDINATE, r.TARGET_TYPE, r.POSITION, r.TO_ONE,
-                    val(touchedAt, t.TOUCHED_AT))
-                .from(r)
-                .join(s).on(s.GRAPH_NAME.eq(r.GRAPH_NAME), s.COORDINATE.eq(r.COORDINATE),
-                    s.TARGET_TYPE.eq(r.TARGET_TYPE), s.POSITION.eq(r.POSITION),
-                    s.TOUCHED_AT.eq(touchedAt))
-                .where(r.GRAPH_NAME.eq(graph))
-                .and(atDepth(r.GRAPH_NAME, r.COORDINATE, depth)))
-            .onConflict(t.GRAPH_NAME, t.COORDINATE, t.TARGET_TYPE, t.POSITION)
-            .doUpdate()
-            .set(t.TO_ONE, excluded(t.TO_ONE))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.TARGET_TYPE, t.POSITION),
+            List.of(t.GRAPH_NAME, t.COORDINATE, t.TARGET_TYPE, t.POSITION, t.TO_ONE, t.TOUCHED_AT),
+            "graphitron", STAGE, "graphitron_join_path_step_to_one_rule", graph, touchedAt, depth);
     }
 
     /**
@@ -1258,10 +1198,9 @@ public final class Steps {
         return t.field(column, type);
     }
 
-    private static Tbl tbl(Record row, Field<String> source, Field<String> schema, Field<String> name) {
-        String n = row.get(name.getName(), String.class);
-        return n == null ? null : new Tbl(row.get(source.getName(), String.class),
-            row.get(schema.getName(), String.class), n);
+    private static Tbl tbl(Record row, String source, String schema, String name) {
+        String n = row.get(name, String.class);
+        return n == null ? null : new Tbl(row.get(source, String.class), row.get(schema, String.class), n);
     }
 
     private static Object[] concat(Object[] head, Object... tail) {

@@ -9,20 +9,15 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_CLASS;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_CLASS_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_RECORD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_RECORD_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_PRECEDENCE;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.selectDistinct;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Writes {@code graphitron_occurrence_source_claim} and its subtypes: what each rule claims an
- * occurrence's values come from, one rule view per rule, marked and swept by the stage owning the
+ * occurrence's values come from, one rule file per rule, marked and swept by the stage owning the
  * rule.
  *
  * <p>Two stages own the rows, by rule. The {@code occurrence-source-claims} stage writes the rules
@@ -96,34 +91,22 @@ public final class OccurrenceSourceClaims {
         sweep(dsl, graph, depth, touchedAt, rules);
     }
 
-    /** The handed classes, then the tables they are records of, each swept of what this reading did not state. */
+    /**
+     * The handed classes, then the tables they are records of, each from its rule file of the stage's
+     * folder and swept of what this reading did not state.
+     */
     private static void writeHanded(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var h = GRAPHITRON_FIELD_HANDED_CLASS;
-        var hr = GRAPHITRON_FIELD_HANDED_CLASS_RULE;
-        dsl.insertInto(h)
-            .columns(h.GRAPH_NAME, h.TYPE_NAME, h.FIELD_NAME, h.CLASS_NAME, h.TOUCHED_AT)
-            .select(selectDistinct(hr.GRAPH_NAME, hr.TYPE_NAME, hr.FIELD_NAME, hr.CLASS_NAME,
-                    val(touchedAt, h.TOUCHED_AT))
-                .from(hr).where(hr.GRAPH_NAME.eq(graph)))
-            .onConflict(h.GRAPH_NAME, h.TYPE_NAME, h.FIELD_NAME)
-            .doUpdate()
-            .set(h.CLASS_NAME, excluded(h.CLASS_NAME))
-            .set(h.TOUCHED_AT, excluded(h.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, h, List.of(h.GRAPH_NAME, h.TYPE_NAME, h.FIELD_NAME),
+            List.of(h.GRAPH_NAME, h.TYPE_NAME, h.FIELD_NAME, h.CLASS_NAME, h.TOUCHED_AT),
+            "graphitron", AHEAD, "graphitron_field_handed_class_rule", graph, touchedAt);
         dsl.deleteFrom(h).where(h.GRAPH_NAME.eq(graph)).and(h.TOUCHED_AT.ne(touchedAt)).execute();
         var t = GRAPHITRON_FIELD_HANDED_RECORD;
-        var tr = GRAPHITRON_FIELD_HANDED_RECORD_RULE;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA,
-                t.TABLE_NAME, t.TOUCHED_AT)
-            .select(selectDistinct(tr.GRAPH_NAME, tr.TYPE_NAME, tr.FIELD_NAME, tr.TABLE_SOURCE_NAME,
-                    tr.TABLE_SCHEMA, tr.TABLE_NAME, val(touchedAt, t.TOUCHED_AT))
-                .from(tr).where(tr.GRAPH_NAME.eq(graph)))
-            .onConflict(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA,
-                t.TABLE_NAME)
-            .doUpdate()
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA,
+                t.TABLE_NAME),
+            List.of(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME,
+                t.TOUCHED_AT),
+            "graphitron", AHEAD, "graphitron_field_handed_record_rule", graph, touchedAt);
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
     }
 

@@ -421,10 +421,10 @@ public final class BuildQuery {
             return columns(occurrence, className, children, catalog);
         }
         if (built == null) {
-            // graphitron_occurrence_built_class_rule writes a row for every input object this reader
-            // visits: a root a call's ARGUMENT fill lands, by its PARAMETER arms, which leave out only the
-            // delivered map and Object, as roots() does; a member of a built class, by its MEMBER arm,
-            // off the same binding member and write slot bind() reads.
+            // The built class rules of occurrence-producers and occurrence-builds write a row for every
+            // input object this reader visits: a root a call's ARGUMENT fill lands, by their PARAMETER
+            // arms, which leave out only the delivered map and Object, as roots() does; a member of a
+            // built class, by their MEMBER arm, off the same binding member and write slot bind() reads.
             throw new IllegalStateException("Graphitron generator bug (input building): " + occurrence
                 + " builds " + className + ", which graphitron_occurrence_built_class does not state");
         }

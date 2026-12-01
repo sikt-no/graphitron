@@ -10,9 +10,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE_RULE;
 import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
-import static org.jooq.impl.DSL.noCondition;
 
 /**
  * How each child producer's keys are filled from its source: the members of the source's class that
@@ -31,8 +29,14 @@ public final class OccurrenceLifts {
 
     /** The members that could hand each producer at {@code depth} its keys. */
     public static void writeCandidates(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        write(dsl, GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE, GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE_RULE,
-            graph, depth, touchedAt);
+        var c = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE;
+        clear(dsl, c, graph, depth, touchedAt);
+        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.SLOT_SOURCE_NAME, c.SLOT_CLASS_NAME,
+                c.SLOT_METHOD_NAME, c.SLOT_DESCRIPTOR),
+            List.of(c.GRAPH_NAME, c.COORDINATE, c.SLOT_SOURCE_NAME, c.SLOT_CLASS_NAME, c.SLOT_METHOD_NAME,
+                c.SLOT_DESCRIPTOR, c.FOUND_BY, c.TOUCHED_AT),
+            "graphitron", "occurrence-depths", "graphitron_occurrence_producer_lift_candidate_rule", graph, touchedAt,
+            depth);
     }
 
     /** The keys the producers are filled with, and their members. */
@@ -61,12 +65,6 @@ public final class OccurrenceLifts {
             .and(t.TOUCHED_AT.ne(touchedAt))
             .and(atDepth(t.GRAPH_NAME, t.COORDINATE, depth))
             .execute();
-    }
-
-    private static void write(DSLContext dsl, Table<?> target, Table<?> rule, String graph, Integer depth,
-                              LocalDateTime touchedAt) {
-        clear(dsl, target, graph, depth, touchedAt);
-        OccurrenceProducers.refresh(dsl, target, rule, graph, depth, touchedAt, noCondition());
     }
 
     /** Deletes the rows at {@code depth}, or the graph's where it is null, an older reading wrote. */

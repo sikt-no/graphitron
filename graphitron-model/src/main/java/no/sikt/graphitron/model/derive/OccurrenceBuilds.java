@@ -1,27 +1,25 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_MEMBER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_MEMBER_RULE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS_RULE;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.max;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Writes {@code graphitron_occurrence_built_class}, the class each input object is built into, and
  * the {@code MEMBER} bindings of {@code graphitron_occurrence_binding_member}, the member of that
- * class each input field fills, from the rule views beside them, marked and swept, one kind of row at
- * a time: {@code SERVICE} rows, which a service, write or routine call reaches, by
- * {@link OccurrenceProducers} ahead of the depth loop, so a record's fields find its table there;
+ * class each input field fills, marked and swept, one kind of row at a time: {@code SERVICE} rows,
+ * which a service, write or routine call reaches, by {@link OccurrenceProducers} ahead of the depth
+ * loop from that stage's rule files, so a record's fields find its table there;
  * {@code CONDITION} rows, which only condition or expression calls reach, by the {@code occurrence-builds}
- * stage, after {@link OccurrenceBindings} pins those calls.
+ * stage from its own rule files, after {@link OccurrenceBindings} pins those calls.
  *
  * <p>Each writer steps through the depths itself: a member's and a grouping's class, and a field's
  * member, read the built class of the occurrence one depth up, which this reading has written by
@@ -37,6 +35,12 @@ public final class OccurrenceBuilds {
 
     /** The rows this stage states, only conditions' and expressions'. */
     static final String CONDITION = "CONDITION";
+
+    /** The stage whose folder holds the {@code SERVICE} rows' rule files. */
+    private static final String PRODUCERS = "occurrence-producers";
+
+    /** This stage, whose folder holds the {@code CONDITION} rows' rule files. */
+    private static final String BUILDS = "occurrence-builds";
 
     /**
      * The stage: the conditions' built classes and member bindings and where each of their members' and
@@ -84,82 +88,36 @@ public final class OccurrenceBuilds {
     private static void writeClasses(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt,
                                      String statedBy) {
         var c = GRAPHITRON_OCCURRENCE_BUILT_CLASS;
-        var r = GRAPHITRON_OCCURRENCE_BUILT_CLASS_RULE;
-        dsl.insertInto(c)
-            .columns(c.GRAPH_NAME, c.COORDINATE, c.CLASS_NAME, c.DECLARED_VIA, c.MEMBER_NAMES, c.BUILT_AT, c.TOUCHED_AT,
+        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.CLASS_NAME),
+            List.of(c.GRAPH_NAME, c.COORDINATE, c.CLASS_NAME, c.DECLARED_VIA, c.MEMBER_NAMES, c.BUILT_AT,
                 c.CLASS_SOURCE_REF, c.CLASS_NAME_REF, c.CONSTRUCTIBLE, c.RECORD_SOURCE_NAME, c.RECORD_SCHEMA,
-                c.RECORD_TABLE, c.STATED_BY)
-            .select(dsl
-                .select(r.GRAPH_NAME, r.COORDINATE, r.CLASS_NAME, r.DECLARED_VIA, r.MEMBER_NAMES, r.BUILT_AT,
-                    val(touchedAt, c.TOUCHED_AT), r.CLASS_SOURCE_REF, r.CLASS_NAME_REF, r.CONSTRUCTIBLE,
-                    r.RECORD_SOURCE_NAME, r.RECORD_SCHEMA, r.RECORD_TABLE, r.STATED_BY)
-                .from(r)
-                .where(r.GRAPH_NAME.eq(graph), r.DEPTH.eq(depth), r.STATED_BY.eq(statedBy),
-                    r.PARENT_TOUCHED_AT.isNull().or(r.PARENT_TOUCHED_AT.eq(touchedAt))))
-            .onConflict(c.GRAPH_NAME, c.COORDINATE, c.CLASS_NAME)
-            .doUpdate()
-            .set(c.DECLARED_VIA, excluded(c.DECLARED_VIA))
-            .set(c.MEMBER_NAMES, excluded(c.MEMBER_NAMES))
-            .set(c.BUILT_AT, excluded(c.BUILT_AT))
-            .set(c.CLASS_SOURCE_REF, excluded(c.CLASS_SOURCE_REF))
-            .set(c.CLASS_NAME_REF, excluded(c.CLASS_NAME_REF))
-            .set(c.CONSTRUCTIBLE, excluded(c.CONSTRUCTIBLE))
-            .set(c.RECORD_SOURCE_NAME, excluded(c.RECORD_SOURCE_NAME))
-            .set(c.RECORD_SCHEMA, excluded(c.RECORD_SCHEMA))
-            .set(c.RECORD_TABLE, excluded(c.RECORD_TABLE))
-            .set(c.STATED_BY, excluded(c.STATED_BY))
-            .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT))
-            .execute();
+                c.RECORD_TABLE, c.STATED_BY, c.TOUCHED_AT),
+            "graphitron", stage(statedBy), rule(statedBy, "built_class"), graph, touchedAt, depth);
     }
 
     private static void writeMembers(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt,
                                      String statedBy) {
-        var o = GRAPHITRON_OCCURRENCE;
         var b = GRAPHITRON_OCCURRENCE_BINDING;
         var m = GRAPHITRON_OCCURRENCE_BINDING_MEMBER;
-        var r = GRAPHITRON_OCCURRENCE_BINDING_MEMBER_RULE;
-        var current = r.GRAPH_NAME.eq(graph).and(o.DEPTH.eq(depth)).and(r.PARENT_TOUCHED_AT.eq(touchedAt))
-            .and(r.STATED_BY.eq(statedBy));
-        dsl.insertInto(b)
-            .columns(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT)
-            .select(dsl
-                .selectDistinct(r.GRAPH_NAME, r.COORDINATE, r.BOUND, r.KIND, val(touchedAt, b.TOUCHED_AT))
-                .from(r)
-                .join(o).on(o.GRAPH_NAME.eq(r.GRAPH_NAME), o.COORDINATE.eq(r.COORDINATE))
-                .where(current))
-            .onConflict(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND)
-            .doUpdate()
-            .set(b.TOUCHED_AT, excluded(b.TOUCHED_AT))
-            .execute();
-        dsl.insertInto(m)
-            .columns(m.GRAPH_NAME, m.COORDINATE, m.BOUND, m.KIND, m.PARENT_COORDINATE,
-                m.SLOT_SOURCE_NAME, m.SLOT_METHOD_NAME, m.SLOT_DESCRIPTOR, m.SLOT_POSITION, m.STATED_BY,
-                m.RECORD_SOURCE_NAME, m.RECORD_SCHEMA, m.RECORD_TABLE, m.TOUCHED_AT, m.RECORD_SOURCE_REF,
-                m.RECORD_SCHEMA_REF, m.RECORD_TABLE_REF)
-            .select(dsl
-                .select(r.GRAPH_NAME, r.COORDINATE, r.BOUND, r.KIND, r.PARENT_COORDINATE,
-                    r.SLOT_SOURCE_NAME, r.SLOT_METHOD_NAME, r.SLOT_DESCRIPTOR, r.SLOT_POSITION, r.STATED_BY,
-                    r.RECORD_SOURCE_NAME, r.RECORD_SCHEMA, r.RECORD_TABLE, val(touchedAt, m.TOUCHED_AT),
-                    r.RECORD_SOURCE_NAME, r.RECORD_SCHEMA, r.RECORD_TABLE)
-                .from(r)
-                .join(o).on(o.GRAPH_NAME.eq(r.GRAPH_NAME), o.COORDINATE.eq(r.COORDINATE))
-                .where(current))
-            .onConflict(m.GRAPH_NAME, m.COORDINATE, m.BOUND)
-            .doUpdate()
-            .set(m.PARENT_COORDINATE, excluded(m.PARENT_COORDINATE))
-            .set(m.SLOT_SOURCE_NAME, excluded(m.SLOT_SOURCE_NAME))
-            .set(m.SLOT_METHOD_NAME, excluded(m.SLOT_METHOD_NAME))
-            .set(m.SLOT_DESCRIPTOR, excluded(m.SLOT_DESCRIPTOR))
-            .set(m.SLOT_POSITION, excluded(m.SLOT_POSITION))
-            .set(m.STATED_BY, excluded(m.STATED_BY))
-            .set(m.RECORD_SOURCE_NAME, excluded(m.RECORD_SOURCE_NAME))
-            .set(m.RECORD_SCHEMA, excluded(m.RECORD_SCHEMA))
-            .set(m.RECORD_TABLE, excluded(m.RECORD_TABLE))
-            .set(m.TOUCHED_AT, excluded(m.TOUCHED_AT))
-            .set(m.RECORD_SOURCE_REF, excluded(m.RECORD_SOURCE_REF))
-            .set(m.RECORD_SCHEMA_REF, excluded(m.RECORD_SCHEMA_REF))
-            .set(m.RECORD_TABLE_REF, excluded(m.RECORD_TABLE_REF))
-            .execute();
+        RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND),
+            List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT),
+            "graphitron", stage(statedBy), rule(statedBy, "member_binding"), graph, touchedAt, depth);
+        RuleText.write(dsl, m, List.of(m.GRAPH_NAME, m.COORDINATE, m.BOUND),
+            List.of(m.GRAPH_NAME, m.COORDINATE, m.BOUND, m.KIND, m.PARENT_COORDINATE, m.SLOT_SOURCE_NAME,
+                m.SLOT_METHOD_NAME, m.SLOT_DESCRIPTOR, m.SLOT_POSITION, m.STATED_BY, m.RECORD_SOURCE_NAME,
+                m.RECORD_SCHEMA, m.RECORD_TABLE, m.RECORD_SOURCE_REF, m.RECORD_SCHEMA_REF, m.RECORD_TABLE_REF,
+                m.TOUCHED_AT),
+            "graphitron", stage(statedBy), rule(statedBy, "binding_member"), graph, touchedAt, depth);
+    }
+
+    /** The stage whose folder holds {@code statedBy}'s rule files. */
+    private static String stage(String statedBy) {
+        return SERVICE.equals(statedBy) ? PRODUCERS : BUILDS;
+    }
+
+    /** {@code statedBy}'s rule file for {@code what}, in {@link #stage}'s folder. */
+    private static String rule(String statedBy, String what) {
+        return "graphitron_occurrence_" + (SERVICE.equals(statedBy) ? "producer_" : "condition_") + what + "_rule";
     }
 
     /**

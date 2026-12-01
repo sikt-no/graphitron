@@ -1,7 +1,6 @@
 -- The method each @condition or @externalField call of the kind ?3 makes, the candidate it pinned:
 -- the stage's own share of graphitron_occurrence_call_method, whose service calls the
--- occurrence-producers stage writes from the view graphitron_occurrence_call_method_rule. A call pins
--- the way that view pins a service call.
+-- occurrence-producers stage writes from a rule file of its own, pinned the same way.
 -- A call with one candidate pins it, filled or not, so a parameter nothing fills is that method's
 -- defect rather than no call at all.
 SELECT c.graph_name,

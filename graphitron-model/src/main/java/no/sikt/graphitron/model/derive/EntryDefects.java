@@ -15,32 +15,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_READ_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FILTER_COLUMN_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_GENERATED_SCALAR_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ROUTE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_MEMBER_FILL_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARAMETER_BUILD_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_LANDING_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_READ_ORDER_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SORT_KEY_PATH_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_DEPTH_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FILTER_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NEED_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT_DETAIL_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_RESULT_SHAPE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ROUTINE_WRITE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SERVICE_SHAPE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SERVICE_SOURCE_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SERVICE_RETURN_ENTRY_DEFECT_RULE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FACET_ENTRY_DEFECT_RULE;
 import static no.sikt.graphitron.model.Tables.META_STAGE;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
@@ -118,23 +92,23 @@ public final class EntryDefects {
      * of their own beside it, so no rule nests a union deeper than seven.
      */
     public static final Rule PRODUCERS =
-        new Rule("occurrence-producers", GRAPHITRON_OCCURRENCE_PRODUCER_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-producers", "graphitron_occurrence_producer_entry_defect_rule");
 
     /** The @service shapes graphitron does not generate or a Java method cannot declare. */
     public static final Rule SERVICE_SHAPES =
-        new Rule("occurrence-producers", GRAPHITRON_OCCURRENCE_SERVICE_SHAPE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-producers", "graphitron_occurrence_service_shape_entry_defect_rule");
 
     /** What a @service's source parameter collects and the records it answers are keyed by. */
     public static final Rule SERVICE_SOURCES =
-        new Rule("occurrence-producers", GRAPHITRON_OCCURRENCE_SERVICE_SOURCE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-producers", "graphitron_occurrence_service_source_entry_defect_rule");
 
     /** A @service's answer that does not match its field. */
     public static final Rule SERVICE_RETURNS =
-        new Rule("occurrence-producers", GRAPHITRON_OCCURRENCE_SERVICE_RETURN_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-producers", "graphitron_occurrence_service_return_entry_defect_rule");
 
     /** The facets of a connection its producers disagree on or graphitron does not generate yet. */
     public static final Rule FACETS =
-        new Rule("occurrence-producers", GRAPHITRON_OCCURRENCE_FACET_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-producers", "graphitron_occurrence_facet_entry_defect_rule");
 
     /**
      * The node id binding defects' rule, {@link OccurrenceBindings}. The stage raises its method
@@ -162,55 +136,56 @@ public final class EntryDefects {
 
     /** The lookup key defects' rule, {@link OccurrenceLookupKeys}. */
     public static final Rule LOOKUP_KEYS =
-        new Rule("occurrence-lookup-keys", GRAPHITRON_OCCURRENCE_LOOKUP_KEY_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-lookup-keys", "graphitron_occurrence_lookup_key_entry_defect_rule");
 
     /**
      * The ordering defects' rule, {@link OccurrenceOrderings}. The stage raises its read order family
      * from a rule of its own beside it, so no rule nests a union deeper than seven.
      */
     public static final Rule ORDERINGS =
-        new Rule("occurrence-orderings", GRAPHITRON_OCCURRENCE_ORDER_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_order_entry_defect_rule");
 
     /** Which rows a read hands back, and in what order, where nothing written decides it. */
     public static final Rule READ_ORDERS =
-        new Rule("occurrence-orderings", GRAPHITRON_OCCURRENCE_READ_ORDER_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_read_order_entry_defect_rule");
 
     /**
      * What a sort key's path cannot state, raised by {@link OccurrenceOrderings} beside
      * {@link #ORDERINGS} rather than as arms of it, as {@link #ROUTINE_WRITES} is beside its stage's rule.
      */
     public static final Rule SORT_KEY_PATHS =
-        new Rule("occurrence-orderings", GRAPHITRON_OCCURRENCE_SORT_KEY_PATH_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_sort_key_path_entry_defect_rule");
 
     /**
      * The node id slot defects' rule, {@link OccurrenceBuilds}: where a decoded id meets the parameter
      * or member taking it. The stage raises its member fill, parameter build and node id landing
      * families from rules of their own beside it, so no rule nests a union deeper than seven.
      */
-    public static final Rule BUILDS = new Rule("occurrence-builds", GRAPHITRON_OCCURRENCE_BUILD_ENTRY_DEFECT_RULE);
+    public static final Rule BUILDS =
+        Rule.file("graphitron", "occurrence-builds", "graphitron_occurrence_build_entry_defect_rule");
 
     /** How an input object's fields fill the members of the class a call builds. */
     public static final Rule MEMBER_FILLS =
-        new Rule("occurrence-builds", GRAPHITRON_OCCURRENCE_MEMBER_FILL_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-builds", "graphitron_occurrence_member_fill_entry_defect_rule");
 
     /** What a call's parameter takes an input object as. */
     public static final Rule PARAMETER_BUILDS =
-        new Rule("occurrence-builds", GRAPHITRON_OCCURRENCE_PARAMETER_BUILD_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-builds", "graphitron_occurrence_parameter_build_entry_defect_rule");
 
     /** Where a node id lands on a table. */
     public static final Rule NODE_ID_LANDINGS =
-        new Rule("occurrence-builds", GRAPHITRON_OCCURRENCE_NODE_ID_LANDING_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-builds", "graphitron_occurrence_node_id_landing_entry_defect_rule");
 
     /** The participant defects' rule, {@link OccurrenceParticipants}. */
     public static final Rule PARTICIPANTS =
-        new Rule("occurrence-participants", GRAPHITRON_OCCURRENCE_PARTICIPANT_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-participants", "graphitron_occurrence_participant_entry_defect_rule");
 
     /**
      * The route defects' rule, {@link OccurrenceRoutes}, and a generated scalar nothing decodes, read
      * after the {@link #TENANTS} defects it stands aside for.
      */
     public static final Rule ROUTES =
-        new Rule("occurrence-routes", GRAPHITRON_OCCURRENCE_ROUTE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-routes", "graphitron_occurrence_route_entry_defect_rule");
 
     /**
      * The tenant binding defects' rule, {@link OccurrenceTenants}. The stage raises its argument
@@ -218,19 +193,19 @@ public final class EntryDefects {
      * nests a union deeper than seven.
      */
     public static final Rule TENANTS =
-        new Rule("occurrence-tenants", GRAPHITRON_OCCURRENCE_TENANT_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-tenants", "graphitron_occurrence_tenant_entry_defect_rule");
 
     /** An argument or input field nothing reads. */
     public static final Rule ARGUMENT_READS =
-        new Rule("occurrence-tenants", GRAPHITRON_OCCURRENCE_ARGUMENT_READ_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-tenants", "graphitron_occurrence_argument_read_entry_defect_rule");
 
     /** A filter's argument or input field that names no column. */
     public static final Rule FILTER_COLUMNS =
-        new Rule("occurrence-tenants", GRAPHITRON_OCCURRENCE_FILTER_COLUMN_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-tenants", "graphitron_occurrence_filter_column_entry_defect_rule");
 
     /** Where a generated scalar's value cannot be bound. */
     public static final Rule GENERATED_SCALARS =
-        new Rule("occurrence-tenants", GRAPHITRON_OCCURRENCE_GENERATED_SCALAR_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-tenants", "graphitron_occurrence_generated_scalar_entry_defect_rule");
 
     /**
      * The keys and lift defects' rule, {@link OccurrenceDepthDefects}. The stage raises its other
@@ -238,30 +213,37 @@ public final class EntryDefects {
      * {@link #NEEDS}, {@link #FILTERS} and {@link #ROUTINE_WRITES}: H2 keeps a parsed copy of a union
      * at every level of its nesting, so no rule nests one deeper than seven.
      */
-    public static final Rule DEPTHS = new Rule("occurrence-depth-defects", GRAPHITRON_OCCURRENCE_DEPTH_ENTRY_DEFECT_RULE);
+    public static final Rule DEPTHS = Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_depth_entry_defect_rule");
 
     /** The shapes a producer's result cannot take where its field puts it. */
     public static final Rule RESULT_SHAPES =
-        new Rule("occurrence-depth-defects", GRAPHITRON_OCCURRENCE_RESULT_SHAPE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_result_shape_entry_defect_rule");
 
     /**
      * The detail-table participants of a discriminated root read that its joined read cannot serve.
      */
     public static final Rule PARTICIPANT_DETAILS =
-        new Rule("occurrence-depth-defects", GRAPHITRON_OCCURRENCE_PARTICIPANT_DETAIL_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_participant_detail_entry_defect_rule");
 
     /** The column or member a field reads or writes, naming none or several. */
-    public static final Rule COLUMNS = new Rule("occurrence-depth-defects", GRAPHITRON_OCCURRENCE_COLUMN_ENTRY_DEFECT_RULE);
+    public static final Rule COLUMNS = Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_column_entry_defect_rule");
 
     /** The routes a need for a table takes. */
-    public static final Rule NEEDS = new Rule("occurrence-depth-defects", GRAPHITRON_OCCURRENCE_NEED_ENTRY_DEFECT_RULE);
+    public static final Rule NEEDS = Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_need_entry_defect_rule");
 
     /** What a filter term or a list's condition cannot compare. */
-    public static final Rule FILTERS = new Rule("occurrence-depth-defects", GRAPHITRON_OCCURRENCE_FILTER_ENTRY_DEFECT_RULE);
+    public static final Rule FILTERS = Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_filter_entry_defect_rule");
 
     /** The routine writes refused or not generated yet. */
     public static final Rule ROUTINE_WRITES =
-        new Rule("occurrence-depth-defects", GRAPHITRON_OCCURRENCE_ROUTINE_WRITE_ENTRY_DEFECT_RULE);
+        Rule.file("graphitron", "occurrence-depth-defects",
+            "graphitron_occurrence_routine_write_entry_defect_rule");
 
     /**
      * The entity key stage's rule, {@link EntityKeyAlternatives}. The stage raises its @accept family

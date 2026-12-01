@@ -21,8 +21,8 @@ import static org.jooq.impl.DSL.table;
  *
  * <p>Asked of the database, on {@link GraphPartition}'s terms, because the generated model cannot
  * say: the code generator models H2's computed columns as ordinary fields, so no property of a
- * generated table tells them apart. A writer that copies every field of its target, as
- * {@code OccurrenceProducers.refresh} does, asks here which to leave out.
+ * generated table tells them apart. A writer that copies every field of its target asks here which
+ * to leave out.
  *
  * <p>Read once per JVM and held. The answer is a property of the DDL, not of any store's rows, and
  * every store a JVM opens was created from the one DDL on its classpath: the store keeps its file

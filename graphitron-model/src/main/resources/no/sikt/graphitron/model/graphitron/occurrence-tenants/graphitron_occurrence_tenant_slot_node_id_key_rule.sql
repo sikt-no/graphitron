@@ -1,0 +1,26 @@
+-- Node id key tenant slot rule: the slots a node id carries, the rows the occurrence-tenants stage reads
+-- and writes into graphitron_occurrence_tenant_slot, with how each value is present, and into its
+-- subtype graphitron_occurrence_tenant_slot_node_id_key. For example
+-- Mutation.rateFilmsAsRecords(input.film:), a Film id whose key is film_id, the tenant column.
+-- A node id argument or input field whose node's key holds the tenant column, under the @service
+-- call or the root read of the field it is read by.
+SELECT n.graph_name,
+       p.coordinate AS producer_coordinate,
+       n.coordinate || ' ' || n.bound || ' ' || n.position AS slot,
+       'NODE_ID_KEY' AS kind,
+       n.coordinate,
+       n.position AS key_position,
+       n.bound
+  FROM graphitron_occurrence_node_id n
+  JOIN graphitron_tenant_column tc
+    ON tc.graph_name = n.graph_name AND tc.source_name = n.table_source_name
+   AND tc.table_schema = n.table_schema AND tc.table_name = n.table_name AND tc.column_name = n.column_name
+  JOIN graphitron_occurrence o
+    ON o.graph_name = n.graph_name AND o.coordinate = n.coordinate
+   AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
+  JOIN graphitron_occurrence_producer p ON p.graph_name = o.graph_name AND p.coordinate = o.field_coordinate
+ WHERE n.graph_name = ?1
+   AND (EXISTS (SELECT 1 FROM graphitron_occurrence_call c
+                 WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate AND c.call_kind = 'SERVICE'
+                   AND c.call = 'producer')
+        OR p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP'))
