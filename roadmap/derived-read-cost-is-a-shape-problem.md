@@ -1894,7 +1894,10 @@ names and reads the row once it renders from the node query.
 * **The entity query reads entity facts alone** `open`. `EntityKeyQuery`'s rows are the table types an entity key states and its alternatives exactly their `@key` applications, with no
   `graphitron_node_served_by_id` in its driver and no node id alternative synthesised for a served node; what is an entity is then a stored fact.
 * **The walk's entities are the keyed types alone** `open`. `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
-  its node id alternative, `Query.node` no longer reading it.
+  its node id alternative, `Query.node` no longer reading it. First, `TenantBindingIndex.classifyNodeDispatch`
+  keys `Query.node`'s tenant verdict on `resolvableEntity`, which reads the walk's entities: dropping nodes
+  from them could flip an unfederated multi-tenant `Query.node` to a global read, so that fold reads
+  `NodeType` itself, or goes if nothing reads it now that `QueryNodeEmitter` takes its tenant from `NodeQuery`.
 * **The node lookup's presence is read off the store** `open`. `EmitPlan` adds the `QueryNodeFetcher` row
   when the classifier states a resolvable `NodeType`, and `TypeFetcherGenerator` wires `Query.node` and
   `Query.nodes` from the classifier; both read the store instead, the row existing exactly when a root field
@@ -1905,7 +1908,9 @@ names and reads the row once it renders from the node query.
   alternative; a stub keyed by its id, resolved by _entities and not by `Query.node`.
 * **A node fetcher's root method reads its own query** `open`. Its field, whether it answers a list
   and whether the build is multi-tenant are one small read of `graphitron_occurrence_producer_node`,
-  so it takes no arm of `RootQuery`.
+  so it takes no arm of `RootQuery`. Its methods are the query type's: `QueryNodeFetcher.getNode` and
+  `getNodes` move to `QueryFetchers`, the node lookup's helpers with them (Alf, 2026-12-01,
+  `emitter-conventions.adoc`).
 
 ## User documentation (first-client check): paths
 
