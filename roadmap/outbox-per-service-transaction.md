@@ -16,26 +16,103 @@ last-updated: 2026-12-01
 
 A mutation field with `@service(transactionControl: SERVICE)` and `@outbox` gets its success messages written inside the transactions its service commits, so each message sits in the same database transaction as the rows it explains, as it already does on every other `@outbox` field. Today such a field's success messages are written after the field settles, in a transaction of their own (`outbox.adoc` § When), which breaks the outbox's core promise (the message exists if and only if the write committed) and leaves a consumer that links row changes to their actor by transaction id with no actor at all: GitHub issue sikt-no/graphitron#590, where fs-plattform's event log reads the actor from a `pg_logical_emit_message` with the same transaction id as the WAL row changes. When this lands, graphitron writes the field's success messages as the last statements of every outermost transaction the service opens and commits on the `DSLContext` graphitron hands it, and only in a transaction that wrote something; a rolled-back transaction takes its messages with it. The consumer's hand-written jOOQ `TransactionListener` (`GrunnlagSporing` in opptak) and the services' own context-message code go away, and `@outbox` supplies `$scope.operationName`, which a service cannot know.
 
-## Design notes for Spec
+## Decisions taken
 
-Gathered at filing from the issue, the code and a `principles-architect` consultation; Spec settles them.
+* **It replaces the after-the-field success write; there is no option** (Filip, 2026-12-01, recorded in `runtime-extension-points.adoc` § Transactions on the owned-path). Timing follows from `transactionControl`, which the author already states. A `perTransaction:` argument or an `on: COMMIT` outcome was considered and rejected: either splices timing into another axis and keeps two modes.
+* **`ERROR` messages are unchanged**: written after the field, in a transaction of their own, also when the service committed (and messaged) transactions before it failed (Filip, 2026-12-01). One call can then leave both kinds.
+* **No combined success message after the field.** The per-transaction messages are the field's success messages.
 
-* **The seam is the emitted transaction provider, not a jOOQ listener.** `GraphitronTransactionProvider` (emitted by `GraphitronTransactionProviderGenerator`) already demarcates every transaction on the pinned connection, the service's included: a scope stack of `TopLevel`, `Savepointed` (dev mode) and `Joined`. The messages are a pre-commit step on closing the outermost scope with commit, installed by the connection carrier while a service-controlled field with success messages runs. Nested (`Joined`) scopes write nothing. In dev mode (`CommitPolicy.ROLLBACK_ONLY`) the carrier turns autocommit off without opening a scope for a service-controlled field, so the service's own outermost transaction is the `Savepointed` scope at the bottom of the stack and "outermost of the service's own" falls out of the stack as it is.
-* **Recommended: this replaces the after-settle success path rather than sitting beside it.** Timing follows from `transactionControl`, which the author already states, rather than from a new directive argument (`perTransaction: true`) or a new `OutboxOutcome` value (`on: COMMIT`); either would splice timing into another axis and add a second mode. What it deletes: `ServiceEmission.afterSettle`, the service-controlled branch of `ServiceEmission.written`, the carrier's success slot and `onFieldSuccess` in `MutationFieldScopeEmitter`, and the at-most-once success prose in `outbox.adoc` and `runtime-extension-points.adoc`. It is a break for a schema whose service-controlled success message reads `$result`; whether the after-settle path has reached a released version decides how much of a break, for Alf and Filip to confirm.
-* **`$result` is refused on such a message.** It is written before the service returns, so its value does not exist yet. The refusal is the existing `ARGMAPPING_SOURCE_MISFIT` ("the source must still exist when the message is written"), raised from the `outbox` stage, not a new code.
-* **Store shape.** Today `ServiceEmission.serviceControlled` reads `graphitron_ast_service_entry.transaction_control` and resolves the default itself, and `graphitron_write_entry_defect_rule` evaluates the same predicate in SQL; the `$result` refusal would be a third reader. State transaction ownership once on the producer occurrence (a column on `graphitron_occurrence_producer_service` beside `validates`), and the message's timing (in the field's transaction, per service commit, after rollback) as a column on `graphitron_outbox_message`, which the emitter and the refusal read.
-* **"Only a transaction that wrote" is a guard in the emitted SQL.** PostgreSQL: `pg_current_xact_id_if_assigned() is not null`; Oracle: `DBMS_TRANSACTION.LOCAL_TRANSACTION_ID` is not null. The database knows, triggers and writing routines included; a provider counting statements would guess. In dev mode the operation transaction may already hold an id from an earlier field, so the guard can let a message through there; dev mode discards everything, so this is to be stated, not fixed. Where the dialect choice is not already a stored fact, it becomes one.
-* **ERROR messages are unchanged**: written after the field, in a transaction of their own. A service that commits and then throws now leaves both kinds, so the doc sentences "a call that commits writes its success messages and no failure message" and "a message never says more than the field's outcome" are rewritten for service-controlled fields.
+## Design
+
+### What the author sees
+
+On a Mutation field whose `@service` says `transactionControl: SERVICE`, each `@outbox` (`on: SUCCESS`, the default) is written as the last statements of every outermost transaction the service opens and commits on the `DSLContext` graphitron hands it, in directive order, and only in a transaction that has written something. A transaction the service opens inside another joins it, as today, and adds no messages of its own. A rolled-back transaction takes its messages with it. A statement the service runs outside any transaction, and a write on a connection the service got elsewhere, carry no message.
+
+The payload is built as it is today, from arguments, `$scope`, `$session` and the common payload, with one exception: **`$result` is refused at build** on such a message, because the message is written before the service returns. The refusal is the existing `ARGMAPPING_SOURCE_MISFIT`, with the reason "a message written in each transaction the service commits is written before the service returns, so there is no returned value to read".
+
+If writing a message fails, the commit fails and jOOQ rolls the service's transaction back; the service's `transactionResult(...)` throws the outbox's own exception, which no `@error` channel claims (unchanged `OutboxEmitException` decline). A service that catches it carries on with that transaction's rows and message both gone.
+
+Under the rollback-everything dev mode (`CommitPolicy.ROLLBACK_ONLY`) the service's outermost transaction is a savepoint inside the operation's discarded transaction, so its messages are written there and discarded with everything else. The "wrote something" guard may let a message through there for a service transaction that wrote nothing, since the operation transaction may already hold an id; nothing survives dev mode, so this is stated, not fixed.
+
+On the escape hatch (`Graphitron.newGraphQL()` with a caller's `DSLContext`) the service's transactions run on a transaction provider graphitron does not own, so the messages cannot be attached to them. What happens there instead is an open question below; whichever way it goes, `runtime-extension-points.adoc` (the escape-hatch paragraph) and `outbox.adoc` say so.
+
+### Store
+
+The store says once that a service owns its transactions, and once when each message is written; the emitter, the refusal and the docs read those columns instead of each deriving them.
+
+* `graphitron_occurrence_producer_service` gains `owns_transactions BOOLEAN NOT NULL`: whether the `@service` the call came from says `transactionControl: SERVICE`. Derived in `graphitron_occurrence_producer_service_rule` from `graphitron_ast_service_entry.transaction_control = 'SERVICE'` (NULL, the author writing nothing, is `false`), beside `validates`, by the same writer (`OccurrenceProducers`). Grain: one row per service producer occurrence, unchanged. The rule reaches `graphitron_ast_service_entry` through the call's directive application, as `ServiceEmission.serviceControlled` does today; the implementer confirms it stays within `ViewComplexityTest`'s join limit, or splits the derivation into a rule of its own.
+* `graphitron_outbox_message` gains `written_in VARCHAR NOT NULL CHECK (written_in IN ('FIELD_TRANSACTION', 'SERVICE_COMMIT', 'AFTER_FIELD'))`, bound to `outcome` row by row with `CHECK ((outcome = 'ERROR') = (written_in = 'AFTER_FIELD'))` so a writer cannot pair them wrongly: where the message is written. `SUCCESS` on a field whose service producer owns its transactions is `SERVICE_COMMIT`; any other `SUCCESS` is `FIELD_TRANSACTION`; `ERROR` is `AFTER_FIELD`. Derived in `graphitron_outbox_message_rule` by a left join to `graphitron_occurrence_producer_service` on the occurrence the rule already reaches (`occurrence_*_ref`); `outbox` already declares `occurrence-producers` upstream, so the read is legal. Writer and sweep unchanged (`Outboxes.messages`). Its comment follows `outcome`'s: the one fact the emitter, the defects and the docs read.
+* The `ARGMAPPING_SOURCE_MISFIT` rule (`graphitron_outbox_entry_defect_pair_rule` and the `pair_defect` CTE in `graphitron_outbox_entry_defect_rule.sql`, which carry the same SQL) reads the stored `written_in` from `graphitron_outbox_message` in `outbox_unkeyed`, next to `outcome` (it does not join `graphitron_occurrence_producer_service` to work the timing out again), admits `$result.%` when `written_in = 'SERVICE_COMMIT'` in its `WHERE` (`$result` itself is already admitted), and gains the reason above as the first `CASE` arm after the `ERROR` arm.
+* Readers move: `ServiceEmission.serviceControlled` reads `owns_transactions` instead of joining `graphitron_ast_service_entry` itself. `graphitron_write_entry_defect_rule`'s `SERVICE_TRANSACTION_OUTSIDE_MUTATION` keeps reading the authored token, since it judges what was written where, before any occurrence exists.
+
+### Emitter
+
+* `OutboxQuery.Message` carries `writtenIn` (an enum mirroring the column), read from `graphitron_outbox_message.written_in`. `Row.successMessages()` keeps its meaning.
+* `ServiceEmission.written`, service-controlled arm: instead of `afterSettle`, the wrapper installs the success companion on the transaction provider of the `DSLContext` it was handed for the duration of the service call:
+
+```java
+static String outboxServiceWriteOneWritten(DataFetchingEnvironment env, DSLContext dsl) throws Exception {
+    var provider = GraphitronTransactionProvider.of(dsl);       // null off the owned path
+    if (provider == null) {
+        // the escape-hatch arm: see Open questions
+    }
+    provider.requireOutboxDialect();                             // refuses before the service runs
+    var previous = provider.beforeOutermostCommit(tx -> Fetchers.outboxOutboxServiceWriteOne(tx, env));
+    try {
+        return Fetchers.outboxServiceWriteOneCall(env, dsl);
+    } finally {
+        provider.beforeOutermostCommit(previous);
+    }
+}
+```
+
+  Names are the implementer's to settle; the shape is the commitment: installed before the call, removed in `finally`, on the provider of the connection the service was handed. A service mutation writes on one tenant connection (refused otherwise), so one provider is the right grain.
+* `OutboxEmitter.renderService` loses its `result` parameter for a `SERVICE_COMMIT` row (no `$result` leaf can reach it); the `FIELD_TRANSACTION` companion keeps it.
+* Deleted: `ServiceEmission.afterSettle`; in `MutationFieldScopeEmitter`, `onFieldSuccess`, the field scope's `onSuccess` and `successEvents`, and the settle branch that writes them. The failure path (`onRollback`, `afterRollback`) is untouched.
+
+### Emitted transaction provider
+
+`GraphitronTransactionProvider` gains one slot and one step:
+
+* `beforeOutermostCommit(PreCommit step)` sets the step and returns the previous one; `PreCommit` is a nested functional interface `void run(DSLContext tx)`. `static GraphitronTransactionProvider of(DSLContext dsl)` returns the provider bound to `dsl`'s configuration, or `null`.
+* In `commit(ctx)`, after the `rollbackOnly` check and before `close(closing, false)`, inside the same `try`: when a step is set, `closing` is not `Joined`, and `closing` is the bottom of the stack (`scopes.size() == 1`), and the transaction has written something, run the step on `DSL.using(ctx.configuration())`. A throw leaves the scope open, so jOOQ's follow-up rollback closes it exactly once, the contract the provider already states.
+* "Has written something" is a private `transactionWrote(Configuration)` on the provider, one query on the open transaction, switched on the configuration's dialect family: PostgreSQL `select pg_current_xact_id_if_assigned() is not null`, Oracle `select dbms_transaction.local_transaction_id from dual` is not null; any other family is refused, since `@outbox` targets are PostgreSQL and Oracle only. The refusal is made by `requireOutboxDialect()`, which the wrapper calls before installing the step, so an unsupported dialect fails the request before the service writes anything rather than rolling its work back inside every commit. The dialect is read at run time from the configuration the pinned connection was bound with, because the store does not state a dialect and the deployment chooses it, not the schema; the architect's preference for a captured dialect fact is noted, and adding one is out of scope here.
+* The carrier's own field scopes (`open` / `end`) never run the step: the step is set only around a service-controlled call, and such a field opens no scope of graphitron's.
+
+This is also the seam R1129's transaction-start hook would use: a begin phase beside this pre-commit phase on the same stack, not a second mechanism.
+
+### Docs
+
+* `outbox.adoc`: § When, the `transactionControl: SERVICE` paragraph is rewritten to the behaviour above (per outermost transaction, the "wrote something" guard, nested scopes, autocommit statements and other connections carry no message, dev mode, escape hatch); the opening "a call that commits writes its success messages and no failure message" is qualified for service-controlled fields; the `$result` row says it is refused on such a field.
+* `service.adoc` § transaction-demarcation: the `@outbox` sentence follows.
+* `runtime-extension-points.adoc`: the ruling paragraph becomes the stated behaviour, keeping the attribution.
+* The `ARGMAPPING_SOURCE_MISFIT` fragment needs no change: its text is general and the reason is in the detail.
+
+## Retired vocabulary
+
+`onFieldSuccess`, `afterSettle`, `successEvents`, the field scope's `onSuccess`; the prose "its messages follow the field's outcome" and "at most once" applied to success messages of a service-controlled field.
 
 ## Open questions
 
-* **Writes in autocommit.** A statement the service runs outside `transactionResult(...)` is its own transaction and carries no message. Refuse at runtime, warn once per calling method (the `warnConsumerJoin` precedent), or leave it? A refusal fails requests for something `runtime-extension-points.adoc` documents as allowed. Either way `outbox.adoc` states it.
-* **ERROR after a commit.** Is an `ERROR` message still written when the service committed (and messaged) some transactions before failing? The issue says yes; no page states it.
-* **Other connections.** A write on a connection the service gets elsewhere gets no message; documented, not detected.
-* **Relation to R1129.** The transaction-start hook (R1129) attaches to the same scope stack. Shape one provider seam with a begin phase and a pre-commit phase rather than two mechanisms.
+* **The escape hatch.** Today a service-controlled field off the owned path writes its success messages at once, in a transaction of their own, after its service returns (`ServiceOutboxExecutionTest.offTheOwnedPath_aServiceControlledField_writesItsMessageAtOnce_afterItsServiceReturned`). Two arms, for Alf or Filip to decide before Ready, since the first is a break: (a) write nothing and log a warning once, mirroring failure messages on that path, which deletes the after-return write entirely; (b) keep the after-return write on the escape hatch only (still without `$result`), so nothing changes there. Author's recommendation: (b), because nothing forces the break: success messages can be written there, unlike failure messages, which have no connection left after the rollback.
+* **Writes in autocommit.** Asked of the reporter on sikt-no/graphitron#590: warn, refuse, or document only. Graphitron can see the common case, a jOOQ write (`ExecuteContext.type() == WRITE`) run on the `DSLContext` it handed the service while the provider has no open scope, through an `ExecuteListener` on the configuration the wrapper hands the service; it cannot see raw JDBC, a `select` of a writing function, or a routine's writes. Recommended default if no answer comes before Ready: document only, and file the listener as its own item once the reporter answers, so this item does not wait on it.
 
-## Tests owed (for Spec to refine)
+## Architect consultation
 
-* Unit: the emitted provider's pre-commit step, compiled and called.
-* Execution, PostgreSQL: a read-only transaction leaves no message; a rolled-back transaction leaves none; two commits leave two; a nested scope adds none; dev mode discards them with the rest; `$result` on such a message is refused at build.
-* Fact documents: the timing column under `scenarios`, the refusal under `defects`.
+`principles-architect` was consulted at filing and on this spec. Taken: replace rather than add a mode; state ownership and timing once in the store; reuse `ARGMAPPING_SOURCE_MISFIT`; the guard in SQL; one provider seam shared with R1129; the `written_in`/`outcome` CHECK; the defect rule reading the stored column; the dialect refused before the service runs; a unit test for the wrapper. Diverged: the dialect is read at run time rather than captured, since the store states none and the deployment chooses it (the architect judged this defensible). Raised and left to Alf or Filip: the escape-hatch break (Open questions).
+
+## Tests
+
+* **Unit** (`GraphitronTransactionProviderGeneratorTest` or beside it): the emitted provider compiled and driven over a connection: the step runs on the outermost commit only, not on a `Joined` commit nor on the carrier's `end`; a throwing step leaves the scope open and the follow-up rollback closes it; `beforeOutermostCommit` restores the previous step.
+* **Unit, the wrapper**: the emitted service-controlled wrapper compiled and called (as `FillEmitterTest` does): the step is installed before the service call and the previous one restored in `finally`, also when the service throws; an unsupported dialect is refused before the service is called; the escape-hatch arm as decided.
+* **Fact documents**: `scenarios/` pins `owns_transactions` on a service-controlled and a plain service producer, and `written_in` for all three values; `defects/outbox-service-result.graphqls` (or a sibling) pins `$result` and `$result.<member>` refused on a service-controlled `SUCCESS` message with the new reason.
+* **Execution, PostgreSQL** (`ServiceOutboxExecutionTest`, the sakila fixtures `outboxServiceWriteOne` and `outboxServiceOwnThenThrow` and new siblings):
+  * a service committing two transactions leaves two messages, each with the transaction id of its rows (`xmin` of the written row equals the message row's);
+  * a transaction that only reads leaves no message;
+  * a transaction the service rolls back leaves no message and no rows;
+  * a nested `transactionResult` inside the outer one adds no message;
+  * a service that commits and then throws leaves its success message and its `ERROR` message;
+  * the message failing to write rolls back that transaction's rows;
+  * dev mode leaves nothing;
+  * off the owned path, the escape-hatch arm as decided (adjusts or keeps `offTheOwnedPath_aServiceControlledField_writesItsMessageAtOnce_afterItsServiceReturned`).
+* **Retirement**: the retired names gone from main and test sources (grep at the Done gate).
