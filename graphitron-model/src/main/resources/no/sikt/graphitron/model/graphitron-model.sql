@@ -6440,6 +6440,8 @@ COMMENT ON COLUMN code_graph_class.source_name IS 'the entry whose copy the grap
 COMMENT ON COLUMN code_graph_class.is_jooq_record IS 'whether the class is, itself counting, an org.jooq.Record through any number of extends and implements clauses, read over code_class_declared_supertype for the copy each name resolves to here: TRUE where the chain reaches org.jooq.Record, FALSE where every name the chain reaches is a class the graph reads or a java. name and none of them is the record, NULL where the chain reaches a name the graph reads no class of, which unread_supertype_name gives. A java. name counts as read and as no record without a row: the JVM defines a class in a java. package only from the platform, and the platform cannot depend on jOOQ, so the chain is complete there and FALSE is a fact rather than a guess. NULL is refused where a producer hands such a class over, CLASS_SUPERTYPE_NOT_READ, since whether its fields are read through the Record API or by getters is then unknown. A member rule reads it because a jOOQ record is read through the Record API and never by its getters. Written by the graph-classes stage after the names resolve, by reachability anchored at org.jooq.Record and at the unread names and grown downward over the graph''s edges until a round changes nothing, never by an all-pairs closure';
 COMMENT ON COLUMN code_graph_class.unread_supertype_name IS 'where is_jooq_record is NULL, the least by name of the supertype names the class''s chain reaches that the graph reads no class of and that are no java. name: what the jar the graph is captured against lacks. NULL wherever is_jooq_record is not';
 COMMENT ON COLUMN code_graph_class.touched_at IS 'when the reading that last wrote this row ran. Every capture of the graph rewrites the whole partition and deletes the graph''s rows carrying another instant, never skipping it because no entry changed: the order is the graph''s and can move under unchanged entries, and a winning entry leaving hands its names to the next entry declaring them';
+CREATE INDEX code_graph_class_graph_source_ix ON code_graph_class (graph_name, source_name, class_name);
+COMMENT ON INDEX code_graph_class_graph_source_ix IS 'Serves a type backing''s member hop, which reads the class a graph resolves by its source and name.';
 
 CREATE VIEW code_graph_class_rule (graph_name, class_name, source_name) AS
 -- The graph's entries declaring the name, and none ahead of this one: a lower position, or, where
@@ -8365,8 +8367,6 @@ CREATE TABLE graphitron_call_parameter_table (
   FOREIGN KEY (source_name, class_name, method_name, descriptor, position)
     REFERENCES code_method_parameter (source_name, class_name, method_name, descriptor, position)
     ON DELETE CASCADE,
-  FOREIGN KEY (table_source_name, table_schema, table_name)
-    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
   CHECK (fit IN ('CLASS', 'JOOQ_TYPE', 'RECORD')),
   CHECK (delivery IS NULL OR delivery IN ('DIRECT', 'WRAPPED', 'MANY'))
 );
@@ -8386,6 +8386,11 @@ COMMENT ON COLUMN graphitron_call_parameter_table.touched_at IS 'the reading tha
 CREATE INDEX graphitron_call_parameter_table_method_ix
   ON graphitron_call_parameter_table (source_name, class_name, method_name, descriptor, graph_name);
 COMMENT ON INDEX graphitron_call_parameter_table_method_ix IS 'A reader holding a method asks for its parameters'' fits, and the engine otherwise takes the foreign key index on the graph alone over the primary key, reading every fit of the graph: the service arm of graphitron_occurrence_depth_entry_defect_rule asks it of every service under a parent.';
+CREATE INDEX graphitron_call_parameter_table_graph_table_ix ON graphitron_call_parameter_table (table_source_name, table_schema, table_name, graph_name);
+COMMENT ON INDEX graphitron_call_parameter_table_graph_table_ix IS 'Serves the condition and expression candidates, which read a graph''s parameters that take a given table''s records, and the table foreign key declared after it, which takes it in place of an index of its own.';
+-- After its index, which the key then takes as its own, so no index without the graph is left for a graph's read to prefer.
+ALTER TABLE graphitron_call_parameter_table ADD FOREIGN KEY (table_source_name, table_schema, table_name)
+  REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE;
 
 -- The argMapping pairs stage's own defects, off the entries, the sites it names its pairs by, the
 -- code references and the classpath: a sigil naming something the graph does not offer.
@@ -9963,6 +9968,8 @@ CREATE TABLE graphitron_entry_defect (
   -- rule view's arm joined this relation to reach a severity; here it is a constraint as well.
   FOREIGN KEY (code) REFERENCES graphitron_defect_type (code)
 );
+CREATE INDEX graphitron_entry_defect_graph_code_ix ON graphitron_entry_defect (graph_name, code);
+COMMENT ON INDEX graphitron_entry_defect_graph_code_ix IS 'Serves the defect detail writers and the key-column rule, which read one graph''s defects of a code.';
 
 COMMENT ON TABLE graphitron_entry_defect IS 'A defect a schema has, one row per defect at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the supertype, which a gatherer is encouraged to extend with subtype and detail relations where a defect has more to say than its code and detail. For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_argmapping_pair_defect is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a swept defect takes its details with it.';
 COMMENT ON COLUMN graphitron_entry_defect.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
@@ -14074,8 +14081,6 @@ CREATE TABLE graphitron_occurrence_binding_member (
   -- the database holds rather than the rule.
   FOREIGN KEY (graph_name, parent_coordinate, class_name, stated_by)
     REFERENCES graphitron_occurrence_built_class (graph_name, coordinate, class_name, stated_by) ON DELETE CASCADE,
-  FOREIGN KEY (slot_source_name, class_name, slot_method_name, slot_descriptor, slot_position)
-    REFERENCES code_write_slot (source_name, class_name, method_name, descriptor, position) ON DELETE CASCADE,
   -- The table whose jOOQ record the member takes, through the row's own copy of its key: the sweep
   -- removes the member the reading no longer finds.
   FOREIGN KEY (record_source_ref, record_schema_ref, record_table_ref)
@@ -14108,6 +14113,12 @@ COMMENT ON COLUMN graphitron_occurrence_binding_member.record_source_ref IS 'the
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_schema_ref IS 'the schema half of the record table''s key, equal to record_schema while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.touched_at IS 'the reading that last wrote this row; the sweep deletes the MEMBER bindings an older reading wrote, this row with them';
+CREATE INDEX graphitron_occurrence_binding_member_graph_slot_ix ON graphitron_occurrence_binding_member (slot_source_name, class_name, slot_method_name, slot_descriptor, slot_position, graph_name);
+COMMENT ON INDEX graphitron_occurrence_binding_member_graph_slot_ix IS 'Serves MEMBER_UNFILLED, which asks whether one graph binds a given record component, and the slot foreign key declared after it, which takes it in place of an index of its own.';
+-- After its index, which the key then takes as its own, so no index without the graph is left for a graph's read to prefer.
+ALTER TABLE graphitron_occurrence_binding_member ADD FOREIGN KEY
+  (slot_source_name, class_name, slot_method_name, slot_descriptor, slot_position)
+  REFERENCES code_write_slot (source_name, class_name, method_name, descriptor, position) ON DELETE CASCADE;
 
 -- The key columns a node id at an occurrence packs or unpacks: the NODE_ID subtype of the binding,
 -- one row per key position, keyed as the binding is with the position added and pinned to its kind
