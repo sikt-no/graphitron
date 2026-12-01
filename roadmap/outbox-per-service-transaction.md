@@ -1,7 +1,7 @@
 ---
 id: R1224
 title: "@outbox on a transactionControl: SERVICE field writes its success messages in every transaction the service commits"
-status: Backlog
+status: Spec
 bucket: feature
 priority: 5
 theme: runtime-connection
