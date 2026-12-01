@@ -1,0 +1,17 @@
+Reported at the xref:directives/table.adoc[`@table`] or the xref:directives/node.adoc[`@node`] on a root operation type, at each one written. A root operation type is the type the schema states answers an operation: the one a `schema { query: ... mutation: ... subscription: ... }` definition or its extensions bind or, only where the documents write no schema definition, the type named `Query`, `Mutation` or `Subscription`. A type named `Mutation` beside a schema definition that binds no mutation is not a root, and may carry either directive. The rulings (Alf, 2026-12-01): "@table or @node on a root operation type is a refusal. Note that we can't check on the type names here. We must check on what the schema says are the root types." and "If we specify the root operation type name for Query then we must specify all root operation types."
+
+An operation starts at its root: nothing is read before it, so the root has no row. `@table` binds a type's fields to the row of a table, and `@node` makes the type's `id` that row's key; on a root there is no row for either to speak of.
+
+*Next step.* Move the fields onto a type a field of the root returns, and put the `@table` or `@node` there:
+
+[source,graphql]
+----
+type Query {
+  films: [Film!]!
+}
+
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  title: String
+}
+----

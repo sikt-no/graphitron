@@ -134,11 +134,12 @@ class AppliedDirectiveEmitterTest {
     @Test
     void generatorOnlyDirectives_areSkipped() {
         String sdl = """
-            type Query @table(name: "query_root") { x: String }
+            type Query { film: Film }
+            type Film @table(name: "film_list") { x: String }
             """;
-        var queryBody = findTypeBody(sdl, "QueryType");
-        assertThat(queryBody).doesNotContain(".name(\"table\")");
-        assertThat(queryBody).doesNotContain("query_root");
+        var filmBody = findTypeBody(sdl, "FilmType");
+        assertThat(filmBody).doesNotContain(".name(\"table\")");
+        assertThat(filmBody).doesNotContain("film_list");
     }
 
     @Test

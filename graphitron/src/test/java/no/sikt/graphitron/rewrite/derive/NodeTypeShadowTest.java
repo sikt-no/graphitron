@@ -115,15 +115,12 @@ class NodeTypeShadowTest {
 
     /**
      * A {@code @node} whose {@code @table} binds no table is a node on neither spelling: one with no
-     * {@code @table}, one over a bare name two schemas declare, and a root operation type, which no
-     * {@code @table} binds.
+     * {@code @table}, and one over a bare name two schemas declare.
      */
     @Test
     void aNodeOverNoBoundTableIsANodeOnNeitherSpelling() {
         String sdl = DIRECTIVES + """
             type Query { film: Film, floating: Floating, ev: Ev }
-
-            type Mutation @table(name: "film") @node { noop: String }
 
             type Film implements Node @table(name: "film") @node { id: ID! }
 

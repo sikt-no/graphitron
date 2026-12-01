@@ -16475,6 +16475,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A root field, of a query or a mutation, carries @pivot, which folds an aggregate of the rows its path reaches into its parent''s row, and a root field has no parent row: move the field onto a @table type and read it from there.'),
   ('SUBSCRIPTION_FIELD', 'error', 'UNSUPPORTED', 'GRAPHITRON_SUBSCRIPTION_FIELD',
    'A field on the subscription root is a subscription, and graphitron generates no subscription resolver yet.'),
+  ('ROOT_OPERATION_TYPE_TABLE_BOUND', 'error', 'GRAPHITRON', 'GRAPHITRON_ROOT_OPERATION_TYPE_TABLE_BOUND',
+   'A root operation type, the type the schema states answers a query, a mutation or a subscription, carries @table or @node, and a root has no row: nothing is read before it, so there is no row for a table to bind or a node id to identify. Move the fields onto a type a field of the root returns.'),
   ('CLAIMS_CONFLICT', 'error', 'GRAPHITRON', 'GRAPHITRON_CLAIMS_CONFLICT',
    'An element''s directives claim two things it cannot be at once, such as a @service, whose author provides the code, beside a @mutation, whose code graphitron generates.'),
   ('VOUCHER_WITHOUT_FEDERATION_LINK', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_WITHOUT_FEDERATION_LINK',

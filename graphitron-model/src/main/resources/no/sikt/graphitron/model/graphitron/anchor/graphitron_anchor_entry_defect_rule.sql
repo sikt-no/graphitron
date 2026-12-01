@@ -5,8 +5,9 @@
 -- clients, so a type cannot be promoted to a node without it, a node this subgraph does not resolve
 -- included: resolvability is a fact of its own, and Query.node answers such a node's id with null.
 -- Reported at the @node, which is where an author decides between adding the interface and dropping
--- the directive. A root operation type is a root before it is anything else. The interface also
--- holds the type to an id field, so a node without one is a schema problem rather than a defect.
+-- the directive. A @node on a root operation type is ROOT_OPERATION_TYPE_TABLE_BOUND below and
+-- nothing else. The interface also holds the type to an id field, so a node without one is a schema
+-- problem rather than a defect.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
        'NODE_WITHOUT_NODE_INTERFACE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphql_directive_application n
@@ -19,8 +20,8 @@ SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
 UNION ALL
 -- A @node on a type with no @table. A node is a row of a table, its id encoding that row's key, so
 -- a type bound to none has nothing to be a node of. Reported at the @node, on the terms above: a
--- root operation type is a root before it is anything else. A type that also lacks the interface
--- is both defects, each its own decision for the author.
+-- root operation type draws ROOT_OPERATION_TYPE_TABLE_BOUND alone. A type that also lacks the
+-- interface is both defects, each its own decision for the author.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
        'NODE_WITHOUT_TABLE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphql_directive_application n
@@ -30,6 +31,19 @@ SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
                       AND t.directive_name = 'table')
    AND NOT EXISTS (SELECT 1 FROM graphql_root_operation r
                     WHERE r.graph_name = n.graph_name AND r.type_name = n.coordinate))
+UNION ALL
+-- A @table or a @node on a root operation type, at each. A root operation type is where an operation
+-- starts: nothing is read before it, so it has no row for a table to bind or a node id to identify.
+-- Which types are roots is what the schema says, read off graphql_root_operation and never off a
+-- type's name, so a type named Mutation beside a schema definition binding none is not one. A type
+-- serving two operations is one row per application.
+SELECT a.graph_name, a.source_name, a.source_line, a.source_column,
+       'ROOT_OPERATION_TYPE_TABLE_BOUND' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+  FROM graphql_directive_application a
+ WHERE a.graph_name = ?1 AND (a.directive_name IN ('table', 'node') AND a.ordinal = 0
+   AND a.source_name IS NOT NULL
+   AND EXISTS (SELECT 1 FROM graphql_root_operation r
+                WHERE r.graph_name = a.graph_name AND r.type_name = a.coordinate))
 UNION ALL
 -- A @scalarType reference ConstantReferenceGrammar cannot split into a class and a constant: no
 -- period, or nothing on one side of the last one. Reported with the reference as written.

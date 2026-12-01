@@ -1,0 +1,32 @@
+# A @table or a @node on a root operation type is refused at each, ROOT_OPERATION_TYPE_TABLE_BOUND: an
+# operation starts at its root, which has no row for a table to bind or a node id to identify. No
+# schema definition is written here, so the roots are the types named Query and Mutation: the @node
+# on each is refused (the @table refusal is the renamed root's document), and neither draws the node
+# defects a type that is no root would. Film carries both and is returned by a root field, the near miss.
+
+interface Node { id: ID! }
+
+type Query
+  @node {
+  film: Film
+}
+
+type Mutation implements Node
+  @node {
+  id: ID! @mutation(typeName: DELETE, table: "film")
+}
+
+type Film implements Node @table(name: "film") @node {
+  id: ID!
+  title: String
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'ROOT_OPERATION_TYPE_TABLE_BOUND'", rows: """
+  code,                            type_name, source_line
+  ROOT_OPERATION_TYPE_TABLE_BOUND, Query,     10
+  ROOT_OPERATION_TYPE_TABLE_BOUND, Mutation,  15
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: """
+  code IN ('NODE_WITHOUT_NODE_INTERFACE', 'NODE_WITHOUT_TABLE') AND type_name IN ('Query', 'Mutation')
+  """)

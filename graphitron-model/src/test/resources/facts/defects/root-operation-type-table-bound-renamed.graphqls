@@ -1,0 +1,40 @@
+# The root operation types are what the schema says, never what a type is called. Here the schema
+# definition binds the mutation to Writes, so the @table on Writes is refused as
+# ROOT_OPERATION_TYPE_TABLE_BOUND. A written definition states every root: the type named Mutation,
+# which it does not bind, and the type named Subscription, an operation it leaves out, are types like
+# any other and may carry @table, and graphql_root_operation has no subscription row.
+
+schema { query: Query mutation: Writes }
+
+type Query {
+  film: Film
+  mutationShaped: Mutation
+  subscriptionShaped: Subscription
+}
+
+type Writes @table(name: "film") {
+  title: String
+}
+
+type Mutation @table(name: "film") {
+  title: String
+}
+
+type Subscription @table(name: "film") {
+  title: String
+}
+
+type Film @table(name: "film") {
+  title: String
+}
+
+extend schema @expectEquals(relation: "graphql_root_operation", rows: """
+  operation, type_name
+  QUERY,     Query
+  MUTATION,  Writes
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'ROOT_OPERATION_TYPE_TABLE_BOUND'", rows: """
+  code,                            type_name, source_line
+  ROOT_OPERATION_TYPE_TABLE_BOUND, Writes,    15
+  """)

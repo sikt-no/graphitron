@@ -1,7 +1,7 @@
 # What each claiming directive claims, as written and wherever written, roots included: a claim decides
 # nothing, so a @table or @error on a root type and an @externalField or @nodeId on a root field are
-# claims like any other, for the readers and the conflict rule to weigh. A repeated @routine is one
-# claim at its first application, and each marked argument its own LOOKUP claim on the field. An
+# claims like any other, for the readers and the conflict rule to weigh (a root's @table is refused too,
+# as ROOT_OPERATION_TYPE_TABLE_BOUND, the claim standing). A repeated @routine is one claim at its first application, and each marked argument its own LOOKUP claim on the field. An
 # input-typed argument without the directive claims nothing, the directive being declared on
 # arguments only.
 
