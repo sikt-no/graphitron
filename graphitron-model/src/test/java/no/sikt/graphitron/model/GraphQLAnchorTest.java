@@ -662,7 +662,7 @@ class GraphQLAnchorTest {
     }
 
     @Test
-    @DisplayName("a spelled root binding wins, and the name convention fills what none spells")
+    @DisplayName("a written schema definition states every root, a type named for an operation it leaves out none")
     void rootOperations(@TempDir Path directory) {
         withSeededStore(dsl -> {
             seedGraph(dsl, graph);
@@ -675,15 +675,14 @@ class GraphQLAnchorTest {
             read(dsl, LocalDateTime.now(), file);
 
             // QUERY is spelled and points at Root, not at the type named Query. MUTATION is not
-            // spelled, so the convention supplies it and leaves the position columns null.
+            // spelled, and the schema definition is written, so the schema has no mutation root:
+            // the name convention answers only where no definition is.
             assertThat(dsl.select(GRAPHQL_ROOT_OPERATION.OPERATION, GRAPHQL_ROOT_OPERATION.TYPE_NAME,
                         GRAPHQL_ROOT_OPERATION.SOURCE_NAME)
                     .from(GRAPHQL_ROOT_OPERATION)
                     .where(GRAPHQL_ROOT_OPERATION.GRAPH_NAME.eq(graph))
                     .fetch(row -> tuple(row.value1(), row.value2(), row.value3() == null)))
-                .containsExactlyInAnyOrder(
-                    tuple("QUERY", "Root", false),
-                    tuple("MUTATION", "Mutation", true));
+                .containsExactly(tuple("QUERY", "Root", false));
         });
     }
 

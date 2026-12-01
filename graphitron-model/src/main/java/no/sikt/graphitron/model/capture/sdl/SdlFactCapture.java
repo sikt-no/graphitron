@@ -19,7 +19,6 @@ import graphql.language.ListType;
 import graphql.language.Node;
 import graphql.language.NonNullType;
 import graphql.language.ObjectTypeDefinition;
-import graphql.language.OperationTypeDefinition;
 import graphql.language.ScalarTypeDefinition;
 import graphql.language.SourceLocation;
 import graphql.language.Type;
@@ -42,7 +41,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -56,7 +54,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_ENUM_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_IMPLEMENTS_INTERFACE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_UNION_MEMBER;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE_DECLARATION;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
@@ -264,13 +261,10 @@ public final class SdlFactCapture {
     // ---------------------------------------------------------------- the schema definition
 
     /**
-     * Records the root-operation bindings and the schema definition's own directive applications
-     * ({@code @link}, the federation opt-in, lives here). The base definition and every schema
-     * extension contribute; a re-binding of one operation cannot reach capture, since the registry
-     * rejects it at parse. A document with no schema definition binds its roots by the name
-     * convention, and those bindings are rows too, with all three position columns null exactly as
-     * the relation's comments state: the relation is total over the effective roots, which is what
-     * lets the reachability derivation seed from it without re-deriving the convention.
+     * Records the schema definition's own directive applications ({@code @link}, the federation
+     * opt-in, lives here). The base definition and every schema extension contribute. Which type
+     * answers each operation is not this walk's: {@code graphql_root_operation} is written from the
+     * entry relations by {@link no.sikt.graphitron.model.capture.document.GraphQLAstCapture}.
      */
     private void captureSchema() {
         var definitions = new ArrayList<Node<?>>();
@@ -279,15 +273,6 @@ public final class SdlFactCapture {
 
         var ordinals = new LinkedHashMap<String, Integer>();
         for (Node<?> definition : definitions) {
-            List<OperationTypeDefinition> operations = definition instanceof graphql.language.SchemaDefinition schema
-                ? schema.getOperationTypeDefinitions()
-                : ((graphql.language.SchemaExtensionDefinition) definition).getOperationTypeDefinitions();
-            for (OperationTypeDefinition operation : operations) {
-                String slot = operation.getName().toUpperCase(Locale.ROOT);
-                if (!sink.claim(GRAPHQL_ROOT_OPERATION, slot)) {
-                    continue;
-                }
-            }
             List<Directive> directives = definition instanceof graphql.language.SchemaDefinition schema
                 ? schema.getDirectives()
                 : ((graphql.language.SchemaExtensionDefinition) definition).getDirectives();
@@ -304,32 +289,6 @@ public final class SdlFactCapture {
                         continue;
                     }
                 }
-            }
-        }
-        if (registry.schemaDefinition().isEmpty()) {
-            captureConventionRoots();
-        }
-    }
-
-    /**
-     * The name-convention arm of {@link #captureSchema}: with no schema definition, an object
-     * type named for an operation is that operation's root. Runs after the explicit bindings (a
-     * schema extension may bind an operation even without a base definition, and the claim guard
-     * keeps the spelled binding); the row's positions are null because no SDL line spells the
-     * binding.
-     */
-    private void captureConventionRoots() {
-        for (String operation : List.of("QUERY", "MUTATION", "SUBSCRIPTION")) {
-            String typeName = switch (operation) {
-                case "QUERY" -> "Query";
-                case "MUTATION" -> "Mutation";
-                default -> "Subscription";
-            };
-            if (registry.getTypeOrNull(typeName, ObjectTypeDefinition.class) == null) {
-                continue;
-            }
-            if (!sink.claim(GRAPHQL_ROOT_OPERATION, operation)) {
-                continue;
             }
         }
     }

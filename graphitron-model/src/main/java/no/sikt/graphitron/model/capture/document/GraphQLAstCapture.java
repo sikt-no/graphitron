@@ -28,6 +28,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_FIELD_DEFINITION_ENTRY
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_IMPLEMENTS_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_INPUT_FIELD_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_OPERATION_TYPE_DEFINITION_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_SCHEMA_DEFINITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TOUCHED_COORDINATE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_UNION_MEMBER_ENTRY;
@@ -1115,9 +1116,12 @@ public final class GraphQLAstCapture {
      * Which type answers each operation, written or assumed.
      *
      * <p>One statement over both arms, ranked, rather than two with the second checking what the
-     * first left. A {@code schema} block binds an operation outright and that binding wins; where no
-     * block spells one, an object type named for the operation is that operation's root by the
-     * specification's own convention. Making the spelled arm sort first says exactly that, and says
+     * first left. A {@code schema} block binds an operation outright and that binding wins. Only where
+     * the documents write no schema definition does an object type named for the operation become
+     * that operation's root, by the specification's own convention: a written definition states the
+     * schema's roots, so an operation it leaves out has none, whatever a type is called. A schema
+     * extension is no definition, so beside one alone the convention still answers what the extension
+     * does not bind. Making the spelled arm sort first says exactly that, and says
      * it without either statement reading what the other wrote: a guard that queries the table it is
      * inserting into is correct only while the statements run in one order, and nothing in the
      * relation records that they did.
@@ -1147,7 +1151,9 @@ public final class GraphQLAstCapture {
             .and(upper(o.OPERATION).in(CONVENTION_ROOTS.keySet()));
 
         // The convention's own arm: a declared object type whose name is the operation's, carrying
-        // no position because no line spells the binding, and sorting after anything spelled.
+        // no position because no line spells the binding, and sorting after anything spelled. It
+        // answers only in a graph whose documents write no schema definition.
+        var sd = GRAPHQL_AST_SCHEMA_DEFINITION_ENTRY;
         var byConvention = dsl
             .select(operationOf(d.NAME).as(OPERATION), d.NAME, castNull(t.SOURCE_NAME),
                 castNull(t.SOURCE_LINE), castNull(t.SOURCE_COLUMN), inline(1).as(PRECEDENCE),
@@ -1155,7 +1161,10 @@ public final class GraphQLAstCapture {
             .from(d).join(s).on(s.SOURCE_NAME.eq(d.SOURCE_NAME))
             .where(d.GRAPH_NAME.eq(graph))
             .and(d.KIND.eq(inline("OBJECT")))
-            .and(d.NAME.in(CONVENTION_ROOTS.values()));
+            .and(d.NAME.in(CONVENTION_ROOTS.values()))
+            .andNotExists(selectOne().from(sd)
+                .where(sd.GRAPH_NAME.eq(graph))
+                .and(sd.IS_EXTENSION.isFalse()));
 
         var candidates = spelled.unionAll(byConvention).asTable("candidates");
         var ranked = dsl

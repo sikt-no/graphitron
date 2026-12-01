@@ -17188,7 +17188,7 @@ INSERT INTO meta_relation VALUES
   ('graphql_root_operation', 'root-operation', 'graphql-ast',
    'The schema binds a root operation to a type: one row per operation it names.',
    'For example schema { query: Query mutation: Mutation } is two rows, (QUERY, Query) and (MUTATION, Mutation).',
-   'These rows are the seeds the reachability derivation grows from. The binding is an author-spelled reference, so its dangling case mints a located diagnostic, and the position columns are what it locates from. A double binding cannot reach capture: a schema extension re-binding an operation throws at parse.'),
+   'Where the documents write no schema definition, an object type named Query, Mutation or Subscription is that operation''s root by the specification''s convention; where they write one, it states every root, and schema { query: Query } beside a type Mutation has no mutation root. These rows are the seeds the reachability derivation grows from. The binding is an author-spelled reference, so its dangling case mints a located diagnostic, and the position columns are what it locates from. A double binding cannot reach capture: a schema extension re-binding an operation throws at parse.'),
   ('graphql_directive', 'directive-name', 'graphql-ast',
    'A directive is defined: whether it repeats, its description and the site that declared it.',
    'For example directive @paged repeatable on FIELD_DEFINITION is the row (paged) with repeatable true.',
