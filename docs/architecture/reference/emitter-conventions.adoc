@@ -20,6 +20,16 @@ that is renamed or changes its signature fails the build or the classify-time ch
 resolving to null on a request. This holds for the values graphitron generates as much as for the
 consumer's own classes.
 
+The code graphitron generates is clear, easy to find and read, and quick for javac to compile (Alf,
+2026-12-01: "The code we generate should be clear and easy to discover and read. It should also
+be fast for Java to compile."). So every field's fetcher is a `public static` method on its type's
+`<TypeName>Fetchers` class, and its registration names that method and nothing else: the fetcher
+of `Query.films` is `QueryFetchers.films`, where a consumer looks for it (Alf, 2026-12-01). This
+holds for every emitter, those reading the store included, and for every type: a connection type,
+its edge type, the shared `PageInfo` and each facets and facet value type have a
+`<TypeName>Fetchers` of their own. No fetcher is a lambda inside a registration, a method on a
+class shared by several types, or graphql-java's `PropertyDataFetcher`.
+
 A connection's `PageInfo` is one generated class shared by every connection, and each facets type
 and facet value type has a generated class of its own, their fields registered like any other (Alf,
 2026-11-11): what a connection hands its `pageInfo` and facets fields is an instance of one of them,
