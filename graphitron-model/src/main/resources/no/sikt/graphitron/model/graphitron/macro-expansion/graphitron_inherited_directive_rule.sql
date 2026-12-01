@@ -29,13 +29,11 @@ SELECT p.graph_name, p.type_name, 'tag' AS directive_name,
                                                       AND d.coordinate = mc.coordinate
                                                       AND d.directive_name = 'tag'
                                                       AND d.value_sdl = b.value_sdl))) AS INT) AS ordinal,
-       p.value_sdl,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       p.value_sdl
   FROM placed p
  WHERE p.graph_name = ?1
 UNION ALL
 -- @shareable where any carrier is.
-SELECT DISTINCT d.graph_name, d.type_name, 'shareable', 0, CAST(NULL AS VARCHAR),
-       CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT DISTINCT d.graph_name, d.type_name, 'shareable', 0, CAST(NULL AS VARCHAR)
   FROM graphitron_carrier_directive d
  WHERE d.graph_name = ?1 AND (d.directive_name = 'shareable')

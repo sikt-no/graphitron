@@ -1,8 +1,7 @@
 SELECT b.graph_name, b.type_name, b.field_name, b.coordinate, b.connection_name,
        b.connection_name || 'Edge' AS edge_name, b.element_type, b.item_sdl, b.item_non_null, b.non_null, b.ordinal,
        b.description, b.default_first_value, b.argument_count,
-       b.source_name, b.source_line, b.source_column,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       b.source_name, b.source_line, b.source_column
   FROM (SELECT ca.graph_name, fe.type_name, fe.field_name, ca.coordinate,
                COALESCE(NULLIF(c.connection_name, ''),
                         fe.type_name || UPPER(SUBSTRING(fe.field_name FROM 1 FOR 1))

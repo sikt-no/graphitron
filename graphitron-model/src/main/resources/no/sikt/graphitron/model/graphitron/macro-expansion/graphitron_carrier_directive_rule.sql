@@ -9,8 +9,7 @@ WITH carried (graph_name, coordinate, directive_name, ordinal, value_sdl) AS (
   UNION ALL
   SELECT c.graph_name, c.coordinate, 'tag', c.ordinal, c.value_sdl
     FROM graphitron_configured_tag c)
-SELECT m.graph_name, m.type_name, m.coordinate, c.directive_name, c.ordinal, c.value_sdl,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT m.graph_name, m.type_name, m.coordinate, c.directive_name, c.ordinal, c.value_sdl
   FROM graphitron_minted_coinage m
   -- The minted types as this stage stored them before running the rule, so a type an author
   -- declared, or one the applications disagree about, inherits nothing.

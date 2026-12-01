@@ -3,8 +3,7 @@
 -- The arms of its union are bracketed as a balanced tree, about log2 n deep rather than one level
 -- an arm: one SELECT DISTINCT reads every mint arm, and H2 keeps a parsed copy of a union at every level of its nesting.
 SELECT DISTINCT graph_name, type_name, field_name, carrier_coordinate, arm, position, ordinal,
-       type_sdl, named_type, non_null, list_depth, item_non_null, description,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       type_sdl, named_type, non_null, list_depth, item_non_null, description
   FROM (
         (
         (

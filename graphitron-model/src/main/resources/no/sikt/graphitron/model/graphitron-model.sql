@@ -3698,7 +3698,6 @@ CREATE TABLE graphitron_minted_conflict (
   coordinate   VARCHAR NOT NULL,
   element_kind VARCHAR NOT NULL,
   variants     INT     NOT NULL,
-  touched_at   TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   CHECK (element_kind IN ('NAMED_TYPE', 'FIELD', 'FIELD_ARGUMENT')),
@@ -3709,7 +3708,6 @@ COMMENT ON COLUMN graphitron_minted_conflict.graph_name IS 'the owning graph''s 
 COMMENT ON COLUMN graphitron_minted_conflict.coordinate IS 'the contested coordinate, spelled as graphitron_element spells one. No foreign key there, and the absence is the fact: a contested coordinate is exactly the one the anchor declined to hold, so a key into the anchor could never be satisfied by a row of this relation. Never withheld silently: each carrier coining it draws MINTED_NAME_CONTESTED naming it';
 COMMENT ON COLUMN graphitron_minted_conflict.element_kind IS 'which kind of schema element the contested coordinate names, which is also which minted relation a reader joins to see what each application would have written. Three of the four the emitted family holds, an input field being minted by nothing today';
 COMMENT ON COLUMN graphitron_minted_conflict.variants IS 'how many distinct readings were minted here, always at least two, which the CHECK holds: at a type the arms that coin it, at a field or an argument its distinct payloads. A count of readings and not of applications: two carriers minting one coordinate the same way are no conflict and draw no row, and three carriers holding two opinions between them are two. Carried rather than left to a reader''s own count, on graphitron_spelled_table.candidates'' terms, so a message can say how many ways the schema disagrees with itself';
-COMMENT ON COLUMN graphitron_minted_conflict.touched_at IS 'when the reading that last found this conflict ran: the mark the sweep reads, so a conflict an edit resolved stops being a row';
 
 -- ---- supertypes over the directive families ----------------------------------------
 -- Where one fact is authored at several kinds of site, the relations here are that fact, written
@@ -3768,7 +3766,6 @@ CREATE TABLE graphitron_connection_carrier (
   source_name         VARCHAR   NOT NULL,
   source_line         INT       NOT NULL,
   source_column       INT       NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   -- The field the author wrote, which a carrier stops being when the document drops it.
   FOREIGN KEY (graph_name, type_name, field_name)
@@ -3793,7 +3790,6 @@ COMMENT ON COLUMN graphitron_connection_carrier.argument_count IS 'how many argu
 COMMENT ON COLUMN graphitron_connection_carrier.source_name IS 'the document the application was written in, carried so a reader can say which application minted a name';
 COMMENT ON COLUMN graphitron_connection_carrier.source_line IS 'the application''s line, on source_name''s terms';
 COMMENT ON COLUMN graphitron_connection_carrier.source_column IS 'the application''s column, on source_name''s terms';
-COMMENT ON COLUMN graphitron_connection_carrier.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 CREATE INDEX graphitron_connection_carrier_coordinate_ix
   ON graphitron_connection_carrier (graph_name, coordinate);
 COMMENT ON INDEX graphitron_connection_carrier_coordinate_ix IS 'A minted name''s candidate rows name the carrier that coined it by its coordinate, and the contested-name defect reaches the carrier''s @asConnection position through it, which the primary key, the type and field names, does not serve.';
@@ -3902,7 +3898,6 @@ CREATE TABLE graphitron_facet_binding (
   source_name     VARCHAR   NOT NULL,
   source_line     INT       NOT NULL,
   source_column   INT       NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE
 );
@@ -3918,7 +3913,6 @@ COMMENT ON COLUMN graphitron_facet_binding.reference_bound IS 'whether a @refere
 COMMENT ON COLUMN graphitron_facet_binding.source_name IS 'the @asFacet application''s own file; the position a diagnostic would carry';
 COMMENT ON COLUMN graphitron_facet_binding.source_line IS 'source line of the application, 1-based';
 COMMENT ON COLUMN graphitron_facet_binding.source_column IS 'source column of the application, 1-based';
-COMMENT ON COLUMN graphitron_facet_binding.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_connection_facet (
   graph_name           VARCHAR   NOT NULL,
@@ -3936,7 +3930,6 @@ CREATE TABLE graphitron_connection_facet (
   source_name          VARCHAR   NOT NULL,
   source_line          INT       NOT NULL,
   source_column        INT       NOT NULL,
-  touched_at           TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name, position),
   -- One facet per name a carrier surfaces.
   UNIQUE (graph_name, type_name, field_name, facet_field_name),
@@ -3960,7 +3953,6 @@ COMMENT ON COLUMN graphitron_connection_facet.bucket_type_name IS 'the bucket ty
 COMMENT ON COLUMN graphitron_connection_facet.source_name IS 'the @asFacet application''s own file, carried from graphitron_facet_binding: a diagnostic about a facet points at the application and not at the carrier that consumes it';
 COMMENT ON COLUMN graphitron_connection_facet.source_line IS 'source line of the application, 1-based';
 COMMENT ON COLUMN graphitron_connection_facet.source_column IS 'source column of the application, 1-based';
-COMMENT ON COLUMN graphitron_connection_facet.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_type_minted_candidate (
   graph_name         VARCHAR   NOT NULL,
@@ -3969,7 +3961,6 @@ CREATE TABLE graphitron_type_minted_candidate (
   carrier_coordinate VARCHAR   NOT NULL,
   arm                VARCHAR   NOT NULL,
   description        VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, carrier_coordinate, arm),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   CHECK (arm IN ('CONNECTION', 'EDGE', 'PAGE_INFO', 'FACETS', 'BUCKET'))
@@ -3981,13 +3972,11 @@ COMMENT ON COLUMN graphitron_type_minted_candidate.coordinate IS 'the minted typ
 COMMENT ON COLUMN graphitron_type_minted_candidate.carrier_coordinate IS 'the carrier whose application the arm read, on graphitron_connection_carrier.coordinate''s terms: the application that coins the type, which graphitron_minted_coinage carries';
 COMMENT ON COLUMN graphitron_type_minted_candidate.arm IS 'which of the carrier''s types this row states: CONNECTION, EDGE, PAGE_INFO, FACETS for the container its facets surface through, or BUCKET for one facet''s value type. In the key because one carrier can coin one name through two arms';
 COMMENT ON COLUMN graphitron_type_minted_candidate.description IS 'the docstring the arm writes, a property of the arm rather than of the carrier; two of these differing at one name are a disagreement';
-COMMENT ON COLUMN graphitron_type_minted_candidate.touched_at IS 'when the reading that last found this row ran: the mark the sweep reads, so a row still stated survives a reading and one no longer stated goes';
 
 CREATE TABLE graphitron_minted_coinage (
   graph_name     VARCHAR NOT NULL,
   type_name      VARCHAR NOT NULL,
   coordinate     VARCHAR NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
@@ -3995,7 +3984,6 @@ COMMENT ON TABLE graphitron_minted_coinage IS 'Which coordinate coined each type
 COMMENT ON COLUMN graphitron_minted_coinage.graph_name IS 'the owning graph''''s partition, carried from the carrier';
 COMMENT ON COLUMN graphitron_minted_coinage.type_name IS 'the minted type''''s name; not unique here, one name being coinable by several applications';
 COMMENT ON COLUMN graphitron_minted_coinage.coordinate IS 'the application that coined it, spelled as graphitron_element spells one; with the name above, the grain';
-COMMENT ON COLUMN graphitron_minted_coinage.touched_at IS 'when the reading that last found this coinage ran: the mark the sweep reads, so a coinage still made survives a reading and one no longer made goes';
 
 CREATE TABLE graphitron_type_minted (
   graph_name VARCHAR NOT NULL,
@@ -4109,7 +4097,6 @@ CREATE TABLE graphitron_field_minted_candidate (
   item_non_null      BOOLEAN,
   description        VARCHAR,
   rewrite            BOOLEAN   GENERATED ALWAYS AS (arm = 'CARRIER') NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name, carrier_coordinate, arm),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (position) REFERENCES graphitron_connection_position (position),
@@ -4133,7 +4120,6 @@ COMMENT ON COLUMN graphitron_field_minted_candidate.list_depth IS 'how many list
 COMMENT ON COLUMN graphitron_field_minted_candidate.item_non_null IS 'whether a list''s items are non-null, and nothing where it is not a list';
 COMMENT ON COLUMN graphitron_field_minted_candidate.description IS 'the docstring the arm writes, or the carrier''s own on the rewrite, which may be none';
 COMMENT ON COLUMN graphitron_field_minted_candidate.rewrite IS 'whether this row restates a field the author wrote rather than adding one, which is the CARRIER arm and nothing else. Generated from arm, so nothing writes it';
-COMMENT ON COLUMN graphitron_field_minted_candidate.touched_at IS 'when the reading that last found this row ran: the mark the sweep reads, so a row still stated survives a reading and one no longer stated goes';
 
 CREATE VIEW graphitron_field_minted (graph_name, type_name, field_name, coordinate, ordinal,
                                      type_sdl, named_type, non_null, list_depth, item_non_null,
@@ -4259,7 +4245,6 @@ CREATE TABLE graphitron_argument_minted_candidate (
   list_depth        INT       NOT NULL,
   item_non_null     BOOLEAN,
   default_value_sdl VARCHAR,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name, argument_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
@@ -4276,7 +4261,6 @@ COMMENT ON COLUMN graphitron_argument_minted_candidate.non_null IS 'whether the 
 COMMENT ON COLUMN graphitron_argument_minted_candidate.list_depth IS 'how many list wrappers the expression has';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.item_non_null IS 'whether a list''s items are non-null, and nothing where it is not a list';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.default_value_sdl IS 'the default the arm writes: the page size on first, nothing on after';
-COMMENT ON COLUMN graphitron_argument_minted_candidate.touched_at IS 'when the reading that last found this row ran: the mark the sweep reads, so a row still stated survives a reading and one no longer stated goes';
 CREATE INDEX graphitron_field_minted_candidate_coordinate_ix
   ON graphitron_field_minted_candidate (graph_name, coordinate);
 COMMENT ON INDEX graphitron_field_minted_candidate_coordinate_ix IS 'The contested-name defect holds a contested field coordinate and asks for the carriers that state it, which the primary key, leading with the type and field names, does not serve.';
@@ -6922,7 +6906,6 @@ CREATE TABLE graphitron_configured_tag (
   coordinate     VARCHAR NOT NULL,
   ordinal        INT NOT NULL,
   value_sdl      VARCHAR NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, ordinal),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
@@ -6931,7 +6914,6 @@ COMMENT ON COLUMN graphitron_configured_tag.graph_name IS 'the owning graph''s p
 COMMENT ON COLUMN graphitron_configured_tag.coordinate IS 'the element the tag is applied to: a field, an input field, an argument, an enum value, or a union';
 COMMENT ON COLUMN graphitron_configured_tag.ordinal IS 'after every authored @tag at the coordinate, in declaration-site order where a union takes several';
 COMMENT ON COLUMN graphitron_configured_tag.value_sdl IS 'the tag as the name: argument an author would have written';
-COMMENT ON COLUMN graphitron_configured_tag.touched_at IS 'when the reading that last found this tag ran: the mark the sweep reads, so a tag still applied survives a reading and one no longer applied goes';
 
 CREATE VIEW graphitron_directive_application_configured
   (graph_name, coordinate, directive_name, ordinal, origin,
@@ -6956,7 +6938,6 @@ CREATE TABLE graphitron_carrier_directive (
   directive_name VARCHAR NOT NULL,
   ordinal        INT NOT NULL,
   value_sdl      VARCHAR,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, coordinate, directive_name, ordinal),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
@@ -6967,7 +6948,6 @@ COMMENT ON COLUMN graphitron_carrier_directive.coordinate IS 'the carrier field'
 COMMENT ON COLUMN graphitron_carrier_directive.directive_name IS 'tag or shareable';
 COMMENT ON COLUMN graphitron_carrier_directive.ordinal IS 'the application''s order on the carrier';
 COMMENT ON COLUMN graphitron_carrier_directive.value_sdl IS 'the tag''s name: argument as SDL; NULL on @shareable, which takes none';
-COMMENT ON COLUMN graphitron_carrier_directive.touched_at IS 'when the reading that last found this directive on this carrier ran: the mark the sweep reads, so one still carried survives a reading and one no longer carried goes';
 
 CREATE TABLE graphitron_inherited_directive (
   graph_name     VARCHAR   NOT NULL,
@@ -6975,7 +6955,6 @@ CREATE TABLE graphitron_inherited_directive (
   directive_name VARCHAR   NOT NULL,
   ordinal        INT       NOT NULL,
   value_sdl      VARCHAR,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, directive_name, ordinal),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
   CHECK (directive_name IN ('tag', 'shareable'))
@@ -6986,7 +6965,6 @@ COMMENT ON COLUMN graphitron_inherited_directive.type_name IS 'the minted type t
 COMMENT ON COLUMN graphitron_inherited_directive.directive_name IS 'tag or shareable';
 COMMENT ON COLUMN graphitron_inherited_directive.ordinal IS 'a tag''s position in the first carrier''s order, the first carrier being the least coordinate; zero on @shareable';
 COMMENT ON COLUMN graphitron_inherited_directive.value_sdl IS 'the tag''s name: argument as SDL; NULL on @shareable';
-COMMENT ON COLUMN graphitron_inherited_directive.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_minted_key (
   graph_name  VARCHAR NOT NULL,
@@ -7343,7 +7321,6 @@ CREATE TABLE graphitron_type_member (
   member_type_name VARCHAR   NOT NULL,
   member_kind      VARCHAR   NOT NULL,
   position         INT       NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, container_name, member_type_name),
   -- Both ends are types of the kinds that can stand there, held by the supertype's own key.
   FOREIGN KEY (graph_name, container_name, container_kind)
@@ -7360,7 +7337,6 @@ COMMENT ON COLUMN graphitron_type_member.container_kind IS 'UNION or INTERFACE, 
 COMMENT ON COLUMN graphitron_type_member.member_type_name IS 'the type the container admits: a union''s listed member, or a type implementing the interface';
 COMMENT ON COLUMN graphitron_type_member.member_kind IS 'OBJECT, or INTERFACE for an interface implementing another, pinned as the container''s kind is';
 COMMENT ON COLUMN graphitron_type_member.position IS 'the member''s place as its declaration states it: in the union''s list, or the interface''s place in the implementing type''s list, as graphql_union_member and graphql_implements_interface number them';
-COMMENT ON COLUMN graphitron_type_member.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 CREATE INDEX graphitron_type_member_member_ix ON graphitron_type_member (graph_name, member_type_name);
 COMMENT ON INDEX graphitron_type_member_member_ix IS 'A reader holding a type asks which unions and interfaces admit it, and the primary key, which leads with the container, serves none of that: graphitron_producer_candidate''s rule lands a bound member on each polymorphic type it belongs to.';
 
@@ -7410,7 +7386,6 @@ CREATE TABLE graphitron_scalar_class (
   kind       VARCHAR   NOT NULL,
   java_class VARCHAR   NOT NULL,
   source     VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   -- A scalar, held there by the supertype's own key; a type that stops being one takes its class.
   FOREIGN KEY (graph_name, type_name, kind)
@@ -7424,7 +7399,6 @@ COMMENT ON COLUMN graphitron_scalar_class.type_name IS 'the scalar; with the gra
 COMMENT ON COLUMN graphitron_scalar_class.kind IS 'SCALAR, pinned so the foreign key holds the row to a type of that kind';
 COMMENT ON COLUMN graphitron_scalar_class.java_class IS 'the fully-qualified class graphql-java delivers a value as, boxed: a built-in''s by graphql-java''s own coercing, a @scalarType scalar''s by the constant it names among the graph''s classpath entries, and a @generatedScalar scalar''s java.lang.String, which is what every generated scalar is on the wire; the record a generated value is decoded into is the emitter''s, not this column''s. Whether a parameter of a primitive or another type accepts it is the reader''s question, not this column''s';
 COMMENT ON COLUMN graphitron_scalar_class.source IS 'which source answered: BUILT_IN for the specification''s five, SCALAR_TYPE for a @scalarType constant, GENERATED for a @generatedScalar, whose kind is its graphitron_ast_generated_scalar_entry row. A scalar carrying both directives has no row, the two claims on it being the defect rather than a pick of one';
-COMMENT ON COLUMN graphitron_scalar_class.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 -- A reader holding a parameter's type asks whether any scalar arrives as it.
 CREATE INDEX graphitron_scalar_class_java_ix ON graphitron_scalar_class (graph_name, java_class);
 
@@ -7540,7 +7514,6 @@ CREATE TABLE graphitron_edge (
   type_name      VARCHAR   NOT NULL,
   kind           VARCHAR   NOT NULL,
   item_type_name VARCHAR   NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   -- An edge is an object type, held there by the supertype's own key.
   FOREIGN KEY (graph_name, type_name, kind)
@@ -7554,14 +7527,12 @@ COMMENT ON COLUMN graphitron_edge.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_edge.type_name IS 'the edge type, an OBJECT some connection''s edges field names; with the graph, the grain';
 COMMENT ON COLUMN graphitron_edge.kind IS 'always OBJECT, pinned so the foreign key holds the edge to an object type';
 COMMENT ON COLUMN graphitron_edge.item_type_name IS 'the type the edge carries, read off its node field''s named type with its wrappers stripped. A name and not a binding: whether the item is bound to a table is graphitron_tabletype''s answer';
-COMMENT ON COLUMN graphitron_edge.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts, so a type that stopped being an edge leaves';
 
 CREATE TABLE graphitron_connection (
   graph_name     VARCHAR   NOT NULL,
   type_name      VARCHAR   NOT NULL,
   kind           VARCHAR   NOT NULL,
   edge_type_name VARCHAR   NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   -- A connection is an object type, held there by the supertype's own key.
   FOREIGN KEY (graph_name, type_name, kind)
@@ -7576,14 +7547,12 @@ COMMENT ON COLUMN graphitron_connection.graph_name IS 'the owning graph''s parti
 COMMENT ON COLUMN graphitron_connection.type_name IS 'the connection type itself, the wrapper a field returns; with the graph, the grain';
 COMMENT ON COLUMN graphitron_connection.kind IS 'always OBJECT, pinned so the foreign key holds the connection to an object type';
 COMMENT ON COLUMN graphitron_connection.edge_type_name IS 'the edge type its edges field names, a graphitron_edge row, whose item is what the connection pages';
-COMMENT ON COLUMN graphitron_connection.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts, so a type that stopped being a connection leaves';
 
 CREATE TABLE graphitron_field_position (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
   field_name VARCHAR   NOT NULL,
   position   VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   -- A type fills a position once.
   UNIQUE (graph_name, type_name, position),
@@ -7596,7 +7565,6 @@ COMMENT ON COLUMN graphitron_field_position.graph_name IS 'the owning graph''s p
 COMMENT ON COLUMN graphitron_field_position.type_name IS 'the connection, edge or page info type declaring the field';
 COMMENT ON COLUMN graphitron_field_position.field_name IS 'the field; with the graph and the type, the grain';
 COMMENT ON COLUMN graphitron_field_position.position IS 'the position it fills, a graphitron_connection_position row of the role its type plays';
-COMMENT ON COLUMN graphitron_field_position.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts, so a field that stopped filling a position leaves';
 
 -- graphitron_field_target is declared ahead of the connections, so the reference from a wrapper to
 -- the connection it names is added here: a field's wrapper is a recognised connection or nothing.

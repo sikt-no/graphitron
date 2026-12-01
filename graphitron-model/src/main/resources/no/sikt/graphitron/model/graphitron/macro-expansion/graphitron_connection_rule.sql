@@ -1,5 +1,4 @@
-SELECT c.graph_name, c.type_name, c.kind, e.named_type AS edge_type_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT c.graph_name, c.type_name, c.kind, e.named_type AS edge_type_name
   FROM graphitron_type c
   JOIN graphitron_field e
     ON e.graph_name = c.graph_name AND e.type_name = c.type_name AND e.field_name = 'edges'

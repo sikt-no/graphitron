@@ -1,6 +1,5 @@
 -- From the connection down, each step a key probe; an edge two connections share is one row.
-SELECT DISTINCT et.graph_name, et.type_name, et.kind, n.named_type AS item_type_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT DISTINCT et.graph_name, et.type_name, et.kind, n.named_type AS item_type_name
   FROM graphitron_type c
   JOIN graphitron_field e
     ON e.graph_name = c.graph_name AND e.type_name = c.type_name AND e.field_name = 'edges'

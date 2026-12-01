@@ -2,8 +2,7 @@
 -- coerce differently, and nothing says which the generator is handed. A scalar carrying both
 -- @scalarType and @generatedScalar has no class either: each arm stands aside where the other
 -- directive is applied, so neither is silently picked and the two claims are the defect.
-SELECT graph_name, type_name, 'SCALAR' AS kind, MIN(java_class) AS java_class, MIN(source) AS source,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT graph_name, type_name, 'SCALAR' AS kind, MIN(java_class) AS java_class, MIN(source) AS source
   FROM (SELECT t.graph_name, t.type_name, b.java_class, 'BUILT_IN' AS source
           FROM graphitron_type t
           JOIN (VALUES ('ID', 'java.lang.String'), ('String', 'java.lang.String'),

@@ -113,14 +113,14 @@ public final class MacroExpansion {
     /**
      * Derives the graph's element anchors; see the class javadoc.
      *
-     * <p>{@code touchedAt} is the reading's own instant, stamped on every row and the thing its
-     * sweep tells readings apart by. It is the caller's rather than this method's, on every
+     * <p>{@code touchedAt} is the reading's own instant, stamped on every element row and the thing
+     * their sweep tells readings apart by; the relations {@code store} stages carry none. It is the caller's rather than this method's, on every
      * gatherer's terms: two readings sharing one could not tell each other's rows apart, so what
      * the second stopped finding would stay.
      */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         // The carriers first, since every minted arm and the authored fields read them.
-        store(dsl, graphName, touchedAt, GRAPHITRON_CONNECTION_CARRIER, "graphitron_connection_carrier_rule",
+        store(dsl, graphName, GRAPHITRON_CONNECTION_CARRIER, "graphitron_connection_carrier_rule",
             GRAPHITRON_CONNECTION_CARRIER.GRAPH_NAME, GRAPHITRON_CONNECTION_CARRIER.TYPE_NAME,
             GRAPHITRON_CONNECTION_CARRIER.FIELD_NAME, GRAPHITRON_CONNECTION_CARRIER.COORDINATE,
             GRAPHITRON_CONNECTION_CARRIER.CONNECTION_NAME, GRAPHITRON_CONNECTION_CARRIER.EDGE_NAME,
@@ -131,14 +131,14 @@ public final class MacroExpansion {
             GRAPHITRON_CONNECTION_CARRIER.SOURCE_NAME, GRAPHITRON_CONNECTION_CARRIER.SOURCE_LINE,
             GRAPHITRON_CONNECTION_CARRIER.SOURCE_COLUMN);
         // The facets each carrier surfaces, which the facet mint reads: the applications, then the carriers'.
-        store(dsl, graphName, touchedAt, GRAPHITRON_FACET_BINDING, "graphitron_facet_binding_rule",
+        store(dsl, graphName, GRAPHITRON_FACET_BINDING, "graphitron_facet_binding_rule",
             GRAPHITRON_FACET_BINDING.GRAPH_NAME, GRAPHITRON_FACET_BINDING.TYPE_NAME,
             GRAPHITRON_FACET_BINDING.FIELD_NAME, GRAPHITRON_FACET_BINDING.ORDINAL,
             GRAPHITRON_FACET_BINDING.COLUMN_NAME, GRAPHITRON_FACET_BINDING.VALUE_TYPE_NAME,
             GRAPHITRON_FACET_BINDING.VALUE_NULLABLE, GRAPHITRON_FACET_BINDING.REFERENCE_BOUND,
             GRAPHITRON_FACET_BINDING.SOURCE_NAME, GRAPHITRON_FACET_BINDING.SOURCE_LINE,
             GRAPHITRON_FACET_BINDING.SOURCE_COLUMN);
-        store(dsl, graphName, touchedAt, GRAPHITRON_CONNECTION_FACET, "graphitron_connection_facet_rule",
+        store(dsl, graphName, GRAPHITRON_CONNECTION_FACET, "graphitron_connection_facet_rule",
             GRAPHITRON_CONNECTION_FACET.GRAPH_NAME, GRAPHITRON_CONNECTION_FACET.TYPE_NAME,
             GRAPHITRON_CONNECTION_FACET.FIELD_NAME, GRAPHITRON_CONNECTION_FACET.POSITION,
             GRAPHITRON_CONNECTION_FACET.FILTER_ARGUMENT_NAME, GRAPHITRON_CONNECTION_FACET.FACET_TYPE_NAME,
@@ -147,12 +147,12 @@ public final class MacroExpansion {
             GRAPHITRON_CONNECTION_FACET.SOURCE_NAME, GRAPHITRON_CONNECTION_FACET.SOURCE_LINE,
             GRAPHITRON_CONNECTION_FACET.SOURCE_COLUMN);
         // What each arm of the mint states per carrier, which the conflicts and the sets read.
-        store(dsl, graphName, touchedAt, GRAPHITRON_TYPE_MINTED_CANDIDATE,
+        store(dsl, graphName, GRAPHITRON_TYPE_MINTED_CANDIDATE,
             "graphitron_type_minted_candidate_rule",
             GRAPHITRON_TYPE_MINTED_CANDIDATE.GRAPH_NAME, GRAPHITRON_TYPE_MINTED_CANDIDATE.TYPE_NAME,
             GRAPHITRON_TYPE_MINTED_CANDIDATE.CARRIER_COORDINATE, GRAPHITRON_TYPE_MINTED_CANDIDATE.ARM,
             GRAPHITRON_TYPE_MINTED_CANDIDATE.DESCRIPTION);
-        store(dsl, graphName, touchedAt, GRAPHITRON_FIELD_MINTED_CANDIDATE,
+        store(dsl, graphName, GRAPHITRON_FIELD_MINTED_CANDIDATE,
             "graphitron_field_minted_candidate_rule",
             GRAPHITRON_FIELD_MINTED_CANDIDATE.GRAPH_NAME, GRAPHITRON_FIELD_MINTED_CANDIDATE.TYPE_NAME,
             GRAPHITRON_FIELD_MINTED_CANDIDATE.FIELD_NAME,
@@ -161,7 +161,7 @@ public final class MacroExpansion {
             GRAPHITRON_FIELD_MINTED_CANDIDATE.TYPE_SDL, GRAPHITRON_FIELD_MINTED_CANDIDATE.NAMED_TYPE,
             GRAPHITRON_FIELD_MINTED_CANDIDATE.NON_NULL, GRAPHITRON_FIELD_MINTED_CANDIDATE.LIST_DEPTH,
             GRAPHITRON_FIELD_MINTED_CANDIDATE.ITEM_NON_NULL, GRAPHITRON_FIELD_MINTED_CANDIDATE.DESCRIPTION);
-        store(dsl, graphName, touchedAt, GRAPHITRON_ARGUMENT_MINTED_CANDIDATE,
+        store(dsl, graphName, GRAPHITRON_ARGUMENT_MINTED_CANDIDATE,
             "graphitron_argument_minted_candidate_rule",
             GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.GRAPH_NAME, GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.TYPE_NAME,
             GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.FIELD_NAME,
@@ -178,11 +178,11 @@ public final class MacroExpansion {
         // The members of each union and interface, the class each scalar arrives as and the
         // classes each input type may be handed to, which reads it, then the connection shape,
         // edges before the connections keyed into them.
-        store(dsl, graphName, touchedAt, GRAPHITRON_TYPE_MEMBER, "graphitron_type_member_rule",
+        store(dsl, graphName, GRAPHITRON_TYPE_MEMBER, "graphitron_type_member_rule",
             GRAPHITRON_TYPE_MEMBER.GRAPH_NAME, GRAPHITRON_TYPE_MEMBER.CONTAINER_NAME,
             GRAPHITRON_TYPE_MEMBER.CONTAINER_KIND, GRAPHITRON_TYPE_MEMBER.MEMBER_TYPE_NAME,
             GRAPHITRON_TYPE_MEMBER.MEMBER_KIND, GRAPHITRON_TYPE_MEMBER.POSITION);
-        store(dsl, graphName, touchedAt, GRAPHITRON_SCALAR_CLASS, "graphitron_scalar_class_rule",
+        store(dsl, graphName, GRAPHITRON_SCALAR_CLASS, "graphitron_scalar_class_rule",
             GRAPHITRON_SCALAR_CLASS.GRAPH_NAME, GRAPHITRON_SCALAR_CLASS.TYPE_NAME,
             GRAPHITRON_SCALAR_CLASS.KIND, GRAPHITRON_SCALAR_CLASS.JAVA_CLASS, GRAPHITRON_SCALAR_CLASS.SOURCE);
         arrivals(dsl, graphName, touchedAt);
@@ -197,13 +197,13 @@ public final class MacroExpansion {
      * these rules read by hand and wants the shape this stage writes from them.
      */
     public static void connectionShape(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        store(dsl, graphName, touchedAt, GRAPHITRON_EDGE, "graphitron_edge_rule",
+        store(dsl, graphName, GRAPHITRON_EDGE, "graphitron_edge_rule",
             GRAPHITRON_EDGE.GRAPH_NAME, GRAPHITRON_EDGE.TYPE_NAME, GRAPHITRON_EDGE.KIND,
             GRAPHITRON_EDGE.ITEM_TYPE_NAME);
-        store(dsl, graphName, touchedAt, GRAPHITRON_CONNECTION, "graphitron_connection_rule",
+        store(dsl, graphName, GRAPHITRON_CONNECTION, "graphitron_connection_rule",
             GRAPHITRON_CONNECTION.GRAPH_NAME, GRAPHITRON_CONNECTION.TYPE_NAME, GRAPHITRON_CONNECTION.KIND,
             GRAPHITRON_CONNECTION.EDGE_TYPE_NAME);
-        store(dsl, graphName, touchedAt, GRAPHITRON_FIELD_POSITION, "graphitron_field_position_rule",
+        store(dsl, graphName, GRAPHITRON_FIELD_POSITION, "graphitron_field_position_rule",
             GRAPHITRON_FIELD_POSITION.GRAPH_NAME, GRAPHITRON_FIELD_POSITION.TYPE_NAME,
             GRAPHITRON_FIELD_POSITION.FIELD_NAME, GRAPHITRON_FIELD_POSITION.POSITION);
     }
@@ -328,22 +328,22 @@ public final class MacroExpansion {
      * joined to it, and the directive grain below joins these to each other, so on a consumer schema
      * configuring thousands of tags left as views they cost the reading its directive anchor.
      *
-     * <p>Each is written from its rule, marked with the reading's instant and swept of the graph's
-     * rows carrying another, in the order the rules read each other: the carriers read the other two.
+     * <p>Each is staged from its rule, in the order the rules read each other: the carriers read the
+     * other two.
      */
     private static void federation(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        store(dsl, graphName, touchedAt, GRAPHITRON_CONFIGURED_TAG, "graphitron_configured_tag_rule",
+        store(dsl, graphName, GRAPHITRON_CONFIGURED_TAG, "graphitron_configured_tag_rule",
             GRAPHITRON_CONFIGURED_TAG.GRAPH_NAME, GRAPHITRON_CONFIGURED_TAG.COORDINATE,
             GRAPHITRON_CONFIGURED_TAG.ORDINAL, GRAPHITRON_CONFIGURED_TAG.VALUE_SDL);
-        store(dsl, graphName, touchedAt, GRAPHITRON_MINTED_COINAGE, "graphitron_minted_coinage_rule",
+        store(dsl, graphName, GRAPHITRON_MINTED_COINAGE, "graphitron_minted_coinage_rule",
             GRAPHITRON_MINTED_COINAGE.GRAPH_NAME, GRAPHITRON_MINTED_COINAGE.TYPE_NAME,
             GRAPHITRON_MINTED_COINAGE.COORDINATE);
-        store(dsl, graphName, touchedAt, GRAPHITRON_CARRIER_DIRECTIVE, "graphitron_carrier_directive_rule",
+        store(dsl, graphName, GRAPHITRON_CARRIER_DIRECTIVE, "graphitron_carrier_directive_rule",
             GRAPHITRON_CARRIER_DIRECTIVE.GRAPH_NAME, GRAPHITRON_CARRIER_DIRECTIVE.TYPE_NAME,
             GRAPHITRON_CARRIER_DIRECTIVE.COORDINATE, GRAPHITRON_CARRIER_DIRECTIVE.DIRECTIVE_NAME,
             GRAPHITRON_CARRIER_DIRECTIVE.ORDINAL, GRAPHITRON_CARRIER_DIRECTIVE.VALUE_SDL);
         // What each minted type inherits from the carriers just stored.
-        store(dsl, graphName, touchedAt, GRAPHITRON_INHERITED_DIRECTIVE,
+        store(dsl, graphName, GRAPHITRON_INHERITED_DIRECTIVE,
             "graphitron_inherited_directive_rule",
             GRAPHITRON_INHERITED_DIRECTIVE.GRAPH_NAME, GRAPHITRON_INHERITED_DIRECTIVE.TYPE_NAME,
             GRAPHITRON_INHERITED_DIRECTIVE.DIRECTIVE_NAME, GRAPHITRON_INHERITED_DIRECTIVE.ORDINAL,
@@ -355,23 +355,15 @@ public final class MacroExpansion {
     private static final String STAGE = "macro-expansion";
 
     /**
-     * One stored relation written from its rule: every row the rule answers for the graph merged on
-     * the target's primary key with the reading's instant, and the graph's rows carrying another
-     * instant swept. {@code columns} are the target's the rule states, every one but the mark and the
-     * columns the database generates, in the order the rule's select list names them.
+     * One stored relation written from its rule, staged: a row the rule answers again unchanged is
+     * not written, one it answers differently is updated, and the graph's rows it no longer answers
+     * go. {@code columns} are the target's the rule states, every one but the columns the database
+     * generates, in the order the rule's select list names them.
      */
-    private static void store(DSLContext dsl, String graphName, LocalDateTime touchedAt,
-                              Table<?> target, String rule, Field<?>... columns) {
-        Field<String> graph = target.field("GRAPH_NAME", String.class);
-        Field<LocalDateTime> touched = target.field("TOUCHED_AT", LocalDateTime.class);
-        var all = new ArrayList<Field<?>>(Arrays.asList(columns));
-        all.add(touched);
-        RuleText.write(dsl, target, target.getPrimaryKey().getFields(), all, GATHERER, STAGE, rule,
-            graphName, touchedAt);
-        dsl.deleteFrom(target)
-            .where(graph.eq(graphName))
-            .and(touched.ne(touchedAt))
-            .execute();
+    private static void store(DSLContext dsl, String graphName, Table<?> target, String rule,
+                              Field<?>... columns) {
+        RuleText.stage(dsl, target, target.getPrimaryKey().getFields(), Arrays.asList(columns),
+            noCondition(), GATHERER, STAGE, rule, graphName);
     }
 
     /**
@@ -394,7 +386,7 @@ public final class MacroExpansion {
      * resolved stops being a row.
      */
     private static void conflicts(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        store(dsl, graphName, touchedAt, GRAPHITRON_MINTED_CONFLICT, "graphitron_minted_conflict_rule",
+        store(dsl, graphName, GRAPHITRON_MINTED_CONFLICT, "graphitron_minted_conflict_rule",
             GRAPHITRON_MINTED_CONFLICT.GRAPH_NAME, GRAPHITRON_MINTED_CONFLICT.COORDINATE,
             GRAPHITRON_MINTED_CONFLICT.ELEMENT_KIND, GRAPHITRON_MINTED_CONFLICT.VARIANTS);
     }

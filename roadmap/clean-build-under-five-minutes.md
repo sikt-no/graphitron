@@ -1040,6 +1040,16 @@ parallelises a module's tests is priced against that before it is tried.
       bytes in 443 chunks at a chunk fill rate of 11%, 98,601 live pages of 570,220. About nine
       tenths of the open file is superseded page copies the store has not compacted yet, which is
       why it closes to 34,644 KB. That is the cost staging removes at its source.
+    - Macro-expansion's sixteen single-owner relations staged next, priced the same way, before at
+      `067b5dcbb6` and after at `a5d5f29348`: their unchanged recaptures wrote 0 rows against 1,330,
+      in 1,920 statements against 960, under a millisecond either side; the changed one 124 rows in
+      64 statements against 133 in 32. The whole store's unchanged rows fell by exactly 1,330. They
+      are small, about 44 rows a recapture together, so staging them trades those rows for two more
+      statements a relation and capture and two more statement texts held in the cache: about a
+      wash, kept for the sweeps and marks it removes. The file is not booked: the before side of
+      this pair grew 2,596 KB over ten rounds where the first pair's grew 40,100 KB, so the growth a
+      round follows something other than these writes. The gain is in the relations that rewrite
+      many rows a recapture, the element and occurrence families.
     - The element family staged, at `69b2268ce2`: its five relations wrote 6,060 rows over the
       unchanged recaptures before and none after, the whole store 35,510 rows before and 29,450
       after, in 2,430 statements against 1,560. The file still grew every round, so a census of

@@ -19,8 +19,7 @@ SELECT f.graph_name, f.type_name, f.field_name, f.ordinal,
                   AND mark.source_line = fc.source_line
                   AND mark.source_column = fc.source_column
                   AND d.name = 'reference') AS reference_bound,
-       fc.source_name, fc.source_line, fc.source_column,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       fc.source_name, fc.source_line, fc.source_column
   -- The field's first @asFacet, and the name its first @field binds.
   FROM graphql_directive_application fc
   JOIN graphql_field_element fe
