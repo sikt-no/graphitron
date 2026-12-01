@@ -1,7 +1,7 @@
 ---
 id: R1210
 title: "A federation key declared resolvable: false may select a field read through a reference"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 3
 theme: diagnostics
