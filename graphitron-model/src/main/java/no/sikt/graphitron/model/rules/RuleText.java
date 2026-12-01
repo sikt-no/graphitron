@@ -138,6 +138,24 @@ public final class RuleText {
     }
 
     /**
+     * Inserts the rows {@code rule} yields whose {@code key} {@code target} does not hold yet, the rule
+     * read as {@link #table} reads it and matched by {@link #sameRow}; a row already there is left as it
+     * is, its mark with it. With {@link #sweep} before it, the write where no upsert should touch a row
+     * the reading states again.
+     *
+     * @return the rows inserted
+     */
+    public static int add(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                          List<? extends Field<?>> columns, String gatherer, String stage, String rule,
+                          Object... parameters) {
+        var present = target.as("present");
+        return dsl.insertInto(target).columns(columns)
+            .select(DSL.select(columns(columns, "r")).from(table(gatherer, stage, rule, parameters).as("r"))
+                .whereNotExists(DSL.selectOne().from(present).where(sameRow(key, present, "r"))))
+            .execute();
+    }
+
+    /**
      * Deletes the rows of {@code target} in the graph {@code parameters} binds first, among those
      * {@code only} admits, whose {@code key} none of {@code rule}'s rows state, the rule read as
      * {@link #table} reads it and matched by {@link #sameRow}: what a reading no longer finds, so a row

@@ -67,20 +67,27 @@ public final class OccurrenceOrderings {
 
     /**
      * The sort keys' hops, a hop at a time: the rule reads the hop before from the table it feeds, so
-     * each pass writes the hops whose predecessor the pass before wrote, the hop binding {@code ?3}.
-     * Nothing references a hop, so the graph's rows go first and each reading writes them anew.
+     * each pass settles the hops whose predecessor the pass before settled, the hop binding {@code ?3}:
+     * a hop the rule no longer states goes, one it newly states is added, and one it states again is
+     * left as it is. The first hop the rule states none of ends the path, and every later hop goes.
      */
     private static void hops(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var h = GRAPHITRON_ORDER_SORT_KEY_HOP;
-        dsl.deleteFrom(h).where(h.GRAPH_NAME.eq(graph)).execute();
-        var columns = List.of(h.GRAPH_NAME, h.ORDER_KIND, h.CHOICE, h.READ_SOURCE_NAME, h.READ_SCHEMA, h.READ_TABLE,
-            h.POSITION, h.HOP, h.CONSTRAINT_SOURCE_NAME, h.CONSTRAINT_SCHEMA, h.CONSTRAINT_TABLE, h.CONSTRAINT_NAME,
-            h.DIRECTION, h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE, h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE,
-            h.TO_ONE, h.TOUCHED_AT);
-        int hop = 0;
-        while (RuleText.write(dsl, h, List.of(), columns, "graphitron", STAGE, "graphitron_order_sort_key_hop_rule",
-                graph, touchedAt, hop) > 0) {
-            hop++;
+        var stated = List.<Field<?>>of(h.GRAPH_NAME, h.ORDER_KIND, h.CHOICE, h.READ_SOURCE_NAME, h.READ_SCHEMA,
+            h.READ_TABLE, h.POSITION, h.HOP, h.CONSTRAINT_SOURCE_NAME, h.CONSTRAINT_SCHEMA, h.CONSTRAINT_TABLE,
+            h.CONSTRAINT_NAME, h.DIRECTION, h.FROM_SOURCE_NAME, h.FROM_SCHEMA, h.FROM_TABLE, h.TO_SOURCE_NAME,
+            h.TO_SCHEMA, h.TO_TABLE, h.TO_ONE);
+        var columns = new ArrayList<Field<?>>(stated);
+        columns.add(h.TOUCHED_AT);
+        String rule = "graphitron_order_sort_key_hop_rule";
+        for (int hop = 0; ; hop++) {
+            RuleText.sweep(dsl, h, stated, h.HOP.eq(hop), "graphitron", STAGE, rule, graph, touchedAt, hop);
+            RuleText.add(dsl, h, h.getPrimaryKey().getFields(), columns, "graphitron", STAGE, rule, graph, touchedAt,
+                hop);
+            if (!dsl.fetchExists(h, h.GRAPH_NAME.eq(graph), h.HOP.eq(hop))) {
+                dsl.deleteFrom(h).where(h.GRAPH_NAME.eq(graph), h.HOP.gt(hop)).execute();
+                return;
+            }
         }
     }
 
