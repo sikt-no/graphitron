@@ -17,10 +17,10 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R876` | Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject | In Progress | 2026-11-12 <sub>created 2026-08-28</sub> | [plan](derived-read-cost-is-a-shape-problem.md) |
 | `R857` | A dev round refreshes what the edit touched <sub>blocked by: [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)</sub> | Spec | 2026-09-04 <sub>created 2026-08-27</sub> | [plan](refresh-what-the-edit-touched.md) |
 | `R923` | A grain declares its corpora, so a cross-corpus grain can say so | Spec | 2026-09-05 | [plan](grain-declares-its-corpora.md) |
-| `R1211` | A tenant-routed service refuses a node id its tenant slot cannot decode before it runs, and an error channel that claims the client error gets it typed | Spec | 2026-12-01 <sub>created 2026-11-26</sub> | [plan](tenant-slot-refused-node-id-client-error.md) |
 | `R776` | An agent cannot run SQL against the fact store, only the queries we anticipated | Spec | 2026-08-21 | [plan](store-query-mcp-tool.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
+| `R1211` | A tenant-routed service refuses a node id its tenant slot cannot decode before it runs, and an error channel that claims the client error gets it typed | Ready | 2026-12-01 <sub>created 2026-11-26</sub> | [plan](tenant-slot-refused-node-id-client-error.md) |
 | `R1210` | A federation key declared resolvable: false may select a field read through a reference | Spec | 2026-11-26 | [plan](non-resolvable-key-selects-any-field.md) |
 | `R899` | A registration's alternative is counted from the schema, so the last lever stops being the first one reached for | Spec | 2026-09-08 <sub>created 2026-08-31</sub> | [plan](read-budget-with-nothing-materialized.md) |
 | `R942` | A rule that evaluates an unregistered view once per driving row fails the build, whoever writes the next one | Spec | 2026-09-09 | [plan](per-row-view-naming-fails-the-build.md) |
@@ -639,7 +639,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 ### runtime-connection
 
 - `R1159` [**A rejected mount poisons the pool: abort() eviction hands the dead connection to the next borrower**](evicted-connection-returns-to-pool-dead.md) — Backlog, bug
-- `R1211` [**A tenant-routed service refuses a node id its tenant slot cannot decode before it runs, and an error channel that claims the client error gets it typed**](tenant-slot-refused-node-id-client-error.md) — Spec, testing
+- `R1211` [**A tenant-routed service refuses a node id its tenant slot cannot decode before it runs, and an error channel that claims the client error gets it typed**](tenant-slot-refused-node-id-client-error.md) — Ready, testing
 - `R1183` [**A @service nested-transaction failure that propagated to the router is reported once, not twice**](propagated-nested-failure-reported-once.md) — Backlog, bug
 - `R664` [**A growth-proof staged builder over the generated ExecutionInput factory**](execution-input-staged-builder.md) — Backlog, dx
 - `R469` [**Enable @defer/incremental delivery on the owned-connection path**](defer-under-owned-connections.md) — Backlog, architecture
