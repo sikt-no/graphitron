@@ -24,6 +24,8 @@ A mutation field with `@service(transactionControl: SERVICE)` and `@outbox` gets
 * **The escape hatch keeps today's behaviour** (Filip, 2026-12-01): off the owned path the success messages are still written once, after the service returns, in a transaction of their own. Nothing changes for a schema run that way, except that `$result` is refused on these messages on both paths, since the owned path cannot read it.
 * **A jOOQ write outside any transaction is warned about** (Filip, 2026-12-01), once per calling method, knowing the check is partial (see Design § The autocommit warning).
 
+The reporter confirmed the design on the issue (2026-12-01): warning is fine, and no field of theirs reads `$result` under `transactionControl: SERVICE`, so the refusal breaks nothing there. They run on the escape hatch today and move to owned connections and `SERVICE` together, so they get the per-transaction messages from that move on and write the message from their services until then.
+
 ## Design
 
 ### What the author sees
