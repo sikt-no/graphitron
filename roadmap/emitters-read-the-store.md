@@ -1,7 +1,7 @@
 ---
 id: R1228
 title: "Generated code is emitted from the store, each emitter owning its query and its side of every seam"
-status: Ready
+status: In Progress
 bucket: architecture
 priority: 1
 theme: model-cleanup
