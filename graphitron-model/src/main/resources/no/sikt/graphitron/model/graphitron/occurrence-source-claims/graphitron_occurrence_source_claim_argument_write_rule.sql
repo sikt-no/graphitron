@@ -1,6 +1,5 @@
-SELECT DISTINCT o.graph_name, o.coordinate, 'argumentWrite' AS rule, 'TABLE' AS kind,
-       CAST(?3 AS INTEGER) AS priority,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT DISTINCT o.graph_name, o.coordinate, 'argumentWrite' AS rule, 'TABLE' AS kind, pw.table_source_name, pw.table_schema, pw.table_name,
+       'HANDED' AS basis
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence p ON p.graph_name = o.graph_name AND p.coordinate = o.parent_coordinate
   JOIN graphitron_field pf ON pf.graph_name = p.graph_name AND pf.coordinate = p.element_coordinate

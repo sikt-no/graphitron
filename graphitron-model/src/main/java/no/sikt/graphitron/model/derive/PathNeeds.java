@@ -2,8 +2,9 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
-import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
@@ -17,21 +18,20 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_OBJECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_PRECEDENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
+import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
 import static org.jooq.impl.DSL.count;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.exists;
-import static org.jooq.impl.DSL.selectDistinct;
-import static org.jooq.impl.DSL.selectOne;
+import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
-import static org.jooq.impl.DSL.val;
+import static org.jooq.impl.DSL.name;
 
 /**
  * The capture-cadence writer of {@code graphitron_path_need}: every type an occurrence with a table
- * source must reach, with the source table it starts on and the table it lands on, marked and swept.
+ * source must reach, with the source table it starts on and the table it lands on, staged a depth at a
+ * time.
  *
  * <p>Written a depth at a time over the occurrences. Each rule claims what it finds in
  * {@code graphitron_path_need_claim}, one rule file of the stage's per rule, and the needs are written
- * from the claims that take effect, as the stage's need rule files state, a record a service call
+ * from the claims that take effect, as the stage's need table rule file states, a record a service call
  * takes overriding every other rule on its occurrence. A field reaches its target where the target has a table of its own
  * and is no interface; each member with a table of a single-table interface, a multi-table
  * interface or a union; and otherwise its target type itself, landing on its start, or on no table
@@ -52,141 +52,167 @@ import static org.jooq.impl.DSL.val;
  *
  * <p>A step of the assembly's per-depth loop: reads the sources {@link OccurrenceSources} writes for
  * the same depth, and the needs it wrote and the join paths {@link Paths} and {@link Steps} wrote
- * for the depth above. {@link #sweep} runs as each depth completes.
+ * for the depth above. Each depth's needs hold exactly this reading's once {@link #writeDepth}
+ * returns, a need pruned taking its side, path, steps and stop with it.
  */
 public final class PathNeeds {
 
     private PathNeeds() {}
 
-    /** States the needs of the occurrences at {@code depth}. */
-    public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        requireOneSourceTablePerField(dsl, graph, touchedAt, depth);
-        // The rules a need is claimed by that this stage owns, each stated by its own file.
-        var p = GRAPHITRON_PATH_NEED_PRECEDENCE;
-        var precedence = dsl.select(p.RULE, p.PRIORITY).from(p).where(p.OWNER_STAGE.eq("occurrence-depths"))
-            .orderBy(p.PRIORITY).fetch();
-        var rules = precedence.getValues(p.RULE);
-        for (var rule : precedence) {
-            writeClaims(dsl, graph, depth, touchedAt, rule.value1(), rule.value2());
-        }
-        var c = GRAPHITRON_PATH_NEED_CLAIM;
-        dsl.deleteFrom(c)
-            .where(c.GRAPH_NAME.eq(graph))
-            .and(c.RULE.in(rules))
-            .and(c.TOUCHED_AT.ne(touchedAt))
-            .and(OccurrenceProducers.atDepth(c.GRAPH_NAME, c.COORDINATE, depth))
-            .execute();
-        write(dsl, graph, depth, touchedAt);
-        writeObject(dsl, graph, depth, touchedAt);
-    }
-
-    /**
-     * One rule's claims on the occurrences at {@code depth}, each carrying the rule's priority, from the
-     * stage's file named for the rule: the prefix, the rule in snake case, {@code _rule}. Each file
-     * filters by the graph, {@code ?1}, marks with {@code ?2}, carries the priority as {@code ?3} and
-     * reads the depth as {@code ?4}.
-     */
-    private static void writeClaims(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt,
-                                    String rule, int priority) {
-        var snake = new StringBuilder();
-        for (char ch : rule.toCharArray()) {
-            snake.append(Character.isUpperCase(ch) ? "_" + Character.toLowerCase(ch) : String.valueOf(ch));
-        }
-        var c = GRAPHITRON_PATH_NEED_CLAIM;
-        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.TARGET_TYPE, c.RULE),
-            List.of(c.GRAPH_NAME, c.COORDINATE, c.TARGET_TYPE, c.RULE, c.START_SOURCE_NAME, c.START_SCHEMA,
-                c.START_TABLE, c.LANDING_SOURCE_NAME, c.LANDING_SCHEMA, c.LANDING_TABLE, c.PRIORITY, c.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_path_need_claim_" + snake + "_rule", graph, touchedAt, priority, depth);
-    }
-
     /** This stage, whose folder holds the need and claim rule files. */
     private static final String STAGE = "occurrence-depths";
-
-    /**
-     * Upserts one depth's needs that start on an object: a field read off an object source needs its
-     * target type, starting on the class the source names; the need, then its object side.
-     */
-    private static void writeObject(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        var o = GRAPHITRON_OCCURRENCE.as("o");
-        var so = GRAPHITRON_OCCURRENCE_SOURCE_OBJECT.as("so");
-        var f = GRAPHITRON_FIELD.as("f");
-        var ft = GRAPHITRON_FIELD_TARGET.as("ft");
-        var t = GRAPHITRON_TYPE.as("t");
-        var n = GRAPHITRON_PATH_NEED;
-        // A need that started on a table goes, with its table side and path, where the occurrence now
-        // reads off an object.
-        var sx = GRAPHITRON_OCCURRENCE_SOURCE_OBJECT.as("sx");
-        dsl.deleteFrom(n)
-            .where(n.GRAPH_NAME.eq(graph), n.START_KIND.ne(OBJECT))
-            .and(exists(selectOne().from(sx).where(sx.GRAPH_NAME.eq(n.GRAPH_NAME),
-                sx.COORDINATE.eq(n.COORDINATE), sx.TOUCHED_AT.eq(touchedAt))))
-            .execute();
-        dsl.insertInto(n)
-            .columns(n.GRAPH_NAME, n.COORDINATE, n.TARGET_TYPE, n.START_KIND, n.TOUCHED_AT,
-                n.TARGET_GRAPH_REF, n.TARGET_TYPE_REF)
-            .select(selectDistinct(o.GRAPH_NAME, o.COORDINATE, ft.TARGET_TYPE_NAME, inline(OBJECT),
-                    val(touchedAt, n.TOUCHED_AT), t.GRAPH_NAME, t.TYPE_NAME)
-                .from(o)
-                .join(so).on(so.GRAPH_NAME.eq(o.GRAPH_NAME), so.COORDINATE.eq(o.COORDINATE),
-                    so.TOUCHED_AT.eq(touchedAt))
-                .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-                .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
-                    ft.FIELD_NAME.eq(f.FIELD_NAME))
-                .leftJoin(t).on(t.GRAPH_NAME.eq(ft.GRAPH_NAME), t.TYPE_NAME.eq(ft.TARGET_TYPE_NAME))
-                .where(o.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth),
-                    o.KIND.eq("FIELD")))
-            .onConflict(n.GRAPH_NAME, n.COORDINATE, n.TARGET_TYPE)
-            .doUpdate()
-            .set(n.START_KIND, excluded(n.START_KIND))
-            .set(n.TOUCHED_AT, excluded(n.TOUCHED_AT))
-            .set(n.TARGET_GRAPH_REF, excluded(n.TARGET_GRAPH_REF))
-            .set(n.TARGET_TYPE_REF, excluded(n.TARGET_TYPE_REF))
-            .execute();
-        var no = GRAPHITRON_PATH_NEED_OBJECT;
-        var nn = GRAPHITRON_PATH_NEED.as("nn");
-        dsl.insertInto(no)
-            .columns(no.GRAPH_NAME, no.COORDINATE, no.TARGET_TYPE, no.START_KIND, no.START_CLASS,
-                no.TOUCHED_AT, no.START_GRAPH_REF, no.START_COORDINATE_REF)
-            .select(selectDistinct(nn.GRAPH_NAME, nn.COORDINATE, nn.TARGET_TYPE, nn.START_KIND,
-                    so.CLASS_NAME, val(touchedAt, no.TOUCHED_AT), so.GRAPH_NAME, so.COORDINATE)
-                .from(nn)
-                .join(o).on(o.GRAPH_NAME.eq(nn.GRAPH_NAME), o.COORDINATE.eq(nn.COORDINATE))
-                .join(so).on(so.GRAPH_NAME.eq(nn.GRAPH_NAME), so.COORDINATE.eq(nn.COORDINATE))
-                .where(nn.GRAPH_NAME.eq(graph), nn.TOUCHED_AT.eq(touchedAt), nn.START_KIND.eq(OBJECT),
-                    o.DEPTH.eq(depth)))
-            .onConflict(no.GRAPH_NAME, no.COORDINATE, no.TARGET_TYPE)
-            .doUpdate()
-            .set(no.START_CLASS, excluded(no.START_CLASS))
-            .set(no.TOUCHED_AT, excluded(no.TOUCHED_AT))
-            .set(no.START_GRAPH_REF, excluded(no.START_GRAPH_REF))
-            .set(no.START_COORDINATE_REF, excluded(no.START_COORDINATE_REF))
-            .execute();
-    }
 
     /** A need that starts on the object an occurrence's values are read off. */
     private static final String OBJECT = "OBJECT";
 
-    /** Deletes the needs no depth of this reading marked. */
-    public static void sweep(DSLContext dsl, String graph, Integer depth, LocalDateTime touchedAt) {
+    /** The claim's columns, in its rule files' select lists' order, and its key. */
+    private static final List<Field<?>> CLAIM_COLUMNS = List.of(GRAPHITRON_PATH_NEED_CLAIM.GRAPH_NAME,
+        GRAPHITRON_PATH_NEED_CLAIM.COORDINATE, GRAPHITRON_PATH_NEED_CLAIM.TARGET_TYPE, GRAPHITRON_PATH_NEED_CLAIM.RULE,
+        GRAPHITRON_PATH_NEED_CLAIM.START_SOURCE_NAME, GRAPHITRON_PATH_NEED_CLAIM.START_SCHEMA,
+        GRAPHITRON_PATH_NEED_CLAIM.START_TABLE, GRAPHITRON_PATH_NEED_CLAIM.LANDING_SOURCE_NAME,
+        GRAPHITRON_PATH_NEED_CLAIM.LANDING_SCHEMA, GRAPHITRON_PATH_NEED_CLAIM.LANDING_TABLE,
+        GRAPHITRON_PATH_NEED_CLAIM.PRIORITY);
+    private static final List<Field<?>> CLAIM_KEY = List.of(GRAPHITRON_PATH_NEED_CLAIM.GRAPH_NAME,
+        GRAPHITRON_PATH_NEED_CLAIM.COORDINATE, GRAPHITRON_PATH_NEED_CLAIM.TARGET_TYPE, GRAPHITRON_PATH_NEED_CLAIM.RULE);
+
+    /** The need's columns, its key, and the key with the start kind, which a need cannot change in place. */
+    private static final List<Field<?>> NEED_COLUMNS = List.of(GRAPHITRON_PATH_NEED.GRAPH_NAME,
+        GRAPHITRON_PATH_NEED.COORDINATE, GRAPHITRON_PATH_NEED.TARGET_TYPE, GRAPHITRON_PATH_NEED.START_KIND,
+        GRAPHITRON_PATH_NEED.TARGET_GRAPH_REF, GRAPHITRON_PATH_NEED.TARGET_TYPE_REF);
+    private static final List<Field<?>> NEED_KEY = List.of(GRAPHITRON_PATH_NEED.GRAPH_NAME,
+        GRAPHITRON_PATH_NEED.COORDINATE, GRAPHITRON_PATH_NEED.TARGET_TYPE);
+    private static final List<Field<?>> NEED_IDENTITY = List.of(GRAPHITRON_PATH_NEED.GRAPH_NAME,
+        GRAPHITRON_PATH_NEED.COORDINATE, GRAPHITRON_PATH_NEED.TARGET_TYPE, GRAPHITRON_PATH_NEED.START_KIND);
+
+    /** The table side's columns, in its rule file's select list's order, and its key. */
+    private static final List<Field<?>> TABLE_COLUMNS = List.of(GRAPHITRON_PATH_NEED_TABLE.GRAPH_NAME,
+        GRAPHITRON_PATH_NEED_TABLE.COORDINATE, GRAPHITRON_PATH_NEED_TABLE.TARGET_TYPE,
+        GRAPHITRON_PATH_NEED_TABLE.START_KIND, GRAPHITRON_PATH_NEED_TABLE.START_SOURCE_NAME,
+        GRAPHITRON_PATH_NEED_TABLE.START_SCHEMA, GRAPHITRON_PATH_NEED_TABLE.START_TABLE,
+        GRAPHITRON_PATH_NEED_TABLE.LANDING_SOURCE_NAME, GRAPHITRON_PATH_NEED_TABLE.LANDING_SCHEMA,
+        GRAPHITRON_PATH_NEED_TABLE.LANDING_TABLE, GRAPHITRON_PATH_NEED_TABLE.RULE,
+        GRAPHITRON_PATH_NEED_TABLE.START_GRAPH_REF, GRAPHITRON_PATH_NEED_TABLE.START_COORDINATE_REF,
+        GRAPHITRON_PATH_NEED_TABLE.START_SOURCE_REF, GRAPHITRON_PATH_NEED_TABLE.START_SCHEMA_REF,
+        GRAPHITRON_PATH_NEED_TABLE.START_TABLE_REF, GRAPHITRON_PATH_NEED_TABLE.LANDING_SOURCE_REF,
+        GRAPHITRON_PATH_NEED_TABLE.LANDING_SCHEMA_REF, GRAPHITRON_PATH_NEED_TABLE.LANDING_TABLE_REF);
+    private static final List<Field<?>> TABLE_KEY = List.of(GRAPHITRON_PATH_NEED_TABLE.GRAPH_NAME,
+        GRAPHITRON_PATH_NEED_TABLE.COORDINATE, GRAPHITRON_PATH_NEED_TABLE.TARGET_TYPE);
+
+    /** The object side's columns and its key. */
+    private static final List<Field<?>> OBJECT_COLUMNS = List.of(GRAPHITRON_PATH_NEED_OBJECT.GRAPH_NAME,
+        GRAPHITRON_PATH_NEED_OBJECT.COORDINATE, GRAPHITRON_PATH_NEED_OBJECT.TARGET_TYPE,
+        GRAPHITRON_PATH_NEED_OBJECT.START_KIND, GRAPHITRON_PATH_NEED_OBJECT.START_CLASS,
+        GRAPHITRON_PATH_NEED_OBJECT.START_GRAPH_REF, GRAPHITRON_PATH_NEED_OBJECT.START_COORDINATE_REF);
+    private static final List<Field<?>> OBJECT_KEY = List.of(GRAPHITRON_PATH_NEED_OBJECT.GRAPH_NAME,
+        GRAPHITRON_PATH_NEED_OBJECT.COORDINATE, GRAPHITRON_PATH_NEED_OBJECT.TARGET_TYPE);
+
+    /**
+     * States the needs of the occurrences at {@code depth}: the claims, staged, pruned and merged, then
+     * the need with its two sides, each side staged, the need derived from the staged sides, the
+     * three pruned of the depth's rows the reading no longer states, leaf to root, and merged root to
+     * leaf. A need whose start kind changed is pruned with its side and path and inserted again.
+     */
+    public static void writeDepth(DSLContext dsl, String graph, int depth) {
+        requireOneSourceTablePerField(dsl, graph, depth);
+        claims(dsl, graph, depth);
+
         var n = GRAPHITRON_PATH_NEED;
-        dsl.deleteFrom(n)
-            .where(n.GRAPH_NAME.eq(graph))
-            .and(n.TOUCHED_AT.ne(touchedAt))
-            .and(OccurrenceProducers.atDepth(n.GRAPH_NAME, n.COORDINATE, depth))
-            .execute();
+        var nt = GRAPHITRON_PATH_NEED_TABLE;
+        var no = GRAPHITRON_PATH_NEED_OBJECT;
+        RuleText.fill(dsl, nt, TABLE_KEY, TABLE_COLUMNS, "graphitron", STAGE, "graphitron_path_need_table_rule",
+            graph, depth);
+        fillObject(dsl, graph, depth);
+        fillNeed(dsl);
+        RuleText.prune(dsl, no, OBJECT_KEY, atDepth(no.GRAPH_NAME, no.COORDINATE, depth), graph);
+        RuleText.prune(dsl, nt, TABLE_KEY, atDepth(nt.GRAPH_NAME, nt.COORDINATE, depth), graph);
+        RuleText.prune(dsl, n, NEED_IDENTITY, atDepth(n.GRAPH_NAME, n.COORDINATE, depth), graph);
+        RuleText.merge(dsl, n, NEED_KEY, NEED_IDENTITY, NEED_COLUMNS, graph);
+        RuleText.merge(dsl, nt, TABLE_KEY, TABLE_KEY, TABLE_COLUMNS, graph);
+        RuleText.merge(dsl, no, OBJECT_KEY, OBJECT_KEY, OBJECT_COLUMNS, graph);
+    }
+
+    /**
+     * The claims on the occurrences at {@code depth} of the rules this stage owns, each from the
+     * stage's file named for the rule: the prefix, the rule in snake case, {@code _rule}. Each file
+     * filters by the graph, {@code ?1}, carries the rule's priority as {@code ?2} and reads the depth
+     * as {@code ?3}. Staged a statement per rule, then pruned of the depth's rows of those rules and
+     * merged.
+     */
+    private static void claims(DSLContext dsl, String graph, int depth) {
+        var p = GRAPHITRON_PATH_NEED_PRECEDENCE;
+        var precedence = dsl.select(p.RULE, p.PRIORITY).from(p).where(p.OWNER_STAGE.eq(STAGE))
+            .orderBy(p.PRIORITY).fetch();
+        var files = new ArrayList<String>();
+        var parameters = new ArrayList<Object[]>();
+        for (var rule : precedence) {
+            var snake = new StringBuilder();
+            for (char ch : rule.value1().toCharArray()) {
+                snake.append(Character.isUpperCase(ch) ? "_" + Character.toLowerCase(ch) : String.valueOf(ch));
+            }
+            files.add("graphitron_path_need_claim_" + snake + "_rule");
+            parameters.add(new Object[] {graph, rule.value2(), depth});
+        }
+        var c = GRAPHITRON_PATH_NEED_CLAIM;
+        RuleText.fill(dsl, c, CLAIM_KEY, CLAIM_COLUMNS, "graphitron", STAGE, files, parameters);
+        RuleText.prune(dsl, c, CLAIM_KEY,
+            c.RULE.in(precedence.getValues(p.RULE)).and(atDepth(c.GRAPH_NAME, c.COORDINATE, depth)), graph);
+        RuleText.merge(dsl, c, CLAIM_KEY, CLAIM_KEY, CLAIM_COLUMNS, graph);
+    }
+
+    /**
+     * Stages one depth's needs that start on an object: a field read off an object source needs its
+     * target type, starting on the class the source names.
+     */
+    private static void fillObject(DSLContext dsl, String graph, int depth) {
+        var o = GRAPHITRON_OCCURRENCE.as("o");
+        var so = GRAPHITRON_OCCURRENCE_SOURCE_OBJECT.as("so");
+        var f = GRAPHITRON_FIELD.as("f");
+        var ft = GRAPHITRON_FIELD_TARGET.as("ft");
+        RuleText.fill(dsl, GRAPHITRON_PATH_NEED_OBJECT, OBJECT_KEY, OBJECT_COLUMNS, dsl
+            .selectDistinct(o.GRAPH_NAME, o.COORDINATE, ft.TARGET_TYPE_NAME, inline(OBJECT), so.CLASS_NAME,
+                so.GRAPH_NAME, so.COORDINATE)
+            .from(o)
+            .join(so).on(so.GRAPH_NAME.eq(o.GRAPH_NAME), so.COORDINATE.eq(o.COORDINATE))
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
+                ft.FIELD_NAME.eq(f.FIELD_NAME))
+            .where(o.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth), o.KIND.eq("FIELD")));
+    }
+
+    /**
+     * Stages the need from its staged sides, which hold only this depth's rows of this reading's
+     * graph, each target type referenced where the graph declares it.
+     */
+    private static void fillNeed(DSLContext dsl) {
+        var n = GRAPHITRON_PATH_NEED;
+        var t = GRAPHITRON_TYPE.as("t");
+        var u = GRAPHITRON_TYPE.as("u");
+        RuleText.fill(dsl, n, NEED_KEY, NEED_COLUMNS, dsl
+            .select(at("s", n.GRAPH_NAME), at("s", n.COORDINATE), at("s", n.TARGET_TYPE), at("s", n.START_KIND),
+                t.GRAPH_NAME, t.TYPE_NAME)
+            .from(RuleText.staged(GRAPHITRON_PATH_NEED_TABLE).as("s"))
+            .leftJoin(t).on(t.GRAPH_NAME.eq(at("s", n.GRAPH_NAME)), t.TYPE_NAME.eq(at("s", n.TARGET_TYPE)))
+            .unionAll(dsl
+                .select(at("b", n.GRAPH_NAME), at("b", n.COORDINATE), at("b", n.TARGET_TYPE), at("b", n.START_KIND),
+                    u.GRAPH_NAME, u.TYPE_NAME)
+                .from(RuleText.staged(GRAPHITRON_PATH_NEED_OBJECT).as("b"))
+                .leftJoin(u).on(u.GRAPH_NAME.eq(at("b", n.GRAPH_NAME)), u.TYPE_NAME.eq(at("b", n.TARGET_TYPE)))));
+    }
+
+    /** {@code column} of the stage table under {@code alias}, typed as the target's. */
+    private static <T> Field<T> at(String alias, Field<T> column) {
+        return field(name(alias, column.getName()), column.getDataType());
     }
 
     /**
      * A field's need starts on its one source table: a field under a parent that forks is an
      * occurrence per participant, so no field has two.
      */
-    private static void requireOneSourceTablePerField(DSLContext dsl, String graph,
-                                                      LocalDateTime touchedAt, int depth) {
+    private static void requireOneSourceTablePerField(DSLContext dsl, String graph, int depth) {
         var o = GRAPHITRON_OCCURRENCE;
         var st = GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
         var forked = dsl.select(o.COORDINATE).from(o)
-            .join(st).on(st.GRAPH_NAME.eq(o.GRAPH_NAME), st.COORDINATE.eq(o.COORDINATE),
-                st.TOUCHED_AT.eq(touchedAt))
+            .join(st).on(st.GRAPH_NAME.eq(o.GRAPH_NAME), st.COORDINATE.eq(o.COORDINATE))
             .where(o.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth),
                 o.KIND.eq("FIELD"))
             .groupBy(o.COORDINATE)
@@ -200,47 +226,17 @@ public final class PathNeeds {
     }
 
     /**
-     * Writes one depth's needs from the claims that took effect, the need and then its table side,
-     * each start, target type and landing referenced where it stands.
-     */
-    private static void write(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        var n = GRAPHITRON_PATH_NEED;
-        // A need that started on an object goes, with its object side and path, where the occurrence
-        // now reads off a table.
-        var sx = GRAPHITRON_OCCURRENCE_SOURCE_TABLE.as("sx");
-        dsl.deleteFrom(n)
-            .where(n.GRAPH_NAME.eq(graph), n.START_KIND.ne(TABLE))
-            .and(exists(selectOne().from(sx).where(sx.GRAPH_NAME.eq(n.GRAPH_NAME),
-                sx.COORDINATE.eq(n.COORDINATE), sx.TOUCHED_AT.eq(touchedAt))))
-            .execute();
-        RuleText.write(dsl, n, List.of(n.GRAPH_NAME, n.COORDINATE, n.TARGET_TYPE),
-            List.of(n.GRAPH_NAME, n.COORDINATE, n.TARGET_TYPE, n.START_KIND, n.TARGET_GRAPH_REF, n.TARGET_TYPE_REF,
-                n.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_path_need_rule", graph, touchedAt, depth);
-        var nt = GRAPHITRON_PATH_NEED_TABLE;
-        RuleText.write(dsl, nt, List.of(nt.GRAPH_NAME, nt.COORDINATE, nt.TARGET_TYPE),
-            List.of(nt.GRAPH_NAME, nt.COORDINATE, nt.TARGET_TYPE, nt.START_KIND, nt.START_SOURCE_NAME,
-                nt.START_SCHEMA, nt.START_TABLE, nt.LANDING_SOURCE_NAME, nt.LANDING_SCHEMA, nt.LANDING_TABLE,
-                nt.RULE, nt.START_GRAPH_REF, nt.START_COORDINATE_REF, nt.START_SOURCE_REF, nt.START_SCHEMA_REF,
-                nt.START_TABLE_REF, nt.LANDING_SOURCE_REF, nt.LANDING_SCHEMA_REF, nt.LANDING_TABLE_REF,
-                nt.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_path_need_table_rule", graph, touchedAt, depth);
-    }
-
-    /**
      * Adds to the needs of the occurrences at {@code depth} the table and node each reaches, from the
      * stage's reached rule file: the join path's table, else the landing, and the target where it is a
      * node, else the one node over that table. Runs once the depth's paths and steps are written and
-     * swept, so it reads only the join paths this reading stated.
+     * swept, so it reads only the join paths this reading stated. A merge on the need's key, never a
+     * stage: the columns are no part of what the depth stages.
      */
-    public static void writeReached(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+    public static void writeReached(DSLContext dsl, String graph, int depth) {
         var nt = GRAPHITRON_PATH_NEED_TABLE;
         RuleText.write(dsl, nt, List.of(nt.GRAPH_NAME, nt.COORDINATE, nt.TARGET_TYPE),
             List.of(nt.GRAPH_NAME, nt.COORDINATE, nt.TARGET_TYPE, nt.REACHED_SOURCE_NAME, nt.REACHED_SCHEMA,
                 nt.REACHED_TABLE, nt.REACHED_NODE_TYPE_NAME),
-            "graphitron", STAGE, "graphitron_path_need_table_reached_rule", graph, touchedAt, depth);
+            "graphitron", STAGE, "graphitron_path_need_table_reached_rule", graph, depth);
     }
-
-    /** A need that starts on one of the occurrence's source tables. */
-    private static final String TABLE = "TABLE";
 }

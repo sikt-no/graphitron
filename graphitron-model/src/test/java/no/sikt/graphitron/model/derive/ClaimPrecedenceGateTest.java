@@ -40,9 +40,8 @@ class ClaimPrecedenceGateTest {
 
     /**
      * The rules stating claims, by the prefix every one of them carries: the views, and the rules a
-     * stage keeps as files of its own. A rule whose claim has a detail beside it, a table or an
-     * object, keeps the detail in a second file named after the claim's, which is not a rule of its
-     * own.
+     * stage keeps as files of its own, one per rule, a claim with a detail beside it, a table or an
+     * object, stated by its detail's file alone.
      */
     private static List<String> views(DSLContext dsl, String prefix) {
         var rules = new java.util.ArrayList<>(dsl.select(field(name("TABLE_NAME"), String.class))
@@ -50,13 +49,9 @@ class ClaimPrecedenceGateTest {
             .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
             .and(field(name("TABLE_NAME"), String.class).like(prefix.toUpperCase(Locale.ROOT) + "%\\_RULE"))
             .fetch(0, String.class));
-        var files = StageRuleFiles.all().stream()
+        StageRuleFiles.all().stream()
             .map(StageRuleFiles.RuleFile::rule)
             .filter(rule -> rule.startsWith(prefix) && rule.endsWith("_rule"))
-            .collect(java.util.stream.Collectors.toSet());
-        files.stream()
-            .filter(rule -> !files.contains(rule.replaceFirst("_(table|object)_rule$", "_rule"))
-                || !rule.matches(".*_(table|object)_rule$"))
             .forEach(rule -> rules.add(rule.toUpperCase(Locale.ROOT)));
         return rules;
     }

@@ -8288,7 +8288,6 @@ CREATE TABLE graphitron_occurrence_source (
   coordinate VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
   rule       VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   -- What each subtype references, so a subtype row can only hang under a source of its own kind.
   UNIQUE (graph_name, coordinate, kind),
@@ -8301,7 +8300,6 @@ COMMENT ON COLUMN graphitron_occurrence_source.graph_name IS 'the owning graph''
 COMMENT ON COLUMN graphitron_occurrence_source.coordinate IS 'the occurrence whose source this is, at its nested coordinate; with the graph, the key and a reference into graphitron_occurrence, so a source goes with its occurrence';
 COMMENT ON COLUMN graphitron_occurrence_source.kind IS 'TABLE, rows of the tables graphitron_occurrence_source_table names, or OBJECT, an instance of the class graphitron_occurrence_source_object names; carried into each subtype''s key so a subtype of the other kind cannot be written';
 COMMENT ON COLUMN graphitron_occurrence_source.rule IS 'the rule whose claim took effect, the one of smallest priority value in graphitron_occurrence_source_precedence among those claiming the occurrence; with the graph and the coordinate a reference to that claim, so the source goes with it';
-COMMENT ON COLUMN graphitron_occurrence_source.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_source_table (
   graph_name        VARCHAR   NOT NULL,
@@ -8311,7 +8309,6 @@ CREATE TABLE graphitron_occurrence_source_table (
   table_name        VARCHAR   NOT NULL,
   kind              VARCHAR   NOT NULL,
   basis             VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   table_source_ref  VARCHAR,
   table_schema_ref  VARCHAR,
   table_name_ref    VARCHAR,
@@ -8319,7 +8316,7 @@ CREATE TABLE graphitron_occurrence_source_table (
   FOREIGN KEY (graph_name, coordinate, kind)
     REFERENCES graphitron_occurrence_source (graph_name, coordinate, kind) ON DELETE CASCADE,
   -- The table, through the row's own copy of its key: a key to what an anchor was built from does
-  -- not cascade, and the sweep removes the row the reading no longer finds.
+  -- not cascade, and the prune removes the row the reading no longer states.
   FOREIGN KEY (table_source_ref, table_schema_ref, table_name_ref)
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE SET NULL,
   CHECK (table_source_ref IS NULL OR table_source_ref = table_source_name),
@@ -8336,7 +8333,6 @@ COMMENT ON COLUMN graphitron_occurrence_source_table.table_schema IS 'the table'
 COMMENT ON COLUMN graphitron_occurrence_source_table.table_name IS 'the table the values are rows of, a function''s derived table included; with the coordinate the key, so a source over several tables has a row per table';
 COMMENT ON COLUMN graphitron_occurrence_source_table.basis IS 'SELECTED where graphitron selected the rows, HANDED where they were handed over, which guarantees only their key: by a service, a write or an external field as records, or by the caller, whose argument and input field values graphitron never selects. A field nested under a parent with no path of its own takes its parent''s';
 COMMENT ON COLUMN graphitron_occurrence_source_table.kind IS 'always TABLE, pinned so the foreign key holds the row to a source of kind TABLE';
-COMMENT ON COLUMN graphitron_occurrence_source_table.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 COMMENT ON COLUMN graphitron_occurrence_source_table.table_source_ref IS 'the catalog half of the table''s key, nullable so the table''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_occurrence_source_table.table_schema_ref IS 'the schema half of the table''s key, equal to table_schema while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_source_table.table_name_ref IS 'the name half of the table''s key, equal to table_name while the table stands';
@@ -8346,7 +8342,6 @@ CREATE TABLE graphitron_occurrence_source_object (
   coordinate       VARCHAR   NOT NULL,
   kind             VARCHAR   NOT NULL,
   class_name       VARCHAR   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   class_source_ref VARCHAR,
   class_name_ref   VARCHAR,
   PRIMARY KEY (graph_name, coordinate),
@@ -8364,7 +8359,6 @@ COMMENT ON COLUMN graphitron_occurrence_source_object.graph_name IS 'the owning 
 COMMENT ON COLUMN graphitron_occurrence_source_object.coordinate IS 'the occurrence whose values are read off the object; with the graph, the key, one class per occurrence since a coordinate names one producer';
 COMMENT ON COLUMN graphitron_occurrence_source_object.kind IS 'always OBJECT, pinned so the foreign key holds the row to a source of kind OBJECT';
 COMMENT ON COLUMN graphitron_occurrence_source_object.class_name IS 'the class the parent field''s own producer hands back, its method''s result with containers peeled off';
-COMMENT ON COLUMN graphitron_occurrence_source_object.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 COMMENT ON COLUMN graphitron_occurrence_source_object.class_source_ref IS 'the classpath entry half of the class''s code_class key, nullable so the class''s removal sets the reference null rather than cascading; null where none of the graph''s entries declares the class';
 COMMENT ON COLUMN graphitron_occurrence_source_object.class_name_ref IS 'the name half of the class''s key, equal to class_name while the class stands';
 
@@ -8375,7 +8369,6 @@ CREATE TABLE graphitron_occurrence_reader (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
   reads      VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -8385,14 +8378,12 @@ COMMENT ON TABLE graphitron_occurrence_reader IS 'A field occurrence that reads 
 COMMENT ON COLUMN graphitron_occurrence_reader.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_reader.coordinate IS 'the field occurrence that reads, at its nested coordinate; with the graph, the key and a reference into graphitron_occurrence, so the read goes with its occurrence';
 COMMENT ON COLUMN graphitron_occurrence_reader.reads IS 'how it reads, in graphitron_reader''s vocabulary: under a ROW, COLUMN, a column of the row, EXPRESSION, an @externalField projected into its statement, or NESTED, a row nested in it, for an object target; under an OBJECT, ACCESSOR. The shape is the type''s where it holds one and the occurrence''s source''s where it holds both, a TABLE source a ROW and an OBJECT source an OBJECT';
-COMMENT ON COLUMN graphitron_occurrence_reader.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_path_need (
   graph_name      VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
   target_type     VARCHAR   NOT NULL,
   start_kind      VARCHAR   NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   target_graph_ref VARCHAR,
   target_type_ref VARCHAR,
   PRIMARY KEY (graph_name, coordinate, target_type),
@@ -8401,7 +8392,7 @@ CREATE TABLE graphitron_path_need (
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   -- The target type, through the need's own copy of its key: a key to what an anchor was built from
-  -- does not cascade, and the sweep removes the row the reading no longer finds.
+  -- does not cascade, and the prune removes the row the reading no longer states.
   FOREIGN KEY (target_graph_ref, target_type_ref)
     REFERENCES graphitron_type (graph_name, type_name) ON DELETE SET NULL,
   CHECK (start_kind IN ('TABLE', 'OBJECT')),
@@ -8413,7 +8404,6 @@ COMMENT ON COLUMN graphitron_path_need.graph_name IS 'the owning graph''s partit
 COMMENT ON COLUMN graphitron_path_need.coordinate IS 'the occurrence whose need this is, at its nested coordinate; with the graph, a reference into graphitron_occurrence, so a need goes with the occurrence';
 COMMENT ON COLUMN graphitron_path_need.target_type IS 'the type the occurrence reaches: a field''s target where it has a table or none; each member with a table of a union, a multi-table interface or a single-table interface, never the interface itself; for an argument or input field, each type its parent''s needs reach. With the coordinate the key, as a claim is keyed by its element and target type';
 COMMENT ON COLUMN graphitron_path_need.start_kind IS 'TABLE where the path starts on one of the occurrence''s source tables, graphitron_path_need_table; OBJECT where it starts on the object the occurrence''s values are read off. Carried into each subtype''s key so a subtype of the other kind cannot be written';
-COMMENT ON COLUMN graphitron_path_need.touched_at IS 'when the reading that last stated this need ran: the mark the sweep reads, so a need a reading no longer finds goes with its subtype, path, steps and stop';
 COMMENT ON COLUMN graphitron_path_need.target_graph_ref IS 'the graph half of the target type''s key, nullable so the type''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_path_need.target_type_ref IS 'the type half of the target type''s key, equal to target_type while the type stands; null where the type is none graphitron_type holds';
 
@@ -8429,7 +8419,6 @@ CREATE TABLE graphitron_path_need_table (
   landing_schema       VARCHAR,
   landing_table        VARCHAR,
   rule                 VARCHAR   NOT NULL,
-  touched_at           TIMESTAMP NOT NULL,
   start_graph_ref      VARCHAR,
   start_coordinate_ref VARCHAR,
   start_source_ref     VARCHAR,
@@ -8450,7 +8439,7 @@ CREATE TABLE graphitron_path_need_table (
     REFERENCES graphitron_path_need (graph_name, coordinate, target_type, start_kind)
     ON DELETE CASCADE,
   -- The start and the landing, each through the need's own copy of its key: a key to what an anchor
-  -- was built from does not cascade, and the sweep removes the row the reading no longer finds.
+  -- was built from does not cascade, and the prune removes the row the reading no longer states.
   FOREIGN KEY (start_graph_ref, start_coordinate_ref, start_source_ref, start_schema_ref,
                start_table_ref)
     REFERENCES graphitron_occurrence_source_table (graph_name, coordinate, table_source_name,
@@ -8485,7 +8474,6 @@ COMMENT ON COLUMN graphitron_path_need_table.landing_source_name IS 'the catalog
 COMMENT ON COLUMN graphitron_path_need_table.landing_schema IS 'the SQL schema of the table the path lands on, null with landing_table';
 COMMENT ON COLUMN graphitron_path_need_table.landing_table IS 'the table the path lands on: a table-bound target''s own table, the start table for a target bound to none, and null for a scalar whose declaration writes a path until its steps say where it lands. An attribute and not a key, so a need is one row however its landing is learnt';
 COMMENT ON COLUMN graphitron_path_need_table.rule IS 'the rule whose claim took effect, the one of smallest priority value in graphitron_path_need_precedence among those claiming the occurrence; with the graph, the coordinate and the type a reference to that claim, so the need''s table side goes with it';
-COMMENT ON COLUMN graphitron_path_need_table.touched_at IS 'when the reading that last stated this need ran, as its need''s; carried so a reader of the table side filters on its own row';
 COMMENT ON COLUMN graphitron_path_need_table.start_graph_ref IS 'the graph half of the start''s graphitron_occurrence_source_table key, nullable so the source table row''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_path_need_table.start_coordinate_ref IS 'the coordinate half of the start''s key, equal to coordinate while the source table row stands';
 COMMENT ON COLUMN graphitron_path_need_table.start_source_ref IS 'the catalog half of the start''s key, equal to start_source_name while the source table row stands';
@@ -8505,7 +8493,6 @@ CREATE TABLE graphitron_path_need_object (
   target_type          VARCHAR   NOT NULL,
   start_kind           VARCHAR   NOT NULL,
   start_class          VARCHAR   NOT NULL,
-  touched_at           TIMESTAMP NOT NULL,
   start_graph_ref      VARCHAR,
   start_coordinate_ref VARCHAR,
   PRIMARY KEY (graph_name, coordinate, target_type),
@@ -8526,7 +8513,6 @@ COMMENT ON COLUMN graphitron_path_need_object.coordinate IS 'the occurrence whos
 COMMENT ON COLUMN graphitron_path_need_object.target_type IS 'the type the occurrence reaches, its field''s target; with the two columns before it, the need''s key';
 COMMENT ON COLUMN graphitron_path_need_object.start_kind IS 'always OBJECT, pinned so the foreign key holds the row to a need that starts on an object';
 COMMENT ON COLUMN graphitron_path_need_object.start_class IS 'the class the path starts on, the occurrence''s object source''s';
-COMMENT ON COLUMN graphitron_path_need_object.touched_at IS 'when the reading that last stated this need ran, as its need''s';
 COMMENT ON COLUMN graphitron_path_need_object.start_graph_ref IS 'the graph half of the object source''s key, nullable so the source''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_path_need_object.start_coordinate_ref IS 'the coordinate half of the object source''s key, equal to coordinate while the source stands';
 
@@ -11243,7 +11229,6 @@ CREATE TABLE graphitron_occurrence_producer_lift_candidate (
   slot_method_name VARCHAR   NOT NULL,
   slot_descriptor  VARCHAR   NOT NULL,
   found_by       VARCHAR   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, slot_source_name, slot_class_name, slot_method_name,
                slot_descriptor),
   FOREIGN KEY (graph_name, coordinate)
@@ -11260,7 +11245,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.slot_class_name 
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.slot_method_name IS 'the member''s method';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.slot_descriptor IS 'the member''s method descriptor';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.found_by IS 'NAME, the member the producer field''s bound name names, returning records of the field''s table or, for a union or an interface, of any table; or RECORD, for a service, the one member returning a single record of the table whose records the service takes its keys as';
-COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_producer_lift (
   graph_name      VARCHAR   NOT NULL,
@@ -11881,7 +11865,6 @@ CREATE TABLE graphitron_occurrence_lift (
   anchor_source_name VARCHAR   NOT NULL,
   anchor_schema      VARCHAR   NOT NULL,
   anchor_table       VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   -- The producer's result, a records one.
   FOREIGN KEY (graph_name, coordinate, shape)
@@ -11897,7 +11880,6 @@ COMMENT ON COLUMN graphitron_occurrence_lift.shape IS 'SINGLE_RECORD or RECORD_L
 COMMENT ON COLUMN graphitron_occurrence_lift.anchor_source_name IS 'the catalog entry of the table the records are re-read from; with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_lift.anchor_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_lift.anchor_table IS 'that table: the records'' own for a service, the first step''s for a routine write along a path';
-COMMENT ON COLUMN graphitron_occurrence_lift.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_producer_connection (
   graph_name           VARCHAR   NOT NULL,
@@ -13133,9 +13115,9 @@ CREATE TABLE graphitron_occurrence_source_precedence (
   CHECK (kind IN ('TABLE', 'OBJECT'))
 );
 COMMENT ON TABLE graphitron_occurrence_source_precedence IS 'One rule that claims where an occurrence''s values come from, declared once: the kind it claims, the stage writing its claims and its place in the order deciding between claims. For example ownServiceRecord claims a TABLE, written ahead of the depths, and wins over every other rule.';
-COMMENT ON COLUMN graphitron_occurrence_source_precedence.rule IS 'the rule''s name, and the whole key; its claims are stated by a rule view named for it, which a gate holds to these rows';
+COMMENT ON COLUMN graphitron_occurrence_source_precedence.rule IS 'the rule''s name, and the whole key; its claims are stated by a rule file of its owner stage named for it, which a gate holds to these rows';
 COMMENT ON COLUMN graphitron_occurrence_source_precedence.kind IS 'TABLE or OBJECT, what every claim of the rule is';
-COMMENT ON COLUMN graphitron_occurrence_source_precedence.owner_stage IS 'the stage that writes and sweeps the rule''s claims, a meta_stage key: occurrence-source-claims for a rule reading nothing a depth writes, occurrence-depths for one reading the parent''s rows';
+COMMENT ON COLUMN graphitron_occurrence_source_precedence.owner_stage IS 'the stage that stages the rule''s claims and prunes them, a meta_stage key: occurrence-source-claims for a rule reading nothing a depth writes, occurrence-depths for one reading the parent''s rows';
 COMMENT ON COLUMN graphitron_occurrence_source_precedence.priority IS 'where the rule stands when several claim one occurrence, the smallest value winning; unique, so one rule answers. A child''s own service record wins over every rule, and a record a service call takes over every rule but that one; record wins over object. Between rules no occurrence can meet twice, the shapes of what they read being disjoint, the order is arbitrary and decides nothing';
 
 INSERT INTO graphitron_occurrence_source_precedence VALUES
@@ -13164,7 +13146,6 @@ CREATE TABLE graphitron_occurrence_source_claim (
   rule       VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
   priority   INTEGER   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, rule),
   -- What each subtype references, so a subtype row hangs only under a claim of its own kind.
   UNIQUE (graph_name, coordinate, rule, kind),
@@ -13184,10 +13165,9 @@ ALTER TABLE graphitron_occurrence_source ADD FOREIGN KEY (graph_name, coordinate
 COMMENT ON TABLE graphitron_occurrence_source_claim IS 'A rule''s claim on where one occurrence''s values come from: one row per occurrence and rule that claims it. For example a field under Query.films is claimed by nestedCopy, its parent''s film table, and an argument a service takes as a FilmRecord by recordParameter, beside what its field''s target claims.';
 COMMENT ON COLUMN graphitron_occurrence_source_claim.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_source_claim.coordinate IS 'the occurrence claimed, at its nested coordinate';
-COMMENT ON COLUMN graphitron_occurrence_source_claim.rule IS 'the rule that claims it, each rule stating its claims in a rule view of its own; with the graph and the coordinate, the key, and the column the two writing stages split ownership by';
+COMMENT ON COLUMN graphitron_occurrence_source_claim.rule IS 'the rule that claims it, each rule stating its claims'' tables or class in a rule file of its own; with the graph and the coordinate, the key, the column identifying the claim''s subtype by rule, and the column the two writing stages split ownership by';
 COMMENT ON COLUMN graphitron_occurrence_source_claim.kind IS 'TABLE or OBJECT, what the rule claims; carried into each subtype''s key';
 COMMENT ON COLUMN graphitron_occurrence_source_claim.priority IS 'the rule''s priority, as graphitron_occurrence_source_precedence states it and held to it, written with the claim so the claim that takes effect is found without reading the precedence again';
-COMMENT ON COLUMN graphitron_occurrence_source_claim.touched_at IS 'the reading that last wrote this row; the stage owning the rule sweeps what an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_source_claim_table (
   graph_name        VARCHAR   NOT NULL,
@@ -13198,7 +13178,6 @@ CREATE TABLE graphitron_occurrence_source_claim_table (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   basis             VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, rule, table_source_name, table_schema, table_name),
   FOREIGN KEY (graph_name, coordinate, rule, kind)
     REFERENCES graphitron_occurrence_source_claim (graph_name, coordinate, rule, kind) ON DELETE CASCADE,
@@ -13214,7 +13193,6 @@ COMMENT ON COLUMN graphitron_occurrence_source_claim_table.table_source_name IS 
 COMMENT ON COLUMN graphitron_occurrence_source_claim_table.table_schema IS 'the claimed table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_source_claim_table.table_name IS 'the claimed table''s own name';
 COMMENT ON COLUMN graphitron_occurrence_source_claim_table.basis IS 'the basis the rule claims the rows on, as graphitron_occurrence_source_table.basis states it';
-COMMENT ON COLUMN graphitron_occurrence_source_claim_table.touched_at IS 'the reading that last wrote this row; swept with its claim';
 
 CREATE TABLE graphitron_occurrence_source_claim_object (
   graph_name VARCHAR   NOT NULL,
@@ -13222,7 +13200,6 @@ CREATE TABLE graphitron_occurrence_source_claim_object (
   rule       VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
   class_name VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, rule),
   FOREIGN KEY (graph_name, coordinate, rule, kind)
     REFERENCES graphitron_occurrence_source_claim (graph_name, coordinate, rule, kind) ON DELETE CASCADE,
@@ -13234,7 +13211,6 @@ COMMENT ON COLUMN graphitron_occurrence_source_claim_object.coordinate IS 'the o
 COMMENT ON COLUMN graphitron_occurrence_source_claim_object.rule IS 'the rule that claims it';
 COMMENT ON COLUMN graphitron_occurrence_source_claim_object.kind IS 'OBJECT, pinned so the foreign key holds the row to a claim of that kind';
 COMMENT ON COLUMN graphitron_occurrence_source_claim_object.class_name IS 'the binary name of the class the occurrence''s values are claimed to be an instance of';
-COMMENT ON COLUMN graphitron_occurrence_source_claim_object.touched_at IS 'the reading that last wrote this row; swept with its claim';
 
 -- ==== Path needs, claimed by rule =================================================
 
@@ -13249,7 +13225,7 @@ CREATE TABLE graphitron_path_need_precedence (
 );
 COMMENT ON TABLE graphitron_path_need_precedence IS 'One rule that claims what an occurrence must reach from its source, declared once: the stage writing its claims and its place in the order deciding between claims. For example recordParameter is written by occurrence-depths and wins over every other rule.';
 COMMENT ON COLUMN graphitron_path_need_precedence.rule IS 'the rule''s name, and the whole key; its claims are stated by a rule file of its owner stage named for it, which a gate holds to these rows';
-COMMENT ON COLUMN graphitron_path_need_precedence.owner_stage IS 'the stage that writes and sweeps the rule''s claims, a meta_stage key';
+COMMENT ON COLUMN graphitron_path_need_precedence.owner_stage IS 'the stage that stages the rule''s claims and prunes them, a meta_stage key';
 COMMENT ON COLUMN graphitron_path_need_precedence.priority IS 'where the rule stands when several claim one occurrence, the smallest value winning at the occurrence, over every target type the others claim; unique, so one rule answers. A record a service call takes wins over every rule. Between rules no occurrence can meet twice, the shapes of what they read being disjoint, the order is arbitrary and decides nothing';
 
 INSERT INTO graphitron_path_need_precedence VALUES
@@ -13275,7 +13251,6 @@ CREATE TABLE graphitron_path_need_claim (
   landing_schema      VARCHAR,
   landing_table       VARCHAR,
   priority            INTEGER   NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type, rule),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -13292,7 +13267,7 @@ COMMENT ON TABLE graphitron_path_need_claim IS 'A rule''s claim that one occurre
 COMMENT ON COLUMN graphitron_path_need_claim.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_path_need_claim.coordinate IS 'the occurrence that must reach the type';
 COMMENT ON COLUMN graphitron_path_need_claim.target_type IS 'the type it must reach';
-COMMENT ON COLUMN graphitron_path_need_claim.rule IS 'the rule that claims it, each rule stating its claims in a rule view of its own; with the graph, the occurrence and the type, the key';
+COMMENT ON COLUMN graphitron_path_need_claim.rule IS 'the rule that claims it, each rule stating its claims in a rule file of its own; with the graph, the occurrence and the type, the key';
 COMMENT ON COLUMN graphitron_path_need_claim.start_source_name IS 'the codegen source of the table the need starts on';
 COMMENT ON COLUMN graphitron_path_need_claim.start_schema IS 'the start table''s schema';
 COMMENT ON COLUMN graphitron_path_need_claim.start_table IS 'the start table''s own name';
@@ -13300,7 +13275,6 @@ COMMENT ON COLUMN graphitron_path_need_claim.landing_source_name IS 'the codegen
 COMMENT ON COLUMN graphitron_path_need_claim.landing_schema IS 'the landing table''s schema';
 COMMENT ON COLUMN graphitron_path_need_claim.landing_table IS 'the landing table''s own name';
 COMMENT ON COLUMN graphitron_path_need_claim.priority IS 'the rule''s priority, as graphitron_path_need_precedence states it and held to it, written with the claim so the claims taking effect are found without reading the precedence again';
-COMMENT ON COLUMN graphitron_path_need_claim.touched_at IS 'the reading that last wrote this row; the depth loop sweeps what an older reading wrote';
 
 -- ==== Diagnostics ==================================================================
 -- Violations as facts: six arms behind one prefix-less union view (diagnostic, at the
@@ -16719,7 +16693,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_source_claim', 'source-claim', 'graphitron',
    'A rule''s claim on where one occurrence''s values come from: one row per occurrence and rule that claims it.',
    'For example a field under Query.films is claimed by nestedCopy, its parent''s film table, and an argument a service takes as a FilmRecord by recordParameter, beside what its field''s target claims.',
-   'The candidates the source writer evaluated as one union of arms, stored, one rule per arm: each arm is a rule view of its own that H2 plans alone, written once, and the source and its subtypes are written from the claims that took effect. Which takes effect is the source rule views'' to state, a higher-ranked claim on an occurrence overriding the rest, so no claim records a winner. Written by two stages split by the rule column: the rules that read nothing a depth writes ahead of the depth loop, the rest a depth at a time inside it.'),
+   'The candidates the source writer evaluated as one union of arms, stored, one rule per arm: each arm is a rule file of its own stating the claim''s tables or class, which H2 plans alone, and the claim is derived from the staged details with the rule''s priority, so no rule''s query runs twice. The source and its subtypes are written from the claims that took effect. Which takes effect is the source rule files'' to state, a higher-ranked claim on an occurrence overriding the rest, so no claim records a winner. Written by two stages split by the rule column, which identifies the subtype: the rules that read nothing a depth writes ahead of the depth loop, the rest a depth at a time inside it, each stage pruning only its own rules'' rows.'),
   ('graphitron_occurrence_source_claim_table', 'source-claim-table', 'graphitron',
    'A table a rule claims one occurrence''s values are rows of: one row per occurrence, rule and table.',
    'For example nestedPath claims a field under a parent field that writes a path reads each table the parent''s join path reaches, a row per table.',
@@ -16735,7 +16709,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_source_table', 'occurrence-source-table', 'graphitron',
    'One table an occurrence''s values are rows of: one row per occurrence and table.',
    'For example Film.details.length is read from film, and an argument of a field returning a union of Film and Language has a row for film and one for language.',
-   'A join path starts from one of these rows, so where a parent forks each table is a row of its own. The table is referenced through a copy of its key its removal sets null, so the sweep, not a cascade, removes a row the reading no longer finds.'),
+   'A join path starts from one of these rows, so where a parent forks each table is a row of its own. The table is referenced through a copy of its key its removal sets null, so the prune, not a cascade, removes a row the reading no longer states.'),
   ('graphitron_occurrence_source_object', 'graph-occurrence', 'graphitron',
    'The class an occurrence''s values are an instance of: one row per occurrence whose source is an object.',
    'For example Query.filmBlurbHolder.blurb is read off the FilmBlurbHolder its parent''s service hands back.',
@@ -16747,11 +16721,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_path_need', 'path-need', 'graphitron',
    'One type an occurrence must reach from its source: one row per occurrence and target type, with whether the path toward it starts on a table or on an object.',
    'For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film and Language, each from a table.',
-   'The need the paths meet, whichever side its source is on: a join path meets a need starting on a table, an accessor path one starting on an object, so graphitron_path references the need and each start kind details it in a subtype of its own, the supertype holding the key, the kind, the mark and the target type. Written by the occurrence-depths stage a depth at a time; a need a reading no longer finds is swept, taking its subtype, path, steps and stop.'),
+   'The need the paths meet, whichever side its source is on: a join path meets a need starting on a table, an accessor path one starting on an object, so graphitron_path references the need and each start kind details it in a subtype of its own, the supertype holding the key, the kind and the target type. Staged by the occurrence-depths stage a depth at a time, the need derived from its staged subtypes; a need a reading no longer states is pruned, taking its subtype, path, steps and stop.'),
   ('graphitron_path_need_table', 'path-need', 'graphitron',
    'One type an occurrence with a table source must reach: one row per occurrence and target type, with the source table it starts on and the table it lands on.',
    'For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film from film and Language from language, and Film.languageName, a scalar that writes a path, needs String from film with its landing not yet known.',
-   'What an occurrence must reach is decided by its target types, each expanded to its members with a table, before any path is looked for, so a need no path meets is a defect at its claim rather than a row a reader fails to find. Keyed by the occurrence''s nested coordinate and the target type, as a claim by its element and target type, so a fork is a target of its own. Only an occurrence with a table source has needs, its start one of its source table rows, and an argument or input field copies its parent''s. The start, the target type and the landing are referenced through copies of their keys their removal sets null, so the sweep, not a cascade, removes a need the reading no longer finds. The table and node a need reaches are attributes the same stage adds once the depth''s paths are written and swept, the join path''s table where one meets the need and the landing where none does, so the node id rules read one row rather than each joining the join path and the nodes again.'),
+   'What an occurrence must reach is decided by its target types, each expanded to its members with a table, before any path is looked for, so a need no path meets is a defect at its claim rather than a row a reader fails to find. Keyed by the occurrence''s nested coordinate and the target type, as a claim by its element and target type, so a fork is a target of its own. Only an occurrence with a table source has needs, its start one of its source table rows, and an argument or input field copies its parent''s. The start, the target type and the landing are referenced through copies of their keys their removal sets null, so the prune, not a cascade, removes a need the reading no longer states. The table and node a need reaches are attributes the same stage adds once the depth''s paths are written and swept, the join path''s table where one meets the need and the landing where none does, so the node id rules read one row rather than each joining the join path and the nodes again.'),
   ('graphitron_path', 'path-need', 'graphitron',
    'How one need is met: one row per need a path meets, with its kind and where it came from.',
    'For example Staff.homeAddress, inherited from Person.homeAddress, meets its need for Address by a JOIN path of origin INHERITED, and Film.title by an EMPTY one ending where it starts.',
@@ -16779,7 +16753,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_path_need_object', 'path-need', 'graphitron',
    'One type an occurrence with an object source must reach: one row per occurrence and target type, with the class it starts on.',
    'For example Query.filmBlurbHolder.blurb, read off the FilmBlurbHolder its parent''s service hands back, needs FilmBlurb from FilmBlurbHolder.',
-   'The object side of the need, beside graphitron_path_need_table: an accessor path meets it as a join path meets a table need, so the two sides share one need and one path supertype. Written by the occurrence-depths stage after the need, marked and swept with it.'),
+   'The object side of the need, beside graphitron_path_need_table: an accessor path meets it as a join path meets a table need, so the two sides share one need and one path supertype. Staged by the occurrence-depths stage with the need, whose staged rows it is derived into.'),
   ('graphitron_accessor_path_step', 'accessor-path-step', 'graphitron',
    'One member call an accessor path makes: one row per path and position, naming the member''s code_read_slot row.',
    'For example Query.filmBlurbHolder.blurb calls FilmBlurbHolder.blurb() at position 0; a path where the object passes through calls nothing and has no step.',

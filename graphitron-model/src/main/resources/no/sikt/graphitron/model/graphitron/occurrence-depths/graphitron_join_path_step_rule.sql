@@ -121,7 +121,7 @@ claimed (graph_name, coordinate, target_type, claim_coordinate, claim_target_typ
 departure (graph_name, coordinate, target_type, source_name, table_schema, table_name) AS (
   SELECT n.graph_name, n.coordinate, n.target_type, n.start_source_name, n.start_schema, n.start_table
     FROM graphitron_path_need_table n
-   WHERE n.graph_name = ?1 AND n.touched_at = ?2 AND 0 = ?4
+   WHERE n.graph_name = ?1 AND 0 = ?4
   UNION ALL
   SELECT s.graph_name, s.coordinate, s.target_type, s.to_source_name, s.to_schema, s.to_table
     FROM graphitron_join_path_step s

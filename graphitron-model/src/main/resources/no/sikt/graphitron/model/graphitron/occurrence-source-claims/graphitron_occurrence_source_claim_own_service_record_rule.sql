@@ -1,6 +1,5 @@
-SELECT DISTINCT o.graph_name, o.coordinate, 'ownServiceRecord' AS rule, 'TABLE' AS kind,
-       CAST(?3 AS INTEGER) AS priority,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT DISTINCT o.graph_name, o.coordinate, 'ownServiceRecord' AS rule, 'TABLE' AS kind, r.table_source_name, r.table_schema, r.table_name,
+       'HANDED' AS basis
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_producer op ON op.graph_name = o.graph_name AND op.coordinate = o.coordinate
   JOIN graphitron_occurrence_producer_result r ON r.graph_name = op.graph_name AND r.coordinate = op.coordinate

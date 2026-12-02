@@ -2,8 +2,8 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
@@ -12,13 +12,14 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_CLAIM
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_OBJECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_PRECEDENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
+import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
  * The capture-cadence writer of {@code graphitron_occurrence_source} and its subtypes: what each
- * occurrence's values come from, rows of one or more tables or an instance of a class, marked and
- * swept.
+ * occurrence's values come from, rows of one or more tables or an instance of a class, staged a
+ * depth at a time.
  *
  * <p>A source is stated on the occurrence, never as a pointer to another. Each rule says what it
  * claims an occurrence reads, in {@code graphitron_occurrence_source_claim}
@@ -28,7 +29,8 @@ import static org.jooq.impl.DSL.selectOne;
  *
  * <p>A source names the rule whose claim took effect, and a kind is its rule's and part of its
  * subtypes' keys, so a source another rule now outranks is deleted before it is written again,
- * taking its subtypes; one whose claim is gone goes with the claim.
+ * taking its subtypes; one whose claim is gone goes with the claim, and one whose kind changed is
+ * pruned and inserted again.
  */
 public final class OccurrenceSources {
 
@@ -37,9 +39,21 @@ public final class OccurrenceSources {
     /** The stage whose folder holds the source rule files. */
     private static final String STAGE = "occurrence-depths";
 
-    /** States the claims of the rules that read the parent, then the sources of the occurrences at {@code depth}. */
-    public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        OccurrenceSourceClaims.writeDepth(dsl, graph, depth, touchedAt);
+    /** The source's columns, in its rule file's select list's order, its key, and what it cannot change in place. */
+    private static final List<Field<?>> SOURCE_COLUMNS = List.of(GRAPHITRON_OCCURRENCE_SOURCE.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE.COORDINATE, GRAPHITRON_OCCURRENCE_SOURCE.KIND, GRAPHITRON_OCCURRENCE_SOURCE.RULE);
+    private static final List<Field<?>> SOURCE_KEY = List.of(GRAPHITRON_OCCURRENCE_SOURCE.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE.COORDINATE);
+    private static final List<Field<?>> SOURCE_IDENTITY = List.of(GRAPHITRON_OCCURRENCE_SOURCE.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE.COORDINATE, GRAPHITRON_OCCURRENCE_SOURCE.KIND);
+
+    /**
+     * States the claims of the rules that read the parent, then the sources of the occurrences at
+     * {@code depth}, each level staged, pruned of the depth's rows the reading no longer states and
+     * merged before the next level's rule reads it.
+     */
+    public static void writeDepth(DSLContext dsl, String graph, int depth) {
+        OccurrenceSourceClaims.writeDepth(dsl, graph, depth);
         var o = GRAPHITRON_OCCURRENCE;
 
         // A source a claim of lower priority now outranks goes with its subtypes first, its kind
@@ -60,46 +74,26 @@ public final class OccurrenceSources {
                     wp.PRIORITY.lt(sp.PRIORITY))))
             .execute();
 
-        RuleText.write(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE),
-            List.of(s.GRAPH_NAME, s.COORDINATE, s.KIND, s.RULE, s.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_occurrence_source_rule", graph, touchedAt, depth);
+        // The source by its key and kind, so one whose kind changed goes with its subtypes and is
+        // inserted again; the subtypes' rules read the source the merge leaves.
+        RuleText.fill(dsl, s, SOURCE_KEY, SOURCE_COLUMNS, "graphitron", STAGE, "graphitron_occurrence_source_rule",
+            graph, depth);
+        RuleText.prune(dsl, s, SOURCE_IDENTITY, atDepth(s.GRAPH_NAME, s.COORDINATE, depth), graph);
+        RuleText.merge(dsl, s, SOURCE_KEY, SOURCE_IDENTITY, SOURCE_COLUMNS, graph);
 
         var t = GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
-        RuleText.write(dsl, t,
+        RuleText.stage(dsl, t,
             List.of(t.GRAPH_NAME, t.COORDINATE, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME),
             List.of(t.GRAPH_NAME, t.COORDINATE, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.KIND, t.BASIS,
-                t.TABLE_SOURCE_REF, t.TABLE_SCHEMA_REF, t.TABLE_NAME_REF, t.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_occurrence_source_table_rule", graph, touchedAt, depth);
+                t.TABLE_SOURCE_REF, t.TABLE_SCHEMA_REF, t.TABLE_NAME_REF),
+            atDepth(t.GRAPH_NAME, t.COORDINATE, depth),
+            "graphitron", STAGE, "graphitron_occurrence_source_table_rule", graph, depth);
 
         var b = GRAPHITRON_OCCURRENCE_SOURCE_OBJECT;
-        RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE),
-            List.of(b.GRAPH_NAME, b.COORDINATE, b.KIND, b.CLASS_NAME, b.CLASS_SOURCE_REF, b.CLASS_NAME_REF,
-                b.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_occurrence_source_object_rule", graph, touchedAt, depth);
+        RuleText.stage(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE),
+            List.of(b.GRAPH_NAME, b.COORDINATE, b.KIND, b.CLASS_NAME, b.CLASS_SOURCE_REF, b.CLASS_NAME_REF),
+            atDepth(b.GRAPH_NAME, b.COORDINATE, depth),
+            "graphitron", STAGE, "graphitron_occurrence_source_object_rule", graph, depth);
     }
 
-    /**
-     * Deletes the rows of the occurrences at {@code depth}, or of every occurrence where it is null,
-     * this reading did not mark, subtypes before the source they hang on.
-     */
-    public static void sweep(DSLContext dsl, String graph, Integer depth, LocalDateTime touchedAt) {
-        var b = GRAPHITRON_OCCURRENCE_SOURCE_OBJECT;
-        dsl.deleteFrom(b)
-            .where(b.GRAPH_NAME.eq(graph))
-            .and(b.TOUCHED_AT.ne(touchedAt))
-            .and(OccurrenceProducers.atDepth(b.GRAPH_NAME, b.COORDINATE, depth))
-            .execute();
-        var t = GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph))
-            .and(t.TOUCHED_AT.ne(touchedAt))
-            .and(OccurrenceProducers.atDepth(t.GRAPH_NAME, t.COORDINATE, depth))
-            .execute();
-        var s = GRAPHITRON_OCCURRENCE_SOURCE;
-        dsl.deleteFrom(s)
-            .where(s.GRAPH_NAME.eq(graph))
-            .and(s.TOUCHED_AT.ne(touchedAt))
-            .and(OccurrenceProducers.atDepth(s.GRAPH_NAME, s.COORDINATE, depth))
-            .execute();
-    }
 }

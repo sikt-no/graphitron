@@ -20,23 +20,26 @@ import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
  * {@code ACCESSOR} fill reads through, a selection's batch key and a service's key parameter alike,
  * each from the stage's rule file of its name.
  *
- * <p>Rows an earlier reading wrote go before they are written, so a member or a one-key path this
- * reading no longer states cannot feed a lift before the sweep reaches it.
+ * <p>A depth's candidates are staged, so a member this reading no longer states is gone before
+ * anything reads the depth. The keys' rows an earlier reading wrote go before they are written, so a
+ * one-key path this reading no longer states cannot feed a lift before the sweep reaches it.
  */
 public final class OccurrenceLifts {
 
     private OccurrenceLifts() {}
 
-    /** The members that could hand each producer at {@code depth} its keys. */
-    public static void writeCandidates(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+    /**
+     * The members that could hand each producer at {@code depth} its keys, staged: the depth's rows
+     * hold exactly this reading's once it returns.
+     */
+    public static void writeCandidates(DSLContext dsl, String graph, int depth) {
         var c = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE;
-        clear(dsl, c, graph, depth, touchedAt);
-        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.SLOT_SOURCE_NAME, c.SLOT_CLASS_NAME,
+        RuleText.stage(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.SLOT_SOURCE_NAME, c.SLOT_CLASS_NAME,
                 c.SLOT_METHOD_NAME, c.SLOT_DESCRIPTOR),
             List.of(c.GRAPH_NAME, c.COORDINATE, c.SLOT_SOURCE_NAME, c.SLOT_CLASS_NAME, c.SLOT_METHOD_NAME,
-                c.SLOT_DESCRIPTOR, c.FOUND_BY, c.TOUCHED_AT),
-            "graphitron", "occurrence-depths", "graphitron_occurrence_producer_lift_candidate_rule", graph, touchedAt,
-            depth);
+                c.SLOT_DESCRIPTOR, c.FOUND_BY),
+            atDepth(c.GRAPH_NAME, c.COORDINATE, depth),
+            "graphitron", "occurrence-depths", "graphitron_occurrence_producer_lift_candidate_rule", graph, depth);
     }
 
     /** The keys the producers are filled with, and their members. */
@@ -55,16 +58,6 @@ public final class OccurrenceLifts {
                 a.SLOT_DESCRIPTOR, a.TOUCHED_AT),
             "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_accessor_rule", graph,
             touchedAt);
-    }
-
-    /** Deletes the candidates of the occurrences at {@code depth}, or of all where null, this reading did not mark. */
-    public static void sweepCandidates(DSLContext dsl, String graph, Integer depth, LocalDateTime touchedAt) {
-        var t = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE;
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph))
-            .and(t.TOUCHED_AT.ne(touchedAt))
-            .and(atDepth(t.GRAPH_NAME, t.COORDINATE, depth))
-            .execute();
     }
 
     /** Deletes the rows at {@code depth}, or the graph's where it is null, an older reading wrote. */

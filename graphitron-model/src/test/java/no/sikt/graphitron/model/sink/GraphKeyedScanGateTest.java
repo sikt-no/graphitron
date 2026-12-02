@@ -558,6 +558,10 @@ class GraphKeyedScanGateTest {
                 continue;
             }
             String access = m.group(3);
+            // A condition H2 folded to FALSE, an empty IN list among them, reads no row of any graph.
+            if (FOLDED_FALSE.matcher(access).matches()) {
+                continue;
+            }
             String alias = m.group(2) == null ? table : m.group(2).toUpperCase();
             boolean whole = access.endsWith(".tableScan") || !access.contains(":");
             if (whole) {
@@ -572,6 +576,9 @@ class GraphKeyedScanGateTest {
     private static String key(int[] block) {
         return block[0] + ":" + block[2];
     }
+
+    /** An access whose condition H2 folded to a constant false, {@code PUBLIC.T.tableScan: FALSE}. */
+    private static final Pattern FOLDED_FALSE = Pattern.compile("(?i).*:\\s*FALSE");
 
     /** A set operator starting an arm. */
     private static final Pattern SET_OPERATOR = Pattern.compile("(?i)(UNION|EXCEPT|INTERSECT|MINUS)\\b");

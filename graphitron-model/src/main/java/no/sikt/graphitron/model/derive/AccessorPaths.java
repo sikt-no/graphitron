@@ -52,7 +52,7 @@ public final class AccessorPaths {
 
     /** States the accessor paths meeting the object needs of the occurrences at {@code depth}. */
     public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        var c = member(graph, depth, touchedAt).unionAll(passesThrough(graph, depth, touchedAt))
+        var c = member(graph, depth).unionAll(passesThrough(graph, depth))
             .asTable("c");
         Field<String> cGraph = c.field("graph_name", String.class);
         Field<String> cCoordinate = c.field("coordinate", String.class);
@@ -119,7 +119,7 @@ public final class AccessorPaths {
     }
 
     /** The one member the field's bound name finds on the start class. */
-    private static Select<org.jooq.Record9<String, String, String, String, String, String, String, String, String>> member(String graph, int depth, LocalDateTime touchedAt) {
+    private static Select<org.jooq.Record9<String, String, String, String, String, String, String, String, String>> member(String graph, int depth) {
         var n = GRAPHITRON_PATH_NEED_OBJECT.as("n");
         var o = GRAPHITRON_OCCURRENCE.as("o");
         var f = GRAPHITRON_FIELD.as("f");
@@ -140,24 +140,22 @@ public final class AccessorPaths {
             .join(gs).on(gs.GRAPH_NAME.eq(n.GRAPH_NAME), gs.CLASS_NAME.eq(n.START_CLASS))
             .join(sl).on(sl.SOURCE_NAME.eq(gs.SOURCE_NAME), sl.CLASS_NAME.eq(gs.CLASS_NAME),
                 sl.SLOT_NAME.eq(f.BOUND_NAME))
-            .where(n.GRAPH_NAME.eq(graph), n.TOUCHED_AT.eq(touchedAt), o.DEPTH.eq(depth))
+            .where(n.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth))
             .and(field(selectCount().from(sl2)
                 .where(sl2.SOURCE_NAME.eq(gs.SOURCE_NAME), sl2.CLASS_NAME.eq(gs.CLASS_NAME),
                     sl2.SLOT_NAME.eq(f.BOUND_NAME))).eq(1))
             // A producer that takes its keys through its one candidate member reads them there; its
             // member is the lift's, not a path's.
             .and(notExists(selectOne().from(c)
-                .where(c.GRAPH_NAME.eq(n.GRAPH_NAME), c.COORDINATE.eq(n.COORDINATE),
-                    c.TOUCHED_AT.eq(touchedAt))
+                .where(c.GRAPH_NAME.eq(n.GRAPH_NAME), c.COORDINATE.eq(n.COORDINATE))
                 .and(notExists(selectOne().from(c2)
-                    .where(c2.GRAPH_NAME.eq(c.GRAPH_NAME), c2.COORDINATE.eq(c.COORDINATE),
-                        c2.TOUCHED_AT.eq(touchedAt))
+                    .where(c2.GRAPH_NAME.eq(c.GRAPH_NAME), c2.COORDINATE.eq(c.COORDINATE))
                     .and(c2.SLOT_SOURCE_NAME.ne(c.SLOT_SOURCE_NAME).or(c2.SLOT_CLASS_NAME.ne(c.SLOT_CLASS_NAME))
                         .or(c2.SLOT_METHOD_NAME.ne(c.SLOT_METHOD_NAME)).or(c2.SLOT_DESCRIPTOR.ne(c.SLOT_DESCRIPTOR)))))));
     }
 
     /** No member by the bound name, and the target type backed by the start class. */
-    private static Select<org.jooq.Record9<String, String, String, String, String, String, String, String, String>> passesThrough(String graph, int depth, LocalDateTime touchedAt) {
+    private static Select<org.jooq.Record9<String, String, String, String, String, String, String, String, String>> passesThrough(String graph, int depth) {
         var n = GRAPHITRON_PATH_NEED_OBJECT.as("n");
         var o = GRAPHITRON_OCCURRENCE.as("o");
         var f = GRAPHITRON_FIELD.as("f");
@@ -170,7 +168,7 @@ public final class AccessorPaths {
             .from(n)
             .join(o).on(o.GRAPH_NAME.eq(n.GRAPH_NAME), o.COORDINATE.eq(n.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .where(n.GRAPH_NAME.eq(graph), n.TOUCHED_AT.eq(touchedAt), o.DEPTH.eq(depth))
+            .where(n.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth))
             .and(notExists(selectOne().from(gs)
                 .join(sl).on(sl.SOURCE_NAME.eq(gs.SOURCE_NAME), sl.CLASS_NAME.eq(gs.CLASS_NAME),
                     sl.SLOT_NAME.eq(f.BOUND_NAME))

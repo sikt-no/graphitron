@@ -5,8 +5,7 @@
 -- anchor the table its first step leaves the routine's result for. A polymorphic service's lift is
 -- per participant, a plain join of stored facts its reader states.
 SELECT p.graph_name, p.coordinate, r.shape, r.table_source_name AS anchor_source_name,
-       r.table_schema AS anchor_schema, r.table_name AS anchor_table,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       r.table_schema AS anchor_schema, r.table_name AS anchor_table
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r
     ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
@@ -20,8 +19,7 @@ SELECT p.graph_name, p.coordinate, r.shape, r.table_source_name AS anchor_source
    AND tt.table_name = r.table_name
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND r.shape IN ('SINGLE_RECORD', 'RECORD_LIST')
 UNION ALL
-SELECT p.graph_name, p.coordinate, r.shape, s.to_source_name, s.to_schema, s.to_table,
-       CAST(?2 AS TIMESTAMP)
+SELECT p.graph_name, p.coordinate, r.shape, s.to_source_name, s.to_schema, s.to_table
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r
     ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate

@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_OBJECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_TABLE;
@@ -33,7 +32,6 @@ class OccurrenceSourceConstraintTest {
         """;
 
     private static final String COORDINATE = "Customer.firstName";
-    private static final LocalDateTime NOW = LocalDateTime.now();
 
     @Test
     @DisplayName("an object row under a table source and a table row of kind OBJECT are refused")
@@ -48,12 +46,12 @@ class OccurrenceSourceConstraintTest {
             var b = GRAPHITRON_OCCURRENCE_SOURCE_OBJECT;
             assertRefused("Referential integrity", () -> dsl.insertInto(b)
                 .set(b.GRAPH_NAME, GRAPH).set(b.COORDINATE, COORDINATE).set(b.KIND, "OBJECT")
-                .set(b.CLASS_NAME, "java.lang.Object").set(b.TOUCHED_AT, NOW).execute());
+                .set(b.CLASS_NAME, "java.lang.Object").execute());
 
             assertRefused("Check constraint", () -> dsl.insertInto(t)
                 .set(t.GRAPH_NAME, GRAPH).set(t.COORDINATE, COORDINATE)
                 .set(t.TABLE_SOURCE_NAME, table.value1()).set(t.TABLE_SCHEMA, table.value2())
-                .set(t.TABLE_NAME, "address").set(t.KIND, "OBJECT").set(t.BASIS, "SELECTED").set(t.TOUCHED_AT, NOW).execute());
+                .set(t.TABLE_NAME, "address").set(t.KIND, "OBJECT").set(t.BASIS, "SELECTED").execute());
         }
     }
 

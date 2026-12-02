@@ -1,4 +1,4 @@
--- The claim each need of an occurrence at the depth ?3 that this reading stated follows, with where
+-- The claim each need of an occurrence at the depth ?2 that this reading stated follows, with where
 -- the need starts and lands: the needs the walk takes, each from its start.
 -- An output field's needs, each with the field it is an occurrence of.
 WITH need (graph_name, coordinate, target_type, element_coordinate, type_name, field_name) AS (
@@ -8,7 +8,7 @@ WITH need (graph_name, coordinate, target_type, element_coordinate, type_name, f
       ON o.graph_name = n.graph_name AND o.coordinate = n.coordinate AND o.kind = 'FIELD'
     JOIN graphitron_field f
       ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-   WHERE n.graph_name = ?1 AND o.depth = ?3
+   WHERE n.graph_name = ?1 AND o.depth = ?2
 ),
 -- An argument's or input field's needs, each with the element it is an occurrence of.
 slot_need (graph_name, coordinate, target_type, element_coordinate) AS (
@@ -17,7 +17,7 @@ slot_need (graph_name, coordinate, target_type, element_coordinate) AS (
     JOIN graphitron_occurrence o
       ON o.graph_name = n.graph_name AND o.coordinate = n.coordinate
      AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
-   WHERE n.graph_name = ?1 AND o.depth = ?3
+   WHERE n.graph_name = ?1 AND o.depth = ?2
 ),
 -- Each claim an interface's same-named field makes for a need of an implementation: its
 -- @referenceFor naming the need's type first, else its field claim where that walks to the type,
@@ -52,7 +52,7 @@ inherited (graph_name, coordinate, target_type, interface_name, claim_coordinate
                         AND own.element_coordinate = n.element_coordinate
                         AND (own.claim_kind <> 'REFERENCE_FOR' OR own.target_type = n.target_type))
 ),
--- The claim each need follows, one row per need of an occurrence at the depth ?3 that a claim covers
+-- The claim each need follows, one row per need of an occurrence at the depth ?2 that a claim covers
 -- and walks to.
 claimed (graph_name, coordinate, target_type, claim_coordinate, claim_target_type, origin) AS (
   -- The field's own @referenceFor naming the need's type.
@@ -119,4 +119,4 @@ SELECT n.coordinate, n.target_type, n.start_source_name, n.start_schema, n.start
   FROM graphitron_path_need_table n
   JOIN claimed cr
     ON cr.graph_name = n.graph_name AND cr.coordinate = n.coordinate AND cr.target_type = n.target_type
- WHERE n.graph_name = ?1 AND n.touched_at = ?2
+ WHERE n.graph_name = ?1

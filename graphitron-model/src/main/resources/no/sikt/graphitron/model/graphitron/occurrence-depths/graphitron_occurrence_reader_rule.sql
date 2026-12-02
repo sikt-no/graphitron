@@ -12,8 +12,7 @@ SELECT o.graph_name, o.coordinate,
                          AND d.directive_name = 'externalField') THEN 'EXPRESSION'
          WHEN tt.kind IN ('SCALAR', 'ENUM') THEN 'COLUMN'
          ELSE 'NESTED'
-       END AS reads,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       END AS reads
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_result r ON r.graph_name = f.graph_name AND r.type_name = f.type_name

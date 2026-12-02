@@ -83,7 +83,7 @@ public final class Paths {
 
     /** States the uncovered paths of the needs of the occurrences at {@code depth}. */
     public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        write(dsl, graph, candidates(graph, depth, touchedAt).asTable("c"), touchedAt);
+        write(dsl, graph, candidates(graph, depth).asTable("c"), touchedAt);
     }
 
     /** Deletes the paths of this stage's origins no depth of this reading marked. */
@@ -149,7 +149,7 @@ public final class Paths {
      * Every uncovered need of an occurrence at {@code depth} met without a claim, with its origin and
      * the table its path reaches: the start for an empty path, the landing for an inferred one.
      */
-    private static Select<?> candidates(String graph, int depth, LocalDateTime touchedAt) {
+    private static Select<?> candidates(String graph, int depth) {
         var n = GRAPHITRON_PATH_NEED_TABLE.as("n");
         var o = GRAPHITRON_OCCURRENCE.as("o");
         Condition sameTable = n.START_SOURCE_NAME.eq(n.LANDING_SOURCE_NAME)
@@ -196,7 +196,7 @@ public final class Paths {
             .leftJoin(gn).on(gn.GRAPH_NAME.eq(cl.GRAPH_NAME),
                 gn.TYPE_NAME.eq(coalesce(cl.NAMED, n.TARGET_TYPE)))
             .leftJoin(nt).on(nt.GRAPH_NAME.eq(gn.GRAPH_NAME), nt.TYPE_NAME.eq(gn.TYPE_NAME))
-            .where(n.GRAPH_NAME.eq(graph), n.TOUCHED_AT.eq(touchedAt), n.LANDING_TABLE.isNotNull())
+            .where(n.GRAPH_NAME.eq(graph), n.LANDING_TABLE.isNotNull())
             .andNot(covered(o, n))
             .and(empty.or(inferred).or(selfInferred));
     }

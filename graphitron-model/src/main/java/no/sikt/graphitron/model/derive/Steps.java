@@ -191,7 +191,7 @@ public final class Steps {
      * writing what the walks come to and their defects.
      */
     public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        var walks = claimed(dsl, graph, depth, touchedAt);
+        var walks = claimed(dsl, graph, depth);
         var defects = new LinkedHashMap<DefectKey, String>();
         var written = new ArrayList<WrittenStep>();
         var routines = new ArrayList<RoutineStep>();
@@ -262,10 +262,9 @@ public final class Steps {
      * Every claimed need of an occurrence at {@code depth}, with where it starts and lands and the
      * claim it follows.
      */
-    private static Map<NeedKey, Walk> claimed(DSLContext dsl, String graph, int depth,
-                                              LocalDateTime touchedAt) {
+    private static Map<NeedKey, Walk> claimed(DSLContext dsl, String graph, int depth) {
         var out = new LinkedHashMap<NeedKey, Walk>();
-        dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_claimed_rule", graph, touchedAt, depth))
+        dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_claimed_rule", graph, depth))
             .fetch()
             .forEach(r -> {
                 var key = new NeedKey(r.get("COORDINATE", String.class), r.get("TARGET_TYPE", String.class));

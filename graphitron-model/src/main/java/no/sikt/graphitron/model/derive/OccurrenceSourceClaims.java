@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
@@ -14,11 +15,14 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_CLAIM
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_PRECEDENCE;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.name;
 
 /**
  * Writes {@code graphitron_occurrence_source_claim} and its subtypes: what each rule claims an
- * occurrence's values come from, one rule file per rule, marked and swept by the stage owning the
- * rule.
+ * occurrence's values come from, one rule file per rule stating the claim's tables or class, the
+ * claim derived from them; staged by the stage owning the rule, which prunes only its own rules'
+ * rows.
  *
  * <p>Two stages own the rows, by rule. The {@code occurrence-source-claims} stage writes the rules
  * that read nothing a depth writes, for the whole graph ahead of {@link OccurrenceDepths}; the depth
@@ -30,25 +34,20 @@ public final class OccurrenceSourceClaims {
     private OccurrenceSourceClaims() {}
 
     /**
-     * One rule: its name, the kind it claims, the stage its precedence row says owns it, and its
-     * priority there. Its two files sit in that stage's folder, so a rule filed under another stage
-     * fails to load: the claim's, and the detail's, whose query the claim's is with the select list
-     * cut to the claim's columns.
+     * One rule: its name and the kind it claims. Its file sits in the folder of the stage its
+     * precedence row says owns it, so a rule filed under another stage fails to load, and states the
+     * claim's detail, the tables or the class the rule claims; the claim is derived from the staged
+     * details.
      */
-    private record Rule(String name, String kind, String stage, int priority) {
+    private record Rule(String name, String kind) {
 
-        /** The claim's file. */
-        String claim() {
+        /** The rule's file. */
+        String file() {
             var snake = new StringBuilder();
             for (char c : name.toCharArray()) {
                 snake.append(Character.isUpperCase(c) ? "_" + Character.toLowerCase(c) : String.valueOf(c));
             }
             return "graphitron_occurrence_source_claim_" + snake + "_rule";
-        }
-
-        /** The detail's file: the tables or the class the claim names. */
-        String detail() {
-            return claim().replaceFirst("_rule$", "_" + kind.toLowerCase(java.util.Locale.ROOT) + "_rule");
         }
     }
 
@@ -61,34 +60,27 @@ public final class OccurrenceSourceClaims {
     /** The rules {@code stage} owns, as {@code graphitron_occurrence_source_precedence} states them. */
     private static List<Rule> rules(DSLContext dsl, String stage) {
         var p = GRAPHITRON_OCCURRENCE_SOURCE_PRECEDENCE;
-        return dsl.select(p.RULE, p.KIND, p.PRIORITY).from(p).where(p.OWNER_STAGE.eq(stage)).orderBy(p.PRIORITY)
-            .fetch(r -> new Rule(r.value1(), r.value2(), stage, r.value3()));
+        return dsl.select(p.RULE, p.KIND).from(p).where(p.OWNER_STAGE.eq(stage)).orderBy(p.PRIORITY)
+            .fetch(r -> new Rule(r.value1(), r.value2()));
     }
 
     /**
      * The stage: the class each field hands back and the tables it is a record of, which the rules
-     * under such a field read by its key; then the rules that read nothing a depth writes, for the
-     * whole graph, and their sweep.
+     * under such a field read by its key; then the claims of the rules that read nothing a depth
+     * writes, for the whole graph.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         writeHanded(dsl, graph, touchedAt);
-        var rules = rules(dsl, AHEAD);
-        for (Rule rule : rules) {
-            write(dsl, graph, null, touchedAt, rule);
-        }
-        sweep(dsl, graph, null, touchedAt, rules);
+        stage(dsl, graph, null, AHEAD, rules(dsl, AHEAD));
     }
 
     /**
-     * The claims of the rules that read the parent's rows, for the occurrences at {@code depth}, then
-     * the sweep of their stale claims there, so the sources read only this reading's.
+     * The claims of the rules that read the parent's rows, for the occurrences at {@code depth}, the
+     * depth's rows of those rules holding exactly this reading's once it returns, so the sources read
+     * only this reading's.
      */
-    public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        var rules = rules(dsl, PER_DEPTH);
-        for (Rule rule : rules) {
-            write(dsl, graph, depth, touchedAt, rule);
-        }
-        sweep(dsl, graph, depth, touchedAt, rules);
+    public static void writeDepth(DSLContext dsl, String graph, int depth) {
+        stage(dsl, graph, depth, PER_DEPTH, rules(dsl, PER_DEPTH));
     }
 
     /**
@@ -110,51 +102,79 @@ public final class OccurrenceSourceClaims {
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
     }
 
-    /**
-     * One rule's claims, at {@code depth} or for the whole graph where it is null, the claim first
-     * and then its detail, which references it: H2 defers no constraint. Each file filters by the
-     * graph, {@code ?1}, marks with {@code ?2}, carries the rule's priority as {@code ?3}, and a rule
-     * written a depth at a time reads the depth as {@code ?4}.
-     */
-    private static void write(DSLContext dsl, String graph, Integer depth, LocalDateTime touchedAt, Rule rule) {
-        Object[] parameters = depth == null
-            ? new Object[] {graph, touchedAt, rule.priority()}
-            : new Object[] {graph, touchedAt, rule.priority(), depth};
-        var c = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM;
-        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.RULE),
-            List.of(c.GRAPH_NAME, c.COORDINATE, c.RULE, c.KIND, c.PRIORITY, c.TOUCHED_AT),
-            "graphitron", rule.stage(), rule.claim(), parameters);
-        if (rule.kind().equals("TABLE")) {
-            var t = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE;
-            RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.RULE, t.TABLE_SOURCE_NAME,
-                    t.TABLE_SCHEMA, t.TABLE_NAME),
-                List.of(t.GRAPH_NAME, t.COORDINATE, t.RULE, t.KIND, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA,
-                    t.TABLE_NAME, t.BASIS, t.TOUCHED_AT),
-                "graphitron", rule.stage(), rule.detail(), parameters);
-        } else {
-            var b = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT;
-            RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.RULE),
-                List.of(b.GRAPH_NAME, b.COORDINATE, b.RULE, b.KIND, b.CLASS_NAME, b.TOUCHED_AT),
-                "graphitron", rule.stage(), rule.detail(), parameters);
-        }
-    }
+    /** The claim's columns, as its stage derives them, and its key. */
+    private static final List<Field<?>> CLAIM_COLUMNS = List.of(GRAPHITRON_OCCURRENCE_SOURCE_CLAIM.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM.COORDINATE, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM.RULE,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM.KIND, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM.PRIORITY);
+    private static final List<Field<?>> CLAIM_KEY = List.of(GRAPHITRON_OCCURRENCE_SOURCE_CLAIM.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM.COORDINATE, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM.RULE);
+
+    /** The table side's columns, in its rule files' select lists' order, and its key. */
+    private static final List<Field<?>> TABLE_COLUMNS = List.of(GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.COORDINATE, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.RULE,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.KIND, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.TABLE_SOURCE_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.TABLE_SCHEMA, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.TABLE_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.BASIS);
+    private static final List<Field<?>> TABLE_KEY = List.of(GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.COORDINATE, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.RULE,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.TABLE_SOURCE_NAME, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.TABLE_SCHEMA,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE.TABLE_NAME);
+
+    /** The object side's columns, in its rule files' select lists' order, and its key. */
+    private static final List<Field<?>> OBJECT_COLUMNS = List.of(GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT.COORDINATE, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT.RULE,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT.KIND, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT.CLASS_NAME);
+    private static final List<Field<?>> OBJECT_KEY = List.of(GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT.COORDINATE, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT.RULE);
 
     /**
-     * Deletes the claims of {@code rules} this reading did not mark, at {@code depth} or for the
-     * whole graph where it is null, subtypes before the claim they hang on.
+     * The claims of {@code rules}, at {@code depth} or for the whole graph where it is null: each
+     * detail level staged from its kind's rules' files, a statement per rule, the claim derived from
+     * the staged details with each rule's priority, then the three pruned leaf to root among the rows
+     * of the rules each holds and merged root to leaf, so a claim an unchanged reading states again is
+     * not written. A rule's kind is fixed, so a detail level holds rows of its kind's rules alone.
+     * Each file filters by the graph, {@code ?1}, and a rule written a depth at a time reads the depth
+     * as {@code ?2}.
      */
-    private static void sweep(DSLContext dsl, String graph, Integer depth, LocalDateTime touchedAt,
-                              List<Rule> rules) {
-        var names = rules.stream().map(Rule::name).toList();
-        for (Table<?> t : List.<Table<?>>of(GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT,
-                GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE, GRAPHITRON_OCCURRENCE_SOURCE_CLAIM)) {
-            Field<String> tGraph = t.field("GRAPH_NAME", String.class);
-            dsl.deleteFrom(t)
-                .where(tGraph.eq(graph))
-                .and(t.field("RULE", String.class).in(names))
-                .and(t.field("TOUCHED_AT", LocalDateTime.class).ne(touchedAt))
-                .and(OccurrenceProducers.atDepth(tGraph, t.field("COORDINATE", String.class), depth))
-                .execute();
-        }
+    private static void stage(DSLContext dsl, String graph, Integer depth, String stage, List<Rule> rules) {
+        var tables = rules.stream().filter(r -> r.kind().equals("TABLE")).toList();
+        var objects = rules.stream().filter(r -> r.kind().equals("OBJECT")).toList();
+        var c = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM;
+        var t = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_TABLE;
+        var b = GRAPHITRON_OCCURRENCE_SOURCE_CLAIM_OBJECT;
+        Object[] parameters = depth == null ? new Object[] {graph} : new Object[] {graph, depth};
+        RuleText.fill(dsl, t, TABLE_KEY, TABLE_COLUMNS, "graphitron", stage,
+            tables.stream().map(Rule::file).toList(), tables.stream().map(r -> parameters).toList());
+        RuleText.fill(dsl, b, OBJECT_KEY, OBJECT_COLUMNS, "graphitron", stage,
+            objects.stream().map(Rule::file).toList(), objects.stream().map(r -> parameters).toList());
+        var p = GRAPHITRON_OCCURRENCE_SOURCE_PRECEDENCE.as("p");
+        var q = GRAPHITRON_OCCURRENCE_SOURCE_PRECEDENCE.as("q");
+        RuleText.fill(dsl, c, CLAIM_KEY, CLAIM_COLUMNS, dsl
+            .selectDistinct(at("s", c.GRAPH_NAME), at("s", c.COORDINATE), at("s", c.RULE), at("s", c.KIND),
+                p.PRIORITY)
+            .from(RuleText.staged(t).as("s"))
+            .join(p).on(p.RULE.eq(at("s", c.RULE)))
+            .unionAll(dsl
+                .select(at("o", c.GRAPH_NAME), at("o", c.COORDINATE), at("o", c.RULE), at("o", c.KIND), q.PRIORITY)
+                .from(RuleText.staged(b).as("o"))
+                .join(q).on(q.RULE.eq(at("o", c.RULE)))));
+        RuleText.prune(dsl, b, OBJECT_KEY, owned(b, objects, depth), graph);
+        RuleText.prune(dsl, t, TABLE_KEY, owned(t, tables, depth), graph);
+        RuleText.prune(dsl, c, CLAIM_KEY, owned(c, rules, depth), graph);
+        RuleText.merge(dsl, c, CLAIM_KEY, CLAIM_KEY, CLAIM_COLUMNS, graph);
+        RuleText.merge(dsl, t, TABLE_KEY, TABLE_KEY, TABLE_COLUMNS, graph);
+        RuleText.merge(dsl, b, OBJECT_KEY, OBJECT_KEY, OBJECT_COLUMNS, graph);
+    }
+
+    /** {@code column} of the stage table under {@code alias}, typed as the target's. */
+    private static <T> Field<T> at(String alias, Field<T> column) {
+        return field(name(alias, column.getName()), column.getDataType());
+    }
+
+    /** The rows of {@code target} that {@code rules} claim, at {@code depth} or at any where it is null. */
+    private static Condition owned(Table<?> target, List<Rule> rules, Integer depth) {
+        return target.field("RULE", String.class).in(rules.stream().map(Rule::name).toList())
+            .and(OccurrenceProducers.atDepth(target.field("GRAPH_NAME", String.class),
+                target.field("COORDINATE", String.class), depth));
     }
 }

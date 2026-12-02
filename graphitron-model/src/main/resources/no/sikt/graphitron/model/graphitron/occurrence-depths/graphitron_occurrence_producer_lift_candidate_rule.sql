@@ -1,10 +1,9 @@
--- The members of its source's class that could hand each child producer at the depth ?3 its keys,
+-- The members of its source's class that could hand each child producer at the depth ?2 its keys,
 -- found off the source claims and the sources this depth stated.
 -- By name: the member the field's bound name names, returning records of the field's table, or of
 -- any table where the field returns a union or an interface.
-SELECT p.graph_name, p.coordinate, s.source_name AS slot_source_name, s.class_name AS slot_class_name,
-       s.method_name AS slot_method_name, s.descriptor AS slot_descriptor, 'NAME' AS found_by,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT DISTINCT p.graph_name, p.coordinate, s.source_name AS slot_source_name, s.class_name AS slot_class_name,
+       s.method_name AS slot_method_name, s.descriptor AS slot_descriptor, 'NAME' AS found_by
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -19,7 +18,7 @@ SELECT p.graph_name, p.coordinate, s.source_name AS slot_source_name, s.class_na
     ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name AND ft.field_name = f.field_name
   JOIN graphitron_type tt ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
   LEFT JOIN graphitron_tabletype b ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
- WHERE p.graph_name = ?1 AND o.depth = ?3 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
+ WHERE p.graph_name = ?1 AND o.depth = ?2 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
    AND (tt.kind IN ('INTERFACE', 'UNION')
         OR (et.source_name = b.table_source_name AND et.table_schema = b.table_schema
             AND et.table_name = b.table_name))
@@ -29,8 +28,7 @@ UNION ALL
 -- the one its parent hands over, the object claim of least priority, and not the occurrence's
 -- resolved source: a service handing back a table's records reads off its own result, and its
 -- parent's object still holds its keys.
-SELECT p.graph_name, p.coordinate, s.source_name, s.class_name, s.method_name, s.descriptor, 'RECORD',
-       CAST(?2 AS TIMESTAMP)
+SELECT DISTINCT p.graph_name, p.coordinate, s.source_name, s.class_name, s.method_name, s.descriptor, 'RECORD'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_source_claim oc
     ON oc.graph_name = p.graph_name AND oc.coordinate = p.coordinate AND oc.kind = 'OBJECT'
@@ -60,4 +58,4 @@ SELECT p.graph_name, p.coordinate, s.source_name, s.class_name, s.method_name, s
    AND s.element_class = mp.element_class AND s.delivery = 'DIRECT'
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind = 'SERVICE'
    AND EXISTS (SELECT 1 FROM graphitron_occurrence d
-                WHERE d.graph_name = p.graph_name AND d.coordinate = p.coordinate AND d.depth = ?3)
+                WHERE d.graph_name = p.graph_name AND d.coordinate = p.coordinate AND d.depth = ?2)
