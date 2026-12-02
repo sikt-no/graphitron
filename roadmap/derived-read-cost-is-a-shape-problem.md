@@ -78,8 +78,6 @@ store's refactoring and performance work; R1228 adds the store facts its emitter
 the node that ends it. No node adds in an area with an open subtract here unless it is that
 subtract's prerequisite, and a node that adds says which line it retires.
 
-* `graphitron_ast_*_entry` and the coordinate-keyed `graphitron_*_entry`, both every capture. Ends
-  at "No `graphitron_*_entry` survives, an entry being the transcription's alone".
 * `graphitron_path_element_*` beside the join path's steps. Ends at "Nothing resolves a path but the walk".
 * The code reference in the twins' columns beside `graphitron_ast_code_reference_entry`. Ends at
   "The per-site copies and coordinate-keyed entries go".
@@ -883,7 +881,7 @@ static method needs no holder.
   `graphitron_occurrence_call_parameter`, widened from service calls to any producer's call; its call
   is emitted from the store as R1228's "A root `@routine`'s call is emitted from the store, as a service call's is". A child `@routine`, split or not, is never a
   producer but a join step of the path; split, or as a child connection, the producer is a `SELECT` whose
-  path starts at the routine. Then the routine decode, which writes only the spelling, goes.
+  path starts at the routine.
   How a client's value reaches each call parameter is `graphitron_occurrence_binding_extraction`, and a
   node id's call parameter it states no way of reaching is refused by that absence, the code chosen by
   a `CASE` over stored facts. The tuple arm of that `CASE` re-derives the key's degree with two `EXISTS`
@@ -998,19 +996,6 @@ Every replacement this family built has had its readers moved and its predecesso
 store keeps one shape of each fact. That means no coordinate-keyed entries, no separate assembly
 pass and no stratum that clears and recomputes.
 
-* **No `graphitron_*_entry` survives, an entry being the transcription's alone** `blocked`, on the
-  one below. Only the `graphitron_ast_` family holds entries, and the registry decode that wrote
-  the others goes. A reader moves onto the `graphitron_ast_` entry joined to
-  `graphql_directive_application` by the application's position, ordinal zero standing for the one
-  application a coordinate-keyed copy kept, as the `@error` hover and the `@orderBy` and
-  `@lookupKey` readers now read.
-  * **The untwinned entries get an ast entry first** `open`. Each entry with no `graphitron_ast_`
-    twin gets one, its readers move, and the old one goes. Left: `graphitron_spelled_reference_entry`,
-    a spelling being a column of several `graphitron_ast_` entries and no relation of its own. The
-    registry decode writes only that now, `@routine`'s spelling among them. The decode's
-    `graphitron_field_reference_entry` is gone: the anchor's root-field rule, its one reader, finds a
-    root field's first `@reference` through `graphitron_ast_reference_entry` joined to
-    `graphql_directive_application` at ordinal zero, beside the field's `@routine` applications.
 * **The supertype roster becomes shrink-only** `open`. The roster of duplicated entries is a
   ratchet that can only lose rows.
 * **`GraphitronAssemblyCapture` is gone, its steps the anchor's own lines** `blocked`, on the child
@@ -1108,7 +1093,7 @@ pass and no stratum that clears and recomputes.
   * **Each stratum step moves into its owner's anchor phase, marked and swept** `open`.
   * **The stratum's `intent_` writers go** `open`. `ClassificationDomainCapture` goes with the
     relation it writes.
-* **`FactSink` and `FactWrites` are gone, each writer stating its own insert** `blocked`, on "No `graphitron_*_entry` survives, an entry being the transcription's alone". A capture site builds a generated record, sets one column at a time and hands it to a sink that assembles the insert at run time, with `FactWrites` overriding that for six relations; the statement a writer issues is nowhere in its source. Twenty-nine relations still arrive that way: the legacy `graphitron_*_entry` decodes from `GraphitronFactCapture`, which leave with their node, then the schema inputs and extensions from `SdlFactCapture` and `SdlCoordinates`, the configuration from `StoredRecipe`, the Java declarations from `EmittedRegistry`, the build warnings, rejections, lint findings and javac diagnostics, and the `sql_` catalog from `JooqFactCapture`. Each writes through its own statement instead, set-based where it reads the store and bound once per row through `BindBatch` where it reads a corpus, the shape `GraphQLAstEntries` writes in. It absorbs R701, which stated the same end from the column side.
+* **`FactSink` and `FactWrites` are gone, each writer stating its own insert** `open`. A capture site builds a generated record, sets one column at a time and hands it to a sink that assembles the insert at run time, with `FactWrites` overriding that for six relations; the statement a writer issues is nowhere in its source. Relations still arrive that way: the schema inputs and extensions from `SdlFactCapture` and `SdlCoordinates`, the configuration from `StoredRecipe`, the Java declarations from `EmittedRegistry`, the build warnings, rejections, lint findings and javac diagnostics, and the `sql_` catalog from `JooqFactCapture`. Each writes through its own statement instead, set-based where it reads the store and bound once per row through `BindBatch` where it reads a corpus, the shape `GraphQLAstEntries` writes in. It absorbs R701, which stated the same end from the column side.
 
 ### The classified model dissolves into the store `open`
 
@@ -3256,6 +3241,15 @@ not surviving the harvest, so they are recorded here as they land rather than fo
 
 ## Retired vocabulary
 
+**The registry decode** (2026-12-02). `graphitron_spelled_reference_entry`, its index
+`graphitron_spelled_reference_entry_name_ix` and its `FactWrites` arm; `GraphitronFactCapture`
+whole, with `decodingInto`, its three `capture*Directive` methods, `clear` and `DECODED`;
+`DecodeClearScopeGuardTest`; and the decode half of `EntryNamingGuardTest`. `SpelledTables` reads
+each spelling off its `graphitron_ast_` entry, one rule file per kind of site
+(`graphitron_spelled_table_table_rule`, `_mutation_rule`, `_routine_rule`, `_step_rule`), merged on
+the stage's key by `RuleText.fillMerging`; a path written as one object now spells its table too.
+No `graphitron_*_entry` outside the `graphitron_ast_` family remains.
+
 **`TenantBinding.NodeIdBound`** (2026-12-02). `Query.node`'s dispatcher reads each node's tenant off
 `NodeQuery`, so the field's own tenant arm had no reader; the walk gives `Query.node` no arm.
 
@@ -3826,8 +3820,7 @@ which carry the application and the index each element was written at.
 `graphitron_service_entry` and `graphitron_mutation_entry`, with `GraphitronAnchor`'s
 `claimedOnField` and `claimedOnInputField` and `FactWrites.graphitronMutation`. Their readers join
 the field's first application in `graphql_directive_application` to `graphql_field_element` and to
-the `graphitron_ast_` entry at its position; the `@mutation` spelling claim is keyed on
-`graphitron_spelled_reference_entry`.
+the `graphitron_ast_` entry at its position.
 
 **The `@routine` copy** (2026-11-12). `graphitron_routine_entry`, `GraphitronAnchor`'s `routines`,
 `routineApplications` and `applicationsOf`, and `FactWrites.graphitronRoutine`. Its readers
@@ -3835,14 +3828,13 @@ the `graphitron_ast_` entry at its position; the `@mutation` spelling claim is k
 declaration and field facts) read the field's `@routine` applications in
 `graphql_directive_application`, joined to `graphitron_ast_routine_entry` at the position where the
 name is wanted; `RoutineWriteQuery` reads the mapping on the application `graphitron_producer_routine`
-records. The `@routine` spelling claim is keyed on `graphitron_spelled_reference_entry`.
+records.
 
 **The anchor's type-site copies** (2026-11-07). `graphitron_table_entry` and
 `graphitron_scalar_type_entry`, with the grain `graph-scalar`, `GraphitronAnchor`'s `claimed`, and
 `FactWrites.graphitronTable`. Their readers join the type's first `@table` or `@scalarType`
 application to `graphitron_ast_table_entry` or `graphitron_ast_scalar_type_entry`, a bare `@table`
-resolving against the type's own name; the `@table` spelling claim is keyed on
-`graphitron_spelled_reference_entry`, and `meta_family_headline` names `graphitron_ast_table_entry`.
+resolving against the type's own name, and `meta_family_headline` names `graphitron_ast_table_entry`.
 
 **The `@outbox` copy** (2026-11-07). `graphitron_outbox_entry`, the grain `field-directive-application` and `GraphitronAnchor.outboxes`. A
 message is what was written, so its readers (`graphitron_outbox_result_step`,
@@ -3872,7 +3864,7 @@ literal is `graphql_directive_application_arg.value_sdl` and `graphql_ast_value_
 `graphitron_method_reference_entry_method_ix`, the decode's `methodReference` and `useSite` and its
 `@condition`, `@service` and `@externalField` arms, and `SupertypeSiteReferenceTest`. Its one reader,
 the language server's class usages, reads `graphitron_code_reference_site` positioned at the owning
-application; the step spelling claims are keyed on `graphitron_spelled_reference_entry`.
+application.
 
 **The argument-site marker decodes** (2026-11-07). `graphitron_order_by_entry` and
 `graphitron_argument_lookup_key_entry`: their readers, two rules of `graphitron_entry_defect_rule`,

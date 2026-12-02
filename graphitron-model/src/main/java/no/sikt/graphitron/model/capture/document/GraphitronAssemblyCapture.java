@@ -55,17 +55,13 @@ import static org.jooq.impl.DSL.noCondition;
  * <p>Last in the anchor, and the ordering is a dependency rather than a preference. These stages
  * read the {@code graphql_} anchors for coordinates, the {@code graphitron_} entries for what each
  * directive application said, the {@code sql_} families for the tables and columns a spelling
- * resolves against, and {@code code_} for the methods one names, and several read the
- * coordinate-keyed decode, which {@link no.sikt.graphitron.model.run.ModelCapture} runs ahead of
- * the anchor for that reason.
+ * resolves against, and {@code code_} for the methods one names.
  *
- * <h2>Why this is not the decode beside it</h2>
+ * <h2>Why this is not the decode</h2>
  *
- * <p>{@link no.sikt.graphitron.model.capture.graphitron.GraphitronFactCapture} holds the decode, which restates one directive application in
- * graphitron's vocabulary and joins nothing. The two were one class because they share that
- * vocabulary, not because they share a writer or a moment: a decode is a function of one document
- * and runs where the document is, where a resolution needs the store whole and cannot run inside a
- * walk at all.
+ * <p>The decode restates one directive application in graphitron's vocabulary and joins nothing:
+ * its rows are the entries, a function of one document, written where the document is read. A
+ * resolution needs the store whole and cannot run inside a document's reading at all.
  *
  * <p>Nothing here buffers. Every stage writes as it goes, which is what lets the sequence be read
  * as the order it states rather than as an order plus a flush somebody has to place correctly.

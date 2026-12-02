@@ -80,8 +80,6 @@ class GathererIsolationTest {
         // single document can answer and writes the verdicts down.
         roll.put("capture/document", Set.of("GraphQLSourceCapture", "GraphQLAstCapture",
             "GraphitronAstCapture", "GraphQLAssemblyCapture"));
-        // The decode the walk drives one application at a time, which goes with the walk.
-        roll.put("capture/graphitron", Set.of("GraphitronFactCapture"));
         // The federation library's versions and what each lets a link import.
         roll.put("capture/federation", Set.of("FederationCapture"));
         roll.put("capture/java", Set.of("JavaSourceFacts"));

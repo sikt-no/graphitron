@@ -26,7 +26,6 @@ import graphql.language.TypeDefinition;
 import graphql.language.TypeName;
 import graphql.language.UnionTypeDefinition;
 import graphql.schema.idl.TypeDefinitionRegistry;
-import no.sikt.graphitron.model.capture.graphitron.GraphitronFactCapture;
 import no.sikt.graphitron.model.grammar.NodeDeclaration;
 import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.model.schema.input.SchemaInput;
@@ -65,7 +64,7 @@ import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
  * writes is in the document's own words and the rest is in graphitron's, and a relation whose rows
  * are a function of one document has this walk as its owner either way.
  *
- * <p>What it does not write is the resolved half, the relations {@link GraphitronFactCapture}'s
+ * <p>What it does not write is the resolved half, the relations the graphitron anchor's
  * stages produce by joining an entry against the catalog or against each other. Those could not run
  * inside a walk at all: a callback sees one directive and no store, which is fatal to a resolution
  * and irrelevant to a relation that joins nothing. The line between the two halves is where the
@@ -93,8 +92,8 @@ import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
  * during a file's walk, which is what keeps a single file the unit of an incremental refresh.
  * That is a review rule on this code, not something a test can catch after the fact.
  *
- * @deprecated the traversal the decode rides on; it goes when the decode reads the
-     *     entry relations instead of a registry.
+ * @deprecated a traversal with nothing left to drive: it claims coordinates and writes no
+ *     row, and goes with the sink it claims through.
  */
 @Deprecated
 // Acknowledges FactSink's deprecation. This is the decode, which is what the sink is for
@@ -127,30 +126,19 @@ public final class SdlFactCapture {
     /** Per type, the ordinals its elements are numbered by as the walk meets them. */
     private final Map<String, ElementOrdinals> ordinalsByType = new LinkedHashMap<>();
 
-    /**
-     * The as-written half of {@code graphitron_}, decoded from the applications this walk is
-     * holding. It is a second vocabulary over one document rather than a second pass over a corpus:
-     * the walk already understands what a graphitron directive means well enough to unpack it, and
-     * a relation whose rows are a function of one document has this walk as its owner by the same
-     * rule that gives it the transcription.
-     */
-    private final GraphitronFactCapture decode;
-
     private SdlFactCapture(FactSink sink, TypeDefinitionRegistry registry) {
         this.sink = sink;
         this.registry = registry;
         this.coordinates = new SdlCoordinates(sink);
-        this.decode = GraphitronFactCapture.decodingInto(sink);
     }
 
     /**
-     * Decodes the applications of {@code registry} into the as-written half of
-     * {@code graphitron_}, buffering into {@code sink}; the caller flushes.
+     * Walks the applications of {@code registry}, claiming each coordinate in {@code sink}; the
+     * caller flushes.
      *
      * <p>A walk with nothing of its own left to write. Every relation it once held is written by
-     * the gatherers that read the documents, and what remains is the traversal the decode rides
-     * on: it visits each directive application in the merged corpus and hands it over. It leaves
-     * when the decode reads the entry relations instead of a registry.
+     * the gatherers that read the documents, and the decode it drove reads the entry relations
+     * now, so it claims and writes nothing.
      */
     public static void capture(FactSink sink, TypeDefinitionRegistry registry) {
         new SdlFactCapture(sink, registry).run();
@@ -160,17 +148,14 @@ public final class SdlFactCapture {
     private static final String GATHERER = "sdl";
 
     /**
-     * The decode of {@code graphName}'s merged corpus as a reading runs it, its progress recorded
-     * by {@link Progress}: one transaction rather than several because it
-     * clears the graph's decoded rows before it writes them again, so a commit between the two would
-     * leave a reader looking at none.
+     * The walk of {@code graphName}'s merged corpus as a reading runs it, its progress recorded
+     * by {@link Progress}, in one transaction.
      */
     public static void decode(DSLContext dsl, String graphName, TypeDefinitionRegistry merged,
                               LocalDateTime readAt) {
         Progress.started(dsl, graphName, GATHERER);
         dsl.transaction(tx -> {
             var sink = new FactSink(tx.dsl(), graphName, readAt);
-            GraphitronFactCapture.clear(tx.dsl(), graphName);
             capture(sink, merged);
             sink.flush();
         });
@@ -550,7 +535,6 @@ public final class SdlFactCapture {
                 continue;
             }
         }
-        decode.captureTypeDirective(site, directive, ordinal);
     }
 
     private void captureFieldDirectives(String typeName, String fieldName,
@@ -569,7 +553,6 @@ public final class SdlFactCapture {
                     continue;
                 }
             }
-            decode.captureFieldDirective(typeName, fieldName, directive, ordinal, inputField);
         }
     }
 
@@ -590,7 +573,6 @@ public final class SdlFactCapture {
                     continue;
                 }
             }
-            decode.captureArgumentDirective(typeName, fieldName, argumentName, directive, ordinal);
         }
     }
 

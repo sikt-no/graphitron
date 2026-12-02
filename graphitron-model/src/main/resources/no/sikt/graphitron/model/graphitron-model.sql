@@ -3688,28 +3688,6 @@ COMMENT ON COLUMN graphitron_minted_conflict.coordinate IS 'the contested coordi
 COMMENT ON COLUMN graphitron_minted_conflict.element_kind IS 'which kind of schema element the contested coordinate names, which is also which minted relation a reader joins to see what each application would have written. Three of the four the emitted family holds, an input field being minted by nothing today';
 COMMENT ON COLUMN graphitron_minted_conflict.variants IS 'how many distinct readings were minted here, always at least two, which the CHECK holds: at a type the arms that coin it, at a field or an argument its distinct payloads. A count of readings and not of applications: two carriers minting one coordinate the same way are no conflict and draw no row, and three carriers holding two opinions between them are two. Carried rather than left to a reader''s own count, on graphitron_spelled_table.candidates'' terms, so a message can say how many ways the schema disagrees with itself';
 
--- ---- supertypes over the directive families ----------------------------------------
--- Where one fact is authored at several kinds of site, the relations here are that fact, written
--- once by capture rather than reconstructed by every reader that asks a question the sites answer
--- uniformly. A union in a view is the shape this replaces, and it was never a cheap way to spell a
--- fact: it is re-derived per reader, it forces every reader to synthesise the same key, and the
--- query planner expands it once per path through whatever reads it.
---
--- Whether the per-site tables survive beside the supertype is decided by one rule, and it is the
--- data that decides, never the constraints. A site keeps a relation of its own when it carries data
--- the supertype cannot hold, and then the supertype holds the shared half beside it. A site whose
--- rows are the shared half and nothing more does not: it becomes rows of the supertype, told apart
--- by the discriminator column, and its table goes. The two are visible together in this section.
--- graphitron_spelled_reference_entry is the first kind, the sites that spell a reference each carrying
--- their own directive's payload.
---
--- The collapsing case gives up the foreign key each site had into the directive that owned its
--- rows, because a foreign key cannot span the parents a column chooses between. That is a real loss and
--- it is not a reason to keep the table: a constraint is not data, and the reference survives as an
--- invariant capture maintains and a test checks. Buying an enforced edge with a duplicated relation
--- costs a second write on every producer and a choice on every reader, which is what this section
--- exists to stop.
-
 -- ==== The sets the emitted element family is staged from ==========================
 -- graphitron_element is four populations, and they used to be four arms of one statement with
 -- their precedence rules interleaved in Java. Each level is named here instead, so a reader can ask
@@ -4281,26 +4259,6 @@ COMMENT ON VIEW graphitron_argument_minted IS 'One of the two sets graphitron_ar
 -- COMMENT ON COLUMN graphitron_argument_minted.item_non_null IS 'whether a list''s items are non-null, and nothing where it is not a list';
 -- COMMENT ON COLUMN graphitron_argument_minted.default_value_sdl IS 'the default the expansion wrote, which is where a page size comes from; carried rather than nulled, unlike the field set, because pagination arguments are exactly the place a macro does write one';
 -- COMMENT ON COLUMN graphitron_argument_minted.description IS 'the docstring the macro wrote';
-
-CREATE TABLE graphitron_spelled_reference_entry (
-  graph_name           VARCHAR NOT NULL,
-  spelling             VARCHAR NOT NULL,
-  namespace_part       VARCHAR,
-  name_part            VARCHAR NOT NULL,
-  namespace_part_upper VARCHAR GENERATED ALWAYS AS (UPPER(namespace_part)),
-  name_part_upper      VARCHAR GENERATED ALWAYS AS (UPPER(name_part)),
-  PRIMARY KEY (graph_name, spelling),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
-);
-CREATE INDEX graphitron_spelled_reference_entry_name_ix
-  ON graphitron_spelled_reference_entry (graph_name, name_part_upper);
-COMMENT ON TABLE graphitron_spelled_reference_entry IS 'Every table or routine name this graph authors anywhere, once per distinct spelling: the fact underneath @table(name:), a @reference path element''s table, its argument-site and @referenceFor siblings, @mutation''s delete target and @routine(name:). Seven relations carry a spelling of this shape and none of them is the spelling; each is a site that wrote one, keyed by where it was written. Keyed by the spelling itself and by nothing else, on the terms graphitron_spelled_table already argues: the resolution does not vary by site, so a spelling written at five coordinates is one fact and one row here, and a reader asking what a name resolves to never has to say which directive wrote it. That is why this relation carries no site discriminator: the shared question has no per-site answer. Arrives already split, capture writing the namespace half and the name half beside the value, so a reader matches on stored folded columns rather than on a fold computed per candidate row. The namespace half is null on an unqualified spelling, which matches on its name half alone. Written by capture at the moment each site is read, deduplicated there rather than by a reader: the same spelling authored twice is one row, and the primary key is what says so. graphitron_ast_routine_entry spells its own site''s column routine_ref where the other six spell theirs table_ref; the two are the same fact and this relation is where that is settled, a name having only one spelling once there is a relation to hold it. Deprecated: written by the decode the incumbent walk drives, which goes when the decode reads the entry relations instead of a registry. Nothing has been written to replace it yet.';
-COMMENT ON COLUMN graphitron_spelled_reference_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
-COMMENT ON COLUMN graphitron_spelled_reference_entry.spelling IS 'the name exactly as the author wrote it, qualifier and all; with the graph the whole key, one row per distinct spelling however many sites wrote it';
-COMMENT ON COLUMN graphitron_spelled_reference_entry.namespace_part IS 'the qualifier half of the spelling as written, null on an unqualified name; a null here is the author having written no qualifier and never a qualifier withheld';
-COMMENT ON COLUMN graphitron_spelled_reference_entry.name_part IS 'the name half of the spelling as written, which is the whole spelling on an unqualified name';
-COMMENT ON COLUMN graphitron_spelled_reference_entry.namespace_part_upper IS 'the case-folded namespace half, computed by the database; the column a catalog match compares against, so neither side of that comparison is a fold evaluated per row';
-COMMENT ON COLUMN graphitron_spelled_reference_entry.name_part_upper IS 'the case-folded name half, computed by the database; the leading column of this relation''s index because a catalog match binds it first';
 
 CREATE TABLE graphitron_field_target (
   graph_name        VARCHAR NOT NULL,

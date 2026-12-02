@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_SPELLED_REFERENCE_ENTRY;
 import static org.jooq.impl.DSL.excluded;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_ENUM_BINDING;
@@ -73,25 +72,7 @@ final class FactWrites {
         writers.put(SQL_CONSTRAINT, FactWrites::sqlConstraint);
         writers.put(SQL_COLUMN, FactWrites::sqlColumn);
         writers.put(SQL_ENUM_BINDING, FactWrites::sqlEnumBinding);
-        writers.put(GRAPHITRON_SPELLED_REFERENCE_ENTRY, FactWrites::graphitronSpelledReference);
         return writers;
-    }
-
-    private static void graphitronSpelledReference(DSLContext dsl, List<TableRecord<?>> rows) {
-        var t = GRAPHITRON_SPELLED_REFERENCE_ENTRY;
-        var batch = dsl.batch(dsl.insertInto(t)
-                .columns(t.GRAPH_NAME,
-                         t.SPELLING,
-                         t.NAMESPACE_PART,
-                         t.NAME_PART)
-                .values(markers(4)));
-        for (TableRecord<?> row : rows) {
-            batch = batch.bind(row.get(t.GRAPH_NAME),
-                               row.get(t.SPELLING),
-                               row.get(t.NAMESPACE_PART),
-                               row.get(t.NAME_PART));
-        }
-        batch.execute();
     }
 
     private static void sqlTable(DSLContext dsl, List<TableRecord<?>> rows) {

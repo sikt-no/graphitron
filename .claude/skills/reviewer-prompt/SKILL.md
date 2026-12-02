@@ -70,7 +70,7 @@ Architectural improvement opportunities, especially:
   forced into one shared field set.
 - **Classification leaks.** Reflection types, raw `Table<?>`, raw `ForeignKey<?,?>`,
   or raw graphql-java schema types reaching past the decode boundary (the capture
-  collaborators `SdlFactCapture` / `GraphitronFactCapture` / `CatalogFactCapture`
+  collaborators `SdlFactCapture` / `CatalogFactCapture`
   and the walk-side `ServiceCatalog` / `JooqCatalog` / `TypeBuilder` /
   `FieldBuilder` are the only classes permitted to hold them).
 - **A leaf type where a fact belongs.** A new sealed leaf, walk-side registry, or
