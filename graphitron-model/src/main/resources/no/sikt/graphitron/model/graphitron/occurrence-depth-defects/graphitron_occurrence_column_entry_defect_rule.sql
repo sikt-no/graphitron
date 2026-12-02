@@ -11,7 +11,7 @@
 -- and one consumed any other way by what consumes it.
 SELECT o.graph_name, COALESCE(da.source_name, gf.source_name) AS source_name,
        COALESCE(da.source_line, gf.source_line) AS source_line, COALESCE(da.source_column, gf.source_column) AS source_column,
-       'COLUMN_UNRESOLVED' AS code, MIN(COALESCE(cl.named, o.name)) AS detail, 'occurrence-depth-defects' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'COLUMN_UNRESOLVED' AS code, MIN(COALESCE(cl.named, o.name)) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence o
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -84,7 +84,7 @@ UNION ALL
 -- otherwise.
 SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
        COALESCE(da.source_line, gf.source_line), COALESCE(da.source_column, gf.source_column),
-       'MEMBER_UNRESOLVED', MIN(n.start_class), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'MEMBER_UNRESOLVED', MIN(n.start_class), 'occurrence-depth-defects'
   FROM graphitron_path_need_object n
   JOIN graphitron_occurrence o ON o.graph_name = n.graph_name AND o.coordinate = n.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -126,7 +126,7 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
 UNION ALL
 SELECT o.graph_name, COALESCE(da.source_name, gf.source_name),
        COALESCE(da.source_line, gf.source_line), COALESCE(da.source_column, gf.source_column),
-       'COLUMN_AMBIGUOUS', MIN(COALESCE(cl.named, o.name)), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'COLUMN_AMBIGUOUS', MIN(COALESCE(cl.named, o.name)), 'occurrence-depth-defects'
   FROM graphitron_occurrence o
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -191,7 +191,7 @@ UNION ALL
 -- author likely meant the input to bind to it, which is not supported yet, and the field only groups
 -- onto the record's columns. A grouping whose every field binds a column says nothing.
 SELECT v.graph_name, v.source_name, v.source_line, v.source_column, v.code,
-       MIN(CASE WHEN v.code = 'COLUMN_UNRESOLVED' THEN v.detail ELSE v.spelling END), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       MIN(CASE WHEN v.code = 'COLUMN_UNRESOLVED' THEN v.detail ELSE v.spelling END), 'occurrence-depth-defects'
   FROM (SELECT o.graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
                COALESCE(da.source_line, el.source_line) AS source_line,
                COALESCE(da.source_column, el.source_column) AS source_column,

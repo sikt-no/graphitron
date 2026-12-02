@@ -28,7 +28,7 @@ import static org.jooq.impl.DSL.noCondition;
  * the accessor paths meeting the needs that start on an object, where a child's object source at the
  * next depth begins; the paths no claim covers, an empty one where the need starts on its landing and
  * an inferred one over the one foreign key; and the claimed needs walked into their steps, each to its
- * written or inherited path or to a stop, {@link Steps} writing the defects of the walk as it takes it.
+ * written or inherited path or to a stop, {@link Steps} gathering the defects of the walk as it takes it.
  * Every level is staged, pruned of the depth's rows the reading no longer states before the next
  * reads it. Once the depth's paths are stated, the table and node each of its needs reaches, off its
  * join path or its landing.
@@ -44,11 +44,12 @@ public final class OccurrenceDepths {
     static final String STAGE = "occurrence-depths";
 
     /**
-     * Writes every depth of {@code graph}'s occurrences, then states the lifts and the readers.
-     * {@code touchedAt} marks the walk's defects, the one mark the loop still writes.
+     * Writes every depth of {@code graph}'s occurrences, then stages the walk's defects of every
+     * depth and states the lifts and the readers.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var o = GRAPHITRON_OCCURRENCE;
+        var defects = new Steps.Defects();
         Integer deepest = dsl.select(max(o.DEPTH)).from(o)
             .where(o.GRAPH_NAME.eq(graph))
             .fetchOne(0, Integer.class);
@@ -61,12 +62,14 @@ public final class OccurrenceDepths {
                 PathNeeds.writeDepth(dsl, graph, depth);
                 AccessorPaths.writeDepth(dsl, graph, depth);
                 Paths.writeDepth(dsl, graph, depth);
-                Steps.writeDepth(dsl, graph, depth, touchedAt);
+                Steps.writeDepth(dsl, graph, depth, defects);
                 // What each need reaches, off the join paths the depth now holds alone.
                 PathNeeds.writeReached(dsl, graph, depth);
             }
         }
         // No pass follows the loop: every row it stages hangs off an occurrence, whose depth it visited.
+        // The walk's defects carry no depth, so they are staged once, every depth's together.
+        Steps.writeDefects(dsl, graph, defects);
 
         // Which producers lift their records, once every depth's paths are stated.
         var lift = GRAPHITRON_OCCURRENCE_LIFT;

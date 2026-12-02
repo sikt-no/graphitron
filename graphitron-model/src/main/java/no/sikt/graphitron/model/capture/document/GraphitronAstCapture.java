@@ -126,8 +126,6 @@ public final class GraphitronAstCapture {
      */
     public static void anchor(DSLContext dsl, GraphIdentity graph, LocalDateTime readAt) {
         AnchorStage.runAll(dsl, graph.name(), readAt, STAGES);
-        // The gatherer's, not a stage's: the codes its stages own that this reading did not mark.
-        EntryDefects.sweep(dsl, graph.name(), readAt, GATHERER);
     }
 
     /**
@@ -139,9 +137,7 @@ public final class GraphitronAstCapture {
         // The anchors, then the defects the documents and the gatherers ahead of this one decide alone.
         new AnchorStage("anchor", GraphitronAnchor.class, (dsl, graph, readAt) -> {
             GraphitronAnchor.write(dsl, graph);
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.ANCHOR);
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.ROOT_FIELDS);
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.DISCRIMINATORS);
+            EntryDefects.derive(dsl, graph, EntryDefects.ANCHOR, EntryDefects.ROOT_FIELDS, EntryDefects.DISCRIMINATORS);
         }),
         // The fields each @issue absorbs into its voucher, from the transcription alone, ahead of the
         // expansion whose authored sets withhold them.
@@ -162,7 +158,7 @@ public final class GraphitronAstCapture {
         // the entries under them.
         new AnchorStage("argmapping-pairs", GraphitronArgMappingPairs.class, (dsl, graph, readAt) -> {
             GraphitronArgMappingPairs.write(dsl, graph, readAt);
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.ARGMAPPING_PAIRS);
+            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_PAIRS);
             ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.PAIRS,
                 EntryDefects.ARGMAPPING_PAIRS.stage());
         }),
@@ -171,7 +167,7 @@ public final class GraphitronAstCapture {
         // string's defect.
         new AnchorStage("call-context-keys", GraphitronCallContextKeys.class, (dsl, graph, readAt) -> {
             GraphitronCallContextKeys.write(dsl, graph, readAt);
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.CALL_CONTEXT_KEYS);
+            EntryDefects.derive(dsl, graph, EntryDefects.CALL_CONTEXT_KEYS);
             ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONTEXT_KEYS,
                 EntryDefects.CALL_CONTEXT_KEYS.stage());
         }),
@@ -180,14 +176,14 @@ public final class GraphitronAstCapture {
         // then raises the defects its rows judge, the bindings' with the members they name.
         new AnchorStage("table-types", TableTypes.class, (dsl, graph, readAt) -> {
             TableTypes.derive(dsl, graph);
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.TABLE_TYPES);
-            EntryDefectMembers.derive(dsl, graph, readAt, EntryDefectMembers.GRAPHITRON,
+            EntryDefects.derive(dsl, graph, EntryDefects.TABLE_TYPES);
+            EntryDefectMembers.derive(dsl, graph, EntryDefectMembers.GRAPHITRON,
                 EntryDefects.TABLE_TYPES.stage());
         }),
         new AnchorStage("nodes", Nodes.class, (dsl, graph, readAt) -> {
             Nodes.derive(dsl, graph);
             NodeTables.write(dsl, graph);
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.NODES);
+            EntryDefects.derive(dsl, graph, EntryDefects.NODES);
         }),
         // Each voucher member's column and scalar and each claim's member, read over the tables and
         // nodes just written, with the issuing side's refusals.

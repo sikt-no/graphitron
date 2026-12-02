@@ -45,11 +45,9 @@ public final class OccurrenceTenants {
         slots(dsl, graph);
         filtering(dsl, graph);
         taken(dsl, graph);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.TENANTS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.ARGUMENT_READS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FILTER_COLUMNS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.GENERATED_SCALARS);
-        EntryDefectTables.deriveFilterColumns(dsl, graph, touchedAt, EntryDefects.TENANTS.stage());
+        EntryDefects.derive(dsl, graph, EntryDefects.TENANTS, EntryDefects.ARGUMENT_READS, EntryDefects.FILTER_COLUMNS,
+            EntryDefects.GENERATED_SCALARS);
+        EntryDefectTables.deriveFilterColumns(dsl, graph, EntryDefects.TENANTS.stage());
     }
 
     /**

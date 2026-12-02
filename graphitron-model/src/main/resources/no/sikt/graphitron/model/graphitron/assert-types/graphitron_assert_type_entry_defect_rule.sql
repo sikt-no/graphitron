@@ -24,14 +24,14 @@ WITH asserted (graph_name, coordinate, ordinal, component, source_name, source_l
 -- A requirement on an element whose type Graphitron does not generate: there is no value decoded
 -- into components for it to judge. The detail is the element's type.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
-       'ASSERT_TYPE_ELEMENT_NOT_GENERATED' AS code, s.named_type AS detail, 'assert-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ASSERT_TYPE_ELEMENT_NOT_GENERATED' AS code, s.named_type AS detail, 'assert-types' AS stage
   FROM asserted s
  WHERE s.graph_name = ?1 AND (s.kind IS NULL)
 UNION ALL
 -- A component its scalar's kind does not decode a value into. The detail is the component as
 -- written.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
-       'ASSERT_TYPE_COMPONENT_UNKNOWN' AS code, s.component AS detail, 'assert-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ASSERT_TYPE_COMPONENT_UNKNOWN' AS code, s.component AS detail, 'assert-types' AS stage
   FROM asserted s
  WHERE s.graph_name = ?1 AND (s.kind IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_generated_scalar_component c
@@ -40,7 +40,7 @@ UNION ALL
 -- An is naming no object, interface or union of this subgraph, or nothing at all, at the condition
 -- that names it. The detail is the name as written, NULL for {is: null}.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'ASSERT_TYPE_IS_UNKNOWN' AS code, n.type_name AS detail, 'assert-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ASSERT_TYPE_IS_UNKNOWN' AS code, n.type_name AS detail, 'assert-types' AS stage
   FROM graphitron_assert_type_node n
  WHERE n.graph_name = ?1 AND (n.operator = 'IS'
    AND NOT EXISTS (SELECT 1 FROM graphitron_type t
@@ -49,7 +49,7 @@ SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
 UNION ALL
 -- An implements naming no interface of this subgraph, or nothing at all, on the same terms.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'ASSERT_TYPE_IMPLEMENTS_UNKNOWN' AS code, n.type_name AS detail, 'assert-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ASSERT_TYPE_IMPLEMENTS_UNKNOWN' AS code, n.type_name AS detail, 'assert-types' AS stage
   FROM graphitron_assert_type_node n
  WHERE n.graph_name = ?1 AND (n.operator = 'IMPLEMENTS'
    AND NOT EXISTS (SELECT 1 FROM graphitron_type t

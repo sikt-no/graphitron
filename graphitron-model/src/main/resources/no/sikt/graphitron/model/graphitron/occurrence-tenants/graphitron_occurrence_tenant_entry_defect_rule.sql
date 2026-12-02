@@ -31,7 +31,7 @@ directive (graph_name, coordinate, element_coordinate, call_coordinate, call, so
    WHERE da.graph_name = ?1 AND da.directive_name = 'tenant'
 )
 SELECT a.graph_name, a.source_name, a.source_line, a.source_column, 'TENANT_NAMED_TWICE' AS code,
-       MIN(d.element_coordinate) AS detail, 'occurrence-tenants' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       MIN(d.element_coordinate) AS detail, 'occurrence-tenants' AS stage
   FROM argmapping a
   JOIN directive d
     ON d.graph_name = a.graph_name AND d.call_coordinate = a.call_coordinate AND d.call = a.call
@@ -43,8 +43,7 @@ UNION ALL
 -- is an input object, whose value is a map no tenant key is, at what the author wrote. The detail names
 -- both classes, or the input object and the column's class.
 SELECT x.graph_name, x.source_name, x.source_line, x.source_column, 'TENANT_VALUE_TYPE_DISAGREES',
-       MIN(x.value_class || ' where the tenant column is ' || x.tenant_class), 'occurrence-tenants',
-       CAST(?2 AS TIMESTAMP)
+       MIN(x.value_class || ' where the tenant column is ' || x.tenant_class), 'occurrence-tenants'
   FROM (SELECT b.graph_name, COALESCE(a.source_name, d.source_name) AS source_name,
                COALESCE(a.source_line, d.source_line) AS source_line,
                COALESCE(a.source_column, d.source_column) AS source_column,
@@ -81,7 +80,7 @@ UNION ALL
 -- @tenant: a child service runs on its parent's tenant, and a query binds it through @field(name:)
 -- on the tenant column. The detail is the first such field, as declared.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column, 'TENANT_SITE_UNSUPPORTED',
-       MIN(fo.element_coordinate), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       MIN(fo.element_coordinate), 'occurrence-tenants'
   FROM graphql_directive_application da
   JOIN graphitron_occurrence o
     ON o.graph_name = da.graph_name AND o.element_coordinate = da.coordinate
@@ -101,7 +100,7 @@ UNION ALL
 -- An argument or input field written both @tenant and @nodeId, at the @tenant: the decoded id already
 -- names its tenant, so the marker says nothing the key does not.
 SELECT t.graph_name, t.source_name, t.source_line, t.source_column, 'TENANT_MARKER_BESIDE_NODE_ID',
-       CAST(NULL AS VARCHAR), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR), 'occurrence-tenants'
   FROM graphql_directive_application t
  WHERE t.graph_name = ?1 AND t.directive_name = 'tenant'
    AND EXISTS (SELECT 1 FROM graphql_directive_application n
@@ -112,7 +111,7 @@ UNION ALL
 -- field writes its table's column, and the member bound to the tenant column with @field(name:)
 -- already names the call's tenant as a record column slot. The detail is the record's table.
 SELECT x.graph_name, x.source_name, x.source_line, x.source_column, 'TENANT_MARKER_ON_RECORD_MEMBER',
-       MIN(x.record_table), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       MIN(x.record_table), 'occurrence-tenants'
   FROM (SELECT b.graph_name, COALESCE(a.source_name, d.source_name) AS source_name,
                COALESCE(a.source_line, d.source_line) AS source_line,
                COALESCE(a.source_column, d.source_column) AS source_column, bc.record_table

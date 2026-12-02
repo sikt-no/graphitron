@@ -84,8 +84,7 @@ public final class BindingClaims {
         var containerKey = List.of(k.GRAPH_NAME, k.COORDINATE, k.KIND, k.CLAIMER);
         RuleText.stage(dsl, k, containerKey, containerKey, noCondition(), "graphitron", STAGE,
             "graphitron_binding_claim_container_rule", graph);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.BINDING_CLAIMS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.BINDING_CLAIM_FOREIGNS);
+        EntryDefects.derive(dsl, graph, EntryDefects.BINDING_CLAIMS, EntryDefects.BINDING_CLAIM_FOREIGNS);
     }
 
     /** {@code column} of the staged subtype, which names the claim's columns as the claim does. */

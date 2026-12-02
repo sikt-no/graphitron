@@ -3,7 +3,7 @@
 -- its element is, at the field's declaration: once per rule it breaks, however many occurrences
 -- graphitron_occurrence_list_element_defect states it breaks it at.
 SELECT DISTINCT d.graph_name, el.source_name, el.source_line, el.source_column, d.code,
-       CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_list_element_defect d
   JOIN graphitron_occurrence o ON o.graph_name = d.graph_name AND o.coordinate = d.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -11,7 +11,7 @@ SELECT DISTINCT d.graph_name, el.source_name, el.source_line, el.source_column, 
 UNION ALL
 -- A list field's @condition taking a value read per element of the list, at the @condition.
 SELECT DISTINCT d.graph_name, da.source_name, da.source_line, da.source_column, d.code,
-       CAST(NULL AS VARCHAR), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
   FROM graphitron_occurrence_list_element_defect d
   JOIN graphitron_occurrence o ON o.graph_name = d.graph_name AND o.coordinate = d.coordinate
   JOIN graphitron_directive_application da
@@ -25,7 +25,7 @@ UNION ALL
 -- key of a @lookupKey, is no filter's. The detail is the column.
 SELECT DISTINCT ft.graph_name, el.source_name, el.source_line, el.source_column,
        'FILTER_SCALAR_AGAINST_ARRAY_COLUMN', MIN(sc.table_schema || '.' || sc.table_name || '.' || sc.column_name),
-       'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'occurrence-depth-defects'
   FROM graphitron_occurrence_filter_term ft
   JOIN graphitron_occurrence o ON o.graph_name = ft.graph_name AND o.coordinate = ft.coordinate
   JOIN graphitron_path_need_table pn

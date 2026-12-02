@@ -44,7 +44,7 @@ final class FederationVocabulary {
         directives(dsl, graph);
         arguments(dsl, graph);
         types(dsl, graph);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FEDERATION_VOCABULARY);
+        EntryDefects.derive(dsl, graph, EntryDefects.FEDERATION_VOCABULARY);
     }
 
     /**

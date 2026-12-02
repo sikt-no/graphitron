@@ -52,7 +52,7 @@ root_reference (graph_name, type_name, field_name, source_name, source_line, sou
 -- routine on the first one's result. The row sits at the head, the individual applications being
 -- legal each on their own and the plurality being what has no emitter.
 SELECT h.graph_name, h.source_name, h.source_line, h.source_column,
-       'MULTIPLE_ROUTINE_NODES' AS code, NULL AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'MULTIPLE_ROUTINE_NODES' AS code, NULL AS detail, 'anchor' AS stage
   FROM head h
  WHERE h.graph_name = ?1 AND (1 < (SELECT COUNT(*) FROM graphql_directive_application r2
                JOIN graphitron_ast_routine_entry re2
@@ -64,7 +64,7 @@ UNION ALL
 -- A read surface written on a write. Three sites state one, and each row sits at its own.
 -- On the field or on one of its arguments, each at its own application.
 SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
-       'READ_SURFACE_ON_WRITE' AS code, 'condition' AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'READ_SURFACE_ON_WRITE' AS code, 'condition' AS detail, 'anchor' AS stage
   FROM graphql_directive_application dc
   JOIN graphql_field_element ef
     ON ef.graph_name = dc.graph_name AND ef.coordinate = dc.coordinate
@@ -74,7 +74,7 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
  WHERE dc.graph_name = ?1 AND (dc.directive_name = 'condition' AND dc.source_name IS NOT NULL)
 UNION ALL
 SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
-       'READ_SURFACE_ON_WRITE' AS code, 'condition' AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'READ_SURFACE_ON_WRITE' AS code, 'condition' AS detail, 'anchor' AS stage
   FROM graphql_directive_application dc
   JOIN graphql_argument_element ef
     ON ef.graph_name = dc.graph_name AND ef.coordinate = dc.coordinate
@@ -84,7 +84,7 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
  WHERE dc.graph_name = ?1 AND (dc.directive_name = 'condition' AND dc.source_name IS NOT NULL)
 UNION ALL
 SELECT ob.graph_name, ob.source_name, ob.source_line, ob.source_column,
-       'READ_SURFACE_ON_WRITE' AS code, 'orderBy' AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'READ_SURFACE_ON_WRITE' AS code, 'orderBy' AS detail, 'anchor' AS stage
   FROM graphql_directive_application ob
   JOIN graphql_argument_element ae
     ON ae.graph_name = ob.graph_name AND ae.coordinate = ob.coordinate
@@ -95,7 +95,7 @@ SELECT ob.graph_name, ob.source_name, ob.source_line, ob.source_column,
 UNION ALL
 -- A root field's path with nothing to depart from, at the @reference that starts it.
 SELECT rr.graph_name, rr.source_name, rr.source_line, rr.source_column,
-       'ROOT_REFERENCE_WITHOUT_ROUTINE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ROOT_REFERENCE_WITHOUT_ROUTINE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
   FROM root_reference rr
  WHERE rr.graph_name = ?1
 UNION ALL
@@ -103,7 +103,7 @@ UNION ALL
 -- its path reaches into its parent's row, and a root field has no parent row to fold it into. The
 -- detail is the field.
 SELECT pv.graph_name, pv.source_name, pv.source_line, pv.source_column,
-       'PIVOT_AT_ROOT' AS code, pv.coordinate AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'PIVOT_AT_ROOT' AS code, pv.coordinate AS detail, 'anchor' AS stage
   FROM graphql_directive_application pv
   JOIN graphql_field_element fe
     ON fe.graph_name = pv.graph_name AND fe.coordinate = pv.coordinate
@@ -117,7 +117,7 @@ UNION ALL
 -- a type's name, a schema block binding the subscription root under another name being the same
 -- schema.
 SELECT f.graph_name, f.source_name, f.source_line, f.source_column,
-       'SUBSCRIPTION_FIELD' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SUBSCRIPTION_FIELD' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
   FROM graphql_ast_field_definition_entry f
   JOIN graphql_root_operation ro
     ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
@@ -127,6 +127,6 @@ UNION ALL
 -- An upsert, at its @mutation: meaningful under the directives, and graphitron generates no upsert
 -- yet, so an author works around it rather than fixing it. Its claim still conflicts with a @service.
 SELECT m.graph_name, m.source_name, m.source_line, m.source_column,
-       'MUTATION_UPSERT' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'MUTATION_UPSERT' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
   FROM graphitron_ast_mutation_entry m
  WHERE m.graph_name = ?1 AND (m.operation = 'UPSERT')

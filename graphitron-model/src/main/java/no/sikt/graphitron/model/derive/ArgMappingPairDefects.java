@@ -17,7 +17,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_DEFECT;
  * {@link EntryDefects#derive}, so its rows hang off the defects just written, each under the defect
  * of its own code and stage, which the file binds as ?2.
  *
- * <p>Reconciles the stage's part of the graph's partition: clears it, then re-derives.
+ * <p>Stages the stage's rows and prunes those of its slice, the {@code stage} column, that the
+ * reading no longer states; an entry whose string's defect went goes with it by cascade.
  */
 public final class ArgMappingPairDefects {
 
@@ -40,16 +41,17 @@ public final class ArgMappingPairDefects {
     public static final String OUTBOX = "graphitron_outbox_entry_defect_pair_rule";
 
     /**
-     * Reconciles the graph's entry-grain defects {@code rule} computes, under the string defects
-     * {@code stage} raised, the stage that runs this: clears that stage's part of the partition, then
-     * re-derives it.
+     * Stages the graph's entry-grain defects {@code rule} computes, under the string defects
+     * {@code stage} raised, the stage that runs this, pruned of that stage's rows the reading no
+     * longer states.
      */
     public static void derive(DSLContext dsl, String graphName, String rule, String stage) {
         var target = GRAPHITRON_ARGMAPPING_PAIR_DEFECT;
-        dsl.deleteFrom(target).where(target.GRAPH_NAME.eq(graphName), target.STAGE.eq(stage)).execute();
-        RuleText.write(dsl, target, List.of(),
+        var key = List.of(target.GRAPH_NAME, target.SOURCE_NAME, target.SOURCE_LINE, target.SOURCE_COLUMN,
+            target.POSITION, target.CODE, target.STAGE);
+        RuleText.stage(dsl, target, key,
             List.of(target.GRAPH_NAME, target.SOURCE_NAME, target.SOURCE_LINE, target.SOURCE_COLUMN,
                 target.POSITION, target.CODE, target.STAGE, target.DETAIL),
-            "graphitron", stage, rule, graphName, stage);
+            target.STAGE.eq(stage), "graphitron", stage, rule, graphName, stage);
     }
 }

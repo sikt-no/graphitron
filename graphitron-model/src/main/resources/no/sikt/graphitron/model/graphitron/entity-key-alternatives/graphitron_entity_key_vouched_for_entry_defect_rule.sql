@@ -51,7 +51,7 @@ first_accept (graph_name, type_name) AS (
 -- field passes: the voucher's vouched-for values parse into it as one scalar value, as a key field's value does.
 -- One row per @accept, the detail the first such field by name.
 SELECT c.graph_name, c.source_name, c.source_line, c.source_column, 'VOUCHER_VOUCHED_FOR_NOT_A_COLUMN' AS code,
-       MIN(c.field_name) AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       MIN(c.field_name) AS detail, 'entity-key-alternatives' AS stage
   FROM graphitron_accept_vouched_for c
   JOIN graphitron_field f
     ON f.graph_name = c.graph_name AND f.type_name = c.type_name AND f.field_name = c.field_name
@@ -67,7 +67,7 @@ UNION ALL
 -- @accept whose shape differs from the first accepting type's, a field either has and the other does
 -- not, is refused at the @accept.
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS' AS code,
-       d.coordinate AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       d.coordinate AS detail, 'entity-key-alternatives' AS stage
   FROM graphitron_ast_accept_entry e
   JOIN graphql_directive_application d
     ON d.graph_name = e.graph_name AND d.source_name = e.source_name
@@ -95,7 +95,7 @@ UNION ALL
 -- statement's own and a split query, a routine, a polymorphic field or a @service alike, reads on the
 -- key the entity row hands down.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_ACCEPT_NOT_GENERATED' AS code,
-       d.coordinate AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       d.coordinate AS detail, 'entity-key-alternatives' AS stage
   FROM graphql_directive_application d
   JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
  WHERE d.graph_name = ?1 AND (d.directive_name = 'accept'

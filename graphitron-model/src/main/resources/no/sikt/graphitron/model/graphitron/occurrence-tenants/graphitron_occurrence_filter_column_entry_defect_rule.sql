@@ -14,8 +14,7 @@
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
        COALESCE(da.source_line, el.source_line) AS source_line,
        COALESCE(da.source_column, el.source_column) AS source_column,
-       'COLUMN_UNRESOLVED' AS code, MIN(COALESCE(cl.named, o.name)) AS detail, 'occurrence-tenants' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'COLUMN_UNRESOLVED' AS code, MIN(COALESCE(cl.named, o.name)) AS detail, 'occurrence-tenants' AS stage
   FROM graphitron_occurrence o
   JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -86,7 +85,7 @@ UNION ALL
 -- predicate compares the value and the participant cannot be filtered. The detail is the spelling.
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
-       'COLUMN_UNRESOLVED', MIN(COALESCE(cl.named, o.name)), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       'COLUMN_UNRESOLVED', MIN(COALESCE(cl.named, o.name)), 'occurrence-tenants'
   FROM graphitron_occurrence o
   JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -129,7 +128,7 @@ UNION ALL
 -- compares the value on any of them. The detail is the spelling.
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
-       'COLUMN_UNRESOLVED', MIN(COALESCE(cl.named, o.name)), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       'COLUMN_UNRESOLVED', MIN(COALESCE(cl.named, o.name)), 'occurrence-tenants'
   FROM graphitron_occurrence o
   JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate

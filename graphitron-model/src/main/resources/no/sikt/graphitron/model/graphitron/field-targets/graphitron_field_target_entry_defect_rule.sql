@@ -3,7 +3,7 @@
 -- @lookupKey on a field returning a connection, which pages where the keys answer one row each, and
 -- a @referenceFor on a field with no participants to route.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'LOOKUP_KEY_ON_CONNECTION' AS code, CAST(NULL AS VARCHAR) AS detail, 'field-targets' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'LOOKUP_KEY_ON_CONNECTION' AS code, CAST(NULL AS VARCHAR) AS detail, 'field-targets' AS stage
   FROM graphql_directive_application da
   JOIN graphitron_argument a ON a.graph_name = da.graph_name AND a.coordinate = da.coordinate
   JOIN graphitron_field_target ft
@@ -18,7 +18,7 @@ UNION ALL
 -- participants share its table, a column telling them apart. Placement alone: whether the type it
 -- names is a participant, and whether its path arrives, are the path rules' to say.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'REFERENCE_FOR_MISPLACED' AS code, da.coordinate AS detail, 'field-targets' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'REFERENCE_FOR_MISPLACED' AS code, da.coordinate AS detail, 'field-targets' AS stage
   FROM graphql_directive_application da
   JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
   -- an output field: the type declaring it is an object or an interface

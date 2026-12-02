@@ -307,7 +307,7 @@ class SupertypeSignatureGateTest {
         Set.of("graphitron_ast_input_value_deprecated_entry", "graphitron_deprecated"),
         // One defect at two grains, decided and not a supertype owed: the string's row is the
         // verdict a position carries, and the entry's row is the specific of each entry under it,
-        // tied by a foreign key so the verdict's sweep collects the details. The payload is the
+        // tied by a foreign key so pruning the verdict collects the details. The payload is the
         // same column because a detail is one thing at either grain; folding them would put a
         // nullable position beside a discriminator saying which grain a row is.
         Set.of("graphitron_argmapping_pair_defect", "graphitron_entry_defect"));

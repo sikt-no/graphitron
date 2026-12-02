@@ -32,6 +32,6 @@ public final class OccurrenceParticipants {
                 p.TABLE_SCHEMA, p.TABLE_NAME, p.BASE_SOURCE_NAME, p.BASE_SCHEMA, p.BASE_NAME,
                 p.DISCRIMINATOR_COLUMN, p.DISCRIMINATOR_VALUE),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_participant_rule", graph);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.PARTICIPANTS);
+        EntryDefects.derive(dsl, graph, EntryDefects.PARTICIPANTS);
     }
 }

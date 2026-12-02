@@ -23,7 +23,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_KEY_FIELD_BINDING;
  * {@code graphitron_entity_key_rule}, which reads those bindings, and its {@code graphitron_accept_key}
  * rows from {@code graphitron_accept_key_rule}, which reads the entity keys, the same way, then writes its codes' rows through
  * {@link EntryDefects#derive} from {@code graphitron_entity_key_entry_defect_rule}, which reads the
- * bindings' absence, as its last statement; the gatherer's sweep removes the defects a reading no
+ * bindings' absence, as its last statement, staged so the stage prunes its defects a reading no
  * longer finds.
  */
 public final class EntityKeyAlternatives {
@@ -31,8 +31,8 @@ public final class EntityKeyAlternatives {
     private EntityKeyAlternatives() {}
 
     /**
-     * Writes the graph's key field bindings, entity keys and accept keys, then its entity key defects
-     * marked with {@code readAt}.
+     * Writes the graph's key field bindings, entity keys and accept keys, then stages its entity key
+     * defects.
      */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime readAt) {
         var k = GRAPHITRON_KEY_FIELD_BINDING;
@@ -52,8 +52,7 @@ public final class EntityKeyAlternatives {
             List.of(a.GRAPH_NAME, a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN, a.TYPE_NAME,
                 a.DIRECTIVE_NAME, a.ORDINAL),
             "graphitron", "entity-key-alternatives", "graphitron_accept_key_rule", graphName);
-        EntryDefects.derive(dsl, graphName, readAt, EntryDefects.ENTITY_KEYS);
-        EntryDefects.derive(dsl, graphName, readAt, EntryDefects.ENTITY_KEY_ACCEPTS);
-        EntryDefects.derive(dsl, graphName, readAt, EntryDefects.ENTITY_KEY_VOUCHED_FOR);
+        EntryDefects.derive(dsl, graphName, EntryDefects.ENTITY_KEYS, EntryDefects.ENTITY_KEY_ACCEPTS,
+            EntryDefects.ENTITY_KEY_VOUCHED_FOR);
     }
 }

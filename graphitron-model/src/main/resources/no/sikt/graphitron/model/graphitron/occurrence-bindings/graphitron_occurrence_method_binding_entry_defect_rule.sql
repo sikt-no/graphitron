@@ -9,8 +9,7 @@ SELECT r.graph_name,
        r.source_column,
        'PARAMETER_MISMATCH' AS code,
        MIN(b.bound) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_occurrence_binding b
   JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
   JOIN graphitron_code_reference r
@@ -33,8 +32,7 @@ SELECT ref.graph_name,
        ref.source_column,
        'EXTERNAL_FIELD_PATH_UNSUPPORTED' AS code,
        x.coordinate AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_binding_claim x
   JOIN graphitron_directive_application ref
     ON ref.graph_name = x.graph_name AND ref.coordinate = x.coordinate
@@ -49,8 +47,7 @@ SELECT d.graph_name,
        COALESCE(r.source_column, da.source_column) AS source_column,
        d.code,
        CASE WHEN d.code = 'PARAMETER_NAMES_MISSING' THEN MIN(cm.method_class_name) ELSE MIN(d.parameter_name) END AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_occurrence_call_parameter_defect d
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = d.graph_name AND oc.coordinate = d.coordinate AND oc.call = d.call

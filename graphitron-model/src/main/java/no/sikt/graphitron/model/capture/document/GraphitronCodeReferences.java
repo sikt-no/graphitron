@@ -137,7 +137,7 @@ final class GraphitronCodeReferences {
 
         // Last, the stage's own codes: a reference resolving to no one method or to one its
         // directive cannot call, overloads disagreeing in shape, and a service holder nothing builds.
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.CODE_REFERENCES);
+        EntryDefects.derive(dsl, graph, EntryDefects.CODE_REFERENCES);
     }
 
     /**

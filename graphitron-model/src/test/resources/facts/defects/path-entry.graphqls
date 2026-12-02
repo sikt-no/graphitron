@@ -77,8 +77,8 @@ extend schema @expectEquals(relation: "graphitron_join_path_claim", rows: """
 extend schema @expectEquals(relation: "graphitron_entry_defect", where: """
   code = 'REFERENCE_FOR_DUPLICATE_TYPE'
   """, rows: """
-  source_line, source_column, detail, touched_at
-  30,          5,             Staff,  1000000000
+  source_line, source_column, detail, stage
+  30,          5,             Staff,  anchor
   """)
 
 extend schema @tick(ms: 60000)

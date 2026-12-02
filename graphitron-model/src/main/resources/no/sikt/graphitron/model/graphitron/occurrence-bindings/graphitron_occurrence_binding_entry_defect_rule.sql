@@ -31,8 +31,7 @@ SELECT da.graph_name,
        da.source_column,
        'NODE_ID_TARGET_UNRESOLVED' AS code,
        MIN(o.coordinate) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate
@@ -123,8 +122,7 @@ SELECT da.graph_name,
        da.source_column,
        'NODE_ID_TARGET_AMBIGUOUS' AS code,
        MIN(o.coordinate) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate
@@ -185,8 +183,7 @@ SELECT e.graph_name,
        e.source_column,
        'NODE_ID_TARGET_AMBIGUOUS' AS code,
        MIN(o.coordinate) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_occurrence o
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -220,8 +217,7 @@ SELECT pw.graph_name,
        pw.source_column,
        'NODE_ID_TARGET_UNRESOLVED' AS code,
        o.coordinate AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_occurrence o
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND f.named_type = 'ID'
@@ -242,8 +238,7 @@ SELECT pw.graph_name,
        pw.source_column,
        'NODE_ID_TARGET_AMBIGUOUS' AS code,
        o.coordinate AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_occurrence o
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND f.named_type = 'ID'
@@ -266,8 +261,7 @@ SELECT u.graph_name,
        u.source_column,
        u.code,
        MIN(u.detail) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM (SELECT k.graph_name, k.source_name, k.source_line, k.source_column, k.code,
                CASE WHEN COUNT(DISTINCT k.bound) > 1
                     THEN 'the id has a key per member of the interface or union it names'
@@ -304,8 +298,7 @@ SELECT da.graph_name,
        da.source_column,
        'NODE_ID_LANDING_TYPE_DISAGREES' AS code,
        MIN(k.column_name) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
@@ -371,8 +364,7 @@ SELECT DISTINCT e.graph_name,
        e.source_column,
        'COLUMN_UNRESOLVED' AS code,
        e.column_ref AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate

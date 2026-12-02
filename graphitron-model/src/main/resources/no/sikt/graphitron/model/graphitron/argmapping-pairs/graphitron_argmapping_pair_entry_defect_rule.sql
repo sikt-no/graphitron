@@ -208,7 +208,7 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
 -- $tenant names the tenant of a @service's call; anywhere else nothing reads it yet. The detail is
 -- the directive the mapping is written under.
 SELECT DISTINCT p.graph_name, p.source_name, p.source_line, p.source_column, 'TENANT_SITE_UNSUPPORTED' AS code,
-       s.directive_name AS detail, 'argmapping-pairs' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       s.directive_name AS detail, 'argmapping-pairs' AS stage
   FROM graphitron_ast_argmapping_pair_entry p
   JOIN graphitron_argmapping_site s
     ON s.graph_name = p.graph_name AND s.source_name = p.source_name
@@ -221,13 +221,13 @@ UNION ALL
 -- A mapping that does not parse, at the string: it writes no entries, so every parameter would be
 -- bound by name as though nothing were written. The detail is what the parse said.
 SELECT u.graph_name, u.source_name, u.source_line, u.source_column, 'ARGMAPPING_UNPARSEABLE' AS code,
-       u.message AS detail, 'argmapping-pairs' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       u.message AS detail, 'argmapping-pairs' AS stage
   FROM graphitron_ast_argmapping_unparsed_entry u
  WHERE u.graph_name = ?1
 UNION ALL
 -- Each string one of whose entries a rule above refuses, once per code; the entries are
 -- graphitron_argmapping_pair_entry_defect_pair_rule's rows, written under it.
 SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR) AS detail, 'argmapping-pairs' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'argmapping-pairs' AS stage
   FROM pair_defect d
  WHERE d.graph_name = ?1

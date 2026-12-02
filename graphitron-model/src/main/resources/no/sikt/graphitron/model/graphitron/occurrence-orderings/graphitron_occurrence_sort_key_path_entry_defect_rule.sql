@@ -6,8 +6,7 @@
 -- of a union at every level of its nesting.
 -- A sort key's path element writing a condition: an ordering path follows key joins only.
 SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_CONDITION' AS code,
-       CAST(NULL AS VARCHAR) AS detail, 'occurrence-orderings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'occurrence-orderings' AS stage
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
     ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
@@ -36,7 +35,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
 UNION ALL
 -- A hop of a sort key's path reaching many rows of the table it lands on.
 SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_TO_MANY',
-       h.constraint_name, 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       h.constraint_name, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
     ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
@@ -58,7 +57,7 @@ UNION ALL
 -- A key element of a sort key's path, reached by the hops before it, whose key does not touch the
 -- table it stands on.
 SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_PATH_UNRESOLVED',
-       pek.constraint_name, 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       pek.constraint_name, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
     ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
@@ -94,7 +93,7 @@ SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 
 UNION ALL
 -- A sort key's whole path landing on a table with no column its name spells.
 SELECT DISTINCT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_COLUMN_OFF_PATH',
-       l.to_schema || '.' || l.to_table, 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       l.to_schema || '.' || l.to_table, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
     ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name
@@ -123,7 +122,7 @@ UNION ALL
 -- table's, and a lookup over several tables is LOOKUP_KEY_ON_UNBOUND_TYPE's. The detail is what the
 -- key reads, PATH.
 SELECT r.graph_name, fe.source_name, fe.source_line, fe.source_column, 'SORT_KEY_ACROSS_PARTICIPANTS',
-       MIN(k.kind), 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       MIN(k.kind), 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order_sort_key k
     ON k.graph_name = r.graph_name AND k.order_kind = r.order_kind AND k.choice = r.order_choice AND k.read_source_name = r.read_source_name

@@ -30,7 +30,7 @@ public final class OccurrenceLookupKeys {
     /** This stage, whose folder holds its rule files. */
     static final String STAGE = "occurrence-lookup-keys";
 
-    /** Stages the stage's relations, then writes its defects, marked with this reading. */
+    /** Stages the stage's relations, then its defects. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var k = GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
         var key = List.of(k.GRAPH_NAME, k.COORDINATE, k.BOUND, k.KEY_COORDINATE);
@@ -43,6 +43,6 @@ public final class OccurrenceLookupKeys {
         RuleText.stage(dsl, io, List.of(io.GRAPH_NAME, io.COORDINATE),
             List.of(io.GRAPH_NAME, io.COORDINATE, io.ARGUMENT_COORDINATE, io.DECLARED_BY),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_input_order_rule", graph);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.LOOKUP_KEYS);
+        EntryDefects.derive(dsl, graph, EntryDefects.LOOKUP_KEYS);
     }
 }

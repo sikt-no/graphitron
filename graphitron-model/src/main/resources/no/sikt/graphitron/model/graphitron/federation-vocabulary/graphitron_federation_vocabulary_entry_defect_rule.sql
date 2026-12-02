@@ -9,7 +9,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
        'TYPE_NAME_CASE_COLLISION' AS code,
        (SELECT MIN(o.type_name) FROM graphitron_type o
          WHERE o.graph_name = g.graph_name AND o.type_name_folded = g.type_name_folded
-           AND o.kind <> 'SCALAR' AND o.type_name <> g.type_name) AS detail, 'federation-vocabulary' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+           AND o.kind <> 'SCALAR' AND o.type_name <> g.type_name) AS detail, 'federation-vocabulary' AS stage
   FROM graphitron_type g
   JOIN graphql_type_declaration d
     ON d.graph_name = g.graph_name AND d.type_name = g.type_name AND NOT d.is_extension
@@ -26,7 +26,7 @@ UNION ALL
 -- the first shortfall by name. A name the applications contest is MINTED_NAME_CONTESTED's.
 SELECT s.graph_name, c.source_name, c.source_line, c.source_column,
        'MINTED_TYPE_DECLARED_SHORT' AS code, MIN(s.detail) AS detail,
-       'federation-vocabulary' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'federation-vocabulary' AS stage
   FROM (SELECT t.graph_name, t.carrier_coordinate, t.type_name || ' is not an object type' AS detail
           FROM graphitron_type_minted_candidate t
           -- The author's declaration, as the anchor holds it: a type the mint stood down to.
@@ -77,7 +77,7 @@ UNION ALL
 -- field to the producer's value, is retired, the data field binding that value without it. The
 -- detail is the name as written.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'FIELD_NAME_SIGIL_UNKNOWN' AS code, f.bound_name AS detail, 'federation-vocabulary' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'FIELD_NAME_SIGIL_UNKNOWN' AS code, f.bound_name AS detail, 'federation-vocabulary' AS stage
   FROM graphitron_field f
   JOIN graphitron_type t
     ON t.graph_name = f.graph_name AND t.type_name = f.type_name AND t.kind IN ('OBJECT', 'INTERFACE')

@@ -4,7 +4,7 @@
 -- field: with no first step there is no key to capture and lift the records by, and the write is not
 -- generated yet. The detail is the table the records land on.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED' AS code, res.table_name AS detail, 'occurrence-depth-defects' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED' AS code, res.table_name AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -28,7 +28,7 @@ UNION ALL
 -- A routine write's object result with a field under it encoding a node id from the returned keys, at
 -- the field: the re-read that would encode it is not generated yet. The detail is the field's name.
 SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED', c.name, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED', c.name, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -61,7 +61,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
            JOIN graphitron_occurrence_producer_lift k
              ON k.graph_name = c.graph_name AND k.coordinate = c.coordinate AND k.read = 'COLUMNS'
           WHERE c.graph_name = p.graph_name AND c.parent_coordinate = p.coordinate AND c.kind = 'FIELD') AS VARCHAR),
-       'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -95,7 +95,7 @@ UNION ALL
 -- re-read finding no row could not answer it, and the write is not generated yet. The detail is the
 -- field's name.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'ROUTINE_WRITE_NON_NULL_RE_READ_UNSUPPORTED', c.name, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'ROUTINE_WRITE_NON_NULL_RE_READ_UNSUPPORTED', c.name, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -135,7 +135,7 @@ UNION ALL
 -- one written row could answer as several. A step whose reach the store does not state, one joining
 -- by no columns, is not judged. The detail is the table the first such step arrives at.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'ROUTINE_WRITE_PATH_FANS_OUT', s.to_table, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'ROUTINE_WRITE_PATH_FANS_OUT', s.to_table, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -159,7 +159,7 @@ UNION ALL
 -- the routine's result, at the field: the field owes its answer in the order of its input, and the
 -- rows of a table have none of their own. The detail is the list argument's name.
 SELECT io.graph_name, el.source_name, el.source_line, el.source_column,
-       'ROUTINE_WRITE_PLURAL_UNORDERED', a.argument_name, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'ROUTINE_WRITE_PLURAL_UNORDERED', a.argument_name, 'occurrence-depth-defects'
   FROM graphitron_occurrence_input_order io
   JOIN graphitron_occurrence_producer_routine pr
     ON pr.graph_name = io.graph_name AND pr.coordinate = io.coordinate
@@ -179,7 +179,7 @@ UNION ALL
 -- columns, and such an element names none of them. The detail is the element's name. One naming a
 -- method is SORT_KEY_METHOD's.
 SELECT DISTINCT r.graph_name, el.source_name, el.source_line, el.source_column,
-       'ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN', fe.name_ref, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN', fe.name_ref, 'occurrence-depth-defects'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order gor
     ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice

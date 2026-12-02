@@ -1,7 +1,7 @@
 -- One member a polymorphic @nodeId's defect names, the rows the occurrence-builds stage writes into
 -- graphitron_entry_defect_member. For example a union of two node types whose @nodeId lands on a
 -- parameter taking one of their records draws a NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER row for the
--- other. Written under the defect the stage ?3 raised and marked in this reading, with that stage.
+-- other. Written under the defect the stage ?2 raised, with that stage.
 -- The members a polymorphic @nodeId's per-member defects name, at the @nodeId: a table-bound
 -- member that is no node, and a member the id binds whose record the parameter or bean member
 -- cannot take, which is a member graphitron_occurrence_node_id_shape states no shape for at the
@@ -49,9 +49,8 @@ SELECT DISTINCT da.graph_name,
        da.source_line,
        da.source_column,
        'NODE_ID_MEMBER_NOT_NODE_TYPE' AS code,
-       CAST(?3 AS VARCHAR) AS stage,
-       m.member_type_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(?2 AS VARCHAR) AS stage,
+       m.member_type_name
   FROM container_slot s
   JOIN member m
     ON m.graph_name = s.graph_name AND m.container_name = s.container_name
@@ -61,13 +60,12 @@ SELECT DISTINCT da.graph_name,
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_entry_defect d
     ON d.graph_name = da.graph_name AND d.source_name = da.source_name AND d.source_line = da.source_line
-   AND d.source_column = da.source_column AND d.code = 'NODE_ID_MEMBER_NOT_NODE_TYPE' AND d.stage = ?3
-   AND d.touched_at = ?2
+   AND d.source_column = da.source_column AND d.code = 'NODE_ID_MEMBER_NOT_NODE_TYPE' AND d.stage = ?2
  WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL
 UNION ALL
 -- A member the id binds whose record the slot cannot take: no decode shape lands it there.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', CAST(?3 AS VARCHAR), n.node_type_name, CAST(?2 AS TIMESTAMP)
+       'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', CAST(?2 AS VARCHAR), n.node_type_name
   FROM container_slot s
   JOIN graphitron_occurrence_node_id n
     ON n.graph_name = s.graph_name AND n.coordinate = s.coordinate AND n.position = 0
@@ -76,8 +74,7 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
   JOIN graphitron_entry_defect d
     ON d.graph_name = da.graph_name AND d.source_name = da.source_name AND d.source_line = da.source_line
-   AND d.source_column = da.source_column AND d.code = 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER' AND d.stage = ?3
-   AND d.touched_at = ?2
+   AND d.source_column = da.source_column AND d.code = 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER' AND d.stage = ?2
  WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL AND s.kind IN ('PARAMETER', 'MEMBER') AND s.landing_type IS NOT NULL
    AND s.slot_shape <> 'MISMATCH'
    -- A container with a table-bound member that is no node is refused on that member first.

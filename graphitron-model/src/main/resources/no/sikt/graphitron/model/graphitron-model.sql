@@ -7510,7 +7510,6 @@ CREATE TABLE graphitron_entry_defect (
   code          VARCHAR NOT NULL,
   stage         VARCHAR NOT NULL,
   detail        VARCHAR,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   -- The written position, so a defect is always somewhere an editor can point, and goes when the
@@ -7526,15 +7525,14 @@ CREATE TABLE graphitron_entry_defect (
 CREATE INDEX graphitron_entry_defect_graph_code_ix ON graphitron_entry_defect (graph_name, code);
 COMMENT ON INDEX graphitron_entry_defect_graph_code_ix IS 'Serves the defect detail writers and the key-column rule, which read one graph''s defects of a code.';
 
-COMMENT ON TABLE graphitron_entry_defect IS 'A defect a schema has, one row per defect at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the supertype, which a gatherer is encouraged to extend with subtype and detail relations where a defect has more to say than its code and detail. For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_argmapping_pair_defect is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a swept defect takes its details with it.';
+COMMENT ON TABLE graphitron_entry_defect IS 'A defect a schema has, one row per defect at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the supertype, which a gatherer is encouraged to extend with subtype and detail relations where a defect has more to say than its code and detail. For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_argmapping_pair_defect is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.';
 COMMENT ON COLUMN graphitron_entry_defect.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_entry_defect.source_name IS 'the file the offending directive was written in, the first of the three columns naming its position';
 COMMENT ON COLUMN graphitron_entry_defect.source_line IS 'the offending directive''s source line, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_entry_defect.source_column IS 'the offending directive''s source column; with the two columns above, the entry this defect is about. The key is the entry and not the coordinate, because a coordinate is an aggregate over the sites that declare it and two offending applications at one coordinate are two things to fix';
 COMMENT ON COLUMN graphitron_entry_defect.code IS 'which defect, a graphitron_defect_type key and a foreign key into it: one entry may break two rules and then carries two rows, there being no ranking here and nothing to choose between them';
-COMMENT ON COLUMN graphitron_entry_defect.stage IS 'the stage that raised it, a meta_stage key, completing the key: a rule two stages raise at one entry is two rows, nobody owning a code, and a stage sweeps the rows it raised';
+COMMENT ON COLUMN graphitron_entry_defect.stage IS 'the stage that raised it, a meta_stage key, completing the key, and the column identifying the subtype: one stage''s defects are a subtype of this relation, a rule two stages raise at one entry is two rows, nobody owning a code, and a stage stages, prunes and merges only the rows it raised';
 COMMENT ON COLUMN graphitron_entry_defect.detail IS 'the specific a rendered message quotes back, null where the code says everything';
-COMMENT ON COLUMN graphitron_entry_defect.touched_at IS 'when the reading that last found this defect ran: the mark the sweep reads. The stage that raised a row deletes its own rows a reading did not mark, so a defect the schema no longer has goes and another stage''s rows stay';
 
 -- The claims a claim defect is about, one row per claim the rule weighed and found in conflict: the
 -- defect names the element, and each claim where it was written.
@@ -7548,10 +7546,9 @@ CREATE TABLE graphitron_entry_defect_claim (
   coordinate    VARCHAR   NOT NULL,
   kind          VARCHAR   NOT NULL,
   claimer       VARCHAR   NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage, coordinate, kind,
                claimer),
-  -- The defect it details, so a swept defect takes its claims with it.
+  -- The defect it details, so a pruned defect takes its claims with it.
   FOREIGN KEY (graph_name, source_name, source_line, source_column, code, stage)
     REFERENCES graphitron_entry_defect (graph_name, source_name, source_line, source_column, code, stage)
     ON DELETE CASCADE,
@@ -7565,14 +7562,13 @@ COMMENT ON COLUMN graphitron_entry_defect_claim.source_name IS 'the defect''s fi
 COMMENT ON COLUMN graphitron_entry_defect_claim.source_line IS 'the defect''s line, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_claim.source_column IS 'the defect''s column, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_claim.code IS 'the defect''s code, CLAIMS_CONFLICT or ROUTINE_LOOKUP_DEFERRED; with the four columns before it, the defect''s key';
-COMMENT ON COLUMN graphitron_entry_defect_claim.stage IS 'the stage that raised the defect it details, which wrote this row and sweeps it; with the defect''s other key columns, the defect';
+COMMENT ON COLUMN graphitron_entry_defect_claim.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_claim.coordinate IS 'the element the claim is for, the one the defect sits at';
 COMMENT ON COLUMN graphitron_entry_defect_claim.kind IS 'the claim''s kind';
 COMMENT ON COLUMN graphitron_entry_defect_claim.claimer IS 'the element that makes the claim; with the two columns before it, the claim''s key';
-COMMENT ON COLUMN graphitron_entry_defect_claim.touched_at IS 'when the reading that last stated this row ran: the mark the sweep reads';
 
--- The members a polymorphic @nodeId's defect names, under it: one defect per defect, its members a
--- relation beneath it.
+-- The members a polymorphic @nodeId's or a @discriminate's defect names, under it: one defect per
+-- defect, its members a relation beneath it.
 CREATE TABLE graphitron_entry_defect_member (
   graph_name       VARCHAR   NOT NULL,
   source_name      VARCHAR   NOT NULL,
@@ -7581,22 +7577,20 @@ CREATE TABLE graphitron_entry_defect_member (
   code             VARCHAR   NOT NULL,
   stage            VARCHAR   NOT NULL,
   member_type_name VARCHAR   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage, member_type_name),
-  -- The defect it details, so a swept defect takes its members with it.
+  -- The defect it details, so a pruned defect takes its members with it.
   FOREIGN KEY (graph_name, source_name, source_line, source_column, code, stage)
     REFERENCES graphitron_entry_defect (graph_name, source_name, source_line, source_column, code, stage)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_entry_defect_member IS 'One member a polymorphic @nodeId''s defect names: one row per defect and member. For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws a NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect with an Actor row under it.';
+COMMENT ON TABLE graphitron_entry_defect_member IS 'One member a polymorphic @nodeId''s or a @discriminate''s defect names: one row per defect and member. For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws a NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect with an Actor row under it.';
 COMMENT ON COLUMN graphitron_entry_defect_member.graph_name IS 'the owning graph''s partition, carried from the defect';
 COMMENT ON COLUMN graphitron_entry_defect_member.source_name IS 'the defect''s file';
 COMMENT ON COLUMN graphitron_entry_defect_member.source_line IS 'the defect''s line, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_member.source_column IS 'the defect''s column, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_member.code IS 'the defect''s code, NODE_ID_MEMBER_NOT_NODE_TYPE, NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, DISCRIMINATOR_MISSING or TABLE_INTERFACE_PARTICIPANT_UNBOUND; with the four columns before it, the defect''s key';
-COMMENT ON COLUMN graphitron_entry_defect_member.stage IS 'the stage that raised the defect it details, which wrote this row and sweeps it; with the defect''s other key columns, the defect';
+COMMENT ON COLUMN graphitron_entry_defect_member.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_member.member_type_name IS 'the member the defect names';
-COMMENT ON COLUMN graphitron_entry_defect_member.touched_at IS 'when the reading that last stated this row ran: the mark the sweep reads';
 
 CREATE TABLE graphitron_entry_defect_table (
   graph_name        VARCHAR   NOT NULL,
@@ -7608,10 +7602,9 @@ CREATE TABLE graphitron_entry_defect_table (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage,
                table_source_name, table_schema, table_name),
-  -- The defect it details, so a swept defect takes its tables with it.
+  -- The defect it details, so a pruned defect takes its tables with it.
   FOREIGN KEY (graph_name, source_name, source_line, source_column, code, stage)
     REFERENCES graphitron_entry_defect (graph_name, source_name, source_line, source_column, code, stage)
     ON DELETE CASCADE,
@@ -7626,11 +7619,10 @@ COMMENT ON COLUMN graphitron_entry_defect_table.source_name IS 'the defect''s fi
 COMMENT ON COLUMN graphitron_entry_defect_table.source_line IS 'the defect''s line, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_table.source_column IS 'the defect''s column, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_table.code IS 'the defect''s code: TABLE_AMBIGUOUS, its candidate tables, or COLUMN_UNRESOLVED, the table a filter''s name was looked for in';
-COMMENT ON COLUMN graphitron_entry_defect_table.stage IS 'the stage that raised the defect it details, which wrote this row and sweeps it; with the defect''s other key columns, the defect';
+COMMENT ON COLUMN graphitron_entry_defect_table.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_table.table_source_name IS 'the catalog source of a table the defect names';
 COMMENT ON COLUMN graphitron_entry_defect_table.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_entry_defect_table.table_name IS 'that table''s name';
-COMMENT ON COLUMN graphitron_entry_defect_table.touched_at IS 'when the reading that last stated this row ran: the mark the sweep reads';
 
 CREATE TABLE graphitron_entry_defect_column (
   graph_name        VARCHAR   NOT NULL,
@@ -7643,10 +7635,9 @@ CREATE TABLE graphitron_entry_defect_column (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage,
                table_source_name, table_schema, table_name, column_name),
-  -- The defect it details, so a swept defect takes its columns with it.
+  -- The defect it details, so a pruned defect takes its columns with it.
   FOREIGN KEY (graph_name, source_name, source_line, source_column, code, stage)
     REFERENCES graphitron_entry_defect (graph_name, source_name, source_line, source_column, code, stage)
     ON DELETE CASCADE,
@@ -7661,12 +7652,11 @@ COMMENT ON COLUMN graphitron_entry_defect_column.source_name IS 'the defect''s f
 COMMENT ON COLUMN graphitron_entry_defect_column.source_line IS 'the defect''s line, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_column.source_column IS 'the defect''s column, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_column.code IS 'the defect''s code: VALIDATION_COLUMN_UNCHECKED, a column its validation cannot check';
-COMMENT ON COLUMN graphitron_entry_defect_column.stage IS 'the stage that raised the defect it details, which wrote this row and sweeps it; with the defect''s other key columns, the defect';
+COMMENT ON COLUMN graphitron_entry_defect_column.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_column.table_source_name IS 'the catalog source of the column''s table';
 COMMENT ON COLUMN graphitron_entry_defect_column.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_entry_defect_column.table_name IS 'that table''s name';
 COMMENT ON COLUMN graphitron_entry_defect_column.column_name IS 'the column the defect names';
-COMMENT ON COLUMN graphitron_entry_defect_column.touched_at IS 'when the reading that last stated this row ran: the mark the sweep reads';
 
 -- The edit distance a "did you mean" ranks candidates by: one Java function, StoreFunctions.levenshtein
 -- in graphitron-store-functions, which Rejection's candidates rank by too, so a stored defect's hint
@@ -7765,10 +7755,9 @@ CREATE TABLE graphitron_entry_defect_path_step (
   step_source_name   VARCHAR   NOT NULL,
   step_source_line   INT       NOT NULL,
   step_source_column INT       NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage, step_source_name,
                step_source_line, step_source_column),
-  -- The defect it details, so a swept defect takes its steps with it.
+  -- The defect it details, so a pruned defect takes its steps with it.
   FOREIGN KEY (graph_name, source_name, source_line, source_column, code, stage)
     REFERENCES graphitron_entry_defect (graph_name, source_name, source_line, source_column, code, stage)
     ON DELETE CASCADE,
@@ -7783,11 +7772,10 @@ COMMENT ON COLUMN graphitron_entry_defect_path_step.source_name IS 'the defect''
 COMMENT ON COLUMN graphitron_entry_defect_path_step.source_line IS 'the defect''s line, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_path_step.source_column IS 'the defect''s column, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_path_step.code IS 'the defect''s code, CLAIMS_CONFLICT; with the four columns before it, the defect''s key';
-COMMENT ON COLUMN graphitron_entry_defect_path_step.stage IS 'the stage that raised the defect it details, which wrote this row and sweeps it; with the defect''s other key columns, the defect';
+COMMENT ON COLUMN graphitron_entry_defect_path_step.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_path_step.step_source_name IS 'the file the @routine is written in';
 COMMENT ON COLUMN graphitron_entry_defect_path_step.step_source_line IS 'the @routine''s line, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_path_step.step_source_column IS 'the @routine''s column, 1-based';
-COMMENT ON COLUMN graphitron_entry_defect_path_step.touched_at IS 'when the reading that last stated this row ran: the mark the sweep reads';
 
 CREATE VIEW graphitron_entry_defect_site
   (graph_name, source_name, source_line, source_column, code, detail,
@@ -9496,7 +9484,7 @@ COMMENT ON COLUMN graphitron_argmapping_pair_defect.source_line IS 'source line 
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.source_column IS 'source column of the mapping string, part of the entry''s key and, with the two above, the position of the string''s row in graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.position IS 'the entry''s 0-based position within its own argMapping list, completing its key';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.code IS 'which defect, a graphitron_defect_type key reached through the string''s row; an entry may offend two rules and then carries two rows';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.stage IS 'the stage that raised the defect it details, which wrote this row and sweeps it; with the defect''s other key columns, the defect';
+COMMENT ON COLUMN graphitron_argmapping_pair_defect.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.detail IS 'the specific one entry''s message quotes back: the spelling, the member, or the parameter against what it should be';
 
 
@@ -9952,10 +9940,9 @@ CREATE TABLE graphitron_entry_defect_key_column (
   landing_coordinate VARCHAR   NOT NULL,
   bound              VARCHAR   NOT NULL,
   position           INT       NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage, landing_coordinate, bound,
                position),
-  -- The defect it details, so a swept defect takes its key columns with it.
+  -- The defect it details, so a pruned defect takes its key columns with it.
   FOREIGN KEY (graph_name, source_name, source_line, source_column, code, stage)
     REFERENCES graphitron_entry_defect (graph_name, source_name, source_line, source_column, code, stage)
     ON DELETE CASCADE,
@@ -9969,11 +9956,10 @@ COMMENT ON COLUMN graphitron_entry_defect_key_column.source_name IS 'the defect'
 COMMENT ON COLUMN graphitron_entry_defect_key_column.source_line IS 'the defect''s line, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.source_column IS 'the defect''s column, 1-based';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.code IS 'the defect''s code, ARGMAPPING_KEY_COLUMN_UNRESOLVED; with the four columns before it, the defect''s key';
-COMMENT ON COLUMN graphitron_entry_defect_key_column.stage IS 'the stage that raised the defect it details, which wrote this row and sweeps it; with the defect''s other key columns, the defect';
+COMMENT ON COLUMN graphitron_entry_defect_key_column.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.landing_coordinate IS 'the node id occurrence the projecting path lands on';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.bound IS 'the node binding at the landing whose key the column is of';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.position IS 'the key column''s position in that binding''s key, completing the key';
-COMMENT ON COLUMN graphitron_entry_defect_key_column.touched_at IS 'when the reading that last stated this row ran: the mark the sweep reads';
 
 
 -- The column a scalar occurrence reads where its path lands: the COLUMN subtype of the binding,
@@ -13119,7 +13105,7 @@ INSERT INTO meta_stated_relation VALUES
   ('meta_stage',
    'One stage of a gatherer''s anchor phase, with the gatherer that runs it, its place in that gatherer''s order and its class.',
    'For example occurrence-depths is the graphitron gatherer''s stage whose class is OccurrenceDepths, and owns the route defects its walk writes.',
-   'Ownership below a gatherer, declared once so a defect code names the stage that writes it rather than only the gatherer that sweeps it. A gatherer''s anchor phase is a sequence of stages, and the defects a stage''s facts break are the stage''s to write as its last statement, each from a rule view of its own, so no one statement reaches every relation the gatherer derives. Which stages exist is a property of this generator and not of anybody''s schema, so the rows are stated here, and the class column is held to a class that exists as meta_gatherer''s is.'),
+   'Ownership below a gatherer, declared once so a defect code names the stage that writes it rather than only the gatherer that runs it. A gatherer''s anchor phase is a sequence of stages, and the defects a stage''s facts break are the stage''s to write as its last statement, from rule files of its own, so no one statement reaches every relation the gatherer derives. Which stages exist is a property of this generator and not of anybody''s schema, so the rows are stated here, and the class column is held to a class that exists as meta_gatherer''s is.'),
   ('graphitron_claim_inclusion',
    'One pair of claims that may stand at one element, or the defect the pair is reported under instead of a conflict.',
    'For example LOOKUP with ROUTINE is reported as ROUTINE_LOOKUP_DEFERRED, a combination graphitron does not generate yet.',
@@ -16708,7 +16694,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_argmapping_pair_defect', 'argmapping-pair-defect', 'graphitron',
    'One written argMapping entry a rule refuses, under the code that names the rule: the entry-grain detail of the defect graphitron_entry_defect states once for the whole string.',
    'For example brukerId: $session.nope on a handle with no such member is one row reading SESSION_MEMBER_UNKNOWN and the member written, under the string''s one row.',
-   'The child of graphitron_entry_defect at the grain a mapping string is made of. The defect relation is keyed by the written position of a directive, which for an argMapping is the string; a string holds several entries and a message names one, so the specifics of a defect are rows under the string''s row and the string''s row is the verdict. Keeping them apart is what lets every offending entry be reported at once without collapsing a set into one value, and the foreign key to the string''s row is what makes a sweep of the verdict collect its details. Named for the grain and not for a rule: the session rules are the first to judge an entry, not the only ones that could.'),
+   'The child of graphitron_entry_defect at the grain a mapping string is made of. The defect relation is keyed by the written position of a directive, which for an argMapping is the string; a string holds several entries and a message names one, so the specifics of a defect are rows under the string''s row and the string''s row is the verdict. Keeping them apart is what lets every offending entry be reported at once without collapsing a set into one value, and the foreign key to the string''s row is what makes pruning the verdict collect its details. Named for the grain and not for a rule: the session rules are the first to judge an entry, not the only ones that could.'),
   ('graphql_schema_problem', 'graph-schema-problem', 'graphql-assembly',
    'Reading this graph''s documents and making a schema of them produced this problem: one of the refusals the toolchain this graph is built with raised, whichever of the four stages raised it.',
    'For example a file that will not parse is one row naming that file, a second file declaring a type an earlier file already declares is another, and a second federation @link is a third.',
@@ -16948,20 +16934,20 @@ INSERT INTO meta_relation VALUES
    'A decode of one directive application, keyed by the application''s own position, so the type it was written on and the file are one join away rather than columns here. The reference''s three fields are lifted into columns because an object literal is not a value a reader can query, and each is kept exactly as typed: whether the class is on the classpath and whether it declares that method are questions for the classpath census, which is a different relation and a different reading.'),
   ('graphitron_entry_defect', 'graphitron-entry-defect', 'graphitron',
    'A defect a schema has, one row per defect at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the supertype, which a gatherer is encouraged to extend with subtype and detail relations where a defect has more to say than its code and detail.',
-   'For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_argmapping_pair_defect is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a swept defect takes its details with it.',
-   'The key is the entry, not the coordinate. A coordinate is an aggregate over the sites that declare it, so keying a defect there loses which of two offending applications to fix and reintroduces by the key the ranking this relation exists without. The entry is what the author edits. One relation and not one per defect: eleven sibling relations differed almost only in payload, and every payload column went into a rendered sentence, a prose coordinate or a file position, with nothing computing on them. The family follows the grain rather than being chosen: a defect registers at an entry, this family owns those entries, so it is filed here. A defect at a grain this family does not own belongs with whoever owns it, which is why a generated class publishing malformed constants is not in this population. What the position is about is not stored: graphitron_entry_defect_site reaches the element in fixed hops. Many stages write it, each the rows it raised and under its own name, nobody owning a code, and what one defect has to say beyond its code and detail is a relation of its writer''s keyed by this key, whose foreign key collects it when the stage sweeps the defect.'),
+   'For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_argmapping_pair_defect is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.',
+   'The key is the entry, not the coordinate. A coordinate is an aggregate over the sites that declare it, so keying a defect there loses which of two offending applications to fix and reintroduces by the key the ranking this relation exists without. The entry is what the author edits. One relation and not one per defect: eleven sibling relations differed almost only in payload, and every payload column went into a rendered sentence, a prose coordinate or a file position, with nothing computing on them. The family follows the grain rather than being chosen: a defect registers at an entry, this family owns those entries, so it is filed here. A defect at a grain this family does not own belongs with whoever owns it, which is why a generated class publishing malformed constants is not in this population. What the position is about is not stored: graphitron_entry_defect_site reaches the element in fixed hops. Many stages write it, each the rows it raised and under its own name, nobody owning a code: one stage''s defects are a subtype, the stage the column identifying it, and each stage stages, prunes and merges only its own. What one defect has to say beyond its code and detail is a relation of its writer''s keyed by this key, whose foreign key collects it when the stage prunes the defect.'),
   ('graphitron_entry_defect_claim', 'entry-defect-claim', 'graphitron',
    'One claim a claim defect is about: one row per defect and claim in conflict.',
    'For example a field carrying both @service and @mutation draws a CLAIMS_CONFLICT at the field with a SERVICE row and an INSERT row under it, each claim pointing at where it was written.',
-   'One defect per defect, its claims a relation beneath it: a defect''s detail is one string, and the claims an author has to see to fix a conflict are a set, each with a position. Keyed by the defect and the claim, with a foreign key to each, so a swept defect or a claim the reading no longer makes takes the row with it. What a report calls each claim is its reader''s to compose.'),
+   'One defect per defect, its claims a relation beneath it: a defect''s detail is one string, and the claims an author has to see to fix a conflict are a set, each with a position. Keyed by the defect and the claim, with a foreign key to each, so a pruned defect or a claim the reading no longer makes takes the row with it. What a report calls each claim is its reader''s to compose.'),
   ('graphitron_entry_defect_member', 'entry-defect-member', 'graphitron',
-   'One member a polymorphic @nodeId''s defect names: one row per defect and member.',
+   'One member a polymorphic @nodeId''s or a @discriminate''s defect names: one row per defect and member.',
    'For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws a NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect with an Actor row under it.',
-   'One defect per defect, its members a relation beneath it: a verdict about each member of a container is one defect at the @nodeId the author edits, and the members it names are a set. Keyed by the defect and the member, with a foreign key to the defect, so a swept defect takes the rows with it.'),
+   'One defect per defect, its members a relation beneath it: a verdict about each member of a container is one defect at the @nodeId the author edits, and the members it names are a set. Keyed by the defect and the member, with a foreign key to the defect, so a pruned defect takes the rows with it.'),
   ('graphitron_entry_defect_key_column', 'entry-defect-key-column', 'graphitron',
    'One key column an unresolved projection could have meant, under its defect: one row per defect, landing, node binding and key position.',
    'For example filmId: pick.filmActor onto a FilmActor id names nothing past it, and its ARGMAPPING_KEY_COLUMN_UNRESOLVED defect has a row for each of the two key columns, actor_id and film_id.',
-   'One defect per written argMapping string, the key columns it could have meant a relation beneath it rather than a detail string, keyed to the node binding at the landing so a reader names them without parsing. With a foreign key to the defect, so a swept defect takes the rows with it.'),
+   'One defect per written argMapping string, the key columns it could have meant a relation beneath it rather than a detail string, keyed to the node binding at the landing so a reader names them without parsing. With a foreign key to the defect, so a pruned defect takes the rows with it.'),
   ('graphitron_occurrence_list_element_defect', 'occurrence-list-element-defect', 'graphitron',
    'A list of input objects a filter compares as rows that cannot be compared so, at one occurrence: one row per occurrence and rule it breaks there, an element field that cannot be one cell of its row or a @condition taking a value read per element.',
    'For example Query.filmsByCells(cells.filmId:), a node id read per element of cells, draws a LIST_ELEMENT_NODE_ID row.',
@@ -16969,11 +16955,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_entry_defect_table', 'entry-defect-table', 'graphitron',
    'One table a defect names: one row per defect and candidate table.',
    'For example @table(name: "note") where multischema_a and multischema_b both declare note draws a TABLE_AMBIGUOUS defect with a row for each.',
-   'One defect per ambiguous @table, its candidates a relation beneath it: the author edits one @table, and the tables its spelling could mean are a set. Keyed by the defect and the table, with a foreign key to the defect, so a swept defect takes the rows with it, and one to sql_table, so a table the catalog loses is named by nothing.'),
+   'One defect per ambiguous @table, its candidates a relation beneath it: the author edits one @table, and the tables its spelling could mean are a set. Keyed by the defect and the table, with a foreign key to the defect, so a pruned defect takes the rows with it, and one to sql_table, so a table the catalog loses is named by nothing.'),
   ('graphitron_entry_defect_column', 'entry-defect-column', 'graphitron',
    'One column a defect names: one row per defect and column.',
    'For example Mutation.saveDrafts validating renamed_getter_draft records, whose description the record reads through readDescription, draws a VALIDATION_COLUMN_UNCHECKED defect with a row for description.',
-   'One defect per field, its columns a relation beneath it: a field validates a record whose unchecked columns are a set, and the message names each, as the advisory it replaces did. Keyed by the defect and the column, with a foreign key to the defect, so a swept defect takes the rows with it, and one to sql_column, so a column the catalog loses is named by nothing.'),
+   'One defect per field, its columns a relation beneath it: a field validates a record whose unchecked columns are a set, and the message names each, as the advisory it replaces did. Keyed by the defect and the column, with a foreign key to the defect, so a pruned defect takes the rows with it, and one to sql_column, so a column the catalog loses is named by nothing.'),
   ('graphitron_entry_defect_path_step', 'entry-defect-path-step', 'graphitron',
    'One @routine a field''s written path steps through, under the claim defect it conflicts in: one row per defect and step.',
    'For example a field carrying @service and a @routine below a root without @splitQuery draws a CLAIMS_CONFLICT with a SERVICE claim and this row for the routine.',

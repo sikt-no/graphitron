@@ -4,7 +4,7 @@
 -- field returns no object type, at the field: the routine's result rows bind the returned type, and
 -- only an object type has fields to read their columns into. The detail is the type returned.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'ROUTINE_RETURN_NOT_OBJECT' AS code, f.named_type AS detail, 'occurrence-depth-defects' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ROUTINE_RETURN_NOT_OBJECT' AS code, f.named_type AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_routine pr ON pr.graph_name = p.graph_name AND pr.coordinate = p.coordinate
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -22,7 +22,7 @@ UNION ALL
 -- returning an object, which it hands back once however many rows it writes, under a field
 -- declaring a list. A list of what the producer delivers once has nothing to list.
 SELECT ps.graph_name, el.source_name, el.source_line, el.source_column,
-       'LIST_OVER_ONE_VALUE', CAST(NULL AS VARCHAR), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'LIST_OVER_ONE_VALUE', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
   FROM graphitron_producer_service ps
   JOIN graphitron_field f
     ON f.graph_name = ps.graph_name AND f.type_name = ps.type_name AND f.field_name = ps.field_name
@@ -34,7 +34,7 @@ SELECT ps.graph_name, el.source_name, el.source_line, el.source_column,
  WHERE ps.graph_name = ?1 AND f.is_list AND m.result_delivery IS NOT NULL AND m.result_delivery <> 'MANY'
 UNION ALL
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'LIST_OVER_ONE_VALUE', CAST(NULL AS VARCHAR), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'LIST_OVER_ONE_VALUE', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
   FROM graphitron_producer p
   JOIN graphql_root_operation ro
     ON ro.graph_name = p.graph_name AND ro.type_name = p.type_name AND ro.operation = 'MUTATION'
@@ -53,7 +53,7 @@ UNION ALL
 -- An outcome in a list, at the field: a producer catching into an outcome hands back one, its
 -- value or its errors, and a list of them would need one catch per element.
 SELECT po.graph_name, el.source_name, el.source_line, el.source_column,
-       'OUTCOME_IN_A_LIST', CAST(NULL AS VARCHAR), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'OUTCOME_IN_A_LIST', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
   FROM graphitron_producer_outcome po
   JOIN graphitron_field f
     ON f.graph_name = po.graph_name AND f.type_name = po.type_name AND f.field_name = po.field_name
@@ -67,7 +67,7 @@ UNION ALL
 -- list from its own member, a field taking node ids reads them where they are, and an outcome in a
 -- list is OUTCOME_IN_A_LIST's. The detail is the payload's field.
 SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'SERVICE_PAYLOAD_IN_A_LIST', df.field_name, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'SERVICE_PAYLOAD_IN_A_LIST', df.field_name, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r
     ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate AND r.shape = 'RECORD_LIST'
@@ -100,7 +100,7 @@ UNION ALL
 -- states, and the field's type is backed by the class the method hands back. The detail is the
 -- payload's field.
 SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'SERVICE_PAYLOAD_IN_A_LIST', d.field_name, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'SERVICE_PAYLOAD_IN_A_LIST', d.field_name, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -128,7 +128,7 @@ UNION ALL
 -- write payload's re-read are not, and neither is a row under a producer catching into this type,
 -- which is that outcome's value.
 SELECT ft.graph_name, d.source_name, d.source_line, d.source_column,
-       'ERRORS_IN_A_ROW', CAST(NULL AS VARCHAR), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'ERRORS_IN_A_ROW', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
   FROM graphitron_field_target ft
   JOIN graphql_ast_field_definition_entry d
     ON d.graph_name = ft.graph_name AND d.type_name = ft.type_name AND d.name = ft.field_name

@@ -3,36 +3,25 @@ package no.sikt.graphitron.model.derive;
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_MEMBER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_TABLE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
-import static no.sikt.graphitron.model.Tables.META_STAGE;
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.name;
-import static org.jooq.impl.DSL.select;
-import static org.jooq.impl.DSL.val;
 
 /**
- * The writer of {@code graphitron_entry_defect} from a stage's rule view: the defects that stage's
+ * The writer of {@code graphitron_entry_defect} from a stage's rule files: the defects that stage's
  * facts break, at the positions they were written, as the stage's last statement, each row keyed by
  * the stage that raised it.
  *
  * <p>Nobody owns a code: a rule is raised by the first stage holding its facts, and two stages may
- * raise one code, each its own rows. Each raising stage has its own rule files in its folder, whose rows
- * name the stage, given in a {@link Rule} beside the stage that runs it, and the writer is one statement
- * over each file; the sweep is the gatherer's, once after its last stage, taking the rows its stages
- * raised. A stage raising defects adds its files and a {@link Rule}, and calls {@link #derive} as its
- * last statement, touching no other stage's rows. What this class adds is who evaluates a rule
- * and when.
+ * raise one code, each its own rows. The defects of one stage are a subtype of the relation, the
+ * {@code stage} column identifying it. Each raising stage has its own rule files in its folder, whose
+ * rows name the stage, given in a {@link Rule} beside the stage that runs it; the writer stages every
+ * file of the stage, one statement each, prunes the stage's rows the stage table lacks and merges it,
+ * a pruned defect's details going with it by cascade. A stage raising defects adds its files and a
+ * {@link Rule}, and calls {@link #derive} once with all of them as its last statement, touching no
+ * other stage's rows. What this class adds is who evaluates a rule and when.
  *
  * <p>{@link Outboxes} raises the {@code OUTBOX_} codes its relations judge, from
  * {@code graphitron_outbox_entry_defect_rule}, and every graphitron code is raised so, by the stage
@@ -49,7 +38,7 @@ import static org.jooq.impl.DSL.val;
  *
  * <p>The deciding argument is not the number, though, and would hold at a smaller one: the walk
  * already runs once per capture. {@link Steps} stores every step the walk takes and every place it
- * stops, and writes the walk's own defects as it goes.
+ * stops, and stages the walk's own defects once its last depth is walked.
  * Computing them again per read is a second evaluation of a rule the capture has already run, which
  * is the shape this whole arc exists to remove rather than a cost to be weighed. The same holds
  * inside the rules: the chain arms read the stored walk rather than walking, because a walk named
@@ -61,27 +50,27 @@ public final class EntryDefects {
 
     /**
      * One stage's rule: the {@code meta_stage} row that raises what it emits and runs its writer, and
-     * the rule, a view with {@code graphitron_entry_defect}'s columns but the mark, its stage column
-     * naming that stage, or a file in the stage's folder, {@code rule}, whose select list names
-     * {@link #FILE_COLUMNS} in that order.
+     * a file in {@code gatherer}'s folder for that stage, {@code rule}, whose select list names
+     * {@link #DEFECT_COLUMNS} in that order, its stage column naming the stage.
      */
-    public record Rule(String stage, Table<?> view, String gatherer, String rule) {
-
-        public Rule(String stage, Table<?> view) {
-            this(stage, view, null, null);
-        }
+    public record Rule(String stage, String gatherer, String rule) {
 
         /** A rule that is a file in {@code gatherer}'s folder for {@code stage}. */
         static Rule file(String gatherer, String stage, String rule) {
-            return new Rule(stage, null, gatherer, rule);
+            return new Rule(stage, gatherer, rule);
         }
     }
 
-    /** The columns a file rule's select list names, in order, the mark last. */
-    static final List<Field<?>> FILE_COLUMNS = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
+    /** The relation's key: the position, the code and the stage raising it. */
+    static final List<Field<?>> KEY = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
+        GRAPHITRON_ENTRY_DEFECT.SOURCE_NAME, GRAPHITRON_ENTRY_DEFECT.SOURCE_LINE,
+        GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, GRAPHITRON_ENTRY_DEFECT.STAGE);
+
+    /** The columns a rule's select list names, in order. */
+    static final List<Field<?>> DEFECT_COLUMNS = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
         GRAPHITRON_ENTRY_DEFECT.SOURCE_NAME, GRAPHITRON_ENTRY_DEFECT.SOURCE_LINE,
         GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, GRAPHITRON_ENTRY_DEFECT.DETAIL,
-        GRAPHITRON_ENTRY_DEFECT.STAGE, GRAPHITRON_ENTRY_DEFECT.TOUCHED_AT);
+        GRAPHITRON_ENTRY_DEFECT.STAGE);
 
     /** The outbox stage's rule. */
     public static final Rule OUTBOX = Rule.file("graphitron", "outbox", "graphitron_outbox_entry_defect_rule");
@@ -381,104 +370,41 @@ public final class EntryDefects {
         Rule.file("graphitron", "fetchers", "graphitron_outcome_entry_defect_rule");
 
     /**
-     * Writes the graph's rows of {@code rule}'s view, each marked with {@code readAt}: a row already
-     * stored under the same position, code and stage takes the reading's mark and detail, a new one is
-     * inserted. Nothing is deleted here; {@link #sweep} does that once every stage of the gatherer
-     * has run.
+     * Stages the graph's defects {@code rules} raise, every one a file of one stage, each its own
+     * statement into the stage table, so H2 plans each alone; prunes that stage's rows the stage
+     * table lacks, the stage being the slice, and merges it, so an unchanged defect is not written. A
+     * detail writer the stage runs after this reads its defects whole.
+     *
+     * @throws IllegalArgumentException where {@code rules} name more than one stage, or none
      */
-    public static void derive(DSLContext dsl, String graphName, LocalDateTime readAt, Rule rule) {
-        if (rule.rule() != null) {
-            var d = GRAPHITRON_ENTRY_DEFECT;
-            RuleText.write(dsl, d, List.of(d.GRAPH_NAME, d.SOURCE_NAME, d.SOURCE_LINE, d.SOURCE_COLUMN,
-                d.CODE, d.STAGE), FILE_COLUMNS, rule.gatherer(), rule.stage(), rule.rule(), graphName, readAt);
-            return;
+    public static void derive(DSLContext dsl, String graphName, Rule... rules) {
+        if (rules.length == 0) {
+            throw new IllegalArgumentException("a stage raising defects names its rules");
         }
-        var target = GRAPHITRON_ENTRY_DEFECT;
-        var view = rule.view();
-        // The rule's columns are the defect table's, read through the name the rule goes by.
-        var row = target.as(view.getName());
-        var source = dsl.select(row.GRAPH_NAME, row.SOURCE_NAME, row.SOURCE_LINE, row.SOURCE_COLUMN,
-                row.CODE, row.STAGE, row.DETAIL)
-            .from(view)
-            .where(row.GRAPH_NAME.eq(graphName))
-            .asTable("r");
-        Field<String> graph = column(source, "GRAPH_NAME", String.class);
-        Field<String> file = column(source, "SOURCE_NAME", String.class);
-        Field<Integer> line = column(source, "SOURCE_LINE", Integer.class);
-        Field<Integer> column = column(source, "SOURCE_COLUMN", Integer.class);
-        Field<String> code = column(source, "CODE", String.class);
-        Field<String> stage = column(source, "STAGE", String.class);
-        Field<String> detail = column(source, "DETAIL", String.class);
-        dsl.mergeInto(target).using(source)
-            .on(target.GRAPH_NAME.eq(graph), target.SOURCE_NAME.eq(file),
-                target.SOURCE_LINE.eq(line), target.SOURCE_COLUMN.eq(column), target.CODE.eq(code),
-                target.STAGE.eq(stage))
-            .whenMatchedThenUpdate()
-            .set(target.DETAIL, detail)
-            .set(target.TOUCHED_AT, val(readAt, target.TOUCHED_AT))
-            .whenNotMatchedThenInsert(target.GRAPH_NAME, target.SOURCE_NAME, target.SOURCE_LINE,
-                target.SOURCE_COLUMN, target.CODE, target.STAGE, target.DETAIL, target.TOUCHED_AT)
-            .values(graph, file, line, column, code, stage, detail, val(readAt, target.TOUCHED_AT))
-            .execute();
+        String stage = rules[0].stage();
+        String gatherer = rules[0].gatherer();
+        var names = new ArrayList<String>();
+        var parameters = new ArrayList<Object[]>();
+        for (var rule : rules) {
+            if (!rule.stage().equals(stage) || !rule.gatherer().equals(gatherer)) {
+                throw new IllegalArgumentException("one stage's defects are staged together: " + rule.rule()
+                    + " is " + rule.stage() + "'s, not " + stage + "'s");
+            }
+            names.add(rule.rule());
+            parameters.add(new Object[] {graphName});
+        }
+        var d = GRAPHITRON_ENTRY_DEFECT;
+        RuleText.fill(dsl, d, KEY, DEFECT_COLUMNS, gatherer, stage, names, parameters);
+        stage(dsl, graphName, stage);
     }
 
     /**
-     * Deletes the graph's defects {@code gatherer}'s stages raised that the reading at {@code readAt}
-     * did not mark, each stage's by the stage the row names. Another gatherer's rows are not touched,
-     * so each stage sweeps only what it raised; a detail relation's rows under a swept defect go with
-     * it by their foreign key. One sweep covers every stage, each having marked its rows with the same
-     * instant. A detail row the reading did not mark under a defect it did, a claim, member, key
-     * column, table or path step a defect no longer names, is swept here first by its own mark, under
-     * the stage that wrote it.
+     * Prunes {@code stage}'s defects in the graph that the filled stage table lacks and merges it:
+     * the tail of {@link #derive}, for a writer that fills the stage table itself.
      */
-    public static void sweep(DSLContext dsl, String graphName, LocalDateTime readAt, String gatherer) {
-        var target = GRAPHITRON_ENTRY_DEFECT;
-        var owned = select(META_STAGE.STAGE_NAME).from(META_STAGE)
-            .where(META_STAGE.GATHERER_NAME.eq(gatherer));
-        var claim = GRAPHITRON_ENTRY_DEFECT_CLAIM;
-        dsl.deleteFrom(claim)
-            .where(claim.GRAPH_NAME.eq(graphName))
-            .and(claim.TOUCHED_AT.ne(readAt))
-            .and(claim.STAGE.in(owned))
-            .execute();
-        var member = GRAPHITRON_ENTRY_DEFECT_MEMBER;
-        dsl.deleteFrom(member)
-            .where(member.GRAPH_NAME.eq(graphName))
-            .and(member.TOUCHED_AT.ne(readAt))
-            .and(member.STAGE.in(owned))
-            .execute();
-        var keyColumn = GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN;
-        dsl.deleteFrom(keyColumn)
-            .where(keyColumn.GRAPH_NAME.eq(graphName))
-            .and(keyColumn.TOUCHED_AT.ne(readAt))
-            .and(keyColumn.STAGE.in(owned))
-            .execute();
-        var table = GRAPHITRON_ENTRY_DEFECT_TABLE;
-        dsl.deleteFrom(table)
-            .where(table.GRAPH_NAME.eq(graphName))
-            .and(table.TOUCHED_AT.ne(readAt))
-            .and(table.STAGE.in(owned))
-            .execute();
-        var column = GRAPHITRON_ENTRY_DEFECT_COLUMN;
-        dsl.deleteFrom(column)
-            .where(column.GRAPH_NAME.eq(graphName))
-            .and(column.TOUCHED_AT.ne(readAt))
-            .and(column.STAGE.in(owned))
-            .execute();
-        var step = GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
-        dsl.deleteFrom(step)
-            .where(step.GRAPH_NAME.eq(graphName))
-            .and(step.TOUCHED_AT.ne(readAt))
-            .and(step.STAGE.in(owned))
-            .execute();
-        dsl.deleteFrom(target)
-            .where(target.GRAPH_NAME.eq(graphName))
-            .and(target.TOUCHED_AT.ne(readAt))
-            .and(target.STAGE.in(owned))
-            .execute();
-    }
-
-    private static <T> Field<T> column(Table<?> t, String column, Class<T> type) {
-        return field(name(t.getName(), column), type);
+    static void stage(DSLContext dsl, String graphName, String stage) {
+        var d = GRAPHITRON_ENTRY_DEFECT;
+        RuleText.prune(dsl, d, KEY, d.STAGE.eq(stage), graphName);
+        RuleText.merge(dsl, d, KEY, KEY, DEFECT_COLUMNS, graphName);
     }
 }

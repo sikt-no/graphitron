@@ -24,19 +24,14 @@ public final class OccurrenceDepthDefects {
     /** This stage, whose folder holds its rule files. */
     static final String STAGE = "occurrence-depth-defects";
 
-    /** Stages the list element defects, then writes the stage's defects, marked with this reading. */
+    /** Stages the list element defects, then the stage's defects. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime readAt) {
         var t = GRAPHITRON_OCCURRENCE_LIST_ELEMENT_DEFECT;
         var key = List.of(t.GRAPH_NAME, t.COORDINATE, t.CODE);
         RuleText.stage(dsl, t, key, key, noCondition(),
             "graphitron", STAGE, "graphitron_occurrence_list_element_defect_rule", graph);
-        EntryDefects.derive(dsl, graph, readAt, EntryDefects.DEPTHS);
-        EntryDefects.derive(dsl, graph, readAt, EntryDefects.RESULT_SHAPES);
-        EntryDefects.derive(dsl, graph, readAt, EntryDefects.PARTICIPANT_DETAILS);
-        EntryDefects.derive(dsl, graph, readAt, EntryDefects.COLUMNS);
-        EntryDefects.derive(dsl, graph, readAt, EntryDefects.NEEDS);
-        EntryDefects.derive(dsl, graph, readAt, EntryDefects.FILTERS);
-        EntryDefects.derive(dsl, graph, readAt, EntryDefects.ROUTINE_WRITES);
-        EntryDefects.derive(dsl, graph, readAt, EntryDefects.SPLIT_QUERIES);
+        EntryDefects.derive(dsl, graph, EntryDefects.DEPTHS, EntryDefects.RESULT_SHAPES,
+            EntryDefects.PARTICIPANT_DETAILS, EntryDefects.COLUMNS, EntryDefects.NEEDS, EntryDefects.FILTERS,
+            EntryDefects.ROUTINE_WRITES, EntryDefects.SPLIT_QUERIES);
     }
 }

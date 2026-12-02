@@ -3,7 +3,7 @@
 -- A @mutation with no verb, at the @mutation as written: the verb is the write graphitron
 -- generates, so without one there is none. Its claim, WRITE, still conflicts with a @service.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'MUTATION_WITHOUT_VERB' AS code, CAST(NULL AS VARCHAR) AS detail, 'directive-applications' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'MUTATION_WITHOUT_VERB' AS code, CAST(NULL AS VARCHAR) AS detail, 'directive-applications' AS stage
   FROM graphitron_directive_application da
  WHERE da.graph_name = ?1 AND (da.directive_name = 'mutation' AND da.origin = 'AUTHORED'
    AND NOT EXISTS (SELECT 1 FROM graphitron_ast_mutation_entry m
@@ -15,7 +15,7 @@ UNION ALL
 -- name, so there is none. Read off the references code-references wrote, which hold a row only where a
 -- class is named and a method name only where one is written.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'CONDITION_WITHOUT_METHOD' AS code, CAST(NULL AS VARCHAR) AS detail, 'directive-applications' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'CONDITION_WITHOUT_METHOD' AS code, CAST(NULL AS VARCHAR) AS detail, 'directive-applications' AS stage
   FROM graphitron_directive_application da
  WHERE da.graph_name = ?1 AND (da.directive_name = 'condition' AND da.origin = 'AUTHORED'
    AND NOT EXISTS (SELECT 1 FROM graphitron_code_reference cr
@@ -28,7 +28,7 @@ UNION ALL
 -- a service: left out altogether is the schema's to refuse, the argument being required. Read off
 -- the references code-references wrote, as for @condition.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'SERVICE_WITHOUT_METHOD' AS code, CAST(NULL AS VARCHAR) AS detail, 'directive-applications' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SERVICE_WITHOUT_METHOD' AS code, CAST(NULL AS VARCHAR) AS detail, 'directive-applications' AS stage
   FROM graphitron_directive_application da
  WHERE da.graph_name = ?1 AND (da.directive_name = 'service' AND da.origin = 'AUTHORED'
    AND NOT EXISTS (SELECT 1 FROM graphitron_code_reference cr

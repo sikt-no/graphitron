@@ -36,7 +36,7 @@ public final class Outboxes {
         copy(dsl, graph, GRAPHITRON_OUTBOX_ROUTINE_TARGET, "graphitron_outbox_routine_target_rule");
         messages(dsl, graph);
         keys(dsl, graph);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.OUTBOX);
+        EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX);
         ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.OUTBOX, EntryDefects.OUTBOX.stage());
     }
 

@@ -18,7 +18,7 @@ claim_entry (graph_name, source_name, source_line, source_column, position, fiel
  WHERE graphitron_ast_accept_vouched_for_entry.graph_name = ?1
 )
 -- A type carries one voucher field, so it issues or accepts, not both: refused at each marker.
-SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_VOUCHES_FOR_EMPTY' AS code, s.coordinate AS detail, 'vouchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_VOUCHES_FOR_EMPTY' AS code, s.coordinate AS detail, 'vouchers' AS stage
   FROM marker s
  WHERE s.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM claim_entry c
                     WHERE c.graph_name = s.graph_name AND c.source_name = s.source_name
@@ -27,7 +27,7 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_VOU
 UNION ALL
 -- A vouched-for field named twice, on either marker.
 SELECT c.graph_name, c.source_name, c.source_line, c.source_column, 'VOUCHER_VOUCHED_FOR_REPEATED' AS code,
-       MIN(c.field_name) AS detail, 'vouchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       MIN(c.field_name) AS detail, 'vouchers' AS stage
   FROM claim_entry c
  WHERE c.graph_name = ?1 AND (EXISTS (SELECT 1 FROM claim_entry e
                 WHERE e.graph_name = c.graph_name AND e.source_name = c.source_name
@@ -38,7 +38,7 @@ UNION ALL
 -- An @accept vouched-for field that names no field of the accepting type: a name the type does not declare, a
 -- voucher field, or a nested selection. One row per @accept, the detail the first such name written.
 SELECT c.graph_name, c.source_name, c.source_line, c.source_column, 'VOUCHER_VOUCHED_FOR_NOT_A_FIELD' AS code,
-       MIN(c.field_name) AS detail, 'vouchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       MIN(c.field_name) AS detail, 'vouchers' AS stage
   FROM graphitron_ast_accept_vouched_for_entry c
  WHERE c.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_accept_vouched_for v
                     WHERE v.graph_name = c.graph_name AND v.source_name = c.source_name
@@ -53,7 +53,7 @@ UNION ALL
 -- A member the voucher cannot carry as one scalar value: a list, or an object, interface or union,
 -- or an enum, whose wire value the voucher's issuer has no scalar to serialize by.
 SELECT f.graph_name, f.source_name, f.source_line, f.source_column, 'VOUCHER_MEMBER_NOT_SCALAR' AS code,
-       m.coordinate AS detail, 'vouchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       m.coordinate AS detail, 'vouchers' AS stage
   FROM graphitron_voucher_member m
   JOIN graphql_field f
     ON f.graph_name = m.graph_name AND f.type_name = m.type_name AND f.field_name = m.field_name
@@ -64,14 +64,14 @@ SELECT f.graph_name, f.source_name, f.source_line, f.source_column, 'VOUCHER_MEM
 UNION ALL
 -- A member given a value of its own, which the voucher would not read off the row.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_MEMBER_COMPUTED' AS code,
-       m.coordinate AS detail, 'vouchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       m.coordinate AS detail, 'vouchers' AS stage
   FROM graphitron_voucher_member m
   JOIN graphql_directive_application d ON d.graph_name = m.graph_name AND d.coordinate = m.coordinate
  WHERE m.graph_name = ?1 AND (d.directive_name IN ('nodeId', 'service', 'routine', 'reference', 'externalField', 'pivot'))
 UNION ALL
 -- A scalar member read off no column of the issuing table: it stays withheld, and is refused.
 SELECT f.graph_name, f.source_name, f.source_line, f.source_column, 'VOUCHER_MEMBER_COLUMN_UNRESOLVED' AS code,
-       m.coordinate AS detail, 'vouchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       m.coordinate AS detail, 'vouchers' AS stage
   FROM graphitron_voucher_member m
   JOIN graphql_field f
     ON f.graph_name = m.graph_name AND f.type_name = m.type_name AND f.field_name = m.field_name

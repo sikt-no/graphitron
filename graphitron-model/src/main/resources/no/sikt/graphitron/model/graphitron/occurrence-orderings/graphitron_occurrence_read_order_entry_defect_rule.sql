@@ -13,8 +13,7 @@
 -- The default is the primary key of the table the rows are read on; a routine's result has none
 -- unless its type is bound to a table by its own @table, so it needs a @defaultOrder.
 SELECT DISTINCT t.graph_name, el.source_name, el.source_line, el.source_column, 'LIST_ORDER_UNDETERMINED' AS code,
-       t.bound AS detail, 'occurrence-orderings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       t.bound AS detail, 'occurrence-orderings' AS stage
   FROM graphitron_occurrence_binding_table t
   JOIN graphitron_occurrence o
     ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate AND o.kind = 'FIELD'
@@ -51,7 +50,7 @@ UNION ALL
 -- PARTICIPANT_KEYS_DIFFER_IN_ARITY and PARTICIPANT_KEYS_DIFFER_IN_TYPE, so the completed keys line up
 -- wherever both pass.
 SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ORDER_POSITIONS_DISAGREE',
-       r.coordinate, 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       r.coordinate, 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order gor
     ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice
@@ -96,7 +95,7 @@ UNION ALL
 -- A field below the root returning one object, looked up by keys covering no identifying key of its
 -- table, its keys' columns direct, a node id's own or carried back: several rows could match.
 SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column, 'LOOKUP_KEY_NOT_IDENTIFYING',
-       lk.bound, 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       lk.bound, 'occurrence-orderings'
   FROM graphitron_occurrence_lookup_key lk
   JOIN graphitron_occurrence o ON o.graph_name = lk.graph_name AND o.coordinate = lk.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

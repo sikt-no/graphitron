@@ -11,8 +11,7 @@
 -- A primary key the table the order reads lacks: the table the field reads, or a plural routine write's
 -- function table, which has none.
 SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ORDER_PRIMARY_KEY_MISSING' AS code,
-       r.read_schema || '.' || r.read_table AS detail, 'occurrence-orderings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       r.read_schema || '.' || r.read_table AS detail, 'occurrence-orderings' AS stage
   FROM graphitron_order r
   JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
@@ -23,7 +22,7 @@ SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 
                       AND pk.table_name = r.read_table)
 UNION ALL
 SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 'ELEMENT_UNRESOLVED',
-       COALESCE(oe.index_ref, ie.index_ref), 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       COALESCE(oe.index_ref, ie.index_ref), 'occurrence-orderings'
   FROM graphitron_order r
   JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
@@ -40,7 +39,7 @@ SELECT DISTINCT r.graph_name, ra.source_name, ra.source_line, ra.source_column, 
    AND oi.read_schema = r.read_schema AND oi.read_table = r.read_table)
 UNION ALL
 SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 'COLUMN_UNRESOLVED',
-       fe.name_ref, 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       fe.name_ref, 'occurrence-orderings'
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
     ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
@@ -58,7 +57,7 @@ SELECT DISTINCT k.graph_name, fe.source_name, fe.source_line, fe.source_column, 
    AND c.read_schema = k.read_schema AND c.read_table = k.read_table AND c.position = k.position)
 UNION ALL
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_INPUT_SHAPE',
-       a.named_type, 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       a.named_type, 'occurrence-orderings'
   FROM graphitron_directive_application da
   JOIN graphitron_argument a ON a.graph_name = da.graph_name AND a.coordinate = da.coordinate
  WHERE da.graph_name = ?1 AND da.directive_name = 'orderBy' AND da.source_name IS NOT NULL
@@ -68,13 +67,13 @@ UNION ALL
 -- An @orderBy argument typed as a list, which composes the client's choices: a combination is itself
 -- an order, so the schema names it once as its own value of the sort enum.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_INPUT_LIST',
-       a.named_type, 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       a.named_type, 'occurrence-orderings'
   FROM graphitron_directive_application da
   JOIN graphitron_argument a ON a.graph_name = da.graph_name AND a.coordinate = da.coordinate
  WHERE da.graph_name = ?1 AND da.directive_name = 'orderBy' AND da.source_name IS NOT NULL AND a.is_list
 UNION ALL
 SELECT DISTINCT oi.graph_name, el.source_name, el.source_line, el.source_column, 'ORDER_VALUE_UNORDERED',
-       CAST(NULL AS VARCHAR), 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR), 'occurrence-orderings'
   FROM graphitron_order_input oi
   JOIN graphitron_field s
     ON s.graph_name = oi.graph_name AND s.type_name = oi.type_name AND s.field_name = oi.sort_field_name
@@ -85,7 +84,7 @@ SELECT DISTINCT oi.graph_name, el.source_name, el.source_line, el.source_column,
                       AND w.directive_name IN ('order', 'index'))
 UNION ALL
 SELECT DISTINCT r.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_CHOICE_ON_INLINE_LIST',
-       CAST(NULL AS VARCHAR), 'occurrence-orderings', CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR), 'occurrence-orderings'
   FROM graphitron_occurrence_order r
   JOIN graphitron_order gor
     ON gor.graph_name = r.graph_name AND gor.order_kind = r.order_kind AND gor.choice = r.order_choice

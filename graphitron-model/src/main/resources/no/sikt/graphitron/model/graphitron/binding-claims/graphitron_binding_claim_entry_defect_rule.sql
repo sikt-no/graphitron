@@ -5,7 +5,7 @@
 -- @node that did not resolve to one is no such type, its own defects saying why. Reported at the
 -- @nodeId, where the author either writes typeName: or makes the type a node.
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_CONTAINING_TYPE_NOT_NODE' AS code, f.type_name AS detail, 'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_ID_CONTAINING_TYPE_NOT_NODE' AS code, f.type_name AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
@@ -29,7 +29,7 @@ UNION ALL
 -- that did not resolve is left to its own defects, and a stub left undeclared to the arm below.
 -- Reported at the @nodeId, the detail the name as written.
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_TYPE_NAME_NOT_NODE' AS code, cl.named AS detail, 'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_ID_TYPE_NAME_NOT_NODE' AS code, cl.named AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
@@ -53,7 +53,7 @@ UNION ALL
 -- subgraph's entity, which a @node(resolvable: false) makes a node for its id. Reported at the
 -- @nodeId, the detail the name as written.
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_TYPE_NAME_UNDECLARED_STUB' AS code, cl.named AS detail, 'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_ID_TYPE_NAME_UNDECLARED_STUB' AS code, cl.named AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
@@ -72,7 +72,7 @@ UNION ALL
 -- A typeName: on a node type's own id: ID, which is that node's identity by construction, so the
 -- argument names what the type already answers. Reported at the @nodeId.
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_TYPE_NAME_ON_OWN_ID' AS code, f.type_name AS detail, 'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_ID_TYPE_NAME_ON_OWN_ID' AS code, f.type_name AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
@@ -91,7 +91,7 @@ UNION ALL
 -- the encoded id and the raw column are different values and the SDL has not said which is meant.
 -- Reported at the field, the detail the column.
 SELECT f.graph_name, f.source_name, f.source_line, f.source_column,
-       'NODE_ID_SHADOWS_COLUMN' AS code, MIN(c.column_name) AS detail, 'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_ID_SHADOWS_COLUMN' AS code, MIN(c.column_name) AS detail, 'binding-claims' AS stage
   FROM graphql_field f
   JOIN graphitron_node n
     ON n.graph_name = f.graph_name AND n.type_name = f.type_name
@@ -111,7 +111,7 @@ UNION ALL
 -- A @nodeId on a slot whose type is not ID: every encode and decode is an ID's, so the directive
 -- would bind the wire value undecoded. Reported at the @nodeId, the detail the type written.
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_NOT_ID_TYPE' AS code, COALESCE(f.named_type, a.named_type) AS detail, 'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_ID_NOT_ID_TYPE' AS code, COALESCE(f.named_type, a.named_type) AS detail, 'binding-claims' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
@@ -134,7 +134,7 @@ UNION ALL
 -- and are not judged here. One row per field, its handlers' details being several and the position
 -- one; the detail names the class, the getter and what it returns, and the key column expected.
 SELECT r.graph_name, r.source_name, r.source_line, r.source_column,
-       'ERROR_FIELD_UNREADABLE' AS code, MIN(r.detail) AS detail, 'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ERROR_FIELD_UNREADABLE' AS code, MIN(r.detail) AS detail, 'binding-claims' AS stage
   FROM (SELECT cl.graph_name, el.source_name, el.source_line, el.source_column,
                CASE WHEN k.key_columns IS NULL
                       THEN hs.class_name || ': ' || cl.named

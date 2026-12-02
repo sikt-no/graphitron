@@ -7,7 +7,7 @@
 -- connection being split already: it is a producer of its own, grouping its parents by the tenant they name, which the generator emits only split until its
 -- producer is emitted from the store.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'TENANT_FAN_OUT_INLINE_UNSUPPORTED' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'TENANT_FAN_OUT_INLINE_UNSUPPORTED' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_field_tenant_fan_out tf
   JOIN graphql_ast_element_entry el
     ON el.graph_name = tf.graph_name AND el.coordinate = tf.element_coordinate
@@ -32,7 +32,7 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
                           WHERE p.graph_name = f.graph_name AND p.type_name = f.type_name
                             AND p.field_name = f.field_name AND p.kind = 'SERVICE')
             THEN 'TENANT_FAN_OUT_ON_SERVICE' ELSE 'TENANT_FAN_OUT_ON_LOOKUP' END AS code,
-       CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_directive_application da
   JOIN graphitron_field f
     ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
@@ -50,7 +50,7 @@ UNION ALL
 -- A paginated return on an insert, update or delete, at its @mutation: the write's rows are re-read
 -- by the keys it returned, which is not a page, as a @routine write's are.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'CONNECTION_RETURN' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'CONNECTION_RETURN' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_directive_application da
   JOIN graphitron_field f
     ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
@@ -75,7 +75,7 @@ UNION ALL
 -- a derived list of the conflicting types, which H2 re-evaluated per declaration once the stage's graph
 -- filter was pushed in, or tested against the list, whose own reads then narrowed to no graph.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'RESULT_SHAPES_CONFLICT' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'RESULT_SHAPES_CONFLICT' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphql_ast_type_declaration_entry d
  WHERE d.graph_name = ?1 AND (((SELECT COUNT(*) FROM graphitron_result r
           WHERE r.graph_name = d.graph_name AND r.type_name = d.name) > 1
@@ -108,7 +108,7 @@ UNION ALL
 -- copy of at all has no row there and is not judged here. One row per field, however many classes
 -- its type holds.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'CLASS_SUPERTYPE_NOT_READ' AS code, MIN(k.unread_supertype_name) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'CLASS_SUPERTYPE_NOT_READ' AS code, MIN(k.unread_supertype_name) AS detail, 'fetchers' AS stage
   FROM graphitron_producer p
   JOIN graphitron_field_target ft
     ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name
@@ -128,7 +128,7 @@ UNION ALL
 -- the fields of a type holding two shapes, and a field returning a type nobody declared carry their
 -- own defect instead.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'FIELD_WITHOUT_FETCHER' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'FIELD_WITHOUT_FETCHER' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_field f
   JOIN graphql_ast_field_definition_entry d
     ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name

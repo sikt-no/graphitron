@@ -9,7 +9,6 @@ import org.jooq.Result;
 import org.jooq.Select;
 import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -73,7 +72,6 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.castNull;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.condition;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectOne;
@@ -103,9 +101,10 @@ import static org.jooq.impl.DSL.when;
  * {@code ELEMENT_UNRESOLVED} for none, the first naming why where a condition alone takes any table
  * as its second parameter, {@code NO_ROUTE_TO_TARGET} where a walk takes every step and
  * ends off its target, {@code ELEMENT_UNRESOLVED} too at a root field's leading {@code @routine}
- * naming no routine, which no walk stands on, {@code PARAMETER_UNFILLED}, and the two overload defects. Each row is marked with the
- * reading's instant as its depth is written, an overload defect's detail naming the pairs of every
- * depth; {@link EntryDefects#sweep} takes the rows of the gatherer's codes a reading did not mark.
+ * naming no routine, which no walk stands on, {@code PARAMETER_UNFILLED}, and the two overload defects.
+ * Each depth adds its defects to the stage's {@link Defects}, an overload defect's detail naming the
+ * pairs of every depth, and {@link #writeDefects} stages them once the last depth is walked, the
+ * stage being the slice it prunes: a defect carries no depth to slice by.
  *
  * <p>The last step of the assembly's per-depth loop: reads the claims {@link PathClaims} writes
  * before the loop, and the needs {@link PathNeeds} and the paths {@link Paths} write for the same
@@ -164,6 +163,14 @@ public final class Steps {
     /** A step whose element was written, kept for the passes after the walk. */
     private record WrittenStep(NeedKey need, int position, Pos element, Tbl from, Tbl to,
                                String claimCoordinate) {}
+
+    /**
+     * The walk's defects across the stage's depths, by their key, each with its detail: what
+     * {@link #writeDepth} adds to and {@link #writeDefects} stages.
+     */
+    public static final class Defects {
+        private final Map<DefectKey, String> found = new LinkedHashMap<>();
+    }
 
     /** A routine step, kept for its parameters. */
     private record RoutineStep(WrittenStep step, Tbl routine) {}
@@ -232,9 +239,9 @@ public final class Steps {
 
     /**
      * Walks the claimed needs of the occurrences at {@code depth} and steps their inferred paths,
-     * staging what the walks come to and writing their defects.
+     * staging what the walks come to and adding their defects to {@code found}.
      */
-    public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+    public static void writeDepth(DSLContext dsl, String graph, int depth, Defects found) {
         var walks = claimed(dsl, graph, depth);
         var defects = new LinkedHashMap<DefectKey, String>();
         var written = new ArrayList<WrittenStep>();
@@ -258,14 +265,14 @@ public final class Steps {
         columns(dsl, graph, depth);
         toOne(dsl, graph, depth);
         columnKey(dsl, graph, depth);
-        methods(dsl, graph, depth, touchedAt, written, defects);
+        methods(dsl, graph, depth, found, written, defects);
         parameters(dsl, graph, depth, routines, defects);
         paths(dsl, graph, depth, walks.values(), defects);
         wildcardArrivals(dsl, graph, defects);
         if (depth == 0) {
             unresolvedRootRoutines(dsl, graph, defects);
         }
-        writeDefects(dsl, graph, touchedAt, defects);
+        found.found.putAll(defects);
     }
 
     /**
@@ -753,7 +760,7 @@ public final class Steps {
      * pruned of the depth's rows the stage lacks.
      */
     private static void methods(DSLContext dsl, String graph, int depth,
-            LocalDateTime touchedAt, List<WrittenStep> written, Map<DefectKey, String> defects) {
+            Defects found, List<WrittenStep> written, Map<DefectKey, String> defects) {
         var pm = GRAPHITRON_PATH_ELEMENT_METHOD;
         var named = new LinkedHashMap<Pos, List<Object[]>>();
         dsl.select(pm.SOURCE_NAME, pm.SOURCE_LINE, pm.SOURCE_COLUMN, pm.METHOD_SOURCE_NAME,
@@ -800,9 +807,9 @@ public final class Steps {
             }
         }
         noOverload.forEach((pos, pairs) -> defects.put(new DefectKey(pos, NO_OVERLOAD_FOR_PAIR),
-            String.join("; ", withMarked(dsl, graph, touchedAt, pos, NO_OVERLOAD_FOR_PAIR, pairs))));
+            String.join("; ", withEarlier(found, pos, NO_OVERLOAD_FOR_PAIR, pairs))));
         tied.forEach((pos, details) -> defects.put(new DefectKey(pos, OVERLOAD_TIE),
-            String.join("; ", withMarked(dsl, graph, touchedAt, pos, OVERLOAD_TIE, details))));
+            String.join("; ", withEarlier(found, pos, OVERLOAD_TIE, details))));
         var m = GRAPHITRON_JOIN_PATH_STEP_METHOD;
         var key = with(stepKey(m), m.METHOD_SOURCE_NAME, m.METHOD_CLASS_NAME, m.METHOD_NAME,
             m.METHOD_DESCRIPTOR);
@@ -814,19 +821,13 @@ public final class Steps {
     }
 
     /**
-     * {@code parts} with those of the detail this reading already marked for {@code code} at the
-     * element, which an occurrence at another depth stepping it between other tables gave.
+     * {@code parts} with those of the detail an earlier depth of this reading found for {@code code}
+     * at the element, which an occurrence there stepping it between other tables gave.
      */
-    private static TreeSet<String> withMarked(DSLContext dsl, String graph, LocalDateTime touchedAt,
-                                              Pos pos, String code, TreeSet<String> parts) {
-        var d = GRAPHITRON_ENTRY_DEFECT;
-        String marked = dsl.select(d.DETAIL).from(d)
-            .where(d.GRAPH_NAME.eq(graph), d.SOURCE_NAME.eq(pos.source()), d.SOURCE_LINE.eq(pos.line()),
-                d.SOURCE_COLUMN.eq(pos.column()), d.CODE.eq(code), d.STAGE.eq(STAGE),
-                d.TOUCHED_AT.eq(touchedAt))
-            .fetchOne(d.DETAIL);
-        if (marked != null) {
-            parts.addAll(List.of(marked.split("; ")));
+    private static TreeSet<String> withEarlier(Defects found, Pos pos, String code, TreeSet<String> parts) {
+        String earlier = found.found.get(new DefectKey(pos, code));
+        if (earlier != null) {
+            parts.addAll(List.of(earlier.split("; ")));
         }
         return parts;
     }
@@ -1118,38 +1119,16 @@ public final class Steps {
         }
     }
 
-    /** The walk's defects, marked with the reading's instant. */
-    private static void writeDefects(DSLContext dsl, String graph, LocalDateTime touchedAt,
-                                     Map<DefectKey, String> defects) {
-        var rows = new ArrayList<Object[]>();
-        defects.forEach((k, detail) -> rows.add(new Object[] {graph, k.pos().source(), k.pos().line(),
-            k.pos().column(), k.code(), STAGE, detail, touchedAt}));
-        var d = GRAPHITRON_ENTRY_DEFECT;
-        upsert(dsl, d, List.of(d.GRAPH_NAME, d.SOURCE_NAME, d.SOURCE_LINE, d.SOURCE_COLUMN, d.CODE, d.STAGE),
-            List.of(d.DETAIL, d.TOUCHED_AT), rows);
-    }
-
     /**
-     * Upserts {@code rows} into {@code table} through one statement bound once per row, each row
-     * holding the key columns' values and then the others'.
+     * Stages the walk's defects {@code found} holds, every depth's, pruning this stage's defects the
+     * stage table lacks: the stage's last statement, after its last depth.
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void upsert(DSLContext dsl, Table<?> table, List<? extends Field<?>> keys,
-                               List<? extends Field<?>> values, List<Object[]> rows) {
-        if (rows.isEmpty()) {
-            return;
-        }
-        var columns = Stream.concat(keys.stream(), values.stream()).map(f -> (Field<?>) f).toList();
-        var sets = new LinkedHashMap<Field<?>, Field<?>>();
-        for (Field value : values) {
-            sets.put(value, excluded(value));
-        }
-        var query = dsl.insertInto(table).columns(columns)
-            .values(Collections.nCopies(columns.size(), null))
-            .onConflict(keys)
-            .doUpdate()
-            .set(sets);
-        dsl.batch(query, rows.toArray(new Object[0][])).execute();
+    public static void writeDefects(DSLContext dsl, String graph, Defects found) {
+        var rows = new ArrayList<Object[]>();
+        found.found.forEach((k, detail) -> rows.add(new Object[] {graph, k.pos().source(), k.pos().line(),
+            k.pos().column(), k.code(), detail, STAGE}));
+        RuleText.fill(dsl, GRAPHITRON_ENTRY_DEFECT, EntryDefects.KEY, EntryDefects.DEFECT_COLUMNS, rows);
+        EntryDefects.stage(dsl, graph, STAGE);
     }
 
     /**

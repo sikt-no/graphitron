@@ -178,8 +178,8 @@ public final class PathClaims {
         keyMoves(dsl, graphName);
         firstKeys(dsl, graphName);
         tenantFanOuts(dsl, graphName);
-        EntryDefects.derive(dsl, graphName, touchedAt, EntryDefects.PATH_CLAIMS);
-        EntryDefectClaims.derive(dsl, graphName, touchedAt, EntryDefects.PATH_CLAIMS.stage());
+        EntryDefects.derive(dsl, graphName, EntryDefects.PATH_CLAIMS);
+        EntryDefectClaims.derive(dsl, graphName, EntryDefects.PATH_CLAIMS.stage());
     }
 
     /** The claim's columns, in the order its select states them. */

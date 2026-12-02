@@ -3,7 +3,7 @@
 -- each type's @table, which every node carries where only some carry @node: a node the backing
 -- class publishes is a node without one. The detail is the shared id.
 SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'NODE_TYPE_ID_SHARED' AS code, n.type_id AS detail, 'nodes' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_TYPE_ID_SHARED' AS code, n.type_id AS detail, 'nodes' AS stage
   FROM graphitron_node n
   JOIN graphql_directive_application t
     ON t.graph_name = n.graph_name AND t.coordinate = n.type_name

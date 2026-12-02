@@ -11,8 +11,7 @@ SELECT cp.graph_name,
        el.source_column,
        'SERVICE_INPUT_AS_MAP' AS code,
        MIN(mp.parameter_type) AS detail,
-       'occurrence-builds' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-builds' AS stage
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence_call_method s
     ON s.graph_name = cp.graph_name AND s.coordinate = cp.coordinate AND s.call = cp.call
@@ -41,8 +40,7 @@ UNION ALL
 -- delivered map or a bean, a record being a row to write rather than a filter's values. At the
 -- argument, the detail the record class.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'CONDITION_PARAMETER_RECORD', MIN(b.class_name), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'CONDITION_PARAMETER_RECORD', MIN(b.class_name), 'occurrence-builds'
   FROM graphitron_occurrence_built_class b
   JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -62,8 +60,7 @@ UNION ALL
 -- unchecked. A warning, once per field, each field being a place the check does not run; the
 -- columns are graphitron_entry_defect_column's, the detail the first.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'VALIDATION_COLUMN_UNCHECKED', MIN(oc.column_name), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'VALIDATION_COLUMN_UNCHECKED', MIN(oc.column_name), 'occurrence-builds'
   FROM graphitron_occurrence_producer_service v
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = v.graph_name AND p.coordinate = v.coordinate AND p.start = 'ROOT'

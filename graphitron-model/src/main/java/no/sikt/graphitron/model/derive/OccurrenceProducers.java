@@ -63,11 +63,8 @@ public final class OccurrenceProducers {
         // the depth loop, which reads a record's table off them for its fields.
         OccurrenceBuilds.write(dsl, graph, OccurrenceBuilds.SERVICE);
         OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.MEMBER, OccurrenceBuilds.SERVICE);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.PRODUCERS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.SERVICE_SHAPES);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.SERVICE_SOURCES);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.SERVICE_RETURNS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FACETS);
+        EntryDefects.derive(dsl, graph, EntryDefects.PRODUCERS, EntryDefects.SERVICE_SHAPES,
+            EntryDefects.SERVICE_SOURCES, EntryDefects.SERVICE_RETURNS, EntryDefects.FACETS);
     }
 
     /**

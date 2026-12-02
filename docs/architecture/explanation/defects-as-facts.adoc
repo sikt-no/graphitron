@@ -100,14 +100,17 @@ to the stage its own inputs end at: the argMapping pair defects' session, contex
 only early relations, their path codes read what `argmapping-landings` writes, and only the outbox
 check waits for `outbox` (Alf, 2026-11-14). A stage whose own run has to stay lean writes no defects: its codes go to a stage of their own
 straight after it, which writes nothing but those defects, as `occurrence-depth-defects` does for the
-depth loop's `occurrence-depths` (Alf, 2026-11-12). Until the defects move to stage tables, every row
-carries `touched_at`, the instant of the reading that found it. Each stage's rows are swept by the
-stage they name: the gatherer, once its stages have run, deletes the rows its stages raised that the
-reading did not mark, and another gatherer's rows are never touched. A detail row names the stage
-that wrote it, which is the stage that raised its defect, and is swept the same way. Once they move,
-no unchanged defect is stamped (Alf, 2026-11-29): each stage stages its defects and their details,
-merges them, and deletes the rows of its own stage the stage tables lack, a defect's details going
-with it by cascade, as `fact-model.adoc` describes for every stage-written relation.
+depth loop's `occurrence-depths` (Alf, 2026-11-12). The defects of one stage are a subtype of the
+relation, `stage` the column identifying it (Alf, 2026-12-02), so each stage writes only its own: it
+stages its defects, from every rule file of its own in one stage table or, for the walk, from the
+defects its depths gathered once the last depth is walked, prunes the rows of its own stage the stage
+table lacks, a defect's details going with it by cascade, and merges the stage table in, so no
+unchanged defect is written (Alf, 2026-11-29). The prune runs at the stage's own write, not once
+after the gatherer's last stage, and another stage's rows are never touched. A detail row names the
+stage that wrote it, which is the stage that raised its defect, and that stage stages its details
+the same way after its defects, pruning the details of its own stage that the reading no longer
+states under a defect it still raises, as `fact-model.adoc` describes for every stage-written
+relation.
 
 A stage that states a relation and refuses what the relation cannot hold decides once, in the
 relation's rule, and the defect is the stored relation's absence: the rule writes no row for a
@@ -115,10 +118,9 @@ subject it cannot state, and the stage's defect rule, its last statement, raises
 subject the stored relation lacks, choosing the code from stored facts. `occurrence-routes` raises a
 root call's refusals so, `TENANT_SLOTS_OPTIONAL_ONLY`, `ROUTINE_WRITE_TENANT_SCOPED` and
 `UNROUTED_SERVICE_CALL` at a root with no connection, as it raises `UNROUTED_CHILD` at a child with
-none (Alf, 2026-11-18). A defect is not written first for a later rule of its stage to read: the
-sweep runs once the gatherer's stages have run, so such a rule would read the previous reading's
-defects, and a subject refused then and fixed now would be left with neither its row nor its
-defect.
+none (Alf, 2026-11-18). A defect is not written first for a later rule of its stage to read: a
+stage's defects are staged together as its last statement, after the relations they judge, so the
+relation's rule is where a subject is refused and the defect only reports the refusal.
 
 A root read with no connection draws `TENANT_READ_ACROSS_SCOPES`, `UNROUTED_ROOT_READ` or
 `TENANT_SLOTS_OPTIONAL_ONLY` from the same rule. A node fetcher and a read marked `@tenantFanOut` have
@@ -160,13 +162,13 @@ every relation a stage wrote in any step of a fact document's scenario, as each 
 A defect often has more to say than a code and a string. Where it does, its owner adds a relation
 keyed by the defect's key plus whatever the detail is about, with a foreign key to
 `graphitron_entry_defect` `ON DELETE CASCADE`, and any code it carries is registered in
-`graphitron_defect_type` like any other. When the owner sweeps a defect, its details go with it.
+`graphitron_defect_type` like any other. When the owner prunes a defect, its details go with it.
 The detail goes in such a relation, not packed into the detail string. The defect is written first, so
 its details can key into it and go with it (Alf, 2026-11-14), which means a rule raising a defect from
 what its details say cannot read the stored detail relation: that relation is written after the
 defect. It computes the detail rows in a CTE of its own rule file and aggregates the defect from that
-CTE, and the detail writer, run after the stage writes its defects, writes the same rows under them. A detail no longer found under a defect still found is the owner's to remove as well, by
-marking and sweeping the detail rows or by rewriting them each reading.
+CTE, and the detail writer, run after the stage writes its defects, writes the same rows under them. A detail no longer found under a defect still found is the owner's to remove as well: the
+detail writer stages its rows and prunes the rows of its own stage the stage table lacks.
 
 A detail relation is stored when a reader asks for it, and not before. The condition overload
 defects once wrote each declaration they name as a row under the defect; nothing read those rows,
@@ -246,7 +248,8 @@ wherever it stops, and where the parameter takes neither the node's record nor a
 . Raise it from the first stage holding the facts the rule reads, the last of them where it reads
   several. That stage's gatherer must own or declare a dependency on every relation the rule reads.
 . Write it as the stage's last statement, as a branch of the stage's rule or directly, under
-  the stage's name and marked with the reading's instant; the gatherer sweeps it by that stage.
+  the stage's name, staged with the stage's other defects, which prunes the stage's rows the
+  reading no longer states.
 . Add a detail relation where the defect has more to say, keyed and cascaded as above.
 . Write its fix guidance. The guidance is part of the defect type, and every code has it: what
   reaches the defect, why the rule holds, and what to change, or for an `UNSUPPORTED` deferral what

@@ -11,7 +11,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
               THEN 'ERRORS_FIELD_MIXED_MEMBERS'
             WHEN NOT f.is_list THEN 'ERRORS_FIELD_NOT_A_LIST'
             ELSE 'ERRORS_FIELD_NON_NULL' END AS code,
-       CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_field f
   JOIN graphql_ast_field_definition_entry d
     ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
@@ -29,7 +29,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
 UNION ALL
 -- A type with two errors fields, at the first: an outcome has one place for its errors.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'MULTIPLE_ERRORS_FIELDS' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'MULTIPLE_ERRORS_FIELDS' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_errors_field e
   JOIN graphitron_field f
     ON f.graph_name = e.graph_name AND f.type_name = e.type_name AND f.field_name = e.field_name
@@ -47,7 +47,7 @@ UNION ALL
 -- failure the value is absent, and graphql-java would drop the errors with it. A non-null list is
 -- not one, answering an empty list when nothing was produced.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-       'OUTCOME_FIELD_NON_NULL' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'OUTCOME_FIELD_NON_NULL' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM (SELECT DISTINCT graph_name, outcome_type_name, errors_field_name
           FROM graphitron_producer_outcome WHERE graph_name = ?1) o
   JOIN graphitron_field f
@@ -64,7 +64,7 @@ UNION ALL
 -- Judged where the graph resolves the exception's class, its ancestry read off
 -- code_throwable_supertype, the platform's included. The detail is the first such exception.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'CHECKED_EXCEPTION_UNHANDLED' AS code, MIN(me.exception_class) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'CHECKED_EXCEPTION_UNHANDLED' AS code, MIN(me.exception_class) AS detail, 'fetchers' AS stage
   FROM graphitron_producer ps
   JOIN graphitron_code_reference cr
     ON cr.graph_name = ps.graph_name AND cr.type_name = ps.type_name

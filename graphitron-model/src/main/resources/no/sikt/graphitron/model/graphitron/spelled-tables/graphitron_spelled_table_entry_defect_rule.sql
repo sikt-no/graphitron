@@ -4,7 +4,7 @@
 -- @routine binds its return type to the routine's result, so the directive names something a type
 -- cannot stand on. Reported at the @table, with the spelling as written.
 SELECT DISTINCT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'TABLE_NAMES_ROUTINE' AS code, COALESCE(te.table_ref, t.coordinate) AS detail, 'spelled-tables' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'TABLE_NAMES_ROUTINE' AS code, COALESCE(te.table_ref, t.coordinate) AS detail, 'spelled-tables' AS stage
   FROM graphql_directive_application t
   LEFT JOIN graphitron_ast_table_entry te
     ON te.graph_name = t.graph_name AND te.source_name = t.source_name
@@ -21,7 +21,7 @@ UNION ALL
 -- @table with the spelling as written. A graph captured with no catalog has said nothing about any
 -- table, so no name it writes is wrong yet, on the terms the code-reference arm states for classes.
 SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'TABLE_UNRESOLVED' AS code, COALESCE(te.table_ref, t.coordinate) AS detail, 'spelled-tables' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'TABLE_UNRESOLVED' AS code, COALESCE(te.table_ref, t.coordinate) AS detail, 'spelled-tables' AS stage
   FROM graphql_directive_application t
   LEFT JOIN graphitron_ast_table_entry te
     ON te.graph_name = t.graph_name AND te.source_name = t.source_name
@@ -38,7 +38,7 @@ UNION ALL
 -- the type would be bound to whichever a reader happened to pick; qualifying it with the schema
 -- settles it. Reported once per @table.
 SELECT DISTINCT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'TABLE_AMBIGUOUS' AS code, COALESCE(te.table_ref, t.coordinate) AS detail, 'spelled-tables' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'TABLE_AMBIGUOUS' AS code, COALESCE(te.table_ref, t.coordinate) AS detail, 'spelled-tables' AS stage
   FROM graphql_directive_application t
   LEFT JOIN graphitron_ast_table_entry te
     ON te.graph_name = t.graph_name AND te.source_name = t.source_name
@@ -57,7 +57,7 @@ UNION ALL
 -- earlier route (@service, a Node named type, an argument @lookupKey, @routine). A new route ahead
 -- of that read owes a clause here.
 SELECT o.graph_name, o.source_name, o.source_line, o.source_column,
-       'ORDERING_ACROSS_PARTICIPANTS' AS code, o.detail, 'spelled-tables' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ORDERING_ACROSS_PARTICIPANTS' AS code, o.detail, 'spelled-tables' AS stage
   FROM (SELECT d.graph_name, fe.type_name, fe.field_name,
                d.source_name, d.source_line, d.source_column, 'defaultOrder' AS detail
           FROM graphql_directive_application d

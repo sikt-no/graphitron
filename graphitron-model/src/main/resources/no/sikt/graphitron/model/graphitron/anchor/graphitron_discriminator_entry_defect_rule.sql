@@ -56,7 +56,7 @@ poly_member (graph_name, container_name, member_type_name) AS (
 -- A @discriminator on a type that is a member of no container writing @discriminate, so there is no
 -- column for the value to match.
 SELECT v.graph_name, v.source_name, v.source_line, v.source_column, 'DISCRIMINATOR_WITHOUT_DISCRIMINATE' AS code,
-       CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
   FROM graphitron_ast_discriminator_entry v
   JOIN graphql_directive_application va
     ON va.graph_name = v.graph_name AND va.source_name = v.source_name
@@ -70,7 +70,7 @@ UNION ALL
 -- A @discriminator value another member of the same discriminated container also writes, at each
 -- application, the detail being the container.
 SELECT DISTINCT v.graph_name, v.source_name, v.source_line, v.source_column, 'DISCRIMINATOR_DUPLICATE' AS code,
-       m.container_name AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       m.container_name AS detail, 'anchor' AS stage
   FROM graphitron_ast_discriminator_entry v
   JOIN graphql_directive_application va
     ON va.graph_name = v.graph_name AND va.source_name = v.source_name

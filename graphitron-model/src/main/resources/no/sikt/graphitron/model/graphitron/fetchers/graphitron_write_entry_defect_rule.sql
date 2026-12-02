@@ -2,7 +2,7 @@
 -- mutation field: only a top-level mutation field has a transaction of its own for the service to
 -- step out of. A field under a mutation's payload is not one.
 SELECT se.graph_name, se.source_name, se.source_line, se.source_column,
-       'SERVICE_TRANSACTION_OUTSIDE_MUTATION' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SERVICE_TRANSACTION_OUTSIDE_MUTATION' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_ast_service_entry se
   -- The application's parent entry is the field definition it was written on.
   JOIN graphql_ast_entry e
@@ -21,7 +21,7 @@ UNION ALL
 -- it returns reads nothing there. A field re-reading the written rows by those keys, an id encoded
 -- from them and the errors field are what such a type holds.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'WRITE_RESULT_HOLDS_ONLY_KEYS' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'WRITE_RESULT_HOLDS_ONLY_KEYS' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_producer p
   JOIN graphql_root_operation ro
     ON ro.graph_name = p.graph_name AND ro.type_name = p.type_name AND ro.operation = 'MUTATION'
@@ -47,7 +47,7 @@ UNION ALL
 -- gone once the delete runs; what it hands back is their keys. A field under the type re-reading them
 -- is occurrence-producers'.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'REREAD_OF_DELETED_ROWS' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'REREAD_OF_DELETED_ROWS' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_producer p
   JOIN graphitron_field_target ft
     ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name
@@ -63,7 +63,7 @@ UNION ALL
 -- fields re-reading its written rows bind and the one @mutation(table:) names are not one table, so
 -- graphitron_producer_write states no table for it. A write read on no table at all is not this.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'WRITE_TABLES_DISAGREE' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'WRITE_TABLES_DISAGREE' AS code, CAST(NULL AS VARCHAR) AS detail, 'fetchers' AS stage
   FROM graphitron_directive_application da
   JOIN graphitron_field f
     ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate

@@ -47,6 +47,6 @@ public final class OccurrenceRoutes {
         RuleText.prune(dsl, c, connectionColumns, noCondition(), graph);
         RuleText.merge(dsl, c, connectionKey, connectionColumns, connectionColumns, graph);
         RuleText.merge(dsl, p, partKey, partIdentity, partColumns, graph);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.ROUTES);
+        EntryDefects.derive(dsl, graph, EntryDefects.ROUTES);
     }
 }

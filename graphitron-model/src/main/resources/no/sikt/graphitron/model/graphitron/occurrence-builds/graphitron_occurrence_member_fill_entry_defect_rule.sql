@@ -103,8 +103,7 @@ SELECT el.graph_name,
        el.source_column,
        'GROUPING_LIST' AS code,
        MIN(pr.class_name) AS detail,
-       'occurrence-builds' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-builds' AS stage
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_type t
@@ -125,8 +124,7 @@ UNION ALL
 -- parent's. Node ids decoding into one record member are one record, and allowed. At the later
 -- field by coordinate, the detail the member.
 SELECT m1.graph_name, el.source_name, el.source_line, el.source_column,
-       'MEMBER_FILLED_TWICE', MIN(m2.bound), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'MEMBER_FILLED_TWICE', MIN(m2.bound), 'occurrence-builds'
   FROM graphitron_occurrence_binding_member m1
   JOIN graphitron_occurrence_built_class p1
     ON p1.graph_name = m1.graph_name AND p1.coordinate = m1.parent_coordinate AND p1.class_name = m1.class_name
@@ -152,8 +150,7 @@ UNION ALL
 -- at one argument and a bean at another. The detail an unfilled member, Class#component, the least
 -- by name; the others wait on a detail relation a reader asks for.
 SELECT b.graph_name, el.source_name, el.source_line, el.source_column,
-       'MEMBER_UNFILLED', MIN(b.class_name || '#' || ws.slot_name), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'MEMBER_UNFILLED', MIN(b.class_name || '#' || ws.slot_name), 'occurrence-builds'
   FROM graphitron_occurrence_built_class b
   JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -177,8 +174,7 @@ UNION ALL
 -- The record being the one both parents' built classes build, a grouping's its parent's. At the
 -- later field by coordinate, the detail the column.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'MEMBER_FILLED_TWICE', MIN(c2.column_name), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'MEMBER_FILLED_TWICE', MIN(c2.column_name), 'occurrence-builds'
   FROM graphitron_occurrence_column c1
   JOIN graphitron_occurrence o1
     ON o1.graph_name = c1.graph_name AND o1.coordinate = c1.coordinate AND o1.kind = 'INPUT_FIELD'
@@ -208,8 +204,7 @@ UNION ALL
 -- member's class. A node id is the node id rules' to judge, a scalar of no known class and an array
 -- member no one's. The detail is the member.
 SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'PARAMETER_MISMATCH', vm.bound, 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'PARAMETER_MISMATCH', vm.bound, 'occurrence-builds'
   FROM graphitron_occurrence_value_slot_member vm
   JOIN graphitron_occurrence_value_slot vs
     ON vs.graph_name = vm.graph_name AND vs.coordinate = vm.coordinate AND vs.slot = vm.bound
@@ -225,8 +220,7 @@ UNION ALL
 -- than in the condition parameter defect rule at occurrence-bindings.
 SELECT vp.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source_line, da.source_line),
        COALESCE(r.source_column, da.source_column), 'PARAMETER_MISMATCH', MIN(cp.parameter_name),
-       'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-builds'
   FROM graphitron_occurrence_value_slot_parameter vp
   JOIN graphitron_occurrence_value_slot vs
     ON vs.graph_name = vp.graph_name AND vs.coordinate = vp.coordinate AND vs.slot = vp.slot
@@ -254,8 +248,7 @@ UNION ALL
 -- One row per site, a bean and a row input at the same field being one. The detail is the input
 -- type.
 SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'INPUT_CYCLE_EXPANDED', it.type_name, 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'INPUT_CYCLE_EXPANDED', it.type_name, 'occurrence-builds'
   FROM graphitron_occurrence_input_type it
   JOIN graphitron_occurrence_chain ch
     ON ch.graph_name = it.graph_name AND ch.coordinate = it.coordinate AND ch.type_name = it.type_name

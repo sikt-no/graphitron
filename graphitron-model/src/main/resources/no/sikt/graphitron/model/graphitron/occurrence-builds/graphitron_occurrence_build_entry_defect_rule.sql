@@ -167,8 +167,7 @@ SELECT el.graph_name,
        el.source_column,
        'BUILT_CLASS_UNBUILDABLE' AS code,
        MIN(b.class_name) AS detail,
-       'occurrence-builds' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-builds' AS stage
   FROM graphitron_occurrence_built_class b
   JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -185,8 +184,7 @@ UNION ALL
 -- An id written without @nodeId, inferred, is reported at the argument or input field it is.
 SELECT v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column), v.code,
-       MIN(v.place_name), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       MIN(v.place_name), 'occurrence-builds'
   FROM (SELECT s.graph_name, o.element_coordinate,
                SUBSTRING(sm.bound, POSITION('#' IN sm.bound) + 1) AS place_name,
                CASE WHEN s.slot_shape = 'MISMATCH' THEN 'NODE_ID_SLOT_SHAPE_MISMATCH'
@@ -238,8 +236,7 @@ UNION ALL
 SELECT s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
        'ROUTINE_NODE_ID_LIST_UNSUPPORTED', MIN(COALESCE(cp.parameter_name, jp.parameter_name)),
-       'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-builds'
   FROM graphitron_occurrence_node_id_slot s
   LEFT JOIN graphitron_occurrence_node_id_slot_parameter sp
     ON sp.graph_name = s.graph_name AND sp.coordinate = s.coordinate AND sp.slot = s.slot
@@ -267,8 +264,7 @@ UNION ALL
 -- runs an @externalField or a @routine, whose parameters are not stated here, and where its
 -- @service resolved to no method, whose own defect says why.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_CONTAINER_NOT_AT_A_SLOT', cl.named, 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'NODE_ID_CONTAINER_NOT_AT_A_SLOT', cl.named, 'occurrence-builds'
   FROM graphitron_binding_claim_container k
   JOIN graphitron_binding_claim cl
     ON cl.graph_name = k.graph_name AND cl.coordinate = k.coordinate AND cl.kind = k.kind
@@ -298,8 +294,7 @@ UNION ALL
 -- container carrying @table itself, which binds one table and no members, a container none of
 -- whose members binds a table, or a parameter whose shape is not the argument's.
 SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
-       MIN(v.parameter_name), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       MIN(v.parameter_name), 'occurrence-builds'
   FROM (SELECT cl.graph_name, cl.coordinate AS element_coordinate, s.parameter_name,
                CASE WHEN EXISTS (SELECT 1 FROM graphitron_tabletype ct
                                   WHERE ct.graph_name = cl.graph_name AND ct.type_name = cl.named)
@@ -331,8 +326,7 @@ UNION ALL
 -- A polymorphic id's per-member defects, one at the @nodeId whichever members it names; the members
 -- are graphitron_entry_defect_member's.
 SELECT DISTINCT m.graph_name, m.source_name, m.source_line, m.source_column, m.code,
-       CAST(NULL AS VARCHAR), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR), 'occurrence-builds'
   FROM node_id_member m
  WHERE m.graph_name = ?1
 UNION ALL
@@ -341,8 +335,7 @@ UNION ALL
 -- call_absent chooses them, a key column the parameter cannot take or a pair naming no column; a
 -- routine step's, the second and third arms, as their own slot states them; and a $tenant pair's. One
 -- family kept as one so the union stays balanced.
-SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code, kt.detail, kt.stage,
-       CAST(?2 AS TIMESTAMP)
+SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code, kt.detail, kt.stage
   FROM (
   SELECT ca.graph_name AS graph_name, COALESCE(site.source_name, ra.source_name) AS source_name,
          COALESCE(site.source_line, ra.source_line) AS source_line,

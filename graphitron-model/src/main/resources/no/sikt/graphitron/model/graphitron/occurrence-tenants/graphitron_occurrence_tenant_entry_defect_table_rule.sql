@@ -1,8 +1,8 @@
 -- Filter column defect table rule: the rows the occurrence-tenants stage writes into
 -- graphitron_entry_defect_table. For example Query.filmsBy(bogus:) looks for bogus in film, and the stage
 -- writes a row naming film under its defect; Query.occupants(username:) over Customer | Staff a row
--- naming customer, the participant lacking it. Written under the defect the stage ?3 raised and marked
--- in this reading, with that stage.
+-- naming customer, the participant lacking it. Written under the defect the stage ?2 raised, with that
+-- stage.
 -- The table a filter's argument or input field naming no column was looked for in, under its
 -- COLUMN_UNRESOLVED: the three arms of the stage's filter column defect rule restated
 -- row for row, so the defect and the table it names agree, one row per defect and landing; on a union
@@ -11,10 +11,10 @@
 SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name) AS source_name,
        COALESCE(da.source_line, el.source_line) AS source_line,
        COALESCE(da.source_column, el.source_column) AS source_column, 'COLUMN_UNRESOLVED' AS code,
-       CAST(?3 AS VARCHAR) AS stage,
+       CAST(?2 AS VARCHAR) AS stage,
        COALESCE(jp.target_source_name, n.landing_source_name) AS table_source_name,
        COALESCE(jp.target_schema, n.landing_schema) AS table_schema,
-       COALESCE(jp.target_table, n.landing_table) AS table_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       COALESCE(jp.target_table, n.landing_table) AS table_name
   FROM graphitron_occurrence o
   JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -35,12 +35,12 @@ SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name) AS source
   LEFT JOIN graphitron_directive_application da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field' AND da.ordinal = 0
-  -- Under the defect the stage ?3 raised and marked in this reading.
+  -- Under the defect the stage ?2 raised.
   JOIN graphitron_entry_defect d
     ON d.graph_name = o.graph_name AND d.source_name = COALESCE(da.source_name, el.source_name)
    AND d.source_line = COALESCE(da.source_line, el.source_line)
    AND d.source_column = COALESCE(da.source_column, el.source_column) AND d.code = 'COLUMN_UNRESOLVED'
-   AND d.stage = ?3 AND d.touched_at = ?2
+   AND d.stage = ?2
  WHERE o.graph_name = ?1 AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
    AND COALESCE(jp.target_table, n.landing_table) IS NOT NULL
    AND (rr.field_name IS NOT NULL
@@ -83,9 +83,9 @@ SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name) AS source
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)
 UNION
 SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
-       COALESCE(da.source_column, el.source_column), 'COLUMN_UNRESOLVED', CAST(?3 AS VARCHAR),
+       COALESCE(da.source_column, el.source_column), 'COLUMN_UNRESOLVED', CAST(?2 AS VARCHAR),
        COALESCE(jp.target_source_name, n.landing_source_name), COALESCE(jp.target_schema, n.landing_schema),
-       COALESCE(jp.target_table, n.landing_table), CAST(?2 AS TIMESTAMP)
+       COALESCE(jp.target_table, n.landing_table)
   FROM graphitron_occurrence o
   JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -100,12 +100,12 @@ SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE
   LEFT JOIN graphitron_directive_application da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field' AND da.ordinal = 0
-  -- Under the defect the stage ?3 raised and marked in this reading.
+  -- Under the defect the stage ?2 raised.
   JOIN graphitron_entry_defect d
     ON d.graph_name = o.graph_name AND d.source_name = COALESCE(da.source_name, el.source_name)
    AND d.source_line = COALESCE(da.source_line, el.source_line)
    AND d.source_column = COALESCE(da.source_column, el.source_column) AND d.code = 'COLUMN_UNRESOLVED'
-   AND d.stage = ?3 AND d.touched_at = ?2
+   AND d.stage = ?2
  WHERE o.graph_name = ?1 AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
    AND COALESCE(jp.target_table, n.landing_table) IS NOT NULL
    -- Compared on some landing: a column of another participant's table.
@@ -127,9 +127,9 @@ SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE
                     WHERE ov.graph_name = o.graph_name AND ov.coordinate = o.coordinate)
 UNION
 SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
-       COALESCE(da.source_column, el.source_column), 'COLUMN_UNRESOLVED', CAST(?3 AS VARCHAR),
+       COALESCE(da.source_column, el.source_column), 'COLUMN_UNRESOLVED', CAST(?2 AS VARCHAR),
        COALESCE(jp.target_source_name, n.landing_source_name), COALESCE(jp.target_schema, n.landing_schema),
-       COALESCE(jp.target_table, n.landing_table), CAST(?2 AS TIMESTAMP)
+       COALESCE(jp.target_table, n.landing_table)
   FROM graphitron_occurrence o
   JOIN graphql_ast_element_entry el
     ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -148,12 +148,12 @@ SELECT DISTINCT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE
   LEFT JOIN graphitron_directive_application da
     ON da.graph_name = o.graph_name AND da.coordinate = o.element_coordinate
    AND da.directive_name = 'field' AND da.ordinal = 0
-  -- Under the defect the stage ?3 raised and marked in this reading.
+  -- Under the defect the stage ?2 raised.
   JOIN graphitron_entry_defect d
     ON d.graph_name = o.graph_name AND d.source_name = COALESCE(da.source_name, el.source_name)
    AND d.source_line = COALESCE(da.source_line, el.source_line)
    AND d.source_column = COALESCE(da.source_column, el.source_column) AND d.code = 'COLUMN_UNRESOLVED'
-   AND d.stage = ?3 AND d.touched_at = ?2
+   AND d.stage = ?2
  WHERE o.graph_name = ?1 AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
    AND COALESCE(jp.target_table, n.landing_table) IS NOT NULL
    -- The field's rows are a union's or an interface's, each participant's table, a field returning one

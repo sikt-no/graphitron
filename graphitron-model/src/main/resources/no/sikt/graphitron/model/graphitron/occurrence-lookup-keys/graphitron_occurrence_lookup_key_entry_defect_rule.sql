@@ -8,7 +8,7 @@
 -- not decode it yet; and keys the list states but cannot join, more key columns than a typed row
 -- holds.
 SELECT DISTINCT t.graph_name, da.source_name, da.source_line, da.source_column,
-       'LOOKUP_KEY_OFF_TABLE' AS code, n.bound AS detail, 'occurrence-lookup-keys' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'LOOKUP_KEY_OFF_TABLE' AS code, n.bound AS detail, 'occurrence-lookup-keys' AS stage
   FROM graphitron_occurrence_binding_table t
   JOIN graphitron_occurrence k
     ON k.graph_name = t.graph_name AND k.parent_coordinate = t.coordinate AND k.kind = 'FIELD_ARGUMENT'
@@ -22,7 +22,7 @@ SELECT DISTINCT t.graph_name, da.source_name, da.source_line, da.source_column,
                       AND lk.bound = t.bound AND lk.key_coordinate = k.coordinate)
 UNION ALL
 SELECT DISTINCT t.graph_name, da.source_name, da.source_line, da.source_column,
-       'LOOKUP_KEY_OFF_TABLE', n.bound, 'occurrence-lookup-keys', CAST(?2 AS TIMESTAMP)
+       'LOOKUP_KEY_OFF_TABLE', n.bound, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_binding_table t
   JOIN graphitron_occurrence k
     ON k.graph_name = t.graph_name AND k.parent_coordinate = t.coordinate AND k.kind = 'FIELD_ARGUMENT'
@@ -44,7 +44,7 @@ UNION ALL
 -- field's one table: a return over several tables is LOOKUP_KEY_ON_UNBOUND_TYPE's, and a node id of
 -- another table's node LOOKUP_KEY_OFF_TABLE's above. The detail is the table the lookup reads.
 SELECT DISTINCT p.graph_name, da.source_name, da.source_line, da.source_column,
-       'LOOKUP_KEY_UNBOUND', t.bound, 'occurrence-lookup-keys', CAST(?2 AS TIMESTAMP)
+       'LOOKUP_KEY_UNBOUND', t.bound, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
   JOIN graphitron_occurrence_binding_table t
@@ -80,7 +80,7 @@ UNION ALL
 -- the whole input object as one id, so the read compiles and fails on every call. The root lookup
 -- decodes it; a child's is not generated yet. The detail is the input field's name.
 SELECT DISTINCT lk.graph_name, da.source_name, da.source_line, da.source_column,
-       'LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED', i.name, 'occurrence-lookup-keys', CAST(?2 AS TIMESTAMP)
+       'LOOKUP_KEY_NODE_ID_FIELD_UNSUPPORTED', i.name, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_lookup_key lk
   JOIN graphitron_occurrence i ON i.graph_name = lk.graph_name AND i.coordinate = lk.key_coordinate
   JOIN graphitron_occurrence k ON k.graph_name = i.graph_name AND k.coordinate = i.parent_coordinate
@@ -98,7 +98,7 @@ UNION ALL
 -- the widest RowN only. Counted per table the list reads, and reported once at the field, every
 -- occurrence and every table it reads answering one site. The detail is the widest count.
 SELECT w.graph_name, w.source_name, w.source_line, w.source_column,
-       'LOOKUP_KEY_TOO_WIDE_UNSUPPORTED', CAST(MAX(w.width) AS VARCHAR), 'occurrence-lookup-keys', CAST(?2 AS TIMESTAMP)
+       'LOOKUP_KEY_TOO_WIDE_UNSUPPORTED', CAST(MAX(w.width) AS VARCHAR), 'occurrence-lookup-keys'
   FROM (SELECT lk.graph_name, el.source_name, el.source_line, el.source_column, COUNT(*) AS width
           FROM graphitron_occurrence_lookup_key lk
           JOIN graphitron_occurrence o ON o.graph_name = lk.graph_name AND o.coordinate = lk.coordinate
@@ -119,7 +119,7 @@ UNION ALL
 -- the id's type instead, a connection is LOOKUP_KEY_ON_CONNECTION's, and a return whose participants
 -- a discriminator tells apart LOOKUP_DISCRIMINATED_UNSUPPORTED's. The detail is the type returned.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'LOOKUP_KEY_ON_UNBOUND_TYPE', f.named_type, 'occurrence-lookup-keys', CAST(?2 AS TIMESTAMP)
+       'LOOKUP_KEY_ON_UNBOUND_TYPE', f.named_type, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer p
   LEFT JOIN graphitron_occurrence_producer_result r ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -141,7 +141,7 @@ UNION ALL
 -- its table, at the field: the lookup would join its keys' rows on the shared table and hand each to
 -- its participant, and that read is not generated yet. The detail is the type returned.
 SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'LOOKUP_DISCRIMINATED_UNSUPPORTED', f.named_type, 'occurrence-lookup-keys', CAST(?2 AS TIMESTAMP)
+       'LOOKUP_DISCRIMINATED_UNSUPPORTED', f.named_type, 'occurrence-lookup-keys'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

@@ -64,7 +64,7 @@ first_accept (graph_name, type_name) AS (
  GROUP BY graph_name
 )
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_TYPE_NOT_TABLE_BOUND' AS code,
-       d.coordinate AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       d.coordinate AS detail, 'entity-key-alternatives' AS stage
   FROM graphql_directive_application d
   JOIN graphitron_type t
     ON t.graph_name = d.graph_name AND t.type_name = d.coordinate AND t.kind = 'OBJECT'
@@ -76,14 +76,14 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_TYPE_NO
                     WHERE b.graph_name = d.graph_name AND b.coordinate = d.coordinate
                       AND b.directive_name = 'table'))
 UNION ALL
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_ON_INTERFACE' AS code, d.coordinate AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_ON_INTERFACE' AS code, d.coordinate AS detail, 'entity-key-alternatives' AS stage
   FROM graphql_directive_application d
   JOIN graphitron_tabletype tt
     ON tt.graph_name = d.graph_name AND tt.type_name = d.coordinate AND tt.named_type_kind = 'INTERFACE'
  WHERE d.graph_name = ?1 AND (d.directive_name = 'key')
 UNION ALL
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_SELECTS_NOTHING' AS code,
-       d.coordinate AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       d.coordinate AS detail, 'entity-key-alternatives' AS stage
   FROM graphql_directive_application d
   JOIN graphitron_tabletype tt
     ON tt.graph_name = d.graph_name AND tt.type_name = d.coordinate AND tt.named_type_kind = 'OBJECT'
@@ -100,7 +100,7 @@ UNION ALL
 -- does not declare: the fields a key selects are fields of its type. The detail is the first such
 -- name as written.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_FIELD_MISSING' AS code,
-       MIN(g.segment_name) AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       MIN(g.segment_name) AS detail, 'entity-key-alternatives' AS stage
   FROM graphql_directive_application d
   JOIN graphitron_ast_federation_key_selection_entry p
     ON p.graph_name = d.graph_name AND p.source_name = d.source_name
@@ -122,7 +122,7 @@ UNION ALL
 -- the type does not declare is KEY_FIELD_MISSING above. The detail is the selection's first segment,
 -- the name the author wrote.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_FIELD_NOT_A_COLUMN' AS code,
-       MIN(g.segment_name) AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       MIN(g.segment_name) AS detail, 'entity-key-alternatives' AS stage
   FROM graphql_directive_application d
   JOIN graphitron_entity_key ek
     ON ek.graph_name = d.graph_name AND ek.type_name = d.coordinate
@@ -150,7 +150,7 @@ UNION ALL
 -- dispatch and the node lookup, resolved apart, each select the type's projection without the
 -- statement's connection, so the type is refused at its declaration, the type in the detail.
 SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
-       'SESSION_PROJECTION_PATH_UNSUPPORTED' AS code, ts.type_name AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SESSION_PROJECTION_PATH_UNSUPPORTED' AS code, ts.type_name AS detail, 'entity-key-alternatives' AS stage
   FROM graphitron_tabletype_session ts
   JOIN graphql_ast_element_entry el ON el.graph_name = ts.graph_name AND el.coordinate = ts.type_name
  WHERE ts.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_node_served_by_id n

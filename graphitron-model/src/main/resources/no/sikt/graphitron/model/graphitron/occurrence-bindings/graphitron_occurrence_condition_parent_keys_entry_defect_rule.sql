@@ -117,7 +117,7 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
   )
 )
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.code, MIN(d.detail) AS detail,
-       'occurrence-bindings' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM pair_defect d
  WHERE d.graph_name = ?1
  GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column, d.code

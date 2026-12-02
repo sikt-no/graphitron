@@ -4,7 +4,7 @@
 -- key out of the result reaches the target's table, so the path has to be written. The detail is the
 -- target's table.
 SELECT p.graph_name, da.source_name, da.source_line, da.source_column,
-       'NO_ROUTE_TO_TARGET' AS code, tt.table_name AS detail, 'occurrence-depth-defects' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NO_ROUTE_TO_TARGET' AS code, tt.table_name AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_routine pr ON pr.graph_name = p.graph_name AND pr.coordinate = p.coordinate
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -32,7 +32,7 @@ UNION ALL
 -- of a @lookupKey, is no filter's. The detail names the two tables.
 SELECT DISTINCT ft.graph_name, el.source_name, el.source_line, el.source_column, 'NO_ROUTE_TO_TARGET',
        MIN(pn.start_schema || '.' || pn.start_table || ' to ' || pn.landing_schema || '.' || pn.landing_table),
-       'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'occurrence-depth-defects'
   FROM graphitron_occurrence_filter_term ft
   JOIN graphitron_occurrence o ON o.graph_name = ft.graph_name AND o.coordinate = ft.coordinate
   JOIN graphitron_path_need_table pn
@@ -98,7 +98,7 @@ SELECT u.graph_name, el.source_name, el.source_line, el.source_column,
                                 ELSE u.landing_first END
                         || ' to ' || CASE WHEN u.landing_last IS NULL OR u.start_last >= u.landing_last
                                           THEN COALESCE(u.start_last, u.landing_last)
-                                          ELSE u.landing_last END END), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+                                          ELSE u.landing_last END END), 'occurrence-depth-defects'
   FROM (SELECT x.graph_name, x.element_coordinate, x.start_schema, x.start_table,
                x.landing_source_name, x.landing_schema, x.landing_table, x.routes, x.missing_column, x.start_function,
                -- the first and last key by name declared on the start, and on the landing
@@ -271,7 +271,7 @@ UNION ALL
 -- implements whose same-named field has a claim covering the need, and that no other such interface
 -- extends, an extending interface's claim overriding the one it redeclares.
 SELECT a.graph_name, el.source_name, el.source_line, el.source_column, 'INHERITED_PATH_AMBIGUOUS',
-       MIN(a.first_interface) || ' and ' || MAX(a.last_interface), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       MIN(a.first_interface) || ' and ' || MAX(a.last_interface), 'occurrence-depth-defects'
   FROM (SELECT n.graph_name, o.element_coordinate, n.target_type,
                MIN(ii.interface_name) AS first_interface, MAX(ii.interface_name) AS last_interface
           FROM graphitron_path_need_table n
@@ -315,7 +315,7 @@ UNION ALL
 -- field's landing, rather than looked up by table for every need, which H2 drives from the needs.
 SELECT o.graph_name, COALESCE(f.source_name, a.source_name),
        COALESCE(f.source_line, a.source_line), COALESCE(f.source_column, a.source_column),
-       'NODE_ID_SHADOWS_COLUMN', MIN(c.column_name), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'NODE_ID_SHADOWS_COLUMN', MIN(c.column_name), 'occurrence-depth-defects'
   FROM graphitron_occurrence o
   JOIN graphitron_path_need_table pn
     ON pn.graph_name = o.graph_name AND pn.coordinate = o.coordinate

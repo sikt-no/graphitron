@@ -1,5 +1,5 @@
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_WITHOUT_KEY' AS code,
-       i.type_name AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       i.type_name AS detail, 'entity-key-alternatives' AS stage
   FROM graphitron_ast_accept_entry e
   JOIN graphql_directive_application d
     ON d.graph_name = e.graph_name AND d.source_name = e.source_name
@@ -15,7 +15,7 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACC
 UNION ALL
 -- key: left out, and more than one authored resolvable key to choose from.
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_KEY_AMBIGUOUS' AS code,
-       i.type_name AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       i.type_name AS detail, 'entity-key-alternatives' AS stage
   FROM graphitron_ast_accept_entry e
   JOIN graphql_directive_application d
     ON d.graph_name = e.graph_name AND d.source_name = e.source_name
@@ -32,7 +32,7 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACC
 UNION ALL
 -- key: with a nested selection, which the voucher's lookup part, top-level scalars, cannot fill.
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_KEY_NESTED' AS code,
-       e.key_fields AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       e.key_fields AS detail, 'entity-key-alternatives' AS stage
   FROM graphitron_ast_accept_entry e
   JOIN graphql_directive_application d
     ON d.graph_name = e.graph_name AND d.source_name = e.source_name
@@ -44,7 +44,7 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACC
 UNION ALL
 -- key: names no authored resolvable key of the type, field set for field set, where the type has one.
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_KEY_UNKNOWN' AS code,
-       e.key_fields AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       e.key_fields AS detail, 'entity-key-alternatives' AS stage
   FROM graphitron_ast_accept_entry e
   JOIN graphql_directive_application d
     ON d.graph_name = e.graph_name AND d.source_name = e.source_name

@@ -53,19 +53,19 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
 -- A contextArguments element naming a parameter its call is also given a context key for
 -- elsewhere, at the element. The detail is the parameter.
 SELECT w.graph_name, w.source_name, w.origin_line AS source_line, w.origin_column AS source_column, 'CONTEXT_KEY_DUPLICATE' AS code,
-       w.parameter_name AS detail, 'call-context-keys' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       w.parameter_name AS detail, 'call-context-keys' AS stage
   FROM graphitron_call_context_key w
  WHERE w.graph_name = ?1 AND (w.origin = 'CONTEXT_ARGUMENTS' AND NOT w.written_once)
 UNION ALL
 -- A contextArguments element whose key fills a parameter of another type elsewhere, at the element.
 SELECT d.graph_name, d.source_name, d.origin_line AS source_line, d.origin_column AS source_column, 'CONTEXT_KEY_TYPE_DISAGREES' AS code,
-       d.detail, 'call-context-keys' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       d.detail, 'call-context-keys' AS stage
   FROM type_disagreement d
  WHERE d.graph_name = ?1 AND (d.origin = 'CONTEXT_ARGUMENTS')
 UNION ALL
 -- Each string one of whose entries a rule above refuses, once per code; the entries are
 -- graphitron_call_context_key_entry_defect_pair_rule's rows, written under it.
 SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR) AS detail, 'call-context-keys' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'call-context-keys' AS stage
   FROM pair_defect d
  WHERE d.graph_name = ?1

@@ -9,7 +9,7 @@
 -- participant of the read is told apart by the discriminator, a read mixing the two being refused
 -- whole. The detail is the shared table.
 SELECT x.graph_name, el.source_name, el.source_line, el.source_column,
-       'PARTICIPANT_DETAIL_UNJOINED' AS code, MIN(x.base_name) AS detail, 'occurrence-depth-defects' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'PARTICIPANT_DETAIL_UNJOINED' AS code, MIN(x.base_name) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_participant x
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = x.graph_name AND p.coordinate = x.coordinate AND p.start = 'ROOT'
@@ -65,7 +65,7 @@ UNION ALL
 -- an id encoded from the participant's key is not projected that way yet. The detail is the first
 -- such field by name.
 SELECT x.graph_name, el.source_name, el.source_line, el.source_column,
-       'PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED', MIN(g.field_name), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'PARTICIPANT_DETAIL_NODE_ID_UNSUPPORTED', MIN(g.field_name), 'occurrence-depth-defects'
   FROM graphitron_occurrence_participant x
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = x.graph_name AND p.coordinate = x.coordinate AND p.start = 'ROOT'
@@ -85,7 +85,7 @@ UNION ALL
 -- read, at the participant type: the two reads would alias the inherited field two ways, and one
 -- type's fields read one alias. The detail is the first such field by name.
 SELECT x.graph_name, el.source_name, el.source_line, el.source_column,
-       'DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED', MIN(g.field_name), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'DISCRIMINATED_OWN_TABLE_SHARED_ELSEWHERE_UNSUPPORTED', MIN(g.field_name), 'occurrence-depth-defects'
   FROM graphitron_occurrence_participant x
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = x.graph_name AND p.coordinate = x.coordinate AND p.start = 'ROOT'

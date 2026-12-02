@@ -27,7 +27,7 @@ WITH head (graph_name, type_name, field_name, coordinate, source_name, source_li
 -- key in a statement of its own, which the function's result is not part of for a condition to
 -- join from; a later step's condition joins two tables of that statement and is no defect.
 SELECT ce.graph_name, ce.source_name, ce.source_line, ce.source_column,
-       'CONDITION_ON_WRITE_RESULT' AS code, CAST(NULL AS VARCHAR) AS detail, 'macro-expansion' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'CONDITION_ON_WRITE_RESULT' AS code, CAST(NULL AS VARCHAR) AS detail, 'macro-expansion' AS stage
   FROM graphitron_field gf
   JOIN graphql_root_operation ro
     ON ro.graph_name = gf.graph_name AND ro.type_name = gf.type_name AND ro.operation = 'MUTATION'
@@ -52,7 +52,7 @@ UNION ALL
 -- the wrapper and the write are both seat-independent facts, and this relation ranks nothing,
 -- so a coordinate the seat would have answered about its carrier says this as well.
 SELECT h.graph_name, h.source_name, h.source_line, h.source_column,
-       'CONNECTION_RETURN' AS code, NULL AS detail, 'macro-expansion' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'CONNECTION_RETURN' AS code, NULL AS detail, 'macro-expansion' AS stage
   FROM head h
   JOIN graphitron_field cf
     ON cf.graph_name = h.graph_name AND cf.type_name = h.type_name
@@ -67,7 +67,7 @@ UNION ALL
 -- builds. A declaration standing in for a type @asConnection mints is checked against the mint by
 -- MINTED_TYPE_DECLARED_SHORT instead. The detail is the connection type.
 SELECT fp.graph_name, el.source_name, el.source_line, el.source_column,
-       'CONNECTION_FACETS_FIELD_DECLARED' AS code, fp.type_name AS detail, 'macro-expansion' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'CONNECTION_FACETS_FIELD_DECLARED' AS code, fp.type_name AS detail, 'macro-expansion' AS stage
   FROM graphitron_field_position fp
   JOIN graphql_ast_element_entry el
     ON el.graph_name = fp.graph_name AND el.coordinate = fp.type_name || '.' || fp.field_name
@@ -84,7 +84,7 @@ UNION ALL
 -- judged here; the runtime serves its oversized default at the maximum like any value a client
 -- sends.
 SELECT p.graph_name, p.source_name, p.source_line, p.source_column,
-       'DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM' AS code, p.detail, 'macro-expansion' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'DEFAULT_PAGE_SIZE_ABOVE_MAXIMUM' AS code, p.detail, 'macro-expansion' AS stage
   FROM (SELECT c.graph_name,
                COALESCE(el.source_name, c.source_name) AS source_name,
                COALESCE(el.source_line, c.source_line) AS source_line,
@@ -110,7 +110,7 @@ UNION ALL
 -- argument's carrier is the field the argument sits on.
 SELECT k.graph_name, c.source_name, c.source_line, c.source_column,
        'MINTED_NAME_CONTESTED' AS code, MIN(k.coordinate) AS detail,
-       'macro-expansion' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'macro-expansion' AS stage
   FROM (SELECT t.graph_name, t.carrier_coordinate, t.type_name AS coordinate
           FROM graphitron_minted_conflict m
           JOIN graphitron_type_minted_candidate t
@@ -136,7 +136,7 @@ UNION ALL
 -- @issue on a type a root operation field returns, directly or as a list: the vouched decision is
 -- the path from a parent A's rules admitted. A mutation payload's field is no root field.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_ISSUE_ON_ROOT_TYPE' AS code,
-       d.coordinate AS detail, 'macro-expansion' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       d.coordinate AS detail, 'macro-expansion' AS stage
   FROM graphql_directive_application d
   JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
  WHERE d.graph_name = ?1 AND (d.directive_name = 'issue'

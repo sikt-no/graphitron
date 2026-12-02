@@ -11,8 +11,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_RETURN_MISMATCH' AS code,
        m.result_type AS detail,
-       'occurrence-producers' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-producers' AS stage
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -56,8 +55,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_RETURN_MISMATCH',
        m.result_type,
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -107,8 +105,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_RETURN_MISMATCH',
        m.result_type,
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -158,8 +155,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_RETURN_MISMATCH',
        m.result_type,
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -190,8 +186,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_RETURN_MISMATCH',
        m.result_type,
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

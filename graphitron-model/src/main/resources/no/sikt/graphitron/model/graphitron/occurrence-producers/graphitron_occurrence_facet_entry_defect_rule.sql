@@ -11,8 +11,7 @@ SELECT DISTINCT pc.graph_name,
        el.source_column,
        'CONNECTION_FACETS_DISAGREE' AS code,
        pc.connection_type_name AS detail,
-       'occurrence-producers' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-producers' AS stage
   FROM graphitron_occurrence_producer_connection pc
   JOIN graphitron_occurrence o ON o.graph_name = pc.graph_name AND o.coordinate = pc.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -56,8 +55,7 @@ SELECT DISTINCT pc.graph_name,
        el.source_column,
        'FACETED_CONNECTION_UNSUPPORTED',
        CAST(NULL AS VARCHAR),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer_connection pc
   JOIN graphitron_occurrence o ON o.graph_name = pc.graph_name AND o.coordinate = pc.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -87,8 +85,7 @@ SELECT el.graph_name,
        el.source_column,
        'FACET_REFERENCE_OVER_ROUTINE_UNSUPPORTED',
        MIN(pf.facet_name),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer_facet pf
   JOIN graphitron_facet_binding fb
     ON fb.graph_name = pf.graph_name AND fb.type_name = pf.facet_type_name AND fb.field_name = pf.facet_name
@@ -110,8 +107,7 @@ SELECT fb.graph_name,
        fb.source_column,
        'FACET_SURFACED_NOWHERE',
        fb.type_name,
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_facet_binding fb
  WHERE fb.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_field bf
                      JOIN graphitron_occurrence io
@@ -151,8 +147,7 @@ SELECT fb.graph_name,
        fb.source_column,
        'AUTHORED_CONNECTION_FACET_UNSUPPORTED',
        fb.type_name,
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_facet_binding fb
  WHERE fb.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_field bf
                      JOIN graphitron_occurrence io

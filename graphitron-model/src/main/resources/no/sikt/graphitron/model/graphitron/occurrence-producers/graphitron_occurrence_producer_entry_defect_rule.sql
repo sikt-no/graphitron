@@ -12,8 +12,7 @@ SELECT d.graph_name,
        d.code,
        -- The first such parameter, or where none carries a name, the class compiled without them.
        CASE WHEN d.code = 'PARAMETER_NAMES_MISSING' THEN MIN(cm.method_class_name) ELSE MIN(d.parameter_name) END AS detail,
-       'occurrence-producers' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-producers' AS stage
   FROM graphitron_occurrence_call_parameter_defect d
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = d.graph_name AND oc.coordinate = d.coordinate AND oc.call = d.call
@@ -39,8 +38,7 @@ SELECT DISTINCT pp.graph_name,
        el.source_column,
        'REREAD_OF_DELETED_ROWS',
        CAST(NULL AS VARCHAR),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer pp
   JOIN graphitron_occurrence o
     ON o.graph_name = pp.graph_name AND o.parent_coordinate = pp.coordinate
@@ -66,8 +64,7 @@ SELECT DISTINCT it.graph_name,
        el.source_column,
        'INPUT_CYCLE_EXPANDED',
        it.type_name,
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_input_type it
   JOIN graphitron_occurrence_chain ch
     ON ch.graph_name = it.graph_name AND ch.coordinate = it.coordinate AND ch.type_name = it.type_name
@@ -90,8 +87,7 @@ SELECT el.graph_name,
        el.source_column,
        'ENUM_CONSTANT_MISSING',
        MIN(v.coordinate),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence_input_type it
     ON it.graph_name = cp.graph_name AND it.coordinate = cp.landing_coordinate AND it.type_kind = 'ENUM'
@@ -114,8 +110,7 @@ SELECT el.graph_name,
        el.source_column,
        'ENUM_CONSTANT_MISSING',
        MIN(v.coordinate),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_binding_member m
   JOIN code_write_slot ws
     ON ws.source_name = m.slot_source_name AND ws.class_name = m.class_name
@@ -145,8 +140,7 @@ SELECT p.graph_name,
        el.source_column,
        'NODE_FETCHER_WITHOUT_ID',
        CASE WHEN f.is_list THEN 'ids' ELSE 'id' END,
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence fo ON fo.graph_name = p.graph_name AND fo.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = fo.graph_name AND f.coordinate = fo.element_coordinate
@@ -169,8 +163,7 @@ SELECT pe.graph_name,
        pe.source_column,
        'ARGMAPPING_PARAMETER_UNKNOWN',
        MIN(pe.target_name),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_call oc
   JOIN graphitron_occurrence_producer_routine pr
     ON pr.graph_name = oc.graph_name AND pr.coordinate = oc.coordinate

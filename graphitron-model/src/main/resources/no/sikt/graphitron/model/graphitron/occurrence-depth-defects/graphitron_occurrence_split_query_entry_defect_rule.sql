@@ -9,8 +9,7 @@
 -- the record's rows by their keys whatever is written, under a type a Java object backs, on a payload's
 -- data field, and on a nesting field under either, which takes its parent's basis.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'SPLIT_QUERY_REDUNDANT' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'SPLIT_QUERY_REDUNDANT' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_directive_application da
   JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
   JOIN graphitron_field_target ft
@@ -38,8 +37,7 @@ UNION ALL
 -- of its own and its @splitQuery is that producer's; a @routine's child connection is split all the
 -- same.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'SPLIT_QUERY_REDUNDANT' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'SPLIT_QUERY_REDUNDANT' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_directive_application da
   JOIN graphitron_field f ON f.graph_name = da.graph_name AND f.coordinate = da.coordinate
   JOIN graphitron_field_target ft

@@ -3,7 +3,7 @@
 -- Many keys into one, at the field: its fill takes many keys off what its parent holds, a write
 -- yielding many or a member delivering a collection, and the field declares one.
 SELECT DISTINCT l.graph_name, el.source_name, el.source_line, el.source_column,
-       'MANY_KEYS_INTO_ONE' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'MANY_KEYS_INTO_ONE' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-depth-defects' AS stage
   FROM graphitron_occurrence_producer_lift l
   JOIN graphitron_occurrence o ON o.graph_name = l.graph_name AND o.coordinate = l.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -26,7 +26,7 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
        -- Ambiguous as the fill judges it: an occurrence with more than one candidate, a candidate
        -- being one member by its whole slot key.
        CASE WHEN amb.class_name IS NOT NULL THEN 'KEY_ROW_AMBIGUOUS' ELSE 'NO_KEY_FROM_PARENT' END,
-       amb.class_name, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       amb.class_name, 'occurrence-depth-defects'
   FROM graphitron_producer p
   JOIN graphitron_result r
     ON r.graph_name = p.graph_name AND r.type_name = p.type_name AND r.shape = 'OBJECT'
@@ -83,7 +83,7 @@ SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
        CASE WHEN c.found > 1 THEN 'KEY_ROW_AMBIGUOUS'
             WHEN c.found_many > 0 THEN 'MANY_KEYS_INTO_ONE'
             ELSE 'NO_KEY_FROM_PARENT' END,
-       c.class_name, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       c.class_name, 'occurrence-depth-defects'
   FROM (SELECT p.graph_name, p.type_name, p.field_name, rc.class_name,
                (SELECT COUNT(*) FROM code_read_slot s
                  WHERE s.source_name = gc.source_name AND s.class_name = gc.class_name
@@ -152,7 +152,7 @@ UNION ALL
 -- table's primary key, so there is nothing to key it by. The detail is the table.
 -- One row per field however many occurrences fill it, the detail the first such table by name.
 SELECT l.graph_name, d.source_name, d.source_line, d.source_column,
-       'KEY_TABLE_WITHOUT_PRIMARY_KEY', MIN(l.key_table), 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'KEY_TABLE_WITHOUT_PRIMARY_KEY', MIN(l.key_table), 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer_lift l
   JOIN graphitron_occurrence o ON o.graph_name = l.graph_name AND o.coordinate = l.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -165,7 +165,7 @@ UNION ALL
 -- batch's keys reach, at the field's definition: it is fetched for many parents at once, and its keys
 -- have nowhere to go. The detail is the method.
 SELECT DISTINCT op.graph_name, d.source_name, d.source_line, d.source_column, 'SOURCE_PARAMETER_MISSING',
-       ps.method_name, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       ps.method_name, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer op
   JOIN graphitron_occurrence o ON o.graph_name = op.graph_name AND o.coordinate = op.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -195,7 +195,7 @@ UNION ALL
 -- columns off, and reading them off a member of the object is not generated yet, so no lift is stated
 -- and the call would be dropped. The detail is the declared key type.
 SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
-       'SERVICE_KEY_OFF_OBJECT_UNSUPPORTED', mp.element_class, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'SERVICE_KEY_OFF_OBJECT_UNSUPPORTED', mp.element_class, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -229,7 +229,7 @@ SELECT x.graph_name, d.source_name, d.source_line, d.source_column,
        MIN(CASE WHEN x.position IS NULL THEN x.method_name
                 WHEN x.nested THEN x.element_class
                 ELSE x.parent_class END),
-       'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'occurrence-depth-defects'
   FROM (SELECT p.graph_name, f.type_name, f.field_name, cm.method_name, cp.position, mp.element_class,
                pn.coordinate IS NOT NULL AS nested, co.class_name AS parent_class,
                EXISTS (SELECT 1 FROM graphitron_call_parameter_table kt
@@ -291,7 +291,7 @@ UNION ALL
 -- path steps through a table before the routine, that step departs the row and keys it. The detail is
 -- the parent's table.
 SELECT DISTINCT op.graph_name, el.source_name, el.source_line, el.source_column,
-       'NO_KEY_FROM_PARENT', pt.table_name, 'occurrence-depth-defects', CAST(?2 AS TIMESTAMP)
+       'NO_KEY_FROM_PARENT', pt.table_name, 'occurrence-depth-defects'
   FROM graphitron_occurrence_producer op
   JOIN graphitron_occurrence o ON o.graph_name = op.graph_name AND o.coordinate = op.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

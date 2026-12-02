@@ -36,8 +36,8 @@ public final class OccurrenceBindings {
     private OccurrenceBindings() {}
 
     /**
-     * Writes the stage's relations, each staged as it is written, the bindings a kind at a time; the
-     * session closure and the defects are still marked.
+     * Writes the stage's relations, each staged as it is written, the bindings a kind at a time, and
+     * last its defects and their key columns; the session closure is still marked.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         // The nesting fields first: a producer beneath one is lifted off the row it reads.
@@ -69,14 +69,11 @@ public final class OccurrenceBindings {
         // of each projection and seeded by the conditions.
         OccurrenceProjections.derive(dsl, graph);
         ProjectionSessions.derive(dsl, graph, touchedAt);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.BINDINGS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.METHOD_BINDINGS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FIELD_READS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FILTER_CONDITIONS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.CONDITION_PARENT_KEYS);
+        EntryDefects.derive(dsl, graph, EntryDefects.BINDINGS, EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS,
+            EntryDefects.FILTER_CONDITIONS, EntryDefects.CONDITION_PARENT_KEYS);
         ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONDITION_PARENT_KEYS,
             EntryDefects.CONDITION_PARENT_KEYS.stage());
-        EntryDefectKeyColumns.derive(dsl, graph, touchedAt, EntryDefects.BINDINGS.stage());
+        EntryDefectKeyColumns.derive(dsl, graph, EntryDefects.BINDINGS.stage());
     }
 
     /**

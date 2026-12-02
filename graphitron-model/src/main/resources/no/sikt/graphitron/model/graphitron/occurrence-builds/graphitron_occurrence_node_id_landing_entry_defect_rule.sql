@@ -11,8 +11,7 @@ SELECT o.graph_name,
        COALESCE(da.source_column, el.source_column) AS source_column,
        'NODE_ID_TABLE_WITHOUT_RECORD' AS code,
        MIN(k.table_schema || '.' || k.table_name) AS detail,
-       'occurrence-builds' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-builds' AS stage
   FROM (SELECT s.graph_name, s.coordinate, s.bound FROM graphitron_occurrence_node_id_shape s
          WHERE s.graph_name = ?1
         UNION
@@ -50,8 +49,7 @@ UNION ALL
 -- filter's, and one read per element of a list is LIST_ELEMENT_NODE_ID's.
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
-       'NODE_ID_PARTICIPANT_WITHOUT_NODE', MIN(ft.table_schema || '.' || ft.table_name), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_ID_PARTICIPANT_WITHOUT_NODE', MIN(ft.table_schema || '.' || ft.table_name), 'occurrence-builds'
   FROM graphitron_occurrence_filter_term ft
   JOIN graphitron_occurrence o ON o.graph_name = ft.graph_name AND o.coordinate = ft.coordinate
   LEFT JOIN graphitron_directive_application da
@@ -88,8 +86,7 @@ UNION ALL
 -- override or a @lookupKey is no filter's, and one read per element of a list is LIST_ELEMENT_NODE_ID's.
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
-       'NODE_ID_LANDS_ON_TABLE', MIN(ft.table_schema || '.' || ft.table_name), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'NODE_ID_LANDS_ON_TABLE', MIN(ft.table_schema || '.' || ft.table_name), 'occurrence-builds'
   FROM graphitron_occurrence_filter_term ft
   JOIN graphitron_occurrence o ON o.graph_name = ft.graph_name AND o.coordinate = ft.coordinate
   LEFT JOIN graphitron_directive_application da
@@ -136,8 +133,7 @@ UNION ALL
 -- id packs or unpacks is not on the rows the path reaches, an argument's or input field's own path
 -- included. Reported once per @nodeId, the detail the table reached.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_LANDS_ON_TABLE', MIN(jp.target_schema || '.' || jp.target_table), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'NODE_ID_LANDS_ON_TABLE', MIN(jp.target_schema || '.' || jp.target_table), 'occurrence-builds'
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
@@ -167,8 +163,7 @@ UNION ALL
 -- built into a jOOQ record is judged at the record, below. Reported once per @nodeId, the detail the
 -- slot's table.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
-       'NODE_ID_LANDS_ON_TABLE', MIN(jp.target_schema || '.' || jp.target_table), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'NODE_ID_LANDS_ON_TABLE', MIN(jp.target_schema || '.' || jp.target_table), 'occurrence-builds'
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
@@ -235,8 +230,7 @@ UNION ALL
 -- An id written without @nodeId, inferred, is reported at the argument or input field it is.
 SELECT o.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.source_line, el.source_line),
        COALESCE(da.source_column, el.source_column),
-       'NODE_ID_LANDS_ON_TABLE', MIN(bc.record_schema || '.' || bc.record_table), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       'NODE_ID_LANDS_ON_TABLE', MIN(bc.record_schema || '.' || bc.record_table), 'occurrence-builds'
   FROM graphitron_occurrence_node_id_slot_record sr
   JOIN graphitron_occurrence_built_class bc
     ON bc.graph_name = sr.graph_name AND bc.coordinate = sr.parent_coordinate
@@ -274,8 +268,7 @@ UNION ALL
 -- the record build does not place either yet.
 SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
        CASE WHEN f.list_depth > 0 THEN 'BUILD_NODE_ID_LIST_UNSUPPORTED' ELSE 'BUILD_NODE_ID_SEVERAL_TYPES_UNSUPPORTED' END,
-       CAST(NULL AS VARCHAR), 'occurrence-builds',
-       CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR), 'occurrence-builds'
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_built_class bc
     ON bc.graph_name = o.graph_name AND bc.coordinate = o.parent_coordinate AND bc.record_table IS NOT NULL

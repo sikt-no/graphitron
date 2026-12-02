@@ -8,8 +8,7 @@ SELECT DISTINCT el.graph_name,
        el.source_column,
        'SERVICE_DISCRIMINATED_OBJECT_PATH_UNSUPPORTED' AS code,
        CAST(NULL AS VARCHAR) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM (SELECT DISTINCT p.graph_name, p.participant_type, p.base_source_name, p.base_schema, p.base_name
           FROM graphitron_occurrence_participant p
           JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -38,8 +37,7 @@ SELECT DISTINCT el.graph_name,
        el.source_column,
        'SCALAR_PATH' AS code,
        CAST(NULL AS VARCHAR) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM (SELECT DISTINCT p.graph_name, p.participant_type, p.base_source_name, p.base_schema, p.base_name
           FROM graphitron_occurrence_participant p
           JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -77,8 +75,7 @@ SELECT DISTINCT c.graph_name,
        el.source_column,
        'SERVICE_ARGUMENT_PATH_UNSUPPORTED' AS code,
        CAST(NULL AS VARCHAR) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_occurrence_call_parameter c
   JOIN graphitron_occurrence_call_method m
     ON m.graph_name = c.graph_name AND m.coordinate = c.coordinate AND m.call = c.call AND m.call_kind = 'SERVICE'
@@ -131,8 +128,7 @@ SELECT el.graph_name,
        el.source_column,
        'GENERATED_SCALAR_COLUMN_NOT_TEXT' AS code,
        MIN(sc.binding_type) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_occurrence_column c
   JOIN graphitron_occurrence o
     ON o.graph_name = c.graph_name AND o.coordinate = c.coordinate AND o.kind = 'FIELD'
@@ -158,8 +154,7 @@ SELECT el.graph_name,
        el.source_column,
        'SESSION_PROJECTION_PATH_UNSUPPORTED' AS code,
        MIN(p.participant_type) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM graphitron_occurrence_participant p
   JOIN graphitron_tabletype_session ts ON ts.graph_name = p.graph_name AND ts.type_name = p.participant_type
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate

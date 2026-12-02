@@ -6,7 +6,7 @@
 -- Either beside typeName: is the conflict of the two claims, not this.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
        'NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED' AS code, 'typeId without keyColumns' AS detail,
-       'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'binding-claims' AS stage
   FROM graphitron_ast_foreign_node_id_entry n
  WHERE n.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_ast_foreign_node_id_keycolumn_entry e
                     WHERE e.graph_name = n.graph_name AND e.source_name = n.source_name
@@ -14,7 +14,7 @@ SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
 UNION ALL
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_FOREIGN_ARGUMENTS_UNPAIRED' AS code, 'keyColumns without typeId' AS detail,
-       'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'binding-claims' AS stage
   FROM graphitron_directive_application da
   JOIN graphql_ast_applied_argument_entry ar
     ON ar.graph_name = da.graph_name AND ar.source_name = da.source_name
@@ -30,7 +30,7 @@ UNION ALL
 -- @nodeId, the detail the node type carrying it.
 SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        'NODE_ID_FOREIGN_TYPE_ID_LOCAL' AS code, MIN(nd.type_name) AS detail,
-       'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'binding-claims' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
@@ -49,7 +49,7 @@ SELECT cl.graph_name, da.source_name, da.source_line, da.source_column,
        CASE WHEN e.element_kind <> 'FIELD' THEN 'not an output field'
             WHEN r.coordinate IS NOT NULL THEN 'beside @reference'
             ELSE 'not on a @table type' END AS detail,
-       'binding-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'binding-claims' AS stage
   FROM graphitron_binding_claim cl
   JOIN graphitron_directive_application da
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate

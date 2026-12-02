@@ -7,8 +7,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_CONNECTION_UNSUPPORTED' AS code,
        CAST(NULL AS VARCHAR) AS detail,
-       'occurrence-producers' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-producers' AS stage
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_result r ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -25,8 +24,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_CHILD_POLYMORPHIC_UNSUPPORTED',
        CAST(NULL AS VARCHAR),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -48,8 +46,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_UNION_RETURN',
        CAST(NULL AS VARCHAR),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -66,8 +63,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_CHILD_VALIDATION_UNSUPPORTED',
        CAST(NULL AS VARCHAR),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -89,8 +85,7 @@ SELECT DISTINCT p.graph_name,
        el.source_column,
        'SERVICE_SEVERAL_OCCURRENCES_UNSUPPORTED',
        CAST(NULL AS VARCHAR),
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
@@ -113,8 +108,7 @@ SELECT DISTINCT p.graph_name,
        CASE WHEN mp.erased_class NOT IN ('java.util.Set', 'java.util.List', 'java.util.Collection', 'org.jooq.Result')
                  OR mp.erased_class = 'org.jooq.Result' AND REGEXP_LIKE(mp.element_class, '^org\.jooq\.(Record|Row)[0-9]+$')
             THEN 'keys' ELSE 'answer' END,
-       'occurrence-producers',
-       CAST(?2 AS TIMESTAMP)
+       'occurrence-producers'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate

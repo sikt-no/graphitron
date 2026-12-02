@@ -8,7 +8,7 @@
 -- every participant off the one shared row, so it is refused until a lift reading several tables is
 -- generated for a service.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
-       'SERVICE_DISCRIMINATED_OWN_TABLE_UNSUPPORTED' AS code, p.participant_type AS detail, 'occurrence-participants' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SERVICE_DISCRIMINATED_OWN_TABLE_UNSUPPORTED' AS code, p.participant_type AS detail, 'occurrence-participants' AS stage
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -31,7 +31,7 @@ UNION ALL
 -- fetcher, a LOOKUP returning Node, tells its rows apart by the id's type id instead, and a
 -- @service by the records it returns, so neither is read once per participant table.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
-       'PARTICIPANTS_SHARE_A_TABLE', p.participant_type, 'occurrence-participants', CAST(?2 AS TIMESTAMP)
+       'PARTICIPANTS_SHARE_A_TABLE', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence_participant q
     ON q.graph_name = p.graph_name AND q.coordinate = p.coordinate
@@ -54,7 +54,7 @@ UNION ALL
 -- fields PARTICIPANTS_SHARE_A_TABLE judges, at the root and below, and not where a discriminator tells
 -- the participants apart on a shared table, which keys them by that table.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
-       'PARTICIPANT_WITHOUT_PRIMARY_KEY', p.participant_type, 'occurrence-participants', CAST(?2 AS TIMESTAMP)
+       'PARTICIPANT_WITHOUT_PRIMARY_KEY', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -80,7 +80,7 @@ UNION ALL
 -- has none at, this arm where the later participant's key is the longer and the next where the
 -- earlier one's is.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
-       'PARTICIPANT_KEYS_DIFFER_IN_ARITY', p.participant_type, 'occurrence-participants', CAST(?2 AS TIMESTAMP)
+       'PARTICIPANT_KEYS_DIFFER_IN_ARITY', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence_participant q
     ON q.graph_name = p.graph_name AND q.coordinate = p.coordinate
@@ -111,7 +111,7 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
                       AND dp.recognized_by = 'DISCRIMINATOR')
 UNION ALL
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
-       'PARTICIPANT_KEYS_DIFFER_IN_ARITY', p.participant_type, 'occurrence-participants', CAST(?2 AS TIMESTAMP)
+       'PARTICIPANT_KEYS_DIFFER_IN_ARITY', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence_participant q
     ON q.graph_name = p.graph_name AND q.coordinate = p.coordinate
@@ -150,7 +150,7 @@ UNION ALL
 -- naming each participant whose key column at a position differs from a participant before it by
 -- name, on the fields the arity arms judge; keys of different numbers of columns are theirs alone.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
-       'PARTICIPANT_KEYS_DIFFER_IN_TYPE', p.participant_type, 'occurrence-participants', CAST(?2 AS TIMESTAMP)
+       'PARTICIPANT_KEYS_DIFFER_IN_TYPE', p.participant_type, 'occurrence-participants'
   FROM graphitron_occurrence_participant p
   JOIN graphitron_occurrence_participant q
     ON q.graph_name = p.graph_name AND q.coordinate = p.coordinate

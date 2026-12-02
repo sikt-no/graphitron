@@ -9,8 +9,7 @@
 -- @orderBy and a connection's page arguments, are taken by it; the ones expansion mints are written
 -- nowhere and so are not reached.
 SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
-       'ARGUMENT_UNBOUND' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-tenants' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'ARGUMENT_UNBOUND' AS code, CAST(NULL AS VARCHAR) AS detail, 'occurrence-tenants' AS stage
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence po ON po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
   JOIN graphitron_occurrence_producer p
@@ -45,7 +44,7 @@ UNION ALL
 -- Reported once, at the outermost such field: its parent has something under it taken. A field
 -- whose input object is built into a class or a record is judged member by member, MEMBER_UNKNOWN's.
 SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
-       'ARGUMENT_UNBOUND', CAST(NULL AS VARCHAR), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       'ARGUMENT_UNBOUND', CAST(NULL AS VARCHAR), 'occurrence-tenants'
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence a ON a.graph_name = o.graph_name AND a.coordinate = o.argument_coordinate
   JOIN graphitron_occurrence_producer p
@@ -95,7 +94,7 @@ UNION ALL
 -- taken. A slot whose input object is built into a class or record is judged member by member,
 -- MEMBER_UNKNOWN's.
 SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
-       'ARGUMENT_UNBOUND', CAST(NULL AS VARCHAR), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       'ARGUMENT_UNBOUND', CAST(NULL AS VARCHAR), 'occurrence-tenants'
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_overridden ov ON ov.graph_name = o.graph_name AND ov.coordinate = o.coordinate
   JOIN graphql_ast_element_entry el
@@ -129,7 +128,7 @@ UNION ALL
 -- GROUPING_LIST's, and an input object closing a cycle INPUT_CYCLE_EXPANDED's. Here, where the taken
 -- fact is written; at the input field, the detail the class.
 SELECT o.graph_name, el.source_name, el.source_line, el.source_column,
-       'MEMBER_UNKNOWN', MIN(pr.class_name), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       'MEMBER_UNKNOWN', MIN(pr.class_name), 'occurrence-tenants'
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type

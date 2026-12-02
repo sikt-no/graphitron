@@ -85,8 +85,7 @@ SELECT da.graph_name,
        da.source_column,
        'FILTER_CONDITION_PATHS_DIVERGE' AS code,
        MIN(d.table_schema || '.' || d.table_name || ': ' || d.one_type || ', ' || d.other_type) AS detail,
-       'occurrence-bindings' AS stage,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'occurrence-bindings' AS stage
   FROM diverging d
   JOIN graphitron_occurrence o ON o.graph_name = d.graph_name AND o.coordinate = d.coordinate
   JOIN graphitron_directive_application da

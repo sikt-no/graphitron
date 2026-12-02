@@ -112,10 +112,8 @@ public final class MacroExpansion {
     /**
      * Derives the graph's element anchors; see the class javadoc.
      *
-     * <p>{@code touchedAt} is the reading's own instant, stamped on the entry defects this stage
-     * raises and the thing their sweep tells readings apart by; the relations it stages carry none.
-     * It is the caller's rather than this method's, on every gatherer's terms: two readings sharing
-     * one could not tell each other's rows apart, so what the second stopped finding would stay.
+     * <p>{@code touchedAt} is the reading's own instant, which the stage's relations and its entry
+     * defects, all staged, no longer carry.
      */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         // The carriers first, since every minted arm and the authored fields read them.
@@ -190,7 +188,7 @@ public final class MacroExpansion {
             GRAPHITRON_TYPE_ARRIVAL.ARRIVAL_CLASS);
         connectionShape(dsl, graphName, touchedAt);
         // Last, the defects judging what was just written.
-        EntryDefects.derive(dsl, graphName, touchedAt, EntryDefects.MACRO_EXPANSION);
+        EntryDefects.derive(dsl, graphName, EntryDefects.MACRO_EXPANSION);
     }
 
     /**
@@ -216,7 +214,7 @@ public final class MacroExpansion {
      */
     public static void directives(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         applications(dsl, graphName);
-        EntryDefects.derive(dsl, graphName, touchedAt, EntryDefects.DIRECTIVE_APPLICATIONS);
+        EntryDefects.derive(dsl, graphName, EntryDefects.DIRECTIVE_APPLICATIONS);
     }
 
     /**

@@ -32,7 +32,7 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
             WHEN p.kind = 'ROUTINE' THEN 'ROUTINE_WRITE_TENANT_SCOPED'
             WHEN p.kind IN ('SELECT', 'LOOKUP') THEN 'UNROUTED_ROOT_READ'
             ELSE 'UNROUTED_SERVICE_CALL' END AS code,
-       CAST(NULL AS VARCHAR) AS detail, 'occurrence-routes' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'occurrence-routes' AS stage
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN store_graph_tenant_column t ON t.graph_name = p.graph_name
@@ -61,7 +61,7 @@ UNION ALL
 -- with a key fanning out by the parent row's tenant, at the field: routing it by that row's tenant
 -- waits on a nesting start being stated per occurrence, so it is refused until then (Alf, 2026-11-15).
 SELECT DISTINCT sc.graph_name, d.source_name, d.source_line, d.source_column,
-       'TENANT_FAN_OUT_NESTED_UNSUPPORTED', CAST(NULL AS VARCHAR), 'occurrence-routes', CAST(?2 AS TIMESTAMP)
+       'TENANT_FAN_OUT_NESTED_UNSUPPORTED', CAST(NULL AS VARCHAR), 'occurrence-routes'
   -- The column pairs the path's first step joins on, whatever kind of key it rode: one landing on
   -- the tenant column of a table it scopes, from a table none scopes.
   FROM graphitron_join_path_step_column sc
@@ -81,7 +81,7 @@ UNION ALL
 -- A child @service of a graph with a tenant column routed by its parent row's tenant, at the field: a
 -- frame grouping its parents by the tenant each names is not emitted yet, so it is refused until then.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
-       'SERVICE_TENANT_FAN_OUT_UNSUPPORTED', CAST(NULL AS VARCHAR), 'occurrence-routes', CAST(?2 AS TIMESTAMP)
+       'SERVICE_TENANT_FAN_OUT_UNSUPPORTED', CAST(NULL AS VARCHAR), 'occurrence-routes'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_connection c
     ON c.graph_name = p.graph_name AND c.coordinate = p.coordinate AND c.outcome = 'ROUTED'
@@ -99,7 +99,7 @@ UNION ALL
 -- them, which is called once and fans out over nothing, nor for a statement whose path starts at a
 -- @routine, a database routine's SQL being nothing graphitron runs once per tenant.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
-       'UNROUTED_CHILD', CAST(NULL AS VARCHAR), 'occurrence-routes', CAST(?2 AS TIMESTAMP)
+       'UNROUTED_CHILD', CAST(NULL AS VARCHAR), 'occurrence-routes'
   FROM graphitron_occurrence_producer p
   JOIN store_graph_tenant_column t ON t.graph_name = p.graph_name
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
@@ -126,7 +126,7 @@ UNION ALL
 -- default tenant (Alf, 2026-11-17), whatever the call's arguments name, so nothing routes by the
 -- value. The detail is the global table.
 SELECT DISTINCT sa.graph_name, m.source_name, m.source_line, m.source_column, 'TENANT_ROUTES_NOTHING',
-       pr.table_name, 'occurrence-routes', CAST(?2 AS TIMESTAMP)
+       pr.table_name, 'occurrence-routes'
   FROM graphitron_occurrence_tenant_slot_authored sa
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = sa.graph_name AND p.coordinate = sa.producer_coordinate AND p.start = 'ROOT'
@@ -157,7 +157,7 @@ UNION ALL
 -- A tenant named in a build with no tenant column, at the @tenant or the $tenant pair: no call is
 -- routed by a tenant there, so the value decides nothing.
 SELECT DISTINCT n.graph_name, n.source_name, n.source_line, n.source_column, 'TENANT_ROUTES_NOTHING',
-       CAST(NULL AS VARCHAR), 'occurrence-routes', CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR), 'occurrence-routes'
   FROM (SELECT da.graph_name, da.source_name, da.source_line, da.source_column
           FROM graphql_directive_application da
          WHERE da.graph_name = ?1 AND da.directive_name = 'tenant'
@@ -177,7 +177,7 @@ UNION ALL
 -- stage column: a COLUMN_UNRESOLVED another stage raises, a sort key's at occurrence-orderings or a
 -- record input field's at occurrence-depth-defects, is not, and draws this code beside it.
 SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
-       'GENERATED_SCALAR_UNDECODED', CAST(NULL AS VARCHAR), 'occurrence-routes', CAST(?2 AS TIMESTAMP)
+       'GENERATED_SCALAR_UNDECODED', CAST(NULL AS VARCHAR), 'occurrence-routes'
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_input_type it ON it.graph_name = o.graph_name AND it.coordinate = o.coordinate
   JOIN graphitron_scalar_class sc
@@ -235,8 +235,8 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                       AND s.step_coordinate <> s.coordinate)
    -- No ARGUMENT_UNBOUND, COLUMN_UNRESOLVED or MEMBER_UNKNOWN occurrence-tenants stored at the
    -- occurrence or a step above it, at the step's declaration or at the @field written on it, the
-   -- positions those codes are raised at. Only the rows this reading marked: the gatherer sweeps
-   -- graphitron_entry_defect after its last stage, so an earlier reading's row may still stand here.
+   -- positions those codes are raised at, which occurrence-tenants has staged, pruned and merged by
+   -- the time this rule runs.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
                      JOIN graphitron_occurrence so ON so.graph_name = s.graph_name AND so.coordinate = s.step_coordinate
                      JOIN graphql_ast_element_entry se
@@ -244,7 +244,7 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                      JOIN graphitron_entry_defect d
                        ON d.graph_name = se.graph_name AND d.source_name = se.source_name
                       AND d.source_line = se.source_line AND d.source_column = se.source_column
-                      AND d.stage = 'occurrence-tenants' AND d.touched_at = ?2
+                      AND d.graph_name = ?1 AND d.stage = 'occurrence-tenants'
                       AND d.code IN ('ARGUMENT_UNBOUND', 'COLUMN_UNRESOLVED', 'MEMBER_UNKNOWN')
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
@@ -255,6 +255,6 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                      JOIN graphitron_entry_defect d
                        ON d.graph_name = da.graph_name AND d.source_name = da.source_name
                       AND d.source_line = da.source_line AND d.source_column = da.source_column
-                      AND d.stage = 'occurrence-tenants' AND d.touched_at = ?2
+                      AND d.graph_name = ?1 AND d.stage = 'occurrence-tenants'
                       AND d.code IN ('ARGUMENT_UNBOUND', 'COLUMN_UNRESOLVED', 'MEMBER_UNKNOWN')
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)

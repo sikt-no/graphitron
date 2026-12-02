@@ -89,7 +89,7 @@ whole (graph_name, coordinate, binder) AS (
 -- decodes and checks: an argument or input field of one bound any other way, at its declaration. The
 -- detail is the kind of binder, the first where several bind it.
 SELECT j.graph_name, j.source_name, j.source_line, j.source_column, 'GENERATED_SCALAR_BOUND_WHOLE' AS code,
-       MIN(w.binder) AS detail, 'occurrence-tenants' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       MIN(w.binder) AS detail, 'occurrence-tenants' AS stage
   FROM judged j
   JOIN whole w ON w.graph_name = j.graph_name AND w.coordinate = j.coordinate
  WHERE j.graph_name = ?1
@@ -99,7 +99,7 @@ UNION ALL
 -- object's above it, at its declaration: each element would be decoded and checked on its own,
 -- which is not supported yet. The detail is the scalar.
 SELECT g.graph_name, g.source_name, g.source_line, g.source_column, 'GENERATED_SCALAR_LIST_UNSUPPORTED',
-       MIN(g.type_name), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       MIN(g.type_name), 'occurrence-tenants'
   FROM generated g
  WHERE g.graph_name = ?1
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
@@ -110,7 +110,7 @@ UNION ALL
 -- string: a @condition's, or a @routine's that is no mutation root's write. The detail is the
 -- directive.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'GENERATED_SCALAR_SITE_UNSUPPORTED',
-       MIN(d.directive_name), 'occurrence-tenants', CAST(?2 AS TIMESTAMP)
+       MIN(d.directive_name), 'occurrence-tenants'
   FROM deferred_site d
  WHERE d.graph_name = ?1
  GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column

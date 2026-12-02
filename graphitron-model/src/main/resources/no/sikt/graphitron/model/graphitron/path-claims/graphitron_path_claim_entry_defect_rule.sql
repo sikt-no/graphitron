@@ -48,7 +48,7 @@ claim_conflict (graph_name, coordinate, code) AS (
 -- last table, so neither has a table to be missing; a path ending on a @routine lands on its
 -- function's derived table, which needs none. The detail is the target type.
 SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
-       'REFERENCE_WITHOUT_TARGET_TABLE' AS code, c.target_type AS detail, 'path-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'REFERENCE_WITHOUT_TARGET_TABLE' AS code, c.target_type AS detail, 'path-claims' AS stage
   FROM graphitron_join_path_claim c
   JOIN graphitron_field f
     ON f.graph_name = c.graph_name AND f.coordinate = c.element_coordinate
@@ -89,14 +89,14 @@ UNION ALL
 -- A @routine naming a routine more than one schema declares with a generated call, at the @routine:
 -- nothing says which it calls. The detail is the name as written.
 SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'ROUTINE_AMBIGUOUS' AS code, r.routine_ref AS detail,
-       'path-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'path-claims' AS stage
   FROM graphitron_ast_routine_entry r
  WHERE r.graph_name = ?1 AND (1 < (SELECT COUNT(*) FROM graphitron_path_element_routine pe
              WHERE pe.graph_name = r.graph_name AND pe.source_name = r.source_name
                AND pe.source_line = r.source_line AND pe.source_column = r.source_column))
 UNION ALL
 -- Two claims a field cannot hold together, at the field's own declaration.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST(NULL AS VARCHAR) AS detail, 'path-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST(NULL AS VARCHAR) AS detail, 'path-claims' AS stage
   FROM claim_conflict x
   JOIN graphitron_field f ON f.graph_name = x.graph_name AND f.coordinate = x.coordinate
   JOIN graphql_ast_field_definition_entry d
@@ -105,7 +105,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST
 UNION ALL
 -- Two claims a type cannot hold together, at its base declaration: an extension adds to the type
 -- it extends, and the author fixes the type where it is declared.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST(NULL AS VARCHAR) AS detail, 'path-claims' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST(NULL AS VARCHAR) AS detail, 'path-claims' AS stage
   FROM claim_conflict x
   JOIN graphql_ast_type_declaration_entry d
     ON d.graph_name = x.graph_name AND d.name = x.coordinate AND NOT d.is_extension

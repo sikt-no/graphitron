@@ -43,6 +43,6 @@ public final class AssertTypes {
         RuleText.prune(dsl, a, aKey, noCondition(), graph);
         RuleText.merge(dsl, a, aKey, aKey, aColumns, graph);
         RuleText.merge(dsl, n, nKey, nKey, nColumns, graph);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.ASSERT_TYPES);
+        EntryDefects.derive(dsl, graph, EntryDefects.ASSERT_TYPES);
     }
 }

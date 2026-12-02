@@ -25,7 +25,7 @@ public final class Vouchers {
 
     private Vouchers() {}
 
-    /** Writes the graph's voucher components and both markers' vouched-for fields, then its defects marked with {@code readAt}. */
+    /** Writes the graph's voucher components and both markers' vouched-for fields, then stages its defects. */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime readAt) {
         var c = GRAPHITRON_VOUCHER_COMPONENT;
         dsl.deleteFrom(c).where(c.GRAPH_NAME.eq(graphName)).execute();
@@ -45,7 +45,6 @@ public final class Vouchers {
             List.of(a.GRAPH_NAME, a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN, a.POSITION, a.TYPE_NAME,
                 a.FIELD_NAME),
             "graphitron", "vouchers", "graphitron_accept_vouched_for_rule", graphName);
-        EntryDefects.derive(dsl, graphName, readAt, EntryDefects.VOUCHERS);
-        EntryDefects.derive(dsl, graphName, readAt, EntryDefects.VOUCHER_FIELDS);
+        EntryDefects.derive(dsl, graphName, EntryDefects.VOUCHERS, EntryDefects.VOUCHER_FIELDS);
     }
 }

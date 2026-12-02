@@ -58,6 +58,6 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
 -- Each string one of whose entries a rule above refuses, once per code; the entries are
 -- graphitron_argmapping_landing_entry_defect_pair_rule's rows, written under it.
 SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
-       CAST(NULL AS VARCHAR) AS detail, 'argmapping-landings' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'argmapping-landings' AS stage
   FROM pair_defect d
  WHERE d.graph_name = ?1

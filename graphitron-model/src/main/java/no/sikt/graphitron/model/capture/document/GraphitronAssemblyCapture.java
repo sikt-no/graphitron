@@ -103,7 +103,7 @@ public final class GraphitronAssemblyCapture {
         // the verdicts it wrote, placed at the @node or @table the author edits.
         new AnchorStage("node-legacy-key-shapes", NodeLegacyKeyShapes.class, (dsl, graph, readAt) -> {
             NodeLegacyKeyShapes.derive(dsl, graph);
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.NODE_LEGACY_KEY_SHAPES);
+            EntryDefects.derive(dsl, graph, EntryDefects.NODE_LEGACY_KEY_SHAPES);
         }),
         // Each field's target type, over the population the generator emits.
         new AnchorStage("field-targets", GraphitronAssemblyCapture.class,
@@ -125,8 +125,8 @@ public final class GraphitronAssemblyCapture {
         new AnchorStage("spelled-tables", SpelledTables.class, (dsl, graph, readAt) -> {
             SpelledTables.derive(dsl, graph);
             // The defects a written table name's resolution judges, and an ambiguous one's candidates.
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.SPELLED_TABLES);
-            EntryDefectTables.derive(dsl, graph, readAt, EntryDefects.SPELLED_TABLES.stage());
+            EntryDefects.derive(dsl, graph, EntryDefects.SPELLED_TABLES);
+            EntryDefectTables.derive(dsl, graph, EntryDefects.SPELLED_TABLES.stage());
         }),
         // What each path element names, its spelling resolved against the catalog and classpath
         // once, keyed by the element.
@@ -144,7 +144,7 @@ public final class GraphitronAssemblyCapture {
         // occurrences just written; then a path that lands nowhere, and its entries.
         new AnchorStage("argmapping-landings", ArgMappingLandings.class, (dsl, graph, readAt) -> {
             ArgMappingLandings.derive(dsl, graph, readAt);
-            EntryDefects.derive(dsl, graph, readAt, EntryDefects.ARGMAPPING_LANDINGS);
+            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_LANDINGS);
             ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.LANDINGS,
                 EntryDefects.ARGMAPPING_LANDINGS.stage());
         }),
@@ -248,6 +248,6 @@ public final class GraphitronAssemblyCapture {
             List.of(many.GRAPH_NAME, many.TYPE_NAME, many.FIELD_NAME),
             noCondition(), "graphitron", "field-targets", "graphitron_field_many_rule", graph);
         // What the written orderings and lookup keys say wrong, judged by the targets just written.
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FIELD_TARGETS);
+        EntryDefects.derive(dsl, graph, EntryDefects.FIELD_TARGETS);
     }
 }

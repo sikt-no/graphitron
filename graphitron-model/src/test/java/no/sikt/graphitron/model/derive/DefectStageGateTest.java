@@ -26,7 +26,7 @@ import static org.jooq.impl.DSL.table;
 
 /**
  * A defect is raised by the stage holding its facts and keyed by it: nobody owns a code, so two stages
- * may raise one rule, and each stage writes and sweeps the rows it raised under its own name. Each
+ * may raise one rule, and each stage stages and prunes the rows it raised under its own name. Each
  * stage that raises defects does so from rule files of its own, whose rows name that stage, or from
  * a Java writer stating its stage beside its statement; every such stage declares the write; and every
  * code the vocabulary declares is raised by some stage.

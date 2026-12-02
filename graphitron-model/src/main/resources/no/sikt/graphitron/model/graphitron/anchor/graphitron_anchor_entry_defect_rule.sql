@@ -9,7 +9,7 @@
 -- nothing else. The interface also holds the type to an id field, so a node without one is a schema
 -- problem rather than a defect.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'NODE_WITHOUT_NODE_INTERFACE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_WITHOUT_NODE_INTERFACE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
   FROM graphql_directive_application n
  WHERE n.graph_name = ?1 AND (n.directive_name = 'node' AND n.ordinal = 0
    AND NOT EXISTS (SELECT 1 FROM graphql_implements_interface i
@@ -23,7 +23,7 @@ UNION ALL
 -- root operation type draws ROOT_OPERATION_TYPE_TABLE_BOUND alone. A type that also lacks the
 -- interface is both defects, each its own decision for the author.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'NODE_WITHOUT_TABLE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_WITHOUT_TABLE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
   FROM graphql_directive_application n
  WHERE n.graph_name = ?1 AND (n.directive_name = 'node' AND n.ordinal = 0
    AND NOT EXISTS (SELECT 1 FROM graphql_directive_application t
@@ -38,7 +38,7 @@ UNION ALL
 -- type's name, so a type named Mutation beside a schema definition binding none is not one. A type
 -- serving two operations is one row per application.
 SELECT a.graph_name, a.source_name, a.source_line, a.source_column,
-       'ROOT_OPERATION_TYPE_TABLE_BOUND' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ROOT_OPERATION_TYPE_TABLE_BOUND' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
   FROM graphql_directive_application a
  WHERE a.graph_name = ?1 AND (a.directive_name IN ('table', 'node') AND a.ordinal = 0
    AND a.source_name IS NOT NULL
@@ -48,7 +48,7 @@ UNION ALL
 -- A @scalarType reference ConstantReferenceGrammar cannot split into a class and a constant: no
 -- period, or nothing on one side of the last one. Reported with the reference as written.
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
-       'SCALAR_TYPE_REFERENCE_MALFORMED' AS code, e.scalar_ref AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SCALAR_TYPE_REFERENCE_MALFORMED' AS code, e.scalar_ref AS detail, 'anchor' AS stage
   FROM graphql_directive_application a
   JOIN graphitron_ast_scalar_type_entry e
     ON e.graph_name = a.graph_name AND e.source_name = a.source_name
@@ -60,7 +60,7 @@ UNION ALL
 -- build does not hand the generator, which is the walk's not-found and not-nameable cases at once.
 -- Only a reading that read something can say a class is absent, on the code-reference arm's terms.
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
-       'SCALAR_TYPE_CLASS_NOT_READ' AS code, e.scalar_ref_class_part AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SCALAR_TYPE_CLASS_NOT_READ' AS code, e.scalar_ref_class_part AS detail, 'anchor' AS stage
   FROM graphql_directive_application a
   JOIN graphitron_ast_scalar_type_entry e
     ON e.graph_name = a.graph_name AND e.source_name = a.source_name
@@ -76,7 +76,7 @@ UNION ALL
 -- static GraphQLScalarType, which code_scalar_constant is exactly: absent, not public static, or
 -- declared as some other type are one refusal, and the reference is what the author edits.
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
-       'SCALAR_TYPE_CONSTANT_NOT_FOUND' AS code, e.scalar_ref AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SCALAR_TYPE_CONSTANT_NOT_FOUND' AS code, e.scalar_ref AS detail, 'anchor' AS stage
   FROM graphql_directive_application a
   JOIN graphitron_ast_scalar_type_entry e
     ON e.graph_name = a.graph_name AND e.source_name = a.source_name
@@ -98,7 +98,7 @@ UNION ALL
 -- what is applied to it being written together, reaching the siblings through the parent position;
 -- the first is the anchor kept. The detail is the type.
 SELECT DISTINCT r.graph_name, r.source_name, r.source_line, r.source_column,
-       'REFERENCE_FOR_DUPLICATE_TYPE' AS code, r.participant_type_ref AS detail, 'anchor' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'REFERENCE_FOR_DUPLICATE_TYPE' AS code, r.participant_type_ref AS detail, 'anchor' AS stage
   FROM graphitron_ast_reference_for_entry r
   JOIN graphql_ast_entry e
     ON e.graph_name = r.graph_name AND e.source_name = r.source_name

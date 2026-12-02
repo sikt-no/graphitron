@@ -42,7 +42,7 @@ public final class OccurrenceOrderings {
     /** This stage, whose folder holds its rule files. */
     static final String STAGE = "occurrence-orderings";
 
-    /** Stages the stage's relations, then writes its defects, marked with this reading. */
+    /** Stages the stage's relations, then its defects. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         replace(dsl, GRAPHITRON_SORT_ENUM, "graphitron_sort_enum_rule", graph);
         replace(dsl, GRAPHITRON_ORDER_INPUT, "graphitron_order_input_rule", graph);
@@ -56,9 +56,7 @@ public final class OccurrenceOrderings {
         replace(dsl, GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN, "graphitron_occurrence_identifying_key_column_rule",
             graph);
         replace(dsl, GRAPHITRON_ORDER_COMPLETION, "graphitron_order_completion_rule", graph);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.ORDERINGS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.READ_ORDERS);
-        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.SORT_KEY_PATHS);
+        EntryDefects.derive(dsl, graph, EntryDefects.ORDERINGS, EntryDefects.READ_ORDERS, EntryDefects.SORT_KEY_PATHS);
     }
 
     /**

@@ -10,7 +10,7 @@ SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'CODE_REFERE
                                         AND p.method_name = m.method_name
                                         AND p.descriptor = m.descriptor) AS VARCHAR) || ' parameters'
             ELSE 'takes no table' END AS detail,
-       'code-references' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'code-references' AS stage
   FROM graphitron_code_reference r
   JOIN code_method m
     ON m.source_name = r.method_source_name AND m.class_name = r.method_class_name
@@ -21,7 +21,7 @@ SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'CODE_REFERE
                       AND x.method_name = m.method_name AND x.descriptor = m.descriptor))
 UNION ALL
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_SURFACES' AS code,
-       CAST(NULL AS VARCHAR) AS detail, 'code-references' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'code-references' AS stage
   FROM graphql_directive_application da
   JOIN graphitron_ast_order_entry oe
     ON oe.graph_name = da.graph_name AND oe.source_name = da.source_name
@@ -32,7 +32,7 @@ UNION ALL
 -- A @defaultOrder or @order whose one surface is an empty fields list: it names nothing to sort by,
 -- so the read it orders would emit no ORDER BY at all.
 SELECT da.graph_name, da.source_name, da.source_line, da.source_column, 'ORDER_FIELDS_EMPTY' AS code,
-       CAST(NULL AS VARCHAR) AS detail, 'code-references' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'code-references' AS stage
   FROM graphql_directive_application da
   JOIN graphitron_ast_order_entry oe
     ON oe.graph_name = da.graph_name AND oe.source_name = da.source_name
@@ -48,7 +48,7 @@ UNION ALL
 -- apart by the shape the decode decided.
 SELECT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
        CASE WHEN fe.shape = 'METHOD' THEN 'SORT_KEY_METHOD' ELSE 'ORDER_FIELD_SHAPE' END AS code,
-       CAST(NULL AS VARCHAR) AS detail, 'code-references' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'code-references' AS stage
   FROM graphitron_ast_order_field_entry fe
  WHERE fe.graph_name = ?1 AND (fe.shape IN ('MALFORMED', 'METHOD'))
 UNION ALL
@@ -68,7 +68,7 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
        CASE WHEN s.classes = 0 THEN 'CODE_REFERENCE_CLASS_NOT_READ'
             WHEN s.methods = 0 THEN 'CODE_REFERENCE_METHOD_NOT_FOUND'
             ELSE 'CODE_REFERENCE_METHOD_AMBIGUOUS' END AS code,
-       CASE WHEN s.classes = 0 THEN s.class_name ELSE s.class_name || '.' || s.method_name END AS detail, 'code-references' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CASE WHEN s.classes = 0 THEN s.class_name ELSE s.class_name || '.' || s.method_name END AS detail, 'code-references' AS stage
   FROM (SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
                c.type_name, c.field_name, c.class_name, c.named_method AS method_name, c.directive_name,
                (SELECT COUNT(*) FROM code_graph_class k
@@ -105,7 +105,7 @@ SELECT y.graph_name, y.source_name, y.source_line, y.source_column,
             WHEN y.statics > 1 THEN 'static modifier'
             WHEN y.results > 1 THEN 'return type'
             WHEN y.clauses > 1 THEN 'throws clause'
-            ELSE 'parameter ' || y.first_position END AS detail, 'code-references' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+            ELSE 'parameter ' || y.first_position END AS detail, 'code-references' AS stage
   FROM (SELECT x.graph_name, x.source_name, x.source_line, x.source_column,
                x.arities, x.statics, x.results,
                -- Two throws clauses disagree where an exception one overload declares is missing
@@ -167,7 +167,7 @@ UNION ALL
 -- an abstract class or an interface has none, and one taking anything but the jOOQ context is not
 -- buildable. The detail is the class.
 SELECT cr.graph_name, cr.source_name, cr.source_line, cr.source_column,
-       'SERVICE_HOLDER_UNBUILDABLE' AS code, cr.method_class_name AS detail, 'code-references' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SERVICE_HOLDER_UNBUILDABLE' AS code, cr.method_class_name AS detail, 'code-references' AS stage
   FROM graphitron_code_reference cr
   JOIN code_method m
     ON m.source_name = cr.method_source_name AND m.class_name = cr.method_class_name
@@ -189,7 +189,7 @@ UNION ALL
 -- read off graphitron_error_handler_source; a handler resolving to no class is judged nowhere. The
 -- detail is the class.
 SELECT DISTINCT hs.graph_name, el.source_name, el.source_line, el.source_column,
-       'ERROR_FIELD_UNREADABLE' AS code, hs.class_name AS detail, 'code-references' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ERROR_FIELD_UNREADABLE' AS code, hs.class_name AS detail, 'code-references' AS stage
   FROM graphitron_error_handler_source hs
   JOIN graphitron_ast_error_handler_entry h
     ON h.graph_name = hs.graph_name AND h.source_name = hs.source_name

@@ -26,7 +26,7 @@ WITH discriminate_member (graph_name, source_name, source_line, source_column, c
 -- graphitron_ast_node_keycolumn_entry under their own key rather than a list in this one. A type
 -- whose @table did not resolve has no binding to judge against and is that defect instead.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'NODE_KEY_COLUMN_UNRESOLVED' AS code, e.column_ref AS detail, 'table-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_KEY_COLUMN_UNRESOLVED' AS code, e.column_ref AS detail, 'table-types' AS stage
   FROM graphql_directive_application n
   JOIN graphitron_tabletype b ON b.graph_name = n.graph_name AND b.type_name = n.coordinate
   JOIN graphitron_ast_node_keycolumn_entry e
@@ -55,7 +55,7 @@ UNION ALL
 -- use is no row of sql_node_metadata, so such a table is judged here as well as warned about by
 -- NODE_METADATA_UNREADABLE. The detail is the table.
 SELECT n.graph_name, n.source_name, n.source_line, n.source_column,
-       'NODE_WITHOUT_KEY' AS code, b.table_name AS detail, 'table-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_WITHOUT_KEY' AS code, b.table_name AS detail, 'table-types' AS stage
   FROM graphql_directive_application n
   JOIN graphitron_tabletype b ON b.graph_name = n.graph_name AND b.type_name = n.coordinate
  WHERE n.graph_name = ?1 AND (n.directive_name = 'node' AND n.ordinal = 0
@@ -74,7 +74,7 @@ UNION ALL
 -- ids from the fallback tiers. Reported at each bound type's @table, on NODE_TYPE_ID_SHARED's terms,
 -- and saying that the attempt failed rather than how. The detail is the table.
 SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'NODE_METADATA_UNREADABLE' AS code, b.table_name AS detail, 'table-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_METADATA_UNREADABLE' AS code, b.table_name AS detail, 'table-types' AS stage
   FROM graphitron_tabletype b
   JOIN graphql_directive_application t
     ON t.graph_name = b.graph_name AND t.coordinate = b.type_name
@@ -89,7 +89,7 @@ UNION ALL
 -- would otherwise fail to decode at runtime. Reported at each bound type's @table. The detail is the
 -- table.
 SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
-       'NODE_LEGACY_METADATA_UNREADABLE' AS code, b.table_name AS detail, 'table-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_LEGACY_METADATA_UNREADABLE' AS code, b.table_name AS detail, 'table-types' AS stage
   FROM graphitron_tabletype b
   JOIN graphql_directive_application t
     ON t.graph_name = b.graph_name AND t.coordinate = b.type_name
@@ -102,7 +102,7 @@ UNION ALL
 -- A @discriminate's per-member defects, one at the @discriminate whichever members it names; the
 -- members are graphitron_entry_defect_member's.
 SELECT DISTINCT m.graph_name, m.source_name, m.source_line, m.source_column, m.code,
-       CAST(NULL AS VARCHAR) AS detail, 'table-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS detail, 'table-types' AS stage
   FROM discriminate_member m
  WHERE m.graph_name = ?1
 UNION ALL
@@ -111,7 +111,7 @@ UNION ALL
 -- the name written.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
        CASE WHEN tt.type_name IS NULL THEN 'DISCRIMINATE_WITHOUT_TABLE' ELSE 'DISCRIMINATE_UNKNOWN_COLUMN' END AS code,
-       CASE WHEN tt.type_name IS NULL THEN CAST(NULL AS VARCHAR) ELSE d.on_column END AS detail, 'table-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       CASE WHEN tt.type_name IS NULL THEN CAST(NULL AS VARCHAR) ELSE d.on_column END AS detail, 'table-types' AS stage
   FROM graphitron_ast_discriminate_entry d
   JOIN graphql_directive_application da
     ON da.graph_name = d.graph_name AND da.source_name = d.source_name
@@ -126,7 +126,7 @@ UNION ALL
 -- A @discriminator value that is not among the literals of the enum its container's column binds,
 -- the detail being the database enum type, whose literals are sql_enum_binding_literal's.
 SELECT DISTINCT v.graph_name, v.source_name, v.source_line, v.source_column, 'DISCRIMINATOR_NOT_IN_DOMAIN' AS code,
-       eb.type_name AS detail, 'table-types' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at
+       eb.type_name AS detail, 'table-types' AS stage
   FROM graphitron_ast_discriminator_entry v
   JOIN graphql_directive_application va
     ON va.graph_name = v.graph_name AND va.source_name = v.source_name
