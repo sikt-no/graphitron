@@ -46,8 +46,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_MANY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.val;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The stages that resolve: the tail of the graphitron anchor, what graphitron makes of the store
@@ -227,33 +226,25 @@ public final class GraphitronAssemblyCapture {
      * Each field's target type, over the population the generator emits rather than over the
      * document, which is {@code graphitron_field} and the reason the anchor above it is derived
      * first: the connection's item, with the connection as its wrapper, where the field's named
-     * type is a connection, and the named type itself otherwise. The rule is the view beside the
-     * target; stored because a reader joins on the target's name and wants an index on that column.
+     * type is a connection, and the named type itself otherwise, staged from the stage's rule;
+     * stored because a reader joins on the target's name and wants an index on that column.
      *
      * <p>The rule unwraps a connection through {@code graphitron_connection} and its edge, which
      * macro expansion wrote beside the types.
      */
     public static void targets(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+        // Staged parent before child, so a coordinate this reading no longer names takes its
+        // field_many row with it by the cascade; a field the author removed goes the same way.
         var target = GRAPHITRON_FIELD_TARGET;
-        RuleText.write(dsl, target, target.getPrimaryKey().getFields(),
+        RuleText.stage(dsl, target, target.getPrimaryKey().getFields(),
             List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME, target.TARGET_TYPE_NAME,
-                target.WRAPPER_TYPE_NAME, target.SINGLE_VALUED, target.TOUCHED_AT),
-            "graphitron", "field-targets", "graphitron_field_target_rule", graph, touchedAt);
-        // The coordinates this reading no longer names, which an upsert cannot find: there is no
-        // incoming row to match. A field the author removed goes through the cascade instead.
-        dsl.deleteFrom(target)
-            .where(target.GRAPH_NAME.eq(graph))
-            .and(target.TOUCHED_AT.ne(touchedAt))
-            .execute();
+                target.WRAPPER_TYPE_NAME, target.SINGLE_VALUED),
+            noCondition(), "graphitron", "field-targets", "graphitron_field_target_rule", graph);
         // Which of them return many, off the targets just written and the fields' own wrappers.
         var many = GRAPHITRON_FIELD_MANY;
-        RuleText.write(dsl, many, List.of(many.GRAPH_NAME, many.TYPE_NAME, many.FIELD_NAME),
-            List.of(many.GRAPH_NAME, many.TYPE_NAME, many.FIELD_NAME, many.TOUCHED_AT),
-            "graphitron", "field-targets", "graphitron_field_many_rule", graph, touchedAt);
-        dsl.deleteFrom(many)
-            .where(many.GRAPH_NAME.eq(graph))
-            .and(many.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        RuleText.stage(dsl, many, List.of(many.GRAPH_NAME, many.TYPE_NAME, many.FIELD_NAME),
+            List.of(many.GRAPH_NAME, many.TYPE_NAME, many.FIELD_NAME),
+            noCondition(), "graphitron", "field-targets", "graphitron_field_many_rule", graph);
         // What the written orderings and lookup keys say wrong, judged by the targets just written.
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FIELD_TARGETS);
     }

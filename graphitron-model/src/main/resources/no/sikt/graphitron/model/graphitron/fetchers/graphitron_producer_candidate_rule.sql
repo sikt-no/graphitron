@@ -4,12 +4,6 @@
 -- path-claims raises; @lookupKey with a root @routine is deferred and has no row either. Below the
 -- root a @routine is a path step and no claim, so a split child with @lookupKey beside one is a
 -- LOOKUP candidate, deferred by path-claims all the same.
--- Which kind of producer each field would be if anything reached it, the candidates
--- graphitron_producer_candidate stores: its one claim where it has exactly one, and otherwise what
--- its position and its target make it. A field with two claims is no candidate here and a defect
--- path-claims raises; @lookupKey with a root @routine is deferred and has no row either. Below the
--- root a @routine is a path step and no claim, so a split child with @lookupKey beside one is a
--- LOOKUP candidate, deferred by path-claims all the same.
 WITH claim_count (graph_name, type_name, field_name, claims, kind) AS (
   SELECT f.graph_name, f.type_name, f.field_name, COUNT(DISTINCT c.kind), MIN(c.kind)
     FROM graphitron_claim c
@@ -50,7 +44,7 @@ root (graph_name, type_name, operation) AS (
 SELECT graph_name,
        type_name,
        field_name,
-       kind, CAST(?2 AS TIMESTAMP) AS touched_at
+       kind
   FROM claim_count
  WHERE claim_count.graph_name = ?1 AND (claims = 1
    -- An upsert is claimed and refused at its entry, so it runs nothing yet, and a write whose verb
@@ -60,7 +54,7 @@ UNION ALL
 SELECT graph_name,
        type_name,
        field_name,
-       kind, CAST(?2 AS TIMESTAMP) AS touched_at
+       kind
   FROM (
     SELECT f.graph_name, f.type_name, f.field_name,
            CASE

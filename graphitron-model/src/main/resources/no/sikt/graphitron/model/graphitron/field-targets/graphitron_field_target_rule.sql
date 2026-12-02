@@ -5,7 +5,7 @@ SELECT f.graph_name,
        CASE WHEN ed.item_type_name IS NOT NULL THEN f.named_type END AS wrapper_type_name,
        CASE WHEN nt.kind IS NULL THEN CAST(NULL AS BOOLEAN)
             WHEN NOT (f.is_list OR ed.item_type_name IS NOT NULL) OR nt.kind IN ('SCALAR', 'ENUM')
-            THEN TRUE ELSE FALSE END AS single_valued, CAST(?2 AS TIMESTAMP) AS touched_at
+            THEN TRUE ELSE FALSE END AS single_valued
   FROM graphitron_field f
   LEFT JOIN graphitron_connection cn
     ON cn.graph_name = f.graph_name AND cn.type_name = f.named_type

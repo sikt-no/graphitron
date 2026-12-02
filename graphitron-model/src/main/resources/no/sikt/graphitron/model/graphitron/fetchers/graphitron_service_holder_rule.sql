@@ -5,7 +5,7 @@ SELECT s.graph_name,
        s.field_name,
        b.source_name AS constructor_source_name,
        b.class_name AS constructor_class_name,
-       b.descriptor AS constructor_descriptor, CAST(?2 AS TIMESTAMP) AS touched_at
+       b.descriptor AS constructor_descriptor
   FROM graphitron_producer_service s
   JOIN code_method m
     ON m.source_name = s.method_source_name AND m.class_name = s.method_class_name

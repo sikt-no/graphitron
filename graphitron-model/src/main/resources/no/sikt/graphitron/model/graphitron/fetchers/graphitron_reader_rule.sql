@@ -9,7 +9,7 @@ SELECT f.graph_name,
                          AND d.directive_name = 'externalField') THEN 'EXPRESSION'
          WHEN tt.kind IN ('SCALAR', 'ENUM') THEN 'COLUMN'
          ELSE 'NESTED'
-       END AS reads, CAST(?2 AS TIMESTAMP) AS touched_at
+       END AS reads
   FROM graphitron_field f
   JOIN graphitron_result r
     ON r.graph_name = f.graph_name AND r.type_name = f.type_name

@@ -17,8 +17,8 @@ import static org.jooq.impl.DSL.val;
  *
  * <p>A field nothing reaches is one nothing in the schema leads to (Alf, 2026-11-19): its type is no
  * root and no field of a reached type returns it, itself or as a member of a union or interface it
- * returns. That is a fact of the types, stated here before the results flow, so the producer rule,
- * the result rule and the prune in {@link Fetchers} read it rather than the results' progress.
+ * returns. That is a fact of the types, stated here before the results flow, so the producers
+ * {@link Fetchers} stages and the result rule read it rather than the results' progress.
  *
  * <p>{@code graphitron_type_schema_reach_rule} is one round of it, and this merges the round until it
  * changes nothing, as {@link Results} does. A view cannot state the fixpoint, and H2 evaluates a

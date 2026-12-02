@@ -4326,7 +4326,6 @@ CREATE TABLE graphitron_field_target (
   target_type_name  VARCHAR NOT NULL,
   wrapper_type_name VARCHAR,
   single_valued     BOOLEAN,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name)
     REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE
@@ -4342,13 +4341,11 @@ COMMENT ON COLUMN graphitron_field_target.field_name IS 'the field whose target 
 COMMENT ON COLUMN graphitron_field_target.target_type_name IS 'the target type''s name, unwrapped. A name and never a binding, so a reader joins graphitron_tabletype, graphitron_type_member or graphql_type on it according to what it needs to know';
 COMMENT ON COLUMN graphitron_field_target.wrapper_type_name IS 'the connection type the target was unwrapped from, which is the field''s named type; null where the field returns its target directly. List and non-null wrapping are cardinality rather than a wrapper, and stay on graphitron_field';
 COMMENT ON COLUMN graphitron_field_target.single_valued IS 'whether the field reads one row: TRUE where it is no list and returns no connection, or its type is a scalar or an enum; null where its named type is none the graph has. Which way a key from a table to itself is ridden turns on it, away from its declaring table for one row and toward it for many';
-COMMENT ON COLUMN graphitron_field_target.touched_at IS 'when the reading that derived this row ran. The reading finishes by deleting this graph''s rows carrying a different instant, which are the coordinates a rewriting moved off; a field the author removed takes its row with it through the cascade above, so the two together are what let a second reading of one store land on the first''s rows rather than meeting them on the key';
 
 CREATE TABLE graphitron_field_many (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
   field_name VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name)
     REFERENCES graphitron_field_target (graph_name, type_name, field_name) ON DELETE CASCADE
@@ -4357,7 +4354,6 @@ COMMENT ON TABLE graphitron_field_many IS 'A field that returns many of its targ
 COMMENT ON COLUMN graphitron_field_many.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_field_many.type_name IS 'the type declaring the field';
 COMMENT ON COLUMN graphitron_field_many.field_name IS 'the field; with the two columns above the grain, a reference into graphitron_field_target, so a field whose target goes takes this row with it';
-COMMENT ON COLUMN graphitron_field_many.touched_at IS 'when the reading that last wrote this row ran; swept per graph after the step upserts';
 
 CREATE TABLE graphitron_occurrence (
   graph_name             VARCHAR   NOT NULL,
@@ -4640,7 +4636,6 @@ CREATE TABLE graphitron_fetcher (
   type_name  VARCHAR   NOT NULL,
   field_name VARCHAR   NOT NULL,
   side       VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   UNIQUE (graph_name, type_name, field_name, side),
   FOREIGN KEY (graph_name, type_name, field_name)
@@ -4652,7 +4647,6 @@ COMMENT ON COLUMN graphitron_fetcher.graph_name IS 'the owning graph''s partitio
 COMMENT ON COLUMN graphitron_fetcher.type_name IS 'the object type declaring the field';
 COMMENT ON COLUMN graphitron_fetcher.field_name IS 'the field; with the type, a graphitron_field key';
 COMMENT ON COLUMN graphitron_fetcher.side IS 'PRODUCER where resolving the field runs something, READER where it reads from a result another fetcher produced. The subtype tables key to it with the side pinned, so a field is stated on one side only';
-COMMENT ON COLUMN graphitron_fetcher.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote, which are the fields that stopped being fetched';
 
 CREATE TABLE graphitron_producer (
   graph_name VARCHAR   NOT NULL,
@@ -4660,7 +4654,6 @@ CREATE TABLE graphitron_producer (
   field_name VARCHAR   NOT NULL,
   side       VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   UNIQUE (graph_name, type_name, field_name, kind),
   FOREIGN KEY (graph_name, type_name, field_name, side)
@@ -4675,7 +4668,6 @@ COMMENT ON COLUMN graphitron_producer.type_name IS 'the object type declaring th
 COMMENT ON COLUMN graphitron_producer.field_name IS 'the field; with the type, a graphitron_fetcher key';
 COMMENT ON COLUMN graphitron_producer.side IS 'always PRODUCER, carried so the foreign key into graphitron_fetcher holds the side as well as the field';
 COMMENT ON COLUMN graphitron_producer.kind IS 'what the fetcher runs. SELECT, the rows a condition matches; LOOKUP, the rows for an ordered list of keys; COUNT and FACETS, aggregates over the statement of the producer whose connection they sit on; INSERT, UPDATE and DELETE, a write; ROUTINE, SQL around a database routine; SERVICE, a Java method. Neither the root the field sits on nor the type it produces is a column: the first is a join to graphql_root_operation and the second is graphitron_field_target';
-COMMENT ON COLUMN graphitron_producer.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- The producer each field would have if anything reached it, whether or not the schema does.
 -- graphitron_producer keeps the candidates on a type the schema reaches; the rest run nothing.
@@ -4684,7 +4676,6 @@ CREATE TABLE graphitron_producer_candidate (
   type_name  VARCHAR   NOT NULL,
   field_name VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name)
     REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE,
@@ -4696,7 +4687,6 @@ COMMENT ON COLUMN graphitron_producer_candidate.graph_name IS 'the owning graph'
 COMMENT ON COLUMN graphitron_producer_candidate.type_name IS 'the object type declaring the field';
 COMMENT ON COLUMN graphitron_producer_candidate.field_name IS 'the field; with the type, a graphitron_field key';
 COMMENT ON COLUMN graphitron_producer_candidate.kind IS 'what the fetcher would run, a graphitron_producer kind: SELECT, LOOKUP, COUNT, FACETS, INSERT, UPDATE, DELETE, ROUTINE or SERVICE';
-COMMENT ON COLUMN graphitron_producer_candidate.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- The kinds an element can claim, by the family a reader picks among them in.
 CREATE TABLE graphitron_claim_kind (
@@ -8062,7 +8052,6 @@ CREATE TABLE graphitron_reader (
   field_name VARCHAR   NOT NULL,
   side       VARCHAR   NOT NULL,
   reads      VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name, side)
     REFERENCES graphitron_fetcher (graph_name, type_name, field_name, side) ON DELETE CASCADE,
@@ -8075,14 +8064,12 @@ COMMENT ON COLUMN graphitron_reader.type_name IS 'the object type declaring the 
 COMMENT ON COLUMN graphitron_reader.field_name IS 'the field; with the type, a graphitron_fetcher key';
 COMMENT ON COLUMN graphitron_reader.side IS 'always READER, carried so the foreign key into graphitron_fetcher holds the side as well as the field';
 COMMENT ON COLUMN graphitron_reader.reads IS 'under a ROW: COLUMN, a column of the row; EXPRESSION, an @externalField projected into its statement; NESTED, a row nested in it, for an object target. Under an OBJECT: ACCESSOR, an outcome''s errors field among them, its type being a value its producer hands back. A node id''s encoding and an outcome are facts of the field and of the producer, graphitron_producer_outcome, not ways of reading';
-COMMENT ON COLUMN graphitron_reader.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_errors_field (
   graph_name     VARCHAR   NOT NULL,
   type_name      VARCHAR   NOT NULL,
   field_name     VARCHAR   NOT NULL,
   container_name VARCHAR   NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name)
     REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE
@@ -8092,7 +8079,6 @@ COMMENT ON COLUMN graphitron_errors_field.graph_name IS 'the owning graph''s par
 COMMENT ON COLUMN graphitron_errors_field.type_name IS 'the object type declaring the field';
 COMMENT ON COLUMN graphitron_errors_field.field_name IS 'the field; with the type, a graphitron_field key';
 COMMENT ON COLUMN graphitron_errors_field.container_name IS 'the type the list holds: a union or interface whose members are the @error types an error is matched to, or the one @error type itself';
-COMMENT ON COLUMN graphitron_errors_field.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_producer_outcome (
   graph_name        VARCHAR   NOT NULL,
@@ -8101,7 +8087,6 @@ CREATE TABLE graphitron_producer_outcome (
   kind              VARCHAR   NOT NULL,
   outcome_type_name VARCHAR   NOT NULL,
   errors_field_name VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name, kind)
     REFERENCES graphitron_producer (graph_name, type_name, field_name, kind) ON DELETE CASCADE,
@@ -8116,7 +8101,6 @@ COMMENT ON COLUMN graphitron_producer_outcome.field_name IS 'the field; with the
 COMMENT ON COLUMN graphitron_producer_outcome.kind IS 'the producer''s kind, carried so the foreign key holds the outcome to a producer that can hand one back';
 COMMENT ON COLUMN graphitron_producer_outcome.outcome_type_name IS 'the type the field returns, which holds the value on success and the errors on failure';
 COMMENT ON COLUMN graphitron_producer_outcome.errors_field_name IS 'the outcome type''s one errors field; with the outcome type, a graphitron_errors_field key';
-COMMENT ON COLUMN graphitron_producer_outcome.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_producer_routine (
   graph_name        VARCHAR   NOT NULL,
@@ -8129,7 +8113,6 @@ CREATE TABLE graphitron_producer_routine (
   routine_source_name VARCHAR NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   routine_name      VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name, kind)
     REFERENCES graphitron_producer (graph_name, type_name, field_name, kind) ON DELETE CASCADE,
@@ -8151,7 +8134,6 @@ COMMENT ON COLUMN graphitron_producer_routine.source_column IS 'the first @routi
 COMMENT ON COLUMN graphitron_producer_routine.routine_source_name IS 'the catalog the routine is read from; with the schema and the name, an sql_routine key';
 COMMENT ON COLUMN graphitron_producer_routine.table_schema IS 'the routine''s schema';
 COMMENT ON COLUMN graphitron_producer_routine.routine_name IS 'the routine, the one callable the written name resolves to';
-COMMENT ON COLUMN graphitron_producer_routine.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_join_path_claim (
   graph_name             VARCHAR   NOT NULL,
@@ -9435,7 +9417,6 @@ CREATE TABLE graphitron_producer_write (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name, kind)
     REFERENCES graphitron_producer (graph_name, type_name, field_name, kind) ON DELETE CASCADE,
@@ -9461,7 +9442,6 @@ COMMENT ON COLUMN graphitron_producer_write.source_column IS 'the @mutation''s s
 COMMENT ON COLUMN graphitron_producer_write.table_source_name IS 'the catalog the mutated table is read from; with the schema and the name, an sql_table key';
 COMMENT ON COLUMN graphitron_producer_write.table_schema IS 'the mutated table''s schema';
 COMMENT ON COLUMN graphitron_producer_write.table_name IS 'the mutated table. The table every table the write is read on agrees on: for an insert or an update the one the return''s @table names, directly or through the fields of the type it returns that re-read the written rows, and the one @mutation(table:) names. It is not the produced type, which is the field''s target: a delete mutates a table and produces ids';
-COMMENT ON COLUMN graphitron_producer_write.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- The leaves of an @outbox message: one row per payload key, by the source it reads, resolved against
 -- what the store holds. The mapping's own entries and the configured common payload's, merged.
@@ -9628,7 +9608,6 @@ CREATE TABLE graphitron_producer_service (
   method_class_name  VARCHAR   NOT NULL,
   method_name        VARCHAR   NOT NULL,
   method_descriptor  VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name, kind)
     REFERENCES graphitron_producer (graph_name, type_name, field_name, kind) ON DELETE CASCADE,
@@ -9653,7 +9632,6 @@ COMMENT ON COLUMN graphitron_producer_service.method_source_name IS 'the classpa
 COMMENT ON COLUMN graphitron_producer_service.method_class_name IS 'the class declaring the method';
 COMMENT ON COLUMN graphitron_producer_service.method_name IS 'the method';
 COMMENT ON COLUMN graphitron_producer_service.method_descriptor IS 'the method''s descriptor, which tells overloads apart';
-COMMENT ON COLUMN graphitron_producer_service.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_service_holder (
   graph_name              VARCHAR   NOT NULL,
@@ -9662,7 +9640,6 @@ CREATE TABLE graphitron_service_holder (
   constructor_source_name VARCHAR   NOT NULL,
   constructor_class_name  VARCHAR   NOT NULL,
   constructor_descriptor  VARCHAR   NOT NULL,
-  touched_at              TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   -- The service call it makes the object for, so a holder cannot outlive the call.
   FOREIGN KEY (graph_name, type_name, field_name)
@@ -9678,7 +9655,6 @@ COMMENT ON COLUMN graphitron_service_holder.field_name IS 'the field; with the t
 COMMENT ON COLUMN graphitron_service_holder.constructor_source_name IS 'the classpath entry the class was read from; with the class and the descriptor, a code_constructor key';
 COMMENT ON COLUMN graphitron_service_holder.constructor_class_name IS 'the class the constructor makes, the one declaring the method';
 COMMENT ON COLUMN graphitron_service_holder.constructor_descriptor IS 'the constructor''s descriptor; what fills each of its positions is the jOOQ context, read off code_constructor_parameter';
-COMMENT ON COLUMN graphitron_service_holder.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_binding (
   graph_name VARCHAR   NOT NULL,
@@ -17781,11 +17757,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_producer', 'graph-field', 'graphitron',
    'A field whose fetcher runs something, and what kind of thing it runs: one row per field.',
    'For example Query.films with nothing written is a SELECT, Mutation.addFilm @mutation(typeName: INSERT) an INSERT, and the totalCount of the connection a field returns a COUNT over that field''s statement.',
-   'The payload, the carrier and the error channel are facts about a producer, and each was restated by a relation that folded the producer away. Stated once here, at the field, from what was written and where; the rule is graphitron_producer''s rule, and the anchor inserts the candidates and deletes those on a type the schema does not reach.'),
+   'The payload, the carrier and the error channel are facts about a producer, and each was restated by a relation that folded the producer away. Stated once here, at the field, from what was written and where: the fetchers stage stages the candidates on a type the schema reaches.'),
   ('graphitron_producer_candidate', 'graph-field', 'graphitron',
    'The producer a field has wherever anything reaches it, and what kind of thing it runs: one row per field.',
    'For example Query.films with nothing written is a SELECT, and Query.rated in a schema whose query root is another type is a SERVICE candidate that nothing reaches, so it has no producer.',
-   'The producer a field has whether or not the schema reaches its type. Stored so the reachable producer rule reads a table rather than a view, and so the candidate rule is evaluated once per reading rather than once per read of the producer rule.'),
+   'The producer a field has whether or not the schema reaches its type. Stored so the producers are staged from a table, and the candidate rule is evaluated once per reading rather than once per read.'),
   ('graphitron_producer_write', 'graph-field', 'graphitron',
    'What a write producer writes: its @mutation application, the table it mutates and, for an identifying write, how many rows one input may match; one row per write whose table resolved.',
    'For example Mutation.dropFilms @mutation(typeName: DELETE, multiRow: true, table: "film") deletes from public.film, matching MANY.',
@@ -17825,7 +17801,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_type_schema_reach', 'expanded-type', 'graphitron',
    'A type the schema leads to from an entrance: one row per object, interface or union type an operation root or a resolvable federation entity is, or a field of a reached type returns, itself or as a union''s or interface''s member or the container of a reached member.',
    'For example under schema { query: Api } with Api.allFilms: [Film!]!, Api and Film are reached, and Query, which no field returns, is not.',
-   'Whether anything reaches a field is a fact of the schema, decided before the results flow (Alf, 2026-11-19): a field on a type nothing leads to has no producer and no fetcher. Stated once at type grain, so the producer rule, the result rule and the fetchers'' prune read one table rather than each restating the reach, and the result rounds gate on a stored fact rather than on their own progress. Filled in the graphitron anchor by merging graphitron_type_schema_reach''s rule until a round adds nothing.'),
+   'Whether anything reaches a field is a fact of the schema, decided before the results flow (Alf, 2026-11-19): a field on a type nothing leads to has no producer and no fetcher. Stated once at type grain, so the producers the fetchers stage and the result rule read one table rather than each restating the reach, and the result rounds gate on a stored fact rather than on their own progress. Filled in the graphitron anchor by merging graphitron_type_schema_reach''s rule until a round adds nothing.'),
   ('graphitron_reader', 'graph-field', 'graphitron',
    'A field whose fetcher reads from the result its parent holds, and how: one row per field.',
    'For example Film.title reads a COLUMN of film''s row, and a connection''s edges reads its page through an ACCESSOR.',
@@ -17849,7 +17825,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_field_many', 'graph-field', 'graphitron',
    'A field that returns many of its target: one row per field returning a list or a connection.',
    'For example films: [Film!]! and films: FilmsConnection are rows here, and film: Film is not.',
-   'Whether a field returns many is a fact of the field''s own declaration, its list wrapper and the connection it was unwrapped from, which sit in two relations; stated once at field grain, so the ordering and lookup rules join it rather than each spelling the disjunction, and a definition fact is not keyed on its use sites. Written by the field-targets step after the targets, marked and swept.'),
+   'Whether a field returns many is a fact of the field''s own declaration, its list wrapper and the connection it was unwrapped from, which sit in two relations; stated once at field grain, so the ordering and lookup rules join it rather than each spelling the disjunction, and a definition fact is not keyed on its use sites. Staged by the field-targets step after the targets.'),
   ('graphitron_field_target', 'graph-field', 'graphitron',
    'A field''s target type, unwrapped from a connection where the field returns one, with the connection beside it: one row per field.',
    'For example films: [Film!]! @asConnection has the target Film and the wrapper the macro minted, and title: String has the target String and no wrapper.',

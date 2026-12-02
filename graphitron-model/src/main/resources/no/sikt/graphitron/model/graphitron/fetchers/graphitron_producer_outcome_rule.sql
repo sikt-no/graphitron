@@ -1,15 +1,12 @@
 -- A producer that hands back a value, a service, a write or a routine, at a root or below one,
 -- returning a type with exactly one errors field. A type with two is a defect, and one with none is a
 -- plain object. An errors field on a type no such producer returns is read off the value like any other.
--- A producer that hands back a value, a service, a write or a routine, at a root or below one,
--- returning a type with exactly one errors field. A type with two is a defect, and one with none is a
--- plain object. An errors field on a type no such producer returns is read off the value like any other.
 SELECT p.graph_name,
        p.type_name,
        p.field_name,
        p.kind,
        ft.target_type_name AS outcome_type_name,
-       ef.field_name AS errors_field_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       ef.field_name AS errors_field_name
   FROM graphitron_producer p
   JOIN graphitron_field_target ft
     ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name

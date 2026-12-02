@@ -1,7 +1,5 @@
 -- The routine a routine producer calls: its first @routine, in the order the field writes them,
 -- resolved by the spelling to the one callable the catalog holds under it.
--- The routine a routine producer calls: its first @routine, in the order the field writes them,
--- resolved by the spelling to the one callable the catalog holds under it.
 SELECT p.graph_name,
        p.type_name,
        p.field_name,
@@ -11,7 +9,7 @@ SELECT p.graph_name,
        er.source_column,
        er.routine_source_name,
        er.table_schema,
-       er.routine_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       er.routine_name
   FROM graphitron_producer p
   JOIN graphitron_field f
     ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name

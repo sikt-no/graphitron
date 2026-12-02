@@ -3,11 +3,6 @@
 -- @table names, directly or through the fields of the type it returns that re-read the written rows,
 -- however many; and the table @mutation(table:) names. Where they disagree there is no row, and
 -- WRITE_TABLES_DISAGREE is the defect; where a spelling is ambiguous it is not a table it is read on.
--- The write a mutation-root field runs and the table it mutates, by the generator's precedence:
--- the table every table it is read on agrees on: for an insert or an update, the table the return's
--- @table names, directly or through the fields of the type it returns that re-read the written rows,
--- however many; and the table @mutation(table:) names. Where they disagree there is no row, and
--- WRITE_TABLES_DISAGREE is the defect; where a spelling is ambiguous it is not a table it is read on.
 WITH write_application (graph_name, type_name, field_name, kind, matches,
                         source_name, source_line, source_column, table_ref) AS (
   SELECT p.graph_name, p.type_name, p.field_name, p.kind,
@@ -80,7 +75,7 @@ SELECT w.graph_name,
        w.source_column,
        a.table_source_name,
        a.table_schema,
-       a.table_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       a.table_name
   FROM write_application w
   JOIN agreed a
     ON a.graph_name = w.graph_name AND a.type_name = w.type_name AND a.field_name = w.field_name

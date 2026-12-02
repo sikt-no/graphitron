@@ -3,7 +3,7 @@
 -- at field grain rather than spelled again by each rule that asks it of a field or its occurrences.
 SELECT ft.graph_name,
        ft.type_name,
-       ft.field_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       ft.field_name
   FROM graphitron_field_target ft
   JOIN graphitron_field f
     ON f.graph_name = ft.graph_name AND f.type_name = ft.type_name AND f.field_name = ft.field_name
