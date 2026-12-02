@@ -242,6 +242,22 @@ or when a GraphQL error lies under the field's path. Fields commit
 independently of each other, in document order. A field that never touches the
 database opens no transaction. Query operations run in autocommit.
 
+Nested transactions are not flattened (Alf, 2026-12-02). A `transaction(...)` or
+`transactionResult(...)` opened while a transaction is open takes a savepoint, as
+jOOQ's default provider does: leaving it normally releases the savepoint, leaving
+it by an exception rolls back to the savepoint, and code that catches that
+exception carries on in a transaction that is still usable, with the nested
+writes undone and the outer ones kept. This holds inside the field's
+transaction, inside one a `transactionControl: SERVICE` service opens, and
+inside one a Query `@service` opens. The earlier rule, that nested scopes join
+the outermost transaction and a caught nested failure fails it, is withdrawn:
+it gave a service's nested `transactionResult` a different meaning on the owned
+path than everywhere else, and `transactionControl: SERVICE`, a per-field
+opt-out, removed the premise that there is none. Graphitron's own generated
+writes take no savepoint: inside an open transaction they run in it rather
+than opening one. Until the runtime is changed to match, the paragraph below
+describes what it still does.
+
 Inside the field there is one transaction and no savepoints. A `transaction(...)`
 or `transactionResult(...)` your `@service` opens joins the field's
 transaction, and Graphitron logs a warning naming the field and your calling
