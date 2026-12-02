@@ -197,6 +197,7 @@ class ArchitectureDocSymbolGuardTest {
 
         // schema: a GraphQL type from a worked example, not a Java type at all.
         exempt.put("FilmDetails", "schema: worked-example GraphQL type");
+        exempt.put("FilmSort", "schema: worked-example GraphQL sort enum");
         exempt.put("Foo", "schema: placeholder type in a worked example");
         exempt.put("Int", "schema: GraphQL built-in scalar");
         exempt.put("ExternalCodeReference", "schema: the directives schema's shared input type");
