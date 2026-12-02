@@ -3,53 +3,40 @@ package no.sikt.graphitron.model.capture.document;
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_LINK;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_LINK_IMPORT;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.val;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The writer of {@code graphitron_federation_link} and its imports: whether a graph opts in to
- * federation, and what its link imports, inserted from the two rules for one graph.
+ * federation, and what its link imports, staged from the two rules for one graph.
  *
  * <p>Two steps of the graphitron anchor, either side of the emitted population. The opt-in comes
  * first, the key mint reading it; the imports come after, being the authored ones plus what the mint
  * and the configuration apply. One relation for the two ways a graph opts in, the {@code @link} an
  * author writes and the one a {@code <schemaInput tag>} asks for, so a reader asks one question
- * rather than two. Marked and swept: each statement upserts on the reading's instant and the delete
- * after it takes what this reading no longer derives, an opt-in that goes taking its imports by
- * cascade.
+ * rather than two. Staged: a row the reading states again unchanged is not written, and an opt-in
+ * that goes takes its imports by cascade.
  */
 final class FederationLinks {
 
     private FederationLinks() {}
 
     /** Whether {@code graph} opts in, and how. */
-    static void link(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    static void link(DSLContext dsl, String graph) {
         var t = GRAPHITRON_FEDERATION_LINK;
-        RuleText.write(dsl, t, t.getPrimaryKey().getFields(),
-            List.of(t.GRAPH_NAME, t.ORIGIN, t.VERSION, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                t.TOUCHED_AT),
-            "graphitron", "federation-link", "graphitron_federation_link_rule", graph, touchedAt);
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph))
-            .and(t.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
+            List.of(t.GRAPH_NAME, t.ORIGIN, t.VERSION, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN),
+            noCondition(), "graphitron", "federation-link", "graphitron_federation_link_rule", graph);
     }
 
     /** What {@code graph}'s link imports, once the applications it adds to are anchored. */
-    static void imports(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    static void imports(DSLContext dsl, String graph) {
         var i = GRAPHITRON_FEDERATION_LINK_IMPORT;
-        RuleText.write(dsl, i, i.getPrimaryKey().getFields(),
-            List.of(i.GRAPH_NAME, i.ORDINAL, i.NAME, i.ALIAS, i.TOUCHED_AT),
-            "graphitron", "federation-imports", "graphitron_federation_link_import_rule", graph, touchedAt);
-
-        dsl.deleteFrom(i)
-            .where(i.GRAPH_NAME.eq(graph))
-            .and(i.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        RuleText.stage(dsl, i, i.getPrimaryKey().getFields(),
+            List.of(i.GRAPH_NAME, i.ORDINAL, i.NAME, i.ALIAS),
+            noCondition(), "graphitron", "federation-imports", "graphitron_federation_link_import_rule", graph);
     }
 }

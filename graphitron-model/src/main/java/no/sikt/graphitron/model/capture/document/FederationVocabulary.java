@@ -26,10 +26,10 @@ import static org.jooq.impl.DSL.noCondition;
  *
  * <p>The last step of the graphitron-ast anchor, after the link's imports, since what a definition
  * is called depends on them and the imports on what the mint applied. Every graph gets its directives,
- * a graph with no link its written ones alone. The arguments and the types are staged, written only
- * where they changed; the definitions and the directives are marked and swept per graph on the
- * reading's instant. The federation types are elements like any other, of origin {@code FEDERATION}
- * in {@code graphitron_element} and {@code graphitron_type}, with a subtype of their own,
+ * a graph with no link its written ones alone. The definitions, the directives, their arguments and
+ * the types are staged, each written only where it changed. The federation types are elements like
+ * any other, of origin {@code FEDERATION} in {@code graphitron_element} and {@code graphitron_type},
+ * with a subtype of their own,
  * {@code graphitron_type_federation}: this step stages, deletes and merges that slice, and
  * {@link MacroExpansion} its own. A name an author or the mint holds stays theirs: this step leaves
  * it out, and where an author has just declared one this slice held, the expansion's stage, running
@@ -40,35 +40,34 @@ final class FederationVocabulary {
     private FederationVocabulary() {}
 
     static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        definitions(dsl, graph, touchedAt);
-        directives(dsl, graph, touchedAt);
+        definitions(dsl, graph);
+        directives(dsl, graph);
         arguments(dsl, graph);
         types(dsl, graph);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FEDERATION_VOCABULARY);
     }
 
-    private static void definitions(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    /**
+     * The definitions, staged and never updated in place: a local name is unique in the graph, and an
+     * import alias handed on gives a local name to another definition, which an update on the name
+     * would meet as a conflict. So a row whose columns the reading no longer states is deleted before
+     * the rows it states that are not there are inserted.
+     */
+    private static void definitions(DSLContext dsl, String graph) {
         var t = GRAPHITRON_FEDERATION_DEFINITION;
-        // Not upserted: a local name is unique in the graph, and an import alias handed on gives a
-        // local name to another definition, which an upsert on the name would meet as a conflict.
-        // So the rows the rule no longer states go first, then the rows it states that are not
-        // there; a row the rule still states is left as it is.
         List<Field<?>> stated = List.of(t.GRAPH_NAME, t.NAME, t.LOCAL_NAME, t.KIND, t.SOURCE_NAME, t.VERSION);
-        List<Field<?>> written = new java.util.ArrayList<>(stated);
-        written.add(t.TOUCHED_AT);
-        RuleText.sweep(dsl, t, stated, noCondition(), "graphitron", "federation-vocabulary",
-            "graphitron_federation_definition_rule", graph, touchedAt);
-        RuleText.add(dsl, t, stated, written, "graphitron", "federation-vocabulary",
-            "graphitron_federation_definition_rule", graph, touchedAt);
+        RuleText.fill(dsl, t, t.getPrimaryKey().getFields(), stated, "graphitron", "federation-vocabulary",
+            "graphitron_federation_definition_rule", graph);
+        RuleText.prune(dsl, t, stated, noCondition(), graph);
+        RuleText.merge(dsl, t, t.getPrimaryKey().getFields(), stated, stated, graph);
     }
 
-    private static void directives(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    /** The directives, staged: one the graph stopped declaring takes its arguments by cascade. */
+    private static void directives(DSLContext dsl, String graph) {
         var t = GRAPHITRON_DIRECTIVE;
-        RuleText.write(dsl, t, t.getPrimaryKey().getFields(),
-            List.of(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ORIGIN, t.REPEATABLE, t.DESCRIPTION, t.TOUCHED_AT),
-            "graphitron", "federation-vocabulary", "graphitron_directive_rule", graph, touchedAt);
-        // A directive the graph stopped declaring takes its arguments by cascade.
-        dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
+        RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
+            List.of(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ORIGIN, t.REPEATABLE, t.DESCRIPTION),
+            noCondition(), "graphitron", "federation-vocabulary", "graphitron_directive_rule", graph);
     }
 
     /**

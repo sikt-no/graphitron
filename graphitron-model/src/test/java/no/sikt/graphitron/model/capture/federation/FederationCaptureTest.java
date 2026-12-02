@@ -94,14 +94,13 @@ class FederationCaptureTest {
                 .values(source, "v2.10", "@dropped", "reason", 0, "String", "String", false, false, FIRST)
                 .execute();
             var link = GRAPHITRON_FEDERATION_LINK;
-            dsl.insertInto(link, link.GRAPH_NAME, link.ORIGIN, link.VERSION, link.TOUCHED_AT)
-                .values("g", "CONFIGURED", "v2.10", FIRST)
+            dsl.insertInto(link, link.GRAPH_NAME, link.ORIGIN, link.VERSION)
+                .values("g", "CONFIGURED", "v2.10")
                 .execute();
             var g = GRAPHITRON_FEDERATION_DEFINITION;
-            dsl.insertInto(g, g.GRAPH_NAME, g.NAME, g.LOCAL_NAME, g.KIND, g.SOURCE_NAME, g.VERSION,
-                    g.TOUCHED_AT)
-                .values("g", "@key", "@key", "DIRECTIVE", source, "v2.10", FIRST)
-                .values("g", "@dropped", "@dropped", "DIRECTIVE", source, "v2.10", FIRST)
+            dsl.insertInto(g, g.GRAPH_NAME, g.NAME, g.LOCAL_NAME, g.KIND, g.SOURCE_NAME, g.VERSION)
+                .values("g", "@key", "@key", "DIRECTIVE", source, "v2.10")
+                .values("g", "@dropped", "@dropped", "DIRECTIVE", source, "v2.10")
                 .execute();
 
             FederationCapture.gather(dsl, "g", "sha256:b", "v2.10", SECOND);

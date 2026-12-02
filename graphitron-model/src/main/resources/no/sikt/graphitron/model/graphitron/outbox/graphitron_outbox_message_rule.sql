@@ -18,8 +18,7 @@ SELECT a.graph_name,
        oc.coordinate AS occurrence_coordinate_ref,
        CASE WHEN COALESCE(e.outcome_ref, 'SUCCESS') = 'ERROR' THEN 'AFTER_FIELD'
             WHEN ps.owns_transactions THEN 'SERVICE_COMMIT'
-            ELSE 'FIELD_TRANSACTION' END AS written_in,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+            ELSE 'FIELD_TRANSACTION' END AS written_in
   FROM graphql_directive_application a
   JOIN graphql_field_element f ON f.graph_name = a.graph_name AND f.coordinate = a.coordinate
   JOIN graphitron_ast_outbox_entry e

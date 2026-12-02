@@ -42,7 +42,7 @@ SELECT x.graph_name,
        x.table_name,
        x.type_column,
        x.payload_column,
-       CASE WHEN x.payload_type IN ('ORG.JOOQ.JSON', 'ORG.JOOQ.JSONB') THEN 'JSON' ELSE 'TEXT' END AS payload_kind, CAST(?2 AS TIMESTAMP) AS touched_at
+       CASE WHEN x.payload_type IN ('ORG.JOOQ.JSON', 'ORG.JOOQ.JSONB') THEN 'JSON' ELSE 'TEXT' END AS payload_kind
   FROM roles x
  WHERE x.graph_name = ?1 AND (x.type_column IS NOT NULL AND x.payload_column IS NOT NULL
    AND x.payload_type IN ('ORG.JOOQ.JSON', 'ORG.JOOQ.JSONB', 'JAVA.LANG.STRING')

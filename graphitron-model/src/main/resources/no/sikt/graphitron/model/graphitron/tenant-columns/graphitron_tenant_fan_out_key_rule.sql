@@ -30,7 +30,7 @@ SELECT graph_name,
        table_name AS constraint_table,
        constraint_name,
        CASE WHEN key_tenant IS NULL THEN TRUE ELSE FALSE END AS parent_on_key_table,
-       CASE WHEN key_tenant IS NULL THEN key_column ELSE referenced_column END AS parent_column, CAST(?2 AS TIMESTAMP) AS touched_at
+       CASE WHEN key_tenant IS NULL THEN key_column ELSE referenced_column END AS parent_column
   FROM pair
  WHERE pair.graph_name = ?1 AND ((key_tenant IS NULL AND referenced_column = referenced_tenant)
     OR (referenced_tenant IS NULL AND key_column = key_tenant))

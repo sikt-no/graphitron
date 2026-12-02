@@ -25,9 +25,9 @@ extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", row
 
 # filmsOne's reference is written on line 8, filmsTwo's on line 9.
 extend schema @expectEquals(relation: "graphitron_code_reference", rows: """
-  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, method_name,    touched_at
-  Query.filmsOne, service,        0,       service, ROOT, 8,           54,            filmsByService, 1000000000
-  Query.filmsTwo, service,        0,       service, ROOT, 9,           54,            filmsByService, 1000000000
+  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, method_name
+  Query.filmsOne, service,        0,       service, ROOT, 8,           54,            filmsByService
+  Query.filmsTwo, service,        0,       service, ROOT, 9,           54,            filmsByService
   """)
 
 extend schema @tick(ms: 60000)
@@ -44,7 +44,7 @@ extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", row
 
 # Each field's reference has moved to the line the other's held.
 extend schema @expectEquals(relation: "graphitron_code_reference", rows: """
-  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, method_name,    touched_at
-  Query.filmsOne, service,        0,       service, ROOT, 9,           54,            filmsByService, 1000000060
-  Query.filmsTwo, service,        0,       service, ROOT, 8,           54,            filmsByService, 1000000060
+  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, method_name
+  Query.filmsOne, service,        0,       service, ROOT, 9,           54,            filmsByService
+  Query.filmsTwo, service,        0,       service, ROOT, 8,           54,            filmsByService
   """)

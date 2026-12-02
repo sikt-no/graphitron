@@ -34,7 +34,7 @@ SELECT graph_name,
        table_schema AS constraint_schema,
        table_name AS constraint_table,
        constraint_name,
-       TRUE AS fk_on_from, CAST(?2 AS TIMESTAMP) AS touched_at
+       TRUE AS fk_on_from
   FROM offered
  WHERE offered.graph_name = ?1 AND (NOT self OR single_valued)
 UNION ALL
@@ -46,6 +46,6 @@ SELECT graph_name,
        table_schema AS constraint_schema,
        table_name AS constraint_table,
        constraint_name,
-       FALSE AS fk_on_from, CAST(?2 AS TIMESTAMP) AS touched_at
+       FALSE AS fk_on_from
   FROM offered
  WHERE offered.graph_name = ?1 AND (NOT self OR NOT single_valued)

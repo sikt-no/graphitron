@@ -5,7 +5,7 @@ SELECT n.graph_name,
        n.type_name,
        tt.table_source_name,
        tt.table_schema,
-       tt.table_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       tt.table_name
   FROM graphitron_node n
   JOIN graphitron_tabletype tt ON tt.graph_name = n.graph_name AND tt.type_name = n.type_name
   JOIN graphitron_occurrence_binding b

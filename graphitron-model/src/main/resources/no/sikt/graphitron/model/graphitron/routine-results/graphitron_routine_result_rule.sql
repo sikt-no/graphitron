@@ -8,7 +8,7 @@ SELECT gf.graph_name,
        ft.target_type_name,
        fn.source_name AS table_source_name,
        fn.table_schema,
-       fn.table_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       fn.table_name
   FROM graphql_field gf
   JOIN graphitron_field_target ft
     ON ft.graph_name = gf.graph_name AND ft.type_name = gf.type_name AND ft.field_name = gf.field_name

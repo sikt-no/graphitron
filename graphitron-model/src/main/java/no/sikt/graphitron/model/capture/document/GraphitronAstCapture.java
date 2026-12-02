@@ -138,7 +138,7 @@ public final class GraphitronAstCapture {
     public static final List<AnchorStage> STAGES = Stream.concat(Stream.of(
         // The anchors, then the defects the documents and the gatherers ahead of this one decide alone.
         new AnchorStage("anchor", GraphitronAnchor.class, (dsl, graph, readAt) -> {
-            GraphitronAnchor.write(dsl, graph, readAt);
+            GraphitronAnchor.write(dsl, graph);
             EntryDefects.derive(dsl, graph, readAt, EntryDefects.ANCHOR);
             EntryDefects.derive(dsl, graph, readAt, EntryDefects.ROOT_FIELDS);
             EntryDefects.derive(dsl, graph, readAt, EntryDefects.DISCRIMINATORS);
@@ -186,15 +186,15 @@ public final class GraphitronAstCapture {
         }),
         new AnchorStage("nodes", Nodes.class, (dsl, graph, readAt) -> {
             Nodes.derive(dsl, graph);
-            NodeTables.write(dsl, graph, readAt);
-            NodeTables.sweep(dsl, graph, readAt);
+            NodeTables.write(dsl, graph);
             EntryDefects.derive(dsl, graph, readAt, EntryDefects.NODES);
         }),
         // Each voucher member's column and scalar and each claim's member, read over the tables and
         // nodes just written, with the issuing side's refusals.
         new AnchorStage("vouchers", Vouchers.class, Vouchers::derive),
         // Whether the graph opts in to federation, which the key mint below reads.
-        new AnchorStage("federation-link", FederationLinks.class, FederationLinks::link),
+        new AnchorStage("federation-link", FederationLinks.class,
+            (dsl, graph, readAt) -> FederationLinks.link(dsl, graph)),
         // The keys federation's rules mint, from the nodes and the link just written, ahead of the
         // emitted population whose minted applications render them.
         new AnchorStage("minted-keys", MintedKeys.class, MintedKeys::derive),
@@ -202,7 +202,8 @@ public final class GraphitronAstCapture {
         // nodes and the keys just written.
         new AnchorStage("directive-applications", MacroExpansion.class, MacroExpansion::directives),
         // What the link imports, which is what the author wrote plus what was just applied.
-        new AnchorStage("federation-imports", FederationLinks.class, FederationLinks::imports),
+        new AnchorStage("federation-imports", FederationLinks.class,
+            (dsl, graph, readAt) -> FederationLinks.imports(dsl, graph)),
         // And the vocabulary the composed schema has, which those imports name.
         new AnchorStage("federation-vocabulary", FederationVocabulary.class,
             FederationVocabulary::derive)),

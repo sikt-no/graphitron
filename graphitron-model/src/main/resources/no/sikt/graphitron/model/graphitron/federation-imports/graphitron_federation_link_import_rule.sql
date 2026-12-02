@@ -30,7 +30,7 @@ added (graph_name, name) AS (
 SELECT graph_name,
        ordinal,
        name,
-       alias, CAST(?2 AS TIMESTAMP) AS touched_at
+       alias
   FROM authored
  WHERE authored.graph_name = ?1
 UNION ALL
@@ -39,6 +39,6 @@ SELECT d.graph_name,
        CAST(COALESCE((SELECT MAX(w.ordinal) + 1 FROM authored w WHERE w.graph_name = d.graph_name), 0)
             + (SELECT COUNT(*) FROM added e WHERE e.graph_name = d.graph_name AND e.name < d.name) AS INT) AS ordinal,
        d.name,
-       CAST(NULL AS VARCHAR) AS alias, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS alias
   FROM added d
  WHERE d.graph_name = ?1

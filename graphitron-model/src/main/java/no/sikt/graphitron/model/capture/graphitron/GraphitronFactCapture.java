@@ -370,7 +370,7 @@ public final class GraphitronFactCapture {
      *
      * <p>Writes, not mentions. A relation this class only {@link FactSink#claim}s a coordinate in
      * is written by somebody else: {@link no.sikt.graphitron.model.capture.document.GraphitronAnchor}
-     * owns the one claimed here, sweeps it by instant, and runs ahead of the decode, so listing it
+     * owns the one claimed here, stages it, and runs ahead of the decode, so listing it
      * here would empty rows the pass had already written and the relation would read as though the
      * corpus never declared the directive.
      */

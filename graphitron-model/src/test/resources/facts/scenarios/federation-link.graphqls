@@ -14,8 +14,8 @@ extend schema @expectEquals(relation: "graphitron_ast_federation_link_entry", ro
   """)
 
 extend schema @expectEquals(relation: "graphitron_federation_link", rows: """
-  origin,   version, touched_at
-  AUTHORED, v2.10,   1000000000
+  origin,   version
+  AUTHORED, v2.10
   """)
 
 # Each application is a row, told apart by where it was written, the one importing nothing included.
@@ -38,9 +38,9 @@ extend schema @expectEquals(relation: "graphitron_ast_compose_directive_entry", 
   """)
 
 extend schema @expectEquals(relation: "graphitron_federation_link_import", rows: """
-  ordinal, name,       alias,                touched_at
-  0,       @key,       ,                     1000000000
-  1,       @shareable, @federatedShareable,  1000000000
+  ordinal, name,       alias
+  0,       @key,
+  1,       @shareable, @federatedShareable
   """)
 
 extend schema @tick(ms: 60000)
@@ -49,13 +49,13 @@ extend schema @withFacts(docs: [
   {path: "shapes/federation-link/a-t60", as: "federation-link.a"}])
 
 extend schema @expectEquals(relation: "graphitron_federation_link", rows: """
-  origin,   version, touched_at
-  AUTHORED, v2.10,   1000000060
+  origin,   version
+  AUTHORED, v2.10
   """)
 
 extend schema @expectEquals(relation: "graphitron_federation_link_import", rows: """
-  ordinal, name, alias, touched_at
-  0,       @key,      , 1000000060
+  ordinal, name, alias
+  0,       @key,
   """)
 
 # The @composeDirective the author removed is swept.
@@ -97,13 +97,13 @@ extend schema @expectEquals(relation: "store_graph_schema_input", rows: """
   """)
 
 extend schema @expectEquals(relation: "graphitron_federation_link", rows: """
-  origin,     version, source_name, touched_at
-  CONFIGURED, v2.10,              , 1000000180
+  origin,     version, source_name
+  CONFIGURED, v2.10,
   """)
 
 extend schema @expectEquals(relation: "graphitron_federation_link_import", rows: """
-  ordinal, name, alias, touched_at
-  0,       @tag,      , 1000000180
+  ordinal, name, alias
+  0,       @tag,
   """)
 
 # An authored link under the same tag stands the configured one down, and the pass carries the
@@ -115,14 +115,14 @@ extend schema @withFacts(docs: [
   {path: "shapes/federation-link/a-t60", as: "federation-link.a"}])
 
 extend schema @expectEquals(relation: "graphitron_federation_link", rows: """
-  origin,   version, touched_at
-  AUTHORED, v2.10,   1000000240
+  origin,   version
+  AUTHORED, v2.10
   """)
 
 extend schema @expectEquals(relation: "graphitron_federation_link_import", rows: """
-  ordinal, name, alias, touched_at
-  0,       @key,      , 1000000240
-  1,       @tag,      , 1000000240
+  ordinal, name, alias
+  0,       @key,
+  1,       @tag,
   """)
 
 extend schema @assertEmpty(relation: "graphql_schema_problem")

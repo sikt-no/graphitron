@@ -21,10 +21,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ELEMENT_FIELD;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.count;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.max;
-import static org.jooq.impl.DSL.val;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.when;
 
 /**
@@ -46,8 +45,8 @@ import static org.jooq.impl.DSL.when;
  * <p>The method columns are set only for a settled resolution: the class is the one the graph
  * resolves the name to in {@code code_graph_class}, the first entry on its classpath declaring it,
  * and the count is per reference, so a name two overloads answer carries no method, which the entry
- * defects report. Marked and swept: the statement upserts on the reading's instant and the delete
- * after it takes the references this reading no longer derives.
+ * defects report. Staged: a reference the reading derives again unchanged is not written, and one
+ * it no longer derives goes.
  */
 final class GraphitronCodeReferences {
 
@@ -111,52 +110,30 @@ final class GraphitronCodeReferences {
         // declare and only overloads are left to count: one method is the resolution, none or two
         // leave the method columns NULL.
         var one = count(m.DESCRIPTOR).eq(1);
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.KIND,
-                t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TYPE_NAME, t.FIELD_NAME,
-                t.CLASS_NAME, t.NAMED_METHOD,
-                t.METHOD_SOURCE_NAME, t.METHOD_CLASS_NAME, t.METHOD_NAME, t.METHOD_DESCRIPTOR,
-                t.TOUCHED_AT)
-            .select(dsl.select(
-                    site.field(t.GRAPH_NAME), site.field(t.COORDINATE),
-                    site.field(t.DIRECTIVE_NAME), site.field(t.ORDINAL),
-                    site.field(t.OWNER), site.field(t.KIND),
-                    site.field(t.SOURCE_NAME), site.field(t.SOURCE_LINE),
-                    site.field(t.SOURCE_COLUMN), site.field(t.TYPE_NAME),
-                    site.field(t.FIELD_NAME), site.field(t.CLASS_NAME),
-                    site.field(t.NAMED_METHOD),
-                    when(one, max(m.SOURCE_NAME)), when(one, max(m.CLASS_NAME)),
-                    when(one, max(m.METHOD_NAME)), when(one, max(m.DESCRIPTOR)),
-                    val(touchedAt, t.TOUCHED_AT))
-                .from(site)
-                .leftJoin(k).on(k.GRAPH_NAME.eq(site.field(t.GRAPH_NAME)),
-                    k.CLASS_NAME.eq(site.field(t.CLASS_NAME)))
-                .leftJoin(m).on(m.SOURCE_NAME.eq(k.SOURCE_NAME), m.CLASS_NAME.eq(k.CLASS_NAME),
-                    m.METHOD_NAME.eq(site.field(t.NAMED_METHOD)))
-                .groupBy(site.fields()))
-            .onConflict(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER)
-            .doUpdate()
-            .set(t.KIND, excluded(t.KIND))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TYPE_NAME, excluded(t.TYPE_NAME))
-            .set(t.FIELD_NAME, excluded(t.FIELD_NAME))
-            .set(t.CLASS_NAME, excluded(t.CLASS_NAME))
-            .set(t.NAMED_METHOD, excluded(t.NAMED_METHOD))
-            .set(t.METHOD_SOURCE_NAME, excluded(t.METHOD_SOURCE_NAME))
-            .set(t.METHOD_CLASS_NAME, excluded(t.METHOD_CLASS_NAME))
-            .set(t.METHOD_NAME, excluded(t.METHOD_NAME))
-            .set(t.METHOD_DESCRIPTOR, excluded(t.METHOD_DESCRIPTOR))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        var columns = List.<Field<?>>of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.KIND,
+            t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TYPE_NAME, t.FIELD_NAME,
+            t.CLASS_NAME, t.NAMED_METHOD,
+            t.METHOD_SOURCE_NAME, t.METHOD_CLASS_NAME, t.METHOD_NAME, t.METHOD_DESCRIPTOR);
+        RuleText.fill(dsl, t, t.getPrimaryKey().getFields(), columns, dsl.select(
+                site.field(t.GRAPH_NAME), site.field(t.COORDINATE),
+                site.field(t.DIRECTIVE_NAME), site.field(t.ORDINAL),
+                site.field(t.OWNER), site.field(t.KIND),
+                site.field(t.SOURCE_NAME), site.field(t.SOURCE_LINE),
+                site.field(t.SOURCE_COLUMN), site.field(t.TYPE_NAME),
+                site.field(t.FIELD_NAME), site.field(t.CLASS_NAME),
+                site.field(t.NAMED_METHOD),
+                when(one, max(m.SOURCE_NAME)), when(one, max(m.CLASS_NAME)),
+                when(one, max(m.METHOD_NAME)), when(one, max(m.DESCRIPTOR)))
+            .from(site)
+            .leftJoin(k).on(k.GRAPH_NAME.eq(site.field(t.GRAPH_NAME)),
+                k.CLASS_NAME.eq(site.field(t.CLASS_NAME)))
+            .leftJoin(m).on(m.SOURCE_NAME.eq(k.SOURCE_NAME), m.CLASS_NAME.eq(k.CLASS_NAME),
+                m.METHOD_NAME.eq(site.field(t.NAMED_METHOD)))
+            .groupBy(site.fields()));
+        RuleText.prune(dsl, t, t.getPrimaryKey().getFields(), noCondition(), graph);
+        RuleText.merge(dsl, t, t.getPrimaryKey().getFields(), t.getPrimaryKey().getFields(), columns, graph);
 
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph))
-            .and(t.TOUCHED_AT.ne(touchedAt))
-            .execute();
-
-        handlerSources(dsl, graph, touchedAt);
+        handlerSources(dsl, graph);
 
         // Last, the stage's own codes: a reference resolving to no one method or to one its
         // directive cannot call, overloads disagreeing in shape, and a service holder nothing builds.
@@ -165,18 +142,14 @@ final class GraphitronCodeReferences {
 
     /**
      * The class backing each {@code @error} handler's fields, from its rule: a class the graph
-     * resolves, or graphql-java's contract. Marked by the reading and swept, so a handler whose class
-     * the graph no longer resolves loses its row.
+     * resolves, or graphql-java's contract. Staged, so a handler whose class the graph no longer
+     * resolves loses its row.
      */
-    private static void handlerSources(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static void handlerSources(DSLContext dsl, String graph) {
         var t = GRAPHITRON_ERROR_HANDLER_SOURCE;
-        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN),
+        RuleText.stage(dsl, t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN),
             List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.KIND, t.CLASS_NAME,
-                t.CLASS_SOURCE_NAME, t.TOUCHED_AT),
-            "graphitron", "code-references", "graphitron_error_handler_source_rule", graph, touchedAt);
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph))
-            .and(t.TOUCHED_AT.ne(touchedAt))
-            .execute();
+                t.CLASS_SOURCE_NAME),
+            noCondition(), "graphitron", "code-references", "graphitron_error_handler_source_rule", graph);
     }
 }

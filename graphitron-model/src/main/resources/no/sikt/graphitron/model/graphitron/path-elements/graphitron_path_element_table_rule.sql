@@ -6,7 +6,7 @@ SELECT t.graph_name,
        t.source_column,
        st.source_name AS table_source_name,
        st.table_schema,
-       st.table_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       st.table_name
   FROM graphitron_ast_reference_table_step_entry t
   JOIN store_graph_source m ON m.graph_name = t.graph_name
   JOIN sql_table st

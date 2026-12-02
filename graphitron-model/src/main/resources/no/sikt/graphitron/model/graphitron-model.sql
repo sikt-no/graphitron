@@ -3381,7 +3381,6 @@ CREATE TABLE graphitron_deprecated (
   graph_name VARCHAR NOT NULL,
   coordinate VARCHAR NOT NULL,
   reason     VARCHAR NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, coordinate) REFERENCES graphql_element (graph_name, coordinate)
@@ -3391,7 +3390,6 @@ COMMENT ON TABLE graphitron_deprecated IS 'This schema element is deprecated, an
 COMMENT ON COLUMN graphitron_deprecated.graph_name IS 'the owning graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN graphitron_deprecated.coordinate IS 'the element that was deprecated, in the specification''s grammar. No foreign key into graphql_element, and the reason is a producer rather than the model: that relation still has two writers, and the older one predates the two directive coordinate kinds, so a row here naming a retired directive would resolve under one producer and dangle under the other. The key becomes a reference the day the second writer goes. One relation rather than three, which is what a coordinate buys: this was a relation per shape of key, a directive under its name, an argument of one under two names, an input field under a type and a field, each carrying the same reason under a differently spelled key. A reader asking whether something is deprecated asks once and does not sort out which of three relations to ask';
 COMMENT ON COLUMN graphitron_deprecated.reason IS 'the replacement hint, as the author wrote it. Empty where the marker carried none, which is a marker without advice rather than no marker: absence of a row is what says a thing is not deprecated. Which of the two markers said so is not recorded and not asked. GraphQL forces them apart, the native marker being illegal on a directive definition, so a retired directive says so with a token in its description instead; unifying the two is what this family is for';
-COMMENT ON COLUMN graphitron_deprecated.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 
 CREATE TABLE graphitron_field_reference_entry (
   graph_name    VARCHAR NOT NULL,
@@ -5512,7 +5510,6 @@ CREATE TABLE graphitron_node_table (
   table_name        VARCHAR   NOT NULL,
   node_count        INT       NOT NULL,
   node_type_name    VARCHAR,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, table_source_name, table_schema, table_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (table_source_name, table_schema, table_name)
@@ -5529,7 +5526,6 @@ COMMENT ON COLUMN graphitron_node_table.table_schema IS 'the table''s schema as 
 COMMENT ON COLUMN graphitron_node_table.table_name IS 'the table''s own name; with the graph and the two columns above, the grain';
 COMMENT ON COLUMN graphitron_node_table.node_count IS 'how many of the graph''s nodes are bound to the table, at least one: a table no node is over has no row, so a reader asking for the one node over a table tells none from several by the row''s absence or this count';
 COMMENT ON COLUMN graphitron_node_table.node_type_name IS 'the node, where it is the only one over the table, and null where several are, so the one node over a table is a lookup rather than a count and a second probe for another node';
-COMMENT ON COLUMN graphitron_node_table.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- A @nodeId whose typeName: names an interface or union that is no node itself: an id of several
 -- node types, decoded per member. Stated once at the claim, which names the type, so the decode
@@ -6415,7 +6411,6 @@ CREATE TABLE graphitron_path_element_key (
   constraint_table       VARCHAR NOT NULL,
   constraint_name        VARCHAR NOT NULL,
   matched_by             VARCHAR NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column,
                constraint_source_name, constraint_schema, constraint_table, constraint_name),
   CHECK (matched_by IN ('SQL_NAME', 'JOOQ_NAME')),
@@ -6436,7 +6431,6 @@ COMMENT ON COLUMN graphitron_path_element_key.constraint_schema IS 'the SQL sche
 COMMENT ON COLUMN graphitron_path_element_key.constraint_table IS 'the table holding the key, the referencing side';
 COMMENT ON COLUMN graphitron_path_element_key.constraint_name IS 'the key''s SQL name. With the three columns before it, sql_referential_constraint''s key';
 COMMENT ON COLUMN graphitron_path_element_key.matched_by IS 'which name the written spelling matched: SQL_NAME, the key''s SQL name, or JOOQ_NAME, the generated Keys constant, which answers only where no SQL name in the graph''s catalogs does. The editor and the MCP server say which an author wrote';
-COMMENT ON COLUMN graphitron_path_element_key.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
 
 CREATE TABLE graphitron_path_element_primary_key (
   graph_name        VARCHAR NOT NULL,
@@ -6447,7 +6441,6 @@ CREATE TABLE graphitron_path_element_primary_key (
   table_schema      VARCHAR NOT NULL,
   table_name        VARCHAR NOT NULL,
   matched_by        VARCHAR NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column,
                table_source_name, table_schema, table_name),
   CHECK (matched_by IN ('SQL_NAME', 'JOOQ_NAME')),
@@ -6467,7 +6460,6 @@ COMMENT ON COLUMN graphitron_path_element_primary_key.table_source_name IS 'the 
 COMMENT ON COLUMN graphitron_path_element_primary_key.table_schema IS 'the SQL schema of that table';
 COMMENT ON COLUMN graphitron_path_element_primary_key.table_name IS 'the table whose primary key the element names. With the two columns before it, sql_primary_key''s key, which names the constraint';
 COMMENT ON COLUMN graphitron_path_element_primary_key.matched_by IS 'which name the written spelling matched: SQL_NAME, the key''s SQL name, or JOOQ_NAME, the generated Keys constant, which answers only where no primary key''s SQL name in the graph''s catalogs does. The editor and the MCP server say which an author wrote';
-COMMENT ON COLUMN graphitron_path_element_primary_key.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
 
 CREATE TABLE graphitron_path_element_table (
   graph_name        VARCHAR NOT NULL,
@@ -6477,7 +6469,6 @@ CREATE TABLE graphitron_path_element_table (
   table_source_name VARCHAR NOT NULL,
   table_schema      VARCHAR NOT NULL,
   table_name        VARCHAR NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column,
                table_source_name, table_schema, table_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
@@ -6494,7 +6485,6 @@ COMMENT ON COLUMN graphitron_path_element_table.source_column IS 'the element''s
 COMMENT ON COLUMN graphitron_path_element_table.table_source_name IS 'the named table''s catalog partition';
 COMMENT ON COLUMN graphitron_path_element_table.table_schema IS 'the named table''s SQL schema';
 COMMENT ON COLUMN graphitron_path_element_table.table_name IS 'the named table''s SQL name. With the two columns before it, sql_table''s key';
-COMMENT ON COLUMN graphitron_path_element_table.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
 
 CREATE TABLE graphitron_path_element_method (
   graph_name         VARCHAR NOT NULL,
@@ -6505,7 +6495,6 @@ CREATE TABLE graphitron_path_element_method (
   method_class_name  VARCHAR NOT NULL,
   method_name        VARCHAR NOT NULL,
   method_descriptor  VARCHAR NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column,
                method_source_name, method_class_name, method_name, method_descriptor),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
@@ -6523,7 +6512,6 @@ COMMENT ON COLUMN graphitron_path_element_method.method_source_name IS 'the clas
 COMMENT ON COLUMN graphitron_path_element_method.method_class_name IS 'the class declaring the method';
 COMMENT ON COLUMN graphitron_path_element_method.method_name IS 'the method';
 COMMENT ON COLUMN graphitron_path_element_method.method_descriptor IS 'the method''s descriptor, telling overloads apart. With the three columns before it, code_condition_method''s key';
-COMMENT ON COLUMN graphitron_path_element_method.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
 
 CREATE TABLE graphitron_path_element_routine (
   graph_name          VARCHAR NOT NULL,
@@ -6533,7 +6521,6 @@ CREATE TABLE graphitron_path_element_routine (
   routine_source_name VARCHAR NOT NULL,
   table_schema        VARCHAR NOT NULL,
   routine_name        VARCHAR NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column,
                routine_source_name, table_schema, routine_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
@@ -6550,7 +6537,6 @@ COMMENT ON COLUMN graphitron_path_element_routine.source_column IS 'the element'
 COMMENT ON COLUMN graphitron_path_element_routine.routine_source_name IS 'the named routine''s catalog partition';
 COMMENT ON COLUMN graphitron_path_element_routine.table_schema IS 'the named routine''s SQL schema';
 COMMENT ON COLUMN graphitron_path_element_routine.routine_name IS 'the named routine''s SQL name. With the two columns before it, sql_routine''s key, which the function''s row in sql_table shares';
-COMMENT ON COLUMN graphitron_path_element_routine.touched_at IS 'when the reading that last found this candidate ran: the mark the sweep reads, so a candidate no longer found goes';
 
 CREATE TABLE graphitron_routine_result (
   graph_name        VARCHAR NOT NULL,
@@ -6560,7 +6546,6 @@ CREATE TABLE graphitron_routine_result (
   table_source_name VARCHAR NOT NULL,
   table_schema      VARCHAR NOT NULL,
   table_name        VARCHAR NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name)
     REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE,
@@ -6577,7 +6562,6 @@ COMMENT ON COLUMN graphitron_routine_result.target_type_name IS 'the type the fi
 COMMENT ON COLUMN graphitron_routine_result.table_source_name IS 'the function''s catalog partition';
 COMMENT ON COLUMN graphitron_routine_result.table_schema IS 'the function''s SQL schema';
 COMMENT ON COLUMN graphitron_routine_result.table_name IS 'the function''s name: with the two columns before it, the key of its FUNCTION row in sql_table, which no type is bound to';
-COMMENT ON COLUMN graphitron_routine_result.touched_at IS 'when the reading that last found this row ran: the mark the sweep reads, so a field whose path no longer ends on a @routine goes';
 
 CREATE TABLE graphitron_defect_type (
   code      VARCHAR NOT NULL,
@@ -6711,7 +6695,6 @@ CREATE TABLE graphitron_federation_link (
   source_name   VARCHAR,
   source_line   INT,
   source_column INT,
-  touched_at    TIMESTAMP NOT NULL,
   -- A graph opts in to federation once, however it came to.
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -6731,14 +6714,12 @@ COMMENT ON COLUMN graphitron_federation_link.version IS 'the federation version 
 COMMENT ON COLUMN graphitron_federation_link.source_name IS 'the file holding the authored application; NULL on a configured link, which no document states';
 COMMENT ON COLUMN graphitron_federation_link.source_line IS 'source line of the authored application''s at sign';
 COMMENT ON COLUMN graphitron_federation_link.source_column IS 'source column of the same';
-COMMENT ON COLUMN graphitron_federation_link.touched_at IS 'the reading that last wrote this row; a row this reading did not write is an opt-in the corpus or the configuration dropped, and goes';
 
 CREATE TABLE graphitron_federation_link_import (
   graph_name VARCHAR   NOT NULL,
   ordinal    INT       NOT NULL,
   name       VARCHAR   NOT NULL,
   alias      VARCHAR,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, ordinal),
   FOREIGN KEY (graph_name) REFERENCES graphitron_federation_link (graph_name) ON DELETE CASCADE
 );
@@ -6747,7 +6728,6 @@ COMMENT ON COLUMN graphitron_federation_link_import.graph_name IS 'the federated
 COMMENT ON COLUMN graphitron_federation_link_import.ordinal IS 'the import''s index in the list as written, from 0, and after it what graphitron adds';
 COMMENT ON COLUMN graphitron_federation_link_import.name IS 'the name imported, a directive''s with its at sign';
 COMMENT ON COLUMN graphitron_federation_link_import.alias IS 'the local name an authored import binds it to, NULL where it keeps its own';
-COMMENT ON COLUMN graphitron_federation_link_import.touched_at IS 'the reading that last wrote this row, on graphitron_federation_link''s terms';
 
 CREATE TABLE graphitron_federation_definition (
   graph_name  VARCHAR   NOT NULL,
@@ -6756,7 +6736,6 @@ CREATE TABLE graphitron_federation_definition (
   kind        VARCHAR   NOT NULL,
   source_name VARCHAR   NOT NULL,
   version     VARCHAR   NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, name),
   -- Two definitions under one local name would be two answers to what that name means.
   UNIQUE (graph_name, local_name),
@@ -6771,7 +6750,6 @@ COMMENT ON COLUMN graphitron_federation_definition.local_name IS 'the name the g
 COMMENT ON COLUMN graphitron_federation_definition.kind IS 'DIRECTIVE, SCALAR or ENUM, on federation_version_definition''s terms';
 COMMENT ON COLUMN graphitron_federation_definition.source_name IS 'the library the graph claims, which with the version names the definition read';
 COMMENT ON COLUMN graphitron_federation_definition.version IS 'the version the graph''s link names';
-COMMENT ON COLUMN graphitron_federation_definition.touched_at IS 'the reading that first wrote this row, kept while the rule states it; a row the rule no longer states is one the link stopped bringing in, and goes';
 
 CREATE TABLE graphitron_directive (
   graph_name     VARCHAR   NOT NULL,
@@ -6779,7 +6757,6 @@ CREATE TABLE graphitron_directive (
   origin         VARCHAR   NOT NULL,
   repeatable     BOOLEAN   NOT NULL,
   description    VARCHAR,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, directive_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   CHECK (origin IN ('AUTHORED', 'FEDERATION'))
@@ -6790,7 +6767,6 @@ COMMENT ON COLUMN graphitron_directive.directive_name IS 'the directive''s name 
 COMMENT ON COLUMN graphitron_directive.origin IS 'AUTHORED where a document defines it, the bundled vocabulary and the specification''s own included, FEDERATION where the link brings it in. A name both claim is the document''s, the composition refusing the collision';
 COMMENT ON COLUMN graphitron_directive.repeatable IS 'whether it may be applied more than once at one site';
 COMMENT ON COLUMN graphitron_directive.description IS 'its description, NULL where none is written';
-COMMENT ON COLUMN graphitron_directive.touched_at IS 'the reading that last wrote this row; a row this reading did not write is a directive the graph stopped declaring, and goes';
 
 CREATE TABLE graphitron_directive_argument (
   graph_name        VARCHAR   NOT NULL,
@@ -7076,7 +7052,6 @@ CREATE TABLE graphitron_code_reference (
   method_class_name  VARCHAR,
   method_name        VARCHAR,
   method_descriptor  VARCHAR,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner),
   UNIQUE (graph_name, coordinate, directive_name, ordinal, owner, kind),
   -- The application the reference is written in, so a reference cannot outlive it.
@@ -7115,7 +7090,6 @@ COMMENT ON COLUMN graphitron_code_reference.method_source_name IS 'the classpath
 COMMENT ON COLUMN graphitron_code_reference.method_class_name IS 'the class declaring the resolved method, equal to class_name while the method stands, the match being exact: Java names are case-sensitive and a misspelling resolves to nothing rather than to a near match';
 COMMENT ON COLUMN graphitron_code_reference.method_name IS 'the resolved method''s name, equal to named_method while the method stands';
 COMMENT ON COLUMN graphitron_code_reference.method_descriptor IS 'the resolved method''s JVM descriptor, completing the copy of the code_method key; NOT NULL exactly where the reference resolved, so a reader wanting resolved references only filters on it. Not in the key: a reference matching two overloads resolves to neither';
-COMMENT ON COLUMN graphitron_code_reference.touched_at IS 'when the reading that derived this row ran. Swept per graph after the reading upserts, so a reference whose written form no longer derives a row leaves and the rest stay; a reference that stopped resolving stays with its method copy NULL, and one the author removed goes through the cascade on its written form';
 CREATE INDEX graphitron_code_reference_field_ix
   ON graphitron_code_reference (graph_name, type_name, field_name, directive_name);
 COMMENT ON INDEX graphitron_code_reference_field_ix IS 'A reader holding a field asks for the reference a directive on it wrote, and the primary key, which leads with the coordinate of the element the application is on, serves none of that. graphitron_producer_service''s rule asks it of every service producer and graphitron_outbox_key''s rule of a field whose message reads $result, each for the @service reference.';
@@ -7258,7 +7232,6 @@ CREATE TABLE graphitron_error_handler_source (
   kind              VARCHAR   NOT NULL,
   class_name        VARCHAR   NOT NULL,
   class_source_name VARCHAR,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphitron_ast_error_handler_entry (graph_name, source_name, source_line, source_column)
@@ -7275,7 +7248,6 @@ COMMENT ON COLUMN graphitron_error_handler_source.source_column IS 'its column';
 COMMENT ON COLUMN graphitron_error_handler_source.kind IS 'CLASS, a class the graph''s entries or the platform declare, whose code_read_slot rows are its accessors; CONTRACT, graphql-java''s error interface, whose accessors code_contract_slot states';
 COMMENT ON COLUMN graphitron_error_handler_source.class_name IS 'the class: a GENERIC handler''s className, java.sql.SQLException for a DATABASE handler, graphql.GraphQLError for a VALIDATION handler, and graphql.GraphqlErrorException for the client exception the run emits, which no classpath holds before its first compile';
 COMMENT ON COLUMN graphitron_error_handler_source.class_source_name IS 'on CLASS, the entry the graph resolves the class to, by code_graph_class; NULL on CONTRACT';
-COMMENT ON COLUMN graphitron_error_handler_source.touched_at IS 'the reading that last wrote this row; the stage sweeps what an older reading wrote';
 
 
 CREATE INDEX ix_spelled_table_spelling ON graphitron_spelled_table (graph_name, spelling);
@@ -8122,7 +8094,6 @@ CREATE TABLE graphitron_join_path_claim (
   first_place            INT       NOT NULL,
   last_place             INT       NOT NULL,
   single_valued          BOOLEAN,
-  touched_at             TIMESTAMP NOT NULL,
   element_graph_ref      VARCHAR,
   element_coordinate_ref VARCHAR,
   target_graph_ref       VARCHAR,
@@ -8130,7 +8101,7 @@ CREATE TABLE graphitron_join_path_claim (
   PRIMARY KEY (graph_name, element_coordinate, target_type),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   -- The declared element and the type it reaches, each through the claim's own copy of the key: a
-  -- key to what a claim was built from does not cascade, and the sweep removes the row the
+  -- key to what a claim was built from does not cascade, and the stage prunes the row the
   -- reading no longer finds.
   FOREIGN KEY (element_graph_ref, element_coordinate_ref)
     REFERENCES graphitron_element (graph_name, coordinate) ON DELETE SET NULL,
@@ -8156,7 +8127,6 @@ COMMENT ON COLUMN graphitron_join_path_claim.source_column IS 'the claim''s sour
 COMMENT ON COLUMN graphitron_join_path_claim.first_place IS 'the place the path starts at: 1 where place 0 is a root field''s leading @routine, its producer''s call and so no step of the path, else 0';
 COMMENT ON COLUMN graphitron_join_path_claim.last_place IS 'the last place written under the claim''s position; the claim writes a path where it is at least first_place, so a root field writing only its leading @routine writes none';
 COMMENT ON COLUMN graphitron_join_path_claim.single_valued IS 'whether the element the path is written on reads one row: a field''s graphitron_field_target.single_valued, an argument holding one value or a scalar or enum; null where its type is none the graph has. A key from a table to itself is ridden away from its declaring table for one row and toward it for many';
-COMMENT ON COLUMN graphitron_join_path_claim.touched_at IS 'when the reading that last stated this claim ran: the mark the sweep reads, so a claim a reading no longer finds goes with the paths following it';
 COMMENT ON COLUMN graphitron_join_path_claim.element_graph_ref IS 'the graph half of the element''s key, nullable so the element''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_claim.element_coordinate_ref IS 'the coordinate half of the element''s key, equal to element_coordinate while the element stands';
 COMMENT ON COLUMN graphitron_join_path_claim.target_graph_ref IS 'the graph half of the target type''s key, nullable so the type''s removal sets the reference null rather than cascading';
@@ -8176,7 +8146,6 @@ CREATE TABLE graphitron_join_path_key_move (
   constraint_table       VARCHAR   NOT NULL,
   constraint_name        VARCHAR   NOT NULL,
   fk_on_from             BOOLEAN   NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, claim_coordinate, claim_target_type, position, constraint_source_name,
                constraint_schema, constraint_table, constraint_name, fk_on_from),
   FOREIGN KEY (graph_name, claim_coordinate, claim_target_type)
@@ -8196,7 +8165,6 @@ COMMENT ON COLUMN graphitron_join_path_key_move.constraint_schema IS 'the SQL sc
 COMMENT ON COLUMN graphitron_join_path_key_move.constraint_table IS 'the table holding the key, the referencing side, whichever way it is ridden';
 COMMENT ON COLUMN graphitron_join_path_key_move.constraint_name IS 'the key''s SQL name; with the three columns before it, sql_referential_constraint''s key';
 COMMENT ON COLUMN graphitron_join_path_key_move.fk_on_from IS 'TRUE where the move leaves the key''s declaring table for the table it references, FALSE where it arrives at the declaring table from the referenced one';
-COMMENT ON COLUMN graphitron_join_path_key_move.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- The foreign key an output field's path starts with from its declaring type's own table, judged
 -- once per field and target type ahead of the producers: what the depth loop rides at position 0 for
@@ -8216,7 +8184,6 @@ CREATE TABLE graphitron_field_first_key (
   constraint_table       VARCHAR   NOT NULL,
   constraint_name        VARCHAR   NOT NULL,
   fk_on_from             BOOLEAN   NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, element_coordinate, target_type),
   FOREIGN KEY (graph_name, element_coordinate)
     REFERENCES graphitron_element (graph_name, coordinate) ON DELETE CASCADE,
@@ -8235,7 +8202,6 @@ COMMENT ON COLUMN graphitron_field_first_key.constraint_schema IS 'the SQL schem
 COMMENT ON COLUMN graphitron_field_first_key.constraint_table IS 'the table holding the key, the referencing side, whichever way it is ridden';
 COMMENT ON COLUMN graphitron_field_first_key.constraint_name IS 'the key''s SQL name; with the three columns before it, sql_referential_constraint''s key';
 COMMENT ON COLUMN graphitron_field_first_key.fk_on_from IS 'TRUE where the path leaves the key''s declaring table for the table it references, FALSE where it arrives at the declaring table: a written key''s as its move states it, an inferred key''s by which side the declaring type''s table is, a key from a table to itself away for a field reading one row and toward for many';
-COMMENT ON COLUMN graphitron_field_first_key.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_source (
   graph_name VARCHAR   NOT NULL,
@@ -9282,7 +9248,6 @@ CREATE TABLE graphitron_payload_data_field (
   type_name  VARCHAR   NOT NULL,
   field_name VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, type_name, field_name)
@@ -9294,7 +9259,6 @@ COMMENT ON COLUMN graphitron_payload_data_field.graph_name IS 'the owning graph'
 COMMENT ON COLUMN graphitron_payload_data_field.type_name IS 'the payload: an object type a field holding a producer claim returns, which no table binds';
 COMMENT ON COLUMN graphitron_payload_data_field.field_name IS 'the data field; with the type, a graphitron_field key';
 COMMENT ON COLUMN graphitron_payload_data_field.kind IS 'how the producer''s values go down to the field, a closed three-value domain: RECORDS where the field''s target is bound to a table and re-reads the records by their keys, OBJECT where its target is an object type no @table is written on, which the payload''s object passes through to, NODE_ID where it is an ID carrying @nodeId, which encodes the records'' keys. A field both RECORDS and OBJECT would describe is RECORDS';
-COMMENT ON COLUMN graphitron_payload_data_field.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_tenant_column (
   graph_name   VARCHAR   NOT NULL,
@@ -9302,7 +9266,6 @@ CREATE TABLE graphitron_tenant_column (
   table_schema VARCHAR   NOT NULL,
   table_name   VARCHAR   NOT NULL,
   column_name  VARCHAR   NOT NULL,
-  touched_at   TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, table_schema, table_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph_tenant_column (graph_name) ON DELETE CASCADE,
   FOREIGN KEY (source_name, table_schema, table_name, column_name)
@@ -9314,7 +9277,6 @@ COMMENT ON COLUMN graphitron_tenant_column.source_name IS 'the catalog partition
 COMMENT ON COLUMN graphitron_tenant_column.table_schema IS 'the table''s SQL schema';
 COMMENT ON COLUMN graphitron_tenant_column.table_name IS 'the table''s SQL name';
 COMMENT ON COLUMN graphitron_tenant_column.column_name IS 'the column the configured name reaches on the table, as the catalog spells it; its Java type is read off sql_column rather than copied here';
-COMMENT ON COLUMN graphitron_tenant_column.touched_at IS 'when the reading that resolved this row ran; the tenant-columns stage deletes the graph''s rows a reading did not mark, so a table the configuration or the catalog no longer resolves goes';
 
 -- A foreign key that fans out by the parent row's tenant: one of its column pairs lands on the tenant
 -- column of the table a tenant column scopes, from a table none scopes, so the parent row's value in
@@ -9329,7 +9291,6 @@ CREATE TABLE graphitron_tenant_fan_out_key (
   constraint_name        VARCHAR   NOT NULL,
   parent_on_key_table    BOOLEAN   NOT NULL,
   parent_column          VARCHAR   NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, constraint_source_name, constraint_schema, constraint_table, constraint_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph_tenant_column (graph_name) ON DELETE CASCADE,
   FOREIGN KEY (constraint_source_name, constraint_schema, constraint_table, constraint_name)
@@ -9344,7 +9305,6 @@ COMMENT ON COLUMN graphitron_tenant_fan_out_key.constraint_table IS 'the table h
 COMMENT ON COLUMN graphitron_tenant_fan_out_key.constraint_name IS 'the key''s SQL name; with the three columns before it, sql_referential_constraint''s key and this row''s';
 COMMENT ON COLUMN graphitron_tenant_fan_out_key.parent_on_key_table IS 'TRUE where the parent, the side no tenant column scopes, is the table holding the key and the scoped side the one it references; FALSE the other way round';
 COMMENT ON COLUMN graphitron_tenant_fan_out_key.parent_column IS 'the parent''s column whose value names the tenant: the one paired with the scoped side''s tenant column';
-COMMENT ON COLUMN graphitron_tenant_fan_out_key.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- A field whose path starts with a key fanning out by the parent row's tenant: its first key, ridden
 -- from the side no tenant column scopes, is a graphitron_tenant_fan_out_key. Stated once per field
@@ -9359,7 +9319,6 @@ CREATE TABLE graphitron_field_tenant_fan_out (
   constraint_table       VARCHAR   NOT NULL,
   constraint_name        VARCHAR   NOT NULL,
   parent_column          VARCHAR   NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, element_coordinate, target_type),
   FOREIGN KEY (graph_name, element_coordinate, target_type)
     REFERENCES graphitron_field_first_key (graph_name, element_coordinate, target_type) ON DELETE CASCADE,
@@ -9376,7 +9335,6 @@ COMMENT ON COLUMN graphitron_field_tenant_fan_out.constraint_schema IS 'the SQL 
 COMMENT ON COLUMN graphitron_field_tenant_fan_out.constraint_table IS 'the table holding the key';
 COMMENT ON COLUMN graphitron_field_tenant_fan_out.constraint_name IS 'the key''s SQL name; with the three columns before it, the fan-out key';
 COMMENT ON COLUMN graphitron_field_tenant_fan_out.parent_column IS 'the column of the parent''s table, the field''s declaring type''s, whose value names the tenant the child''s rows lie in';
-COMMENT ON COLUMN graphitron_field_tenant_fan_out.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- What each kind of producer runs, resolved: a subtype per kind keyed to the producer with its kind
 -- pinned. A row only where the reference resolved to one thing; where it did not, the
@@ -9435,7 +9393,6 @@ CREATE TABLE graphitron_outbox_message (
   occurrence_graph_ref      VARCHAR,
   occurrence_coordinate_ref VARCHAR,
   written_in                VARCHAR   NOT NULL,
-  touched_at                TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, ordinal),
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal)
     REFERENCES graphql_directive_application (graph_name, coordinate, directive_name, ordinal)
@@ -9464,7 +9421,6 @@ COMMENT ON COLUMN graphitron_outbox_message.source_column IS 'the column the app
 COMMENT ON COLUMN graphitron_outbox_message.occurrence_graph_ref IS 'the graph again where the field has an occurrence, null where none reaches it; the first half of the reference to the call the message is written by';
 COMMENT ON COLUMN graphitron_outbox_message.occurrence_coordinate_ref IS 'the field''s occurrence, the call whose producer writes the message, or null where no occurrence reaches the field';
 COMMENT ON COLUMN graphitron_outbox_message.written_in IS 'where the generated code writes the message on the owned path: FIELD_TRANSACTION, a SUCCESS message written in the field''s own transaction after its write, so it can read what the write returned; SERVICE_COMMIT, a SUCCESS message of a field whose service owns its transactions (graphitron_occurrence_producer_service.owns_transactions), written as the last statements of every outermost transaction the service commits, before the service returns; AFTER_FIELD, an ERROR message, written after the field rolled back, in a transaction of its own. The store cannot see the path, which the deployment chooses: off the owned path a SERVICE_COMMIT message is written once, after the service returns, in a transaction of its own, and $result is refused on it there too. The one fact the emitter, the key rule, the defects and the docs read, rather than each working the timing out from the outcome and the service';
-COMMENT ON COLUMN graphitron_outbox_message.touched_at IS 'when the reading that stated this row ran; the outbox stage deletes the graph''s rows a reading did not mark';
 
 
 CREATE TABLE graphitron_outbox_target (
@@ -9475,7 +9431,6 @@ CREATE TABLE graphitron_outbox_target (
   type_column          VARCHAR   NOT NULL,
   payload_column       VARCHAR   NOT NULL,
   payload_kind         VARCHAR   NOT NULL,
-  touched_at           TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
   FOREIGN KEY (table_source_name, table_schema, table_name)
@@ -9490,7 +9445,6 @@ COMMENT ON COLUMN graphitron_outbox_target.table_name IS 'the outbox table''s SQ
 COMMENT ON COLUMN graphitron_outbox_target.type_column IS 'the column the event is written to: the one the configuration binds to the role type, else the one named type';
 COMMENT ON COLUMN graphitron_outbox_target.payload_column IS 'the column the JSON payload is written to: the one the configuration binds to the role payload, else the one named payload';
 COMMENT ON COLUMN graphitron_outbox_target.payload_kind IS 'JSON where the payload column holds JSON or JSONB and takes the JSON value, TEXT where it holds text and takes the JSON rendered as text';
-COMMENT ON COLUMN graphitron_outbox_target.touched_at IS 'when the reading that resolved this row ran; the outbox stage deletes the graph''s row a reading did not mark, so a target the configuration or the catalog no longer resolves goes';
 
 CREATE VIEW graphitron_session_handle_member
   (graph_name, member_name, source_name, class_name, method_name, descriptor) AS
@@ -9554,7 +9508,6 @@ CREATE TABLE graphitron_outbox_routine_target (
   type_position          INT       NOT NULL,
   payload_position       INT       NOT NULL,
   payload_kind           VARCHAR   NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
   FOREIGN KEY (routine_source_name, routine_schema, routine_name)
@@ -9569,7 +9522,6 @@ COMMENT ON COLUMN graphitron_outbox_routine_target.routine_name IS 'the outbox r
 COMMENT ON COLUMN graphitron_outbox_routine_target.type_position IS 'the position of the parameter the event is passed in: the one the configuration binds to the role type, else the one named type';
 COMMENT ON COLUMN graphitron_outbox_routine_target.payload_position IS 'the position of the parameter the payload is passed in: the one the configuration binds to the role payload, else the one named payload';
 COMMENT ON COLUMN graphitron_outbox_routine_target.payload_kind IS 'JSON where the payload parameter takes jOOQ JSON or JSONB and so takes the JSON value, TEXT where it takes a string and so takes the JSON rendered as text';
-COMMENT ON COLUMN graphitron_outbox_routine_target.touched_at IS 'when the reading that resolved this row ran; the outbox stage deletes the graph''s row a reading did not mark';
 
 CREATE TABLE graphitron_producer_service (
   graph_name         VARCHAR   NOT NULL,
@@ -11035,7 +10987,6 @@ CREATE TABLE graphitron_outbox_key (
   key_position       INT,
   outcome_type_name  VARCHAR,
   errors_field_name  VARCHAR,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, ordinal, key_name),
   FOREIGN KEY (graph_name, coordinate, ordinal)
     REFERENCES graphitron_outbox_message (graph_name, coordinate, ordinal) ON DELETE CASCADE,
@@ -11070,7 +11021,6 @@ COMMENT ON COLUMN graphitron_outbox_key.node_type_name IS 'the node type whose i
 COMMENT ON COLUMN graphitron_outbox_key.key_position IS 'for an ARGUMENT key naming a key column past a node id, the column''s position in the node''s key, which the key decodes out of each id; null where the argument is carried as the client sent it';
 COMMENT ON COLUMN graphitron_outbox_key.outcome_type_name IS 'for an ERROR key, the type the field returns, which declares the errors field the key resolved against; null for every other fill';
 COMMENT ON COLUMN graphitron_outbox_key.errors_field_name IS 'for an ERROR key, the errors field of the returned type, as graphitron_producer_outcome names it; with the type, a graphitron_errors_field key. Null for every other fill';
-COMMENT ON COLUMN graphitron_outbox_key.touched_at IS 'when the reading that stated this row ran; the outbox stage deletes the graph''s rows a reading did not mark';
 
 -- How a child producer's keys are filled from its source, stated per occurrence at the end of its
 -- depth: the key constraint the source supplies the values of, read off its columns or through a
@@ -11168,7 +11118,6 @@ CREATE TABLE graphitron_node_served_by_id (
   coordinate        VARCHAR   GENERATED ALWAYS AS (type_name || '.id') NOT NULL,
   bound             VARCHAR   GENERATED ALWAYS AS (table_schema || '.' || table_name) NOT NULL,
   kind              VARCHAR   GENERATED ALWAYS AS ('NODE_ID') NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_node (graph_name, type_name)
     ON DELETE CASCADE,
@@ -11187,7 +11136,6 @@ COMMENT ON COLUMN graphitron_node_served_by_id.table_name IS 'the node''s table,
 COMMENT ON COLUMN graphitron_node_served_by_id.coordinate IS 'the node''s id field, type and id joined by a dot, as its occurrence binding spells it. Generated from type_name, so nothing writes it';
 COMMENT ON COLUMN graphitron_node_served_by_id.bound IS 'the node''s own table, schema-qualified, as the binding spells it. Generated from table_schema and table_name, so nothing writes it';
 COMMENT ON COLUMN graphitron_node_served_by_id.kind IS 'always NODE_ID, generated so nothing writes it, and carried so the foreign key holds the row to the id''s node id binding: a node whose id stops carrying a node id stops being served';
-COMMENT ON COLUMN graphitron_node_served_by_id.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_projection (
   graph_name VARCHAR   NOT NULL,
@@ -16312,7 +16260,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_join_path_claim', 'path-claim', 'graphitron',
    'One place a path is written, by the declared element it is written on and the type it reaches: one row per field declaration writing @routine or @reference, @referenceFor application, argument and input field writing a path.',
    'For example Store.people with @referenceFor(type: "Staff") is the claim (Store.people, Staff), of kind REFERENCE_FOR.',
-   'A path can be followed from another file, an inherited path from an implementation in one file to the interface''s field in another, and a written position moves when the file around it is edited, so a path names what it follows by names an author chose: the declared element and the type the path reaches, which tells two @referenceFor on one field apart. The position it stands for within its own file is kept beside them as an attribute, where the written elements are keyed. The element and the type are referenced through copies of their keys that their removal sets null, so the sweep, not a cascade, removes a claim the reading no longer finds.'),
+   'A path can be followed from another file, an inherited path from an implementation in one file to the interface''s field in another, and a written position moves when the file around it is edited, so a path names what it follows by names an author chose: the declared element and the type the path reaches, which tells two @referenceFor on one field apart. The position it stands for within its own file is kept beside them as an attribute, where the written elements are keyed. The element and the type are referenced through copies of their keys that their removal sets null, so the stage''s prune, not a cascade, removes a claim the reading no longer finds.'),
   ('graphitron_occurrence_producer_result', 'graph-occurrence', 'graphitron',
    'What a producer produces: one row per producer, its shape, the class its values are where one is named, and for records the table they are rows of.',
    'For example Query.films produces a RECORD_LIST of FilmRecord lifted onto film, and a connection-returning field a CONNECTION, whose class is the one graphitron generates for its connection type.',
@@ -17041,15 +16989,15 @@ INSERT INTO meta_relation VALUES
   ('graphitron_outbox_key', 'outbox-message-key', 'graphitron',
    'One key of one @outbox message''s payload, as the parameter of the message''s call it is, by what fills it.',
    'For example @outbox(argMapping: "filmId: $result.id, title: in.title") on Mutation.createFilm gives two keys, filmId filled by the result''s node id and title by the argument path in.title, and a configured common payload entry adds its own key to every message.',
-   'A message is a call its field''s occurrence makes, and a key the parameter of it a fill reaches, in graphitron_occurrence_call_parameter''s vocabulary: an argument or a $result path lands under the occurrence as a service''s argument path does, and the key reads its landing''s binding, a column or a node id table-side and a member''s value object-side, rather than walking the result again. A key no fill reaches has no row and is a defect at its @outbox. Written by the outbox stage from graphitron_outbox_key''s rule, marked and swept; read by OutboxQuery and the outbox''s defects.'),
+   'A message is a call its field''s occurrence makes, and a key the parameter of it a fill reaches, in graphitron_occurrence_call_parameter''s vocabulary: an argument or a $result path lands under the occurrence as a service''s argument path does, and the key reads its landing''s binding, a column or a node id table-side and a member''s value object-side, rather than walking the result again. A key no fill reaches has no row and is a defect at its @outbox. Written by the outbox stage from graphitron_outbox_key''s rule, staged; read by OutboxQuery and the outbox''s defects.'),
   ('graphitron_outbox_message', 'outbox-message', 'graphitron',
    'One @outbox message: one application of @outbox on a field, the message the field''s call writes on the outcome the application names, when it succeeds or when it fails.',
    'For example @outbox(event: "FilmCreated") on Mutation.createFilm is the SUCCESS message at ordinal 0 of Mutation.createFilm, with the event FilmCreated, and an @outbox(on: ERROR) beside it the ERROR message at ordinal 1, with the event Mutation.createFilm.failed.',
-   'The application stated once as the message it is, so the outbox''s rules and its emitter read a row rather than joining the application, the field element and the decoded entry again, which the outbox views did three times over. Keyed by the application, the field and the repeat, since a message is what was written, so one written on a field no query reaches is still a message and its defects still land at its position; the field''s occurrence is referenced where there is one, the call whose producer writes the message, which is how placement is judged against the occurrence model rather than against a field-keyed producer. Written by the outbox stage from graphitron_outbox_message''s rule, marked and swept.'),
+   'The application stated once as the message it is, so the outbox''s rules and its emitter read a row rather than joining the application, the field element and the decoded entry again, which the outbox views did three times over. Keyed by the application, the field and the repeat, since a message is what was written, so one written on a field no query reaches is still a message and its defects still land at its position; the field''s occurrence is referenced where there is one, the call whose producer writes the message, which is how placement is judged against the occurrence model rather than against a field-keyed producer. Written by the outbox stage from graphitron_outbox_message''s rule, staged.'),
   ('graphitron_tenant_column', 'graph-tenant-column', 'graphitron',
    'One catalog table of one graph that carries the configured tenant column, naming the column it carries.',
    'For example <tenantColumn>film_id</tenantColumn> gives public.film and public.film_actor a row each, naming film_id, and public.language none.',
-   'Which tables live in the per-tenant databases, stated once so a tenant slot, a call''s route and the entity dispatch each join a row rather than matching the configured name against the catalog again. Derived from the configuration and the catalog, both read before the graphitron gatherer anchors, through the graph''s own sources so a sibling graph''s tables never answer, with the store''s one column-match fold. The Java type is not copied: a reader joins sql_column for it. Written by the tenant-columns stage from graphitron_tenant_column''s rule, marked and swept.'),
+   'Which tables live in the per-tenant databases, stated once so a tenant slot, a call''s route and the entity dispatch each join a row rather than matching the configured name against the catalog again. Derived from the configuration and the catalog, both read before the graphitron gatherer anchors, through the graph''s own sources so a sibling graph''s tables never answer, with the store''s one column-match fold. The Java type is not copied: a reader joins sql_column for it. Written by the tenant-columns stage from graphitron_tenant_column''s rule, staged.'),
   ('graphitron_outbox_target', 'graph-outbox', 'graphitron',
    'The outbox table of one graph, resolved: the table the configuration names and the columns its two roles land in, the event''s type and its payload.',
    'For example <outbox><table>outbox</table></outbox> over a table with a primary key, a type and a payload column, and defaults for its other columns gives one row naming it and the two columns; a configuration that resolves to no one such table has no row and is a defect at each @outbox.',

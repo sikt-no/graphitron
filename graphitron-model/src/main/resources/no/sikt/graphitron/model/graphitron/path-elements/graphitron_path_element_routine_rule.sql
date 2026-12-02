@@ -6,7 +6,7 @@ SELECT r.graph_name,
        r.source_column,
        sr.source_name AS routine_source_name,
        sr.table_schema,
-       sr.routine_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       sr.routine_name
   FROM graphitron_ast_routine_entry r
   JOIN graphitron_spelled_table s
     ON s.graph_name = r.graph_name AND s.spelling = r.routine_ref

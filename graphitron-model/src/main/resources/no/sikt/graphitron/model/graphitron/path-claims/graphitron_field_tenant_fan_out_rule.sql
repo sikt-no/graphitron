@@ -5,7 +5,7 @@ SELECT k.graph_name,
        k.constraint_schema,
        k.constraint_table,
        k.constraint_name,
-       f.parent_column, CAST(?2 AS TIMESTAMP) AS touched_at
+       f.parent_column
   FROM graphitron_field_first_key k
   JOIN graphitron_tenant_fan_out_key f
     ON f.graph_name = k.graph_name AND f.constraint_source_name = k.constraint_source_name

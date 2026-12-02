@@ -168,7 +168,7 @@ SELECT r.graph_name,
             WHEN LEFT(r.bound_to, 1) <> '$' THEN dc.node_type_name END AS node_type_name,
        dc.key_position,
        CAST(NULL AS VARCHAR) AS outcome_type_name,
-       CAST(NULL AS VARCHAR) AS errors_field_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS errors_field_name
   FROM ranked r
   JOIN graphitron_outbox_message m
     ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal
@@ -243,7 +243,7 @@ SELECT r.graph_name,
                    WHERE oni.graph_name = r.graph_name AND oni.coordinate = ld.landing_coordinate) END AS node_type_name,
        CAST(NULL AS INT) AS key_position,
        CAST(NULL AS VARCHAR) AS outcome_type_name,
-       CAST(NULL AS VARCHAR) AS errors_field_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS errors_field_name
   FROM ranked r
   JOIN graphitron_outbox_message m
     ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal
@@ -320,7 +320,7 @@ SELECT r.graph_name,
        CAST(NULL AS VARCHAR) AS node_type_name,
        CAST(NULL AS INT) AS key_position,
        po.outcome_type_name,
-       po.errors_field_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       po.errors_field_name
   FROM ranked r
   JOIN graphitron_outbox_message m
     ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal

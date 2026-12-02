@@ -40,8 +40,6 @@ class DecodeClearScopeGuardTest {
 
     private static final Path DECODE = Path.of("graphitron-model/src/main/java/no/sikt/graphitron"
         + "/model/capture/graphitron/GraphitronFactCapture.java");
-    private static final Path ANCHOR = Path.of("graphitron-model/src/main/java/no/sikt/graphitron"
-        + "/model/capture/document/GraphitronAnchor.java");
 
     /** A floor against a scan that matched nothing and would then agree with any list at all. */
     private static final int MIN_WRITTEN_RELATIONS = 2;
@@ -63,12 +61,6 @@ class DecodeClearScopeGuardTest {
         assertThat(written)
             .as("relations the decode writes; a scan matching none would agree with any list")
             .hasSizeGreaterThanOrEqualTo(MIN_WRITTEN_RELATIONS);
-
-        // What another gatherer owns and sweeps is not this clear's to empty, whoever mentions it.
-        Set<String> swept = namesOf("[A-Z][A-Z0-9_]+",
-            between(Files.readString(locateRepoRoot().resolve(ANCHOR)),
-                "TABLES_TO_SWEEP =", ");"));
-        written.removeAll(swept);
 
         assertThat(namesOf("[A-Z][A-Z0-9_]+", between(decode, "DECODED = List.of(", ");")))
             .as("the relations GraphitronFactCapture.clear empties, against the ones it writes."

@@ -62,14 +62,14 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
 # managers names Staff twice and keeps the first written; the argument and the input field reach the
 # type they name. Both references stand.
 extend schema @expectEquals(relation: "graphitron_join_path_claim", rows: """
-  element_coordinate,       target_type, claim_kind,   source_line, source_column, element_coordinate_ref,   target_type_ref, touched_at
-  Customer.city,            String,      FIELD,         10,          3,             Customer.city,            String,          1000000000
-  Located.address,          Address,     FIELD,         17,          3,             Located.address,          Address,         1000000000
-  CustomerFilter.addressId, Int,         INPUT_FIELD,   23,          3,             CustomerFilter.addressId, Int,             1000000000
-  Store.people,             Staff,       REFERENCE_FOR, 27,          22,            Store.people,             Staff,           1000000000
-  Store.people,             Customer,    REFERENCE_FOR, 28,          5,             Store.people,             Customer,        1000000000
-  Store.managers,           Staff,       REFERENCE_FOR, 29,          24,            Store.managers,           Staff,           1000000000
-  Store.customers(cityId:), Int,         ARGUMENT,      33,          5,             Store.customers(cityId:), Int,             1000000000
+  element_coordinate,       target_type, claim_kind,   source_line, source_column, element_coordinate_ref,   target_type_ref
+  Customer.city,            String,      FIELD,         10,          3,             Customer.city,            String
+  Located.address,          Address,     FIELD,         17,          3,             Located.address,          Address
+  CustomerFilter.addressId, Int,         INPUT_FIELD,   23,          3,             CustomerFilter.addressId, Int
+  Store.people,             Staff,       REFERENCE_FOR, 27,          22,            Store.people,             Staff
+  Store.people,             Customer,    REFERENCE_FOR, 28,          5,             Store.people,             Customer
+  Store.managers,           Staff,       REFERENCE_FOR, 29,          24,            Store.managers,           Staff
+  Store.customers(cityId:), Int,         ARGUMENT,      33,          5,             Store.customers(cityId:), Int
   """)
 
 # The second @referenceFor naming Staff on managers is the defect, at its at sign, naming the type;
@@ -131,16 +131,16 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
   0,     36,             1000000060
   """)
 
-# The anchors still written are marked again, at the positions the edit moved them to; the
-# argument's is swept, and managers keeps the one @referenceFor naming Staff it still writes.
+# The claims still written stand at the positions the edit moved them to; the argument's is gone,
+# and managers keeps the one @referenceFor naming Staff it still writes.
 extend schema @expectEquals(relation: "graphitron_join_path_claim", rows: """
-  element_coordinate,       target_type, claim_kind,   source_line, source_column, touched_at
-  Customer.city,            String,      FIELD,         9,           3,             1000000060
-  Located.address,          Address,     FIELD,         15,          3,             1000000060
-  CustomerFilter.addressId, Int,         INPUT_FIELD,   21,          3,             1000000060
-  Store.people,             Staff,       REFERENCE_FOR, 25,          22,            1000000060
-  Store.people,             Customer,    REFERENCE_FOR, 26,          5,             1000000060
-  Store.managers,           Staff,       REFERENCE_FOR, 27,          24,            1000000060
+  element_coordinate,       target_type, claim_kind,   source_line, source_column
+  Customer.city,            String,      FIELD,         9,           3
+  Located.address,          Address,     FIELD,         15,          3
+  CustomerFilter.addressId, Int,         INPUT_FIELD,   21,          3
+  Store.people,             Staff,       REFERENCE_FOR, 25,          22
+  Store.people,             Customer,    REFERENCE_FOR, 26,          5
+  Store.managers,           Staff,       REFERENCE_FOR, 27,          24
   """)
 
 # managers names Staff once now, so the defect is swept.

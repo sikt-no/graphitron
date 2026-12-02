@@ -4,7 +4,7 @@ SELECT a.graph_name,
        a.version,
        a.source_name,
        a.source_line,
-       a.source_column, CAST(?2 AS TIMESTAMP) AS touched_at
+       a.source_column
   FROM (SELECT graph_name, MIN(source_name) AS source_name
           FROM graphitron_ast_federation_link_entry GROUP BY graph_name) fs
   JOIN (SELECT graph_name, source_name, MIN(source_line) AS source_line
@@ -27,7 +27,7 @@ SELECT g.graph_name,
          WHERE m.graph_name = g.graph_name) AS version,
        CAST(NULL AS VARCHAR) AS source_name,
        CAST(NULL AS INT) AS source_line,
-       CAST(NULL AS INT) AS source_column, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS INT) AS source_column
   FROM (SELECT DISTINCT graph_name FROM store_graph_source_input WHERE tag IS NOT NULL) g
   -- A graph writing no @link of its own.
   LEFT JOIN (SELECT DISTINCT graph_name FROM graphitron_ast_federation_link_entry) w

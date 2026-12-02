@@ -9,7 +9,7 @@ SELECT h.graph_name,
        h.source_column,
        'CONTRACT' AS kind,
        'graphql.GraphqlErrorException' AS class_name,
-       CAST(NULL AS VARCHAR) AS class_source_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS class_source_name
   FROM graphitron_ast_error_handler_entry h
   JOIN graphitron_ast_error_generic_handler_entry g ON h.graph_name = g.graph_name AND h.source_name = g.source_name
    AND h.source_line = g.source_line AND h.source_column = g.source_column
@@ -22,7 +22,7 @@ SELECT h.graph_name,
        h.source_column,
        'CLASS' AS kind,
        k.class_name,
-       k.source_name AS class_source_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       k.source_name AS class_source_name
   FROM graphitron_ast_error_handler_entry h
   JOIN graphitron_ast_error_generic_handler_entry g ON h.graph_name = g.graph_name AND h.source_name = g.source_name
    AND h.source_line = g.source_line AND h.source_column = g.source_column
@@ -38,7 +38,7 @@ SELECT h.graph_name,
        h.source_column,
        'CLASS' AS kind,
        k.class_name,
-       k.source_name AS class_source_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       k.source_name AS class_source_name
   FROM graphitron_ast_error_handler_entry h
   JOIN code_graph_class k ON k.graph_name = h.graph_name AND k.class_name = 'java.sql.SQLException'
  WHERE h.graph_name = ?1 AND (h.handler = 'DATABASE')
@@ -49,6 +49,6 @@ SELECT h.graph_name,
        h.source_column,
        'CONTRACT' AS kind,
        'graphql.GraphQLError' AS class_name,
-       CAST(NULL AS VARCHAR) AS class_source_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS class_source_name
   FROM graphitron_ast_error_handler_entry h
  WHERE h.graph_name = ?1 AND (h.handler = 'VALIDATION')

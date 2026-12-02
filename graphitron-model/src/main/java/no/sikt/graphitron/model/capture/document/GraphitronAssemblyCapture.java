@@ -90,7 +90,8 @@ public final class GraphitronAssemblyCapture {
         // the references resolved above and the classpath and catalog upstream.
         new AnchorStage("call-parameter-tables", CallParameterTables.class, CallParameterTables::derive),
         // The tables the configured tenant column scopes, off the configuration and the catalog alone.
-        new AnchorStage("tenant-columns", TenantColumns.class, TenantColumns::derive),
+        new AnchorStage("tenant-columns", TenantColumns.class,
+            (dsl, graph, readAt) -> TenantColumns.derive(dsl, graph)),
         // What each argMapping may write at its site, off the sites the anchor just wrote and the
         // transcription; the views the defects below read over it see this reading's rows.
         new AnchorStage("argmapping-candidates", ArgMappingCandidates.class,
@@ -130,10 +131,10 @@ public final class GraphitronAssemblyCapture {
         // What each path element names, its spelling resolved against the catalog and classpath
         // once, keyed by the element.
         new AnchorStage("path-elements", PathElements.class,
-            PathElements::derive),
+            (dsl, graph, readAt) -> PathElements.derive(dsl, graph)),
         // Where a field's path ends on a @routine, off the targets and the elements just resolved.
         new AnchorStage("routine-results", RoutineResults.class,
-            RoutineResults::derive),
+            (dsl, graph, readAt) -> RoutineResults.derive(dsl, graph)),
         // Every place a field or an argument is reached, off the targets written above and the
         // anchor's table types: a chain grows through a field whose target is an object type with no
         // table.
@@ -213,7 +214,8 @@ public final class GraphitronAssemblyCapture {
         new AnchorStage("occurrence-values", OccurrenceValues.class,
             OccurrenceValues::derive),
         // The nodes this subgraph fetches by their id, off the node id bindings stated above.
-        new AnchorStage("nodes-served-by-id", NodesServedById.class, NodesServedById::derive),
+        new AnchorStage("nodes-served-by-id", NodesServedById.class,
+            (dsl, graph, readAt) -> NodesServedById.derive(dsl, graph)),
         // The federation @key refusals, off how each key field binds at its entity's table, which the
         // two stages above state between them.
         new AnchorStage("entity-key-alternatives", EntityKeyAlternatives.class,

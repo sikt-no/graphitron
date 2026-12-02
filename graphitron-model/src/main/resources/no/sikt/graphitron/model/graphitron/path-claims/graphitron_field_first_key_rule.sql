@@ -76,7 +76,7 @@ SELECT graph_name,
        MIN(table_schema) AS constraint_schema,
        MIN(table_name) AS constraint_table,
        MIN(constraint_name) AS constraint_name,
-       CASE WHEN MIN(CASE WHEN fk_on_from THEN 1 ELSE 0 END) = 1 THEN TRUE ELSE FALSE END AS fk_on_from, CAST(?2 AS TIMESTAMP) AS touched_at
+       CASE WHEN MIN(CASE WHEN fk_on_from THEN 1 ELSE 0 END) = 1 THEN TRUE ELSE FALSE END AS fk_on_from
   FROM written
  WHERE written.graph_name = ?1
  GROUP BY graph_name, element_coordinate, target_type
@@ -90,7 +90,7 @@ SELECT graph_name,
        MIN(table_schema) AS constraint_schema,
        MIN(table_name) AS constraint_table,
        MIN(constraint_name) AS constraint_name,
-       CASE WHEN MIN(CASE WHEN fk_on_from THEN 1 ELSE 0 END) = 1 THEN TRUE ELSE FALSE END AS fk_on_from, CAST(?2 AS TIMESTAMP) AS touched_at
+       CASE WHEN MIN(CASE WHEN fk_on_from THEN 1 ELSE 0 END) = 1 THEN TRUE ELSE FALSE END AS fk_on_from
   FROM (SELECT DISTINCT * FROM inferred) i
  WHERE i.graph_name = ?1
  GROUP BY graph_name, element_coordinate, target_type

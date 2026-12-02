@@ -9,7 +9,7 @@ SELECT k.graph_name,
        p.source_name AS table_source_name,
        p.table_schema,
        p.table_name,
-       'SQL_NAME' AS matched_by, CAST(?2 AS TIMESTAMP) AS touched_at
+       'SQL_NAME' AS matched_by
   FROM graphitron_ast_reference_key_step_entry k
   JOIN store_graph_source m ON m.graph_name = k.graph_name
   JOIN sql_constraint c
@@ -26,7 +26,7 @@ SELECT k.graph_name,
        p.source_name AS table_source_name,
        p.table_schema,
        p.table_name,
-       'JOOQ_NAME' AS matched_by, CAST(?2 AS TIMESTAMP) AS touched_at
+       'JOOQ_NAME' AS matched_by
   FROM graphitron_ast_reference_key_step_entry k
   JOIN store_graph_source m ON m.graph_name = k.graph_name
   JOIN sql_constraint c

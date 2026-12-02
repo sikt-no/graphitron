@@ -47,7 +47,7 @@ SELECT b.graph_name,
        MAX(CASE WHEN b.role = 'type' THEN b.position END) AS type_position,
        MAX(CASE WHEN b.role = 'payload' THEN b.position END) AS payload_position,
        CASE WHEN MAX(CASE WHEN b.role = 'payload' THEN b.binding_type END)
-                 IN ('org.jooq.JSON', 'org.jooq.JSONB') THEN 'JSON' ELSE 'TEXT' END AS payload_kind, CAST(?2 AS TIMESTAMP) AS touched_at
+                 IN ('org.jooq.JSON', 'org.jooq.JSONB') THEN 'JSON' ELSE 'TEXT' END AS payload_kind
   FROM bound b
  WHERE b.graph_name = ?1
  GROUP BY b.graph_name, b.source_name, b.routine_schema, b.routine_name

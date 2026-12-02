@@ -7,7 +7,7 @@ SELECT c.graph_name,
        cm.source_name AS method_source_name,
        cm.class_name AS method_class_name,
        cm.method_name,
-       cm.descriptor AS method_descriptor, CAST(?2 AS TIMESTAMP) AS touched_at
+       cm.descriptor AS method_descriptor
   FROM graphitron_ast_reference_condition_step_entry c
   JOIN code_graph_class m ON m.graph_name = c.graph_name AND m.class_name = c.class_name
   JOIN code_condition_method cm

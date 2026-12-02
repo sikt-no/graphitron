@@ -8,6 +8,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_DATA_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The writer of {@code graphitron_payload_data_field} and {@code graphitron_type_backing}: the fields
@@ -31,18 +32,19 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
  * <p>Marked and swept rather than cleared and rewritten: every backing the reading finds is written
  * or touched with the reading's instant, and the graph's backings carrying any other instant are the
  * ones the reading no longer found. A backing that stays true is never deleted, so nothing reading it
- * between two statements sees it missing. The payload's data fields are marked and swept the same way.
+ * between two statements sees it missing. The payload's data fields are staged, a field the reading
+ * states again unchanged not written at all.
  */
 public final class TypeBackings {
 
     private TypeBackings() {}
 
     /**
-     * Marks every payload data field and every backing the reading finds, each relation then swept of
-     * the graph's rows it did not.
+     * Stages the payload data fields, then marks every backing the reading finds and sweeps the graph's
+     * backings it did not.
      */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        dataFields(dsl, graphName, touchedAt);
+        dataFields(dsl, graphName);
 
         var target = GRAPHITRON_TYPE_BACKING;
 
@@ -72,17 +74,12 @@ public final class TypeBackings {
             .execute();
     }
 
-    /** Marks the graph's payload data fields the reading finds, then sweeps the ones it did not. */
-    private static void dataFields(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
+    /** Stages the graph's payload data fields. */
+    private static void dataFields(DSLContext dsl, String graphName) {
         var target = GRAPHITRON_PAYLOAD_DATA_FIELD;
-        RuleText.write(dsl, target, List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME),
-            List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME, target.KIND,
-                target.TOUCHED_AT),
-            "graphitron", "type-backings", "graphitron_payload_data_field_rule", graphName, touchedAt);
-        dsl.deleteFrom(target)
-            .where(target.GRAPH_NAME.eq(graphName))
-            .and(target.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        RuleText.stage(dsl, target, List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME),
+            List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME, target.KIND),
+            noCondition(), "graphitron", "type-backings", "graphitron_payload_data_field_rule", graphName);
     }
 
     /** How many of the graph's backings this reading has marked so far. */

@@ -8,7 +8,7 @@ SELECT l.graph_name,
             ELSE d.unimported_name END AS local_name,
        d.kind,
        d.source_name,
-       d.version, CAST(?2 AS TIMESTAMP) AS touched_at
+       d.version
   FROM graphitron_federation_link l
   JOIN store_graph_source m ON m.graph_name = l.graph_name
   JOIN federation_version_definition d ON d.source_name = m.source_name AND d.version = l.version

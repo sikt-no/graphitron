@@ -1,9 +1,6 @@
 -- The fields a payload's producer hands its values down to, each kind stating the condition of the
 -- reader it was taken from. A payload with two such fields has a row for each; a reader wanting
 -- exactly one counts.
--- The fields a payload's producer hands its values down to, each kind stating the condition of the
--- reader it was taken from. A payload with two such fields has a row for each; a reader wanting
--- exactly one counts.
 -- A type a statement lands on, resolved or written, as graphitron_producer_candidate_rule's bound
 -- states it.
 WITH bound (graph_name, type_name) AS (
@@ -80,7 +77,7 @@ payload (graph_name, type_name) AS (
 SELECT graph_name,
        type_name,
        field_name,
-       'RECORDS' AS kind, CAST(?2 AS TIMESTAMP) AS touched_at
+       'RECORDS' AS kind
   FROM re_read
  WHERE re_read.graph_name = ?1
 UNION ALL
@@ -92,7 +89,7 @@ UNION ALL
 SELECT d.graph_name,
        d.type_name,
        d.field_name,
-       'OBJECT' AS kind, CAST(?2 AS TIMESTAMP) AS touched_at
+       'OBJECT' AS kind
   FROM payload p
   JOIN graphitron_field_target d
     ON d.graph_name = p.graph_name AND d.type_name = p.type_name
@@ -111,7 +108,7 @@ UNION ALL
 SELECT f.graph_name,
        f.type_name,
        f.field_name,
-       'NODE_ID' AS kind, CAST(?2 AS TIMESTAMP) AS touched_at
+       'NODE_ID' AS kind
   FROM payload p
   JOIN graphitron_field f
     ON f.graph_name = p.graph_name AND f.type_name = p.type_name

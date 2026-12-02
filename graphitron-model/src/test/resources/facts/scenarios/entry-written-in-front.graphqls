@@ -25,8 +25,8 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
   """)
 
 extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
-  source_line, source_column, constraint_table, constraint_name,      matched_by, touched_at
-  9,           32,            address,          address_city_id_fkey, SQL_NAME,   1000000000
+  source_line, source_column, constraint_table, constraint_name,      matched_by
+  9,           32,            address,          address_city_id_fkey, SQL_NAME
   """)
 
 # One handler, at 14:30.
@@ -36,8 +36,8 @@ extend schema @expectEquals(relation: "graphitron_ast_error_handler_entry", rows
   """)
 
 extend schema @expectEquals(relation: "graphitron_error_handler_source", rows: """
-  source_line, source_column, kind,  class_name,            touched_at
-  14,          30,            CLASS, java.sql.SQLException, 1000000000
+  source_line, source_column, kind,  class_name
+  14,          30,            CLASS, java.sql.SQLException
   """)
 
 extend schema @tick(ms: 60000)
@@ -54,9 +54,9 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
 
 # The key named at 9:32 is the new hop's; the old hop's key moved with it.
 extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
-  source_line, source_column, constraint_table, constraint_name,          matched_by, touched_at
-  9,           32,            customer,         customer_address_id_fkey, SQL_NAME,   1000000060
-  9,           67,            address,          address_city_id_fkey,     SQL_NAME,   1000000060
+  source_line, source_column, constraint_table, constraint_name,          matched_by
+  9,           32,            customer,         customer_address_id_fkey, SQL_NAME
+  9,           67,            address,          address_city_id_fkey,     SQL_NAME
   """)
 
 # The GENERIC handler is first, at 14:30 where the DATABASE one was; the DATABASE one is second.
@@ -67,7 +67,7 @@ extend schema @expectEquals(relation: "graphitron_ast_error_handler_entry", rows
   """)
 
 extend schema @expectEquals(relation: "graphitron_error_handler_source", rows: """
-  source_line, source_column, kind,  class_name,                                                          touched_at
-  14,          30,            CLASS, no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException, 1000000060
-  14,          133,           CLASS, java.sql.SQLException,                                               1000000060
+  source_line, source_column, kind,  class_name
+  14,          30,            CLASS, no.sikt.graphitron.rewrite.test.services.FilmLookupNotFoundException
+  14,          133,           CLASS, java.sql.SQLException
   """)

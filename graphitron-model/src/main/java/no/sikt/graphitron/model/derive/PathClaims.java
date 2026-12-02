@@ -3,6 +3,7 @@ package no.sikt.graphitron.model.derive;
 import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.vocabulary.EntryKind;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -24,11 +25,11 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE_DECLARATION;
 import static org.jooq.impl.DSL.coalesce;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.max;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.partitionBy;
 import static org.jooq.impl.DSL.rowNumber;
@@ -39,7 +40,7 @@ import static org.jooq.impl.DSL.when;
 
 /**
  * The capture-cadence writer of {@code graphitron_join_path_claim}: every place a path is written, by the
- * declared element it is written on and the type it reaches, marked and swept.
+ * declared element it is written on and the type it reaches, staged.
  *
  * <p>The claims are the positions {@code graphitron_ast_path_entry} keys its elements under. A
  * {@code @referenceFor} application is written on the declaration that is its parent and reaches the
@@ -70,7 +71,7 @@ public final class PathClaims {
 
     private PathClaims() {}
 
-    /** Re-derives the graph's claims and sweeps what the reading no longer finds. */
+    /** Stages the graph's claims, then the key moves, first keys and fan-outs under them. */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         var a = GRAPHITRON_JOIN_PATH_CLAIM;
         var p = GRAPHITRON_AST_PATH_ENTRY;
@@ -156,90 +157,67 @@ public final class PathClaims {
         var rTarget = ranked.field("target_type", String.class);
         var e = GRAPHITRON_ELEMENT;
         var t = GRAPHITRON_TYPE;
-        dsl.insertInto(a)
-            .columns(a.GRAPH_NAME, a.ELEMENT_COORDINATE, a.TARGET_TYPE, a.CLAIM_KIND,
-                a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN, a.FIRST_PLACE, a.LAST_PLACE, a.SINGLE_VALUED,
-                a.TOUCHED_AT,
-                a.ELEMENT_GRAPH_REF, a.ELEMENT_COORDINATE_REF, a.TARGET_GRAPH_REF,
-                a.TARGET_TYPE_REF)
-            .select(dsl
-                .select(rGraph, rElement, rTarget, ranked.field("claim_kind", String.class),
-                    ranked.field("source_name", String.class),
-                    ranked.field("source_line", Integer.class),
-                    ranked.field("source_column", Integer.class),
-                    ranked.field("first_place", Integer.class), ranked.field("last_place", Integer.class),
-                    ranked.field("single_valued", Boolean.class), val(touchedAt, a.TOUCHED_AT),
-                    e.GRAPH_NAME, e.COORDINATE, t.GRAPH_NAME, t.TYPE_NAME)
-                .from(ranked)
-                .leftJoin(e).on(e.GRAPH_NAME.eq(rGraph), e.COORDINATE.eq(rElement))
-                .leftJoin(t).on(t.GRAPH_NAME.eq(rGraph), t.TYPE_NAME.eq(rTarget))
-                .where(ranked.field("rn", Integer.class).eq(1))
-                .and(rTarget.isNotNull())
-                .and(ranked.field("claim_kind", String.class).isNotNull()))
-            .onDuplicateKeyUpdate()
-            .set(a.CLAIM_KIND, excluded(a.CLAIM_KIND))
-            .set(a.SOURCE_NAME, excluded(a.SOURCE_NAME))
-            .set(a.SOURCE_LINE, excluded(a.SOURCE_LINE))
-            .set(a.SOURCE_COLUMN, excluded(a.SOURCE_COLUMN))
-            .set(a.FIRST_PLACE, excluded(a.FIRST_PLACE))
-            .set(a.LAST_PLACE, excluded(a.LAST_PLACE))
-            .set(a.SINGLE_VALUED, excluded(a.SINGLE_VALUED))
-            .set(a.TOUCHED_AT, excluded(a.TOUCHED_AT))
-            .set(a.ELEMENT_GRAPH_REF, excluded(a.ELEMENT_GRAPH_REF))
-            .set(a.ELEMENT_COORDINATE_REF, excluded(a.ELEMENT_COORDINATE_REF))
-            .set(a.TARGET_GRAPH_REF, excluded(a.TARGET_GRAPH_REF))
-            .set(a.TARGET_TYPE_REF, excluded(a.TARGET_TYPE_REF))
-            .execute();
-        dsl.deleteFrom(a)
-            .where(a.GRAPH_NAME.eq(graphName))
-            .and(a.TOUCHED_AT.ne(touchedAt))
-            .execute();
-        keyMoves(dsl, graphName, touchedAt);
-        firstKeys(dsl, graphName, touchedAt);
-        tenantFanOuts(dsl, graphName, touchedAt);
+        // Staged before the key moves, whose rows a claim's prune takes by the cascade.
+        RuleText.fill(dsl, a, a.getPrimaryKey().getFields(), CLAIM_COLUMNS, dsl
+            .select(rGraph, rElement, rTarget, ranked.field("claim_kind", String.class),
+                ranked.field("source_name", String.class),
+                ranked.field("source_line", Integer.class),
+                ranked.field("source_column", Integer.class),
+                ranked.field("first_place", Integer.class), ranked.field("last_place", Integer.class),
+                ranked.field("single_valued", Boolean.class),
+                e.GRAPH_NAME, e.COORDINATE, t.GRAPH_NAME, t.TYPE_NAME)
+            .from(ranked)
+            .leftJoin(e).on(e.GRAPH_NAME.eq(rGraph), e.COORDINATE.eq(rElement))
+            .leftJoin(t).on(t.GRAPH_NAME.eq(rGraph), t.TYPE_NAME.eq(rTarget))
+            .where(ranked.field("rn", Integer.class).eq(1))
+            .and(rTarget.isNotNull())
+            .and(ranked.field("claim_kind", String.class).isNotNull()));
+        RuleText.prune(dsl, a, a.getPrimaryKey().getFields(), noCondition(), graphName);
+        RuleText.merge(dsl, a, a.getPrimaryKey().getFields(), a.getPrimaryKey().getFields(), CLAIM_COLUMNS,
+            graphName);
+        keyMoves(dsl, graphName);
+        firstKeys(dsl, graphName);
+        tenantFanOuts(dsl, graphName);
         EntryDefects.derive(dsl, graphName, touchedAt, EntryDefects.PATH_CLAIMS);
         EntryDefectClaims.derive(dsl, graphName, touchedAt, EntryDefects.PATH_CLAIMS.stage());
     }
 
-    /** The key each output field's path starts with from its declaring type's table, off {@code graphitron_field_first_key_rule}, marked and swept. */
-    private static void firstKeys(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
+    /** The claim's columns, in the order its select states them. */
+    private static final List<Field<?>> CLAIM_COLUMNS = List.of(GRAPHITRON_JOIN_PATH_CLAIM.GRAPH_NAME,
+        GRAPHITRON_JOIN_PATH_CLAIM.ELEMENT_COORDINATE, GRAPHITRON_JOIN_PATH_CLAIM.TARGET_TYPE,
+        GRAPHITRON_JOIN_PATH_CLAIM.CLAIM_KIND, GRAPHITRON_JOIN_PATH_CLAIM.SOURCE_NAME,
+        GRAPHITRON_JOIN_PATH_CLAIM.SOURCE_LINE, GRAPHITRON_JOIN_PATH_CLAIM.SOURCE_COLUMN,
+        GRAPHITRON_JOIN_PATH_CLAIM.FIRST_PLACE, GRAPHITRON_JOIN_PATH_CLAIM.LAST_PLACE,
+        GRAPHITRON_JOIN_PATH_CLAIM.SINGLE_VALUED, GRAPHITRON_JOIN_PATH_CLAIM.ELEMENT_GRAPH_REF,
+        GRAPHITRON_JOIN_PATH_CLAIM.ELEMENT_COORDINATE_REF, GRAPHITRON_JOIN_PATH_CLAIM.TARGET_GRAPH_REF,
+        GRAPHITRON_JOIN_PATH_CLAIM.TARGET_TYPE_REF);
+
+    /** The key each output field's path starts with from its declaring type's table, off {@code graphitron_field_first_key_rule}, staged. */
+    private static void firstKeys(DSLContext dsl, String graphName) {
         var k = GRAPHITRON_FIELD_FIRST_KEY;
-        RuleText.write(dsl, k, k.getPrimaryKey().getFields(),
+        RuleText.stage(dsl, k, k.getPrimaryKey().getFields(),
             List.of(k.GRAPH_NAME, k.ELEMENT_COORDINATE, k.TARGET_TYPE, k.ORIGIN,
                 k.CONSTRAINT_SOURCE_NAME, k.CONSTRAINT_SCHEMA, k.CONSTRAINT_TABLE, k.CONSTRAINT_NAME,
-                k.FK_ON_FROM, k.TOUCHED_AT),
-            "graphitron", "path-claims", "graphitron_field_first_key_rule", graphName, touchedAt);
-        dsl.deleteFrom(k)
-            .where(k.GRAPH_NAME.eq(graphName))
-            .and(k.TOUCHED_AT.ne(touchedAt))
-            .execute();
+                k.FK_ON_FROM),
+            noCondition(), "graphitron", "path-claims", "graphitron_field_first_key_rule", graphName);
     }
 
-    /** The fields whose first key fans out by the parent row's tenant, off {@code graphitron_field_tenant_fan_out_rule}, marked and swept. */
-    private static void tenantFanOuts(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
+    /** The fields whose first key fans out by the parent row's tenant, off {@code graphitron_field_tenant_fan_out_rule}, staged. */
+    private static void tenantFanOuts(DSLContext dsl, String graphName) {
         var t = GRAPHITRON_FIELD_TENANT_FAN_OUT;
-        RuleText.write(dsl, t, t.getPrimaryKey().getFields(),
+        RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
             List.of(t.GRAPH_NAME, t.ELEMENT_COORDINATE, t.TARGET_TYPE, t.CONSTRAINT_SOURCE_NAME,
-                t.CONSTRAINT_SCHEMA, t.CONSTRAINT_TABLE, t.CONSTRAINT_NAME, t.PARENT_COLUMN,
-                t.TOUCHED_AT),
-            "graphitron", "path-claims", "graphitron_field_tenant_fan_out_rule", graphName, touchedAt);
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graphName))
-            .and(t.TOUCHED_AT.ne(touchedAt))
-            .execute();
+                t.CONSTRAINT_SCHEMA, t.CONSTRAINT_TABLE, t.CONSTRAINT_NAME, t.PARENT_COLUMN),
+            noCondition(), "graphitron", "path-claims", "graphitron_field_tenant_fan_out_rule", graphName);
     }
 
-    /** The key moves each claim's written elements offer, off {@code graphitron_join_path_key_move_rule}, marked and swept. */
-    private static void keyMoves(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
+    /** The key moves each claim's written elements offer, off {@code graphitron_join_path_key_move_rule}, staged. */
+    private static void keyMoves(DSLContext dsl, String graphName) {
         var m = GRAPHITRON_JOIN_PATH_KEY_MOVE;
-        RuleText.write(dsl, m, m.getPrimaryKey().getFields(),
+        RuleText.stage(dsl, m, m.getPrimaryKey().getFields(),
             List.of(m.GRAPH_NAME, m.CLAIM_COORDINATE, m.CLAIM_TARGET_TYPE, m.POSITION,
                 m.CONSTRAINT_SOURCE_NAME, m.CONSTRAINT_SCHEMA, m.CONSTRAINT_TABLE, m.CONSTRAINT_NAME,
-                m.FK_ON_FROM, m.TOUCHED_AT),
-            "graphitron", "path-claims", "graphitron_join_path_key_move_rule", graphName, touchedAt);
-        dsl.deleteFrom(m)
-            .where(m.GRAPH_NAME.eq(graphName))
-            .and(m.TOUCHED_AT.ne(touchedAt))
-            .execute();
+                m.FK_ON_FROM),
+            noCondition(), "graphitron", "path-claims", "graphitron_join_path_key_move_rule", graphName);
     }
 }

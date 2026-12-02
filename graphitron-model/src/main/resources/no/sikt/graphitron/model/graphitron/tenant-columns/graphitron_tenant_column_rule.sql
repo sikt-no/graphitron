@@ -2,7 +2,7 @@ SELECT t.graph_name,
        sp.source_name,
        sp.table_schema,
        sp.table_name,
-       sp.column_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       sp.column_name
   FROM store_graph_tenant_column t
   JOIN store_graph_source m ON m.graph_name = t.graph_name
   -- The store's one column-match fold: the SQL name where a column of the table carries it, else
