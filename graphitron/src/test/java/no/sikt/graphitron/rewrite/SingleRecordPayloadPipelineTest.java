@@ -417,16 +417,16 @@ class SingleRecordPayloadPipelineTest {
     @EnumSource(value = DmlKind.class, names = {"INSERT", "UPDATE"})
     void directReturn_dmlFetcher_emitsTwoStepShape(DmlKind kind) {
         // Direct-@table-return DML mutations emit the two-step shape uniformly with the
-        // carrier path: PK-only RETURNING inside dsl.transactionResult(...), follow-up SELECT
+        // carrier path: PK-only RETURNING inside Provider.inTransaction(dsl, ...), follow-up SELECT
         // outside the transaction lambda. Without this pin, a regression to single-statement
         // RETURNING $project(...) would compile clean and pass the round-trip tests but defeat
         // the durability invariant the shape exists to establish.
         //
         // JavaPoet's CodeBlock does not expose formatParts() publicly, so a true AST walk isn't
         // available from a test in this package. The pin operates on the rendered body as the
-        // call-site fingerprint: count of `transactionResult(` invocations and presence /
+        // call-site fingerprint: count of `inTransaction(` invocations and presence /
         // ordering of `.select(`. These markers are jOOQ DSL method names; a refactor that
-        // renames `transactionResult` or `.select` is a real semantic change, not a cosmetic
+        // renames `inTransaction` or `.select` is a real semantic change, not a cosmetic
         // one. Whitespace, identifier renames, and parameter reorderings do not flip the
         // assertion, so the "body-string-compared" ban from the principles doc (no exact
         // source-text match against a hand-written expected) is honoured.
@@ -447,21 +447,21 @@ class SingleRecordPayloadPipelineTest {
             .findFirst()
             .orElseThrow();
         String body = fetcherMethod.code().toString();
-        long transactionResultCalls = countMatches(body, Pattern.compile("transactionResult\\("));
-        int firstTransactionResult = body.indexOf("transactionResult(");
+        long transactionResultCalls = countMatches(body, Pattern.compile("inTransaction\\("));
+        int firstTransactionResult = body.indexOf("inTransaction(");
         assertThat(transactionResultCalls)
-            .as("direct-@table " + kind + " fetcher wraps PK-only RETURNING in exactly one transactionResult(...)")
+            .as("direct-@table " + kind + " fetcher wraps PK-only RETURNING in exactly one inTransaction(...)")
             .isEqualTo(1);
         // The follow-up SELECT lives in the named reentry rows companion the
         // fetcher calls after the transaction commits — the durability invariant (write commits
         // before any read can fail) survives as call ordering: the rows<Name>(keys, env) call
-        // sits after the transactionResult call site, and the companion (not the fetcher) owns
+        // sits after the inTransaction call site, and the companion (not the fetcher) owns
         // the .select(...).
         String rowsName = "rows" + Character.toUpperCase(mutationName(kind).charAt(0))
             + mutationName(kind).substring(1);
         int rowsCallAfterTxn = body.indexOf(rowsName + "(keys, env)", firstTransactionResult);
         assertThat(rowsCallAfterTxn)
-            .as("direct-@table " + kind + " fetcher calls the named reentry rows companion after the transactionResult call site")
+            .as("direct-@table " + kind + " fetcher calls the named reentry rows companion after the inTransaction call site")
             .isGreaterThan(firstTransactionResult);
         // The only .select( the fetcher may carry is UPDATE's empty-patch key read, which sits
         // inside the transaction lambda; outside it (before the call site, and from the rows call

@@ -126,29 +126,29 @@ class MutationScopeExecutionTest {
         assertThat(rows(refused)).as("a claimed exception still fails the field").isZero();
     }
 
-    // ===== a transaction opened inside the field joins it =====
-
-    private static final String NESTED_FAILED = "A nested transaction in this field failed; the field's writes were rolled back; reference = ";
+    // ===== a transaction opened inside the field is a savepoint in it =====
 
     @Test
-    void aNestedScopeThatSucceeds_joinsTheFieldsTransaction_takingNoSavepoint() {
+    void aNestedScopeThatSucceeds_isOneSavepoint_andTheFieldCommitsOnce_withNoWarning() {
         String marker = marker();
         CONNECTION_EVENTS.clear();
 
-        ExecutionResult result = execute("mutation { n: scopeNestedSucceeds(marker: \"%s\") }".formatted(marker));
+        Captured run = warningsDuring(() -> execute("mutation { n: scopeNestedSucceeds(marker: \"%s\") }".formatted(marker)));
 
-        assertThat(result.getErrors()).isEmpty();
-        assertThat(data(result).get("n")).isEqualTo(marker);
+        assertThat(run.result().getErrors()).isEmpty();
+        assertThat(data(run.result()).get("n")).isEqualTo(marker);
         assertThat(rows(marker)).as("both writes committed with the field").isEqualTo(2);
         assertThat(CONNECTION_EVENTS)
-            .as("the nested scope took no savepoint, and the field committed once")
-            .doesNotContain("setSavepoint")
+            .as("the nested scope took one savepoint and released it, and the field committed once")
+            .containsSubsequence("setAutoCommit:false", "setSavepoint", "releaseSavepoint", "commit")
             .filteredOn("commit"::equals).hasSize(1);
+        assertThat(run.warnings()).as("a nested transaction is not warned about").isEmpty();
     }
 
     @Test
-    void aNestedFailure_caughtByTheService_stillFailsTheField_withTheNamedError() {
+    void aNestedFailure_caughtByTheService_rollsBackOnlyTheNestedWrites_andTheFieldSucceeds() {
         String caught = marker(), next = marker();
+        CONNECTION_EVENTS.clear();
 
         ExecutionResult result = execute("""
             mutation {
@@ -157,41 +157,40 @@ class MutationScopeExecutionTest {
             }
             """.formatted(caught, next));
 
-        assertThat(data(result).get("n")).as("the field returned normally, but it rolled back").isNull();
-        assertThat(errorPaths(result)).containsExactly(List.of("n"));
-        assertThat(result.getErrors().get(0).getMessage()).startsWith(NESTED_FAILED);
-        assertThat(rows(caught)).as("nothing it wrote, before or after the nested scope, stayed").isZero();
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(data(result).get("n")).isEqualTo(caught);
+        assertThat(rows(caught))
+            .as("the rows before and after the nested scope committed; the nested scope's own did not")
+            .isEqualTo(2);
+        assertThat(CONNECTION_EVENTS).containsSubsequence("setSavepoint", "rollbackToSavepoint", "commit");
         assertThat(rows(next)).as("the next field ran and committed").isEqualTo(1);
     }
 
     @Test
-    void aNestedSqlFailure_caughtByTheService_failsTheNextStatement_andTheFieldCarriesBothErrors() {
+    void aNestedSqlFailure_caughtByTheService_leavesTheTransactionUsable_andTheFieldSucceeds() {
         String marker = marker();
 
         ExecutionResult result = execute(
             "mutation { n: scopeNestedSqlFailCaught(marker: \"%s\") }".formatted(marker));
 
-        assertThat(data(result).get("n")).isNull();
-        assertThat(errorPaths(result)).as("the router's redacted error and the named one, beside each other")
-            .containsExactly(List.of("n"), List.of("n"));
-        assertThat(result.getErrors()).extracting(GraphQLError::getMessage)
-            .anySatisfy(m -> assertThat(m).startsWith("An error occurred. Reference: "))
-            .anySatisfy(m -> assertThat(m).startsWith(NESTED_FAILED));
-        assertThat(rows(marker)).isZero();
+        assertThat(result.getErrors())
+            .as("on PostgreSQL the rollback to the savepoint clears the aborted statement")
+            .isEmpty();
+        assertThat(data(result).get("n")).isEqualTo(marker);
+        assertThat(rows(marker)).as("both writes outside the nested scope committed").isEqualTo(2);
     }
 
     @Test
-    void aNestedFailure_notCaught_failsTheFieldWithTheRoutersErrorAndTheNamedOne() {
+    void aNestedFailure_notCaught_failsTheFieldWithTheRoutersErrorOnly_andRollsItBack() {
         String marker = marker();
 
         ExecutionResult result = execute(
             "mutation { n: scopeNestedFailsUncaught(marker: \"%s\") }".formatted(marker));
 
         assertThat(data(result).get("n")).isNull();
-        assertThat(result.getErrors()).extracting(GraphQLError::getMessage)
-            .anySatisfy(m -> assertThat(m).startsWith("An error occurred. Reference: "))
-            .anySatisfy(m -> assertThat(m).startsWith(NESTED_FAILED));
-        assertThat(rows(marker)).isZero();
+        assertThat(result.getErrors()).as("the router's error, and no other").singleElement()
+            .satisfies(e -> assertThat(e.getMessage()).startsWith("An error occurred. Reference: "));
+        assertThat(rows(marker)).as("the exception left the field, so the field rolled back").isZero();
     }
 
     @Test
@@ -204,20 +203,20 @@ class MutationScopeExecutionTest {
             "mutation { c: createFilm(in: { title: \"%s\", languageId: 999 }) { filmId } }".formatted(title));
 
         assertThat(data(result).get("c")).isNull();
-        assertThat(result.getErrors()).as("graphitron's own nested scope failing adds no second error").hasSize(1);
-        assertThat(result.getErrors().get(0).getMessage()).doesNotContain("nested transaction");
-        assertThat(CONNECTION_EVENTS).doesNotContain("setSavepoint");
+        assertThat(result.getErrors()).as("graphitron's own write failing reports the router's error, once").hasSize(1);
+        assertThat(CONNECTION_EVENTS).as("graphitron's own write takes no savepoint").doesNotContain("setSavepoint");
     }
 
     @Test
-    void aQueryServiceThatOpensATransaction_nestsWithoutASavepoint_andACaughtNestedFailureFailsItsCommit() {
+    void aQueryServiceThatOpensATransaction_nestsWithASavepoint_andCommitsPastACaughtNestedFailure() {
         CONNECTION_EVENTS.clear();
 
         ExecutionResult result = graphql.execute(ownedInput(
             "{ scopeQueryNestedCaught(marker: \"q\") }").build());
 
-        assertThat(errorPaths(result)).containsExactly(List.of("scopeQueryNestedCaught"));
-        assertThat(CONNECTION_EVENTS).doesNotContain("setSavepoint");
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(data(result).get("scopeQueryNestedCaught")).isEqualTo("q");
+        assertThat(CONNECTION_EVENTS).containsSubsequence("setSavepoint", "rollbackToSavepoint", "commit");
     }
 
     // ===== the value a rolled-back field shows =====
@@ -248,58 +247,19 @@ class MutationScopeExecutionTest {
         assertThat(rows(marker)).isEqualTo(1);
     }
 
-    // ===== a service's nested scope is warned about, once per method =====
-
     private static final org.jboss.logmanager.formatters.PatternFormatter MESSAGE_ONLY =
         new org.jboss.logmanager.formatters.PatternFormatter("%s");
-
-    @Test
-    void aServiceThatNestsATransaction_isWarnedOncePerMethod_namingTheFieldAndTheMethod() {
-        // The test classpath logs through slf4j-jboss-logmanager, so the carrier's logger is the
-        // JBoss LogManager's, and the line is read off a handler attached to it.
-        var logger = org.jboss.logmanager.Logger.getLogger("no.sikt.graphitron.generated.schema.OwnedConnections");
-        var warnings = new java.util.concurrent.CopyOnWriteArrayList<String>();
-        // The logger is the JVM's, and other classes run beside this one: their requests warn on
-        // their own threads, while this one's runs to completion on the test's thread.
-        long self = Thread.currentThread().threadId();
-        var handler = new org.jboss.logmanager.ExtHandler() {
-            @Override
-            protected void doPublish(org.jboss.logmanager.ExtLogRecord record) {
-                if (record.getLongThreadID() == self
-                        && record.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue()) {
-                    warnings.add(MESSAGE_ONLY.format(record));
-                }
-            }
-        };
-        logger.addHandler(handler);
-        try {
-            execute("mutation { w: scopeNestedForWarning(marker: \"%s\") }".formatted(marker()));
-            execute("mutation { w: scopeNestedForWarning(marker: \"%s\") }".formatted(marker()));
-        } finally {
-            logger.removeHandler(handler);
-        }
-
-        assertThat(warnings)
-            .as("one line for the method, not one per request")
-            .filteredOn(m -> m.contains("joined the enclosing transaction"))
-            .filteredOn(m -> m.contains("MutationScopeService#nestedScopeForWarning"))
-            .singleElement()
-            .satisfies(m -> assertThat(m)
-                .contains("MutationScopeService#nestedScopeForWarning")
-                .contains("mutation field: [w]"));
-    }
 
     // ===== every place graphitron opens its own scope, inside a field =====
 
     /**
      * One mutation per site that renders a generated transaction: the re-select arm, the bulk loop,
-     * the ID-returning arm, the {@code @outbox} write, and the two routine writes. Each opens its
-     * own scope inside the field's, which must join without a savepoint and without the warning a
-     * consumer's nested scope draws, and the field commits once.
+     * the ID-returning arm, the {@code @outbox} write, and the two routine writes. Each runs inside
+     * the field's transaction without a savepoint or a warning, and the field commits once.
      */
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"reSelect", "bulkLoop", "idReturning", "outbox", "routineChain", "routineCarrier"})
-    void aGeneratedWrite_opensAnOwnScopeThatJoinsSilently_andTheFieldCommitsOnce(String site) {
+    void aGeneratedWrite_insideTheFieldTakesNoSavepoint_andTheFieldCommitsOnce(String site) {
         int rentalsBefore = maxRentalId();
         String title = "MUTATION-SCOPE-" + UUID.randomUUID();
         filmTitles.add(title);
@@ -330,11 +290,10 @@ class MutationScopeExecutionTest {
             warnings = captured.warnings();
 
             assertThat(result.getErrors()).as(site).isEmpty();
-            assertThat(CONNECTION_EVENTS).as(site + ": a joined own scope takes no savepoint")
+            assertThat(CONNECTION_EVENTS).as(site + ": graphitron's own write takes no savepoint")
                 .doesNotContain("setSavepoint")
                 .filteredOn("commit"::equals).as(site + ": one commit, at the field's settle").hasSize(1);
-            assertThat(warnings).as(site + ": graphitron's own scope draws no consumer-scope warning")
-                .noneMatch(m -> m.contains("joined the enclosing transaction"));
+            assertThat(warnings).as(site + ": graphitron's own write draws no warning").isEmpty();
         } finally {
             dsl.deleteFrom(DSL.table("rental")).where(DSL.field("rental_id", Integer.class).gt(rentalsBefore))
                 .and(DSL.field("customer_id", Integer.class).eq(RENTER)).execute();
@@ -358,8 +317,7 @@ class MutationScopeExecutionTest {
             """.formatted(title));
 
         assertThat(result.getErrors())
-            .as("the claimed failure is business data: no top-level error, and no second, misleading one"
-                + " from graphitron's own scope failing underneath it")
+            .as("the claimed failure is business data: no top-level error")
             .isEmpty();
         Map<String, Object> payload = (Map<String, Object>) data(result).get("c");
         assertThat(payload).containsEntry("film", null);
@@ -423,8 +381,6 @@ class MutationScopeExecutionTest {
             .as("the client is told the service failed and nothing was rolled back")
             .startsWith("The service failed; graphitron rolled nothing back, so what it committed stands. ");
         assertThat(rows(own)).as("the service's own transaction committed as it left it").isEqualTo(1);
-        assertThat(run.warnings()).as("its transaction is its own, so no join is reported")
-            .noneMatch(w -> w.contains("joined the enclosing transaction"));
     }
 
     @Test
@@ -444,16 +400,31 @@ class MutationScopeExecutionTest {
     }
 
     @Test
-    void aServiceControlledField_thatSucceeds_commitsItsWrites_withoutAJoinWarning() {
+    void aServiceControlledField_thatSucceeds_commitsItsWrites() {
         String marker = marker();
 
-        Captured run = warningsDuring(() -> execute("""
+        ExecutionResult result = execute("""
             mutation { ok: scopeServiceOwnSucceeds(marker: "%s") }
-            """.formatted(marker)));
+            """.formatted(marker));
 
-        assertThat(run.result().getErrors()).isEmpty();
+        assertThat(result.getErrors()).isEmpty();
         assertThat(rows(marker)).isEqualTo(2);
-        assertThat(run.warnings()).noneMatch(w -> w.contains("joined the enclosing transaction"));
+    }
+
+    @Test
+    void aServiceControlledBatch_skipsTheItemWhoseNestedTransactionFails_andCommitsTheRest() {
+        String first = marker(), failing = marker(), last = marker();
+
+        ExecutionResult result = execute("""
+            mutation { batch: scopeServiceBatch(markers: ["%s", "%s", "%s"], failing: "%s") }
+            """.formatted(first, failing, last, failing));
+
+        assertThat(result.getErrors()).isEmpty();
+        assertThat((List<String>) data(result).get("batch")).as("the payload names the one failure")
+            .containsExactly(failing);
+        assertThat(rows(first)).as("the items around the failing one committed").isEqualTo(1);
+        assertThat(rows(last)).isEqualTo(1);
+        assertThat(rows(failing)).as("the failing item's write was rolled back to its savepoint").isZero();
     }
 
     @Test
@@ -523,7 +494,7 @@ class MutationScopeExecutionTest {
     }
 
     @Test
-    void aTransactionNestedInsideTheServicesOwn_joinsIt_andAddsNoMessage() {
+    void aTransactionNestedInsideTheServicesOwn_isASavepoint_andTheOutermostCommitWritesTheMessageOnce() {
         String marker = marker();
 
         ExecutionResult result = execute("mutation { outboxServiceNested(marker: \"%s\") }".formatted(marker));
@@ -625,7 +596,7 @@ class MutationScopeExecutionTest {
     }
 
     @Test
-    void underRollbackOnly_eachFieldIsOneSavepoint_nestedScopesJoinWithNone_andNothingIsLeft() {
+    void underRollbackOnly_eachFieldIsOneSavepoint_eachNestedScopeAnother_andNothingIsLeft() {
         GraphQL devEngine = GraphQL.newGraphQL(Graphitron.buildSchema(b -> {}))
             .instrumentation(new GraphitronConnectionInstrumentation(
                 runtime, GraphitronTransactionProvider.CommitPolicy.ROLLBACK_ONLY))
@@ -642,8 +613,8 @@ class MutationScopeExecutionTest {
 
         assertThat(result.getErrors()).isEmpty();
         assertThat(CONNECTION_EVENTS.stream().filter("setSavepoint"::equals).count())
-            .as("one savepoint per field, none for the nested scope")
-            .isEqualTo(2);
+            .as("one savepoint per field, and one for the nested scope inside the second")
+            .isEqualTo(3);
         assertThat(CONNECTION_EVENTS).as("nothing is committed").doesNotContain("commit");
         assertThat(rows(one)).as("the operation transaction was discarded at release").isZero();
         assertThat(rows(nested)).isZero();
@@ -859,7 +830,8 @@ class MutationScopeExecutionTest {
             new Class<?>[]{java.sql.Connection.class},
             (proxy, method, args) -> {
                 switch (method.getName()) {
-                    case "setSavepoint", "commit", "rollback", "close" -> CONNECTION_EVENTS.add(method.getName());
+                    case "setSavepoint", "releaseSavepoint", "commit", "close" -> CONNECTION_EVENTS.add(method.getName());
+                    case "rollback" -> CONNECTION_EVENTS.add(args != null && args.length == 1 ? "rollbackToSavepoint" : "rollback");
                     case "setAutoCommit" -> CONNECTION_EVENTS.add("setAutoCommit:" + args[0]);
                     default -> { }
                 }

@@ -71,7 +71,8 @@ public final class MutationScopeService {
 
     /**
      * Writes a marker row, then another inside a nested transaction that succeeds. The nested scope
-     * joins the field's transaction: no savepoint, and nothing commits until the field does.
+     * is a savepoint in the field's transaction, released as it leaves, and nothing commits until the
+     * field does.
      */
     public static String nestedScopeSucceeds(DSLContext dsl, String marker) {
         insert(dsl, marker);
@@ -81,7 +82,8 @@ public final class MutationScopeService {
 
     /**
      * Writes a marker row, opens a nested transaction that writes and then throws, catches the
-     * exception, writes again and returns normally. The field still rolls back, on every database.
+     * exception, writes again and returns normally. The nested scope rolls back to its savepoint,
+     * taking only its own row, and the field commits the other two.
      */
     public static String nestedScopeFailsAndIsCaught(DSLContext dsl, String marker) {
         insert(dsl, marker);
@@ -99,8 +101,8 @@ public final class MutationScopeService {
 
     /**
      * Writes a marker row, opens a nested transaction that fails on a SQL error, catches it and
-     * writes again. On PostgreSQL the nested failure aborted the whole transaction, so the next
-     * statement fails too.
+     * writes again. The rollback to the nested scope's savepoint clears the failed statement, so on
+     * PostgreSQL too the transaction is usable and the next statement runs.
      */
     public static String nestedSqlFailureIsCaught(DSLContext dsl, String marker) {
         insert(dsl, marker);
@@ -124,8 +126,8 @@ public final class MutationScopeService {
 
     /**
      * A Query field's service that opens a transaction of its own, nests another inside it, and
-     * catches the nested failure. The outer transaction then cannot commit, and the caller sees the
-     * failure the service swallowed.
+     * catches the nested failure. The nested scope rolls back to its savepoint, and the outer
+     * transaction commits.
      */
     public static String queryNestedFailureIsCaught(DSLContext dsl, String marker) {
         return dsl.transactionResult(outer -> {
@@ -141,14 +143,30 @@ public final class MutationScopeService {
     }
 
     /**
-     * Writes a marker row, then another inside a nested transaction that succeeds. Used by the
-     * warning test alone, so the calling method it is reported under is this one and no other
-     * test has used it first.
+     * A batch that tolerates a failing item, the shape of a per-item sweep: one transaction of its
+     * own, and inside it one nested transaction per marker, each writing its row. The item whose
+     * marker is {@code failing} throws after it wrote; the service catches that, skips the item and
+     * carries on. Each nested transaction is a savepoint, so the failing item's row is undone and the
+     * others commit. Answers the markers that failed.
      */
-    public static String nestedScopeForWarning(DSLContext dsl, String marker) {
-        insert(dsl, marker);
-        dsl.transaction(tx -> insert(DSL.using(tx), marker));
-        return marker;
+    public static java.util.List<String> batchSkippingTheFailingItem(DSLContext dsl, java.util.List<String> markers,
+                                                                     String failing) {
+        return dsl.transactionResult(outer -> {
+            var failures = new java.util.ArrayList<String>();
+            for (String marker : markers) {
+                try {
+                    DSL.using(outer).transaction(item -> {
+                        insert(DSL.using(item), marker);
+                        if (marker.equals(failing)) {
+                            throw new IllegalStateException("mutation-scope fixture: this item fails");
+                        }
+                    });
+                } catch (IllegalStateException skipped) {
+                    failures.add(marker);
+                }
+            }
+            return failures;
+        });
     }
 
     /**
@@ -199,7 +217,7 @@ public final class MutationScopeService {
         return marker;
     }
 
-    /** Writes a marker row in a transaction of its own, and another in one nested inside it, which joins. */
+    /** Writes a marker row in a transaction of its own, and another in one nested inside it, a savepoint. */
     public static String writeInANestedTransaction(DSLContext dsl, String marker) {
         dsl.transaction(outer -> {
             insert(DSL.using(outer), marker);

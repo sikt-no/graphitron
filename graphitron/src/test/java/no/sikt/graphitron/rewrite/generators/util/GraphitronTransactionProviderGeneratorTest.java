@@ -39,7 +39,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>The instrumentation that <em>uses</em> this provider (pin → publish → release) is proven
  * end-to-end at the execution tier against real Postgres; this class
  * pins the transaction primitive in isolation: top-level autocommit demarcation, savepoint nesting,
- * and the {@code ROLLBACK_ONLY} commit policy that a subclass of jOOQ's {@code final} default provider
+ * the {@code inTransaction} seam that runs graphitron's own writes inside an open scope, and the
+ * {@code ROLLBACK_ONLY} commit policy that a subclass of jOOQ's {@code final} default provider
  * could not express.
  */
 @UnitTier
@@ -54,8 +55,6 @@ class GraphitronTransactionProviderGeneratorTest {
     private static Object commitPolicyRollbackOnly;
 
     private final List<String> events = new ArrayList<>();
-    /** The calling methods the provider reported for scopes a consumer's code opened that joined. */
-    private final List<String> joins = new ArrayList<>();
     /** The calling methods the provider reported for writes run while no scope was open. */
     private final List<String> autocommitWrites = new ArrayList<>();
     /** What the fake connection's write probe answers: whether the open transaction wrote. */
@@ -98,7 +97,6 @@ class GraphitronTransactionProviderGeneratorTest {
     @BeforeEach
     void resetEvents() {
         events.clear();
-        joins.clear();
         autocommitWrites.clear();
         wrote = true;
         releaseFailure = null;
@@ -165,11 +163,11 @@ class GraphitronTransactionProviderGeneratorTest {
         // The settle-completion Runnable died with the re-fire: the convenience constructor
         // existed only to pass an empty callback, so the provider collapses to one canonical
         // constructor, and no priorAutoCommit field survives (nothing reads the connection's
-        // mode as a value to preserve).
+        // mode as a value to preserve). Its one callback names writes run outside any scope.
         assertThat(providerClass.getConstructors()).hasSize(1);
         assertThat(providerClass.getConstructors()[0].getParameterTypes())
             .containsExactly(harnessConnectionParam(), commitPolicyCommit.getClass(),
-                java.util.function.Consumer.class, java.util.function.Consumer.class);
+                java.util.function.Consumer.class);
         assertThat(java.util.Arrays.stream(providerClass.getDeclaredFields())
             .map(java.lang.reflect.Field::getName))
             .doesNotContain("priorAutoCommit", "depth", "savepoints");
@@ -189,76 +187,27 @@ class GraphitronTransactionProviderGeneratorTest {
     }
 
     @Test
-    void nested_joinsTheOpenTransaction_withNoJdbcCall() throws Throwable {
+    void nested_takesASavepoint_andItsCommitReleasesIt() throws Throwable {
         Object provider = newProvider(fakeConnection(), commitPolicyCommit);
         begin(provider);   // top-level: autocommit off
-        begin(provider);   // nested: joins, no JDBC
-        commit(provider);  // nested: nothing to do
+        begin(provider);   // nested: a savepoint
+        commit(provider);  // nested: released
         commit(provider);  // top-level: commit + restore
 
-        assertThat(events).containsExactly("setAutoCommit:false", "commit", "setAutoCommit:true");
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "releaseSavepoint:sp1", "commit", "setAutoCommit:true");
     }
 
     @Test
-    void nestedRollback_marksTheOutermostScopeRollbackOnly_soItRefusesToCommit() throws Throwable {
+    void nestedRollback_rollsBackToItsSavepoint_andTheOuterScopeCommits() throws Throwable {
         Object provider = newProvider(fakeConnection(), commitPolicyCommit);
         begin(provider);    // top-level
-        begin(provider);    // nested: joins
-        rollback(provider); // nested: touches no connection, marks the outermost scope
-        assertThat(events).containsExactly("setAutoCommit:false");
+        begin(provider);    // nested: a savepoint
+        rollback(provider); // nested: back to its savepoint, the outer transaction untouched
+        commit(provider);   // top-level: commits what the outer scope wrote
 
-        // The outermost commit throws without touching the connection; jOOQ's follow-up rollback
-        // is what rolls the transaction back.
-        assertThatThrownBy(() -> commit(provider))
-            .isInstanceOf(DataAccessException.class)
-            .hasMessageContaining("nested transaction failed");
-        assertThat(events).containsExactly("setAutoCommit:false");
-        rollback(provider);
-
-        assertThat(events).containsExactly("setAutoCommit:false", "rollback", "setAutoCommit:true");
-    }
-
-    @Test
-    void aScopeAConsumerOpensThatJoins_isReportedWithItsCallingMethod_andAnOwnScopeIsNot() throws Throwable {
-        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
-        var dsl = jooqOver(fakeConnection(), provider);
-        var owned = (DSLContext) providerClass.getMethod("owned", DSLContext.class).invoke(null, dsl);
-
-        dsl.transactionResult(outer -> outer.dsl().transactionResult(inner -> 1));
-        owned.transactionResult(outer -> outer.dsl().transactionResult(inner -> 1));
-
-        assertThat(joins).as("only the consumer's nested scope joined and reported, once")
-            .hasSize(1)
-            .allSatisfy(caller -> assertThat(caller)
-                .startsWith(GraphitronTransactionProviderGeneratorTest.class.getName() + "#"));
-    }
-
-    @Test
-    void aConsumersNestedFailure_recordsItsCause_andAnOwnScopesDoesNot() throws Throwable {
-        var boom = new IllegalStateException("boom");
-        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
-
-        var outer = fakeContext(null, false);
-        invokeTx(provider, "begin", outer);
-        var consumer = fakeContext(boom, false);
-        invokeTx(provider, "begin", consumer);
-        invokeTx(provider, "rollback", consumer);
-        assertThatThrownBy(() -> invokeTx(provider, "commit", outer))
-            .isInstanceOf(DataAccessException.class)
-            .hasCause(boom);
-        invokeTx(provider, "rollback", outer);
-
-        events.clear();
-        var outer2 = fakeContext(null, false);
-        invokeTx(provider, "begin", outer2);
-        var own = fakeContext(boom, true);
-        invokeTx(provider, "begin", own);
-        invokeTx(provider, "rollback", own);
-        assertThatThrownBy(() -> invokeTx(provider, "commit", outer2))
-            .as("the outermost scope is rollback-only either way")
-            .isInstanceOf(DataAccessException.class)
-            .hasNoCause();
-        invokeTx(provider, "rollback", outer2);
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "rollbackToSavepoint:sp1", "commit", "setAutoCommit:true");
     }
 
     @Test
@@ -349,38 +298,44 @@ class GraphitronTransactionProviderGeneratorTest {
     // begin/rollback by hand, which would assume the sequence the tests exist to check.
 
     @Test
-    void nestedScope_overAnAbortedPostgresTransaction_joinsAndCannotFailToOpen() throws Throwable {
-        // The nested open used to take a savepoint, which Postgres refuses inside an aborted
-        // transaction (25P02). A joined scope takes none, so it has nothing to refuse.
+    void nestedBegin_whoseSavepointIsRefused_recordsNoScope_andTheEnclosingScopeStaysOpen() throws Throwable {
+        // Postgres refuses a savepoint inside an aborted transaction (25P02). The nested open fails,
+        // records no scope, and jOOQ's follow-up rollback for it closes nothing: the enclosing scope
+        // is still the one its own commit closes.
         var aborted = new SQLException("current transaction is aborted", "25P02");
         Object provider = newProvider(fakeConnection(), commitPolicyCommit);
         var dsl = jooqOver(fakeConnection(), provider);
         savepointFailure = aborted;
 
-        int result = dsl.transactionResult(outer -> outer.dsl().transactionResult(inner -> 1));
+        int result = dsl.transactionResult(outer -> {
+            assertThatThrownBy(() -> outer.dsl().transactionResult(inner -> 1))
+                .isInstanceOf(DataAccessException.class)
+                .hasRootCause(aborted);
+            return 1;
+        });
 
         assertThat(result).isEqualTo(1);
-        assertThat(events).containsExactly("setAutoCommit:false", "commit", "setAutoCommit:true");
+        assertThat(events).containsExactly("setAutoCommit:false", "setSavepoint:sp1", "commit", "setAutoCommit:true");
     }
 
     @Test
-    void nestedFailure_caughtByTheOuterBody_stillFailsTheOuterTransaction() throws Throwable {
+    void nestedFailure_caughtByTheOuterBody_theOuterTransactionCommits() throws Throwable {
         Object provider = newProvider(fakeConnection(), commitPolicyCommit);
         var dsl = jooqOver(fakeConnection(), provider);
         var boom = new IllegalStateException("boom");
 
-        assertThatThrownBy(() -> dsl.transactionResult(outer -> {
+        int result = dsl.transactionResult(outer -> {
             try {
                 outer.dsl().transactionResult(inner -> { throw boom; });
             } catch (IllegalStateException expected) {
                 // the service decides the nested failure is not fatal
             }
             return 2;
-        }))
-            .isInstanceOf(DataAccessException.class)
-            .hasMessageContaining("nested transaction failed")
-            .hasCause(boom);
-        assertThat(events).containsExactly("setAutoCommit:false", "rollback", "setAutoCommit:true");
+        });
+
+        assertThat(result).isEqualTo(2);
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "rollbackToSavepoint:sp1", "commit", "setAutoCommit:true");
     }
 
     @Test
@@ -403,22 +358,24 @@ class GraphitronTransactionProviderGeneratorTest {
     }
 
     @Test
-    void nestedFailure_underRollbackOnly_failsTheFieldSavepoint_andTakesNoSavepointOfItsOwn() throws Throwable {
+    void nestedScope_underRollbackOnly_isASavepointInsideTheFieldsSavepoint() throws Throwable {
         Object provider = newProvider(fakeConnection(), commitPolicyRollbackOnly);
         var dsl = jooqOver(fakeConnection(), provider);
         var boom = new IllegalStateException("boom");
 
-        assertThatThrownBy(() -> dsl.transactionResult(field -> {
+        int result = dsl.transactionResult(field -> {
             try {
                 field.dsl().transactionResult(inner -> { throw boom; });
             } catch (IllegalStateException expected) {
                 // caught by the field body
             }
             return 1;
-        })).isInstanceOf(DataAccessException.class).hasCause(boom);
+        });
 
+        assertThat(result).isEqualTo(1);
         assertThat(events).containsExactly(
-            "getAutoCommit", "setAutoCommit:false", "setSavepoint:sp1", "rollbackToSavepoint:sp1");
+            "getAutoCommit", "setAutoCommit:false", "setSavepoint:sp1",
+            "setSavepoint:sp2", "rollbackToSavepoint:sp2", "releaseSavepoint:sp1");
     }
 
     @Test
@@ -454,7 +411,8 @@ class GraphitronTransactionProviderGeneratorTest {
 
         invokeTx(provider, "commit", inner);
         invokeTx(provider, "commit", outer);
-        assertThat(events).containsExactly("setAutoCommit:false", "commit", "setAutoCommit:true");
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "releaseSavepoint:sp1", "commit", "setAutoCommit:true");
     }
 
     @Test
@@ -483,7 +441,8 @@ class GraphitronTransactionProviderGeneratorTest {
         end(provider, field, false);
 
         assertThat(field.getClass().getSimpleName()).isEqualTo("TopLevel");
-        assertThat(events).containsExactly("setAutoCommit:false", "commit", "setAutoCommit:true");
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "releaseSavepoint:sp1", "commit", "setAutoCommit:true");
     }
 
     @Test
@@ -498,24 +457,20 @@ class GraphitronTransactionProviderGeneratorTest {
 
         commit(provider);
         end(provider, field, false);
-        assertThat(events).containsExactly("setAutoCommit:false", "commit", "setAutoCommit:true");
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "releaseSavepoint:sp1", "commit", "setAutoCommit:true");
     }
 
     @Test
-    void fieldScope_withAFailedNestedScope_refusesACommittedEnd_andRollsBackWhenEndedAsFailed() throws Throwable {
+    void fieldScope_withAFailedNestedScope_rollsBackToTheNestedSavepoint_andEndsCommitted() throws Throwable {
         Object provider = newProvider(fakeConnection(), commitPolicyCommit);
         Object field = open(provider);
         begin(provider);
         rollback(provider);
+        end(provider, field, false);
 
-        assertThatThrownBy(() -> end(provider, field, false))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("nested transaction failed");
-        assertThat(events).containsExactly("setAutoCommit:false");
-
-        end(provider, field, true);
-
-        assertThat(events).containsExactly("setAutoCommit:false", "rollback", "setAutoCommit:true");
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "rollbackToSavepoint:sp1", "commit", "setAutoCommit:true");
     }
 
     @Test
@@ -558,14 +513,16 @@ class GraphitronTransactionProviderGeneratorTest {
     // provider runs it as the last thing before each outermost commit that wrote something.
 
     @Test
-    void preCommitStep_runsOnTheOutermostCommitOnly_andNotOnAJoinedOne() throws Throwable {
+    void preCommitStep_runsOnTheOutermostCommitOnly_andNotOnANestedSavepoint() throws Throwable {
         Object provider = newProvider(fakeConnection(), commitPolicyCommit);
         var dsl = jooqOver(fakeConnection(), provider);
         install(provider, preCommit(tx -> events.add("step")));
 
         dsl.transactionResult(outer -> outer.dsl().transactionResult(inner -> 1));
 
-        assertThat(events).containsExactly("setAutoCommit:false", "probe", "step", "commit", "setAutoCommit:true");
+        assertThat(events).containsExactly(
+            "setAutoCommit:false", "setSavepoint:sp1", "releaseSavepoint:sp1",
+            "probe", "step", "commit", "setAutoCommit:true");
     }
 
     @Test
@@ -637,6 +594,92 @@ class GraphitronTransactionProviderGeneratorTest {
 
         assertThat(of.invoke(null, jooqOver(fakeConnection(), provider))).isSameAs(provider);
         assertThat(of.invoke(null, DSL.using(fakeConnection(), SQLDialect.POSTGRES))).isNull();
+    }
+
+    // --- inTransaction, the seam graphitron's own writes go through --------------------------------
+
+    @Test
+    void inTransaction_insideAnOpenScope_runsTheBodyInline_withNoJdbcCall() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+        Object field = open(provider);
+        events.clear();
+
+        Object result = inTransaction(dsl, configuration -> {
+            events.add("body");
+            return 7;
+        });
+
+        assertThat(result).isEqualTo(7);
+        assertThat(events).as("no savepoint and no other JDBC call").containsExactly("body");
+        end(provider, field, false);
+    }
+
+    @Test
+    void inTransaction_insideAnOpenScope_rethrowsARuntimeExceptionUnchanged_andWrapsACheckedOneAsJooqDoes() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+        Object field = open(provider);
+        var unchecked = new IllegalStateException("unchecked");
+        var checked = new Exception("checked");
+
+        assertThatThrownBy(() -> inTransaction(dsl, configuration -> { throw unchecked; })).isSameAs(unchecked);
+        assertThatThrownBy(() -> inTransaction(dsl, configuration -> { throw checked; }))
+            .isInstanceOf(DataAccessException.class)
+            .hasMessageContaining("Rollback caused")
+            .hasCause(checked);
+        var jooqWrapped = org.assertj.core.api.Assertions.catchThrowable(
+            () -> DSL.using(SQLDialect.POSTGRES).configuration().derive(noOpProvider()).dsl()
+                .transactionResult(configuration -> { throw checked; }));
+        assertThat(jooqWrapped).as("the same shape jOOQ's own transactionResult throws")
+            .isInstanceOf(DataAccessException.class).hasCause(checked);
+        end(provider, field, true);
+    }
+
+    @Test
+    void inTransaction_withNoOpenScope_opensATopLevelTransaction() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+
+        Object result = inTransaction(dsl, configuration -> 3);
+
+        assertThat(result).isEqualTo(3);
+        assertThat(events).containsExactly("setAutoCommit:false", "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void inTransaction_onAForeignProvider_delegatesToTheContextsTransaction() throws Throwable {
+        var foreign = (TransactionProvider) Proxy.newProxyInstance(
+            harness.classLoader(), new Class<?>[]{TransactionProvider.class}, (proxy, method, args) -> {
+                events.add("foreign:" + method.getName());
+                return objectMethodOrDefault(proxy, method, args, "foreign");
+            });
+        var dsl = DSL.using(fakeConnection(), SQLDialect.POSTGRES).configuration().derive(foreign).dsl();
+
+        Object result = inTransaction(dsl, configuration -> {
+            events.add("body");
+            return 4;
+        });
+
+        assertThat(result).isEqualTo(4);
+        assertThat(events).containsExactly("foreign:begin", "body", "foreign:commit");
+    }
+
+    /** Calls the emitted {@code inTransaction(dsl, body)}, unwrapping the reflective call. */
+    private static Object inTransaction(DSLContext dsl, org.jooq.TransactionalCallable<Object> body) throws Throwable {
+        try {
+            return providerClass.getMethod("inTransaction", DSLContext.class, org.jooq.TransactionalCallable.class)
+                .invoke(null, dsl, body);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
+    /** A provider whose boundaries do nothing, for jOOQ's own transactionResult over no connection. */
+    private static TransactionProvider noOpProvider() {
+        return (TransactionProvider) Proxy.newProxyInstance(
+            harness.classLoader(), new Class<?>[]{TransactionProvider.class},
+            (proxy, method, args) -> objectMethodOrDefault(proxy, method, args, "noop"));
     }
 
     // --- the autocommit warning ------------------------------------------------------------------
@@ -721,40 +764,10 @@ class GraphitronTransactionProviderGeneratorTest {
         }
     }
 
-    @Test
-    void owned_marksTheScopesItOpens_andLeavesTheCallersContextUnmarked() throws Throwable {
-        // The seam's mark rides the Configuration jOOQ derives into every TransactionContext, so
-        // begin can tell a scope graphitron's own fetcher opened from one a consumer's code did.
-        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
-        var seen = new ArrayList<TransactionContext>();
-        var spy = (TransactionProvider) Proxy.newProxyInstance(
-            harness.classLoader(), new Class<?>[]{TransactionProvider.class}, (proxy, method, args) -> {
-                if (method.getName().equals("begin")) seen.add((TransactionContext) args[0]);
-                try {
-                    return method.invoke(provider, args);
-                } catch (InvocationTargetException e) {
-                    throw e.getCause();
-                }
-            });
-        DSLContext dsl = DSL.using(fakeConnection(), SQLDialect.POSTGRES).configuration().derive(spy).dsl();
-        var owned = providerClass.getMethod("owned", DSLContext.class);
-        var isOwn = providerClass.getDeclaredMethod("isOwn", TransactionContext.class);
-        isOwn.setAccessible(true);
-
-        ((DSLContext) owned.invoke(null, dsl)).transactionResult(tx -> 1);
-        dsl.transactionResult(tx -> 2);
-
-        assertThat(seen).hasSize(2);
-        assertThat(isOwn.invoke(null, seen.get(0))).as("opened through the seam").isEqualTo(true);
-        assertThat(isOwn.invoke(null, seen.get(1))).as("opened on the caller's own context").isEqualTo(false);
-    }
-
     private Object newProvider(Connection connection, Object policy) throws Throwable {
         Class<?> policyClass = policy.getClass();
-        return providerClass.getConstructor(Connection.class, policyClass, java.util.function.Consumer.class,
-                java.util.function.Consumer.class)
-            .newInstance(connection, policy, (java.util.function.Consumer<String>) joins::add,
-                (java.util.function.Consumer<String>) autocommitWrites::add);
+        return providerClass.getConstructor(Connection.class, policyClass, java.util.function.Consumer.class)
+            .newInstance(connection, policy, (java.util.function.Consumer<String>) autocommitWrites::add);
     }
 
     private void begin(Object provider) throws Throwable {
@@ -789,17 +802,8 @@ class GraphitronTransactionProviderGeneratorTest {
 
     /** A {@link TransactionContext} whose {@code data} methods are backed by its own map, as jOOQ's are. */
     private static TransactionContext fakeContext() {
-        return fakeContext(null, false);
-    }
-
-    /**
-     * The same, carrying {@code cause} (what jOOQ sets before it rolls back a failed body) and a
-     * configuration that is marked as graphitron's own when {@code own}, as the seam's is.
-     */
-    private static TransactionContext fakeContext(Throwable cause, boolean own) {
         var data = new java.util.HashMap<Object, Object>();
-        DSLContext base = DSL.using(SQLDialect.POSTGRES);
-        var configuration = own ? ownedConfiguration(base) : base.configuration();
+        var configuration = DSL.using(SQLDialect.POSTGRES).configuration();
         return (TransactionContext) Proxy.newProxyInstance(
             harness.classLoader(), new Class<?>[]{TransactionContext.class}, (proxy, method, args) -> {
                 if (method.getName().equals("data")) {
@@ -808,17 +812,8 @@ class GraphitronTransactionProviderGeneratorTest {
                     return data.put(args[0], args[1]);
                 }
                 if (method.getName().equals("configuration")) return configuration;
-                if (method.getName().equals("cause")) return cause;
                 return objectMethodOrDefault(proxy, method, args, "ctx");
             });
-    }
-
-    private static org.jooq.Configuration ownedConfiguration(DSLContext dsl) {
-        try {
-            return ((DSLContext) providerClass.getMethod("owned", DSLContext.class).invoke(null, dsl)).configuration();
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError(e);
-        }
     }
 
     // --- recording fakes -------------------------------------------------------------------------

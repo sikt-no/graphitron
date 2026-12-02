@@ -67,7 +67,6 @@ class TenantScatterSubstrateTest {
     private static Class<?> failedClass;
     private static Class<?> timedOutClass;
     private static Class<?> providerClass;
-    private static Class<?> nestedScopeFailedClass;
 
     private final List<String> events = java.util.Collections.synchronizedList(new ArrayList<>());
     /** Labels whose fake connection fails {@code commit()}, after recording it. */
@@ -115,7 +114,6 @@ class TenantScatterSubstrateTest {
         failedClass = harness.load(SCHEMA_PACKAGE + ".OwnedConnections$Outcome$Failed");
         timedOutClass = harness.load(SCHEMA_PACKAGE + ".OwnedConnections$Outcome$TimedOut");
         providerClass = harness.load(SCHEMA_PACKAGE + ".GraphitronTransactionProvider");
-        nestedScopeFailedClass = harness.load(SCHEMA_PACKAGE + ".OwnedConnections$NestedScopeFailedException");
         commitPolicyClass = java.util.Arrays.stream(providerClass.getDeclaredClasses())
             .filter(c -> c.getSimpleName().equals("CommitPolicy"))
             .findFirst().orElseThrow();
@@ -616,48 +614,52 @@ class TenantScatterSubstrateTest {
         releaseAll(tc);
     }
 
-    // --- phase 2: nested scopes join, and settle scans before it commits ------------------------------
+    // --- nested transactions are savepoints, and settle scans before it commits -----------------------
 
     @Test
-    void mutationField_aFailedConsumerScope_commitsNoConnection_andReportsTheNestedFailure() throws Throwable {
+    void mutationField_aCaughtNestedFailure_commitsEveryConnection() throws Throwable {
         Object runtime = newRuntime(sources("A", "B"), 4, Duration.ofSeconds(10));
         Object tc = newOwnedConnections(runtime);
         beginField(tc, "m");
         var a = (org.jooq.DSLContext) dslFor(tc, "A");
         dslFor(tc, "B");
-        var boom = new IllegalStateException("boom");
+        events.clear();
         try {
-            a.transactionResult(tx -> { throw boom; });
+            a.transactionResult(tx -> { throw new IllegalStateException("boom"); });
         } catch (IllegalStateException caught) {
             // the consumer's code decides the nested failure is not fatal
         }
+        assertThat(events).as("the nested scope rolled back to its own savepoint only")
+            .containsExactly("setSavepoint:A", "rollbackToSavepoint:A");
 
         events.clear();
         Throwable report = settleField(tc, false);
 
-        assertThat(report).as("reported even though nothing else failed the field")
-            .isInstanceOf(nestedScopeFailedClass).hasCause(boom);
-        assertThat(events).contains("rollback:A", "rollback:B").doesNotContain("commit:A", "commit:B");
+        assertThat(report).as("nothing failed the field").isNull();
+        assertThat(events).contains("commit:A", "commit:B").doesNotContain("rollback:A", "rollback:B");
         releaseAll(tc);
     }
 
     @Test
-    void mutationField_aFailedOwnScope_rollsTheFieldBack_butAddsNoNestedFailureReport() throws Throwable {
+    void mutationField_aFailedOwnWrite_runsInTheFieldsTransaction_andTheRouterFailsTheField() throws Throwable {
         Object runtime = newRuntime(sources("A"), 4, Duration.ofSeconds(10));
         Object tc = newOwnedConnections(runtime);
         beginField(tc, "m");
         var a = (org.jooq.DSLContext) dslFor(tc, "A");
-        var owned = (org.jooq.DSLContext) providerClass.getMethod("owned", org.jooq.DSLContext.class).invoke(null, a);
+        events.clear();
         try {
-            owned.transactionResult(tx -> { throw new IllegalStateException("fetcher failed"); });
-        } catch (IllegalStateException caught) {
+            providerClass.getMethod("inTransaction", org.jooq.DSLContext.class, org.jooq.TransactionalCallable.class)
+                .invoke(null, a, (org.jooq.TransactionalCallable<Object>) tx -> {
+                    throw new IllegalStateException("fetcher failed");
+                });
+        } catch (java.lang.reflect.InvocationTargetException caught) {
             // propagates to the router in a real field, which marks the field failed
         }
+        assertThat(events).as("graphitron's own write takes no savepoint inside the field").isEmpty();
 
-        events.clear();
-        Throwable report = settleField(tc, false);
+        Throwable report = settleField(tc, true);
 
-        assertThat(report).as("the router's error is the report; no second, misleading one").isNull();
+        assertThat(report).as("the router's error is the report; no second one").isNull();
         assertThat(events).contains("rollback:A").doesNotContain("commit:A");
         releaseAll(tc);
     }
@@ -974,7 +976,17 @@ class TenantScatterSubstrateTest {
                     yield null;
                 }
                 case "createStatement" -> fakeStatement(label);
-                case "rollback" -> { events.add("rollback:" + label); yield null; }
+                case "rollback" -> {
+                    events.add((args != null && args.length == 1 ? "rollbackToSavepoint:" : "rollback:") + label);
+                    yield null;
+                }
+                // A nested transaction inside the field's: a savepoint.
+                case "setSavepoint" -> {
+                    events.add("setSavepoint:" + label);
+                    yield Proxy.newProxyInstance(harness.classLoader(), new Class<?>[]{java.sql.Savepoint.class},
+                        (sp, m, a) -> objectMethodOrDefault(sp, m, a, label + "-savepoint"));
+                }
+                case "releaseSavepoint" -> { events.add("releaseSavepoint:" + label); yield null; }
                 case "getMetaData" -> FakeSessionSettings.postgres(harness.classLoader());
                 case "isClosed" -> closed[0];
                 case "close" -> { closed[0] = true; events.add("close:" + label); yield null; }

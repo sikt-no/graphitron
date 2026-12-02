@@ -88,7 +88,7 @@ Execution tier, with a test `MutationHook` that records `txid_current()`, the co
 * With a declared handle, the hook receives the handle of the connection it runs on, and the session was mounted before the transaction began (the hook reads a value the mount set).
 * A hook failure and an outbox emit failure and a rejected mount are each declined by the one router predicate, pinned by calling `claim` with each cause and an `@error` channel that would otherwise match.
 
-Pipeline tier: `MutationHook`'s signature is three parameters, or four when the store's handle row names a handle type, the fourth typed as that class; `MutationScope` is a record whose `tenant()` is typed from the tenant column's catalog type; `NestedScopeFailedException` and `MutationHookException` are emitted in every owned build.
+Pipeline tier: `MutationHook`'s signature is three parameters, or four when the store's handle row names a handle type, the fourth typed as that class; `MutationScope` is a record whose `tenant()` is typed from the tenant column's catalog type; `MutationHookException` is emitted in every owned build.
 
 ## Other solutions we've considered
 

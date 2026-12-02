@@ -6960,7 +6960,14 @@ type Mutation {
     scopeServiceOwnSucceeds(marker: String!): String
         @service(service: {
             className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
-            method: "nestedScopeForWarning"
+            method: "nestedScopeSucceeds"
+        }, transactionControl: SERVICE)
+    # A batch that skips the item whose nested transaction fails and commits the rest: each item is a
+    # savepoint inside the service's own transaction.
+    scopeServiceBatch(markers: [String!]!, failing: String!): [String!]
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "batchSkippingTheFailingItem"
         }, transactionControl: SERVICE)
     scopeNoDatabase(marker: String!): String
         @service(service: {
@@ -6986,11 +6993,6 @@ type Mutation {
         @service(service: {
             className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
             method: "nestedScopeFailsUncaught"
-        })
-    scopeNestedForWarning(marker: String!): String
-        @service(service: {
-            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
-            method: "nestedScopeForWarning"
         })
     scopeWriteThenFailingPayload(marker: String!): MutationScopeWrittenPayload
         @service(service: {

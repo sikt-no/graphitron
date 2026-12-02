@@ -134,7 +134,7 @@ class OutboxPipelineTest {
             var fetcher = method(types, field);
             assertThat(fetcher)
                 .as(field)
-                .contains("transactionResult(tx ->")
+                .contains("inTransaction(dsl, tx ->")
                 .contains("outbox" + Character.toUpperCase(field.charAt(0)) + field.substring(1)
                     + "(org.jooq.impl.DSL.using(tx), env, ");
         }

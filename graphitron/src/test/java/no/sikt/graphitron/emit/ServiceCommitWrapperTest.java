@@ -196,7 +196,7 @@ class ServiceCommitWrapperTest {
         var policy = harness.load(PROVIDER.canonicalName() + "$CommitPolicy").getField("COMMIT").get(null);
         java.util.function.Consumer<String> ignored = caller -> {};
         return providerClass.getConstructors()[0].newInstance(
-            new MockConnection(ctx -> new MockResult[]{new MockResult(0, null)}), policy, ignored, ignored);
+            new MockConnection(ctx -> new MockResult[]{new MockResult(0, null)}), policy, ignored);
     }
 
     private static DSLContext owned(Object provider, SQLDialect dialect) {

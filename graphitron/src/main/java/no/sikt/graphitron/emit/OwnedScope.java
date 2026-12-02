@@ -4,12 +4,12 @@ import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 
 /**
- * The one renderer of a transaction graphitron's own fetcher opens. Every generated
- * {@code transactionResult} goes through {@link #transactionResult}, so the emitted
- * {@code GraphitronTransactionProvider} can tell a scope graphitron opened from one a consumer's
- * code opened, and a write emitter added later gets the mark by calling this rather than by
- * remembering it. {@code OwnedScopeSeamGuardTest} fails the build when an emitter renders a
- * transaction any other way.
+ * The one renderer of a transaction graphitron's own fetcher opens. Every generated transaction goes
+ * through {@link #transactionResult}, which renders the emitted {@code GraphitronTransactionProvider}'s
+ * {@code inTransaction}: inside a transaction already open on the owned path the write runs in it and
+ * takes no savepoint, and otherwise it opens one. A write emitter added later gets that by calling
+ * this rather than by remembering it. {@code OwnedScopeSeamGuardTest} fails the build when an emitter
+ * renders a transaction any other way.
  */
 public final class OwnedScope {
 
@@ -35,13 +35,13 @@ public final class OwnedScope {
     public static final String PRE_COMMIT_INTERFACE_NAME = "PreCommit";
 
     /**
-     * The head of an owned transaction: {@code <Provider>.owned(dsl).transactionResult(tx -> }.
+     * The head of graphitron's own transaction: {@code <Provider>.inTransaction(dsl, tx -> }.
      * The caller appends the lambda body and the closing parenthesis.
      *
      * @param provider the emitted provider, from {@link #provider}
      * @param dsl      the name of the {@code DSLContext} local the transaction is opened on
      */
     public static CodeBlock transactionResult(ClassName provider, String dsl) {
-        return CodeBlock.of("$T.owned($L).transactionResult(tx -> ", provider, dsl);
+        return CodeBlock.of("$T.inTransaction($L, tx -> ", provider, dsl);
     }
 }

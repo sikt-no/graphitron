@@ -246,7 +246,7 @@ public final class RoutineWriteEmitter {
     }
 
     /**
-     * {@code <keysType> keys = <Provider>.owned(dsl).transactionResult(tx -> DSL.using(tx).select(...).from(source)
+     * {@code <keysType> keys = <Provider>.inTransaction(dsl, tx -> DSL.using(tx).select(...).from(source)
      * .coerce(...).fetch[One]());}, the write half both result shapes emit, the keys re-typed under
      * {@code coerceTo}'s fields.
      *

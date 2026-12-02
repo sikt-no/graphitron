@@ -53,9 +53,6 @@ class OwnedBuildSettleSurfaceTest {
         assertThat(methodNames(carrier))
             .as("the carrier opens, marks and settles a field's scope in every owned build")
             .contains("beginField", "settleField", "markFieldFailed");
-        assertThat(carrier.typeSpecs().stream().map(TypeSpec::name))
-            .as("and names a consumer scope's failure with its own exception")
-            .contains("NestedScopeFailedException");
 
         TypeSpec instrumentationClass = unit(instrumentation, GraphitronConnectionInstrumentationGenerator.CLASS_NAME);
         assertThat(methodNames(instrumentationClass))

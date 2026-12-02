@@ -159,7 +159,7 @@ directive @service(service: ExternalCodeReference!, contextArguments: [String!],
 enum TransactionControl {
   """
   Graphitron: the service runs in the field's one transaction, which commits when the field succeeds
-  and rolls back when it fails, and a transaction the service opens joins it.
+  and rolls back when it fails, and a transaction the service opens is a savepoint inside it.
   """
   GRAPHITRON
   """

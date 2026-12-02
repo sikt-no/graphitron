@@ -22,21 +22,20 @@ import java.util.List;
  *   <li>{@code beginField(path)} makes a new scope active. It opens nothing: the first time the
  *       field acquires a connection, {@code enlist} opens a scope on that connection's provider
  *       ({@code GraphitronTransactionProvider.open()}) and records it, so a field that never
- *       touches the database opens no transaction. Every jOOQ transaction inside the field then
- *       joins it.</li>
+ *       touches the database opens no transaction. A jOOQ transaction a service opens inside the
+ *       field is a savepoint in it; graphitron's own generated writes run in it directly.</li>
  *   <li>{@code markFieldFailed(env, thrown)} sets the scope's failed flag and remembers what was
- *       handled, so settle can tell a nested failure the field's code caught from one that propagated. {@code ErrorRouter} calls it for
+ *       handled. {@code ErrorRouter} calls it for
  *       every exception an emitted fetcher hands it, whether redacted, surfaced or claimed into a
  *       payload; it is lenient (no carrier, no active scope, a path outside the field: no-op), so
  *       the escape hatch and queries are untouched.</li>
- *   <li>{@code settleField(failed)} first scans every scope the field opened (a failed flag, a nested
- *       scope a consumer's code opened that failed, a key that timed out or was still opening, and
+ *   <li>{@code settleField(failed)} first scans every scope the field opened (a failed flag, a key
+ *       that timed out or was still opening, and
  *       on PostgreSQL a probe that catches a transaction the database already aborted, which pgjdbc
  *       commits silently), then ends them in the order opened: all rolled back on any finding,
  *       else committed. A commit that itself fails rolls back that entry and the ones after it. It
- *       returns the cause when settling itself is what failed the field, or a
- *       {@code NestedScopeFailedException} when a consumer's nested scope failed, for the
- *       instrumentation to report at the field's path.</li>
+ *       returns the cause when settling itself is what failed the field, for the instrumentation to
+ *       report at the field's path.</li>
  * </ol>
  *
  * <h2>Threads</h2>
@@ -65,7 +64,6 @@ final class MutationFieldScopeEmitter {
     static final String FIELD_SCOPE_CLASS_NAME = "FieldScope";
 
     static final String OPENING_CLASS_NAME = "Opening";
-    static final String NESTED_SCOPE_FAILED_CLASS_NAME = "NestedScopeFailedException";
     static final String FIELD_ROLLBACK_CLASS_NAME = "FieldRollback";
 
     private static final ClassName COMPLETABLE_FUTURE = ClassName.get("java.util.concurrent", "CompletableFuture");
@@ -117,8 +115,8 @@ final class MutationFieldScopeEmitter {
             .addField(FieldSpec.builder(ParameterizedTypeName.get(LIST, ClassName.get(Throwable.class)), "handled",
                     Modifier.PRIVATE, Modifier.FINAL)
                 .initializer("$T.synchronizedList(new $T<>())", ClassName.get("java.util", "Collections"), ARRAY_LIST)
-                .addJavadoc("The exceptions {@code ErrorRouter} handled for this field, so settle can tell a nested\n"
-                    + "failure the field's code caught from one that propagated out of it.\n")
+                .addJavadoc("The exceptions {@code ErrorRouter} handled for this field, so the failure messages\n"
+                    + "written after a rollback can find a refused mount or what ended the session.\n")
                 .build())
             .addField(FieldSpec.builder(ParameterizedTypeName.get(ATOMIC_REFERENCE, ClassName.get(Object.class)),
                     "claimed", Modifier.PRIVATE, Modifier.FINAL)
@@ -184,43 +182,6 @@ final class MutationFieldScopeEmitter {
             .addField(FieldSpec.builder(ParameterizedTypeName.get(COMPLETABLE_FUTURE, ClassName.get(Void.class)),
                     "done", Modifier.PRIVATE, Modifier.FINAL)
                 .initializer("new $T<>()", COMPLETABLE_FUTURE)
-                .build())
-            .build();
-    }
-
-    /**
-     * The carrier's {@code NestedScopeFailedException}: what {@code settleField} returns when a
-     * transaction a consumer's code opened inside the field failed, so the field cannot commit
-     * whether or not that code caught the failure.
-     */
-    static TypeSpec nestedScopeFailedType() {
-        return TypeSpec.classBuilder(NESTED_SCOPE_FAILED_CLASS_NAME)
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-            .superclass(RuntimeException.class)
-            .addField(FieldSpec.builder(long.class, "serialVersionUID",
-                    Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
-                .initializer("1L")
-                .build())
-            .addJavadoc("A transaction a consumer's code opened inside a mutation field failed, so the field's\n"
-                + "transaction was rolled back. Its cause, when there is one, is that scope's failure.\n"
-                + "{@code ErrorRouter.settleFailure} answers it with a fixed message.\n")
-            .addField(FieldSpec.builder(boolean.class, "fieldReported", Modifier.PRIVATE, Modifier.FINAL)
-                .addJavadoc("Whether the field had already been reported as failed (an error at its path, or a\n"
-                    + "claimed payload) when it settled.\n")
-                .build())
-            .addMethod(MethodSpec.constructorBuilder()
-                .addParameter(Throwable.class, "cause")
-                .addParameter(boolean.class, "caught")
-                .addParameter(boolean.class, "fieldReported")
-                .addStatement("super(caught ? $S : $S, cause)",
-                    "A nested transaction in this field failed; its exception was caught by the code that opened it",
-                    "A nested transaction in this field failed; its exception propagated out of the field")
-                .addStatement("this.fieldReported = fieldReported")
-                .build())
-            .addMethod(MethodSpec.methodBuilder("fieldReported")
-                .addModifiers(Modifier.PUBLIC)
-                .returns(boolean.class)
-                .addStatement("return fieldReported")
                 .build())
             .build();
     }
@@ -439,9 +400,7 @@ final class MutationFieldScopeEmitter {
             .endControlFlow()
             .addStatement("boolean reported = failed || field.failed.get()")
             .addStatement("boolean rollBack = reported")
-            .addStatement("$T cause = null", Throwable.class)
-            .addStatement("boolean nestedFailed = false")
-            .addStatement("$T nested = null", Throwable.class);
+            .addStatement("$T cause = null", Throwable.class);
         if (failureMessages) {
             builder.addComment("What ending the field's own connection raised, for the failure messages' choice.")
                 .addStatement("$T<$T> ownLost = new $T<>()", LIST, Throwable.class, ARRAY_LIST)
@@ -475,9 +434,9 @@ final class MutationFieldScopeEmitter {
                 .endControlFlow()
                 .endControlFlow();
         }
-        builder.addComment("Scan every connection before any of them commits: a nested scope that failed, and on")
-            .addComment("PostgreSQL a transaction the database already aborted (pgjdbc commits those without")
-            .addComment("an error), fail the field on every connection, never on some.")
+        builder.addComment("Scan every connection before any of them commits: on PostgreSQL a transaction the")
+            .addComment("database already aborted (pgjdbc commits those without an error) fails the field on")
+            .addComment("every connection, never on some.")
             .beginControlFlow("for ($T scanned : recorded.entrySet())", mapEntry)
             .addStatement("$T key = scanned.getKey()", optionalKey);
         if (multiTenant) {
@@ -490,13 +449,7 @@ final class MutationFieldScopeEmitter {
             .addStatement("continue")
             .endControlFlow()
             .addStatement("$T scope = scanned.getValue()", scope)
-            .beginControlFlow("if (scope.rollbackOnly)")
-            .addStatement("rollBack = true")
-            .beginControlFlow("if (scope.consumerFailure && !nestedFailed)")
-            .addStatement("nestedFailed = true")
-            .addStatement("nested = scope.cause")
-            .endControlFlow()
-            .nextControlFlow("else if (!rollBack && scope instanceof $T"
+            .beginControlFlow("if (!rollBack && scope instanceof $T"
                 + " && entry.pinned.dialect().family() == $T.POSTGRES)", topLevel, SQL_DIALECT)
             .beginControlFlow("try")
             .addStatement("probe(entry)")
@@ -604,43 +557,18 @@ final class MutationFieldScopeEmitter {
                 .endControlFlow();
         }
         return builder
-            .beginControlFlow("if (nestedFailed)")
-            .addComment("A transaction a consumer's code opened inside the field failed, whether or not that")
-            .addComment("code caught it: reported beside whatever else the field already reported.")
-            .addStatement("boolean caught = true")
-            .beginControlFlow("if (nested != null)")
-            .addComment("The log under the report's reference says whether the consumer's code caught the")
-            .addComment("exception: it did not when the router handled an exception whose cause chain holds it.")
-            .beginControlFlow("synchronized (field.handled)")
-            .beginControlFlow("for ($T handledThrowable : field.handled)", Throwable.class)
-            .beginControlFlow("for ($T t = handledThrowable; t != null; t = t.getCause())", Throwable.class)
-            .beginControlFlow("if (t == nested)")
-            .addStatement("caught = false")
-            .endControlFlow()
-            .endControlFlow()
-            .endControlFlow()
-            .endControlFlow()
-            .endControlFlow()
-            .addStatement("$T report = new $T(nested, caught, reported)", self.nestedClass(NESTED_SCOPE_FAILED_CLASS_NAME),
-                self.nestedClass(NESTED_SCOPE_FAILED_CLASS_NAME))
-            .beginControlFlow("if (cause != null)")
-            .addStatement("report.addSuppressed(cause)")
-            .endControlFlow()
-            .addStatement("return report")
-            .endControlFlow()
             .addComment("A field already reported as failed (an error at its path, or a claimed payload) needs")
             .addComment("no second report; only a failure settling itself discovered does.")
             .addStatement("return reported ? null : cause")
             .addJavadoc("Settles the active top-level mutation field and clears it. Scans every connection the\n"
-                + "field used before any commits: the field's failed flag, a nested scope a consumer's code\n"
-                + "opened that failed, a key that timed out or was still opening, and on PostgreSQL a\n"
+                + "field used before any commits: the field's failed flag, a key that timed out or was\n"
+                + "still opening, and on PostgreSQL a\n"
                 + "transaction the database already aborted. Any finding rolls every connection back;\n"
                 + "otherwise they commit in the order opened, and a commit that itself fails rolls back\n"
                 + "that connection and the ones after it. Runs on the dispatch thread.\n"
                 + "@param failed whether the field failed by the instrumentation's own reading (an error\n"
                 + "under its path)\n"
-                + "@return a {@code NestedScopeFailedException} when a consumer's nested scope failed, even if\n"
-                + "the field had already failed some other way; otherwise the cause when settling is what\n"
+                + "@return the cause when settling is what\n"
                 + "failed the field, for the instrumentation to report at the field's path; {@code null}\n"
                 + "when the field committed or had already failed\n")
             .build();
@@ -697,39 +625,6 @@ final class MutationFieldScopeEmitter {
             .addStatement("stale.pinned.abort()")
             .endControlFlow()
             .endControlFlow()
-            .build();
-    }
-
-    /** {@code REPORTED_JOINS}: the calling methods already warned about, for the life of the process. */
-    static FieldSpec reportedJoins() {
-        return FieldSpec.builder(ParameterizedTypeName.get(SET, ClassName.get(String.class)), "REPORTED_JOINS",
-                Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
-            .initializer("$T.newKeySet()", CONCURRENT_HASH_MAP)
-            .addJavadoc("The calling methods already warned about, so a service that wraps every call in\n"
-                + "{@code transactionResult} logs one line for the life of the deployment, not one per\n"
-                + "request, and a sweep that nests per item logs one.\n")
-            .build();
-    }
-
-    /** {@code private void warnConsumerJoin(String caller)}: the provider's report of a consumer's joined scope. */
-    static MethodSpec warnConsumerJoin(ClassName self) {
-        var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
-        return MethodSpec.methodBuilder("warnConsumerJoin")
-            .addModifiers(Modifier.PRIVATE)
-            .addParameter(String.class, "caller")
-            .beginControlFlow("if (!REPORTED_JOINS.add(caller))")
-            .addStatement("return")
-            .endControlFlow()
-            .addStatement("$T field = activeField", fieldScope)
-            .addStatement("LOGGER.warn($S, caller, field == null ? $S : field.path)",
-                "A transaction opened in {} joined the enclosing transaction (mutation field: {}) and took no"
-                    + " savepoint: a failure inside it now fails the whole transaction, even if the code that"
-                    + " opened it catches the exception. Work that must commit on its own belongs in its own"
-                    + " top-level mutation field.",
-                "none")
-            .addJavadoc("Warns, once per calling method, that a scope a consumer's code opened joined the open\n"
-                + "transaction instead of taking a savepoint, naming the running mutation field when there is\n"
-                + "one. Graphitron's own fetchers never reach this: their scopes are marked.\n")
             .build();
     }
 
@@ -799,8 +694,8 @@ final class MutationFieldScopeEmitter {
                 + "payload. Lenient by design: a no-op without a carrier (the escape hatch), without an\n"
                 + "active field (queries), or for a path outside the active field. Thread-safe.\n"
                 + "@param env the failing field's environment, or {@code null}\n"
-                + "@param thrown the exception the router handled, kept so settle can tell whether a nested\n"
-                + "failure was caught by the consumer's code or propagated out of the field\n")
+                + "@param thrown the exception the router handled, kept for the failure messages written\n"
+                + "after a rollback\n")
             .build();
     }
 
@@ -1155,8 +1050,7 @@ final class MutationFieldScopeEmitter {
             .beginControlFlow("try")
             .addStatement("$T dsl = $T.using(pinned.connection(), pinned.dialect(), pinned.settings())",
                 DSL_CONTEXT, ClassName.get("org.jooq.impl", "DSL"))
-            .addStatement("dsl.configuration().set(new $T(pinned.connection(), commitPolicy, this::warnConsumerJoin,"
-                + " this::warnAutocommitWrite))",
+            .addStatement("dsl.configuration().set(new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite))",
                 provider);
         if (handled) {
             builder.beginControlFlow("if (pinned.handle() != null)")

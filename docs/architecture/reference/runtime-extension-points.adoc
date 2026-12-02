@@ -255,31 +255,30 @@ it gave a service's nested `transactionResult` a different meaning on the owned
 path than everywhere else, and `transactionControl: SERVICE`, a per-field
 opt-out, removed the premise that there is none. Graphitron's own generated
 writes take no savepoint: inside an open transaction they run in it rather
-than opening one. Until the runtime is changed to match, the paragraph below
-describes what it still does.
+than opening one.
 
-Inside the field there is one transaction and no savepoints. A `transaction(...)`
-or `transactionResult(...)` your `@service` opens joins the field's
-transaction, and Graphitron logs a warning naming the field and your calling
-method, once per calling method: leaving it normally commits nothing, and
-leaving it by an exception marks the whole field to roll back. Catching that
-exception does not save the field: nothing the field wrote commits, before or
-after the nested scope, and the field is reported as failed with an error that
-says a nested transaction failed and the field's writes were rolled back,
-whatever else went wrong after it; the log under the error's reference says
-whether your code caught the exception. The same holds on every database. On
-PostgreSQL there is no carrying on after a failed SQL statement at all: the
-statement aborted the whole transaction, so the next one fails too. Only an
-exception that is not a database error leaves the transaction usable after the
-catch. The same rule applies to a `@service` on a Query field that opens a
-transaction of its own: what it nests inside that transaction joins it, and a
-caught nested failure makes the transaction's commit fail. Work that must
-commit on its own belongs in its own top-level mutation field, or in a job.
+Inside the field, then, a failure your `@service` catches from a nested
+transaction does not fail the field: the nested scope's writes are rolled back
+to its savepoint, and everything else the field wrote commits when the field
+succeeds. An exception that leaves the nested scope and the service fails the
+field as any other does. On PostgreSQL the rollback to the savepoint also
+clears the failed statement, so the next statement runs; a failed statement
+outside any nested scope still aborts the whole transaction, and the field is
+reported as failed on that account. Each nested scope is a savepoint, and on
+PostgreSQL a savepoint that writes is a subtransaction: past 64 writing
+subtransactions in one transaction, the backend's cache overflows and
+visibility checks slow down across the cluster until the transaction ends. A
+service that sweeps a large set taking one savepoint per item pays that cost
+as it would on any other path; batch the items, or run the sweep as a job.
+Work that must commit on its own, independently of the field, belongs in its
+own top-level mutation field, in a job, or in a field whose `@service` says
+`transactionControl: SERVICE`.
 
 A mutation field whose `@service` says `transactionControl: SERVICE` opens no
 transaction of Graphitron's. It runs on the same connection, in autocommit,
 as a Query field's `@service` does: a transaction the service opens is its own
-and commits as the service leaves it, and no warning is logged. The field
+and commits as the service leaves it, and one it nests inside that is a
+savepoint in it. The field
 still settles in document order, but there is nothing to commit or roll back:
 when it fails, what the service committed stands, and the field's error says
 the service failed and nothing was rolled back. Its `@outbox` success
@@ -335,7 +334,8 @@ nothing.
 
 Under `CommitPolicy.ROLLBACK_ONLY`, the dev-execution mode, each field is one
 savepoint in a single operation transaction that is discarded at the end, so
-later fields observe earlier ones. That is the only savepoint Graphitron takes.
+later fields observe earlier ones, and a nested transaction inside a field is
+a savepoint inside the field's.
 
 On the escape-hatch path Graphitron opens no scope per mutation field; each
 generated write runs in its own transaction on your `DSLContext`, which commits

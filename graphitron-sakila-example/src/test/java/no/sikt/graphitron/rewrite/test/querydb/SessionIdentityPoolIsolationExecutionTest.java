@@ -297,14 +297,13 @@ class SessionIdentityPoolIsolationExecutionTest {
     }
 
     @Test
-    void mutationFieldWhoseCaughtNestedTransactionFailed_returnsTheConnectionCleared() throws SQLException {
+    void mutationFieldWhoseNestedTransactionFailedUncaught_returnsTheConnectionCleared() throws SQLException {
         var before = Counts.of(pool);
 
-        var result = executeAs(ALICE, "mutation { n: scopeNestedFailsCaught(marker: \"%s\") }".formatted(marker()));
+        var result = executeAs(ALICE, "mutation { n: scopeNestedFailsUncaught(marker: \"%s\") }".formatted(marker()));
 
         assertThat(errorPaths(result)).containsExactly(List.of("n"));
-        assertLoggedOnly(t -> t.getClass().getSimpleName().equals("NestedScopeFailedException")
-            && chainHasMessage(t, "mutation-scope fixture: the nested scope fails"));
+        assertLoggedOnly(t -> chainHasMessage(t, "mutation-scope fixture: the nested scope fails and is not caught"));
         assertLeftNoIdentity(before, new Counts(1, 0));
     }
 

@@ -1108,14 +1108,6 @@ public final class ErrorRouterClassGenerator {
                 + "@param path the field's result path, where the error is placed\n"
                 + "@return the error to add at the field's path\n")
             .addStatement("$T reference = $L(thrown, env, $S)", STRING_CN, REPORT_UNMATCHED, FAILED_TO_SETTLE)
-            .beginControlFlow("if (thrown instanceof $T)", ownedConnectionsClass(outputPackage).nestedClass("NestedScopeFailedException"))
-            .addComment("A transaction a consumer's code opened inside the field failed: graphitron's own fixed")
-            .addComment("message, so it states the cause the same way in every deployment. It carries no")
-            .addComment("database text; the log under the reference has the cause.")
-            .addStatement("return (env == null ? $T.newError().path(path) : $T.newError(env))"
-                + ".message($S + reference).build()", GRAPHQL_ERROR_BUILDER, GRAPHQL_ERROR_BUILDER,
-                "A nested transaction in this field failed; the field's writes were rolled back; reference = ")
-            .endControlFlow()
             .addStatement("$T message = answer(configured(env, $T.class),"
                 + " response -> response.unmatchedMessage(thrown, reference, env), () -> $S + reference)",
                 STRING_CN, fetcherErrorResponse, "reference = ")

@@ -1482,7 +1482,7 @@ public final class ConnectionRuntimeClassGenerator {
             .addCode("    $T pinned = $L;\n", pinnedConnection, acquisition)
             .addCode("    $T dsl = $T.using(pinned.connection(), pinned.dialect(), pinned.settings());\n",
                 DSL_CONTEXT, DSL)
-            .addCode("    $T provider = new $T(pinned.connection(), commitPolicy, this::warnConsumerJoin, this::warnAutocommitWrite);\n", provider, provider)
+            .addCode("    $T provider = new $T(pinned.connection(), commitPolicy, this::warnAutocommitWrite);\n", provider, provider)
             .addCode("    dsl.configuration().set(provider);\n");
         if (handled) {
             entryForBuilder.addCode("    if (pinned.handle() != null) {\n")
@@ -1783,14 +1783,11 @@ public final class ConnectionRuntimeClassGenerator {
         carrier.addField(FieldSpec.builder(SLF4J_LOGGER, "LOGGER", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
                 .initializer("$T.getLogger($T.class)", SLF4J_LOGGER_FACTORY, self)
                 .build())
-            .addField(MutationFieldScopeEmitter.reportedJoins())
             .addField(MutationFieldScopeEmitter.reportedAutocommitWrites())
-            .addMethod(MutationFieldScopeEmitter.warnConsumerJoin(self))
             .addMethod(MutationFieldScopeEmitter.warnAutocommitWrite(self));
         carrier.addType(entryClass)
             .addType(MutationFieldScopeEmitter.fieldScopeType(self, provider, keyType, failureMessages))
-            .addType(MutationFieldScopeEmitter.openingType(provider))
-            .addType(MutationFieldScopeEmitter.nestedScopeFailedType());
+            .addType(MutationFieldScopeEmitter.openingType(provider));
         if (multiTenant) {
             carrier.addMethod(scatterMethod(self, tenantKey))
                 .addMethod(scatterWorkerMethod(self, tenantKey))

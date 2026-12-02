@@ -22,13 +22,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
- * Execution-tier coverage of the emitted {@link GraphitronTransactionProvider}'s failure path
- * against real PostgreSQL, the half no fake connection can pin: how the join rule meets a
- * transaction pgjdbc has aborted. A nested scope that fails makes the enclosing commit refuse, so
- * the failure the service swallowed surfaces instead of the enclosing {@code COMMIT} reporting
- * success while Postgres silently rolls the whole transaction back; and a nested scope opened over
- * an aborted transaction joins, so there is no savepoint for Postgres to refuse. The provider's
- * bookkeeping is pinned at the unit tier in {@code GraphitronTransactionProviderGeneratorTest}.
+ * Execution-tier coverage of the emitted {@link GraphitronTransactionProvider}'s nested scopes
+ * against real PostgreSQL, the half no fake connection can pin: how a savepoint meets a transaction
+ * pgjdbc has aborted. A nested scope whose statement fails rolls back to its savepoint, which clears
+ * the abort, so code that catches the failure carries on and the enclosing transaction commits its
+ * other writes; and a nested scope opened over a transaction already aborted is refused at its
+ * savepoint, leaving the enclosing scope to roll back as itself. The provider's bookkeeping is
+ * pinned at the unit tier in {@code GraphitronTransactionProviderGeneratorTest}.
  *
  * <p>Writes go to a throwaway {@code tx_provider.marker} table, dropped after the class, since the
  * transactions under test commit for real.
@@ -61,39 +61,32 @@ class TransactionProviderExecutionTest {
     }
 
     @Test
-    void aNestedFailure_onPostgres_failsTheEnclosingCommit_andTheProviderRecovers() throws SQLException {
+    void aCaughtNestedSqlFailure_onPostgres_rollsBackToTheSavepoint_andTheEnclosingTransactionCommitsItsOtherWrites()
+            throws SQLException {
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
-            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { }, caller -> { });
+            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { });
             DSLContext ctx = DSL.using(new DefaultConfiguration()
                 .set(connection)
                 .set(SQLDialect.POSTGRES)
                 .set(provider));
 
-            Throwable thrown = catchThrowable(() -> ctx.transaction(outer -> {
+            ctx.transaction(outer -> {
                 outer.dsl().execute("insert into tx_provider.marker values (1)");
                 try {
-                    outer.dsl().transaction(nested -> nested.dsl().execute("select 1 / 0"));
-                } catch (DataAccessException swallowedByServiceCode) {
-                    // The service catches the nested failure and returns normally.
+                    outer.dsl().transaction(nested -> {
+                        nested.dsl().execute("insert into tx_provider.marker values (2)");
+                        nested.dsl().execute("select 1 / 0");
+                    });
+                } catch (DataAccessException caughtByServiceCode) {
+                    // The service catches the nested failure and carries on.
                 }
-            }));
-
-            assertThat(thrown)
-                .as("the failure the service swallowed surfaces when the enclosing transaction cannot commit")
-                .isInstanceOf(DataAccessException.class)
-                .hasMessageContaining("nested transaction failed");
-            assertThat(thrown.getCause())
-                .as("the nested scope's own failure is its cause")
-                .isInstanceOf(DataAccessException.class);
-            assertThat(markers())
-                .as("the enclosing transaction rolled back with the nested scope: nothing stays")
-                .isEmpty();
-
-            ctx.transaction(second -> second.dsl().execute("insert into tx_provider.marker values (2)"));
+                outer.dsl().execute("insert into tx_provider.marker values (3)");
+            });
 
             assertThat(markers())
-                .as("the provider's scope stack came back consistent for the next transaction")
-                .containsExactly(2);
+                .as("the nested row is gone with its savepoint; the rows around it committed, the one after"
+                    + " the catch included, so the abort was cleared")
+                .containsExactly(1, 3);
             assertThat(connection.getAutoCommit()).isTrue();
         } finally {
             dsl.execute("delete from tx_provider.marker");
@@ -101,9 +94,9 @@ class TransactionProviderExecutionTest {
     }
 
     @Test
-    void nestedScope_overAnAbortedTransaction_joinsAndTheStatementItRunsFailsAlone() throws SQLException {
+    void nestedBegin_overAnAbortedTransaction_isRefusedAtTheSavepoint_andTheEnclosingScopeRollsBack() throws SQLException {
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
-            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { }, caller -> { });
+            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { });
             DSLContext ctx = DSL.using(new DefaultConfiguration()
                 .set(connection)
                 .set(SQLDialect.POSTGRES)
@@ -114,17 +107,17 @@ class TransactionProviderExecutionTest {
                 try {
                     outer.dsl().execute("select 1 / 0");
                 } catch (DataAccessException swallowedByServiceCode) {
-                    // The service catches the failed statement, leaving the transaction aborted,
-                    // and then opens a nested transaction: it used to take a savepoint, which
-                    // Postgres refuses. It joins now, so opening it cannot fail.
+                    // The service catches a failed statement outside any nested scope, leaving the
+                    // transaction aborted, and then opens a nested transaction.
                 }
                 outer.dsl().transaction(nested -> nested.dsl().execute("insert into tx_provider.marker values (3)"));
             }));
 
             assertThat(thrown)
-                .as("the statement inside the nested scope fails on the aborted transaction, and the"
-                    + " failure leaves the outer scope as itself")
-                .isInstanceOf(DataAccessException.class);
+                .as("the savepoint is refused on the aborted transaction, and the failure leaves the outer"
+                    + " scope as itself")
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("Could not begin transaction");
             assertThat(thrown.getCause())
                 .isInstanceOf(SQLException.class)
                 .extracting(e -> ((SQLException) e).getSQLState())

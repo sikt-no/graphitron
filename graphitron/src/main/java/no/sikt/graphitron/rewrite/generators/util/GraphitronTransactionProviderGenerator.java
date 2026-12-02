@@ -49,8 +49,8 @@ import java.util.List;
  *
  * <h2>Every close names the scope its open recorded</h2>
  * The provider keeps a stack of open scopes: the outermost one, a {@code TopLevel} transaction or (under
- * {@code ROLLBACK_ONLY}) a {@code Savepointed} one, and above it {@code Joined} scopes that took no
- * JDBC state of their own. It ties every close to its open through jOOQ's per-call
+ * {@code ROLLBACK_ONLY}) a {@code Savepointed} one, and above it the {@code Savepointed} scopes
+ * nested transactions took. It ties every close to its open through jOOQ's per-call
  * {@code TransactionContext}: {@code transactionResult} builds a fresh context for each call and
  * passes that same object to {@code begin}, {@code commit} and {@code rollback}. The contract:
  * <ul>
@@ -67,13 +67,11 @@ import java.util.List;
  * A mutation field's own scope has no {@code TransactionContext}: the connection carrier opens it
  * through the package-private {@code open()} on the field's first acquisition of the connection,
  * holds the returned {@code Scope}, and ends it through {@code end(scope, failed)} when the field
- * settles. A jOOQ transaction opened while a scope is open joins it: it takes no savepoint and
- * cannot fail to open, its commit does nothing, and its rollback marks the outermost scope
- * rollback-only, so that scope can no longer commit even when the code that opened the nested one
- * caught its exception. A joined scope graphitron's own fetcher opened (marked through
- * {@code owned}) fails the field through the fetcher's exception already; one a consumer's code
- * opened also records its cause for the report, and is named to the carrier's callback once per
- * calling method.
+ * settles. A jOOQ transaction opened while a scope is open takes a savepoint, as under jOOQ's
+ * default provider: its commit releases the savepoint and its rollback rolls back to it, so code
+ * that catches a nested failure carries on in a usable transaction with only the nested writes
+ * undone. Graphitron's own generated writes take none: they go through {@code inTransaction},
+ * which runs them in the open scope rather than opening one.
  * Savepoint release is skipped where the driver does not implement it (Oracle), since an
  * unreleased marker dies with the enclosing transaction; no other release failure is hidden,
  * because a swallowed release over an aborted transaction turns into a silent rollback at the
@@ -94,7 +92,7 @@ import java.util.List;
  * whose field opens no scope of graphitron's.
  *
  * <p>The same fetcher hands its service a {@code DSLContext} that names, through the carrier's
- * second callback, the calling method of every jOOQ write run while no scope is open: a write that
+ * callback, the calling method of every jOOQ write run while no scope is open: a write that
  * commits on its own and so carries no message ({@code warningAutocommitWrites}).
  *
  * <h2>Single-connection safety</h2>
@@ -121,10 +119,11 @@ public final class GraphitronTransactionProviderGenerator {
     private static final ClassName TRANSACTION_CONTEXT = ClassName.get("org.jooq", "TransactionContext");
     private static final ClassName DATA_ACCESS_EXCEPTION = ClassName.get("org.jooq.exception", "DataAccessException");
     private static final String SCOPE_KEY = "SCOPE_KEY";
-    private static final String OWN_SCOPE_KEY = "OWN_SCOPE_KEY";
     private static final ClassName CONFIGURATION = ClassName.get("org.jooq", "Configuration");
     private static final ClassName DSL_CONTEXT = ClassName.get("org.jooq", "DSLContext");
     private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
+    private static final ClassName TRANSACTIONAL_CALLABLE = ClassName.get("org.jooq", "TransactionalCallable");
+    private static final com.palantir.javapoet.TypeVariableName TYPE_VARIABLE = com.palantir.javapoet.TypeVariableName.get("T");
     private static final ClassName CONSUMER = ClassName.get("java.util.function", "Consumer");
     private static final ClassName STACK_WALKER = ClassName.get("java.lang", "StackWalker");
     private static final ClassName STACK_FRAME = ClassName.get("java.lang", "StackWalker", "StackFrame");
@@ -155,7 +154,6 @@ public final class GraphitronTransactionProviderGenerator {
         var scope = self.nestedClass("Scope");
         var topLevel = self.nestedClass("TopLevel");
         var savepointed = self.nestedClass("Savepointed");
-        var joined = self.nestedClass("Joined");
         var scopeDeque = ParameterizedTypeName.get(DEQUE, scope);
         var preCommitType = self.nestedClass(PRE_COMMIT_INTERFACE_NAME);
         var autocommitWrites = self.nestedClass("AutocommitWrites");
@@ -174,41 +172,34 @@ public final class GraphitronTransactionProviderGenerator {
                 + "{@code transactionResult} call, so the entry names exactly the scope that call opened.\n")
             .build();
 
-        var ownScopeKeyField = FieldSpec.builder(Object.class, OWN_SCOPE_KEY, Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
-            .initializer("new $T()", Object.class)
-            .addJavadoc("The {@code Configuration} data key {@link #owned} marks a scope graphitron's own\n"
-                + "fetcher opens with. jOOQ derives the configuration a {@code TransactionContext} carries\n"
-                + "from the one the call was made on, so {@code begin} reads the mark off the context.\n")
-            .build();
-
-        var owned = MethodSpec.methodBuilder("owned")
+        var callable = ParameterizedTypeName.get(TRANSACTIONAL_CALLABLE, TYPE_VARIABLE);
+        var inTransaction = MethodSpec.methodBuilder("inTransaction")
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(DSL_CONTEXT)
+            .addTypeVariable(TYPE_VARIABLE)
+            .returns(TYPE_VARIABLE)
             .addParameter(DSL_CONTEXT, "dsl")
-            .addStatement("$T configuration = dsl.configuration().derive()", CONFIGURATION)
-            .addStatement("configuration.data($L, $T.TRUE)", OWN_SCOPE_KEY, Boolean.class)
-            .addStatement("return $T.using(configuration)", DSL)
-            .addJavadoc("The seam every generated fetcher opens its own transaction through: a {@code DSLContext}\n"
-                + "on a copy of {@code dsl}'s configuration that marks the scopes opened on it as\n"
-                + "graphitron's own. A generated fetcher's failure already reaches the router as the\n"
-                + "fetcher's exception, so the provider tells it from a scope a consumer's code opened\n"
-                + "by this mark. On a connection graphitron does not own the mark is ignored.\n"
-                + "@param dsl the context the fetcher would otherwise open the transaction on\n"
-                + "@return a context whose transactions are marked as graphitron's own\n")
-            .build();
-
-        var isOwn = MethodSpec.methodBuilder("isOwn")
-            .addModifiers(Modifier.STATIC)
-            .returns(boolean.class)
-            .addParameter(TRANSACTION_CONTEXT, "ctx")
-            .addStatement("return ctx.configuration().data($L) != null", OWN_SCOPE_KEY)
-            .addJavadoc("Whether the scope {@code ctx} opens was marked by {@link #owned}.\n")
-            .build();
-
-        var consumerJoinField = FieldSpec.builder(ParameterizedTypeName.get(CONSUMER, ClassName.get(String.class)),
-                "consumerJoin", Modifier.PRIVATE, Modifier.FINAL)
-            .addJavadoc("Told the calling method of every scope a consumer's code opened that joined the open\n"
-                + "transaction, so the carrier can warn once per method that no savepoint was taken.\n")
+            .addParameter(callable, "body")
+            .addStatement("$T provider = of(dsl)", self)
+            .beginControlFlow("if (provider == null || provider.scopes.isEmpty())")
+            .addStatement("return dsl.transactionResult(body)")
+            .endControlFlow()
+            .addComment("A scope is open: graphitron's own write runs in it and takes no savepoint.")
+            .beginControlFlow("try")
+            .addStatement("return body.run(dsl.configuration())")
+            .nextControlFlow("catch ($T | $T e)", RuntimeException.class, Error.class)
+            .addStatement("throw e")
+            .nextControlFlow("catch ($T e)", Throwable.class)
+            .addComment("As DSLContext.transactionResult wraps a checked exception.")
+            .addStatement("throw new $T($S, e)", DATA_ACCESS_EXCEPTION, "Rollback caused")
+            .endControlFlow()
+            .addJavadoc("The seam every generated fetcher runs its own transaction through. Inside a scope\n"
+                + "already open on {@code dsl}'s provider, {@code body} runs in that scope directly, taking\n"
+                + "no savepoint and making no JDBC call, and its exception propagates as\n"
+                + "{@code transactionResult} would throw it. Otherwise, with no scope open or on a provider\n"
+                + "graphitron does not own, it is {@code dsl.transactionResult(body)}.\n"
+                + "@param dsl  the context the fetcher writes on\n"
+                + "@param body the write\n"
+                + "@return what {@code body} returns\n")
             .build();
 
         var autocommitWriteField = FieldSpec.builder(ParameterizedTypeName.get(CONSUMER, ClassName.get(String.class)),
@@ -227,20 +218,17 @@ public final class GraphitronTransactionProviderGenerator {
             .addModifiers(Modifier.PUBLIC)
             .addParameter(CONNECTION, "connection")
             .addParameter(commitPolicy, "commitPolicy")
-            .addParameter(ParameterizedTypeName.get(CONSUMER, ClassName.get(String.class)), "consumerJoin")
             .addParameter(ParameterizedTypeName.get(CONSUMER, ClassName.get(String.class)), "autocommitWrite")
             .addStatement("this.connection = connection")
             .addStatement("this.commitPolicy = commitPolicy")
-            .addStatement("this.consumerJoin = consumerJoin")
             .addStatement("this.autocommitWrite = autocommitWrite")
             .addJavadoc("Builds a provider over the pinned {@code connection} applying {@code commitPolicy}\n"
                 + "to every top-level transaction it demarcates. One instance per pinned connection,\n"
                 + "constructed inside the carrier entry that owns the connection's one cached\n"
                 + "{@code DSLContext}, so this instance's scope stack is the only record of open\n"
-                + "transactions on that connection. {@code consumerJoin} receives the calling method\n"
-                + "of each scope a consumer's code opened that joined the open transaction, and\n"
-                + "{@code autocommitWrite} the calling method of each write run outside any scope on a\n"
-                + "context {@link #warningAutocommitWrites} handed out.\n")
+                + "transactions on that connection. {@code autocommitWrite} receives the calling method\n"
+                + "of each write run outside any scope on a context {@link #warningAutocommitWrites}\n"
+                + "handed out.\n")
             .build();
 
         var of = MethodSpec.methodBuilder("of")
@@ -370,28 +358,30 @@ public final class GraphitronTransactionProviderGenerator {
             .addStatement("opened = new $T()", topLevel)
             .nextControlFlow("else")
             .addStatement("throw new $T($S)", IllegalStateException.class,
-                "A scope is already open: only the outermost scope is opened, nested ones join it")
+                "A scope is already open: only the outermost scope is opened here, a nested one by begin")
             .endControlFlow()
             .addComment("Every JDBC call succeeded: only now does the provider's state change.")
             .addStatement("scopes.push(opened)")
             .addStatement("return opened")
             .addJavadoc("Opens the outermost scope, all or nothing: the JDBC calls run first and the scope is\n"
                 + "pushed only once they all succeeded, so a failed open leaves the stack as it was. A\n"
-                + "scope opened while another is open is not opened at all: it joins ({@link #join}).\n"
+                + "scope opened while another is open takes a savepoint instead ({@link #nest}).\n"
                 + "Package-private: {@code begin} records the scope on jOOQ's context, and the connection\n"
                 + "carrier holds a mutation field's scope itself and hands it back to {@link #end}.\n")
             .build();
 
-        var join = MethodSpec.methodBuilder("join")
+        var nest = MethodSpec.methodBuilder("nest")
+            .addModifiers(Modifier.PRIVATE)
             .returns(scope)
-            .addParameter(boolean.class, "own")
-            .addStatement("$T opened = new $T(own)", scope, joined)
+            .addException(SQL_EXCEPTION)
+            .addStatement("$T opened = new $T(connection.setSavepoint())", scope, savepointed)
+            .addComment("The savepoint was taken: only now does the provider's state change.")
             .addStatement("scopes.push(opened)")
             .addStatement("return opened")
-            .addJavadoc("Joins the open transaction: a nested scope gets no JDBC state, so it takes no savepoint\n"
-                + "and cannot fail to open. Its commit does nothing; its rollback marks the outermost scope\n"
-                + "rollback-only. {@code own} is whether graphitron's own fetcher opened it (see\n"
-                + "{@link #owned}).\n")
+            .addJavadoc("Opens a nested scope, all or nothing: a savepoint in the open transaction, pushed only\n"
+                + "once it was taken. A refused savepoint (inside an aborted PostgreSQL transaction) leaves\n"
+                + "the stack as it was, so jOOQ's follow-up rollback has no scope to close and the\n"
+                + "enclosing one stays open.\n")
             .build();
 
         var begin = MethodSpec.methodBuilder("begin")
@@ -399,20 +389,12 @@ public final class GraphitronTransactionProviderGenerator {
             .addModifiers(Modifier.PUBLIC)
             .returns(void.class)
             .addParameter(TRANSACTION_CONTEXT, "ctx")
-            .beginControlFlow("if (!scopes.isEmpty())")
-            .addComment("Nested: join the open transaction. No JDBC call, so it cannot fail.")
-            .addStatement("boolean own = isOwn(ctx)")
-            .addStatement("ctx.data($L, join(own))", SCOPE_KEY)
-            .beginControlFlow("if (!own)")
-            .addStatement("reportConsumerJoin()")
-            .endControlFlow()
-            .addStatement("return")
-            .endControlFlow()
             .beginControlFlow("try")
-            .addStatement("ctx.data($L, open())", SCOPE_KEY)
+            .addStatement("ctx.data($L, scopes.isEmpty() ? open() : nest())", SCOPE_KEY)
             .nextControlFlow("catch ($T e)", SQL_EXCEPTION)
             .addStatement("throw new $T($S, e)", DATA_ACCESS_EXCEPTION, "Could not begin transaction")
             .endControlFlow()
+            .addJavadoc("Opens the outermost scope on an empty stack, and a savepoint on any other.\n")
             .build();
 
         var close = MethodSpec.methodBuilder("close")
@@ -421,24 +403,18 @@ public final class GraphitronTransactionProviderGenerator {
             .addParameter(scope, "closing")
             .addParameter(boolean.class, "failed")
             .addException(SQL_EXCEPTION)
-            .beginControlFlow("if (closing instanceof $T)", joined)
-            .addComment("Joined: the enclosing scope owns the transaction, so there is nothing to close.")
-            .addStatement("return")
-            .endControlFlow()
             .beginControlFlow("if (closing instanceof $T sp && failed)", savepointed)
-            .addComment("A deferred-rollback field: discard exactly this scope's writes and")
-            .addComment("keep the enclosing (or operation) transaction open.")
+            .addComment("A nested scope or a deferred-rollback field: discard exactly this scope's writes")
+            .addComment("and keep the enclosing (or operation) transaction open and usable.")
             .addStatement("connection.rollback(sp.savepoint())")
             .nextControlFlow("else if (closing instanceof $T sp)", savepointed)
-            .addComment("A deferred-rollback field settling: release the marker; the operation")
-            .addComment("transaction stays open.")
+            .addComment("Release the marker; the enclosing (or operation) transaction stays open.")
             .addStatement("releaseSavepoint(sp.savepoint())")
             .nextControlFlow("else")
             .addComment("Top-level: the commit policy decides persist-vs-discard; failed forces a rollback.")
             .addStatement("settle(failed)")
             .endControlFlow()
-            .addJavadoc("Closes {@code closing}, dispatching on its variant: a joined scope has nothing to\n"
-                + "close; a savepointed scope rolls back to its savepoint when {@code failed} and releases\n"
+            .addJavadoc("Closes {@code closing}, dispatching on its variant: a savepointed scope rolls back to its savepoint when {@code failed} and releases\n"
                 + "it otherwise; the top-level scope settles. Leaves the stack to the caller.\n")
             .build();
 
@@ -468,19 +444,11 @@ public final class GraphitronTransactionProviderGenerator {
                 "Cannot commit a transaction scope that never opened")
             .endControlFlow()
             .addStatement("requireInnermost(closing, $S)", "commit")
-            .beginControlFlow("if (closing.rollbackOnly)")
-            .addComment("A nested scope failed: the outermost scope cannot commit, and the caller sees the")
-            .addComment("failure it may have swallowed. The scope stays open, so the rollback jOOQ issues")
-            .addComment("next for this context closes it, and the connection is not touched here.")
-            .addStatement("throw new $T($S, closing.cause)", DATA_ACCESS_EXCEPTION,
-                "A nested transaction failed, so this transaction cannot commit and is rolled back")
-            .endControlFlow()
             .addComment("The scope closes (pop, and the context entry cleared) only once its commit succeeded:")
             .addComment("when anything here throws, the scope stays open, so the rollback jOOQ issues next")
             .addComment("for the same context closes it exactly once.")
             .beginControlFlow("try")
-            .beginControlFlow("if (preCommit != null && !(closing instanceof $T) && scopes.size() == 1"
-                + " && transactionWrote(ctx.configuration()))", joined)
+            .beginControlFlow("if (preCommit != null && scopes.size() == 1 && transactionWrote(ctx.configuration()))")
             .addComment("The outermost transaction a service that owns its transactions commits: its")
             .addComment("messages are its last statements. A throw leaves the scope open for the rollback.")
             .addStatement("preCommit.run($T.using(ctx.configuration()))", DSL)
@@ -510,16 +478,6 @@ public final class GraphitronTransactionProviderGenerator {
                 + "needed, so a consumer's service placed under the output package is still named.\n")
             .build();
 
-        var reportConsumerJoin = MethodSpec.methodBuilder("reportConsumerJoin")
-            .addModifiers(Modifier.PRIVATE)
-            .returns(void.class)
-            .addStatement("$T caller = caller()", String.class)
-            .beginControlFlow("if (caller != null)")
-            .addStatement("consumerJoin.accept(caller)")
-            .endControlFlow()
-            .addJavadoc("Names the code that opened a scope that joined, from {@code begin}.\n")
-            .build();
-
         var preCommitInterface = TypeSpec.interfaceBuilder(PRE_COMMIT_INTERFACE_NAME)
             .addModifiers(Modifier.PUBLIC)
             .addAnnotation(FunctionalInterface.class)
@@ -530,27 +488,6 @@ public final class GraphitronTransactionProviderGenerator {
                 .addParameter(DSL_CONTEXT, "tx")
                 .addJavadoc("@param tx the transaction about to commit\n")
                 .build())
-            .build();
-
-        var markRollbackOnly = MethodSpec.methodBuilder("markRollbackOnly")
-            .addModifiers(Modifier.PRIVATE)
-            .returns(void.class)
-            .addParameter(joined, "nested")
-            .addParameter(Throwable.class, "cause")
-            .addStatement("$T outermost = scopes.peekLast()", scope)
-            .beginControlFlow("if (outermost == null)")
-            .addStatement("return")
-            .endControlFlow()
-            .addStatement("outermost.rollbackOnly = true")
-            .beginControlFlow("if (!nested.own && !outermost.consumerFailure)")
-            .addComment("Only a scope a consumer's code opened records its cause: a failed scope of")
-            .addComment("graphitron's own fetcher already surfaces as the fetcher's exception.")
-            .addStatement("outermost.consumerFailure = true")
-            .addStatement("outermost.cause = cause")
-            .endControlFlow()
-            .addJavadoc("A joined scope rolled back: the outermost scope can no longer commit, and the mark\n"
-                + "is sticky for that scope's life. The first cause a consumer's scope fails with is\n"
-                + "kept on the outermost scope for the report.\n")
             .build();
 
         var releaseSavepoint = MethodSpec.methodBuilder("releaseSavepoint")
@@ -587,12 +524,6 @@ public final class GraphitronTransactionProviderGenerator {
             .addStatement("return")
             .endControlFlow()
             .addStatement("requireInnermost(closing, $S)", "roll back")
-            .beginControlFlow("if (closing instanceof $T nested)", joined)
-            .addStatement("scopes.pop()")
-            .addStatement("ctx.data().remove($L)", SCOPE_KEY)
-            .addStatement("markRollbackOnly(nested, ctx.cause())")
-            .addStatement("return")
-            .endControlFlow()
             .addComment("Removed whether or not the JDBC call succeeds: nothing calls rollback for this scope")
             .addComment("again, and a failed top-level rollback is left to PinnedConnection.release, whose")
             .addComment("open-transaction detection covers it.")
@@ -611,11 +542,6 @@ public final class GraphitronTransactionProviderGenerator {
             .addParameter(boolean.class, "failed")
             .addException(SQL_EXCEPTION)
             .addStatement("requireInnermost(closing, failed ? $S : $S)", "roll back", "commit")
-            .beginControlFlow("if (!failed && closing.rollbackOnly)")
-            .addComment("A nested scope failed: the caller that holds this scope rolls it back instead.")
-            .addStatement("throw new $T($S)", IllegalStateException.class,
-                "A nested transaction failed, so this scope cannot commit; end it as failed")
-            .endControlFlow()
             .beginControlFlow("if (failed)")
             .addComment("As rollback: removed first, so a failed JDBC call leaves nothing to close twice;")
             .addComment("a failed top-level rollback is left to PinnedConnection.release.")
@@ -672,16 +598,9 @@ public final class GraphitronTransactionProviderGenerator {
 
         var scopeType = TypeSpec.classBuilder("Scope")
             .addModifiers(Modifier.STATIC, Modifier.SEALED, Modifier.ABSTRACT)
-            .addJavadoc("One transaction this provider demarcates: the outermost transaction, the savepoint a\n"
-                + "deferred-rollback field is, or a nested scope that joined the outermost one. Compared by\n"
-                + "identity; every arm lives in this compilation unit, so the sealed class needs no\n"
-                + "{@code permits} clause. The state below is only ever set on the outermost scope.\n")
-            .addField(FieldSpec.builder(boolean.class, "rollbackOnly")
-                .addJavadoc("Whether a joined scope rolled back: the scope can no longer commit.\n").build())
-            .addField(FieldSpec.builder(boolean.class, "consumerFailure")
-                .addJavadoc("Whether the failed joined scope was opened by a consumer's code, not graphitron's.\n").build())
-            .addField(FieldSpec.builder(Throwable.class, "cause")
-                .addJavadoc("The first failure of a consumer's joined scope, for the report; may be null.\n").build())
+            .addJavadoc("One transaction this provider demarcates: the outermost transaction, or a savepoint\n"
+                + "(a nested transaction, or a deferred-rollback field). Compared by identity; every arm\n"
+                + "lives in this compilation unit, so the sealed class needs no {@code permits} clause.\n")
             .build();
         var topLevelType = TypeSpec.classBuilder("TopLevel")
             .addModifiers(Modifier.STATIC, Modifier.FINAL)
@@ -692,8 +611,8 @@ public final class GraphitronTransactionProviderGenerator {
         var savepointedType = TypeSpec.classBuilder("Savepointed")
             .addModifiers(Modifier.STATIC, Modifier.FINAL)
             .superclass(scope)
-            .addJavadoc("A field under {@link CommitPolicy#ROLLBACK_ONLY}: closed by releasing or rolling back\n"
-                + "to its savepoint. The only savepoint this provider takes.\n")
+            .addJavadoc("A savepoint: a transaction nested in an open one, or a field under\n"
+                + "{@link CommitPolicy#ROLLBACK_ONLY}. Closed by releasing or rolling back to its savepoint.\n")
             .addField(FieldSpec.builder(SAVEPOINT, "savepoint", Modifier.PRIVATE, Modifier.FINAL).build())
             .addMethod(MethodSpec.constructorBuilder()
                 .addParameter(SAVEPOINT, "savepoint")
@@ -702,19 +621,6 @@ public final class GraphitronTransactionProviderGenerator {
             .addMethod(MethodSpec.methodBuilder("savepoint")
                 .returns(SAVEPOINT)
                 .addStatement("return savepoint")
-                .build())
-            .build();
-
-        var joinedType = TypeSpec.classBuilder("Joined")
-            .addModifiers(Modifier.STATIC, Modifier.FINAL)
-            .superclass(scope)
-            .addJavadoc("A nested scope that joined the outermost transaction: no JDBC state, so it takes no\n"
-                + "savepoint and cannot fail to open. {@code own} is whether graphitron's own fetcher\n"
-                + "opened it.\n")
-            .addField(FieldSpec.builder(boolean.class, "own", Modifier.FINAL).build())
-            .addMethod(MethodSpec.constructorBuilder()
-                .addParameter(boolean.class, "own")
-                .addStatement("this.own = own")
                 .build())
             .build();
 
@@ -730,21 +636,17 @@ public final class GraphitronTransactionProviderGenerator {
             .addType(scopeType)
             .addType(topLevelType)
             .addType(savepointedType)
-            .addType(joinedType)
             .addType(preCommitInterface)
             .addType(autocommitWritesType)
             .addField(scopeKeyField)
-            .addField(ownScopeKeyField)
             .addField(connectionField)
             .addField(policyField)
-            .addField(consumerJoinField)
             .addField(autocommitWriteField)
             .addField(scopesField)
             .addField(preCommitField)
             .addMethod(canonicalConstructor)
             .addMethod(of)
-            .addMethod(owned)
-            .addMethod(isOwn)
+            .addMethod(inTransaction)
             .addMethod(begin)
             .addMethod(commit)
             .addMethod(rollback)
@@ -753,12 +655,10 @@ public final class GraphitronTransactionProviderGenerator {
             .addMethod(warningAutocommitWrites)
             .addMethod(transactionWrote)
             .addMethod(open)
-            .addMethod(join)
+            .addMethod(nest)
             .addMethod(end)
             .addMethod(close)
             .addMethod(innermost)
-            .addMethod(markRollbackOnly)
-            .addMethod(reportConsumerJoin)
             .addMethod(caller)
             .addMethod(releaseSavepoint)
             .addMethod(settle)

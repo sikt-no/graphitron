@@ -63,9 +63,9 @@ import java.util.List;
  * <h2>One transaction per top-level mutation field</h2>
  * {@code beginFieldExecution} settles the previous top-level mutation field and begins the next on
  * the carrier ({@code OwnedConnections.beginField}); the carrier opens the field's transaction on
- * each connection the field first acquires and every jOOQ transaction inside it joins it, so the
- * field's writes and its payload's reads, batched sub-fields included, are one transaction per
- * connection. Settling here rather than in the previous field's own
+ * each connection the field first acquires, and a jOOQ transaction a service opens inside it is a
+ * savepoint in it, so the field's writes and its payload's reads, batched sub-fields included, are
+ * one transaction per connection. Settling here rather than in the previous field's own
  * {@code beginFieldExecution} completion matters: graphql-java completes that context before the
  * field's sub-selections are done. The last field settles in the operation callback, ahead of
  * release in {@code beginExecution}'s callback by graphql-java's future chain; the strategy's own
@@ -84,9 +84,7 @@ import java.util.List;
  * A request rejection still takes precedence and is thrown in place of the result.
  *
  * <p>A field that rolled back because of an error under its path has its value dropped too, with
- * no error added, and a field whose consumer-opened nested transaction failed gets the carrier's
- * nested-failure error beside whatever else it reported. An {@code @error} channel's payload
- * stays, since it describes the failure.
+ * no error added. An {@code @error} channel's payload stays, since it describes the failure.
  *
  * <h2>A request rejection rejects the request ({@code instrumentExecutionResult})</h2>
  * When the request's connection source threw (anything but {@code KeyNotPermitted}) during the
@@ -358,7 +356,7 @@ public final class GraphitronConnectionInstrumentationGenerator {
             .beginControlFlow("if (failed.error != null)")
             .addStatement("errors.add(failed.error)")
             .endControlFlow()
-            .beginControlFlow("if (failed.nullField && rewritten != null)")
+            .beginControlFlow("if (rewritten != null)")
             .addStatement("rewritten.put(failed.resultKey, null)")
             .beginControlFlow("if (failed.nonNull)")
             .addStatement("rewritten = null")
@@ -387,20 +385,13 @@ public final class GraphitronConnectionInstrumentationGenerator {
             .addStatement("state.fieldPath = null")
             .addStatement("boolean errorUnder = errorUnder(state.executionContext, path.toList())")
             .addStatement("$T cause = state.carrier.settleField(failed || errorUnder)", Throwable.class)
-            .beginControlFlow("if (cause instanceof $T nested)", ownedConnections.nestedClass("NestedScopeFailedException"))
-            .addComment("A transaction a consumer's code opened inside the field failed: reported beside whatever")
-            .addComment("else the field reported. The value is dropped unless the field had already failed (its")
-            .addComment("own error, or a claimed payload, which describes the failure and stays).")
+            .beginControlFlow("if (cause != null)")
             .addStatement("state.failedFields.add(new $T(path.getSegmentName(), state.fieldNonNull,"
-                + " $T.settleFailure(cause, state.fieldEnvironment, path), !nested.fieldReported() || errorUnder))",
-                failedField, errorRouter)
-            .nextControlFlow("else if (cause != null)")
-            .addStatement("state.failedFields.add(new $T(path.getSegmentName(), state.fieldNonNull,"
-                + " $T.settleFailure(cause, state.fieldEnvironment, path), true))", failedField, errorRouter)
+                + " $T.settleFailure(cause, state.fieldEnvironment, path)))", failedField, errorRouter)
             .nextControlFlow("else if (errorUnder)")
             .addComment("Rolled back because of an error under the field's path: the writes are gone, so no value")
             .addComment("describes them. The errors stand and none is added.")
-            .addStatement("state.failedFields.add(new $T(path.getSegmentName(), state.fieldNonNull, null, true))",
+            .addStatement("state.failedFields.add(new $T(path.getSegmentName(), state.fieldNonNull, null))",
                 failedField)
             .endControlFlow()
             .addJavadoc("Settles the running top-level mutation field, if any: its transaction commits unless\n"
@@ -469,21 +460,18 @@ public final class GraphitronConnectionInstrumentationGenerator {
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addJavadoc("A top-level mutation field that rolled back after it resolved: where it sits in the\n"
                 + "result, whether null propagation reaches {@code data}, the error to add (none when the\n"
-                + "errors under its path already stand), and whether its value is dropped.\n")
+                + "errors under its path already stand). Its value is dropped.\n")
             .addField(FieldSpec.builder(String.class, "resultKey", Modifier.PRIVATE, Modifier.FINAL).build())
             .addField(FieldSpec.builder(boolean.class, "nonNull", Modifier.PRIVATE, Modifier.FINAL).build())
             .addField(FieldSpec.builder(GRAPHQL_ERROR, "error", Modifier.PRIVATE, Modifier.FINAL).build())
-            .addField(FieldSpec.builder(boolean.class, "nullField", Modifier.PRIVATE, Modifier.FINAL).build())
             .addMethod(MethodSpec.constructorBuilder()
                 .addModifiers(Modifier.PRIVATE)
                 .addParameter(String.class, "resultKey")
                 .addParameter(boolean.class, "nonNull")
                 .addParameter(GRAPHQL_ERROR, "error")
-                .addParameter(boolean.class, "nullField")
                 .addStatement("this.resultKey = resultKey")
                 .addStatement("this.nonNull = nonNull")
                 .addStatement("this.error = error")
-                .addStatement("this.nullField = nullField")
                 .build())
             .build();
 
