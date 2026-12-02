@@ -1,7 +1,7 @@
 ---
 id: R1230
 title: "A batched child connection restricts its source to the batch parent keys"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 3
 theme: pagination

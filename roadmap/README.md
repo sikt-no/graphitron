@@ -29,12 +29,12 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R851` | Retire @classified, @classifiedType and @commits: the corpus asserts relations, not leaves <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-10-29 <sub>created 2026-08-27</sub> | [plan](corpus-directives-to-expect-equals.md) |
 | `R836` | The fact schema's prose is written for its author, not its reader | Spec | 2026-08-26 | [plan](fact-schema-prose-plain-language.md) |
 | `R941` | The owner-read gate resolves a declared relation through the register, so a registration cannot hide a family crossing | Spec | 2026-09-09 | [plan](owner-read-gate-skips-registered-rule-bodies.md) |
-| `R1230` | A batched child connection restricts its source to the batch parent keys | Ready | 2026-12-02 | [plan](batched-connection-source-restricted-to-parent-keys.md) |
 | `R1206` | A class in a declared dependency is nameable where the schema names it | Ready | 2026-11-24 | [plan](declared-dependency-class-nameable.md) |
 | `R1229` | A connection whose selection asks for no rows runs no page query | Ready | 2026-12-02 | [plan](connection-page-query-skipped-when-no-rows-selected.md) |
 | `R838` | Agents write archeological, deliberation-narrating javadoc; the conventions and guards only cover roadmap citations | Ready | 2026-08-26 | [plan](declarative-comment-style.md) |
 | `R1168` | An error handler that an earlier handler shadows is reported, as a warning or an error <sub>blocked by: [error-dispatch-matches-graphitron-9](error-dispatch-matches-graphitron-9.md)</sub> | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](shadowed-error-handler-is-reported.md) |
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
+| `R1230` | A batched child connection restricts its source to the batch parent keys | In Progress | 2026-12-02 | [plan](batched-connection-source-restricted-to-parent-keys.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-11-23 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
 | `R1231` | A condition method on a batched child can receive the batch parent keys | Spec | 2026-12-02 | [plan](condition-method-receives-batch-keys.md) |
@@ -632,7 +632,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### pagination
 
-- `R1230` [**A batched child connection restricts its source to the batch parent keys**](batched-connection-source-restricted-to-parent-keys.md) — Ready, feature
+- `R1230` [**A batched child connection restricts its source to the batch parent keys**](batched-connection-source-restricted-to-parent-keys.md) — In Progress, feature
 - `R1229` [**A connection whose selection asks for no rows runs no page query**](connection-page-query-skipped-when-no-rows-selected.md) — Ready, feature
 - `R1231` [**A condition method on a batched child can receive the batch parent keys**](condition-method-receives-batch-keys.md) — Spec, feature
 - `R297` [**Collapse the shareable boolean on ConnectionType/EdgeType/PageInfoType; read federation flags off schemaType()**](collapse-connection-shareable-boolean.md) — Backlog, tech-debt
