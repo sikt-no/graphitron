@@ -40,8 +40,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * method orders a select over its table and seeks with jOOQ's typed {@code seek} past a cursor the
  * connection helper wrote, and the rows that come back are checked against the same order written out
  * by hand: walked forward a page at a time and back again, with no cursor, in the request's direction,
- * down a path, collated, over a column the database writes in a cursor, and refused for a cursor of
- * another order's arity. Read over the {@code scenarios/order-methods} fact document.
+ * down a path, collated, over a column the database writes in a cursor, over two tables of one name in
+ * two schemas through units of their own, and refused for a cursor of another order's arity. Read over the {@code scenarios/order-methods} fact document.
  */
 @ExecutionTier
 class OrderMethodEmitterTest {
@@ -56,6 +56,7 @@ class OrderMethodEmitterTest {
     private static EmittedCodeHarness harness;
     private static Method films;
     private static Method sortValues;
+    private static Method events;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -92,6 +93,7 @@ class OrderMethodEmitterTest {
         var cls = harness.load(PACKAGE + ".Probes");
         films = cls.getMethod("films", DSLContext.class, String.class, String.class, String.class, boolean.class, int.class);
         sortValues = cls.getMethod("sortValues", DSLContext.class, String.class, String.class, boolean.class, int.class);
+        events = cls.getMethod("events", DSLContext.class, String.class, int.class);
     }
 
     @AfterAll
@@ -115,10 +117,11 @@ class OrderMethodEmitterTest {
         import org.jooq.Record;
         import org.jooq.SortOrder;
         import org.jooq.Table;
-        import ordermethods.orders.CursorSortValueOrders;
-        import ordermethods.orders.FilmOrders;
+        import ordermethods.orders.public_.CursorSortValueOrders;
+        import ordermethods.orders.public_.FilmOrders;
         import ordermethods.util.ConnectionHelper;
         import ordermethods.util.Ordered;
+        import static no.sikt.graphitron.rewrite.test.jooq.multischema_a.Tables.EVENT;
         import static no.sikt.graphitron.rewrite.test.jooq.public_.Tables.CURSOR_SORT_VALUE;
         import static no.sikt.graphitron.rewrite.test.jooq.public_.Tables.FILM;
 
@@ -151,6 +154,17 @@ class OrderMethodEmitterTest {
                     case "AT_TIME" -> page2(dsl, t, t.ROW_ID, CursorSortValueOrders.sortValueSort$AT_TIME(t), cursor,
                         backward, size);
                     default -> throw new IllegalArgumentException(order);
+                };
+            }
+
+            public static Object[] events(DSLContext dsl, String schema, int size) {
+                var b = no.sikt.graphitron.rewrite.test.jooq.multischema_b.Tables.EVENT;
+                return switch (schema) {
+                    case "multischema_a" -> page1(dsl, EVENT, EVENT.EVENT_ID,
+                        ordermethods.orders.multischema_a.EventOrders.primaryKey(EVENT), null, false, size);
+                    case "multischema_b" -> page1(dsl, b, b.EVENT_ID,
+                        ordermethods.orders.multischema_b.EventOrders.primaryKey(b), null, false, size);
+                    default -> throw new IllegalArgumentException(schema);
                 };
             }
 
@@ -339,6 +353,12 @@ class OrderMethodEmitterTest {
                 .fetch(t.ROW_ID);
             assertThat(walked).as(order).isEqualTo(expected);
         }
+    }
+
+    @Test
+    void twoTablesOfOneNameInTwoSchemasAreEachReadThroughTheirOwnSchemasUnit() throws Exception {
+        assertThat(page(events, "multischema_a", 10).ids()).containsExactly(10);
+        assertThat(page(events, "multischema_b", 10).ids()).containsExactly(20);
     }
 
     @Test

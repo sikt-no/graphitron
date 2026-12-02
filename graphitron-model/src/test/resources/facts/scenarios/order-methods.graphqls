@@ -1,4 +1,4 @@
-"Orders read as generated methods over their tables: a film's choices by title, by length descending (a column admitting null), by its original language's name down a path, and by title collated; its default, the table's own primary key; a default over two columns in their own directions; and the choices over a table whose order columns the database writes in a cursor, an array and a time with fractions of a second."
+"Orders read as generated methods over their tables: a film's choices by title, by length descending (a column admitting null), by its original language's name down a path, and by title collated; its default, the table's own primary key; a default over two columns in their own directions; the choices over a table whose order columns the database writes in a cursor, an array and a time with fractions of a second; and the defaults of two tables of one name in two schemas, each read in its own primary-key order."
 type Film @table(name: "film") {
     filmId: Int! @field(name: "film_id")
     title: String
@@ -30,11 +30,27 @@ enum SortValueSort {
     AT_TIME @order(fields: [{name: "at_time"}])
 }
 
+type EventA @table(name: "multischema_a.event") {
+    eventId: Int! @field(name: "event_id")
+}
+
+type EventB @table(name: "multischema_b.event") {
+    eventId: Int! @field(name: "event_id")
+}
+
 type Query {
     films(order: FilmOrderBy @orderBy): [Film!]!
     filmsByRate: [Film!]! @defaultOrder(fields: [{name: "rental_rate", direction: DESC}, {name: "title"}])
     sortValues(order: SortValueOrderBy @orderBy): [SortValue!]!
+    eventsA: [EventA!]!
+    eventsB: [EventB!]!
 }
+
+extend schema @expectEquals(relation: "graphitron_order", where: "read_table = 'event'", rows: """
+  order_kind,  choice,                    read_schema,   read_table, surface
+  PRIMARY_KEY, event_pkey,                multischema_a, event,      PRIMARY_KEY
+  PRIMARY_KEY, event_pkey,                multischema_b, event,      PRIMARY_KEY
+  """)
 
 extend schema @expectEquals(relation: "graphitron_order", where: "read_table IN ('film', 'cursor_sort_value')", rows: """
   order_kind,  choice,                     read_table,        surface

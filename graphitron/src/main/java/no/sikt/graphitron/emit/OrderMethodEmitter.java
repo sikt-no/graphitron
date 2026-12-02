@@ -56,9 +56,18 @@ public final class OrderMethodEmitter {
 
     private OrderMethodEmitter() {}
 
-    /** The unit holding {@code table}'s orders. */
+    /**
+     * The unit holding {@code table}'s orders, the one name its writer and every caller use:
+     * {@code <outputPackage>.orders.<schema>.<Table>Orders}, {@code <schema>} the last segment of the
+     * package jOOQ generates the table's schema into and {@code <Table>} its table class's simple name.
+     * jOOQ gives each schema of a catalog a package of its own, so two schemas' tables of one name, say
+     * {@code multischema_a.event} and {@code multischema_b.event}, land in units of their own.
+     */
     public static ClassName className(String outputPackage, TableRef table) {
-        return ClassName.get(outputPackage + "." + PACKAGE, CatalogRefs.tableClass(table).simpleName() + "Orders");
+        String schemaPackage = CatalogRefs.constantsClass(table).packageName();
+        String schema = schemaPackage.substring(schemaPackage.lastIndexOf('.') + 1);
+        String pkg = outputPackage + "." + PACKAGE + (schema.isEmpty() ? "" : "." + schema);
+        return ClassName.get(pkg, CatalogRefs.tableClass(table).simpleName() + "Orders");
     }
 
     /**
@@ -88,8 +97,15 @@ public final class OrderMethodEmitter {
     /** One unit per table the orders are read against. */
     public static List<JavaFile> render(List<Order> orders, String outputPackage, String utilPackage) {
         var byTable = new LinkedHashMap<ClassName, TypeSpec.Builder>();
+        var tableOf = new LinkedHashMap<ClassName, String>();
         for (var order : orders) {
             var unit = className(outputPackage, order.table());
+            var other = tableOf.putIfAbsent(unit, order.table().tableClassName());
+            if (other != null && !other.equals(order.table().tableClassName())) {
+                throw new IllegalStateException("Graphitron generator bug (order method): the tables " + other
+                    + " and " + order.table().tableClassName() + " both name the orders unit " + unit
+                    + "; jOOQ generates each schema of a catalog into a package of its own");
+            }
             var cls = byTable.computeIfAbsent(unit, c -> TypeSpec.classBuilder(c)
                 .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
                 .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build()));
