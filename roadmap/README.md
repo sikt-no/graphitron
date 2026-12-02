@@ -35,7 +35,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-11-23 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
-| `R1212` | A multi-table child list returns each parent's rows in no defined order | In Review | 2026-12-01 <sub>created 2026-11-27</sub> | [plan](multi-table-child-list-unordered.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
@@ -706,7 +705,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1037` [**A @reference key element can ride its key inverted**](reference-key-rides-inverted.md) — Backlog, feature
 - `R679` [**A child lookup is rejected for a positional contract it does not have**](child-lookup-positional-rationale.md) — Backlog, bug
 - `R1074` [**A multi-table child connection pages and dispatches on the first column of a composite participant key**](multi-table-child-connection-truncates-composite-key.md) — Backlog, bug
-- `R1212` [**A multi-table child list returns each parent's rows in no defined order**](multi-table-child-list-unordered.md) — In Review, bug
 - `R1110` [**A single-valued field over a to-many path returns an arbitrary row, and @defaultOrder on it is silently ignored**](single-field-over-to-many-path-returns-arbitrary-row.md) — Backlog, bug
 - `R1092` [**An input field's @condition without override drops the field's implicit column predicate**](input-field-condition-drops-implicit-predicate.md) — Backlog, bug
 - `R935` [**Lower a client-supplied ordering onto an inline child list, or refuse the shape**](inline-child-list-orderby-argument-not-lowered.md) — Backlog, architecture
