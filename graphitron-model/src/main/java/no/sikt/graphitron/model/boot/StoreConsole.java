@@ -183,7 +183,8 @@ public final class StoreConsole implements AutoCloseable {
         // DEFAULT_NULL_ORDERING here rather than left to the server's connect-time SET, which a
         // rights-limited client is refused: see the class comment.
         Connection console = connect(
-            url + ";DB_CLOSE_DELAY=-1;MODE=PostgreSQL;DEFAULT_NULL_ORDERING=HIGH", port);
+            url + ";DB_CLOSE_DELAY=-1;MODE=PostgreSQL;DEFAULT_NULL_ORDERING=HIGH"
+                + GraphitronModelStore.NO_RESULT_REUSE, port);
         String password = secret();
         try (Statement statement = console.createStatement()) {
             for (String relation : relations) {
