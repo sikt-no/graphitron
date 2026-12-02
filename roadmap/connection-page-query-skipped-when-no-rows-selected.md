@@ -1,7 +1,7 @@
 ---
 id: R1229
 title: "A connection whose selection asks for no rows runs no page query"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 3
 theme: pagination
