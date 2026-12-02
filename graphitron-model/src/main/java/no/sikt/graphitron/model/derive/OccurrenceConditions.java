@@ -3,17 +3,16 @@ package no.sikt.graphitron.model.derive;
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * Writes the {@code @condition} calls the occurrences make, one per table each binds: the candidate
  * overloads into {@code graphitron_occurrence_call_candidate}, the call and the method it pins,
  * {@code graphitron_occurrence_condition} and the call's fills, each from the stage's rule file of
- * its name; the call relations staged, the condition marked with this reading. The call and its
- * method are written from the files the expressions share,
+ * its name, each staged. The call and its method are written from the files the expressions share,
  * {@code graphitron_occurrence_binding_call_rule} and
  * {@code graphitron_occurrence_binding_call_method_rule}, the call kind bound as {@code ?2}.
  *
@@ -33,7 +32,7 @@ public final class OccurrenceConditions {
     private static final String CONDITION = "CONDITION";
 
     /** States the {@code @condition} calls and what fills them. */
-    public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    public static void write(DSLContext dsl, String graph) {
         // A candidate this reading no longer states goes before the pin reads them.
         OccurrenceProducers.candidates(dsl, graph, CONDITION, STAGE,
             "graphitron_occurrence_condition_candidate_rule");
@@ -43,19 +42,9 @@ public final class OccurrenceConditions {
         OccurrenceProducers.methods(dsl, graph, CONDITION, STAGE, "graphitron_occurrence_binding_call_method_rule",
             CONDITION);
         var o = GRAPHITRON_OCCURRENCE_CONDITION;
-        RuleText.write(dsl, o, List.of(o.GRAPH_NAME, o.COORDINATE, o.BOUND),
-            List.of(o.GRAPH_NAME, o.COORDINATE, o.BOUND, o.CALL_KIND, o.OVERRIDE_WRITTEN, o.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_occurrence_condition_rule", graph, touchedAt);
-        OccurrenceCallParameters.writeConditions(dsl, graph, touchedAt);
-    }
-
-    /** Deletes the conditions and the condition calls' parameter bindings this reading did not mark. */
-    public static void sweep(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        OccurrenceCallParameters.sweep(dsl, graph, touchedAt, "CONDITION");
-        var c = GRAPHITRON_OCCURRENCE_CONDITION;
-        dsl.deleteFrom(c)
-            .where(c.GRAPH_NAME.eq(graph))
-            .and(c.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        RuleText.stage(dsl, o, List.of(o.GRAPH_NAME, o.COORDINATE, o.BOUND),
+            List.of(o.GRAPH_NAME, o.COORDINATE, o.BOUND, o.CALL_KIND, o.OVERRIDE_WRITTEN), noCondition(),
+            "graphitron", STAGE, "graphitron_occurrence_condition_rule", graph);
+        OccurrenceCallParameters.writeConditions(dsl, graph);
     }
 }

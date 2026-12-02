@@ -1,8 +1,17 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
+import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.Table;
 
 import java.time.LocalDateTime;
+import java.util.List;
+
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.name;
 
 /**
  * The {@code occurrence-bindings} stage: what each occurrence binds once {@link OccurrenceDepths} has
@@ -12,7 +21,7 @@ import java.time.LocalDateTime;
  * parent's row, the vouchers, the {@code @externalField} expressions and their calls, the tables and
  * the {@code @condition}
  * calls applied to them and what each condition method takes, each over the whole graph from its rule
- * file in the stage's folder, then swept; and last which
+ * file in the stage's folder, the bindings staged a kind at a time and the rest swept; and last which
  * projection reads each field occurrence, a depth at a time, and the table-bound types whose
  * projection reads the session, a pass at a time until one adds nothing.
  *
@@ -26,7 +35,10 @@ public final class OccurrenceBindings {
 
     private OccurrenceBindings() {}
 
-    /** Writes the stage's relations, then sweeps what this reading did not mark. */
+    /**
+     * Writes the stage's relations, the bindings staged as each kind is written, then sweeps what this
+     * reading did not mark.
+     */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         // The nesting fields first: a producer beneath one is lifted off the row it reads.
         OccurrenceNestings.write(dsl, graph, touchedAt);
@@ -35,25 +47,20 @@ public final class OccurrenceBindings {
         OccurrenceForeignNodeIds.write(dsl, graph, touchedAt);
         OccurrenceNodeIdCarriedColumns.write(dsl, graph, touchedAt);
         LandingKeyColumns.write(dsl, graph, touchedAt);
-        OccurrenceColumns.write(dsl, graph, touchedAt);
+        OccurrenceColumns.write(dsl, graph);
         OccurrenceColumnConversions.write(dsl, graph, touchedAt);
-        OccurrenceVouchers.write(dsl, graph, touchedAt);
-        OccurrenceExpressions.write(dsl, graph, touchedAt);
-        OccurrenceTables.write(dsl, graph, touchedAt);
+        OccurrenceVouchers.write(dsl, graph);
+        OccurrenceExpressions.write(dsl, graph);
+        OccurrenceTables.write(dsl, graph);
         OccurrenceFilterTerms.write(dsl, graph, touchedAt);
-        OccurrenceConditions.write(dsl, graph, touchedAt);
+        OccurrenceConditions.write(dsl, graph);
         // The lifts need no sweep: their writer clears what this reading did not mark before it writes.
-        OccurrenceConditions.sweep(dsl, graph, touchedAt);
         OccurrenceNodeIdCarriedColumns.sweep(dsl, graph, touchedAt);
         OccurrenceNodeIds.sweep(dsl, graph, touchedAt);
         OccurrenceForeignNodeIds.sweep(dsl, graph, touchedAt);
         LandingKeyColumns.sweep(dsl, graph, touchedAt);
-        OccurrenceColumns.sweep(dsl, graph, touchedAt);
         OccurrenceColumnConversions.sweep(dsl, graph, touchedAt);
         OccurrenceNestings.sweep(dsl, graph, touchedAt);
-        OccurrenceVouchers.sweep(dsl, graph, touchedAt);
-        OccurrenceExpressions.sweep(dsl, graph, touchedAt);
-        OccurrenceTables.sweep(dsl, graph, touchedAt);
         OccurrenceFilterTerms.sweep(dsl, graph, touchedAt);
         // The scope of each root read, off the table bindings this reading alone now holds.
         OccurrenceReadScopes.derive(dsl, graph, touchedAt);
@@ -78,5 +85,50 @@ public final class OccurrenceBindings {
         ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONDITION_PARENT_KEYS,
             EntryDefects.CONDITION_PARENT_KEYS.stage());
         EntryDefectKeyColumns.derive(dsl, graph, touchedAt, EntryDefects.BINDINGS.stage());
+    }
+
+    /**
+     * The binding's columns, every one of them its key, the kind with the place: what each writer
+     * stages, prunes and merges on, so a place another stage bound as another kind fails on the
+     * primary key rather than being taken over.
+     */
+    static final List<Field<?>> BINDING_KEY = List.of(GRAPHITRON_OCCURRENCE_BINDING.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_BINDING.COORDINATE, GRAPHITRON_OCCURRENCE_BINDING.BOUND,
+        GRAPHITRON_OCCURRENCE_BINDING.KIND);
+
+    /**
+     * Stages the bindings of {@code kind} from {@code stage}'s rule file {@code rule}, a kind no subtype
+     * row details, or not every row of: pruned of the kind's rows the reading no longer states, the
+     * kind being the slice, and merged.
+     */
+    static void stageKind(DSLContext dsl, String graph, String kind, String stage, String rule) {
+        var b = GRAPHITRON_OCCURRENCE_BINDING;
+        RuleText.stage(dsl, b, BINDING_KEY, BINDING_KEY, b.KIND.eq(kind), "graphitron", stage, rule, graph);
+    }
+
+    /**
+     * Stages {@code subtype}'s rows from {@code stage}'s rule file {@code rule} and derives the bindings
+     * they hang under from the staged rows; prunes the subtype's rows {@code subtypeSlice} admits, then
+     * the bindings {@code bindingSlice} admits, that the reading no longer states; and merges the
+     * bindings, then the subtype. {@code columns} are the subtype's in the rule's select list's order,
+     * {@code key} its primary key, and {@code parameters} bind {@code ?1} and on, the graph first.
+     */
+    static void stageSubtype(DSLContext dsl, String graph, Table<?> subtype, List<? extends Field<?>> key,
+                             List<? extends Field<?>> columns, Condition subtypeSlice, Condition bindingSlice,
+                             String stage, String rule, Object... parameters) {
+        var b = GRAPHITRON_OCCURRENCE_BINDING;
+        RuleText.fill(dsl, subtype, key, columns, "graphitron", stage, rule, parameters);
+        RuleText.fill(dsl, b, BINDING_KEY, BINDING_KEY, dsl
+            .selectDistinct(at(b.GRAPH_NAME), at(b.COORDINATE), at(b.BOUND), at(b.KIND))
+            .from(RuleText.staged(subtype).as("s")));
+        RuleText.prune(dsl, subtype, key, subtypeSlice, graph);
+        RuleText.prune(dsl, b, BINDING_KEY, bindingSlice, graph);
+        RuleText.merge(dsl, b, BINDING_KEY, BINDING_KEY, BINDING_KEY, graph);
+        RuleText.merge(dsl, subtype, key, key, columns, graph);
+    }
+
+    /** {@code column} of the staged subtype, which names the binding's columns as the binding does. */
+    private static <T> Field<T> at(Field<T> column) {
+        return field(name("s", column.getName()), column.getDataType());
     }
 }

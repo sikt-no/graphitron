@@ -14,6 +14,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The {@code occurrence-tenants} stage: the call each {@code $tenant} pair or {@code @tenant} names the
@@ -21,7 +22,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_
  * read from, into {@code graphitron_occurrence_tenant_slot} and the subtype naming what the slot rests
  * on, and the slots that only filter, into {@code graphitron_occurrence_tenant_slot_filtering}, then
  * what takes each argument and input field, into {@code graphitron_occurrence_taken}, then the stage's
- * own defects; each from the stage's rule files, marked and swept.
+ * own defects; each from the stage's rule files, the tenant bindings staged with the
+ * {@code graphitron_occurrence_binding} rows derived from them, the rest marked and swept.
  *
  * <p>Runs after {@link OccurrenceBuilds}, off the landings, the column and node id bindings and the
  * classes the inputs are built into, all upstream of it.
@@ -37,13 +39,11 @@ public final class OccurrenceTenants {
 
     /** States the graph's tenant bindings, slots and defects, and sweeps what the reading no longer finds. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        bindings(dsl, graph, touchedAt);
+        bindings(dsl, graph);
         slots(dsl, graph, touchedAt);
         var s = GRAPHITRON_OCCURRENCE_TENANT_SLOT;
         dsl.deleteFrom(s).where(s.GRAPH_NAME.eq(graph), s.TOUCHED_AT.ne(touchedAt)).execute();
         filtering(dsl, graph, touchedAt);
-        var b = GRAPHITRON_OCCURRENCE_BINDING;
-        dsl.deleteFrom(b).where(b.GRAPH_NAME.eq(graph), b.KIND.eq(TENANT), b.TOUCHED_AT.ne(touchedAt)).execute();
         taken(dsl, graph, touchedAt);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.TENANTS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.ARGUMENT_READS);
@@ -76,18 +76,17 @@ public final class OccurrenceTenants {
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph), t.TOUCHED_AT.ne(touchedAt)).execute();
     }
 
-    /** The {@code TENANT} binding of each value an author names a call's tenant by, and its supertype row. */
-    private static void bindings(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var b = GRAPHITRON_OCCURRENCE_BINDING;
-        RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND),
-            List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_occurrence_binding_tenant_binding_rule", graph, touchedAt);
+    /**
+     * The {@code TENANT} binding of each value an author names a call's tenant by, staged, and its
+     * supertype row derived from it, the kind being the slice; ahead of the slots, which rest on it.
+     */
+    private static void bindings(DSLContext dsl, String graph) {
         var t = GRAPHITRON_OCCURRENCE_BINDING_TENANT;
-        // The binding's own key, every column of it written: the primary key's bound is generated.
-        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.CALL_COORDINATE, t.CALL),
-            List.of(t.GRAPH_NAME, t.COORDINATE, t.CALL_COORDINATE, t.CALL, t.KIND, t.ORIGIN, t.KEY_POSITION,
-                t.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_occurrence_binding_tenant_rule", graph, touchedAt);
+        // The primary key's bound is generated, the stage table generating it alike.
+        OccurrenceBindings.stageSubtype(dsl, graph, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.BOUND),
+            List.of(t.GRAPH_NAME, t.COORDINATE, t.CALL_COORDINATE, t.CALL, t.KIND, t.ORIGIN, t.KEY_POSITION),
+            noCondition(), GRAPHITRON_OCCURRENCE_BINDING.KIND.eq(TENANT),
+            STAGE, "graphitron_occurrence_binding_tenant_rule", graph);
     }
 
     /**

@@ -9729,11 +9729,10 @@ CREATE TABLE graphitron_occurrence_binding (
   coordinate VARCHAR   NOT NULL,
   bound      VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   -- What each subtype references, so a subtype row can only hang under a binding of its own kind, and
-  -- what every writer upserts on: a stage binding a place another stage bound as another kind finds no
-  -- row to re-mark and fails on the primary key, rather than taking the other's row as its own.
+  -- what every writer merges on: a stage binding a place another stage bound as another kind finds no
+  -- row of its own kind and fails on the primary key, rather than taking the other's row as its own.
   UNIQUE (graph_name, coordinate, bound, kind),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -9744,8 +9743,7 @@ COMMENT ON TABLE graphitron_occurrence_binding IS 'One place an occurrence binds
 COMMENT ON COLUMN graphitron_occurrence_binding.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_binding.coordinate IS 'the binding occurrence, at its nested coordinate';
 COMMENT ON COLUMN graphitron_occurrence_binding.bound IS 'the place bound, spelled from names: the schema-qualified table for TABLE, COLUMN, NODE_ID and FOREIGN_NODE_ID, one row per table a forked end reaches; the table the method takes for EXPRESSION, the method for RESULT_EXPRESSION; the class and member for VALUE. With the coordinate the key, since one occurrence can bind several places';
-COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; FOREIGN_NODE_ID, the identity of a node another subgraph owns, packed from key columns of the parent''s own row, bound at that row''s table; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its members'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; TENANT, the tenant of a call an argument or input field names, bound at the call';
-COMMENT ON COLUMN graphitron_occurrence_binding.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
+COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; FOREIGN_NODE_ID, the identity of a node another subgraph owns, packed from key columns of the parent''s own row, bound at that row''s table; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its members'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; TENANT, the tenant of a call an argument or input field names, bound at the call. The column identifying the binding''s subtype, and the column its writing stages split ownership by, MEMBER and PARAMETER further by their subtype''s stated_by and call_kind';
 
 CREATE TABLE graphitron_occurrence_binding_value (
   graph_name       VARCHAR   NOT NULL,
@@ -9758,7 +9756,6 @@ CREATE TABLE graphitron_occurrence_binding_value (
   slot_class_name  VARCHAR,
   slot_method_name VARCHAR,
   slot_descriptor  VARCHAR,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   -- The binding it details, pinned to the kind that reads a member off the parent's object.
   FOREIGN KEY (graph_name, coordinate, bound, kind)
@@ -9781,7 +9778,6 @@ COMMENT ON COLUMN graphitron_occurrence_binding_value.slot_source_name IS 'the c
 COMMENT ON COLUMN graphitron_occurrence_binding_value.slot_class_name IS 'the class the member is read on';
 COMMENT ON COLUMN graphitron_occurrence_binding_value.slot_method_name IS 'the method that reads the member';
 COMMENT ON COLUMN graphitron_occurrence_binding_value.slot_descriptor IS 'the method''s descriptor; with the three before it, the code_read_slot row';
-COMMENT ON COLUMN graphitron_occurrence_binding_value.touched_at IS 'when the reading that last stated this binding ran; the occurrence-values stage deletes the graph''s VALUE bindings a reading did not mark, this row going with its binding';
 
 CREATE TABLE graphitron_occurrence_built_class (
   graph_name       VARCHAR   NOT NULL,
@@ -9847,7 +9843,6 @@ CREATE TABLE graphitron_occurrence_binding_member (
   record_source_name VARCHAR,
   record_schema      VARCHAR,
   record_table       VARCHAR,
-  touched_at        TIMESTAMP NOT NULL,
   record_source_ref  VARCHAR,
   record_schema_ref  VARCHAR,
   record_table_ref   VARCHAR,
@@ -9859,7 +9854,7 @@ CREATE TABLE graphitron_occurrence_binding_member (
   -- the database holds rather than the rule.
   FOREIGN KEY (graph_name, parent_coordinate, class_name, stated_by)
     REFERENCES graphitron_occurrence_built_class (graph_name, coordinate, class_name, stated_by) ON DELETE CASCADE,
-  -- The table whose jOOQ record the member takes, through the row's own copy of its key: the sweep
+  -- The table whose jOOQ record the member takes, through the row's own copy of its key: the prune
   -- removes the member the reading no longer finds.
   FOREIGN KEY (record_source_ref, record_schema_ref, record_table_ref)
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE SET NULL,
@@ -9890,7 +9885,6 @@ COMMENT ON COLUMN graphitron_occurrence_binding_member.record_table IS 'the tabl
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_source_ref IS 'the catalog half of the record table''s sql_table key, nullable so the table''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_schema_ref IS 'the schema half of the record table''s key, equal to record_schema while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
-COMMENT ON COLUMN graphitron_occurrence_binding_member.touched_at IS 'the reading that last wrote this row; the sweep deletes the MEMBER bindings an older reading wrote, this row with them';
 CREATE INDEX graphitron_occurrence_binding_member_graph_slot_ix ON graphitron_occurrence_binding_member (slot_source_name, class_name, slot_method_name, slot_descriptor, slot_position, graph_name);
 COMMENT ON INDEX graphitron_occurrence_binding_member_graph_slot_ix IS 'Serves MEMBER_UNFILLED, which asks whether one graph binds a given record component.';
 -- Declared after its index: H2 gives the key an index of exactly its own columns as well, and the
@@ -9946,7 +9940,6 @@ CREATE TABLE graphitron_occurrence_node_id (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound, position),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
@@ -9975,7 +9968,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id.table_source_name IS 'the catalo
 COMMENT ON COLUMN graphitron_occurrence_node_id.table_schema IS 'the node table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_node_id.table_name IS 'the node''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id.column_name IS 'the key column at this position, on the node''s table';
-COMMENT ON COLUMN graphitron_occurrence_node_id.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -10016,7 +10008,6 @@ CREATE TABLE graphitron_occurrence_foreign_node_id (
   bound      VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
   type_id    VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
@@ -10028,7 +10019,6 @@ COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.coordinate IS 'the field
 COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.bound IS 'the table the parent''s row is read from, schema-qualified, as the binding spells it';
 COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.kind IS 'always FOREIGN_NODE_ID, carried so the foreign key into graphitron_occurrence_binding holds the kind as well as the place';
 COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.type_id IS 'the typeId the owning subgraph''s ids carry, as written; no node of this subgraph has it, which a defect refuses otherwise';
-COMMENT ON COLUMN graphitron_occurrence_foreign_node_id.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_foreign_node_id_column (
   graph_name        VARCHAR   NOT NULL,
@@ -10148,7 +10138,6 @@ CREATE TABLE graphitron_occurrence_column (
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
   matched_by        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
@@ -10170,7 +10159,6 @@ COMMENT ON COLUMN graphitron_occurrence_column.table_schema IS 'the landing tabl
 COMMENT ON COLUMN graphitron_occurrence_column.table_name IS 'the landing table';
 COMMENT ON COLUMN graphitron_occurrence_column.column_name IS 'the column, as the catalog spells it';
 COMMENT ON COLUMN graphitron_occurrence_column.matched_by IS 'which name the spelling met, folded by case: SQL_NAME, the column''s own; JOOQ_NAME, the generated one, which answers only where no SQL name on the table does';
-COMMENT ON COLUMN graphitron_occurrence_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -10580,14 +10568,13 @@ CREATE TABLE graphitron_occurrence_binding_parameter (
   fill            VARCHAR   NOT NULL,
   kind            VARCHAR   NOT NULL,
   bound           VARCHAR GENERATED ALWAYS AS (call_coordinate || ' ' || call || ' ' || position) NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   -- A parameter is bound by one occurrence.
   UNIQUE (graph_name, call_coordinate, call, position),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
   -- The parameter it binds, which an argument supplies; the call's kind is the owner beside the
-  -- binding's, so a stage sweeps only its own calls' bindings.
+  -- binding's, so a stage prunes only its own calls' bindings.
   FOREIGN KEY (graph_name, call_coordinate, call, position, call_kind, fill)
     REFERENCES graphitron_occurrence_call_parameter (graph_name, coordinate, call, position, call_kind, fill)
     ON DELETE CASCADE,
@@ -10604,7 +10591,6 @@ COMMENT ON COLUMN graphitron_occurrence_binding_parameter.call_kind IS 'the call
 COMMENT ON COLUMN graphitron_occurrence_binding_parameter.fill IS 'ARGUMENT, pinned so the foreign key holds the binding to a parameter an argument supplies';
 COMMENT ON COLUMN graphitron_occurrence_binding_parameter.kind IS 'PARAMETER, pinned so the foreign key holds it to a binding of that kind';
 COMMENT ON COLUMN graphitron_occurrence_binding_parameter.bound IS 'the parameter spelled from its key, the call''s occurrence, the call and the position; with the coordinate the key';
-COMMENT ON COLUMN graphitron_occurrence_binding_parameter.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_call_parameter_pair (
   graph_name      VARCHAR   NOT NULL,
@@ -10987,7 +10973,6 @@ CREATE TABLE graphitron_occurrence_node_id_shape (
   slot         VARCHAR   NOT NULL,
   bound        VARCHAR   NOT NULL,
   decode_shape VARCHAR   NOT NULL,
-  touched_at   TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, slot, bound),
   FOREIGN KEY (graph_name, coordinate, slot)
     REFERENCES graphitron_occurrence_node_id_slot (graph_name, coordinate, slot) ON DELETE CASCADE,
@@ -11001,7 +10986,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_shape.coordinate IS 'the occurre
 COMMENT ON COLUMN graphitron_occurrence_node_id_shape.slot IS 'the place it lands, as graphitron_occurrence_node_id_slot states it, whose landing_class is the class one decoded id meets';
 COMMENT ON COLUMN graphitron_occurrence_node_id_shape.bound IS 'the node table the binding decodes for, as on graphitron_occurrence_node_id: one per member table where the id is one of several node types';
 COMMENT ON COLUMN graphitron_occurrence_node_id_shape.decode_shape IS 'OWN_RECORD, the node table''s generated record taking the whole key, a built record of that table its own key columns; REFERENCING_RECORD, a built record of another table, or of the same one through a path, taking the key in the columns one path step carries back to it; SUPERTYPE, a type that record is, for an id of several node types decoded into each member''s own record; RECORD_N or ROW_N, a jOOQ tuple whose type arguments are the key columns'' types in key order; KEY_VALUE, the value of the one key column a pair projects into the parameter, a whole key never landing as a value. A landing no shape fits has no row, which is what the slot defects read';
-COMMENT ON COLUMN graphitron_occurrence_node_id_shape.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -11574,9 +11558,8 @@ CREATE TABLE graphitron_occurrence_binding_tenant (
   origin          VARCHAR   NOT NULL,
   key_position    INT,
   bound           VARCHAR GENERATED ALWAYS AS (call_coordinate || ' ' || call || ' tenant') NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
-  -- The key the writer upserts on, every column of it inserted: the primary key's bound is generated.
+  -- The binding's key spelled from what the rule states, the primary key's bound being generated.
   UNIQUE (graph_name, coordinate, call_coordinate, call),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
@@ -11595,7 +11578,6 @@ COMMENT ON COLUMN graphitron_occurrence_binding_tenant.kind IS 'TENANT, pinned s
 COMMENT ON COLUMN graphitron_occurrence_binding_tenant.origin IS 'what an author wrote: ARGMAPPING, a $tenant pair in the call''s argMapping, or DIRECTIVE, @tenant on the argument or input field; where both name one occurrence the pair is the row, the form that stays';
 COMMENT ON COLUMN graphitron_occurrence_binding_tenant.key_position IS 'where a $tenant path ends past a node id, the position in the node''s key the path names, the tenant being that key column''s value; NULL where the value itself is the tenant';
 COMMENT ON COLUMN graphitron_occurrence_binding_tenant.bound IS 'the call spelled from its key and the word tenant; with the coordinate the key';
-COMMENT ON COLUMN graphitron_occurrence_binding_tenant.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_tenant_slot (
   graph_name          VARCHAR   NOT NULL,
@@ -11946,7 +11928,6 @@ CREATE TABLE graphitron_occurrence_binding_table (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   -- The binding it details, pinned to the kind that takes a table.
   FOREIGN KEY (graph_name, coordinate, bound, kind)
@@ -11964,7 +11945,6 @@ COMMENT ON COLUMN graphitron_occurrence_binding_table.kind IS 'always TABLE, pin
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_source_name IS 'the catalog entry of the table, with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_name IS 'the table';
-COMMENT ON COLUMN graphitron_occurrence_binding_table.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_read_scope (
   graph_name VARCHAR   NOT NULL,
@@ -12059,7 +12039,6 @@ CREATE TABLE graphitron_occurrence_condition (
   call             VARCHAR GENERATED ALWAYS AS ('condition:' || bound) NOT NULL,
   call_kind        VARCHAR   NOT NULL,
   override_written BOOLEAN   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   UNIQUE (graph_name, coordinate, call),
   -- The table it is applied to, the occurrence's binding, so a condition cannot outlive it.
@@ -12077,7 +12056,6 @@ COMMENT ON COLUMN graphitron_occurrence_condition.bound IS 'the table it is appl
 COMMENT ON COLUMN graphitron_occurrence_condition.call IS 'the call it is, condition: and the bound table. Generated from bound, so nothing writes it, and a reader joins on bound rather than parsing it';
 COMMENT ON COLUMN graphitron_occurrence_condition.call_kind IS 'always CONDITION, pinned so the foreign key holds the row to a call of that kind';
 COMMENT ON COLUMN graphitron_occurrence_condition.override_written IS 'whether the @condition was written with override: true, false where override: was not written; carried for the transition and retired with the rule that decides what a condition consumes';
-COMMENT ON COLUMN graphitron_occurrence_condition.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -12152,7 +12130,6 @@ CREATE TABLE graphitron_occurrence_expression (
   kind       VARCHAR   NOT NULL,
   call       VARCHAR GENERATED ALWAYS AS ('expression:' || bound) NOT NULL,
   call_kind  VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   UNIQUE (graph_name, coordinate, call),
   -- The EXPRESSION binding it is the subtype of, so an expression cannot outlive its table.
@@ -12171,7 +12148,6 @@ COMMENT ON COLUMN graphitron_occurrence_expression.bound IS 'the table the metho
 COMMENT ON COLUMN graphitron_occurrence_expression.kind IS 'always EXPRESSION, pinned so the foreign key holds the row to a binding of that kind';
 COMMENT ON COLUMN graphitron_occurrence_expression.call IS 'the call it is, expression: and the bound table. Generated from bound, so nothing writes it, and a reader joins on bound rather than parsing it. The method is graphitron_occurrence_call_method''s under this call, and the position the table fills graphitron_occurrence_call_parameter''s TABLE fill';
 COMMENT ON COLUMN graphitron_occurrence_expression.call_kind IS 'always EXPRESSION, pinned so the foreign key holds the row to a call of that kind';
-COMMENT ON COLUMN graphitron_occurrence_expression.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -14890,6 +14866,7 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-bindings', 'graphitron_occurrence_binding_parameter', 'call_kind', 'EXPRESSION'),
   ('occurrence-producers', 'graphitron_occurrence_binding', 'kind', 'PARAMETER'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'NODE_ID'),
+  ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'FOREIGN_NODE_ID'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'COLUMN'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'VOUCHER'),
   ('occurrence-bindings', 'graphitron_occurrence_binding', 'kind', 'EXPRESSION'),
@@ -16545,7 +16522,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_binding', 'graph-occurrence-binding', 'graphitron',
    'One place an occurrence binds, and what kind of thing it takes there: one row per occurrence and bound place.',
    'For example Film.title binds the column title at public.film, and Query.film(id:), written @nodeId, binds the node identity it unpacks into film_id.',
-   'The supertype of what an occurrence takes, each kind''s subtype keyed by its key and pinned to its kind by the unique key beside it, as the producer family is; keyed by the bound place as well as the occurrence, since an occurrence binds once per table a forked end reaches. Declared ahead of its writers so the subtypes of every kind can reference it: the column and node-id rows are written beside the path needs, the expression rows by the call''s owner.'),
+   'The supertype of what an occurrence takes, each kind''s subtype keyed by its key and pinned to its kind by the unique key beside it, as the producer family is; keyed by the bound place as well as the occurrence, since an occurrence binds once per table a forked end reaches. Declared ahead of its writers so the subtypes of every kind can reference it. Five stages write it, each its own kinds, the kind being each prune''s slice and MEMBER and PARAMETER split further by their subtype''s stated_by and call_kind; a kind with a subtype on every row has its rows derived from the staged subtype, and VOUCHER, which has none, and EXPRESSION, whose subtype waits on its call, are staged from rules of their own.'),
   ('graphitron_occurrence_column', 'graph-occurrence-binding', 'graphitron',
    'The column a scalar occurrence reads or binds where its path lands: one row per occurrence and landing table.',
    'For example Film.title reads title at public.film, Film.details.lastUpdate reads last_update at public.film, and Query.films(title:) binds title at public.film.',
@@ -16585,7 +16562,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_node_id_type', 'graph-occurrence-binding', 'graphitron',
    'Which node a node id at an occurrence belongs to at one table, and the rule that decided it: one row per occurrence and node table.',
    'For example Film.id, a node''s own id, is Film at public.film by OWN_ID_FIELD, and Query.films(filmId:), a bare @nodeId, is Film at public.film by TARGET_TABLE_NODE_TYPE.',
-   'The decision every node id rule shares, stored once at the binding''s grain rather than repeated on every key position of graphitron_occurrence_node_id: the NODE_ID binding is a select from it and the key columns a join of it with graphitron_node_keycolumn. Not a subtype of graphitron_occurrence_binding, which is written from it and so cannot be referenced before the decision exists. Written by occurrence-bindings ahead of the binding and the key columns from one rule file, merged on its key and swept by its mark.'),
+   'The decision every node id rule shares, stored once at the binding''s grain rather than repeated on every key position of graphitron_occurrence_node_id: the key columns are a join of it with graphitron_node_keycolumn and the NODE_ID binding is derived from the staged key columns. Not a subtype of graphitron_occurrence_binding, which is written from it and so cannot be referenced before the decision exists. Written by occurrence-bindings ahead of the binding and the key columns from one rule file, merged on its key and swept by its mark.'),
   ('graphitron_occurrence_node_id', 'occurrence-node-id-key', 'graphitron',
    'One key column a node id at an occurrence packs or unpacks: one row per occurrence, node table and key position.',
    'For example Film.id packs film_id at public.film under Film, and Query.filmsByNodeIdArg(ids:), written @nodeId(typeName: "Film"), unpacks into the same column.',
@@ -16761,7 +16738,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_expression', 'graph-occurrence-binding', 'graphitron',
    'An @externalField computed at one table its occurrence''s values are rows of: one row per occurrence carrying @externalField and table its values are rows of whose call pinned a method.',
    'For example Film.isEnglish calls FilmExtensions#isEnglish on public.film, and OutboxMessage.payload.eventKind, under a nesting type, calls OutboxExtensions#eventKind on public.outbox, the parent''s row.',
-   'The EXPRESSION subtype of graphitron_occurrence_binding and a call subtype at once, as graphitron_occurrence_condition is the second: the method is stated once for every call, in graphitron_occurrence_call_method, and the position the table fills is the call''s TABLE fill in graphitron_occurrence_call_parameter, so this relation carries only what ties the two (the fact model''s same-payload ruling, Alf 2026-11-10). The table is the occurrence''s source table, the parent''s row the manual says the method takes, which for a nesting type is the chain''s anchor. Written by occurrence-bindings with its binding, candidates, call, method and fill, marked and swept by kind.'),
+   'The EXPRESSION subtype of graphitron_occurrence_binding and a call subtype at once, as graphitron_occurrence_condition is the second: the method is stated once for every call, in graphitron_occurrence_call_method, and the position the table fills is the call''s TABLE fill in graphitron_occurrence_call_parameter, so this relation carries only what ties the two (the fact model''s same-payload ruling, Alf 2026-11-10). The table is the occurrence''s source table, the parent''s row the manual says the method takes, which for a nesting type is the chain''s anchor. Written by occurrence-bindings with its binding, candidates, call, method and fill, staged once the call is merged.'),
   ('graphitron_occurrence_condition_signature', 'occurrence-condition-signature', 'graphitron',
    'The condition method a field occurrence''s table has, and what it takes beside the table and the arguments: one row per occurrence and table the field''s filter compares a term on or a @condition is applied to.',
    'For example Query.films(filter:) gives Query.films on public.film a method taking neither, SessionStore.customersOfPrincipal on public.customer has one taking the session, its condition filling a parameter from $session.principal, and a field with neither has no row.',
@@ -16813,11 +16790,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_binding_parameter', 'graph-occurrence-binding', 'graphitron',
    'The call parameter an argument or input field supplies: one row per occurrence and parameter it binds.',
    'For example Query.filmsByService(ids:) binds the ids parameter of SampleQueryService.filmsByService.',
-   'Every producer is a call, so what an argument does for a call is a binding like any other rather than the absence of one: a reader at an argument asks its bindings what takes it. Written from the ARGUMENT fills by the stage owning the call''s kind, the service calls'' with the producers ahead of the depth loop and the condition calls'' with the bindings after it, each sweeping its own; the fill''s landing_coordinate stays beside it until its readers move.'),
+   'Every producer is a call, so what an argument does for a call is a binding like any other rather than the absence of one: a reader at an argument asks its bindings what takes it. Written from the ARGUMENT fills by the stage owning the call''s kind, the service calls'' with the producers ahead of the depth loop and the condition calls'' with the bindings after it, each pruning its own call kind''s, the binding derived from the staged rows; the fill''s landing_coordinate stays beside it until its readers move.'),
   ('graphitron_occurrence_binding_value', 'graph-occurrence-binding', 'graphitron',
    'The member an occurrence''s value is read by off the object it reads from: one row per VALUE binding, the class read from, the class of the value and the member''s code_read_slot row, none where the object passes through.',
    'For example Query.filmBlurbHolder.blurb binds FilmBlurbHolder#blurb, a FilmBlurb, and a payload''s data element that its producer''s class backs binds that class itself.',
-   'The object side of a binding, beside COLUMN and NODE_ID on the table side: what an occurrence takes is the value at its accessor path''s end, so a reader of the object side, the outbox''s $result over a service''s value and the service flip''s object reads, reads one binding rather than walking the object again. Written by the occurrence-values stage from its value rule, under a VALUE row of graphitron_occurrence_binding, marked and swept by kind.'),
+   'The object side of a binding, beside COLUMN and NODE_ID on the table side: what an occurrence takes is the value at its accessor path''s end, so a reader of the object side, the outbox''s $result over a service''s value and the service flip''s object reads, reads one binding rather than walking the object again. Written by the occurrence-values stage from its value rule, staged, its VALUE row of graphitron_occurrence_binding derived from the staged rows.'),
   ('graphitron_join_path_step', 'path-step', 'graphitron',
    'One step a join path takes: one row per need and position the path toward it stepped through, from one table to the next, with the place of the written element it resolved where one did.',
    'For example Customer.city over @reference(path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}]) is two steps, customer to address and address to city.',
@@ -17278,7 +17255,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_binding_tenant', 'graph-occurrence-binding', 'graphitron',
    'The call an argument or input field names the tenant of, as an author wrote it: one row per value occurrence and call.',
    'For example argMapping: "$tenant: input.org" on Mutation.rate binds Mutation.rate(input.org:) to the tenant of Mutation.rate''s producer call, and input.org written @tenant binds it the same way.',
-   'What an author wrote, kept apart from what is derived from it: $tenant and @tenant are one fact under two spellings, the pair winning where both name one value, and a call they name different values for has neither row, its defect saying why. Stored because the authored tenant slot rests on it and the type defect reads it. Written by the occurrence-tenants stage from its tenant binding rule, marked and swept.'),
+   'What an author wrote, kept apart from what is derived from it: $tenant and @tenant are one fact under two spellings, the pair winning where both name one value, and a call they name different values for has neither row, its defect saying why. Stored because the authored tenant slot rests on it and the type defect reads it. Written by the occurrence-tenants stage from its tenant binding rule, staged, its TENANT row of graphitron_occurrence_binding derived from the staged rows.'),
   ('graphitron_occurrence_tenant_slot', 'graph-occurrence-tenant-slot', 'graphitron',
    'One value a producer''s tenant is read from: one row per producer, value and, for a value bound to a column or a node id''s key, the table it lands on, an author''s $tenant or @tenant, an argument or input field bound to the tenant column, or a node id whose key holds it.',
    'For example Mutation.rateFilms, whose input is built into a film_rating record carrying film_id, the tenant column, reads its tenant from Mutation.rateFilms(input.filmId:).',
@@ -17366,7 +17343,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_foreign_node_id', 'graph-occurrence-binding', 'graphitron',
    'One field occurrence that encodes another subgraph''s node id: one row per occurrence and the table its row is read from.',
    'For example Inventory.filmId, written @nodeId(typeId: "F", keyColumns: ["film_id"]) on a type over inventory, encodes under typeId F at public.inventory.',
-   'The FOREIGN_NODE_ID subtype of graphitron_occurrence_binding, on its key and pinned to its kind, kept apart from graphitron_occurrence_node_id because that relation''s rows are key columns of a node this subgraph knows, held by a foreign key into graphitron_node_keycolumn, and a foreign id has no such node. Stored because the encoder and the projection both ask which typeId and which columns of the parent''s row an id at this occurrence packs. Written by the occurrence-bindings stage from the binding claim, swept by kind with the subtype rows going by the cascade.'),
+   'The FOREIGN_NODE_ID subtype of graphitron_occurrence_binding, on its key and pinned to its kind, kept apart from graphitron_occurrence_node_id because that relation''s rows are key columns of a node this subgraph knows, held by a foreign key into graphitron_node_keycolumn, and a foreign id has no such node. Stored because the encoder and the projection both ask which typeId and which columns of the parent''s row an id at this occurrence packs. Written by the occurrence-bindings stage from the binding claim, staged, its FOREIGN_NODE_ID row of graphitron_occurrence_binding derived from the staged rows and its key columns written once both are merged.'),
   ('graphitron_occurrence_foreign_node_id_column', 'occurrence-node-id-key', 'graphitron',
    'One key column of another subgraph''s node id, by position: one row per occurrence, table and position.',
    'For example Inventory.filmId packs film_id at 0, a column of public.inventory, and a key of two columns packs the second at 1.',

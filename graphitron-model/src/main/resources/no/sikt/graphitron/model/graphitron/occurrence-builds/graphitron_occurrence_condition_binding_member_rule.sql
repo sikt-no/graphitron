@@ -3,8 +3,7 @@
 -- A record's fields write columns, so a record's setters are no members here, however they are named.
 -- The stage's share of graphitron_occurrence_binding_member, its CONDITION rows, whose SERVICE rows
 -- the occurrence-producers stage writes from files of its own. The binding each row hangs under is
--- written first, from graphitron_occurrence_condition_member_binding_rule,
--- this query with the select list cut to the binding's columns.
+-- derived from these rows once staged.
 SELECT o.graph_name,
        o.coordinate,
        pr.class_name || '#' || w.slot_name AS bound,
@@ -20,8 +19,7 @@ SELECT o.graph_name,
        rc.table_name AS record_table,
        rc.source_name AS record_source_ref,
        rc.table_schema AS record_schema_ref,
-       rc.table_name AS record_table_ref,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       rc.table_name AS record_table_ref
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_occurrence_built_class pr

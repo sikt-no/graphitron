@@ -1,6 +1,6 @@
 -- Tenant binding rule: the call each argument or input field names the tenant of, the rows the
--- occurrence-tenants stage writes into graphitron_occurrence_binding_tenant once their supertype rows
--- are written from graphitron_occurrence_binding_tenant_binding_rule. For example argMapping:
+-- occurrence-tenants stage stages for graphitron_occurrence_binding_tenant, their supertype rows
+-- derived from them. For example argMapping:
 -- "$tenant: input.org" on Mutation.rate binds Mutation.rate(input.org:) to the tenant of Mutation.rate's
 -- producer call.
 -- A $tenant pair of a @service's argMapping, where its path lands under the call's occurrence, and
@@ -55,16 +55,14 @@ SELECT a.graph_name,
        a.call,
        'TENANT' AS kind,
        'ARGMAPPING' AS origin,
-       a.key_position,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       a.key_position
   FROM argmapping a
  WHERE a.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM named_twice t
                     WHERE t.graph_name = a.graph_name AND t.call_coordinate = a.call_coordinate
                       AND t.call = a.call)
 UNION ALL
-SELECT d.graph_name, d.coordinate, d.call_coordinate, d.call, 'TENANT', 'DIRECTIVE', CAST(NULL AS INT),
-       CAST(?2 AS TIMESTAMP)
+SELECT d.graph_name, d.coordinate, d.call_coordinate, d.call, 'TENANT', 'DIRECTIVE', CAST(NULL AS INT)
   FROM directive d
  WHERE d.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM named_twice t

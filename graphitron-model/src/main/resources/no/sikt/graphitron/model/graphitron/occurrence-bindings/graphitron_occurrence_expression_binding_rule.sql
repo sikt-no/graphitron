@@ -4,8 +4,7 @@
 SELECT DISTINCT o.graph_name,
        o.coordinate,
        st.table_schema || '.' || st.table_name AS bound,
-       'EXPRESSION' AS kind,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'EXPRESSION' AS kind
   FROM graphitron_occurrence o
   JOIN graphitron_binding_claim x
     ON x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate AND x.kind = 'EXPRESSION'

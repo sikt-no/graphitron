@@ -1,18 +1,17 @@
 package no.sikt.graphitron.model.derive;
 
-import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * Writes {@code graphitron_occurrence_binding_table}: the table each occurrence's rows or value land
- * on, from the stage's rule files, under a {@code TABLE} row of {@code graphitron_occurrence_binding},
- * marked and swept.
+ * on, from the stage's rule file, staged with the {@code TABLE} rows of
+ * {@code graphitron_occurrence_binding} derived from it.
  *
  * <p>A step of {@link OccurrenceBindings}, after {@link OccurrenceDepths}' join paths, whose targets
  * are the landings, and the node id and column bindings, which an argument or input field binding a
@@ -24,30 +23,15 @@ public final class OccurrenceTables {
     private OccurrenceTables() {}
 
     /**
-     * States the table bindings of the occurrences: the {@code TABLE} bindings from
-     * {@code graphitron_occurrence_binding_table_binding_rule}, then the tables under them from
-     * {@code graphitron_occurrence_binding_table_rule}, both the stage's rule files and one query.
+     * States the table bindings of the occurrences: the tables from
+     * {@code graphitron_occurrence_binding_table_rule}, the stage's rule file, and the {@code TABLE}
+     * bindings derived from them.
      */
-    public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var b = GRAPHITRON_OCCURRENCE_BINDING;
-        RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND),
-            List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT),
-            "graphitron", "occurrence-bindings", "graphitron_occurrence_binding_table_binding_rule", graph,
-            touchedAt);
+    public static void write(DSLContext dsl, String graph) {
         var t = GRAPHITRON_OCCURRENCE_BINDING_TABLE;
-        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.BOUND),
-            List.of(t.GRAPH_NAME, t.COORDINATE, t.BOUND, t.KIND, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME,
-                t.TOUCHED_AT),
-            "graphitron", "occurrence-bindings", "graphitron_occurrence_binding_table_rule", graph, touchedAt);
-    }
-
-    /** Deletes the {@code TABLE} bindings this reading did not mark, their subtype rows by the cascade. */
-    public static void sweep(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var b = GRAPHITRON_OCCURRENCE_BINDING;
-        dsl.deleteFrom(b)
-            .where(b.GRAPH_NAME.eq(graph))
-            .and(b.KIND.eq("TABLE"))
-            .and(b.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        OccurrenceBindings.stageSubtype(dsl, graph, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.BOUND),
+            List.of(t.GRAPH_NAME, t.COORDINATE, t.BOUND, t.KIND, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME),
+            noCondition(), GRAPHITRON_OCCURRENCE_BINDING.KIND.eq("TABLE"),
+            "occurrence-bindings", "graphitron_occurrence_binding_table_rule", graph);
     }
 }

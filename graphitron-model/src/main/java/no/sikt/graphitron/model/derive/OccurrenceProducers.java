@@ -56,11 +56,8 @@ public final class OccurrenceProducers {
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         write(dsl, graph);
         OccurrenceCallParameters.writeServices(dsl, graph, touchedAt);
-        OccurrenceCallParameters.sweep(dsl, graph, touchedAt, "SERVICE");
-        OccurrenceCallParameters.writeWrites(dsl, graph, touchedAt);
-        OccurrenceCallParameters.sweep(dsl, graph, touchedAt, "WRITE");
+        OccurrenceCallParameters.writeWrites(dsl, graph);
         OccurrenceCallParameters.writeRoutines(dsl, graph, touchedAt);
-        OccurrenceCallParameters.sweep(dsl, graph, touchedAt, "ROUTINE");
         writeResults(dsl, graph);
         // The classes the service, write and routine calls build their input objects into, ahead of
         // the depth loop, which reads a record's table off them for its fields.

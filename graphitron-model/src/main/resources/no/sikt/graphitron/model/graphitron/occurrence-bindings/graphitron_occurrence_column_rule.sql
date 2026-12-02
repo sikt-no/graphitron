@@ -8,9 +8,8 @@
 -- occurrence the node id rule already bound, which the stage writes first. Where a path lands is the
 -- join path's table where one is walked, a written path's landing being stated there and not on the
 -- need, and the need's own landing otherwise. Which column a spelling reaches, and how many, is
--- sql_column_spelling's, so this rule only joins it. The binding each row hangs under is written
--- first, from graphitron_occurrence_column_binding_rule, this query with the select list cut to the
--- binding's columns.
+-- sql_column_spelling's, so this rule only joins it. The binding each row hangs under is derived
+-- from these rows once staged.
 SELECT DISTINCT o.graph_name,
        o.coordinate,
        c.table_schema || '.' || c.table_name AS bound,
@@ -19,8 +18,7 @@ SELECT DISTINCT o.graph_name,
        c.table_schema,
        c.table_name,
        c.column_name,
-       c.matched_by,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.matched_by
   FROM graphitron_occurrence o
   LEFT JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

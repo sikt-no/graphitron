@@ -11,11 +11,13 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
 import static org.jooq.impl.DSL.max;
+import static org.jooq.impl.DSL.selectOne;
 
 /**
- * Writes {@code graphitron_occurrence_built_class}, the class each input object is built into, and
- * the {@code MEMBER} bindings of {@code graphitron_occurrence_binding_member}, the member of that
- * class each input field fills, marked and swept, one kind of row at a time: {@code SERVICE} rows,
+ * Writes {@code graphitron_occurrence_built_class}, the class each input object is built into, marked
+ * and swept, and the {@code MEMBER} bindings of {@code graphitron_occurrence_binding_member}, the
+ * member of that class each input field fills, staged a depth at a time with the
+ * {@code graphitron_occurrence_binding} rows derived from them, one kind of row at a time: {@code SERVICE} rows,
  * which a service, write or routine call reaches, by {@link OccurrenceProducers} ahead of the depth
  * loop from that stage's rule files, so a record's fields find its table there;
  * {@code CONDITION} rows, which only condition or expression calls reach, by the {@code occurrence-builds}
@@ -23,8 +25,8 @@ import static org.jooq.impl.DSL.max;
  *
  * <p>Each writer steps through the depths itself: a member's and a grouping's class, and a field's
  * member, read the built class of the occurrence one depth up, which this reading has written by
- * then. Only that reading's rows are read, so a parent an older reading left is not built on before
- * the sweep removes it.
+ * then. Only that reading's classes are read, so a parent an older reading left is not built on before
+ * the sweep removes it, and a depth's members are pruned before its classes read them.
  */
 public final class OccurrenceBuilds {
 
@@ -45,7 +47,7 @@ public final class OccurrenceBuilds {
     /**
      * The stage: the conditions' built classes and member bindings and where each of their members' and
      * parameters' values lands, then where each node id lands and the shape it lands in, then how each
-     * binding's value reaches its parameter, each swept, then the defects judging them.
+     * binding's value reaches its parameter, each staged or swept, then the defects judging them.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime readAt) {
         write(dsl, graph, readAt, CONDITION);
@@ -56,8 +58,7 @@ public final class OccurrenceBuilds {
         OccurrenceValueSlots.write(dsl, graph, readAt, OccurrenceValueSlots.PARAMETER, CONDITION);
         OccurrenceNodeIdSlots.write(dsl, graph, readAt);
         OccurrenceNodeIdSlots.sweep(dsl, graph, readAt);
-        OccurrenceNodeIdShapes.write(dsl, graph, readAt);
-        OccurrenceNodeIdShapes.sweep(dsl, graph, readAt);
+        OccurrenceNodeIdShapes.write(dsl, graph);
         OccurrenceBindingExtractions.write(dsl, graph, readAt);
         OccurrenceBindingExtractions.sweep(dsl, graph, readAt);
         // The build defect rule refuses a node id's call parameter by its missing extraction, so the
@@ -95,19 +96,28 @@ public final class OccurrenceBuilds {
             "graphitron", stage(statedBy), rule(statedBy, "built_class"), graph, touchedAt, depth);
     }
 
+    /**
+     * Stages the member bindings of {@code statedBy}'s kind at {@code depth}, the rule reading this
+     * reading's classes one depth up by their mark, {@code ?2}, and the bindings derived from them. The
+     * slice is the depth's members {@code statedBy} states, and its {@code MEMBER} bindings with no
+     * member of the other kind beneath them: a binding left with none, its member pruned just before
+     * it, is this stage's to prune whichever stage wrote it.
+     */
     private static void writeMembers(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt,
                                      String statedBy) {
         var b = GRAPHITRON_OCCURRENCE_BINDING;
         var m = GRAPHITRON_OCCURRENCE_BINDING_MEMBER;
-        RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND),
-            List.of(b.GRAPH_NAME, b.COORDINATE, b.BOUND, b.KIND, b.TOUCHED_AT),
-            "graphitron", stage(statedBy), rule(statedBy, "member_binding"), graph, touchedAt, depth);
-        RuleText.write(dsl, m, List.of(m.GRAPH_NAME, m.COORDINATE, m.BOUND),
+        var other = m.as("other");
+        OccurrenceBindings.stageSubtype(dsl, graph, m, List.of(m.GRAPH_NAME, m.COORDINATE, m.BOUND),
             List.of(m.GRAPH_NAME, m.COORDINATE, m.BOUND, m.KIND, m.PARENT_COORDINATE, m.SLOT_SOURCE_NAME,
                 m.SLOT_METHOD_NAME, m.SLOT_DESCRIPTOR, m.SLOT_POSITION, m.STATED_BY, m.RECORD_SOURCE_NAME,
-                m.RECORD_SCHEMA, m.RECORD_TABLE, m.RECORD_SOURCE_REF, m.RECORD_SCHEMA_REF, m.RECORD_TABLE_REF,
-                m.TOUCHED_AT),
-            "graphitron", stage(statedBy), rule(statedBy, "binding_member"), graph, touchedAt, depth);
+                m.RECORD_SCHEMA, m.RECORD_TABLE, m.RECORD_SOURCE_REF, m.RECORD_SCHEMA_REF, m.RECORD_TABLE_REF),
+            m.STATED_BY.eq(statedBy).and(OccurrenceProducers.atDepth(m.GRAPH_NAME, m.COORDINATE, depth)),
+            b.KIND.eq("MEMBER").and(OccurrenceProducers.atDepth(b.GRAPH_NAME, b.COORDINATE, depth))
+                .andNotExists(selectOne().from(other)
+                    .where(other.GRAPH_NAME.eq(b.GRAPH_NAME), other.COORDINATE.eq(b.COORDINATE),
+                        other.BOUND.eq(b.BOUND), other.STATED_BY.ne(statedBy))),
+            stage(statedBy), rule(statedBy, "binding_member"), graph, touchedAt, depth);
     }
 
     /** The stage whose folder holds {@code statedBy}'s rule files. */
@@ -121,22 +131,11 @@ public final class OccurrenceBuilds {
     }
 
     /**
-     * Deletes the member bindings and built classes of {@code statedBy}'s kind no depth of this
-     * reading marked, the members' subtype rows by the cascade from their bindings; the other kind's
-     * rows are their writer's to sweep.
+     * Deletes the built classes of {@code statedBy}'s kind no depth of this reading marked, the members
+     * under them by the cascade; the other kind's rows are their writer's to sweep.
      */
     public static void sweep(DSLContext dsl, String graph, LocalDateTime touchedAt, String statedBy) {
-        var b = GRAPHITRON_OCCURRENCE_BINDING;
-        var m = GRAPHITRON_OCCURRENCE_BINDING_MEMBER;
         var c = GRAPHITRON_OCCURRENCE_BUILT_CLASS;
-        dsl.deleteFrom(b)
-            .where(b.GRAPH_NAME.eq(graph))
-            .and(b.KIND.eq("MEMBER"))
-            .and(b.TOUCHED_AT.ne(touchedAt))
-            .andExists(dsl.selectOne().from(m)
-                .where(m.GRAPH_NAME.eq(b.GRAPH_NAME), m.COORDINATE.eq(b.COORDINATE), m.BOUND.eq(b.BOUND),
-                    m.STATED_BY.eq(statedBy)))
-            .execute();
         dsl.deleteFrom(c)
             .where(c.GRAPH_NAME.eq(graph))
             .and(c.STATED_BY.eq(statedBy))

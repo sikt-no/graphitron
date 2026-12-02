@@ -4,8 +4,7 @@
 SELECT DISTINCT o.graph_name,
        o.coordinate,
        COALESCE(jp.target_schema, n.landing_schema) || '.' || COALESCE(jp.target_table, n.landing_table) AS bound,
-       'VOUCHER' AS kind,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'VOUCHER' AS kind
   FROM graphitron_occurrence o
   JOIN graphitron_binding_claim x
     ON x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate AND x.kind = 'VOUCHER'

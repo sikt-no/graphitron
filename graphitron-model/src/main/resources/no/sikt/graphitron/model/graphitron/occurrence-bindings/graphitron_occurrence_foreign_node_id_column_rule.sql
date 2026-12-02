@@ -26,4 +26,4 @@ SELECT f.graph_name,
     ON c.source_name = n.landing_source_name AND c.table_schema = n.landing_schema
    AND c.table_name = n.landing_table
    AND c.spelling_upper = UPPER(e.column_ref) AND c.reach = 1
- WHERE f.graph_name = ?1 AND f.touched_at = ?2
+ WHERE f.graph_name = ?1

@@ -10,7 +10,7 @@
 -- record, a record supertype for an id of several node types, or a jOOQ tuple whose degree is the
 -- key's and whose type arguments are its columns' types in key order. An id of several node types
 -- lands only on a record: a column value or a tuple names one node's key.
-SELECT graph_name, coordinate, slot, bound, decode_shape, CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT graph_name, coordinate, slot, bound, decode_shape
   FROM (SELECT s.graph_name, s.coordinate, s.slot, k.bound,
                CASE WHEN COALESCE(pj.bound, lk.bound) IS NOT NULL
                     THEN CASE WHEN s.landing_class = pc.binding_type
@@ -88,8 +88,7 @@ SELECT s.graph_name, s.coordinate, s.slot, k.bound,
                           WHERE st.graph_name = s.graph_name AND st.coordinate = s.coordinate
                             AND st.position = 0 AND st.from_source_name = bc.record_source_name
                             AND st.from_schema = bc.record_schema AND st.from_table = bc.record_table)
-            THEN 'REFERENCING_RECORD' ELSE 'OWN_RECORD' END,
-       CAST(?2 AS TIMESTAMP)
+            THEN 'REFERENCING_RECORD' ELSE 'OWN_RECORD' END
   FROM graphitron_occurrence_node_id_slot s
   JOIN graphitron_occurrence_node_id_slot_record sr
     ON sr.graph_name = s.graph_name AND sr.coordinate = s.coordinate AND sr.class_name = s.slot

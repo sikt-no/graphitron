@@ -1,5 +1,6 @@
 -- The table an occurrence's rows or value land on: the TABLE subtype of the binding, one row per
--- occurrence and table, beside the COLUMN and NODE_ID bindings that land on a table too.
+-- occurrence and table, beside the COLUMN and NODE_ID bindings that land on a table too, which the
+-- stage merges first. The binding each row hangs under is derived from these rows once staged.
 WITH landing (graph_name, coordinate, target_type, source_name, schema_name, table_name) AS (
   -- Where an occurrence's need lands: its join path's target where a path was walked, else the
   -- need's own landing, none where a written path stopped.
@@ -20,8 +21,7 @@ SELECT l.graph_name,
        'TABLE' AS kind,
        l.source_name AS table_source_name,
        l.schema_name AS table_schema,
-       l.table_name AS table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       l.table_name AS table_name
   FROM landing l
   JOIN graphitron_occurrence o ON o.graph_name = l.graph_name AND o.coordinate = l.coordinate
   JOIN graphitron_tabletype tt ON tt.graph_name = l.graph_name AND tt.type_name = l.target_type
@@ -36,8 +36,7 @@ SELECT o.graph_name,
        'TABLE' AS kind,
        r.table_source_name AS table_source_name,
        r.table_schema AS table_schema,
-       r.table_name AS table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       r.table_name AS table_name
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_producer p ON p.graph_name = o.graph_name AND p.coordinate = o.coordinate
   JOIN graphitron_occurrence_producer_result r ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate
@@ -49,8 +48,7 @@ SELECT o.graph_name,
        'TABLE' AS kind,
        pt.table_source_name AS table_source_name,
        pt.table_schema AS table_schema,
-       pt.table_name AS table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       pt.table_name AS table_name
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_producer p ON p.graph_name = o.graph_name AND p.coordinate = o.coordinate
   JOIN graphitron_occurrence_participant pt ON pt.graph_name = o.graph_name AND pt.coordinate = o.coordinate
@@ -62,8 +60,7 @@ SELECT o.graph_name,
        'TABLE' AS kind,
        tt.table_source_name AS table_source_name,
        tt.table_schema AS table_schema,
-       tt.table_name AS table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       tt.table_name AS table_name
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_producer p ON p.graph_name = o.graph_name AND p.coordinate = o.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -82,8 +79,7 @@ SELECT o.graph_name,
        'TABLE' AS kind,
        rr.table_source_name AS table_source_name,
        rr.table_schema AS table_schema,
-       rr.table_name AS table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       rr.table_name AS table_name
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_producer p ON p.graph_name = o.graph_name AND p.coordinate = o.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -103,8 +99,7 @@ SELECT o.graph_name,
        'TABLE' AS kind,
        rr.table_source_name AS table_source_name,
        rr.table_schema AS table_schema,
-       rr.table_name AS table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       rr.table_name AS table_name
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_routine_result rr
@@ -125,8 +120,7 @@ SELECT l.graph_name,
        'TABLE' AS kind,
        l.source_name AS table_source_name,
        l.schema_name AS table_schema,
-       l.table_name AS table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       l.table_name AS table_name
   FROM landing l
   JOIN graphitron_occurrence o ON o.graph_name = l.graph_name AND o.coordinate = l.coordinate
   LEFT JOIN graphitron_argument a ON a.graph_name = o.graph_name AND a.coordinate = o.element_coordinate

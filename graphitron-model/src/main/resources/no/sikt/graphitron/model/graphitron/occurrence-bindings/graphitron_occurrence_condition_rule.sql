@@ -20,8 +20,7 @@ SELECT b.graph_name,
        b.coordinate,
        b.bound,
        c.call_kind,
-       w.override_written,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       w.override_written
   FROM bound_table b
   JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
   JOIN written w ON w.graph_name = o.graph_name AND w.element_coordinate = o.element_coordinate

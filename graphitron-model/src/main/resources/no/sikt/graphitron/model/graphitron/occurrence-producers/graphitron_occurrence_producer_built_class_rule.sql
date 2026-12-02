@@ -4,8 +4,8 @@
 -- call's parameter the class the parameter takes, below it the class of the member it fills, or its
 -- parent's own class where it matches no member and groups. A parameter taking the delivered map
 -- builds nothing. The parent's row and the member bindings are the stored ones, the writer having
--- written a depth's members before its classes, carried with when they were written so only this
--- reading's are read.
+-- staged a depth's members before its classes, the parent's row carried with when it was written so
+-- only this reading's is read.
 WITH reached (graph_name, coordinate, depth, class_name, declared_via, member_names, built_at,
               parent_touched_at, stated_by) AS (
   -- Every service, write or routine call's ARGUMENT fill at the occurrence it lands on, stated with
@@ -53,10 +53,10 @@ WITH reached (graph_name, coordinate, depth, class_name, declared_via, member_na
     JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
     JOIN graphitron_type t
       ON t.graph_name = f.graph_name AND t.type_name = f.named_type AND t.kind = 'INPUT_OBJECT'
-    -- The member bindings of this reading, written before the classes at each depth.
+    -- The member bindings, staged before the classes at each depth so they hold this reading's alone.
     JOIN graphitron_occurrence_built_class pr
       ON pr.graph_name = m.graph_name AND pr.coordinate = m.parent_coordinate
-     AND pr.class_name = m.class_name AND pr.stated_by = m.stated_by AND pr.touched_at = m.touched_at
+     AND pr.class_name = m.class_name AND pr.stated_by = m.stated_by
     JOIN code_write_slot w
       ON w.source_name = m.slot_source_name AND w.class_name = m.class_name
      AND w.method_name = m.slot_method_name AND w.descriptor = m.slot_descriptor
@@ -78,8 +78,7 @@ WITH reached (graph_name, coordinate, depth, class_name, declared_via, member_na
      AND o.kind = 'INPUT_FIELD' AND NOT f.is_list
      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_member m
                       WHERE m.graph_name = o.graph_name AND m.coordinate = o.coordinate
-                        AND m.class_name = pr.class_name AND m.stated_by = pr.stated_by
-                        AND m.touched_at = pr.touched_at)
+                        AND m.class_name = pr.class_name AND m.stated_by = pr.stated_by)
      AND (pr.record_table IS NOT NULL OR pr.member_names = 'GRAPHQL' OR f.bound_name = o.name)
 ),
 -- The table each class read is the generated record of, among the graph's catalog sources.
