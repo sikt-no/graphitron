@@ -39,7 +39,7 @@ Read only when the design touches them:
 
 - The reference pages that state the rules the design touches (`docs/manual/reference/`: the page of every directive it touches, `directives/reference.adoc` for paths and keys, `diagnostics-glossary.adoc` for a refusal), whenever it changes what an author may write, what a directive means, what is refused, or what is generated.
 - `docs/architecture/explanation/naming-the-row.adoc`, when it names relations.
-- The nodes of the Mikado graph in `roadmap/derived-read-cost-is-a-shape-problem.md` that the design touches.
+- The nodes of the Mikado graph in `roadmap/derived-read-cost-is-a-shape-problem.md` that the design touches, and of `roadmap/emitters-read-the-store.md` when it touches what is generated, an emitter or a seam between generated units.
 - Any other page the design touches directly (`argument-resolution.adoc`, `runtime-extension-points.adoc`, `emitter-conventions.adoc`).
 
 Then read the code or spec the caller pointed you at. Read fully (no `limit`/`offset`).

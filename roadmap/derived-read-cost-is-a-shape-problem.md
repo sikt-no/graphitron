@@ -229,13 +229,11 @@ census it replaced is gone.
       plasstildeling` (V311), was dropped in V313, while opptak's services take
       `PlasstildelingRecord`, so the shape has reached FS once and would have crashed its capture.
     * `sql_table_record_supertype` is never swept and is filled through the reading graph's
-      classpath, so it holds the union of every reader's: ends with "A class's supertypes are one
-      code fact". `NameMatchedKeys` matches functions against every catalog in the store: ends with
+      classpath, so it holds the union of every reader's: ends with "A class's supertypes are one code fact". `NameMatchedKeys` matches functions against every catalog in the store: ends with
       "`sql_name_matched_key_column` is gone". A table with no schema takes the empty source name,
       and a foreign key to a table outside the pass guesses its source from the declaring table:
       both minor, fixed where those lines are next touched.
-  * **What a class is by its supertypes is derived per graph** `blocked`, on "A class's supertypes
-    are one code fact". Throwable, lifter, enum and parameter role are classified through
+  * **What a class is by its supertypes is derived per graph** `blocked`, on "A class's supertypes are one code fact". Throwable, lifter, enum and parameter role are classified through
     `ClassAncestry` over the reading graph's classpath and written into shared rows, so the first
     graph's answer is everyone's.
   * **The test population shares stores across classpaths and catalogs** `blocked`, on "What a class is by its supertypes is derived per graph".
@@ -879,10 +877,10 @@ static method needs no holder.
 * **A stored defect offers its fix as an editor action** `open`, off the critical path. The walk's lints carry a `LintFix` the language server offers as a code action, deleting a bare redundant directive among them; a stored defect has its message and guidance and no edit. The redundant `@splitQuery` under a class-backed parent lost its action when it became `SPLIT_QUERY_REDUNDANT` (Alf, 2026-11-19: "It's ok to remove"). An edit at the defect's position needs where the directive application ends, which `graphql_ast_entry` does not capture; that input fact comes first, then an edit stated at the code's grain, which the language server and the MCP server both read.
 * **A payload's data field bound to another table than its service's records is refused in the store** `open`, off the critical path. A `@service` handing back a table's records into a payload whose data field's type carries `@table` lifts them for that field by their keys, which holds only where the two tables are one. The walk refuses the other case at the carrier; in the store `SERVICE_RETURN_MISMATCH` checks a bound type only and `SERVICE_PAYLOAD_IN_A_LIST` its own list case, and no rule compares the data field's table with the records'. A document first finds what, if anything, fires there; then one rule raises it at the data field.
 * **An empty routed answer over a non-lifted jOOQ Result names its table** `open`, off the critical path. `ConnectionQuery` builds a service's empty `RESULT` answer over the producer result's table, which is its lift. Since a service is lifted only where its field's type is (Alf, 2026-11-18), a `Result` of a table's records under a type without `@table` has a `RESULT` row and no lifted table, so a call naming no tenant would build its empty answer over nothing. No document reaches it yet (a type without `@table` is unscoped unless `$tenant` names one); the record's own table, read off its class, is what the empty answer needs.
-* **A routine call is stated per occurrence and emitted from the store, as a service call is, claimed by C** `open`.
+* **A routine call is stated per occurrence, as a service call is, claimed by C** `open`.
   A root `@routine` is the producer call: its parameters are filled per occurrence in
-  `graphitron_occurrence_call_parameter`, widened from service calls to any producer's call, and its
-  call is emitted from the store as a service call's is. A child `@routine`, split or not, is never a
+  `graphitron_occurrence_call_parameter`, widened from service calls to any producer's call; its call
+  is emitted from the store as R1228's "A root `@routine`'s call is emitted from the store, as a service call's is". A child `@routine`, split or not, is never a
   producer but a join step of the path; split, or as a child connection, the producer is a `SELECT` whose
   path starts at the routine. Then the routine decode, which writes only the spelling, goes.
   How a client's value reaches each call parameter is `graphitron_occurrence_binding_extraction`, and a
@@ -1091,8 +1089,7 @@ pass and no stratum that clears and recomputes.
         refuses a `@nodeId(typeName:)` under a routine write's object result, its rule taking a
         foreign key and not the name-matched keys that carry the node's key out of the result.
       * **What the model admits the emitters follow** `open`. A list field taking one row by a lift
-        of one key per parent is no defect, so the emitter's refusal joins "The store, the generator
-        and the emitters agree on what a service call can be" before the walk's refusals go. The routine
+        of one key per parent is no defect, so the emitter's refusal joins R1228's "The store, the generator and the emitters agree on what a service call can be" before the walk's refusals go. The routine
         write's four, an id encoded from returned keys, a non-null single re-read with no errors field,
         a lift with no step and several fields re-reading the rows, are stored deferrals at the field.
     * **A name claimed that does not exist is one defect** `open`. `TABLE_UNRESOLVED`,
@@ -1272,21 +1269,50 @@ before `generate` does.
 * **`validate` reads its verdict from the store** `blocked`, on "Each rule the walk enforces is a located defect" and "What the model admits the emitters follow". Node-id decode coverage is restated over store facts or goes, and
   `GraphQLRewriteGenerator.validate` and the `VALIDATE` projection go.
 
-### `generate` is a function of the store and the emitted schema `open`
+### What the emitters render from is stated `open`
 
-`generate` renders the emitted schema (the schema as written plus what graphitron mints into it
-at capture) and the datafetchers from the store, writes a file only when its content changes and
-sweeps a file no longer produced. It opens no store, captures nothing and builds no schema of its
-own, so its output is fixed by the store, the emitted schema and the run's configuration.
+The store facts R1228's emitters render from, each beside the subject it is a fact of, so an
+emitter reads it with its own query rather than deciding it (Alf, 2026-12-02: "I consider an sql
+query a private thing and each emitter should have its own").
+
+* **What a callee needs beside its subject is stated on its subject's relation** `open`. Whether a
+  projection unit, a condition or a body takes the session, the request's context or a table is a
+  fact beside its subject, as `takes_session` and `takes_context` are on a condition: so
+  `RootQuery.Emitted.projectionTakesSession` becomes a read of `graphitron_tabletype_session`, and
+  the walk's `ConditionGlueCall`, which decides a condition call's `env` from `WhereFilter` and never
+  passes `dsl` while the method it calls reads the stored signature, reads the stored signature too.
+* **A connection's default page size is stated** `open`. The page a connection serves where the
+  client asks for none, the carrier's `defaultFirstValue` or the unauthored default under
+  `<maxAllowedPageSize>`, is restated from `PaginationResolver` and computed twice in
+  `RootQuery.read`; with each root emitter reading its own, it is a fact several readers need, so it
+  moves into the model as a relation they each read.
+* **An enum's runtime value is stated by coordinate** `open`. It reads `graphitron_ast_enum_entry`,
+  the store's only typed copy of an enum's `@enum` reference.
+* **A scalar's resolution is stated** `open`.
+* **A discriminated interface's type resolver is stated** `open`. It reads
+  `graphitron_ast_discriminate_entry` and `graphitron_ast_discriminator_entry`.
+* **The `@error` handlers are stated** `open`.
+* **Each field's wiring is stated** `open`. The cases `FetcherEmitter.bind` switches on, read with
+  the families of R1228's "`TypeFetcherGenerator` reads the store, one family of field at a time".
+* **The undecided fact documents are sorted** `open`. Each document under `undecided` becomes a
+  scenario or states the defect it trips over, and the folder is gone; the ones the walk refuses with
+  nothing stored wait on R876's "Each rule the walk enforces is a located defect".
+  * **A write payload's union carrier generates, and its document is a scenario again** `open`.
+    `undecided/write-payload-member.graphqls` states the sources the store gives a field of a root
+    write's payload typed as a union of tables, each member reached from the written rows; the
+    generator refuses that carrier today ("not a recognized DML payload data-field shape"), so the
+    document went to `undecided` by ruling (Alf, 2026-11-13), the folder's ceiling raised once for
+    it. When the DML write family of `TypeFetcherGenerator` reads the store, the carrier generates
+    from those sources, the document moves back to `scenarios` and the ceiling comes down.
+
+### What `generate` reads is stated in the store `open`
+
+The configuration, the federation facts and the composed vocabulary R1228's `generate` reads, each
+a stated fact rather than a value `generate` derives or is handed.
 
 * **The generator reads its configuration from the store** `open`. Each setting it still takes off
   `RunContext` or `BuildContext` (the tenant column, the lint configuration, the session hooks, the
   output coordinates) is read from the `store_graph_` relations, and `RunContext` stops carrying it.
-  * **The entity dispatch's tenant routing is read from the store** `blocked`, on "The tenant column and the session hook signature are captured".
-    `EntityTenantRouting` is filled from the walk's tenant fold over `EntityResolutionBuilder`'s map,
-    paired with the store's keys by field list, a disagreement failing the build; filled from the
-    store, `EntityResolutionBuilder`, `TenantBinding.EntityRepBound` and the fold's entity arm go
-    together, the builder's deletion having moved here from R1119.
   * **The tenant column and the session hook signature are captured** `blocked`, on R1228's "The generator builds no schema".
     `<tenantColumn>` is one pattern, matched against database names as jOOQ matches them: a Java
     regular expression, case-insensitive, whole-name against `column`, `table.column` or
@@ -1317,6 +1343,10 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
 * **The assembly runs as the anchor's last step** `open`. `GraphQLAssemblyCapture` becomes the step
   after `EmittedAnchor` in the graphitron gatherer, its own gatherer row goes, and
   `graphql_schema_problem`'s owner becomes graphitron.
+
+* **`graphitron` does no orchestration** `open`. A harness in `graphitron`'s tests that captures and
+  reads nothing of the generator moves to the model's test fixtures, with the tests that exercise
+  capture alone.
 
 ### A dev round costs what its reads' shapes ask `open`
 
@@ -1891,31 +1921,6 @@ real failure look like noise. The LSP test JVM crash seen once is in the two
   views with no one dominating. No H2 setting is a lever, and an upstream change dropping a view
   query's token list is worth about 7 MB. So the levers are less view text, R876's simplification,
   and fewer stores; the measure for a change is the probe's view text in characters.
-
-### Query.node and _entities resolve apart `open`
-
-Neither resolver may depend on the other (Alf, 2026-12-01; `code-generation-triggers.adoc`): _entities
-reads the entity key facts and a node id key's decode, `Query.node` reads `graphitron_node_served_by_id`,
-and the one link is the minted `@key(fields: "id")` of a resolvable node in a federation-linked graph.
-Node resolution and entity resolution are separate lookups with a query each (ruled 2026-11-12, in
-`fact-model.adoc`). The node query, the type-id map rendered from it on the node fetcher and the
-removal of `typenameForTypeId` were R1146's (Filip, 2026-11-20) and landed at `a2e24973`: the fetcher
-judges each id against `NodeQuery`. Which argument a node fetcher decodes is stated, by name as Relay
-has it (Alf, 2026-11-19): `graphitron_occurrence_producer_node`; the fetcher still spells the two
-names and reads the row once it renders from the node query.
-
-* **The entity query reads entity facts alone** `open`. `EntityKeyQuery`'s rows are the table types an entity key states and its alternatives exactly their `@key` applications, with no
-  `graphitron_node_served_by_id` in its driver and no node id alternative synthesised for a served node; what is an entity is then a stored fact.
-* **The walk's entities are the keyed types alone** `open`. `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
-  its node id alternative, `Query.node` no longer reading it.
-* **The node lookup's presence is read off the store** `open`. `EmitPlan` adds the `QueryNodeFetcher` row
-  when the classifier states a resolvable `NodeType`, and `TypeFetcherGenerator` wires `Query.node` and
-  `Query.nodes` from the classifier; both read the store instead, the row existing exactly when a root field
-  is a node fetcher (`graphitron_occurrence_producer_node`), its targets already `NodeQuery`'s.
-* **Each direction is pinned** `blocked`,
-  on "The entity query reads entity facts alone" and "The walk's entities are the keyed types alone". `Query.node` over a node with no `@key`,
-  federated and not, and in a multi-tenant build; _entities over a node whose minted key is its only
-  alternative; a stub keyed by its id, resolved by _entities and not by `Query.node`.
 
 ## User documentation (first-client check): paths
 
