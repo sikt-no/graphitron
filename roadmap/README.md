@@ -14,7 +14,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 
 | ID | Item | Status | Updated | Plan |
 |---|---|---|---|---|
-| `R1233` | Nested transactions on the owned path take a savepoint instead of joining the outermost one | Spec | 2026-12-02 | [plan](remove-nested-transaction-flattening.md) |
+| `R1233` | Nested transactions on the owned path take a savepoint instead of joining the outermost one | Ready | 2026-12-02 | [plan](remove-nested-transaction-flattening.md) |
 | `R876` | Expensive derived reads are a modelling defect: every rule needs an owner, and once ownership is computed the derivation gatherer is unearned and meta_materialize has no subject | In Progress | 2026-11-12 <sub>created 2026-08-28</sub> | [plan](derived-read-cost-is-a-shape-problem.md) |
 | `R1228` | Generated code is emitted from the store, each emitter owning its query and its side of every seam | In Progress | 2026-12-02 <sub>created 2026-12-01</sub> | [plan](emitters-read-the-store.md) |
 | `R857` | A dev round refreshes what the edit touched <sub>blocked by: [warm-capture-empties-unpartitioned-catalog-relations](warm-capture-empties-unpartitioned-catalog-relations.md)</sub> | Spec | 2026-09-04 <sub>created 2026-08-27</sub> | [plan](refresh-what-the-edit-touched.md) |
@@ -641,7 +641,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 ### runtime-connection
 
-- `R1233` [**Nested transactions on the owned path take a savepoint instead of joining the outermost one**](remove-nested-transaction-flattening.md) — Spec, bug
+- `R1233` [**Nested transactions on the owned path take a savepoint instead of joining the outermost one**](remove-nested-transaction-flattening.md) — Ready, bug
 - `R1159` [**A rejected mount poisons the pool: abort() eviction hands the dead connection to the next borrower**](evicted-connection-returns-to-pool-dead.md) — Backlog, bug
 - `R1183` [**A @service nested-transaction failure that propagated to the router is reported once, not twice**](propagated-nested-failure-reported-once.md) — Backlog, bug
 - `R664` [**A growth-proof staged builder over the generated ExecutionInput factory**](execution-input-staged-builder.md) — Backlog, dx
