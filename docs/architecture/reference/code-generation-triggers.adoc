@@ -545,10 +545,20 @@ primary key (xref:../../manual/how-to/map-types-to-tables.adoc#parents-own-row[t
 row]). Graphitron never infers the parent's row; an unwritten same-table path rides the
 self-referencing key or fails. The fix for a schema that meets the refusal is in the schema.
 
-A nullable single child is null exactly when its read finds no row: a table-bound child's row is
-there or not, and a reached row whose columns are all null is an object with null fields. A nesting
-field is its parent's row, so it is present wherever its parent is and never null on its own account
-(Alf, 2026-11-15). No presence is computed from a subtree's columns, expressions or probes.
+A single child's absence is decided in the query that reads it, never in its fetcher. A table-bound
+child is absent exactly when its read finds no row; a reached row whose columns are all null is an
+object with null fields. A nesting field is absent by its column-mapped fields: a column field is
+absent when its column is null, a keyed reference, single or list, when any column of its first
+step's key on the parent's side is, and an inner nesting field by this same rule. Where the nesting
+type has non-null column-mapped fields the object is absent when any of them is, and otherwise when
+all of them are. No other field takes part, neither an `@externalField`, a `@service`, polymorphic,
+`@pivot` or routine-reached child nor a reference joined by a condition alone; a type with no
+column-mapped field is never absent, and what the query selects plays no part. An absent object
+answers null whatever the field's nullability, so on a non-null field it raises the error a
+non-null null does. The projection states each nesting occurrence's absence as one boolean column,
+derived from the stored facts, and the fetcher returns null where it is set. Until a nesting type
+flips to the store its fetcher keeps the walk's presence check, which
+xref:../../manual/how-to/map-types-to-tables.adoc#single-object-null[the manual] describes.
 A root single read answers by the same rule: a field of `Query` returning one table-bound object is
 null exactly when its read finds no row (Alf, 2026-11-23), whether the store or the walk emits its
 fetcher.
