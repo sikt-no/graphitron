@@ -148,7 +148,7 @@ class GraphKeyedScanGateTest {
             boolean auto = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try {
-                statements.forEach((sql, binds) -> {
+                new java.util.TreeMap<>(statements).forEach((sql, binds) -> {
                     if (!store.equals(plannedIn.get(shape(sql))) || !planned.add(shape(sql))
                         || !PLANNED.contains(firstWord(sql)) || SHAPE_CHECK.matcher(sql).matches()) {
                         return;
@@ -270,8 +270,9 @@ class GraphKeyedScanGateTest {
     /**
      * Puts each stage table {@code sql} names into this session as the capture had it before running
      * {@code sql}: created, emptied and filled by the capture's own statements, with the binds they
-     * ran with. A stage table is local to the session that wrote it, so a replay in another session
-     * has none until its write is replayed too.
+     * ran with and in the order they first ran, since a stage filled in tiers has each tier read what
+     * the earlier ones staged. A stage table is local to the session that wrote it, so a replay in
+     * another session has none until its write is replayed too.
      */
     private static void staged(Connection conn, String sql, Map<String, List<Object>> statements,
                                Map<String, String> unplannable) {

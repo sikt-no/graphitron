@@ -1,10 +1,13 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import no.sikt.graphitron.model.tables.GraphitronTabletype;
 import no.sikt.graphitron.model.tables.SqlColumn;
+
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
@@ -18,6 +21,8 @@ import static no.sikt.graphitron.model.Tables.SQL_NODE_METADATA;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static org.jooq.impl.DSL.count;
 import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.name;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectCount;
 import static org.jooq.impl.DSL.selectOne;
@@ -54,13 +59,34 @@ public final class NodeKeyColumns {
 
     private NodeKeyColumns() {}
 
-    /** Clears and re-derives the graph's node key columns; see the class javadoc. */
+    private static final List<Field<?>> COLUMNS = List.of(GRAPHITRON_NODE_KEYCOLUMN.GRAPH_NAME,
+        GRAPHITRON_NODE_KEYCOLUMN.TYPE_NAME, GRAPHITRON_NODE_KEYCOLUMN.POSITION,
+        GRAPHITRON_NODE_KEYCOLUMN.COLUMN_NAME, GRAPHITRON_NODE_KEYCOLUMN.COLUMN_ORIGIN,
+        GRAPHITRON_NODE_KEYCOLUMN.TABLE_SOURCE_NAME, GRAPHITRON_NODE_KEYCOLUMN.TABLE_SCHEMA,
+        GRAPHITRON_NODE_KEYCOLUMN.TABLE_NAME);
+
+    /**
+     * The key and the column a position names, which a node id's key column holds it to: a position
+     * whose column changed is deleted, what hangs off it with it, and inserted again.
+     */
+    private static final List<Field<?>> IDENTITY = List.of(GRAPHITRON_NODE_KEYCOLUMN.GRAPH_NAME,
+        GRAPHITRON_NODE_KEYCOLUMN.TYPE_NAME, GRAPHITRON_NODE_KEYCOLUMN.POSITION,
+        GRAPHITRON_NODE_KEYCOLUMN.TABLE_SOURCE_NAME, GRAPHITRON_NODE_KEYCOLUMN.TABLE_SCHEMA,
+        GRAPHITRON_NODE_KEYCOLUMN.TABLE_NAME, GRAPHITRON_NODE_KEYCOLUMN.COLUMN_NAME);
+
+    /**
+     * Stages the graph's node key columns, each tier inserting into the stage in turn so the last
+     * reads which types an earlier one answered for; see the class javadoc.
+     */
     public static void derive(DSLContext dsl, String graphName) {
-        dsl.deleteFrom(GRAPHITRON_NODE_KEYCOLUMN)
-            .where(GRAPHITRON_NODE_KEYCOLUMN.GRAPH_NAME.eq(graphName)).execute();
+        var k = GRAPHITRON_NODE_KEYCOLUMN;
+        var key = k.getPrimaryKey().getFields();
+        RuleText.fill(dsl, k, key, COLUMNS, List.of());
         pinned(dsl, graphName);
         published(dsl, graphName);
         primaryKey(dsl, graphName);
+        RuleText.prune(dsl, k, IDENTITY, noCondition(), graphName);
+        RuleText.merge(dsl, k, key, IDENTITY, COLUMNS, graphName);
     }
 
     /**
@@ -73,7 +99,7 @@ public final class NodeKeyColumns {
         var e = GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY;
         var b = GRAPHITRON_TABLETYPE;
         var c = SQL_COLUMN;
-        dsl.insertInto(GRAPHITRON_NODE_KEYCOLUMN)
+        dsl.insertInto(RuleText.staged(GRAPHITRON_NODE_KEYCOLUMN))
             .columns(GRAPHITRON_NODE_KEYCOLUMN.GRAPH_NAME, GRAPHITRON_NODE_KEYCOLUMN.TYPE_NAME,
                 GRAPHITRON_NODE_KEYCOLUMN.POSITION, GRAPHITRON_NODE_KEYCOLUMN.COLUMN_NAME,
                 GRAPHITRON_NODE_KEYCOLUMN.COLUMN_ORIGIN,
@@ -109,7 +135,7 @@ public final class NodeKeyColumns {
         var b = GRAPHITRON_TABLETYPE;
         var c = SQL_COLUMN;
         var n = GRAPHITRON_NODE;
-        dsl.insertInto(GRAPHITRON_NODE_KEYCOLUMN)
+        dsl.insertInto(RuleText.staged(GRAPHITRON_NODE_KEYCOLUMN))
             .columns(GRAPHITRON_NODE_KEYCOLUMN.GRAPH_NAME, GRAPHITRON_NODE_KEYCOLUMN.TYPE_NAME,
                 GRAPHITRON_NODE_KEYCOLUMN.POSITION, GRAPHITRON_NODE_KEYCOLUMN.COLUMN_NAME,
                 GRAPHITRON_NODE_KEYCOLUMN.COLUMN_ORIGIN,
@@ -135,7 +161,7 @@ public final class NodeKeyColumns {
     }
 
     /**
-     * The catalog's own tier, for a node no earlier one answered for. Reads catalog rows on both
+     * The catalog's own tier, for a node no earlier one staged a row for. Reads catalog rows on both
      * sides, so it needs no fold and cannot half-resolve; a table with no primary key simply has no
      * rows here, which is the state a node over a routine result or a view reaches.
      */
@@ -144,7 +170,7 @@ public final class NodeKeyColumns {
         var cc = SQL_CONSTRAINT_COLUMN;
         var b = GRAPHITRON_TABLETYPE;
         var n = GRAPHITRON_NODE;
-        dsl.insertInto(GRAPHITRON_NODE_KEYCOLUMN)
+        dsl.insertInto(RuleText.staged(GRAPHITRON_NODE_KEYCOLUMN))
             .columns(GRAPHITRON_NODE_KEYCOLUMN.GRAPH_NAME, GRAPHITRON_NODE_KEYCOLUMN.TYPE_NAME,
                 GRAPHITRON_NODE_KEYCOLUMN.POSITION, GRAPHITRON_NODE_KEYCOLUMN.COLUMN_NAME,
                 GRAPHITRON_NODE_KEYCOLUMN.COLUMN_ORIGIN,
@@ -163,9 +189,9 @@ public final class NodeKeyColumns {
                     cc.CONSTRAINT_NAME.eq(pk.CONSTRAINT_NAME))
                 .where(n.GRAPH_NAME.eq(graphName))
                 .and(pinnedNothing(n.GRAPH_NAME, n.TYPE_NAME))
-                .and(notExists(selectOne().from(GRAPHITRON_NODE_KEYCOLUMN)
-                    .where(GRAPHITRON_NODE_KEYCOLUMN.GRAPH_NAME.eq(n.GRAPH_NAME),
-                        GRAPHITRON_NODE_KEYCOLUMN.TYPE_NAME.eq(n.TYPE_NAME)))))
+                .and(notExists(selectOne().from(RuleText.staged(GRAPHITRON_NODE_KEYCOLUMN).as("answered"))
+                    .where(field(name("answered", "GRAPH_NAME"), String.class).eq(n.GRAPH_NAME),
+                        field(name("answered", "TYPE_NAME"), String.class).eq(n.TYPE_NAME)))))
             .execute();
     }
 

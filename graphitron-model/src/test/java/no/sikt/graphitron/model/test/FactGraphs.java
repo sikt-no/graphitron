@@ -196,8 +196,9 @@ public final class FactGraphs implements AutoCloseable {
 
     /**
      * Runs {@code body} over each store holding documents, with the statements its captures ran and
-     * the binds each first ran with, every document captured first and the store held while the
-     * body runs. A text an earlier store handed over is not handed over again.
+     * the binds each first ran with, in the order each text first ran, every document captured first
+     * and the store held while the body runs. A text an earlier store handed over is not handed over
+     * again.
      */
     public static void eachCaptureStatement(CaptureStatements body) {
         var population = shared();
@@ -208,8 +209,8 @@ public final class FactGraphs implements AutoCloseable {
                 if (shard.store == null || shard.graphs.isEmpty()) {
                     return null;
                 }
-                var fresh = new java.util.TreeMap<String, List<Object>>();
-                shard.statements.forEach((sql, binds) -> {
+                var fresh = new LinkedHashMap<String, List<Object>>();
+                shard.recorded().forEach((sql, binds) -> {
                     if (handed.add(sql)) {
                         fresh.put(sql, binds);
                     }
@@ -222,7 +223,8 @@ public final class FactGraphs implements AutoCloseable {
 
     /**
      * Runs {@code body} over each store holding documents, with every statement its captures ran and
-     * the binds each first ran with, every document captured first and the store held while the body
+     * the binds each first ran with, in the order each text first ran, every document captured first
+     * and the store held while the body
      * runs; unlike {@link #eachCaptureStatement}, a text several stores ran is handed over by each, with
      * the store's key and how many graphs it holds, so a caller can choose the store to read it in.
      */
@@ -235,7 +237,7 @@ public final class FactGraphs implements AutoCloseable {
                     return null;
                 }
                 body.accept(shard.store.dsl(), shard.key.toString(), shard.graphs.size(),
-                    new java.util.TreeMap<>(shard.statements));
+                    shard.recorded());
                 return null;
             });
         }
@@ -695,8 +697,12 @@ public final class FactGraphs implements AutoCloseable {
         private final Map<String, Integer> captures = Collections.synchronizedMap(new LinkedHashMap<>());
         private final Set<StageWrite> stageWrites = Collections.synchronizedSet(new LinkedHashSet<>());
 
-        /** Each statement text this store's document captures ran, with the binds it first ran with. */
-        private final Map<String, List<Object>> statements = new ConcurrentHashMap<>();
+        /**
+         * Each statement text this store's document captures ran, with the binds it first ran with,
+         * in the order each first ran: a replay of a stage filled in tiers, each tier reading what an
+         * earlier one staged, has to run them in that order.
+         */
+        private final Map<String, List<Object>> statements = Collections.synchronizedMap(new LinkedHashMap<>());
 
         Shard(ShardKey key) {
             this.key = key;
@@ -709,6 +715,13 @@ public final class FactGraphs implements AutoCloseable {
                 return body.get();
             } finally {
                 lock.unlock();
+            }
+        }
+
+        /** A copy of {@link #statements}, in the order each text first ran. */
+        Map<String, List<Object>> recorded() {
+            synchronized (statements) {
+                return new LinkedHashMap<>(statements);
             }
         }
 

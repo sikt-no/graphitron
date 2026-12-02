@@ -1,7 +1,11 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Table;
+
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
@@ -13,6 +17,7 @@ import static org.jooq.impl.DSL.denseRank;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.not;
 import static org.jooq.impl.DSL.partitionBy;
 import static org.jooq.impl.DSL.selectOne;
@@ -52,11 +57,8 @@ public final class Nodes {
 
     private Nodes() {}
 
-    /** Clears and re-derives the graph's nodes; see the class javadoc. */
+    /** Stages the graph's nodes; see the class javadoc. */
     public static void derive(DSLContext dsl, String graphName) {
-        dsl.deleteFrom(GRAPHITRON_NODE)
-            .where(GRAPHITRON_NODE.GRAPH_NAME.eq(graphName)).execute();
-
         var tt = GRAPHITRON_TABLETYPE;
         var a = GRAPHQL_DIRECTIVE_APPLICATION;
         var n = GRAPHITRON_AST_NODE_ENTRY;
@@ -115,14 +117,16 @@ public final class Nodes {
             .where(a.GRAPH_NAME.eq(ranked.field(g)), a.COORDINATE.eq(ranked.field(t)),
                 a.DIRECTIVE_NAME.eq("node"), a.ORDINAL.eq(0), n.RESOLVABLE.isFalse()));
 
-        dsl.insertInto(GRAPHITRON_NODE)
-            .columns(GRAPHITRON_NODE.GRAPH_NAME, GRAPHITRON_NODE.TYPE_NAME,
-                GRAPHITRON_NODE.TYPE_ID, GRAPHITRON_NODE.TYPE_ID_ORIGIN, GRAPHITRON_NODE.RESOLVABLE)
-            .select(dsl
-                .select(ranked.field(g), ranked.field(t), ranked.field(n.TYPE_ID),
-                    ranked.field("origin", String.class), field(not(stub)))
-                .from(ranked)
-                .where(field(name("ranked", "tier"), Integer.class).eq(1)))
-            .execute();
+        var node = GRAPHITRON_NODE;
+        var key = node.getPrimaryKey().getFields();
+        List<Field<?>> columns = List.of(node.GRAPH_NAME, node.TYPE_NAME, node.TYPE_ID, node.TYPE_ID_ORIGIN,
+            node.RESOLVABLE);
+        RuleText.fill(dsl, node, key, columns, dsl
+            .select(ranked.field(g), ranked.field(t), ranked.field(n.TYPE_ID),
+                ranked.field("origin", String.class), field(not(stub)))
+            .from(ranked)
+            .where(field(name("ranked", "tier"), Integer.class).eq(1)));
+        RuleText.prune(dsl, node, key, noCondition(), graphName);
+        RuleText.merge(dsl, node, key, key, columns, graphName);
     }
 }

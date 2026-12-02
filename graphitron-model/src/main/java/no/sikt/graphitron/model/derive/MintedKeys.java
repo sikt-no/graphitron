@@ -2,10 +2,12 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The capture-cadence writer of {@code graphitron_minted_key}: the federation keys a graph mints on
@@ -13,21 +15,23 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY;
  *
  * <p>Runs as a stage of the graphitron gatherer after the nodes and the federation link it reads and
  * before the directive applications, whose minted sets read what it writes and render a key only on
- * an element macro expansion wrote. Clears and re-derives the graph's rows on {@link Nodes}' terms: the rows are a function of
- * relations the gatherer has just rewritten, and a key on a type that stops being table bound goes by
- * the cascade from {@code graphitron_tabletype}.
+ * an element macro expansion wrote. Staged whole per graph and pruned on every column, a key's ordinal
+ * being unique on its type besides its role, so a key whose number moved is deleted and inserted
+ * rather than updated past that key. A key on a type that stops being table bound goes by the cascade
+ * from {@code graphitron_tabletype}.
  */
 public final class MintedKeys {
 
     private MintedKeys() {}
 
-    /** Clears and re-derives the graph's minted keys; see the class javadoc. */
+    /** Stages the graph's minted keys; see the class javadoc. */
     public static void derive(DSLContext dsl, String graphName) {
         var k = GRAPHITRON_MINTED_KEY;
-        dsl.deleteFrom(k).where(k.GRAPH_NAME.eq(graphName)).execute();
-        RuleText.write(dsl, k, List.of(),
-            List.of(k.GRAPH_NAME, k.TYPE_NAME, k.ROLE, k.FIELDS, k.RESOLVABLE, k.ORDINAL),
-            "graphitron", "minted-keys", "graphitron_minted_key_rule", graphName);
+        var key = k.getPrimaryKey().getFields();
+        List<Field<?>> columns = List.of(k.GRAPH_NAME, k.TYPE_NAME, k.ROLE, k.FIELDS, k.RESOLVABLE, k.ORDINAL);
+        RuleText.fill(dsl, k, key, columns, "graphitron", "minted-keys", "graphitron_minted_key_rule", graphName);
+        RuleText.prune(dsl, k, columns, noCondition(), graphName);
+        RuleText.merge(dsl, k, key, columns, columns, graphName);
     }
 
     /**

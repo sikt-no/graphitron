@@ -1,6 +1,8 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -21,6 +23,7 @@ import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_NODE_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_NODE_LEGACY_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_NODE_METADATA;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectOne;
 
@@ -58,6 +61,21 @@ public final class NodeLegacyKeyShapes {
 
     private NodeLegacyKeyShapes() {}
 
+    /**
+     * A shape position's columns, every one of them its identity: a column is unique within its type
+     * id besides its position, so a position that changed is deleted and inserted rather than updated
+     * past that key.
+     */
+    private static final List<Field<?>> SHAPE_COLUMNS = List.of(GRAPHITRON_NODE_LEGACY_KEYCOLUMN.GRAPH_NAME,
+        GRAPHITRON_NODE_LEGACY_KEYCOLUMN.TYPE_ID, GRAPHITRON_NODE_LEGACY_KEYCOLUMN.POSITION,
+        GRAPHITRON_NODE_LEGACY_KEYCOLUMN.COLUMN_NAME, GRAPHITRON_NODE_LEGACY_KEYCOLUMN.CURRENT_POSITION,
+        GRAPHITRON_NODE_LEGACY_KEYCOLUMN.COLUMN_ORIGIN, GRAPHITRON_NODE_LEGACY_KEYCOLUMN.TABLE_SOURCE_NAME,
+        GRAPHITRON_NODE_LEGACY_KEYCOLUMN.TABLE_SCHEMA, GRAPHITRON_NODE_LEGACY_KEYCOLUMN.TABLE_NAME);
+
+    private static final List<Field<?>> DEFECT_COLUMNS = List.of(GRAPHITRON_NODE_LEGACY_KEY_DEFECT.GRAPH_NAME,
+        GRAPHITRON_NODE_LEGACY_KEY_DEFECT.TYPE_NAME, GRAPHITRON_NODE_LEGACY_KEY_DEFECT.CODE,
+        GRAPHITRON_NODE_LEGACY_KEY_DEFECT.DETAIL, GRAPHITRON_NODE_LEGACY_KEY_DEFECT.SITE);
+
     /** Where a defect is shown: the {@code @node} that stated the shape, or the type's {@code @table}. */
     private enum Site { NODE, TABLE }
 
@@ -71,13 +89,8 @@ public final class NodeLegacyKeyShapes {
 
     private record Defect(String typeName, String code, String detail, Site site) {}
 
-    /** Clears and re-derives the graph's legacy key shapes and their defects; see the class javadoc. */
+    /** Stages the graph's legacy key shapes and their defects; see the class javadoc. */
     public static void derive(DSLContext dsl, String graphName) {
-        dsl.deleteFrom(GRAPHITRON_NODE_LEGACY_KEYCOLUMN)
-            .where(GRAPHITRON_NODE_LEGACY_KEYCOLUMN.GRAPH_NAME.eq(graphName)).execute();
-        dsl.deleteFrom(GRAPHITRON_NODE_LEGACY_KEY_DEFECT)
-            .where(GRAPHITRON_NODE_LEGACY_KEY_DEFECT.GRAPH_NAME.eq(graphName)).execute();
-
         var written = writtenLists(dsl, graphName);
         var published = publishedLists(dsl);
         var contributors = contributors(dsl, graphName);
@@ -116,14 +129,24 @@ public final class NodeLegacyKeyShapes {
             contributors.stream().filter(c -> c.typeName().equals(d.typeName()))
                 .forEach(c -> failed.add(c.typeId()));
         }
+        var anchored = new ArrayList<Object[]>();
         for (var entry : shapes.entrySet()) {
             if (failed.contains(entry.getKey()) || entry.getValue().isEmpty()) {
                 continue;
             }
             var c = entry.getValue().keySet().iterator().next();
-            anchor(dsl, graphName, c, entry.getValue().get(c));
+            anchor(anchored, graphName, c, entry.getValue().get(c));
         }
-        record(dsl, graphName, defects);
+        var t = GRAPHITRON_NODE_LEGACY_KEYCOLUMN;
+        var key = t.getPrimaryKey().getFields();
+        RuleText.fill(dsl, t, key, SHAPE_COLUMNS, anchored);
+        RuleText.prune(dsl, t, SHAPE_COLUMNS, noCondition(), graphName);
+        RuleText.merge(dsl, t, key, SHAPE_COLUMNS, SHAPE_COLUMNS, graphName);
+        var d = GRAPHITRON_NODE_LEGACY_KEY_DEFECT;
+        var defectKey = d.getPrimaryKey().getFields();
+        RuleText.fill(dsl, d, defectKey, DEFECT_COLUMNS, record(graphName, defects));
+        RuleText.prune(dsl, d, defectKey, noCondition(), graphName);
+        RuleText.merge(dsl, d, defectKey, defectKey, DEFECT_COLUMNS, graphName);
     }
 
     /**
@@ -263,31 +286,28 @@ public final class NodeLegacyKeyShapes {
         return out;
     }
 
-    private static void anchor(DSLContext dsl, String graphName, Contributor c, Shape shape) {
-        var t = GRAPHITRON_NODE_LEGACY_KEYCOLUMN;
+    /** The shape's rows, in {@link #SHAPE_COLUMNS}' order, added to {@code rows}. */
+    private static void anchor(List<Object[]> rows, String graphName, Contributor c, Shape shape) {
         var current = upper(c.currentKey());
         for (int i = 0; i < shape.columns().size(); i++) {
             var column = shape.columns().get(i);
             int at = current.indexOf(column.toUpperCase(Locale.ROOT));
-            dsl.insertInto(t, t.GRAPH_NAME, t.TYPE_ID, t.POSITION, t.COLUMN_NAME, t.CURRENT_POSITION,
-                    t.COLUMN_ORIGIN, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME)
-                .values(graphName, c.typeId(), i, column, at < 0 ? null : at, shape.origin(),
-                    c.table().source(), c.table().schema(), c.table().name())
-                .execute();
+            rows.add(new Object[] {graphName, c.typeId(), i, column, at < 0 ? null : at, shape.origin(),
+                c.table().source(), c.table().schema(), c.table().name()});
         }
     }
 
-    private static void record(DSLContext dsl, String graphName, List<Defect> defects) {
-        var t = GRAPHITRON_NODE_LEGACY_KEY_DEFECT;
+    /** The defects' rows, in {@link #DEFECT_COLUMNS}' order, the first of a type's code kept. */
+    private static List<Object[]> record(String graphName, List<Defect> defects) {
+        var rows = new ArrayList<Object[]>();
         var seen = new HashSet<List<String>>();
         for (var d : defects) {
             if (!seen.add(List.of(d.typeName(), d.code()))) {
                 continue;
             }
-            dsl.insertInto(t, t.GRAPH_NAME, t.TYPE_NAME, t.CODE, t.DETAIL, t.SITE)
-                .values(graphName, d.typeName(), d.code(), d.detail(), d.site().name())
-                .execute();
+            rows.add(new Object[] {graphName, d.typeName(), d.code(), d.detail(), d.site().name()});
         }
+        return rows;
     }
 
     private static List<String> upper(List<String> columns) {

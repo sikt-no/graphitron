@@ -1,12 +1,17 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
+
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SPELLED_REFERENCE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SPELLED_TABLE;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static org.jooq.impl.DSL.count;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.partitionBy;
 import static org.jooq.impl.SQLDataType.INTEGER;
 
@@ -34,33 +39,31 @@ public final class SpelledTables {
 
     private SpelledTables() {}
 
-    /** Reconciles the graph's spelling partition: clears it, then re-derives it. */
+    /** Stages the graph's spelling partition, so a resolution a reading states again is not written. */
     public static void derive(DSLContext dsl, String graphName) {
         var t = GRAPHITRON_SPELLED_TABLE;
         var s = GRAPHITRON_SPELLED_REFERENCE_ENTRY;
         var m = STORE_GRAPH_SOURCE;
         var st = SQL_TABLE;
 
-        // Clear before insert, not upsert-and-sweep: the relation carries no reading instant and a
-        // second capture of one graph is the ordinary case, so appending would double every row.
-        dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graphName)).execute();
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.SPELLING, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME,
-                t.CANDIDATES)
-            .select(dsl
-                .select(s.GRAPH_NAME, s.SPELLING, st.SOURCE_NAME, st.TABLE_SCHEMA, st.TABLE_NAME,
-                    count().over(partitionBy(s.GRAPH_NAME, s.SPELLING)).cast(INTEGER))
-                .from(s)
-                // The catalog side scopes through the graph's own sources, so a sibling graph's
-                // tables never resolve here.
-                .join(m).on(m.GRAPH_NAME.eq(s.GRAPH_NAME))
-                .join(st).on(st.SOURCE_NAME.eq(m.SOURCE_NAME))
-                    .and(st.TABLE_NAME_UPPER.eq(s.NAME_PART_UPPER))
-                    // A qualified spelling binds both halves; an unqualified one, whose namespace
-                    // half is null, matches on its name half alone.
-                    .and(s.NAMESPACE_PART_UPPER.isNull()
-                        .or(st.TABLE_SCHEMA_UPPER.eq(s.NAMESPACE_PART_UPPER)))
-                .where(s.GRAPH_NAME.eq(graphName)))
-            .execute();
+        var key = t.getPrimaryKey().getFields();
+        List<Field<?>> columns = List.of(t.GRAPH_NAME, t.SPELLING, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA,
+            t.TABLE_NAME, t.CANDIDATES);
+        RuleText.fill(dsl, t, key, columns, dsl
+            .select(s.GRAPH_NAME, s.SPELLING, st.SOURCE_NAME, st.TABLE_SCHEMA, st.TABLE_NAME,
+                count().over(partitionBy(s.GRAPH_NAME, s.SPELLING)).cast(INTEGER))
+            .from(s)
+            // The catalog side scopes through the graph's own sources, so a sibling graph's
+            // tables never resolve here.
+            .join(m).on(m.GRAPH_NAME.eq(s.GRAPH_NAME))
+            .join(st).on(st.SOURCE_NAME.eq(m.SOURCE_NAME))
+                .and(st.TABLE_NAME_UPPER.eq(s.NAME_PART_UPPER))
+                // A qualified spelling binds both halves; an unqualified one, whose namespace
+                // half is null, matches on its name half alone.
+                .and(s.NAMESPACE_PART_UPPER.isNull()
+                    .or(st.TABLE_SCHEMA_UPPER.eq(s.NAMESPACE_PART_UPPER)))
+            .where(s.GRAPH_NAME.eq(graphName)));
+        RuleText.prune(dsl, t, key, noCondition(), graphName);
+        RuleText.merge(dsl, t, key, key, columns, graphName);
     }
 }

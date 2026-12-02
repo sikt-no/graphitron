@@ -1,6 +1,10 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
+
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_TABLE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
@@ -10,6 +14,7 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.count;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.partitionBy;
 import static org.jooq.impl.DSL.upper;
 
@@ -48,7 +53,20 @@ public final class TableTypes {
 
     private TableTypes() {}
 
-    /** Clears and re-derives the graph's settled bindings; see the class javadoc. */
+    private static final List<Field<?>> COLUMNS = List.of(GRAPHITRON_TABLETYPE.GRAPH_NAME,
+        GRAPHITRON_TABLETYPE.TYPE_NAME, GRAPHITRON_TABLETYPE.NAMED_TYPE_KIND,
+        GRAPHITRON_TABLETYPE.TABLE_SOURCE_NAME, GRAPHITRON_TABLETYPE.TABLE_SCHEMA,
+        GRAPHITRON_TABLETYPE.TABLE_NAME);
+
+    /**
+     * The key and the table, which dependents' foreign keys hold a binding to: a type whose table
+     * changed is deleted, what hangs off the old table with it, and inserted again.
+     */
+    private static final List<Field<?>> IDENTITY = List.of(GRAPHITRON_TABLETYPE.GRAPH_NAME,
+        GRAPHITRON_TABLETYPE.TYPE_NAME, GRAPHITRON_TABLETYPE.TABLE_SOURCE_NAME,
+        GRAPHITRON_TABLETYPE.TABLE_SCHEMA, GRAPHITRON_TABLETYPE.TABLE_NAME);
+
+    /** Stages the graph's settled bindings; see the class javadoc. */
     public static void derive(DSLContext dsl, String graphName) {
         // The type's first @table application, and the name it wrote where it wrote one; a bare
         // @table resolves against the type's own name.
@@ -56,10 +74,6 @@ public final class TableTypes {
         var t = GRAPHITRON_AST_TABLE_ENTRY;
         var m = STORE_GRAPH_SOURCE;
         var st = SQL_TABLE;
-        // Cleared first so the call is idempotent: capture makes it once per graph, and a caller
-        // re-deriving in order to read the result makes it as often as it likes.
-        dsl.deleteFrom(GRAPHITRON_TABLETYPE)
-            .where(GRAPHITRON_TABLETYPE.GRAPH_NAME.eq(graphName)).execute();
         var ty = GRAPHQL_TYPE;
         var resolved = dsl
             .select(a.GRAPH_NAME, a.COORDINATE.as(ty.TYPE_NAME), ty.KIND, st.SOURCE_NAME,
@@ -80,17 +94,18 @@ public final class TableTypes {
             .and(a.COORDINATE.notIn("Query", "Mutation", "Subscription"))
             .and(ty.KIND.in("OBJECT", "INTERFACE"))
             .asTable("resolved");
-        dsl.insertInto(GRAPHITRON_TABLETYPE)
-            .columns(GRAPHITRON_TABLETYPE.GRAPH_NAME, GRAPHITRON_TABLETYPE.TYPE_NAME,
-                GRAPHITRON_TABLETYPE.NAMED_TYPE_KIND, GRAPHITRON_TABLETYPE.TABLE_SOURCE_NAME,
-                GRAPHITRON_TABLETYPE.TABLE_SCHEMA, GRAPHITRON_TABLETYPE.TABLE_NAME)
-            .select(dsl
-                .select(resolved.field(a.GRAPH_NAME), resolved.field(ty.TYPE_NAME),
-                    resolved.field(ty.KIND),
-                    resolved.field(st.SOURCE_NAME), resolved.field(st.TABLE_SCHEMA),
-                    resolved.field(st.TABLE_NAME))
-                .from(resolved)
-                .where(resolved.field("candidates", Integer.class).eq(1)))
-            .execute();
+        // Staged, so the call is idempotent and an unchanged binding is not written: capture makes it
+        // once per graph, and a caller re-deriving in order to read the result as often as it likes.
+        var b = GRAPHITRON_TABLETYPE;
+        var key = b.getPrimaryKey().getFields();
+        RuleText.fill(dsl, b, key, COLUMNS, dsl
+            .select(resolved.field(a.GRAPH_NAME), resolved.field(ty.TYPE_NAME),
+                resolved.field(ty.KIND),
+                resolved.field(st.SOURCE_NAME), resolved.field(st.TABLE_SCHEMA),
+                resolved.field(st.TABLE_NAME))
+            .from(resolved)
+            .where(resolved.field("candidates", Integer.class).eq(1)));
+        RuleText.prune(dsl, b, IDENTITY, noCondition(), graphName);
+        RuleText.merge(dsl, b, key, IDENTITY, COLUMNS, graphName);
     }
 }
