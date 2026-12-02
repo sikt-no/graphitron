@@ -1,7 +1,7 @@
 ---
 id: R1233
 title: "Nested transactions on the owned path take a savepoint instead of joining the outermost one"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 1
 theme: runtime-connection
