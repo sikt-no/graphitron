@@ -1116,9 +1116,11 @@ parallelises a module's tests is priced against that before it is tried.
     call, the memory budget B8 asks for first.
     - The pins: graphitron-model's tests 6 GB (step 38) and graphitron's 4 GB, as before; LSP's,
       MCP's and sakila-example's 2 GB, the plugin's 1.5 GB, roadmap-tool's 512 MB, sakila-db's 256
-      MB; `generate-test-schemas` 1.5 GB and MCP's docs index 256 MB. testing.adoc states them, and
-      `check-heap-pins` in roadmap-tool fails the build when a test fork or an `exec` of `java`
-      states none, an `argLine` a profile sets included.
+      MB; `generate-test-schemas` 1.5 GB and MCP's docs index 256 MB. Each module states its forks'
+      heap as `graphitron.test.heap`, which the root's surefire and failsafe argLine reads last and
+      gives no default, so a fork whose module states none does not start; the two `exec` JVMs state
+      theirs as their first argument. testing.adoc states the rule and the poms the sizes, and
+      `check-heap-pins` in roadmap-tool keeps the rule whole (the revision below).
     - Set against two clean builds with every JVM recorded, one with none of the new pins and one
       with them; graphitron-model's and graphitron's pins predate both and ran in both. Unpinned,
       LSP's fork grew to 3.4 GB of heap and 4.0 GB resident, MCP's to 3.2 and 3.9, sakila-example's
@@ -1151,6 +1153,32 @@ parallelises a module's tests is priced against that before it is tried.
       the GitLab publish job's among them; and the JVMs a test starts.
     - For B8: the model's and graphitron's forks alone are 12 GB resident, so with LSP, MCP and
       Maven beside them the overlap still exceeds a 16 GB runner, at about 20 GB.
+    - Revised the same day after an adversarial review of the first version, whose check modelled
+      with regular expressions which configuration Maven picks. Five latent shapes passed it with an
+      unpinned fork, each confirmed against Maven 3.9.11's own model builder: an execution-level
+      argLine in the root, which overrides every module's; a duplicate or pluginManagement surefire
+      block; a test execution a profile binds; a module that runs another module's tests; and an
+      exec executable named through a property. The principles architect, asked to weigh patching
+      the model, Maven's own model builder, narrowing the claims and a structural rule, favoured the
+      last. The eight module argLines became one in the root, reading each module's
+      `graphitron.test.heap` with no default, and graphitron-model's heap and store count became
+      properties side by side. Removing sakila-db's heap made its fork refuse to start, reporting an
+      invalid maximum heap size of `-Xmx${graphitron.test.heap}`. The check now judges every
+      candidate rather than the one Maven picks: every argLine states an -Xmx; the root's takes the
+      property, last, and the root defines it nowhere; a `combine.self` surefire or failsafe
+      configuration writes its own argLine; every module's parent is the root; and every exec of
+      java leads each argument list it can receive with its -Xmx, none of them configured in a
+      profile. Mutating a copy of the real poms seven ways, every rule at least once, failed each
+      with its rule named.
+    - The review's other findings. The figures above now say which builds confirmed which pin. And
+      mvnd 1.0.6 does not hand a user's `JDK_JAVA_OPTIONS` to its daemon, Maven's own JVM: a fresh
+      daemon started under `-Xmx300m` got mvnd's own `--add-opens` list and a 3.4 GB heap, so
+      testing.adoc lists that route under `mvn` only. The forks of an mvnd build do take it, mvnd
+      handing each build the client's environment; a recorded sakila-db run wrote its fork's file.
+    - Open for Alf and Filip: Maven lets a `-D` beat a pom's property, so `-Dgraphitron.test.heap`
+      would put every fork on one heap, which the literal pins it replaced never allowed.
+      testing.adoc says a build that judges passes none, CI included; whether a measurement run may
+      is theirs to say.
 
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
@@ -1430,7 +1458,9 @@ and set aside; do not try ordering again.
   the default); then the runner priced in interleaved pairs on the workstation and once on 4 CPUs
   and 16 GB, with its surefire counts and coverage checked against today's. graphitron's runner
   after that, with `generate-test-schemas` and its test compile still on the plugin's chain, since
-  the plugin and sakila-example take graphitron's test-jar.
+  the plugin and sakila-example take graphitron's test-jar. A runner states the heap and, for the
+  model's, the store count that graphitron-model's pom holds today, moving them rather than copying
+  them, since the root's argLine refuses a fork whose module states no heap.
 - *Alf's and Filip's, before it lands.* A3 publishes the warmed population with the model's test-jar,
   which needs graphitron behind the model's tests, the edge the runner removes, so one of the two is
   withdrawn. Whether `install` may install graphitron-model before its tests have passed. And the
