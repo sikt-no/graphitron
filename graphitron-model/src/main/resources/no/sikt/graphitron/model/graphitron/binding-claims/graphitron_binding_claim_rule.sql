@@ -2,10 +2,6 @@
 -- three directives repeats, so an element's one application of each is its ordinal 0; a refused
 -- schema repeating one still claims once. An enum value's @field names the sort column its @order
 -- reads, which binds no occurrence, and claims nothing here.
--- What each field, input field and argument's written directives claim it binds to. None of the
--- three directives repeats, so an element's one application of each is its ordinal 0; a refused
--- schema repeating one still claims once. An enum value's @field names the sort column its @order
--- reads, which binds no occurrence, and claims nothing here.
 WITH claimed (graph_name, coordinate, kind, named, target_name, source_name, source_line,
               source_column) AS (
 -- @field(name:), the column written, where no @nodeId beside it makes the name the node id's
@@ -80,6 +76,13 @@ SELECT graph_name,
        kind,
        coordinate AS claimer,
        named,
-       target_name
+       target_name,
+       CAST(0 AS INTEGER) AS priority,
+       'binding-claims' AS stage,
+       source_name,
+       source_line,
+       source_column,
+       graph_name AS element_graph_ref,
+       coordinate AS element_coordinate_ref
   FROM claimed
  WHERE claimed.graph_name = ?1

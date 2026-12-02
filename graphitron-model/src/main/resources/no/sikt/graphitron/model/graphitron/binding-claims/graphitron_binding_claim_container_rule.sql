@@ -1,7 +1,7 @@
 SELECT cl.graph_name,
        cl.coordinate,
        cl.kind,
-       cl.claimer, CAST(?2 AS TIMESTAMP) AS touched_at
+       cl.claimer
   FROM graphitron_binding_claim cl
   JOIN graphitron_type t
     ON t.graph_name = cl.graph_name AND t.type_name = cl.named AND t.kind IN ('INTERFACE', 'UNION')

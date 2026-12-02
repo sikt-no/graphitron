@@ -2,6 +2,7 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -9,12 +10,15 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM_CONTAINER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.name;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * Writes the binding claims: the kind of binding each field, input field and argument claims into
- * {@code graphitron_claim}, and what each names into {@code graphitron_binding_claim}, from the rule
- * view beside them, marked and swept; then the defects those claims judge,
- * {@link EntryDefects#BINDING_CLAIMS}.
+ * {@code graphitron_claim}, and what each names into {@code graphitron_binding_claim}, the subtype
+ * staged from the rule beside them and the claims derived from the staged subtype, the claims pruned
+ * of this stage's slice; then the defects those claims judge, {@link EntryDefects#BINDING_CLAIMS}.
  *
  * <p>A claim is what the element's written directives say, keyed by the element, the kind and the
  * element that claims it; what the claim names rides in the subtype for the binding to resolve, and
@@ -23,7 +27,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM;
  */
 public final class BindingClaims {
 
-    /** The stage's name on the claims it writes and sweeps. */
+    /** The stage's name on the claims it writes, and its slice of them. */
     static final String STAGE = "binding-claims";
 
     /** What an author wrote, the strongest claim there is. */
@@ -31,33 +35,61 @@ public final class BindingClaims {
 
     private BindingClaims() {}
 
-    /** States the graph's claims and sweeps what the reading no longer finds. */
+    /** The claim's columns, in the claim rules' select lists' order. */
+    static final List<Field<?>> CLAIM_COLUMNS = List.of(GRAPHITRON_CLAIM.GRAPH_NAME, GRAPHITRON_CLAIM.COORDINATE,
+        GRAPHITRON_CLAIM.KIND, GRAPHITRON_CLAIM.CLAIMER, GRAPHITRON_CLAIM.PRIORITY, GRAPHITRON_CLAIM.STAGE,
+        GRAPHITRON_CLAIM.SOURCE_NAME, GRAPHITRON_CLAIM.SOURCE_LINE, GRAPHITRON_CLAIM.SOURCE_COLUMN,
+        GRAPHITRON_CLAIM.ELEMENT_GRAPH_REF, GRAPHITRON_CLAIM.ELEMENT_COORDINATE_REF);
+
+    /** The claim's key, which its subtypes carry as theirs. */
+    static final List<Field<?>> CLAIM_KEY = List.of(GRAPHITRON_CLAIM.GRAPH_NAME, GRAPHITRON_CLAIM.COORDINATE,
+        GRAPHITRON_CLAIM.KIND, GRAPHITRON_CLAIM.CLAIMER);
+
+    /** The subtype's columns and its key. */
+    private static final List<Field<?>> BINDING_COLUMNS = List.of(GRAPHITRON_BINDING_CLAIM.GRAPH_NAME,
+        GRAPHITRON_BINDING_CLAIM.COORDINATE, GRAPHITRON_BINDING_CLAIM.KIND, GRAPHITRON_BINDING_CLAIM.CLAIMER,
+        GRAPHITRON_BINDING_CLAIM.NAMED, GRAPHITRON_BINDING_CLAIM.TARGET_NAME);
+    private static final List<Field<?>> BINDING_KEY = List.of(GRAPHITRON_BINDING_CLAIM.GRAPH_NAME,
+        GRAPHITRON_BINDING_CLAIM.COORDINATE, GRAPHITRON_BINDING_CLAIM.KIND, GRAPHITRON_BINDING_CLAIM.CLAIMER);
+
+    /**
+     * The subtype's stage, in its rule's select list's order: its own columns, then the claim's beyond
+     * the key, so the claims derive from it.
+     */
+    private static final List<Field<?>> BINDING_STAGE = List.of(GRAPHITRON_BINDING_CLAIM.GRAPH_NAME,
+        GRAPHITRON_BINDING_CLAIM.COORDINATE, GRAPHITRON_BINDING_CLAIM.KIND, GRAPHITRON_BINDING_CLAIM.CLAIMER,
+        GRAPHITRON_BINDING_CLAIM.NAMED, GRAPHITRON_BINDING_CLAIM.TARGET_NAME, GRAPHITRON_CLAIM.PRIORITY,
+        GRAPHITRON_CLAIM.STAGE, GRAPHITRON_CLAIM.SOURCE_NAME, GRAPHITRON_CLAIM.SOURCE_LINE,
+        GRAPHITRON_CLAIM.SOURCE_COLUMN, GRAPHITRON_CLAIM.ELEMENT_GRAPH_REF, GRAPHITRON_CLAIM.ELEMENT_COORDINATE_REF);
+
+    /**
+     * States the graph's binding claims: the subtype staged from its rule and the claims derived from
+     * it, every binding claim having a subtype row; the subtype pruned, then the stage's claims, then
+     * the claims merged before the subtype. Then the containers, whose rule reads the merged subtype.
+     */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var c = GRAPHITRON_CLAIM;
         var b = GRAPHITRON_BINDING_CLAIM;
-        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.KIND, c.CLAIMER),
-            List.of(c.GRAPH_NAME, c.COORDINATE, c.KIND, c.CLAIMER, c.PRIORITY, c.STAGE, c.SOURCE_NAME,
-                c.SOURCE_LINE, c.SOURCE_COLUMN, c.ELEMENT_GRAPH_REF, c.ELEMENT_COORDINATE_REF, c.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_claim_binding_rule", graph, touchedAt);
-        RuleText.write(dsl, b, List.of(b.GRAPH_NAME, b.COORDINATE, b.KIND, b.CLAIMER),
-            List.of(b.GRAPH_NAME, b.COORDINATE, b.KIND, b.CLAIMER, b.NAMED, b.TARGET_NAME),
-            "graphitron", STAGE, "graphitron_binding_claim_rule", graph);
+        RuleText.fill(dsl, b, BINDING_KEY, BINDING_STAGE, "graphitron", STAGE, "graphitron_binding_claim_rule",
+            graph);
+        RuleText.fill(dsl, c, CLAIM_KEY, CLAIM_COLUMNS, dsl
+            .select(CLAIM_COLUMNS.stream().map(BindingClaims::at).toList())
+            .from(RuleText.staged(b).as("s")));
+        RuleText.prune(dsl, b, BINDING_KEY, noCondition(), graph);
+        RuleText.prune(dsl, c, CLAIM_KEY, c.STAGE.eq(STAGE), graph);
+        RuleText.merge(dsl, c, CLAIM_KEY, CLAIM_KEY, CLAIM_COLUMNS, graph);
+        RuleText.merge(dsl, b, BINDING_KEY, BINDING_KEY, BINDING_COLUMNS, graph);
         // A node id claim naming an interface or union that is no node, after the claims it details.
         var k = GRAPHITRON_BINDING_CLAIM_CONTAINER;
-        RuleText.write(dsl, k, List.of(k.GRAPH_NAME, k.COORDINATE, k.KIND, k.CLAIMER),
-            List.of(k.GRAPH_NAME, k.COORDINATE, k.KIND, k.CLAIMER, k.TOUCHED_AT),
-            "graphitron", "binding-claims", "graphitron_binding_claim_container_rule", graph, touchedAt);
-        dsl.deleteFrom(k)
-            .where(k.GRAPH_NAME.eq(graph))
-            .and(k.TOUCHED_AT.ne(touchedAt))
-            .execute();
-        // The subtype goes with its claim.
-        dsl.deleteFrom(c)
-            .where(c.GRAPH_NAME.eq(graph))
-            .and(c.STAGE.eq(STAGE))
-            .and(c.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        var containerKey = List.of(k.GRAPH_NAME, k.COORDINATE, k.KIND, k.CLAIMER);
+        RuleText.stage(dsl, k, containerKey, containerKey, noCondition(), "graphitron", STAGE,
+            "graphitron_binding_claim_container_rule", graph);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.BINDING_CLAIMS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.BINDING_CLAIM_FOREIGNS);
+    }
+
+    /** {@code column} of the staged subtype, which names the claim's columns as the claim does. */
+    private static Field<?> at(Field<?> column) {
+        return field(name("s", column.getName()), column.getDataType());
     }
 }

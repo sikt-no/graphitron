@@ -1,9 +1,6 @@
 -- What each field's written directives claim it runs, an application at a time, the first written
 -- of two one claimer makes of one kind kept: an application none of its directive at its coordinate
 -- was written before, an authored one before a minted one.
--- What each field's written directives claim it runs, an application at a time, the first written
--- of two one claimer makes of one kind kept: an application none of its directive at its coordinate
--- was written before, an authored one before a minted one.
 WITH claimed (graph_name, coordinate, kind, claimer, source_name, source_line, source_column) AS (
 -- @service, wherever it is written.
 SELECT f.graph_name, f.coordinate, 'SERVICE', f.coordinate, da.source_name, da.source_line,
@@ -100,6 +97,6 @@ SELECT graph_name,
        source_line,
        source_column,
        graph_name AS element_graph_ref,
-       coordinate AS element_coordinate_ref, CAST(?2 AS TIMESTAMP) AS touched_at
+       coordinate AS element_coordinate_ref
   FROM claimed
  WHERE claimed.graph_name = ?1

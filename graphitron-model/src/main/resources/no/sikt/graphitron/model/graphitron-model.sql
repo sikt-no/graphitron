@@ -4737,14 +4737,13 @@ CREATE TABLE graphitron_claim (
   source_name            VARCHAR,
   source_line            INT,
   source_column          INT,
-  touched_at             TIMESTAMP NOT NULL,
   element_graph_ref      VARCHAR,
   element_coordinate_ref VARCHAR,
   PRIMARY KEY (graph_name, coordinate, kind, claimer),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (kind) REFERENCES graphitron_claim_kind (kind),
   -- The claiming element through the claim's own copy of its key: a key to what a claim was built
-  -- from does not cascade, and the sweep removes the row the reading no longer finds.
+  -- from does not cascade, and the stage's prune removes the row the reading no longer finds.
   FOREIGN KEY (element_graph_ref, element_coordinate_ref)
     REFERENCES graphitron_element (graph_name, coordinate) ON DELETE SET NULL,
   CHECK (element_graph_ref IS NULL OR element_graph_ref = graph_name),
@@ -4760,11 +4759,10 @@ COMMENT ON COLUMN graphitron_claim.coordinate IS 'the declared element claimed f
 COMMENT ON COLUMN graphitron_claim.kind IS 'what is claimed, a graphitron_claim_kind; with the element the key, so another spelling of the same claim changes no row';
 COMMENT ON COLUMN graphitron_claim.claimer IS 'the element whose fact implies the claim: the element itself for a claim written on it, the argument for a @lookupKey, which claims its field';
 COMMENT ON COLUMN graphitron_claim.priority IS 'how strong the claim is, claimed by the stage that writes it: 0 for a claim an author wrote, an inference at the strength its stage claims, a lower number stronger. The relation decides nothing; each reader picks its own winner from the claims and their priorities';
-COMMENT ON COLUMN graphitron_claim.stage IS 'the stage that wrote the claim, a meta_stage row: producer-claims, binding-claims or type-claims. Each stage sweeps only its own claims';
+COMMENT ON COLUMN graphitron_claim.stage IS 'the stage that wrote the claim, a meta_stage row: producer-claims, binding-claims or type-claims. Each stage prunes only its own claims';
 COMMENT ON COLUMN graphitron_claim.source_name IS 'the file the claim was written in; null for a claim nobody wrote';
 COMMENT ON COLUMN graphitron_claim.source_line IS 'the claim''s source line, 1-based';
 COMMENT ON COLUMN graphitron_claim.source_column IS 'the claim''s source column: where the application claiming the kind was written. The first written of two one claimer makes of one kind is kept. An attribute and not a reference, for a defect to point at';
-COMMENT ON COLUMN graphitron_claim.touched_at IS 'when the reading that last stated this claim ran: the mark the sweep reads';
 COMMENT ON COLUMN graphitron_claim.element_graph_ref IS 'the graph half of the element''s key, nullable so the element''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_claim.element_coordinate_ref IS 'the coordinate half of the element''s key, equal to coordinate while the element stands';
 
@@ -4795,7 +4793,7 @@ CREATE TABLE graphitron_binding_claim (
   named       VARCHAR,
   target_name VARCHAR,
   PRIMARY KEY (graph_name, coordinate, kind, claimer),
-  -- The claim it details, whose sweep takes this row with it.
+  -- The claim it details, whose prune takes this row with it.
   FOREIGN KEY (graph_name, coordinate, kind, claimer)
     REFERENCES graphitron_claim (graph_name, coordinate, kind, claimer) ON DELETE CASCADE,
   CHECK (kind IN ('COLUMN', 'NODE_ID', 'FOREIGN_NODE_ID', 'EXPRESSION', 'VOUCHER')),
@@ -5568,7 +5566,6 @@ CREATE TABLE graphitron_binding_claim_container (
   coordinate     VARCHAR   NOT NULL,
   kind           VARCHAR   NOT NULL,
   claimer        VARCHAR   NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, kind, claimer),
   FOREIGN KEY (graph_name, coordinate, kind, claimer)
     REFERENCES graphitron_binding_claim (graph_name, coordinate, kind, claimer) ON DELETE CASCADE,
@@ -5579,7 +5576,6 @@ COMMENT ON COLUMN graphitron_binding_claim_container.graph_name IS 'the owning g
 COMMENT ON COLUMN graphitron_binding_claim_container.coordinate IS 'the declared element claiming, an argument or an input field';
 COMMENT ON COLUMN graphitron_binding_claim_container.kind IS 'always NODE_ID, pinned so the foreign key holds the row to a node id claim';
 COMMENT ON COLUMN graphitron_binding_claim_container.claimer IS 'the element itself';
-COMMENT ON COLUMN graphitron_binding_claim_container.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_node_keycolumn (
   graph_name        VARCHAR NOT NULL,
