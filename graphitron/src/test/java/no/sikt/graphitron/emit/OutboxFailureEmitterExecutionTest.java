@@ -82,14 +82,18 @@ class OutboxFailureEmitterExecutionTest {
                     .build())
                 .addMethods(OutboxEmitter.renderFailed(row, PACKAGE, runtime));
         }
-        // The provider a generated transaction is opened through, which marks it graphitron's own:
-        // here it opens the transaction on the context it is handed and marks nothing.
+        // The provider a generated transaction is opened through, which runs it inside a scope
+        // already open: here none is, so it opens the transaction on the context it is handed.
+        var t = com.palantir.javapoet.TypeVariableName.get("T");
         var provider = TypeSpec.classBuilder("GraphitronTransactionProvider").addModifiers(Modifier.PUBLIC)
-            .addMethod(MethodSpec.methodBuilder("owned")
+            .addMethod(MethodSpec.methodBuilder("inTransaction")
                 .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(org.jooq.DSLContext.class)
+                .addTypeVariable(t)
+                .returns(t)
                 .addParameter(org.jooq.DSLContext.class, "dsl")
-                .addStatement("return dsl")
+                .addParameter(com.palantir.javapoet.ParameterizedTypeName.get(
+                    com.palantir.javapoet.ClassName.get(org.jooq.TransactionalCallable.class), t), "body")
+                .addStatement("return dsl.transactionResult(body)")
                 .build())
             .build();
         harness = EmittedCodeHarness.compile(Map.of(PACKAGE + ".Fetchers", host.build(),
