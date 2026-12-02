@@ -1,0 +1,10 @@
+# The second reading points BackedFilm.related at BackedLast, so BackedLast is one member from the
+# producer's class and BackedNext two: each backing's distance changes.
+
+extend type Query {
+  films: [BackedFilm] @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "findAll"})
+}
+
+type BackedFilm { title: String, related: BackedLast }
+type BackedNext { title: String, related: BackedLast }
+type BackedLast { title: String, related: BackedNext }

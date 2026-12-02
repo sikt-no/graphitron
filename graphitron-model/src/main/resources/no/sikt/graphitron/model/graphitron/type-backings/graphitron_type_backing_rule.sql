@@ -2,7 +2,8 @@
 -- @externalField method's Field carries, backs the field's type, and the data element a service's
 -- object passes through to as well, and the class a parameter takes
 -- backs the type of the argument feeding it, the parameter's own name unless the reference's
--- argMapping redirects it. Objects and input objects only.
+-- argMapping redirects it. Objects and input objects only. Every row is at depth 0, the seeds
+-- graphitron_type_backing_accessor_rule steps from.
 WITH seed (graph_name, type_name, class_name) AS (
   SELECT s.graph_name, f.named_type,
          CASE WHEN s.directive_name = 'service' THEN m.result_element_class
@@ -81,7 +82,7 @@ WITH seed (graph_name, type_name, class_name) AS (
 SELECT b.graph_name,
        b.type_name,
        t.record_class_fqn AS class_name,
-       'BOUND_TABLE' AS declared_via, CAST(?2 AS TIMESTAMP) AS touched_at
+       'BOUND_TABLE' AS declared_via, 0 AS depth
   FROM graphitron_tabletype b
   JOIN sql_table t
     ON t.source_name = b.table_source_name AND t.table_schema = b.table_schema
@@ -91,6 +92,6 @@ UNION
 SELECT graph_name,
        type_name,
        class_name,
-       'PRODUCER' AS declared_via, CAST(?2 AS TIMESTAMP) AS touched_at
+       'PRODUCER' AS declared_via, 0 AS depth
   FROM seed
  WHERE seed.graph_name = ?1

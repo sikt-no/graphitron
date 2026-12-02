@@ -1,0 +1,45 @@
+# tabletype-session-sweep, read in steps: each @withFacts writes the files of one reading, the clock
+# moving between readings, and the claims after it check what that reading left. A type's depth is
+# the fewest projections it is from one whose @condition reads the session; a type whose distance
+# changes takes its new depth, and a cycle of projections no such condition leads into any more reads
+# no session, though each of its types projects the other.
+
+extend schema @withConfiguration(
+  sessionState: true,
+  sessionHandle: "no.sikt.graphitron.rewrite.test.jooq.public_.udt.records.SessionHandleRecord"
+)
+
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/tabletype-session-sweep/s-t0", as: "tabletype-session-sweep.s"}])
+
+extend schema @expectEquals(relation: "graphitron_tabletype_session", rows: """
+  type_name,             depth
+  SessionSweepFilm,      1
+  SessionSweepInventory, 2
+  SessionSweepStore,     0
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/tabletype-session-sweep/s-t60", as: "tabletype-session-sweep.s"}])
+
+extend schema @expectEquals(relation: "graphitron_tabletype_session", rows: """
+  type_name,             depth
+  SessionSweepFilm,      1
+  SessionSweepInventory, 1
+  SessionSweepStore,     0
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/tabletype-session-sweep/s-t120", as: "tabletype-session-sweep.s"}])
+
+extend schema @assertAbsent(relation: "graphitron_tabletype_session", rows: """
+  type_name
+  SessionSweepFilm
+  SessionSweepInventory
+  SessionSweepStore
+  """)

@@ -107,9 +107,10 @@ public final class StageRuleFiles {
 
     /**
      * A rule's text as a view can hold it, its parameters gone: each comparison with the graph or
-     * a depth, {@code x = ?1}, reads every graph instead, {@code x = x}, and a value bound into the
-     * select list, the mark {@code ?2} or a priority, is a null of its type. What a gate reads off the view, its relations and its plan, is the
-     * rule's; its rows are every graph's.
+     * a depth, {@code x = ?1} or {@code x <= ?2}, reads every graph and depth instead, {@code x = x},
+     * and a value bound into the select list, the mark {@code ?2} or a priority, is a null of its
+     * type. What a gate reads off the view, its relations and its plan, is the rule's; its rows are
+     * every graph's.
      */
     public static String viewText(String text) {
         String viewed = PARAMETER_COMPARED.matcher(text).replaceAll("$1 = $1");
@@ -117,11 +118,11 @@ public final class StageRuleFiles {
         return CAST_PARAMETER.matcher(viewed).replaceAll("CAST(NULL AS");
     }
 
-    private static final Pattern PARAMETER_COMPARED = Pattern.compile("([\\w.]+)\\s*=\\s*\\?\\d+");
+    private static final Pattern PARAMETER_COMPARED = Pattern.compile("([\\w.]+)\\s*(?:<=|>=|<>|!=|<|>|=)\\s*\\?\\d+");
 
     private static final Pattern CAST_PARAMETER = Pattern.compile("CAST\\(\\?\\d+ AS");
 
-    private static final Pattern COMPARED_PARAMETER = Pattern.compile("\\?\\d+\\s*=\\s*([\\w.]+)");
+    private static final Pattern COMPARED_PARAMETER = Pattern.compile("\\?\\d+\\s*(?:<=|>=|<>|!=|<|>|=)\\s*([\\w.]+)");
 
     /** Over JDBC, so the rule's text reaches H2 as written rather than as a jOOQ template. */
     private static void execute(DSLContext dsl, String sql) {

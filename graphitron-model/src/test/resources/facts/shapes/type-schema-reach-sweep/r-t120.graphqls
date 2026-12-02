@@ -1,0 +1,12 @@
+# The third reading drops Query.films too. The cycle between ReachFilm and ReachLanguage is still
+# written, but no root leads into it, so neither type is reached.
+
+type ReachFilm @table(name: "film") {
+  title: String
+  language: ReachLanguage @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type ReachLanguage @table(name: "language") {
+  name: String
+  films: [ReachFilm!]! @reference(path: [{key: "film_language_id_fkey"}])
+}

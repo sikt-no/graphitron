@@ -1,0 +1,35 @@
+# The third reading drops the @condition. The cycle between SessionSweepStore and SessionSweepFilm is
+# still written, each projecting the other, but no condition reads the session any more, so none of
+# the types does.
+
+type SessionSweepStore @table(name: "store") {
+  storeId: Int! @field(name: "store_id")
+  customersOfPrincipal: [SessionSweepCustomer!]! @reference(path: [{key: "customer_store_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+  films: [SessionSweepFilm!]!
+    @reference(path: [{key: "inventory_store_id_fkey"}, {key: "inventory_film_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+}
+
+type SessionSweepInventory @table(name: "inventory") {
+  inventoryId: Int! @field(name: "inventory_id")
+  film: SessionSweepFilm @reference(path: [{key: "inventory_film_id_fkey"}])
+  store: SessionSweepStore @reference(path: [{key: "inventory_store_id_fkey"}])
+}
+
+type SessionSweepCustomer @table(name: "customer") {
+  firstName: String @field(name: "first_name")
+}
+
+type SessionSweepFilm @table(name: "film") {
+  title: String
+  stores: [SessionSweepStore!]!
+    @reference(path: [{key: "inventory_film_id_fkey"}, {key: "inventory_store_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+}
+
+extend type Query {
+  stores: [SessionSweepStore!]! @defaultOrder(primaryKey: true)
+  films: [SessionSweepFilm!]! @defaultOrder(primaryKey: true)
+  inventories: [SessionSweepInventory!]! @defaultOrder(primaryKey: true)
+}

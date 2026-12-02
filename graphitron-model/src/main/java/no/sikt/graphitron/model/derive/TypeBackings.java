@@ -2,8 +2,8 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_DATA_FIELD;
@@ -21,57 +21,58 @@ import static org.jooq.impl.DSL.noCondition;
  * earlier stage.
  *
  * <p>Run by the graphitron gatherer after the anchor writes {@code graphitron_tabletype}, which the
- * bound-table rows read. The table bindings and what producers ground come from the rule view beside
- * the target; the accessor closure over members comes from a second rule taken one step at a time,
- * from the backings this reading has reached, until a step reaches nothing new. A recursive view would
- * state the closure in one statement, but H2 compiles one for about a second in every session and a
- * capture evicts it from the session's cache of compiled views, so every capture paid that second.
- * The classpath is read before this gatherer runs, so every edge a step takes is a fact already
- * stored.
+ * bound-table rows read. The table bindings and what producers ground are the seeds, at depth 0, from
+ * the rule beside the target; the accessor closure over members comes from a second rule taken a
+ * depth at a time, each step from the PRODUCER and ACCESSOR backings at the depth above, leaving out
+ * an ACCESSOR backing already held at that depth or nearer, until a step reaches nothing new. A
+ * recursive view would state the closure in one statement, but H2 compiles one for about a second in
+ * every session and a capture evicts it from the session's cache of compiled views, so every capture
+ * paid that second. The classpath is read before this gatherer runs, so every edge a step takes is a
+ * fact already stored.
  *
- * <p>Marked and swept rather than cleared and rewritten: every backing the reading finds is written
- * or touched with the reading's instant, and the graph's backings carrying any other instant are the
- * ones the reading no longer found. A backing that stays true is never deleted, so nothing reading it
- * between two statements sees it missing. The payload's data fields are staged, a field the reading
- * states again unchanged not written at all.
+ * <p>Each depth is staged, pruned and merged before the next step reads it, the depth being each
+ * prune's slice, so a step reads this reading's rows alone and a backing an older reading left, a
+ * cycle of members that lost its producer among them, reaches nothing. The depth no step reaches is
+ * pruned with every depth past it. A backing the reading states again unchanged is not written, and
+ * the payload's data fields are staged the same way.
  */
 public final class TypeBackings {
 
     private TypeBackings() {}
 
-    /**
-     * Stages the payload data fields, then marks every backing the reading finds and sweeps the graph's
-     * backings it did not.
-     */
-    public static void derive(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
+    /** Far more depths than any chain of members is long; reaching it means the step stopped converging. */
+    private static final int DEPTH_LIMIT = 1000;
+
+    /** Stages the payload data fields, then the backings a depth at a time; see the class javadoc. */
+    public static void derive(DSLContext dsl, String graphName) {
         dataFields(dsl, graphName);
-
-        var target = GRAPHITRON_TYPE_BACKING;
-
-        RuleText.write(dsl, target, target.getPrimaryKey().getFields(),
-            List.of(target.GRAPH_NAME, target.TYPE_NAME, target.CLASS_NAME, target.DECLARED_VIA,
-                target.TOUCHED_AT),
-            "graphitron", "type-backings", "graphitron_type_backing_rule", graphName, touchedAt);
-
-        // The closure, a step a round, from this reading's backings only: a backing the last reading
-        // left seeds nothing before the sweep takes it.
-        int reached = marked(dsl, graphName, touchedAt);
-        while (true) {
-            RuleText.write(dsl, target, target.getPrimaryKey().getFields(),
-                List.of(target.GRAPH_NAME, target.TYPE_NAME, target.CLASS_NAME, target.DECLARED_VIA,
-                    target.TOUCHED_AT),
-                "graphitron", "type-backings", "graphitron_type_backing_accessor_rule", graphName, touchedAt);
-            int now = marked(dsl, graphName, touchedAt);
-            if (now == reached) {
-                break;
+        write(dsl, "graphitron_type_backing_rule", graphName, 0);
+        for (int depth = 1;
+             write(dsl, "graphitron_type_backing_accessor_rule", graphName, depth, depth - 1, depth) > 0;
+             depth++) {
+            if (depth == DEPTH_LIMIT) {
+                throw new IllegalStateException("graphitron_type_backing did not converge for " + graphName
+                    + " in " + DEPTH_LIMIT + " depths");
             }
-            reached = now;
         }
+    }
 
-        dsl.deleteFrom(target)
-            .where(target.GRAPH_NAME.eq(graphName))
-            .and(target.TOUCHED_AT.ne(touchedAt))
-            .execute();
+    /**
+     * Stages {@code rule}'s backings at {@code depth}, prunes that depth's rows the stage lacks, or every
+     * row from that depth on where the stage is empty, and merges the stage in; {@code depths} bind
+     * {@code ?2} and on. Answers the rows staged.
+     */
+    private static int write(DSLContext dsl, String rule, String graphName, int depth, Object... depths) {
+        var b = GRAPHITRON_TYPE_BACKING;
+        var key = b.getPrimaryKey().getFields();
+        List<Field<?>> columns = List.of(b.GRAPH_NAME, b.TYPE_NAME, b.CLASS_NAME, b.DECLARED_VIA, b.DEPTH);
+        var parameters = new Object[1 + depths.length];
+        parameters[0] = graphName;
+        System.arraycopy(depths, 0, parameters, 1, depths.length);
+        int staged = RuleText.fill(dsl, b, key, columns, "graphitron", "type-backings", rule, parameters);
+        RuleText.prune(dsl, b, key, staged == 0 ? b.DEPTH.ge(depth) : b.DEPTH.eq(depth), graphName);
+        RuleText.merge(dsl, b, key, key, columns, graphName);
+        return staged;
     }
 
     /** Stages the graph's payload data fields. */
@@ -80,11 +81,5 @@ public final class TypeBackings {
         RuleText.stage(dsl, target, List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME),
             List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME, target.KIND),
             noCondition(), "graphitron", "type-backings", "graphitron_payload_data_field_rule", graphName);
-    }
-
-    /** How many of the graph's backings this reading has marked so far. */
-    private static int marked(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        var target = GRAPHITRON_TYPE_BACKING;
-        return dsl.fetchCount(target, target.GRAPH_NAME.eq(graphName).and(target.TOUCHED_AT.eq(touchedAt)));
     }
 }

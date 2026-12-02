@@ -6,7 +6,6 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
@@ -37,9 +36,9 @@ public final class OccurrenceBindings {
 
     /**
      * Writes the stage's relations, each staged as it is written, the bindings a kind at a time, and
-     * last its defects and their key columns; the session closure is still marked.
+     * last its defects and their key columns; the session closure a depth at a time.
      */
-    public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    public static void derive(DSLContext dsl, String graph) {
         // The nesting fields first: a producer beneath one is lifted off the row it reads.
         OccurrenceNestings.write(dsl, graph);
         OccurrenceLifts.write(dsl, graph);
@@ -68,7 +67,7 @@ public final class OccurrenceBindings {
         // rows alone; then the types whose projection reads the session, closing over the inline calls
         // of each projection and seeded by the conditions.
         OccurrenceProjections.derive(dsl, graph);
-        ProjectionSessions.derive(dsl, graph, touchedAt);
+        ProjectionSessions.derive(dsl, graph);
         EntryDefects.derive(dsl, graph, EntryDefects.BINDINGS, EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS,
             EntryDefects.FILTER_CONDITIONS, EntryDefects.CONDITION_PARENT_KEYS);
         ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONDITION_PARENT_KEYS,

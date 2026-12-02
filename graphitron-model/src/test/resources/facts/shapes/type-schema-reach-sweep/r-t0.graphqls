@@ -1,0 +1,17 @@
+# The first reading: Query reaches ReachFilm and ReachLanguage each by a field of its own, one step
+# from the root, and each of the two reaches the other, a cycle.
+
+extend type Query {
+  films: [ReachFilm!]!
+  languages: [ReachLanguage!]!
+}
+
+type ReachFilm @table(name: "film") {
+  title: String
+  language: ReachLanguage @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type ReachLanguage @table(name: "language") {
+  name: String
+  films: [ReachFilm!]! @reference(path: [{key: "film_language_id_fkey"}])
+}

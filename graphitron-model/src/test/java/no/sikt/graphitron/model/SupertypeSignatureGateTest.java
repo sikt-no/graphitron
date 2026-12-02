@@ -310,7 +310,13 @@ class SupertypeSignatureGateTest {
         // tied by a foreign key so pruning the verdict collects the details. The payload is the
         // same column because a detail is one thing at either grain; folding them would put a
         // nullable position beside a discriminator saying which grain a row is.
-        Set.of("graphitron_argmapping_pair_defect", "graphitron_entry_defect"));
+        Set.of("graphitron_argmapping_pair_defect", "graphitron_entry_defect"),
+        // Three closures stepped a depth at a time, sharing only the depth each row was reached at:
+        // the types the schema reaches, the types a session projects, and the classes backing a type.
+        // Each closes over its own relation from its own seeds, and the depth is how its stage slices
+        // each step's prune, so a supertype would fold three unrelated closures into one by the one
+        // column that says how far a row is from its own seed.
+        Set.of("graphitron_tabletype_session", "graphitron_type_backing", "graphitron_type_schema_reach"));
 
     /**
      * Every view that reconstructs a set by unioning its members and naming its payload, as

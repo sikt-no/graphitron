@@ -1,15 +1,9 @@
--- One step of the accessor closure: the types the backings this reading has reached land on, read off
--- or written into a member of the backing class. The stage applies it again until a step reaches
--- nothing new, so the closure from the producers' classes is the stored relation itself; reached is a
--- PRODUCER or ACCESSOR row, never a table binding, and a pair a producer grounds stays its producer's.
--- reached_touched_at is the reading that marked the backing stepped from, which the stage filters to
--- its own, so a backing the last reading left is never stepped from.
--- One step of the accessor closure: the types the backings this reading has reached land on, read off
--- or written into a member of the backing class. The stage applies it again until a step reaches
--- nothing new, so the closure from the producers' classes is the stored relation itself; reached is a
--- PRODUCER or ACCESSOR row, never a table binding, and a pair a producer grounds stays its producer's.
--- reached_touched_at is the reading that marked the backing stepped from, which the stage filters to
--- its own, so a backing the last reading left is never stepped from.
+-- One step of the accessor closure, from the backings at the depth ?2 binds to the depth ?3 binds: the
+-- types those backings land on, read off or written into a member of the backing class. The stage
+-- applies it a depth at a time from the seeds graphitron_type_backing_rule states until a step reaches
+-- nothing new, so the closure from the producers' classes is the stored relation itself. A step is
+-- taken from a PRODUCER or ACCESSOR row, never a table binding; a pair a producer grounds stays its
+-- producer's, and an ACCESSOR row already held at the depth above or nearer is not stated again.
 WITH -- Where reading a field off a class lands: the member the field names, its own name unless @field
 -- overrides it, read off the class for an output type and written into it for an input object, and
 -- the class that member delivers. A field a producer directive supplies is not read off its parent,
@@ -84,12 +78,15 @@ hop (graph_name, type_name, from_class, to_type, to_class) AS (
 SELECT DISTINCT b.graph_name,
        h.to_type AS type_name,
        h.to_class AS class_name,
-       'ACCESSOR' AS declared_via, CAST(?2 AS TIMESTAMP) AS touched_at
+       'ACCESSOR' AS declared_via, CAST(?3 AS INT) AS depth
   FROM graphitron_type_backing b
   JOIN hop h
     ON h.graph_name = b.graph_name AND h.type_name = b.type_name AND h.from_class = b.class_name
- WHERE b.graph_name = ?1 AND b.touched_at = ?2 AND (b.declared_via IN ('PRODUCER', 'ACCESSOR')
+ WHERE b.graph_name = ?1 AND b.depth = ?2 AND (b.declared_via IN ('PRODUCER', 'ACCESSOR')
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing p
                     WHERE p.graph_name = b.graph_name AND p.type_name = h.to_type
-                      AND p.class_name = h.to_class AND p.declared_via = 'PRODUCER'
-                      AND p.touched_at = b.touched_at))
+                      AND p.class_name = h.to_class AND p.declared_via = 'PRODUCER')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing held
+                    WHERE held.graph_name = b.graph_name AND held.type_name = h.to_type
+                      AND held.class_name = h.to_class AND held.declared_via = 'ACCESSOR'
+                      AND held.depth <= ?2))

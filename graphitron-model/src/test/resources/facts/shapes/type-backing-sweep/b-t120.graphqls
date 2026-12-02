@@ -1,0 +1,7 @@
+# The third reading drops Query.films, so nothing grounds BackedFilm. The cycle between BackedNext
+# and BackedLast is still written, each reading the other off the same class, but no producer leads
+# into it, so neither is backed.
+
+type BackedFilm { title: String, related: BackedLast }
+type BackedNext { title: String, related: BackedLast }
+type BackedLast { title: String, related: BackedNext }

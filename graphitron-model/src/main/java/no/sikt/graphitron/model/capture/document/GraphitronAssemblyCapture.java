@@ -156,7 +156,7 @@ public final class GraphitronAssemblyCapture {
         // record class, and what the producers' resolved methods ground, closed over the members
         // each backed class offers. The classpath was read before this gatherer ran.
         new AnchorStage("type-backings", TypeBackings.class,
-            TypeBackings::derive),
+            (dsl, graph, readAt) -> TypeBackings.derive(dsl, graph)),
         // Each output field's fetcher, off the targets, bindings and backings above.
         new AnchorStage("fetchers", Fetchers.class,
             Fetchers::derive),
@@ -188,7 +188,7 @@ public final class GraphitronAssemblyCapture {
         // What each occurrence binds where its path lands, the lifts, node ids, columns, tables and
         // @condition calls, for the whole graph off the depths: nothing in the depths reads them.
         new AnchorStage("occurrence-bindings", OccurrenceBindings.class,
-            OccurrenceBindings::derive),
+            (dsl, graph, readAt) -> OccurrenceBindings.derive(dsl, graph)),
         // The keys a caller narrows each list by, off the columns and node ids the arguments bind at
         // the list's table just above, and the defects of a @lookupKey they cannot state.
         new AnchorStage("occurrence-lookup-keys", OccurrenceLookupKeys.class,

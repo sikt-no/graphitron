@@ -4406,7 +4406,7 @@ COMMENT ON COLUMN graphitron_occurrence.element_coordinate_ref IS 'the coordinat
 CREATE INDEX graphitron_occurrence_element_ix ON graphitron_occurrence (graph_name, element_coordinate);
 CREATE INDEX graphitron_occurrence_argument_ix ON graphitron_occurrence (graph_name, argument_coordinate);
 CREATE INDEX graphitron_occurrence_field_ix ON graphitron_occurrence (graph_name, field_coordinate);
-COMMENT ON INDEX graphitron_occurrence_field_ix IS 'A reader holding a field occurrence asks for the occurrences reached through it, the field and its arguments and their input fields. graphitron_tabletype_session_rule asks it of every inline call in a projection, for the @condition its arguments may carry.';
+COMMENT ON INDEX graphitron_occurrence_field_ix IS 'A reader holding a field occurrence asks for the occurrences reached through it, the field and its arguments and their input fields. graphitron_tabletype_session''s start and step rules ask it of every inline call in a projection, for the @condition its arguments may carry.';
 COMMENT ON INDEX graphitron_occurrence_element_ix IS 'A reader holding a declared element asks for its occurrences, and the primary key, a nested coordinate, serves none of that. graphitron_argmapping_step asks it of every argMapping, which is written on a declared field, argument or input field and resolved once per place that element is reached.';
 
 CREATE TABLE graphitron_occurrence_list_element (
@@ -7286,7 +7286,7 @@ COMMENT ON INDEX graphitron_type_member_member_ix IS 'A reader holding a type as
 CREATE TABLE graphitron_type_schema_reach (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
+  depth      INT       NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   FOREIGN KEY (graph_name, type_name)
     REFERENCES graphitron_type (graph_name, type_name) ON DELETE CASCADE
@@ -7294,7 +7294,7 @@ CREATE TABLE graphitron_type_schema_reach (
 COMMENT ON TABLE graphitron_type_schema_reach IS 'A type the schema leads to from an entrance: one row per object, interface or union type an operation root or a resolvable federation entity is, or a field of a reached type returns, itself or as a union''s or interface''s member or the container of a reached member. For example under schema { query: Api } with Api.allFilms: [Film!]!, Api and Film are reached, and Query, which no field returns, is not.';
 COMMENT ON COLUMN graphitron_type_schema_reach.graph_name IS 'the owning graph''s partition; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_type_schema_reach.type_name IS 'the type reached, an object, interface or union type; with the graph, the grain';
-COMMENT ON COLUMN graphitron_type_schema_reach.touched_at IS 'the reading that last reached this row: the mark the rule steps from, so a type only an earlier reading reached hands nothing on, and the sweep deletes the rows an older reading wrote';
+COMMENT ON COLUMN graphitron_type_schema_reach.depth IS 'the fewest steps the type is from a seed, an operation root or a resolvable federation entity, 0 for a seed: a field of a reached type returning it, or it being a member or the container of a reached type, is one step. Not part of the key, a type being reached once';
 
 CREATE TABLE graphitron_generated_scalar_component (
   kind       VARCHAR NOT NULL,
@@ -9212,12 +9212,12 @@ CREATE TABLE graphitron_type_backing (
   type_name    VARCHAR NOT NULL,
   class_name   VARCHAR NOT NULL,
   declared_via VARCHAR NOT NULL,
-  touched_at   TIMESTAMP NOT NULL,
+  depth        INT     NOT NULL,
   PRIMARY KEY (graph_name, type_name, class_name, declared_via),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   -- A backing is of a type the graph declares, so the database refuses one for a type that does
-  -- not exist; the sweep removes a backing a reading no longer finds, and this removes one whose
-  -- type went.
+  -- not exist; the stage's prune removes a backing a reading no longer finds, and this removes one
+  -- whose type went.
   FOREIGN KEY (graph_name, type_name) REFERENCES graphql_type (graph_name, type_name)
     ON DELETE CASCADE,
   CHECK (declared_via IN ('BOUND_TABLE', 'PRODUCER', 'ACCESSOR'))
@@ -9226,7 +9226,7 @@ COMMENT ON TABLE graphitron_type_backing IS 'A Java class stands for a graph''s 
 COMMENT ON COLUMN graphitron_type_backing.graph_name IS 'the owning graph''s partition, carried from the facts each population reads';
 COMMENT ON COLUMN graphitron_type_backing.type_name IS 'the type the class stands for';
 COMMENT ON COLUMN graphitron_type_backing.class_name IS 'the backing class, as a binary name';
-COMMENT ON COLUMN graphitron_type_backing.touched_at IS 'when the reading that last found this backing ran: the mark the sweep reads, so a backing still true survives a reading and one no longer found goes';
+COMMENT ON COLUMN graphitron_type_backing.depth IS 'the fewest steps the backing is from a seed, 0 for every BOUND_TABLE and PRODUCER row: reading a field off a PRODUCER or ACCESSOR backing''s class into the member''s class is one step. Not part of the key, a backing being reached once';
 CREATE INDEX graphitron_type_backing_class_ix ON graphitron_type_backing (graph_name, class_name, type_name);
 COMMENT ON INDEX graphitron_type_backing_class_ix IS 'The class is a join key for the readers that go from a class to the types it backs: a generated record read back as its table, and the members a class offers. The primary key puts the type before the class and cannot serve that, so the planner probed the graph''s whole backing once per catalog column. The type closes the index because those readers also filter on it, and without it the planner preferred the primary key for its type list. Measured: the language server''s diagnostics statement over forty bound types scanned twelve thousand rows here through the primary key and eight hundred through this index.';
 COMMENT ON COLUMN graphitron_type_backing.declared_via IS 'which population answered, a closed three-value domain: BOUND_TABLE for the resolved table binding read through its table''s record class, PRODUCER for a class a @service or @externalField method delivers for the field''s type, or for the data element a service''s object passes through to, or takes for an argument''s, ACCESSOR for a class reached by reading a field off a class already backing its parent. Provenance, never a preference: a type the populations answer differently has a row from each, and a reader wanting one filters on this column';
@@ -11142,7 +11142,7 @@ COMMENT ON COLUMN graphitron_occurrence_projection.type_name IS 'the table-bound
 CREATE TABLE graphitron_tabletype_session (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
+  depth      INT       NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   -- The type's own table binding: a type that stops being bound has no projection to read anything.
   FOREIGN KEY (graph_name, type_name)
@@ -11151,7 +11151,7 @@ CREATE TABLE graphitron_tabletype_session (
 COMMENT ON TABLE graphitron_tabletype_session IS 'One table-bound type whose projection reads the executing connection''s session: one row per such type. For example SessionStore, whose customersOfPrincipal list is filtered by a @condition binding $session.principal.';
 COMMENT ON COLUMN graphitron_tabletype_session.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_tabletype_session.type_name IS 'the table-bound type, with the graph the whole key and a reference to its table binding: its projection reads the session, or projects a type whose projection does, so whoever selects it hands it the statement''s connection';
-COMMENT ON COLUMN graphitron_tabletype_session.touched_at IS 'the reading that wrote this row; the stage clears the graph''s rows before it writes, so every row is this reading''s';
+COMMENT ON COLUMN graphitron_tabletype_session.depth IS 'the fewest steps the type is from a seed, 0 for a type one of whose inline calls carries a @condition filling a parameter from the session: an inline call into a type that reads the session is one step. Not part of the key, a type being reached once';
 
 CREATE TABLE graphitron_key_field_binding (
   graph_name        VARCHAR NOT NULL,
@@ -16518,7 +16518,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_tabletype_session', 'session-projection-type', 'graphitron',
    'One table-bound type whose projection reads the executing connection''s session: one row per such type.',
    'For example SessionStore, whose customersOfPrincipal list is filtered by a @condition binding $session.principal.',
-   'Whether a type''s projection takes the statement''s connection, stated once at the type: a @service lift selecting the type hands it over where a row says so, and the refusals of the paths that do not hand it over yet join it, rather than each closing over the inline calls again. Written by occurrence-bindings after the conditions and their fills, which seed it, and graphitron_occurrence_projection, whose inline calls it closes over: the stage clears the graph''s rows and writes the one-step rule until a pass adds nothing, since a mark an older reading left could otherwise hold itself up. Until the walk''s projection units go, the walk decides by a closure of its own whether a unit takes the connection, and the generated compile is the only gate holding the two together.'),
+   'Whether a type''s projection takes the statement''s connection, stated once at the type: a @service lift selecting the type hands it over where a row says so, and the refusals of the paths that do not hand it over yet join it, rather than each closing over the inline calls again. Written by occurrence-bindings after the conditions and their fills, which seed it, and graphitron_occurrence_projection, whose inline calls it closes over: the stage applies the one-step rule a depth at a time, each step reading the depth above alone, so a row an older reading left can never hold itself up through a cycle of calls. Until the walk''s projection units go, the walk decides by a closure of its own whether a unit takes the connection, and the generated compile is the only gate holding the two together.'),
   ('graphitron_occurrence_built_class', 'occurrence-built-class', 'graphitron',
    'The class an input object occurrence is built into: one row per occurrence and class.',
    'For example Mutation.assignFilmRecordList(in:) is built into FilmRecordListAssignment, the class its @service parameter takes, and Mutation.customerUpsert(in:).details into CustomerRecord, the record its parent is built into, as a grouping.',
@@ -17637,7 +17637,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_type_schema_reach', 'expanded-type', 'graphitron',
    'A type the schema leads to from an entrance: one row per object, interface or union type an operation root or a resolvable federation entity is, or a field of a reached type returns, itself or as a union''s or interface''s member or the container of a reached member.',
    'For example under schema { query: Api } with Api.allFilms: [Film!]!, Api and Film are reached, and Query, which no field returns, is not.',
-   'Whether anything reaches a field is a fact of the schema, decided before the results flow (Alf, 2026-11-19): a field on a type nothing leads to has no producer and no fetcher. Stated once at type grain, so the producers the fetchers stage and the result rule read one table rather than each restating the reach, and the result rounds gate on a stored fact rather than on their own progress. Filled in the graphitron anchor by merging graphitron_type_schema_reach''s rule until a round adds nothing.'),
+   'Whether anything reaches a field is a fact of the schema, decided before the results flow (Alf, 2026-11-19): a field on a type nothing leads to has no producer and no fetcher. Stated once at type grain, so the producers the fetchers stage and the result rule read one table rather than each restating the reach, and the result rounds gate on a stored fact rather than on their own progress. Filled in the graphitron anchor a depth at a time, each step of graphitron_type_schema_reach''s rule stepping from the types at the depth above and staging what is not already reached at that depth or less.'),
   ('graphitron_reader', 'graph-field', 'graphitron',
    'A field whose fetcher reads from the result its parent holds, and how: one row per field.',
    'For example Film.title reads a COLUMN of film''s row, and a connection''s edges reads its page through an ACCESSOR.',

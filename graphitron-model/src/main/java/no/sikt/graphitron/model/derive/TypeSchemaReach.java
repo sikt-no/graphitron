@@ -1,70 +1,66 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
-import org.jooq.Field;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
-import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_SCHEMA_REACH;
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.name;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Fills {@code graphitron_type_schema_reach}: the closure of the types the schema leads to from an
- * operation root, marked and swept.
+ * entrance, staged a depth at a time.
  *
  * <p>A field nothing reaches is one nothing in the schema leads to (Alf, 2026-11-19): its type is no
  * root and no field of a reached type returns it, itself or as a member of a union or interface it
  * returns. That is a fact of the types, stated here before the results flow, so the producers
  * {@link Fetchers} stages and the result rule read it rather than the results' progress.
  *
- * <p>{@code graphitron_type_schema_reach_rule} is one round of it, and this merges the round until it
- * changes nothing, as {@link Results} does. A view cannot state the fixpoint, and H2 evaluates a
- * recursive view again for every row joined to it and does not deduplicate. The rule steps only from
- * rows marked with the reading's own instant, {@code store_graph.last_captured}, so a type only an
- * earlier reading reached hands nothing on. A row this reading reaches again keeps its key and only
- * takes the new mark; the sweep at the end removes what this reading did not reach.
+ * <p>The start rule states the entrances at depth 0, and the step rule one step from the types at
+ * the depth above, leaving out a type already reached at that depth or nearer. A view cannot state
+ * the closure, and H2 evaluates a recursive view again for every row joined to it and does not
+ * deduplicate. Each depth is staged, pruned and merged before the next step reads it, the depth being
+ * each prune's slice, so a step reads this reading's rows alone and a type only an earlier reading
+ * reached, a cycle that lost its entrance among them, hands nothing on. The depth no step reaches is
+ * pruned with every depth past it.
  */
 public final class TypeSchemaReach {
 
     private TypeSchemaReach() {}
 
-    /** Far more rounds than any schema is deep; reaching it means the rule stopped converging. */
-    private static final int ROUND_LIMIT = 1000;
+    /** This stage's folder, which holds its rule files. */
+    private static final String STAGE = "fetchers";
 
-    public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        for (int round = 0; round(dsl, graph, touchedAt) > 0; round++) {
-            if (round == ROUND_LIMIT) {
+    /** Far more depths than any schema is deep; reaching it means the step stopped converging. */
+    private static final int DEPTH_LIMIT = 1000;
+
+    public static void derive(DSLContext dsl, String graph) {
+        write(dsl, "graphitron_type_schema_reach_start_rule", graph, 0);
+        for (int depth = 1; write(dsl, "graphitron_type_schema_reach_step_rule", graph, depth, depth - 1, depth) > 0;
+             depth++) {
+            if (depth == DEPTH_LIMIT) {
                 throw new IllegalStateException("graphitron_type_schema_reach did not converge for " + graph
-                    + " in " + ROUND_LIMIT + " rounds");
+                    + " in " + DEPTH_LIMIT + " depths");
             }
         }
-        var reach = GRAPHITRON_TYPE_SCHEMA_REACH;
-        dsl.deleteFrom(reach).where(reach.GRAPH_NAME.eq(graph)).and(reach.TOUCHED_AT.ne(touchedAt))
-            .execute();
     }
 
     /**
-     * Merges one round of the rule and answers how many rows it added or marked. A row this reading
-     * already marked changes nothing, which is what lets the count reach zero.
+     * Stages {@code rule}'s types at {@code depth}, prunes that depth's rows the stage lacks, or every
+     * row from that depth on where the stage is empty, and merges the stage in; {@code depths} bind
+     * {@code ?2} and on. Answers the rows staged.
      */
-    private static int round(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var reach = GRAPHITRON_TYPE_SCHEMA_REACH;
-        var rule = RuleText.table("graphitron", "fetchers", "graphitron_type_schema_reach_rule", graph).as("r");
-        Field<String> ruleGraph = field(name("r", "GRAPH_NAME"), String.class);
-        Field<String> ruleType = field(name("r", "TYPE_NAME"), String.class);
-        var reached = dsl.selectDistinct(ruleGraph, ruleType).from(rule).asTable("s");
-        Field<String> reachedGraph = field(name("s", "GRAPH_NAME"), String.class);
-        Field<String> reachedType = field(name("s", "TYPE_NAME"), String.class);
-        var mark = val(touchedAt, reach.TOUCHED_AT);
-        return dsl.mergeInto(reach)
-            .using(reached)
-            .on(reach.GRAPH_NAME.eq(reachedGraph).and(reach.TYPE_NAME.eq(reachedType)))
-            .whenMatchedAnd(reach.TOUCHED_AT.ne(mark)).thenUpdate().set(reach.TOUCHED_AT, mark)
-            .whenNotMatchedThenInsert(reach.GRAPH_NAME, reach.TYPE_NAME, reach.TOUCHED_AT)
-            .values(reachedGraph, reachedType, mark)
-            .execute();
+    private static int write(DSLContext dsl, String rule, String graph, int depth, Object... depths) {
+        var r = GRAPHITRON_TYPE_SCHEMA_REACH;
+        List<Field<?>> key = List.of(r.GRAPH_NAME, r.TYPE_NAME);
+        List<Field<?>> columns = List.of(r.GRAPH_NAME, r.TYPE_NAME, r.DEPTH);
+        var parameters = new Object[1 + depths.length];
+        parameters[0] = graph;
+        System.arraycopy(depths, 0, parameters, 1, depths.length);
+        int staged = RuleText.fill(dsl, r, key, columns, "graphitron", STAGE, rule, parameters);
+        RuleText.prune(dsl, r, key, staged == 0 ? r.DEPTH.ge(depth) : r.DEPTH.eq(depth), graph);
+        RuleText.merge(dsl, r, key, key, columns, graph);
+        return staged;
     }
 }

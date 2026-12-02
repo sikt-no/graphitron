@@ -55,7 +55,7 @@ public final class Fetchers {
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         // The types the schema reaches, a fact of the types the result rule and the producers read,
         // so it comes before anything they gate.
-        TypeSchemaReach.derive(dsl, graph, touchedAt);
+        TypeSchemaReach.derive(dsl, graph);
 
         // The producer each field would have if anything reached it, stored once so the producers
         // below are staged from a table rather than by evaluating the rule again.

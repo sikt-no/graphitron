@@ -1,0 +1,40 @@
+# type-schema-reach-sweep, read in steps: each @withFacts writes the files of one reading, the clock
+# moving between readings, and the claims after it check what that reading left. A type's depth is
+# the fewest steps it is from an entrance; a type whose distance changes takes its new depth, and a
+# cycle no entrance leads into any more is not reached, though each of its types reaches the other.
+
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/type-schema-reach-sweep/r-t0", as: "type-schema-reach-sweep.r"}])
+
+extend schema @expectEquals(relation: "graphitron_type_schema_reach", rows: """
+  type_name,     depth
+  FactAnchor,    1
+  Query,         0
+  ReachFilm,     1
+  ReachLanguage, 1
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/type-schema-reach-sweep/r-t60", as: "type-schema-reach-sweep.r"}])
+
+extend schema @expectEquals(relation: "graphitron_type_schema_reach", rows: """
+  type_name,     depth
+  FactAnchor,    1
+  Query,         0
+  ReachFilm,     1
+  ReachLanguage, 2
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/type-schema-reach-sweep/r-t120", as: "type-schema-reach-sweep.r"}])
+
+extend schema @expectEquals(relation: "graphitron_type_schema_reach", rows: """
+  type_name,  depth
+  FactAnchor, 1
+  Query,      0
+  """)

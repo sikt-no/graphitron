@@ -1,0 +1,16 @@
+# The second reading drops Query.languages, so ReachLanguage is reached through ReachFilm alone, two
+# steps from the root rather than one.
+
+extend type Query {
+  films: [ReachFilm!]!
+}
+
+type ReachFilm @table(name: "film") {
+  title: String
+  language: ReachLanguage @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type ReachLanguage @table(name: "language") {
+  name: String
+  films: [ReachFilm!]! @reference(path: [{key: "film_language_id_fkey"}])
+}

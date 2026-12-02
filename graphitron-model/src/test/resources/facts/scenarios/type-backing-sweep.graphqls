@@ -1,0 +1,42 @@
+# type-backing-sweep, read in steps: each @withFacts writes the files of one reading, the clock
+# moving between readings, and the claims after it check what that reading left. A backing's depth
+# is the fewest members it is from a class a producer grounds; a backing whose distance changes takes
+# its new depth, and a cycle of members no producer leads into any more backs nothing, though each
+# of its types reads the other off the same class.
+
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/type-backing-sweep/b-t0", as: "type-backing-sweep.b"}])
+
+extend schema @expectEquals(relation: "graphitron_type_backing",
+    where: "declared_via IN ('PRODUCER', 'ACCESSOR')", rows: """
+  type_name,  class_name,                                     declared_via, depth
+  BackedFilm, no.sikt.graphitron.rewrite.test.backing.Film,   PRODUCER,     0
+  BackedNext, no.sikt.graphitron.rewrite.test.backing.Film,   ACCESSOR,     1
+  BackedLast, no.sikt.graphitron.rewrite.test.backing.Film,   ACCESSOR,     2
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/type-backing-sweep/b-t60", as: "type-backing-sweep.b"}])
+
+extend schema @expectEquals(relation: "graphitron_type_backing",
+    where: "declared_via IN ('PRODUCER', 'ACCESSOR')", rows: """
+  type_name,  class_name,                                     declared_via, depth
+  BackedFilm, no.sikt.graphitron.rewrite.test.backing.Film,   PRODUCER,     0
+  BackedLast, no.sikt.graphitron.rewrite.test.backing.Film,   ACCESSOR,     1
+  BackedNext, no.sikt.graphitron.rewrite.test.backing.Film,   ACCESSOR,     2
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/type-backing-sweep/b-t120", as: "type-backing-sweep.b"}])
+
+extend schema @assertAbsent(relation: "graphitron_type_backing", rows: """
+  type_name
+  BackedFilm
+  BackedNext
+  BackedLast
+  """)

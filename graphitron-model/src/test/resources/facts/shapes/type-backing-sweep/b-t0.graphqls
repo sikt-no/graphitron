@@ -1,0 +1,11 @@
+# The first reading: Query.films grounds BackedFilm in the Film class its service returns. Film's
+# related member delivers Film again, so BackedNext is reached one member from it and BackedLast two,
+# and BackedLast's related member leads back to BackedNext, a cycle.
+
+extend type Query {
+  films: [BackedFilm] @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "findAll"})
+}
+
+type BackedFilm { title: String, related: BackedNext }
+type BackedNext { title: String, related: BackedLast }
+type BackedLast { title: String, related: BackedNext }

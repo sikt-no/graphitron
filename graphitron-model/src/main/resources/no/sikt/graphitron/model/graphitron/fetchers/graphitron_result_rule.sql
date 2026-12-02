@@ -197,7 +197,7 @@ SELECT h.graph_name, h.member AS type_name,
 UNION
 -- A federation entity holds its table's row, resolved through _entities; graphitron resolves only
 -- table-bound entities, and a key whose resolvable is false is one no router enters by, so it hands
--- nothing, as graphitron_type_schema_reach_rule's entrances say.
+-- nothing, as graphitron_type_schema_reach_start_rule's entrances say.
 SELECT da.graph_name, da.coordinate AS type_name, 'ROW' AS shape,
        b.table_source_name,
        b.table_schema,
