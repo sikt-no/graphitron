@@ -1505,6 +1505,24 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
   leaf, moved first and proved the mechanism:
   * **The occurrence family is staged** `open`. The per-depth writers, with their readers' mark
     filters, about 30 sites.
+  * **Rule files hold no CTE** `open`. Alf's ruling of 2026-12-02 in fact-model.adoc: a CTE is a
+    query-time tool. A census of 315 rule files found 81 using `WITH`, 205 CTEs: 85 read by another
+    CTE, 162 taking a parameter, 8 never read, 4 recursive, and 32 bodies repeated in other files. In
+    order, each step priced before and after:
+    * **Dead CTEs go** `open`. Eight, in five files.
+    * **Cuts and single-use joins inline** `open`. About 20 to 25 files; a filter-only table moves
+      into an EXISTS, within the six-table bound.
+    * **Single-use union wrappers lift** `open`. The select list moves into each arm, or into a
+      derived table carrying its own parameters; about 12 to 15 files.
+    * **Repeated derivations are stored** `open`, one group a commit: the session handle member, the
+      value slot's arriving class, the claimed walk per depth, the connection verdict, the build
+      defect slots, the voucher marker, the root-field head, the tenant argMapping and directive
+      sets, the entry call; about 28 files.
+    * **The recursive closures are stepped** `open`: the assert-type tree, the entity keys' accept
+      reach and the condition parameter's reachable inputs.
+    * **The last multi-CTE defect rules split** `open`, the outbox and condition-parameter ones.
+    * **The gate** `open`. `ViewComplexityTest` counts a CTE's joins and unions toward the bounds
+      from the first step, and a scan refusing `WITH` in a rule file replaces it at zero.
   * **What the staging pass found** `open`. Each relation is checked as it converts: does it
     rederive held facts, does it keep the modeling discipline, does it hide a subtype hierarchy, and
     do its comments and `meta_relation` row agree with it (Alf, 2026-12-02). A finding is fixed in
