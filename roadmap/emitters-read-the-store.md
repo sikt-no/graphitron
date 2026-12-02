@@ -536,8 +536,6 @@ consider an sql query a private thing and each emitter should have its own").
 * **The DataLoader's key is read from the producer's lift** `blocked`, on "`TypeFetcherGenerator` reads the store, one family of field at a time".
   The fetcher's batch key and its lift are generated from `graphitron_occurrence_producer_lift`, not
   from the leaf's `KeyLift`.
-* **A table child under a handed value deeper than its carrier refetches** `open`. A table-bound
-  field below a value a producer handed down, deeper than its carrier, fetches its rows itself.
 
 ### `generate` renders from the store and the emitted schema `open`
 
