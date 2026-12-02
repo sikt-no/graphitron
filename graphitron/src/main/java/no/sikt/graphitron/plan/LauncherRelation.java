@@ -47,6 +47,10 @@ import java.util.Optional;
  * <p>{@link #multiTables} is each root over several tables the store states, keyed by coordinate:
  * its participants and their condition calls are read from it rather than from the walk's field.
  *
+ * <p>{@link #batchedGlue} is what each batched child's condition method takes, by {@code Type.field},
+ * as the store's condition signature states it ({@link no.sikt.graphitron.emit.BatchedGlueQuery}):
+ * the run's own answer, which a nesting-reached type's batched children are produced against too.
+ *
  * <p><b>Method-name census.</b> Coordinate uniqueness does not imply method-name uniqueness:
  * the {@code rows} / {@code load} / {@code lookup} formulas upper-camel a field name, which is
  * not injective, and several naming schemes mint onto one fetchers class. This relation
@@ -70,22 +74,27 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
         no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted> roots,
         Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetchers,
-        Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.MultiTable> multiTables) {
+        Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.MultiTable> multiTables,
+        Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue) {
 
     /** The relation over {@code rows}, with nothing the store states. */
     public LauncherRelation(List<LauncherCommand> rows, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections) {
-        this(rows, carrierDsl, connections, Map.of(), Map.of(), Map.of());
+        this(rows, carrierDsl, connections, Map.of(), Map.of(), Map.of(), Map.of());
     }
 
-    /** The relation over {@code rows}, with the root reads, node fetchers and multi-table roots the store states. */
+    /**
+     * The relation over {@code rows}, with the root reads, node fetchers and multi-table roots the store
+     * states, and its batched children's condition signatures.
+     */
     public LauncherRelation(List<LauncherCommand> rows, CarrierDsl carrierDsl,
             no.sikt.graphitron.emit.ConnectionsQuery.FieldConnections connections,
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.Emitted> roots,
             Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.NodeFetcher> nodeFetchers,
-            Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.MultiTable> multiTables) {
+            Map<FieldCoordinates, no.sikt.graphitron.emit.RootQuery.MultiTable> multiTables,
+            Map<String, no.sikt.graphitron.emit.BatchedGlueQuery.Signature> batchedGlue) {
         this(CoordinateIndex.of(rows, LauncherCommand::coordinate, "launcher"), carrierDsl, connections,
-            roots, nodeFetchers, multiTables);
+            roots, nodeFetchers, multiTables, batchedGlue);
     }
 
     public LauncherRelation {
@@ -95,6 +104,7 @@ public record LauncherRelation(CoordinateIndex<LauncherCommand> index, CarrierDs
         roots = Map.copyOf(roots);
         nodeFetchers = Map.copyOf(nodeFetchers);
         multiTables = Map.copyOf(multiTables);
+        batchedGlue = Map.copyOf(batchedGlue);
         var byMethod = new LinkedHashMap<UnitMethodRef, LauncherCommand>();
         for (var row : index.rows()) {
             var existing = byMethod.putIfAbsent(row.unit(), row);

@@ -10,9 +10,9 @@ import java.util.Map;
 
 /**
  * Shared owner of the {@code argMapping} sigil vocabulary: {@code $session} binds a Java
- * parameter to the session handle the {@code <sessionState>} mount returned, and
+ * parameter to the session handle the {@code <sessionState>} mount returned,
  * {@code $source.<column>} binds a routine parameter to a column of the row the routine is
- * applied to. One owner (the literal set, the parse fork, the admitted-site predicate,
+ * applied to, and {@code $parentKeys} binds a condition parameter to the keys of its batch's parents. One owner (the literal set, the parse fork, the admitted-site predicate,
  * the canonical messages, unit-pinnable directly), routed through by both the build-side parse
  * ({@code ArgBindingMap.parseArgMapping}) and fact capture's {@code @service} argMapping site,
  * so the two cannot drift on what a sigil is.
@@ -86,6 +86,14 @@ public final class ArgMappingSigil {
      */
     public static final String CONTEXT_PREFIX = "$context.";
 
+    /**
+     * Sigil literal. At a {@code @condition} entry's right-hand side, binds the parameter to the
+     * primary keys of the parents in the batch the condition's statement is built for: a field
+     * graphitron resolves one batch of parents at a time. Where the occurrence has no such batch, the
+     * store refuses it.
+     */
+    public static final String PARENT_KEYS_LITERAL = "$parentKeys";
+
     private ArgMappingSigil() {}
 
     /**
@@ -95,7 +103,7 @@ public final class ArgMappingSigil {
      */
     public sealed interface Binding permits Binding.SessionHandle, Binding.SessionMember, Binding.SourceColumn,
             Binding.ResultRoot, Binding.ResultPath, Binding.ErrorRoot, Binding.ErrorPath,
-            Binding.ScopeMember {
+            Binding.ScopeMember, Binding.ParentKeys {
         String raw();
 
         /** {@code $session}: the whole session handle. */
@@ -142,6 +150,11 @@ public final class ArgMappingSigil {
         /** {@code $scope.<member>}: one member of the field's scope. */
         record ScopeMember(String member) implements Binding {
             @Override public String raw() { return SCOPE_PREFIX + member; }
+        }
+
+        /** {@code $parentKeys}: the primary keys of the parents in the condition's batch. */
+        record ParentKeys() implements Binding {
+            @Override public String raw() { return PARENT_KEYS_LITERAL; }
         }
     }
 
@@ -208,6 +221,14 @@ public final class ArgMappingSigil {
         /** True only at the outbox site, the one whose payload describes the field it was written on. */
         public boolean admitsScopeSigil() {
             return this == OUTBOX;
+        }
+
+        /**
+         * True only at the condition site: a condition is folded into the statement graphitron builds
+         * for a batch, the one directive with a batch whose keys it could mean.
+         */
+        public boolean admitsParentKeysSigil() {
+            return this == CONDITION;
         }
     }
 
@@ -318,6 +339,11 @@ public final class ArgMappingSigil {
                         return new ScanResult.Rejected(malformedScopeMemberMessage(rhs));
                     }
                     binding = new Binding.ScopeMember(member);
+                } else if (PARENT_KEYS_LITERAL.equals(rhs)) {
+                    if (!site.admitsParentKeysSigil()) {
+                        return new ScanResult.Rejected(parentKeysNotAdmittedMessage(site));
+                    }
+                    binding = new Binding.ParentKeys();
                 } else if (rhs.startsWith(CONTEXT_PREFIX)) {
                     if (contextKey(rhs) == null) {
                         return new ScanResult.Rejected(malformedContextKeyMessage(rhs));
@@ -545,7 +571,7 @@ public final class ArgMappingSigil {
         return "Unknown sigil '" + raw + "' in argMapping; allowed: " + SESSION_LITERAL + ", "
             + SESSION_MEMBER_PREFIX + "<member>, " + SOURCE_PREFIX + "<column>, " + RESULT_LITERAL
             + ", " + RESULT_PREFIX + "<path>, " + ERROR_LITERAL + ", " + ERROR_PREFIX + "<path>, "
-            + SCOPE_PREFIX + "<member>, " + CONTEXT_PREFIX + "<key>";
+            + SCOPE_PREFIX + "<member>, " + CONTEXT_PREFIX + "<key>, " + PARENT_KEYS_LITERAL;
     }
 
     /** Canonical message for {@code $source.<column>} at an argMapping site that does not admit it. */
@@ -553,6 +579,13 @@ public final class ArgMappingSigil {
         return "'" + SOURCE_PREFIX + "<column>' is not admitted in " + site.description()
             + "; it is only valid in @routine argMapping, where it binds the parameter to a column of"
             + " the row the routine is applied to.";
+    }
+
+    /** Canonical message for {@code $parentKeys} at an argMapping site that does not admit it. */
+    public static String parentKeysNotAdmittedMessage(Site site) {
+        return "'" + PARENT_KEYS_LITERAL + "' is not admitted in " + site.description()
+            + "; it is only valid in @condition argMapping, where it binds the parameter to the primary"
+            + " keys of the parents in the batch the field's statement is built for.";
     }
 
     /** Canonical message for {@code $session} at an argMapping site that does not admit it. */

@@ -1,0 +1,36 @@
+# $parentKeys names the parents' own primary keys. Film.language follows film's own foreign key to
+# language in one hop, so its batch is keyed on language's key, the values the film already holds,
+# and the condition there is refused, naming the table the batch is keyed on. Film.castCategoryFilmCounts
+# takes two hops, to the cast and on to each actor's counts, so its batch is keyed on film's own key
+# and the same sigil is filled.
+
+type Film @table(name: "film") {
+  title: String
+  language: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "languagesOfBatch", argMapping: "parents: $parentKeys"})
+  castCategoryFilmCounts: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{key: "film_actor_film_id_fkey"},
+                      {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfFilmActor"}}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfFilms", argMapping: "films: $parentKeys"})
+    @defaultOrder(fields: [{name: "actor_id"}, {name: "category_id"}])
+}
+
+type Language @table(name: "language") { name: String }
+
+type ActorCategoryFilmCount @table(name: "actor_category_film_count") {
+  categoryId: Int! @field(name: "category_id")
+}
+
+type Query { films: [Film!]! }
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code LIKE 'CONDITION_PARENT_KEYS_%'", rows: """
+  code,                                 coordinate,    detail
+  CONDITION_PARENT_KEYS_NOT_PARENT_KEY, Film.language, language
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
+    where: "fill = 'SOURCE' AND call_kind = 'CONDITION'", rows: """
+  coordinate,                  parameter_name
+  Film.castCategoryFilmCounts, films
+  """)

@@ -323,15 +323,49 @@ public final class CallEmitter {
     }
 
     /**
-     * How a batch goes in and comes back: the collection the method takes the keys in, the element
-     * each frame key is converted to, and whether the answer is a map by key or a list by position.
+     * How a batch's keys are handed to a parameter: the collection it takes them in, the element each
+     * frame key, a record of the parent's key, is converted to, and the conversion. One rule for every
+     * call taking a batch's keys, a child {@code @service}'s and a {@code @condition}'s parameter bound
+     * to {@code $parentKeys}.
      */
-    private record Batch(ClassName collection, TypeName element, CodeBlock conversion, boolean byKey,
-                         TypeName value) {
+    record KeyShape(ClassName collection, TypeName element, CodeBlock conversion) {
 
-        void declareKeys(MethodSpec.Builder method, FrameKey frame) {
-            method.addStatement("$T ordered = new $T<>(frameKeys)",
-                ParameterizedTypeName.get(LIST, frame.keyType()), ClassName.get("java.util", "ArrayList"));
+        /**
+         * The shape a parameter declared {@code source} takes the keys in, or why there is none: a Set,
+         * a List or a Collection of the key's records, of its rows or of the parent table's records,
+         * or a jOOQ {@code Result} of the last.
+         */
+        static Object of(FrameKey frame, TypeName source, String coordinate) {
+            if (!(source instanceof ParameterizedTypeName taken)
+                || !(SET.equals(taken.rawType()) || LIST.equals(taken.rawType())
+                    || COLLECTION.equals(taken.rawType()) || RESULT.equals(taken.rawType()))) {
+                return coordinate + " takes its keys as " + source + ", in no container delivering many";
+            }
+            var element = taken.typeArguments().getFirst();
+            CodeBlock conversion;
+            if (element.equals(frame.keyType())) {
+                conversion = CodeBlock.of("k");
+            } else if (element instanceof ParameterizedTypeName row && row.rawType().packageName().equals("org.jooq")
+                && row.rawType().simpleName().startsWith("Row")) {
+                conversion = CodeBlock.of("k.valuesRow()");
+            } else {
+                conversion = CodeBlock.of("k.into($T.$L)", frame.tablesClass(), frame.tableField());
+            }
+            if (RESULT.equals(taken.rawType()) && !conversion.toString().startsWith("k.into(")) {
+                return coordinate + " takes its keys as " + source + ", a Result of something other than the"
+                    + " parent's table records";
+            }
+            return new KeyShape(taken.rawType(), element, conversion);
+        }
+
+        /**
+         * Declares {@code ordered}, the frame keys {@code frameKeys} names in the batch's order,
+         * {@code converted}, each converted to the element, and {@code keys}, the collection the
+         * parameter takes. A {@code Result} is made by {@code dsl}, which the method has in scope.
+         */
+        void declare(MethodSpec.Builder method, FrameKey frame, CodeBlock frameKeys) {
+            method.addStatement("$T ordered = new $T<>($L)",
+                ParameterizedTypeName.get(LIST, frame.keyType()), ClassName.get("java.util", "ArrayList"), frameKeys);
             method.addStatement("$T converted = ordered.stream().map(k -> $L).toList()",
                 ParameterizedTypeName.get(LIST, element), conversion);
             var keysType = ParameterizedTypeName.get(collection, element);
@@ -343,6 +377,17 @@ public final class CallEmitter {
             } else {
                 method.addStatement("$T keys = converted", keysType);
             }
+        }
+    }
+
+    /**
+     * How a batch goes in and comes back: the collection the method takes the keys in, the element
+     * each frame key is converted to, and whether the answer is a map by key or a list by position.
+     */
+    private record Batch(KeyShape keys, boolean byKey, TypeName value) {
+
+        void declareKeys(MethodSpec.Builder method, FrameKey frame) {
+            keys.declare(method, frame, CodeBlock.of("frameKeys"));
         }
 
         void readBack(MethodSpec.Builder method, FrameKey frame, TypeName answer, CodeBlock invocation) {
@@ -398,37 +443,23 @@ public final class CallEmitter {
      * and its answer a Map by key or a List, a jOOQ {@code Result} included, in the keys' order.
      */
     private static Object batch(FrameKey frame, TypeName source, TypeName answer, String coordinate) {
-        if (!(source instanceof ParameterizedTypeName taken)
-            || !(SET.equals(taken.rawType()) || LIST.equals(taken.rawType())
-                || COLLECTION.equals(taken.rawType()) || RESULT.equals(taken.rawType()))) {
-            return coordinate + " takes its keys as " + source + ", in no container delivering many";
+        var planned = KeyShape.of(frame, source, coordinate);
+        if (!(planned instanceof KeyShape keys)) {
+            return planned;
         }
-        var element = taken.typeArguments().getFirst();
-        CodeBlock conversion;
-        if (element.equals(frame.keyType())) {
-            conversion = CodeBlock.of("k");
-        } else if (element instanceof ParameterizedTypeName row && row.rawType().packageName().equals("org.jooq")
-            && row.rawType().simpleName().startsWith("Row")) {
-            conversion = CodeBlock.of("k.valuesRow()");
-        } else {
-            conversion = CodeBlock.of("k.into($T.$L)", frame.tablesClass(), frame.tableField());
-        }
-        if (RESULT.equals(taken.rawType()) && !conversion.toString().startsWith("k.into(")) {
-            return coordinate + " takes its keys as " + source + ", a Result of something other than the"
-                + " parent's table records";
-        }
+        var taken = (ParameterizedTypeName) source;
         if (!(answer instanceof ParameterizedTypeName answered)) {
             return coordinate + " answers " + answer + ", neither a Map by key nor a List in the keys' order";
         }
         if (MAP.equals(answered.rawType())) {
-            return new Batch(taken.rawType(), element, conversion, true, answered.typeArguments().get(1));
+            return new Batch(keys, true, answered.typeArguments().get(1));
         }
         if ((LIST.equals(answered.rawType()) || RESULT.equals(answered.rawType())) && SET.equals(taken.rawType())) {
             return coordinate + " answers " + answer + " in order, but takes its keys as " + source
                 + ", which has none";
         }
         if (LIST.equals(answered.rawType()) || RESULT.equals(answered.rawType())) {
-            return new Batch(taken.rawType(), element, conversion, false, answered.typeArguments().getFirst());
+            return new Batch(keys, false, answered.typeArguments().getFirst());
         }
         return coordinate + " answers " + answer + ", neither a Map by key nor a List in the keys' order";
     }

@@ -349,7 +349,7 @@ public class TypeFetcherGenerator {
             List<GraphitronField> nestedFields, String outputPackage,
             no.sikt.graphitron.plan.LauncherRelation runLaunchers, GraphitronSchema schema) {
         return no.sikt.graphitron.plan.LauncherCommands.produceWithoutSchema(nestedFields, outputPackage,
-            runLaunchers.carrierDsl(), schema, runLaunchers.connections());
+            runLaunchers.carrierDsl(), schema, runLaunchers.connections(), runLaunchers.batchedGlue());
     }
 
     /**

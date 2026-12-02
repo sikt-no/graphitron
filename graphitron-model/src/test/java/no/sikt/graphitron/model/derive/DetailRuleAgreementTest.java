@@ -56,7 +56,8 @@ public class DetailRuleAgreementTest {
             "graphitron_argmapping_pair_defect",
             Set.of("SESSION_BINDING_WITHOUT_IDENTITY", "SESSION_HANDLE_UNNAMED", "SESSION_MEMBER_UNKNOWN",
                 "SESSION_MEMBER_AMBIGUOUS", "SESSION_BINDING_TYPE_MISMATCH", "CONTEXT_SITE_UNSUPPORTED",
-                "CONTEXT_KEY_MALFORMED", "SCOPE_MEMBER_UNKNOWN", "ARGMAPPING_PARAMETER_UNKNOWN"),
+                "PARENT_KEYS_SITE_UNSUPPORTED", "CONTEXT_KEY_MALFORMED", "SCOPE_MEMBER_UNKNOWN",
+                "ARGMAPPING_PARAMETER_UNKNOWN"),
             noCondition()),
         // The stage raises the codes at a contextArguments element too, with a detail; the mapping
         // string's row carries none.

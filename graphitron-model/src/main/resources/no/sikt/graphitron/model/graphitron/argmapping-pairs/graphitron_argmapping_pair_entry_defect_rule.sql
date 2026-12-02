@@ -129,6 +129,7 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
                             b (prim, boxed)
                       WHERE b.prim = t.expected AND b.boxed = t.parameter_type))
   UNION ALL
+  (
   -- A $context pair written well, at a site whose generated code does not read it yet. A context
   -- value means something wherever a method or routine is called, so this is a deferral rather than
   -- an author error. A @service's call, root or child, reads the parameter's fill, which
@@ -144,6 +145,19 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
                       WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
                         AND s.source_line = p.source_line AND s.source_column = p.source_column
                         AND s.directive_name = 'service' AND s.owner = 'service'))
+  UNION ALL
+  -- $parentKeys under any directive but @condition: only a condition is folded into a statement
+  -- graphitron builds for a batch of parents, whose keys the sigil names, so no other site has a
+  -- batch it could mean. The detail is the pair's right side as written.
+  SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
+         'PARENT_KEYS_SITE_UNSUPPORTED', p.bound_to
+    FROM graphitron_ast_argmapping_pair_entry p
+   WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME' AND p.bound_to = '$parentKeys'
+     AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site s
+                      WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
+                        AND s.source_line = p.source_line AND s.source_column = p.source_column
+                        AND s.directive_name = 'condition' AND s.owner = 'condition'))
+  )
   )
   UNION ALL
   (

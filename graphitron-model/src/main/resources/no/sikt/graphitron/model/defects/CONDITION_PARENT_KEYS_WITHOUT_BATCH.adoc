@@ -1,0 +1,5 @@
+Reported at the `argMapping` entry, the detail naming the field.
+
+`$parentKeys` hands a `@condition` the primary keys of the parents in the batch the field's statement is built for, and only a field graphitron resolves one batch of parents at a time, a `@splitQuery` field or a child connection, has one. A root field runs once with no parents. A field read into its parent's statement shares its parent's. A child `@service` is batched, but its statement is the service's own, and graphitron folds no `@condition` into it.
+
+*Next step.* Add `@splitQuery` to the field so it is resolved in batches, or drop the parameter. See the xref:directives/condition.adoc#parameter-binding[`@condition` parameter binding].

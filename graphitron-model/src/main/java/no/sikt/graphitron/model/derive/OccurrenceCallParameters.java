@@ -29,7 +29,8 @@ import static org.jooq.impl.DSL.selectOne;
  * <p>Two stages own the rows, by call kind. The service, write and root routine calls' are {@link OccurrenceProducers}', ahead
  * of {@link OccurrenceDepths}, whose sources read a record a service takes; the condition calls' are
  * {@link OccurrenceBindings}', after the depths, since a condition's call waits on the bindings. Each
- * writes and sweeps its own kind.
+ * writes and sweeps its own kind. A condition's {@code SOURCE} fill, a parameter written as
+ * {@code $parentKeys}, has a rule of its own beside the condition parameter rule.
  */
 public final class OccurrenceCallParameters {
 
@@ -130,6 +131,15 @@ public final class OccurrenceCallParameters {
                 c.RECORD_TABLE, c.RECORD_SOURCE_REF, c.RECORD_SCHEMA_REF, c.RECORD_TABLE_REF, c.EXTRACTION,
                 c.VALUE_CLASS, c.TOUCHED_AT),
             "graphitron", "occurrence-bindings", "graphitron_occurrence_condition_parameter_rule", graph,
+            touchedAt);
+        // A parameter a $parentKeys pair names, which the rule above leaves: the batch's keys, where
+        // the call folds into a statement built for a batch keyed on the parent's own key.
+        RuleText.write(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.POSITION),
+            List.of(c.GRAPH_NAME, c.COORDINATE, c.CALL, c.CALL_KIND, c.POSITION, c.PARAMETER_NAME, c.FILL,
+                c.LANDING_COORDINATE, c.CONTEXT_KEY, c.SESSION_MEMBER, c.RECORD_SOURCE_NAME, c.RECORD_SCHEMA,
+                c.RECORD_TABLE, c.RECORD_SOURCE_REF, c.RECORD_SCHEMA_REF, c.RECORD_TABLE_REF, c.EXTRACTION,
+                c.VALUE_CLASS, c.TOUCHED_AT),
+            "graphitron", "occurrence-bindings", "graphitron_occurrence_condition_parent_keys_rule", graph,
             touchedAt);
         var t = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR;
         RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.CALL, t.POSITION),

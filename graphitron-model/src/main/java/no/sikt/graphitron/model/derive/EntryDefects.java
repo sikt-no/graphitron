@@ -122,6 +122,13 @@ public final class EntryDefects {
     public static final Rule METHOD_BINDINGS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_method_binding_entry_defect_rule");
 
+    /**
+     * A {@code @condition}'s {@code $parentKeys} pair with no batch keyed on the parent's own key to
+     * fill it, or filling a parameter declared in a shape the keys cannot be handed in.
+     */
+    public static final Rule CONDITION_PARENT_KEYS = Rule.file("graphitron", "occurrence-bindings",
+        "graphitron_occurrence_condition_parent_keys_entry_defect_rule");
+
     /** What a field reads where it is bound that graphitron does not read yet. */
     public static final Rule FIELD_READS =
         Rule.file("graphitron", "occurrence-bindings", "graphitron_occurrence_field_read_entry_defect_rule");

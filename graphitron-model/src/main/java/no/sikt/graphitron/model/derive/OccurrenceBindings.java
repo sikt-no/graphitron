@@ -74,6 +74,9 @@ public final class OccurrenceBindings {
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.METHOD_BINDINGS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FIELD_READS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FILTER_CONDITIONS);
+        EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.CONDITION_PARENT_KEYS);
+        ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONDITION_PARENT_KEYS,
+            EntryDefects.CONDITION_PARENT_KEYS.stage());
         EntryDefectKeyColumns.derive(dsl, graph, touchedAt, EntryDefects.BINDINGS.stage());
     }
 }

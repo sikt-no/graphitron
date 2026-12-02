@@ -2,8 +2,9 @@
 -- arguments. A table has one where the field's filter compares a term on it or a @condition is
 -- applied there, the field's own on that table or its arguments' and input fields' where their
 -- need from that table lands, graphitron_occurrence_filter_condition. It takes the
--- request context where such a @condition fills a parameter from it, and the statement's connection
--- where one fills a parameter from the session.
+-- request context where such a @condition fills a parameter from it, the statement's connection
+-- where one fills a parameter from the session, and the keys of the batch the statement is built for
+-- where one fills a parameter from $parentKeys.
 WITH applied (graph_name, coordinate, bound, call_coordinate, call) AS (
   -- The field's own, on the table it binds.
   SELECT rb.graph_name, rb.coordinate, rb.bound, cc.coordinate, cc.call
@@ -51,6 +52,7 @@ SELECT k.graph_name,
        k.bound,
        MAX(CASE WHEN cp.fill = 'CONTEXT_KEY' THEN 1 ELSE 0 END) = 1 AS takes_context,
        MAX(CASE WHEN cp.fill IN ('SESSION', 'SESSION_MEMBER') THEN 1 ELSE 0 END) = 1 AS takes_session,
+       MAX(CASE WHEN cp.fill = 'SOURCE' THEN 1 ELSE 0 END) = 1 AS takes_parent_keys,
        CAST(?2 AS TIMESTAMP) AS touched_at
   FROM keyed k
   LEFT JOIN applied a ON a.graph_name = k.graph_name AND a.coordinate = k.coordinate AND a.bound = k.bound

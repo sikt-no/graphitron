@@ -275,7 +275,8 @@ public final class Presence {
                 || wrapper instanceof FieldWrapper.Connection
                 || !(field.lookup() instanceof LookupResolution.None)
                 || field.filters().stream().flatMap(f -> f.callParams().stream())
-                    .anyMatch(p -> p.readSource() == CallParam.ReadSource.ARGUMENT_MAP)) {
+                    .anyMatch(p -> p.readSource() == CallParam.ReadSource.ARGUMENT_MAP)
+                || field.filters().stream().anyMatch(Presence::takesBatchKeys)) {
             return Optional.empty();
         }
         if (wrapper instanceof FieldWrapper.List
@@ -286,6 +287,22 @@ public final class Presence {
             ? targetColumnLeaves(types.of(field.returnType().returnTypeName())).orElse(List.of())
             : List.<ColumnRef>of();
         return Optional.of(new PresenceLeaf.Probe(field, field.joinPath(), field.filters(), targetColumns));
+    }
+
+    /**
+     * Whether {@code filter} calls a method taking the keys of the field's batch, a {@code @condition}
+     * parameter bound to {@code $parentKeys}. A probe is rendered inside another field's statement or a
+     * projection, where no batch of the probed field exists and so no keys to hand it; such a field
+     * blocks the collapse, as one whose filters read the argument map does. Read off {@code params()},
+     * since {@code callParams()} leaves the keys out.
+     */
+    private static boolean takesBatchKeys(WhereFilter filter) {
+        var params = switch (filter) {
+            case ConditionFilter condition -> condition.params();
+            case FkTargetConditionFilter fkTarget -> fkTarget.delegate().params();
+            case GeneratedConditionFilter ignored -> List.<MethodRef.Param>of();
+        };
+        return params.stream().anyMatch(p -> p.source() instanceof ParamSource.Sources);
     }
 
     /**

@@ -624,7 +624,7 @@ public final class RootLauncherRenderer {
         return CodeBlock.builder().addStatement("$T condition = $L", CONDITION, expr).build();
     }
 
-    /** {@code <Owner>.<method>(<table>, env.getArguments()[, env])} for any glue reference. */
+    /** {@code <Owner>.<method>(<table>, env.getArguments()[, env][, dsl][, keys])} for any glue reference. */
     static CodeBlock glueExpression(no.sikt.graphitron.command.GlueCall glue, String tableLocal) {
         var call = CodeBlock.builder().add("$T.$L($L, env.getArguments()",
             className(glue.method().owner()), glue.method().methodName(), tableLocal);
@@ -633,6 +633,10 @@ public final class RootLauncherRenderer {
         }
         if (glue.takesDsl()) {
             call.add(", dsl");
+        }
+        // A batched rows method's keys, which every such method has in scope.
+        if (glue.takesKeys()) {
+            call.add(", keys");
         }
         call.add(")");
         return call.build();

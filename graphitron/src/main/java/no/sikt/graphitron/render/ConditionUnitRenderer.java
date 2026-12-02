@@ -145,6 +145,9 @@ public final class ConditionUnitRenderer {
         if (row.takesDsl()) {
             method.addParameter(ClassName.get("org.jooq", "DSLContext"), "dsl");
         }
+        if (row.takesKeys()) {
+            method.addParameter(ConditionEmitter.keysType(row.keys().get()), "keys");
+        }
         return method.addStatement("return $T.noCondition()", DSL).build();
     }
 

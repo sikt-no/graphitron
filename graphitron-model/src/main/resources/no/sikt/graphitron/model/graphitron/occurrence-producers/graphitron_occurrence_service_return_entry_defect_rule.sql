@@ -164,7 +164,7 @@ SELECT DISTINCT p.graph_name,
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
   JOIN graphitron_occurrence_call_parameter cp
-    ON cp.graph_name = p.graph_name AND cp.coordinate = p.coordinate AND cp.fill = 'SOURCE'
+    ON cp.graph_name = p.graph_name AND cp.coordinate = p.coordinate AND cp.fill = 'SOURCE' AND cp.call_kind = 'SERVICE'
   JOIN graphitron_occurrence_call_method cm
     ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call
   JOIN code_method_parameter mp

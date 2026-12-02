@@ -50,6 +50,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FILTER_TERM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FILTER_CONDITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
+import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 
@@ -244,7 +246,7 @@ public final class ConditionQuery {
      */
     public record Row(String coordinate, String bound, String producerKind, LiftQuery.Table table,
                       List<Term> terms, List<Call> calls, boolean takesEnv, boolean takesDsl,
-                      String parentType, String fieldName, String participantType) {
+                      String parentType, String fieldName, String participantType, Optional<Keys> keys) {
         public Row {
             Objects.requireNonNull(coordinate, "coordinate");
             Objects.requireNonNull(bound, "bound");
@@ -253,6 +255,12 @@ public final class ConditionQuery {
             Objects.requireNonNull(fieldName, "fieldName");
             terms = List.copyOf(terms);
             calls = List.copyOf(calls);
+            Objects.requireNonNull(keys, "keys");
+        }
+
+        /** Whether the method takes the keys of the batch its statement is built for. */
+        public boolean takesKeys() {
+            return keys.isPresent();
         }
 
         /** The facets the row's terms are the filter values of, in term order. */
@@ -267,14 +275,27 @@ public final class ConditionQuery {
         public Row facetBase() {
             return new Row(coordinate, bound, producerKind, table,
                 terms.stream().filter(term -> term.facet() == null).toList(), calls, takesEnv, takesDsl,
-                parentType, fieldName, participantType);
+                parentType, fieldName, participantType, keys);
         }
 
         /** The row reduced to one facet's term: the filter that facet's own value writes, and nothing else. */
         public Row facetOwn(String facet) {
             return new Row(coordinate, bound, producerKind, table,
                 terms.stream().filter(term -> facet.equals(term.facet())).toList(), List.of(), takesEnv, takesDsl,
-                parentType, fieldName, participantType);
+                parentType, fieldName, participantType, Optional.empty());
+        }
+    }
+
+    /**
+     * The keys of the batch a condition method's statement is built for, as the producer's lift
+     * states them: the table they are the primary key of, and its key columns in key order. The
+     * method takes them as a {@code Collection} of {@code RowN} over these columns' types, the rows
+     * every batched rows method holds its keys in.
+     */
+    public record Keys(LiftQuery.Table table, List<LiftQuery.Column> columns) {
+        public Keys {
+            Objects.requireNonNull(table, "table");
+            columns = List.copyOf(columns);
         }
     }
 
@@ -317,6 +338,7 @@ public final class ConditionQuery {
         var steps = steps(store);
         var parents = parents(store);
         var facets = facets(store);
+        var keys = keys(store);
         // The rows: a field and each table it is bound to, where its query starts and its filter
         // applies.
         var rb = GRAPHITRON_OCCURRENCE_BINDING_TABLE.as("rb");
@@ -510,7 +532,7 @@ public final class ConditionQuery {
         store.dsl()
             .select(rbCoordinate, rp.KIND, rt.TABLE_NAME, rt.CLASS_FQN, rs.TABLES_CLASS_FQN, rt.JOOQ_NAME,
                 rt.RECORD_CLASS_FQN, terms, calls, rbBound, gf.TYPE_NAME, gf.FIELD_NAME, participantType,
-                sig.TAKES_CONTEXT, sig.TAKES_SESSION)
+                sig.TAKES_CONTEXT, sig.TAKES_SESSION, sig.TAKES_PARENT_KEYS)
             .from(rb)
             .join(fo).on(fo.GRAPH_NAME.eq(rbGraph), fo.COORDINATE.eq(rbCoordinate), fo.KIND.eq("FIELD"))
             .join(gf).on(gf.GRAPH_NAME.eq(fo.GRAPH_NAME), gf.COORDINATE.eq(fo.ELEMENT_COORDINATE))
@@ -574,8 +596,55 @@ public final class ConditionQuery {
                 out.add(new Row(r.value1(), r.value10(), r.value2(),
                     new LiftQuery.Table(r.value3(), r.value4(), r.value5(), r.value6(), r.value7()), written, made,
                     r.value14(), r.value15(),
-                    r.value11(), r.value12(), r.value13()));
+                    r.value11(), r.value12(), r.value13(),
+                    Boolean.TRUE.equals(r.value16()) ? Optional.of(keyed(keys, r.value1())) : Optional.empty()));
             });
+        return out;
+    }
+
+    /**
+     * The keys {@code coordinate}'s method takes. The store writes the fill the signature states
+     * only where the producer's lift is read off the parent's key columns, so a lift is always there.
+     */
+    private static Keys keyed(Map<String, Keys> keys, String coordinate) {
+        var found = keys.get(coordinate);
+        if (found == null) {
+            throw new IllegalStateException("Graphitron generator bug: the condition of " + coordinate
+                + " takes its batch's keys, and the store states no lift keyed on a primary key for it");
+        }
+        return found;
+    }
+
+    /**
+     * Each child producer's batch keys read off its parent's key columns, by the producer's coordinate:
+     * the key's table and its columns in key order.
+     */
+    private static Map<String, Keys> keys(StoreHandle store) {
+        var l = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
+        var t = SQL_TABLE;
+        var s = SQL_SCHEMA;
+        var kc = SQL_CONSTRAINT_COLUMN;
+        var c = SQL_COLUMN;
+        var columns = multiset(
+            select(c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE)
+                .from(kc)
+                .join(c).on(c.SOURCE_NAME.eq(kc.SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
+                    c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
+                .where(kc.SOURCE_NAME.eq(l.KEY_SOURCE_NAME), kc.TABLE_SCHEMA.eq(l.KEY_SCHEMA),
+                    kc.TABLE_NAME.eq(l.KEY_TABLE), kc.CONSTRAINT_NAME.eq(l.KEY_CONSTRAINT))
+                .orderBy(kc.POSITION))
+            .convertFrom(r -> r.map(Records.mapping(LiftQuery.Column::new)));
+        var out = new LinkedHashMap<String, Keys>();
+        store.dsl()
+            .select(l.COORDINATE, t.TABLE_NAME, t.CLASS_FQN, s.TABLES_CLASS_FQN, t.JOOQ_NAME, t.RECORD_CLASS_FQN,
+                columns)
+            .from(l)
+            .join(t).on(t.SOURCE_NAME.eq(l.KEY_SOURCE_NAME), t.TABLE_SCHEMA.eq(l.KEY_SCHEMA),
+                t.TABLE_NAME.eq(l.KEY_TABLE))
+            .join(s).on(s.SOURCE_NAME.eq(t.SOURCE_NAME), s.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
+            .where(l.GRAPH_NAME.eq(store.graphName()), l.READ.eq("COLUMNS"), l.KEY_CONSTRAINT.isNotNull())
+            .forEach(r -> out.put(r.value1(), new Keys(
+                new LiftQuery.Table(r.value2(), r.value3(), r.value4(), r.value5(), r.value6()), r.value7())));
         return out;
     }
 

@@ -10565,8 +10565,9 @@ CREATE TABLE graphitron_occurrence_call_parameter (
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (fill IN ('DSL_CONTEXT', 'SESSION', 'SESSION_MEMBER', 'CONTEXT_KEY', 'ARGUMENT', 'SOURCE',
                   'TABLE')),
-  -- What a call's source hands it, the batch's keys, fills only a producer's call.
-  CHECK (fill <> 'SOURCE' OR call_kind = 'SERVICE'),
+  -- The batch's keys fill only a call made in a producer's batch: a child @service's, or a
+  -- @condition's folded into the statement graphitron builds for one.
+  CHECK (fill <> 'SOURCE' OR call_kind IN ('SERVICE', 'CONDITION')),
   -- The table a condition or an expression is applied to, the call's own bound table, fills only
   -- theirs.
   CHECK (fill <> 'TABLE' OR call_kind IN ('CONDITION', 'EXPRESSION')),
@@ -10597,7 +10598,7 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter.call IS 'which of the occ
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.call_kind IS 'the call''s kind, carried so a fill only some calls take is a check';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.position IS 'the parameter''s position in the method the call resolved, completing the key';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.parameter_name IS 'the parameter''s name, NULL where the class was compiled without -parameters, which only a fill decided by type or shape can then reach';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.fill IS 'what supplies the value. Written: SESSION, the session handle; SESSION_MEMBER, one member of it; CONTEXT_KEY, a value the request context carries; ARGUMENT, an argument or input field a pair names. Inferred where nothing is written: DSL_CONTEXT, the jOOQ context, by the parameter''s type; ARGUMENT, the call''s own argument of the parameter''s name; SOURCE, what the call''s source hands it, by a collection''s shape at a call with a source: the source''s keys, or the target''s where the source states them, which the split decides and building judges; TABLE, on a @condition''s or an @externalField''s call, the table it is applied to, by a table parameter';
+COMMENT ON COLUMN graphitron_occurrence_call_parameter.fill IS 'what supplies the value. Written: SESSION, the session handle; SESSION_MEMBER, one member of it; CONTEXT_KEY, a value the request context carries; ARGUMENT, an argument or input field a pair names. Inferred where nothing is written: DSL_CONTEXT, the jOOQ context, by the parameter''s type; ARGUMENT, the call''s own argument of the parameter''s name; SOURCE, the batch keys of the producer whose statement makes the call: inferred by a collection''s shape for a @service, the source''s keys or the target''s where the source states them, which the split decides and building judges; written as $parentKeys for a @condition, the parents'' primary keys; TABLE, on a @condition''s or an @externalField''s call, the table it is applied to, by a table parameter';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.landing_coordinate IS 'on ARGUMENT, the argument or input-field occurrence taken; a reader at that occurrence asks here for the parameter it fills';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.context_key IS 'on CONTEXT_KEY, the key the request context carries the value under';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.session_member IS 'on SESSION_MEMBER, the member of the session handle, as written after $session.';
@@ -12150,6 +12151,7 @@ CREATE TABLE graphitron_occurrence_condition_signature (
   bound         VARCHAR   NOT NULL,
   takes_context BOOLEAN   NOT NULL,
   takes_session BOOLEAN   NOT NULL,
+  takes_parent_keys BOOLEAN NOT NULL,
   touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   -- The field's table binding: a table the field stops binding has no condition method there.
@@ -12162,6 +12164,7 @@ COMMENT ON COLUMN graphitron_occurrence_condition_signature.coordinate IS 'the f
 COMMENT ON COLUMN graphitron_occurrence_condition_signature.bound IS 'the table the method filters, as the field''s binding spells it; with the graph and the occurrence the key, and a reference to that binding';
 COMMENT ON COLUMN graphitron_occurrence_condition_signature.takes_context IS 'whether the method takes the request''s DataFetchingEnvironment, a @condition applied there filling a parameter from a CONTEXT_KEY';
 COMMENT ON COLUMN graphitron_occurrence_condition_signature.takes_session IS 'whether the method takes the statement''s DSLContext, a @condition applied there filling a parameter from the session or one of its members';
+COMMENT ON COLUMN graphitron_occurrence_condition_signature.takes_parent_keys IS 'whether the method takes the keys of the batch its statement is built for, a @condition applied there filling a parameter from $parentKeys: a SOURCE fill';
 COMMENT ON COLUMN graphitron_occurrence_condition_signature.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_filter_condition (
@@ -14517,6 +14520,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-orderings', 'graphitron_occurrence_identifying_key_column'),
   ('occurrence-orderings', 'graphitron_order_completion'),
   ('occurrence-bindings', 'graphitron_entry_defect'),
+  ('occurrence-bindings', 'graphitron_argmapping_pair_defect'),
   ('occurrence-bindings', 'graphitron_occurrence_binding'),
   ('occurrence-bindings', 'graphitron_occurrence_column'),
   ('occurrence-bindings', 'graphitron_occurrence_column_conversion'),
@@ -16209,7 +16213,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SERVICE_KEY_OFF_OBJECT_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SERVICE_KEY_OFF_OBJECT_UNSUPPORTED',
    'A @service under a parent holding an object rather than a table''s row takes its keys as jOOQ rows or records of the key columns, which are not read off a member of the object yet: take the keys as the table''s own records, which the member returning them hands over, or give the parent type a @table.'),
   ('SERVICE_SOURCES_NOT_KEYS', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_SOURCES_NOT_KEYS',
-   'A @service under an object takes its parents'' keys as a class that is neither a jOOQ table record nor a jOOQ row or record of the key columns, or as a collection whose element is unbounded, and nothing says how to put a key into one: take the parent table''s records, or Row<N> or Record<N> of its key columns.'),
+   'A @service under an object, or a @condition parameter bound to $parentKeys, takes its parents'' keys as a class that is neither a jOOQ table record nor a jOOQ row or record of the key columns, or as a collection whose element is unbounded, and nothing says how to put a key into one: take the parent table''s records, or Row<N> or Record<N> of its key columns.'),
   ('INPUT_CYCLE_EXPANDED', 'error', 'GRAPHITRON', 'GRAPHITRON_INPUT_CYCLE_EXPANDED',
    'An input object is reached again inside itself where a call builds its value into a class or a filter compares it, and its nesting has no last level, so the nested value would be dropped: break the cycle in the input type, or take the nested part as a parameter of its own.'),
   ('ENUM_CONSTANT_MISSING', 'error', 'GRAPHITRON', 'GRAPHITRON_ENUM_CONSTANT_MISSING',
@@ -16238,6 +16242,14 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'An argMapping names $tenant, or @tenant marks an argument or input field, where nothing routes by it yet: the tenant is named for a root @service''s call, so write $tenant in that @service''s argMapping, or mark a value it reads. A child service runs on its parent''s tenant, and a query binds it through @field(name:) on the tenant column.'),
   ('CONTEXT_SITE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONTEXT_SITE_UNSUPPORTED',
    'An argMapping binds a parameter to $context.<key> under @condition, @routine, @outbox, a @reference path step''s condition or @record, whose generated code does not read it yet: on @service write the pair; elsewhere name the key in contextArguments where the directive takes them, which fills the parameter of the same name.'),
+  ('PARENT_KEYS_SITE_UNSUPPORTED', 'error', 'GRAPHITRON', 'GRAPHITRON_PARENT_KEYS_SITE_UNSUPPORTED',
+   'An argMapping binds a parameter to $parentKeys under a directive other than @condition, and only a @condition is folded into a statement graphitron builds for a batch of parents, whose keys the sigil names: write it in the @condition argMapping of a @splitQuery field or a child connection.'),
+  ('CONDITION_PARENT_KEYS_WITHOUT_BATCH', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_PARENT_KEYS_WITHOUT_BATCH',
+   'A @condition binds a parameter to $parentKeys on a field with no batch whose statement graphitron builds: a root field, a field read into its parent''s statement, or a @service, whose statement is the service''s own. There are no parent keys to hand it: resolve the field in batches with @splitQuery, or drop the parameter.'),
+  ('CONDITION_PARENT_KEYS_NOT_PARENT_KEY', 'error', 'GRAPHITRON', 'GRAPHITRON_CONDITION_PARENT_KEYS_NOT_PARENT_KEY',
+   'A @condition binds a parameter to $parentKeys on a batched field whose batch is keyed on another table than its parent''s, or on no primary key: a field following the parent''s own foreign key in one hop, whose statement already starts at the target keyed on its columns, or one whose parent hands over the target''s records. $parentKeys names the parents'' primary keys only: drop the parameter, since the statement is already keyed on the target.'),
+  ('CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED',
+   'A @condition binds a parameter to $parentKeys on a field reached under parents keyed on different tables, a type with no table of its own nested under each, and the field has one condition method, whose keys are typed by the one key it is handed, which is not generated for several yet: bind the condition on a type reached under parents of one table, or give the type a @table.'),
   ('CONTEXT_KEY_MALFORMED', 'error', 'GRAPHITRON', 'GRAPHITRON_CONTEXT_KEY_MALFORMED',
    'An argMapping entry''s right side is not a context binding: the form is parameter: $context.<key>, exactly one key after the dot, and nothing following the dot, a second dot, or $tenant on the left fills no parameter. Write one parameter and one key.'),
   ('DISCRIMINATE_WITHOUT_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_DISCRIMINATE_WITHOUT_TABLE',
@@ -16273,7 +16285,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('SERVICE_KEY_TOO_WIDE_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_SERVICE_KEY_TOO_WIDE_UNSUPPORTED',
    'A @service hands back records of a table whose primary key has more columns than its records can be read back by: each is lifted through a typed jOOQ record of its key and two more values, and jOOQ types records of at most 22. Return a table with a narrower key, or a type that binds no table.'),
   ('SERVICE_SOURCES_OTHER_TABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_SOURCES_OTHER_TABLE',
-   'A child @service under a @table type, or a type nested in one, takes its parents as records of another table, and a parent row is a record of its own table only: take the parent table''s records, or a Row or Record of its key columns.'),
+   'A child @service under a @table type, or a type nested in one, or a @condition parameter bound to $parentKeys, takes its parents as records of another table, and a parent row is a record of its own table only: take the parent table''s records, or a Row or Record of its key columns.'),
   ('KEY_TABLE_WITHOUT_PRIMARY_KEY', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_TABLE_WITHOUT_PRIMARY_KEY',
    'Rows graphitron keys by their table''s primary key are of a table that has none: a field fetching its own rows under a parent holding an object is batched by the key table''s, and the records a @service hands back are read back by their own table''s. Give the table a primary key, or fetch the field another way.'),
   ('SOURCE_PARAMETER_MISSING', 'error', 'GRAPHITRON', 'GRAPHITRON_SOURCE_PARAMETER_MISSING',

@@ -144,6 +144,25 @@ class ArgMappingSigilTest {
     }
 
     @Test
+    void parentKeysEntry_isLiftedAtTheConditionSite() {
+        var result = (ArgMappingSigil.ScanResult.Ok) ArgMappingSigil.scan(
+            "actors: $parentKeys, minLength: minLength", ArgMappingSigil.Site.CONDITION);
+        assertThat(result.sigilBindings()).containsExactlyEntriesOf(
+            Map.of("actors", new ArgMappingSigil.Binding.ParentKeys()));
+        assertThat(result.residual()).isEqualTo(" minLength: minLength");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ArgMappingSigil.Site.class, names = "CONDITION", mode = EnumSource.Mode.EXCLUDE)
+    void parentKeysAtANonAdmittedSite_rejectsNamingTheConditionSite(ArgMappingSigil.Site site) {
+        assertThat(site.admitsParentKeysSigil()).isFalse();
+        var result = ArgMappingSigil.scan("actors: $parentKeys", site);
+        assertThat(result).isInstanceOfSatisfying(ArgMappingSigil.ScanResult.Rejected.class, rejected ->
+            assertThat(rejected.message()).isEqualTo(ArgMappingSigil.parentKeysNotAdmittedMessage(site))
+                .contains(site.description()).contains("@condition argMapping"));
+    }
+
+    @Test
     void sourceWithoutExactlyOneColumn_isAnUnknownSigil() {
         for (String rhs : new String[] {"$source", "$source.", "$source.a.b"}) {
             var result = ArgMappingSigil.scan("pActorId: " + rhs, ArgMappingSigil.Site.ROUTINE);

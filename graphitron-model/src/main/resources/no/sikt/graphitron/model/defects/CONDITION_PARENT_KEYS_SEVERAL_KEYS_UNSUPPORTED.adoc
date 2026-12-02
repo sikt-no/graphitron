@@ -1,0 +1,5 @@
+Reported at the `argMapping` entry, the detail naming one of the tables the batches are keyed on.
+
+A field's `@condition` is one method, and a parameter bound to `$parentKeys` takes the keys its batch is keyed on, typed by that key: a `Row1<Integer>` for one table, a `Row2<Integer, Integer>` for another. A type with no table of its own, nested under parents of two tables keyed apart, is one field reached from both, so it would need one method taking two kinds of key, which is not generated yet.
+
+*Next step.* Bind the condition on a type reached only under parents of one table, or give the nesting type a `@table` of its own. See the xref:directives/condition.adoc#constraints[`@condition` constraints].

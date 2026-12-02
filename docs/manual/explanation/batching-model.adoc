@@ -68,6 +68,7 @@ Most schemas don't need to think about batching at all; the rules are mechanical
 * *A request runs more queries than expected.* Read the generated `*Fetchers.java` for the slow field. Either it's not batched (no `@splitQuery` / `@lookupKey` where one is needed), or its parent isn't part of the same execution batch.
 * *Rows show up under the wrong parent.* The N × M contract was violated by a `@condition` method on a `@lookupKey` field. The condition needs to be a per-pair predicate.
 * *One batched statement is too large for the database.* Thousands of parents make thousands of keys in one statement: slow to plan, and a timeout fails every parent at once. <<bounding-a-batch,Bound the batch>>.
+* *A batched child over a view is slow.* The batch's statement joins the view to the parents' keys, and Postgres cannot push that join into a view that groups or aggregates, so it computes the whole view for every batch. Where the field reaches the view behind a `condition:` hop or past its first hop, have the field's `@condition` take the batch's keys with xref:../reference/directives/condition.adoc#parameter-binding[`$parentKeys`] and restrict the view by them on its own column: the planner pushes that qualifier into the view.
 * *DataLoader cache hits surprise you across requests.* They shouldn't; the registry is per-request. If you see cross-request leakage, the host application is reusing a registry across requests; that's a wiring bug.
 
 == See also

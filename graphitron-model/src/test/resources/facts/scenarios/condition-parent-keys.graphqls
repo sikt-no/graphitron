@@ -1,0 +1,120 @@
+# A @condition on a field graphitron resolves one batch of parents at a time takes the batch's parent
+# keys, written as $parentKeys in its argMapping: the parameter is a SOURCE fill on the condition's
+# call, and the field's condition method takes the keys. Actor.categoryFilmCounts reaches a grouping
+# view through a condition: hop, so its batch is keyed on actor's own key, a source lift; its
+# connection twin is batched the same way. Language.films follows film's foreign key to language, a
+# list target lift keyed on the values the parent already holds, which are language's own key, so it
+# takes the keys too. Actor.categoryFilmCountsIn filters the same view by an argument and takes none.
+# One field per shape the keys may be declared in: a Set of Record1, a List of Row1, a List of the
+# actor table's records, and under FilmActor, keyed on film_actor's two-column key, a Set of Record2
+# and a List of Row2. ActorCategoryCounts nests under an actor's row and batches on the actor too.
+
+type Actor @table(name: "actor") {
+  actorId: Int! @field(name: "actor_id")
+  categoryFilmCounts: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfActor"}}])
+    @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfBatch", argMapping: "actors: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+  categoryFilmCountsConnection: [ActorCategoryFilmCount!]! @asConnection(defaultFirstValue: 2)
+    @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfActor"}}])
+    @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfBatchRows", argMapping: "actors: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+  categoryFilmCountsByRecords: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfActor"}}])
+    @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfBatchRecords", argMapping: "actors: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+  categoryCounts: ActorCategoryCounts
+  categoryFilmCountsIn(categoryId: Int @field(name: "category_id")): [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfActor"}}])
+    @defaultOrder(fields: [{name: "category_id"}])
+}
+
+type ActorCategoryCounts {
+  counts: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfActor"}}])
+    @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfBatchRecords", argMapping: "actors: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+}
+
+type FilmActor @table(name: "film_actor") {
+  filmId: Int! @field(name: "film_id")
+  categoryFilmCounts: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfFilmActor"}}])
+    @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfCastEntries", argMapping: "castEntries: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+  categoryFilmCountsByRows: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfFilmActor"}}])
+    @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "countsOfCastEntryRows", argMapping: "castEntries: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+}
+
+type ActorCategoryFilmCount @table(name: "actor_category_film_count") {
+  categoryId: Int! @field(name: "category_id")
+  filmCount: Int! @field(name: "film_count")
+}
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {
+        className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures",
+        method: "filmsOfBatch", argMapping: "parents: $parentKeys"})
+}
+
+type Film @table(name: "film") { title: String }
+
+type Query {
+  actors: [Actor!]!
+  castEntries: [FilmActor!]!
+  languages: [Language!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
+    where: "fill = 'SOURCE'", rows: """
+  coordinate,                         call_kind, parameter_name
+  Actor.categoryFilmCounts,           CONDITION, actors
+  Actor.categoryFilmCountsConnection, CONDITION, actors
+  Actor.categoryFilmCountsByRecords,  CONDITION, actors
+  Actor.categoryCounts.counts,        CONDITION, actors
+  FilmActor.categoryFilmCounts,       CONDITION, castEntries
+  FilmActor.categoryFilmCountsByRows, CONDITION, castEntries
+  Language.films,                     CONDITION, parents
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature", rows: """
+  coordinate,                         takes_context, takes_session, takes_parent_keys
+  Actor.categoryFilmCounts,           FALSE,         FALSE,         TRUE
+  Actor.categoryFilmCountsConnection, FALSE,         FALSE,         TRUE
+  Actor.categoryFilmCountsByRecords,  FALSE,         FALSE,         TRUE
+  Actor.categoryCounts.counts,        FALSE,         FALSE,         TRUE
+  Actor.categoryFilmCountsIn,         FALSE,         FALSE,         FALSE
+  FilmActor.categoryFilmCounts,       FALSE,         FALSE,         TRUE
+  FilmActor.categoryFilmCountsByRows, FALSE,         FALSE,         TRUE
+  Language.films,                     FALSE,         FALSE,         TRUE
+  """)

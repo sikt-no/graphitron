@@ -54,7 +54,9 @@ class CallParameterFillPinTest {
     private static final Map<String, String> CONDITION_GAPS = Map.of(
         "FilmInlineBundle.languageFiltered",
         "a field under a plain nesting type has no entry of its own in the classifier's fields, so"
-            + " its condition is out of this test's sight; the store fills it");
+            + " its condition is out of this test's sight; the store fills it",
+        "ActorCategoryCounts.counts",
+        "a field under a plain nesting type, as above");
 
     @Test
     void theStoreFillsEachConditionAsTheClassifierBindsIt() throws Exception {
@@ -171,6 +173,8 @@ class CallParameterFillPinTest {
             case MethodRef.Param.Sourced ignored -> "SOURCE";
             case MethodRef.Param.Typed t -> switch (t.source()) {
                 case ParamSource.Table ignored -> "TABLE";
+                // A $parentKeys parameter: the batch's keys, the store's SOURCE fill.
+                case ParamSource.Sources ignored -> "SOURCE";
                 case ParamSource.Arg ignored -> "ARGUMENT";
                 // A context parameter's name is its key.
                 case ParamSource.Context ignored -> named("CONTEXT_KEY", t.name(), null);

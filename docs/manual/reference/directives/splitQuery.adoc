@@ -103,6 +103,7 @@ type Film @table(name: "film") {
 * xref:reference.adoc[`@reference`] supplies the FK chain; `@splitQuery` decides whether to inline or batch it.
 * xref:asConnection.adoc[`@asConnection`] on a child list adds per-parent Relay pagination; the split under it is inferred.
 * xref:lookupKey.adoc[`@lookupKey`] narrows the per-parent batch to caller-provided keys.
+* A xref:condition.adoc#parameter-binding[`@condition`] on a split field can take the batch's parent keys with `$parentKeys`, to restrict a view the field reaches inside the batch's statement.
 * Class-backed parents reachable from xref:service.adoc[`@service`] get implicit `@splitQuery` on `@table`-typed children.
 * xref:../../how-to/split-vs-inline.adoc[How-to: When to split queries] covers the round-trip-vs-fan-out trade-off, self-FK rules, and DataLoader caching behaviour.
 * xref:../lsp-inlay-hints.adoc[LSP inlay hints and classification hover] marks the separately fetched fields in the editor, for every reason a split happens, so a type's round-trip cost can be read off the schema.

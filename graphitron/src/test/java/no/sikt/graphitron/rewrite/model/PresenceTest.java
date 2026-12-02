@@ -438,6 +438,31 @@ class PresenceTest {
         assertThat(contract(nullable("release", filtered))).isEqualTo(blockedBy(filtered));
     }
 
+    /** A condition taking the batch's parent keys, {@code $parentKeys}, and nothing from the arguments. */
+    private static ConditionFilter takingParentKeys() {
+        return new ConditionFilter("test.Conditions", "ofBatch", List.of(new MethodRef.Param.Typed("parents",
+            "java.util.Set<org.jooq.Record1<java.lang.Integer>>",
+            new ParamSource.Sources(new SourceKey.Wrap.Record(), List.of(), LoaderRegistration.Container.MAPPED_SET))));
+    }
+
+    @Test
+    void listWhoseConditionTakesTheParentKeys_blocks() {
+        // A probe runs inside another field's statement or a projection, where no batch of the probed
+        // field exists, so there are no keys to hand its condition.
+        var keyed = reference("languages", "Language", new FieldWrapper.List(true, true),
+            List.of(languageHop()), List.of(takingParentKeys()), null);
+        assertThat(contract(nullable("release", column("year", YEAR), keyed))).isEqualTo(blockedBy(keyed));
+    }
+
+    @Test
+    void sameListWithoutTheParentKeys_stillProbes() {
+        var condition = new ConditionFilter("test.Conditions", "activeOnly", List.of());
+        var unkeyed = reference("languages", "Language", new FieldWrapper.List(true, true),
+            List.of(languageHop()), List.of(condition), null);
+        assertThat(contract(nullable("release", column("year", YEAR), unkeyed)))
+            .isInstanceOf(NullContract.CollapsesWhenAbsent.class);
+    }
+
     @Test
     void conditionBindingNoArguments_probesWithItsFilter() {
         var condition = new ConditionFilter("test.Conditions", "activeOnly", List.of());

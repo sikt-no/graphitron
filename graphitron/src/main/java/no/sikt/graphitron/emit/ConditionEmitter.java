@@ -88,7 +88,7 @@ public final class ConditionEmitter {
     private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
 
     /** The method's own names, and the pattern its read locals follow, which no term's local may take. */
-    private static final Set<String> TAKEN = Set.of("table", "args", "conditions", "env", "dsl");
+    private static final Set<String> TAKEN = Set.of("table", "args", "conditions", "env", "dsl", "keys");
     private static final Pattern READ_LOCAL = Pattern.compile("[mles]\\d+");
 
     /**
@@ -216,6 +216,11 @@ public final class ConditionEmitter {
         }
         if (row.takesDsl()) {
             method.addParameter(ClassName.get("org.jooq", "DSLContext"), "dsl");
+        }
+        // And the keys of the batch its statement is built for, where a call takes them, as the rows
+        // every batched rows method holds them in.
+        if (row.takesKeys()) {
+            method.addParameter(keysType(row.keys().get()), "keys");
         }
         var columnValues = columnValues(runtime);
         var locals = new HashSet<String>();
@@ -351,7 +356,7 @@ public final class ConditionEmitter {
         var arguments = new ArrayList<CodeBlock>();
         for (var fill : call.fills()) {
             arguments.add(argument(method, helpers, name, call, fill, alias, counter, runtime,
-                row.parentType() + "." + row.fieldName(), builds, decodes));
+                row.parentType() + "." + row.fieldName(), builds, decodes, row.keys()));
         }
         return CodeBlock.of("$T.$L($L)", ClassName.bestGuess(call.className()), call.methodName(),
             CodeBlock.join(arguments, ", "));
@@ -574,7 +579,7 @@ public final class ConditionEmitter {
                 case "UNFILLED" -> {
                     return Optional.of(Reason.AUTHORED_UNFILLED);
                 }
-                case "CONTEXT_KEY", "SESSION", "SESSION_MEMBER" -> {
+                case "CONTEXT_KEY", "SESSION", "SESSION_MEMBER", "SOURCE" -> {
                     if (javaType(fill.parameterType()).isEmpty()) return Optional.of(Reason.UNSPELLED_TYPE);
                 }
                 default -> throw new IllegalStateException("Graphitron generator bug: " + call.coordinate()
@@ -622,7 +627,8 @@ public final class ConditionEmitter {
     private static CodeBlock argument(MethodSpec.Builder method, List<MethodSpec> helpers, String name,
                                       ConditionQuery.Call call, ConditionQuery.Fill fill, String table, int[] counter,
                                       FillEmitter.Runtime runtime, String coordinate,
-                                      Map<BuildQuery.Root, BuildQuery.Result> builds, NodeIdDecodeQuery decodes) {
+                                      Map<BuildQuery.Root, BuildQuery.Result> builds, NodeIdDecodeQuery decodes,
+                                      Optional<ConditionQuery.Keys> keys) {
         switch (fill.fill()) {
             case "TABLE" -> {
                 return CodeBlock.of("$L", table);
@@ -637,6 +643,14 @@ public final class ConditionEmitter {
             }
             case "SESSION_MEMBER" -> {
                 return runtime.sessionMember().apply(fill.sessionMember(), coordinate);
+            }
+            case "SOURCE" -> {
+                var helper = name + "_keys" + ++counter[0];
+                helpers.add(keysHelper(helper, keys.orElseThrow(() -> new IllegalStateException(
+                    "Graphitron generator bug: " + call.coordinate() + " fills a parameter with its batch's keys,"
+                    + " and the store's signature for " + coordinate + " takes none")),
+                    javaType(fill.parameterType()).orElseThrow(), call.coordinate()));
+                return CodeBlock.of("$L(keys)", helper);
             }
             default -> { }
         }
@@ -667,6 +681,57 @@ public final class ConditionEmitter {
                 spelled);
         }
         return CodeBlock.of("($T) $L", type.isPrimitive() ? type.box() : type, read);
+    }
+
+    private static final ClassName COLLECTION = ClassName.get("java.util", "Collection");
+
+    /**
+     * The type a condition method takes its batch's keys as: a {@code Collection} of {@code RowN} over
+     * the key's columns, which a batched rows method's {@code List} or {@code Set} of keys passes as it is.
+     */
+    public static TypeName keysType(ConditionQuery.Keys keys) {
+        return ParameterizedTypeName.get(COLLECTION, tuple("Row", keys));
+    }
+
+    /** {@code RecordN} or {@code RowN} over the key's column types. */
+    private static ParameterizedTypeName tuple(String kind, ConditionQuery.Keys keys) {
+        return ParameterizedTypeName.get(ClassName.get("org.jooq", kind + keys.columns().size()),
+            keys.columns().stream().map(column -> type(column.bindingType()).box()).toArray(TypeName[]::new));
+    }
+
+    /**
+     * The helper handing a condition's parameter declared {@code declared} the batch's keys: each row's
+     * values read back into a record of the key, then converted to the element and gathered into the
+     * collection the parameter takes, by the rule a child {@code @service}'s keys follow
+     * ({@link CallEmitter.KeyShape}).
+     */
+    private static MethodSpec keysHelper(String name, ConditionQuery.Keys keys, TypeName declared, String coordinate) {
+        var table = keys.table();
+        var tables = ClassName.bestGuess(table.constantsClassName());
+        var frame = new CallEmitter.FrameKey(tuple("Record", keys), tables, table.javaFieldName());
+        var planned = CallEmitter.KeyShape.of(frame, declared, coordinate);
+        if (!(planned instanceof CallEmitter.KeyShape shape)) {
+            throw new IllegalStateException("Graphitron generator bug: " + planned
+                + ", a shape SERVICE_SOURCES_NOT_KEYS refuses");
+        }
+        var fields = CodeBlock.join(keys.columns().stream()
+            .map(column -> CodeBlock.of("$T.$L.$L", tables, table.javaFieldName(), column.javaName())).toList(), ", ");
+        var values = new ArrayList<CodeBlock>();
+        for (int i = 0; i < keys.columns().size(); i++) {
+            var type = type(keys.columns().get(i).bindingType()).box();
+            values.add(CodeBlock.of("(($T) k.field$L()).getValue()",
+                ParameterizedTypeName.get(ClassName.get("org.jooq", "Param"), type), i + 1));
+        }
+        var method = MethodSpec.methodBuilder(name)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(declared)
+            .addParameter(keysType(keys), "rows")
+            .addStatement("$T dsl = $T.using($T.DEFAULT)", ClassName.get("org.jooq", "DSLContext"), DSL,
+                ClassName.get("org.jooq", "SQLDialect"))
+            .addStatement("$T frameKeys = rows.stream().map(k -> dsl.newRecord($L).values($L)).toList()",
+                ParameterizedTypeName.get(LIST, frame.keyType()), fields, CodeBlock.join(values, ", "));
+        shape.declare(method, frame, CodeBlock.of("frameKeys"));
+        return method.addStatement("return keys").build();
     }
 
     /** A declared Java type as the census spells it, decoded as every emitter decodes it; empty where it cannot be. */

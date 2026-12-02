@@ -637,6 +637,16 @@ INSERT INTO validity_period (period_id, label, valid_to) VALUES
 CREATE INDEX validity_period_valid_to_label_idx ON validity_period (valid_to, label);
 CREATE VIEW validity_period_view AS SELECT period_id, label, valid_to FROM validity_period;
 
+-- A grouping view keyed by no foreign key: each actor's films per category. A field reaches it
+-- through a condition: hop, and a batch of actors restricts it from inside the statement only where
+-- a @condition taking $parentKeys names the batch's actor ids on the view's own column, which the
+-- planner pushes into the GROUP BY; joined to the batch alone, it counts every actor's films.
+CREATE VIEW actor_category_film_count AS
+    SELECT fa.actor_id, fc.category_id, count(*)::integer AS film_count
+      FROM film_actor fa
+      JOIN film_category fc ON fc.film_id = fa.film_id
+     GROUP BY fa.actor_id, fc.category_id;
+
 -- Order columns whose value Java does not carry exactly, for the connection cursor: the database
 -- writes such a column's cursor element and reads it back. Neighbouring rows differ only in what a
 -- Java reading loses, so a cursor read back through Java repeats or skips a row. jOOQ's PostgreSQL

@@ -32,6 +32,10 @@ public final class ArgMappingPairDefects {
     /** argmapping-landings' pair rule: a path that lands nowhere. */
     public static final String LANDINGS = "graphitron_argmapping_landing_entry_defect_pair_rule";
 
+    /** occurrence-bindings' pair rule: a {@code $parentKeys} pair no batch fills, or fills in no key shape. */
+    public static final String CONDITION_PARENT_KEYS =
+        "graphitron_occurrence_condition_parent_keys_entry_defect_pair_rule";
+
     /** The outbox stage's pair rule: a source found that cannot fill a payload key. */
     public static final String OUTBOX = "graphitron_outbox_entry_defect_pair_rule";
 

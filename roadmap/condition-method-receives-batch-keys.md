@@ -140,6 +140,23 @@ The connection arm hoists the batched where-fold into its `where` local, and `wi
 - R1229 (skip the page query when no rows are selected) is the other half of #592's first request and is independent.
 - R11 (`DSLContext` on `@condition`) is the neighbouring fill. Its body still names `ArgCallEmitter`, which is now retired to `nestedMapValueExpr`, and `condition.adoc` now refuses a `DSLContext` parameter in favour of `$session`. R11 needs a staleness pass. This item does not depend on it.
 
+## Implementation notes
+
+Where the implementation differs from or adds to the plan above. The principles architect was consulted at take-up and before handover.
+
+- *A fourth refusal, `CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED`.* The keys a condition method takes are typed by the producer's lift, a per-occurrence fact, while the method is one per field. A type with no table of its own, nested under parents keyed on different tables, would therefore have the store fill both occurrences and the conditions class's renderer throw on two renderings of one method. The stage's `$parentKeys` defect rule refuses it at the pair, with a minimal pair in `defects/condition-parent-keys-several-keys`. It is an `UNSUPPORTED` deferral. Whether that is the right code is a question for Alf and Filip.
+- *The classified rail admits every shape.* `ServiceCatalog.reflectTableMethod` records a `$parentKeys` parameter as `ParamSource.Sources` whatever it is declared as. The key shape is refused only by the store's `SERVICE_SOURCES_NOT_KEYS` and `SERVICE_SOURCES_OTHER_TABLE`, which a condition raises at its pair. The store admits a `Set` or a `List` for a condition. `CallEmitter.KeyShape`, the shared conversion moved out of the service batch, also handles the `Collection` and `Result` shapes a service takes.
+- *The batched lookup is keyed `Type.field`*, not by field and bound table: the condition method is one per field, and `BatchedGlueQuery` reads its three flags off `graphitron_occurrence_condition_signature` for the field's `CHILD` occurrences. It rides `LauncherRelation.batchedGlue` to the nesting-reached rail. A caller of `LauncherCommands.produce` with no store gets no batched `where`. Only tests and the model-only `TypeFetcherGenerator` overloads are such callers, and with no store no conditions class is rendered for them to call.
+- *Probe declines read `params()` through a switch over the three `WhereFilter` arms*, `Presence.takesBatchKeys`, as planned.
+- *Tests* landed as planned:
+  - the scenario `scenarios/condition-parent-keys` and its generated run in `ConditionParentKeysExecutionTest`;
+  - the emitted glue compiled and called in `ConditionParentKeysEmitterTest`, at the pipeline tier since it reads a fact document, as `FillEmitterTest` does;
+  - `BatchedGlueKeysTest` for the call sites, including the nesting-reached rail;
+  - the `PresenceTest` cases;
+  - the sakila-example `ParentKeysConditionTest`.
+
+  The last of these includes the rows-visited `EXPLAIN` assertion. Under it, a batch of two actors scans 5 of `film_actor`'s 7 rows beneath the view, against all 7 without the condition.
+
 ## Reviewer findings
 
 ### Round 1: Spec → Ready, request revisions (session_01FY5Uvrt6Dw4tEkFLCQgCC6, 2026-12-02)

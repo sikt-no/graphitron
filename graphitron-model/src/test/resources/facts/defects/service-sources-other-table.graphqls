@@ -1,7 +1,9 @@
 # A child service batches its parents' keys, and under a @table type a parent is a row of that table.
 # CallShapeService.byFilm takes its parents as a Set of FilmRecord: under Film that is the parents
 # themselves, while under Language nothing turns a language row into a film record, so the call is
-# refused there for the record class it takes, and so under CityNames, nested in a city's row.
+# refused there for the record class it takes, and so under CityNames, nested in a city's row. A
+# @condition's parameter bound to $parentKeys is judged by the same rule: Actor.countsByFilms takes the
+# batch's actors as film records and is refused, Actor.countsByKey takes records of the key.
 
 type Film @table(name: "film") {
   title: String
@@ -21,7 +23,24 @@ type CityNames {
       className: "no.sikt.graphitron.rewrite.test.services.CallShapeService", method: "byFilm"})
 }
 
+type Actor @table(name: "actor") {
+  actorId: Int! @field(name: "actor_id")
+  countsByKey: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfActor"}}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfBatch", argMapping: "actors: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+  countsByFilms: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfActor"}}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfBatchFilms", argMapping: "films: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+}
+
+type ActorCategoryFilmCount @table(name: "actor_category_film_count") {
+  categoryId: Int! @field(name: "category_id")
+}
+
 type Query {
+  actors: [Actor!]!
   films: [Film!]!
   languages: [Language!]!
   cities: [City!]!
@@ -32,4 +51,5 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   code,                        coordinate,     detail
   SERVICE_SOURCES_OTHER_TABLE, Language.shape, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
   SERVICE_SOURCES_OTHER_TABLE, CityNames.shape, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
+  SERVICE_SOURCES_OTHER_TABLE, Actor.countsByFilms, no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord
   """)

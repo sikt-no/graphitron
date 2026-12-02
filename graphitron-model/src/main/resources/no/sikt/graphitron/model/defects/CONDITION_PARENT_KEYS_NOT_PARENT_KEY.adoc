@@ -1,0 +1,5 @@
+Reported at the `argMapping` entry, the detail naming the table the batch is keyed on.
+
+`$parentKeys` names the parents' primary keys, the values the batch's statement joins its rows to. A field following the parent's own foreign key in one hop, such as a film's language, is batched on the target's key instead: its statement starts at the target, keyed on the values the parent already holds. So is a field whose parent hands over the target's records through a member. A batch on a parent table with no primary key has no parent key either. Accepting the sigil there would hand the method another table's keys under the same name.
+
+*Next step.* Drop the parameter: the statement is already keyed on the target, so restating the keys restricts nothing. See the xref:directives/condition.adoc#parameter-binding[`@condition` parameter binding].

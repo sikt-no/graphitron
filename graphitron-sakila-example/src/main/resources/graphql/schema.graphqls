@@ -2927,6 +2927,14 @@ type Film implements Node & Searchable @table(name: "film") @node {
     # multi-table fetcher can return either through the shared interface contract.
     name:        String!      @field(name: "TITLE")
     description: String       @field(name: "DESCRIPTION")
+    # Two hops to the counts view, film to its cast entries by key and on to each cast actor's counts
+    # by a condition: the batch is the films, and the @condition turns their keys into the actors the
+    # view is restricted to.
+    castCategoryFilmCounts: [ActorCategoryFilmCount!]! @splitQuery
+        @reference(path: [{key: "film_actor_film_id_fkey"},
+                          {condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfFilmActor"}}])
+        @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfFilms", argMapping: "films: $parentKeys"})
+        @defaultOrder(fields: [{name: "actor_id"}, {name: "category_id"}])
     # Scalar-leaf output field whose condition hop is INTERIOR rather than terminal: the hop
     # reaches film_actor by reflecting on the method's second parameter, then an FK hop lands on
     # actor and the column resolves there. Its sibling on Customer covers the condition-only
@@ -3462,6 +3470,35 @@ type Actor implements Searchable @table(name: "actor") {
     # (mapped to title), one Searchable result list mixes typed Records of both shapes
     # under a uniform interface contract.
     name:      String! @field(name: "FIRST_NAME")
+    # A grouping view behind a condition: hop, restricted by the batch's parent keys: the @condition
+    # takes the batch's actor ids through $parentKeys, so the view counts the batch's actors only
+    # rather than every actor before it is joined to the batch.
+    categoryFilmCounts: [ActorCategoryFilmCount!]! @splitQuery
+        @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfActor"}}])
+        @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfBatch", argMapping: "actors: $parentKeys"})
+        @defaultOrder(fields: [{name: "category_id"}])
+    # The connection twin, the keys taken as rows: the page and totalCount are both restricted.
+    categoryFilmCountsConnection: [ActorCategoryFilmCount!]! @asConnection(defaultFirstValue: 2)
+        @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfActor"}}])
+        @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfBatchRows", argMapping: "actors: $parentKeys"})
+        @defaultOrder(fields: [{name: "category_id"}])
+    # The same batched field under a nesting type, the keys taken as the actor table's records.
+    categoryCounts: ActorCategoryCounts
+}
+
+# What a nesting type under Actor holds: a batched child taking the batch's actors as records.
+type ActorCategoryCounts {
+    counts: [ActorCategoryFilmCount!]! @splitQuery
+        @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfActor"}}])
+        @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfBatchRecords", argMapping: "actors: $parentKeys"})
+        @defaultOrder(fields: [{name: "category_id"}])
+}
+
+# A view each actor's films are counted per category in, with no primary key and no foreign key.
+type ActorCategoryFilmCount @table(name: "actor_category_film_count") {
+    actorId:    Int! @field(name: "actor_id")
+    categoryId: Int! @field(name: "category_id")
+    filmCount:  Int! @field(name: "film_count")
 }
 
 # The result of films_for_actor under Actor.filmCards and filmCardsSplit, bound to no table: its film
@@ -3624,6 +3661,12 @@ type FilmActor implements Node @table(name: "film_actor") {
     # service return carried no multiset column here and the actor fetcher threw "Field actor is
     # not contained in row type"; the lift re-projects through FilmActor.$project so it resolves.
     actor:   Actor @reference(path: [{key: "film_actor_actor_id_fkey"}])
+    # The counts of this cast entry's actor, batched on film_actor's composite key, which the
+    # @condition takes whole as $parentKeys.
+    categoryFilmCounts: [ActorCategoryFilmCount!]! @splitQuery
+        @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfFilmActor"}}])
+        @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfCastEntries", argMapping: "castEntries: $parentKeys"})
+        @defaultOrder(fields: [{name: "actor_id"}, {name: "category_id"}])
     # @pivot over a composite-key attribute table (film_actor_note's two-column FK): the pivot
     # correlation is an AND-chain over both key columns, so single- and composite-key pivots
     # generate through identical code.

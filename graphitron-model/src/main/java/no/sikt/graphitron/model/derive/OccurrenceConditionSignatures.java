@@ -24,7 +24,7 @@ public final class OccurrenceConditionSignatures {
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var s = GRAPHITRON_OCCURRENCE_CONDITION_SIGNATURE;
         RuleText.write(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.BOUND),
-            List.of(s.GRAPH_NAME, s.COORDINATE, s.BOUND, s.TAKES_CONTEXT, s.TAKES_SESSION, s.TOUCHED_AT),
+            List.of(s.GRAPH_NAME, s.COORDINATE, s.BOUND, s.TAKES_CONTEXT, s.TAKES_SESSION, s.TAKES_PARENT_KEYS, s.TOUCHED_AT),
             "graphitron", "occurrence-bindings", "graphitron_occurrence_condition_signature_rule", graph, touchedAt);
         dsl.deleteFrom(s).where(s.GRAPH_NAME.eq(graph)).and(s.TOUCHED_AT.ne(touchedAt)).execute();
     }

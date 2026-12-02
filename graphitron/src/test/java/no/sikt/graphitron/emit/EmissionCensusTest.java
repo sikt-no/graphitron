@@ -169,9 +169,14 @@ class EmissionCensusTest {
         }
         EmittedCodeHarness.compileStrictly(units).close();
         assertThat(census.get(EMITTED)).as("the conditions the store emits").containsExactly(
+            "Actor.categoryCounts.counts actor_category_film_count",
+            "Actor.categoryFilmCounts actor_category_film_count",
+            "Actor.categoryFilmCountsConnection actor_category_film_count",
             "Actor.filmsConnection films_for_actor", "Actor.filmsConnectionSplit films_for_actor",
             "Film.actorsBySplitLookupGenerated actor", "Film.actorsGenerated actor",
-            "Film.inlineBundle.languageFiltered language", "Language.filmsByMixedFilter film",
+            "Film.castCategoryFilmCounts actor_category_film_count",
+            "Film.inlineBundle.languageFiltered language",
+            "FilmActor.categoryFilmCounts actor_category_film_count", "Language.filmsByMixedFilter film",
             "Language.filmsByMixedFilterSplit film", "Query.actorFilmsFiltered films_for_actor",
             "Query.actorsByFilmFilter actor",
             "Query.actorsByFilmFilterConnection actor", "Query.actorsByFilmIds actor",
@@ -295,7 +300,7 @@ class EmissionCensusTest {
         EmittedCodeHarness.compileStrictly(units).close();
         java.util.Collections.sort(emitted);
         refused.values().forEach(java.util.Collections::sort);
-        assertThat(emitted).as("the units the store emits").containsExactly("ActorCondMember", "ActorMember",
+        assertThat(emitted).as("the units the store emits").containsExactly("ActorCategoryFilmCount", "ActorCondMember", "ActorMember",
             "ActorNode", "Address", "AppAccount", "Catalogue", "CatalogueItem", "CatalogueShelf", "Category",
             "CategoryLabel", "CategoryNode", "City", "Company", "Content", "ConverterCampus",
             "ConverterCampusTerm", "ConverterIdChange", "ConverterOrg", "ConverterSite", "DisplayAccount",
@@ -464,6 +469,11 @@ class EmissionCensusTest {
             .sorted().toList();
         org.assertj.core.api.SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(written).as("the order methods the store's orders are written as").containsExactly(
+                "public_.ActorCategoryFilmCountOrders#actor$categoryFilmCounts",
+                "public_.ActorCategoryFilmCountOrders#actor$categoryFilmCountsConnection",
+                "public_.ActorCategoryFilmCountOrders#actorCategoryCounts$counts",
+                "public_.ActorCategoryFilmCountOrders#film$castCategoryFilmCounts",
+                "public_.ActorCategoryFilmCountOrders#filmActor$categoryFilmCounts",
                 "public_.ActorOrders#actorSort$ACTOR_ID", "public_.ActorOrders#actorSort$FIRST_NAME",
                 "public_.ActorOrders#actorSort$LAST_NAME", "public_.ActorOrders#film$actorsByCondition",
                 "public_.ActorOrders#film$actorsConnection", "public_.ActorOrders#film$actorsOrderedBySplit",

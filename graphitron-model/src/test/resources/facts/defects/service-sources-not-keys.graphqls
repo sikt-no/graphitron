@@ -1,7 +1,10 @@
 # A child @service whose source parameter collects something no parent's key can be put into: FilmKey,
 # a class of the author's own rather than film records or rows of its key columns; a bare record of
 # no arity; and an element left unbounded, whose detail is the collection. Under a table's row and
-# under a parent holding an object alike. The same fields taking film records draw nothing.
+# under a parent holding an object alike. The same fields taking film records draw nothing. A
+# @condition's parameter bound to $parentKeys is judged by the same rule, at its argMapping entry:
+# Actor.countsById takes the batch's actors as bare ids and is refused, Actor.countsByKey takes them
+# as records of the key and draws nothing.
 
 type Film @table(name: "film") {
   title: String
@@ -25,7 +28,24 @@ type FilmKeySummary {
     className: "no.sikt.graphitron.rewrite.test.services.CallShapeService", method: "byAnyKey"})
 }
 
+type Actor @table(name: "actor") {
+  actorId: Int! @field(name: "actor_id")
+  countsByKey: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfActor"}}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfBatch", argMapping: "actors: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+  countsById: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfActor"}}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfBatchIds", argMapping: "actors: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+}
+
+type ActorCategoryFilmCount @table(name: "actor_category_film_count") {
+  categoryId: Int! @field(name: "category_id")
+}
+
 type Query {
+  actors: [Actor!]!
   films: [Film!]!
   summaries: [FilmKeySummary!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmKeySummaryService", method: "summaries"})
@@ -40,4 +60,10 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   SERVICE_SOURCES_NOT_KEYS, FilmKeySummary.byOwnKey,   no.sikt.graphitron.rewrite.test.services.ParameterShapeService$FilmKey
   SERVICE_SOURCES_NOT_KEYS, FilmKeySummary.bareRecord, org.jooq.Record
   SERVICE_SOURCES_NOT_KEYS, FilmKeySummary.anyKey,     java.util.Set
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "type_name = 'Actor'", rows: """
+  code,                     coordinate,       detail
+  SERVICE_SOURCES_NOT_KEYS, Actor.countsById, java.lang.Integer
   """)

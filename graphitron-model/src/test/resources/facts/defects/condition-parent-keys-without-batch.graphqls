@@ -1,0 +1,64 @@
+# $parentKeys names the keys of a batch whose statement graphitron builds, and a field without one is
+# refused at the pair. The same condition, filmsOfBatch, on Language.films, a @splitQuery field, is
+# filled from the batch and draws nothing. On Query.films, a root, there are no parents; on
+# Language.filmsInline, read into its parent's statement, there is no batch of its own; and on a child
+# @service the batch is the service's, whose statement graphitron does not build. Language.servicedFilms
+# answers films, so its condition is a call on the film table it binds; Language.servicedTitle answers
+# a scalar, binds no table, and so has no call to fill at all: both are refused alike, read off the
+# pair rather than the call. No refused occurrence has a SOURCE fill or a method taking the keys.
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "filmsOfBatch", argMapping: "parents: $parentKeys"})
+  filmsInline: [Film!]! @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "filmsOfBatch", argMapping: "parents: $parentKeys"})
+  servicedFilms: [Film!]! @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService", method: "languageFilms"})
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "filmsOfBatch", argMapping: "parents: $parentKeys"})
+}
+
+type Film @table(name: "film") {
+  title: String
+  servicedTitle: String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "titleByFilm"})
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "filmsOfBatch", argMapping: "parents: $parentKeys"})
+}
+
+type Query {
+  languages: [Language!]!
+  films: [Film!]!
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "filmsOfBatch", argMapping: "parents: $parentKeys"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code LIKE 'CONDITION_PARENT_KEYS_%'", rows: """
+  code,                                coordinate,             detail
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Language.filmsInline,   Language.filmsInline
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Language.servicedFilms, Language.servicedFilms
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Film.servicedTitle,     Film.servicedTitle
+  CONDITION_PARENT_KEYS_WITHOUT_BATCH, Query.films,            Query.films
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_call",
+    where: "call_kind = 'CONDITION'", rows: """
+  coordinate,             call
+  Language.films,         condition:public.film
+  Language.filmsInline,   condition:public.film
+  Language.servicedFilms, condition:public.film
+  Query.films,            condition:public.film
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
+    where: "fill = 'SOURCE' AND call_kind = 'CONDITION'", rows: """
+  coordinate,     parameter_name
+  Language.films, parents
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_occurrence_condition_signature",
+    where: "takes_parent_keys", rows: """
+  coordinate
+  Language.filmsInline
+  Language.servicedFilms
+  Query.films
+  """)

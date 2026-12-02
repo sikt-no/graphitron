@@ -1,0 +1,38 @@
+# A field's condition is one method, and its $parentKeys parameter is typed by the key its batch is
+# keyed on. CountsHolder nests under Actor and under ActorAgain, two types over actor, so every batch
+# of CountsHolder.counts is keyed on actor's key and the condition draws nothing; under FilmActor too,
+# its batch would be keyed on film_actor's two columns, and one method cannot take both.
+
+type CountsHolder {
+  counts: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfAnyParent"}}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfBatch", argMapping: "actors: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+}
+
+type OtherCountsHolder {
+  counts: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfAnyParent"}}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "countsOfBatch", argMapping: "actors: $parentKeys"})
+    @defaultOrder(fields: [{name: "category_id"}])
+}
+
+type Actor @table(name: "actor") { actorId: Int! @field(name: "actor_id"), holder: CountsHolder, other: OtherCountsHolder }
+type ActorAgain @table(name: "actor") { actorId: Int! @field(name: "actor_id"), holder: CountsHolder }
+type FilmActor @table(name: "film_actor") { filmId: Int! @field(name: "film_id"), other: OtherCountsHolder }
+
+type ActorCategoryFilmCount @table(name: "actor_category_film_count") {
+  categoryId: Int! @field(name: "category_id")
+}
+
+type Query {
+  actors: [Actor!]!
+  actorsAgain: [ActorAgain!]!
+  castEntries: [FilmActor!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code LIKE 'CONDITION_PARENT_KEYS_%'", rows: """
+  code,                                           coordinate,              detail
+  CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED, OtherCountsHolder.counts, actor
+  """)

@@ -1,0 +1,33 @@
+# $parentKeys is a @condition's: written in a @service's argMapping it is refused at the entry, since a
+# child @service takes its batch's keys by its parameter's shape and no other directive has a batch the
+# sigil could name. The same sigil in a @condition's argMapping draws nothing.
+
+type Film @table(name: "film") {
+  title: String
+  shape: String @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.CallShapeService", method: "byFilm",
+      argMapping: "films: $parentKeys"})
+}
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
+    @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ParentKeyConditionFixtures", method: "filmsOfBatch", argMapping: "parents: $parentKeys"})
+}
+
+type Query {
+  films: [Film!]!
+  languages: [Language!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'PARENT_KEYS_SITE_UNSUPPORTED'", rows: """
+  code,                         coordinate, detail
+  PARENT_KEYS_SITE_UNSUPPORTED, Film.shape,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_argmapping_pair_defect",
+    where: "code = 'PARENT_KEYS_SITE_UNSUPPORTED'", rows: """
+  position, code,                         detail
+  0,        PARENT_KEYS_SITE_UNSUPPORTED, $parentKeys
+  """)

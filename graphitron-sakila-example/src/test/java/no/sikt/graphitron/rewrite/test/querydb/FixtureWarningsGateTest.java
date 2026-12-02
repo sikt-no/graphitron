@@ -129,10 +129,10 @@ class FixtureWarningsGateTest {
             .toList();
 
         assertThat(warnings)
-            .as("the sakila-example fixture must emit exactly five generator warnings; "
+            .as("the sakila-example fixture must emit exactly six generator warnings; "
                 + "a new entry means a fixture started tripping an advisory that is not "
                 + "declared/asserted (see R294)")
-            .hasSize(5);
+            .hasSize(6);
 
         assertThat(listWarnings)
             .as("the list-order-not-unique advisory on the keyless routine list, and on no keyed list")
@@ -141,7 +141,7 @@ class FixtureWarningsGateTest {
                 .contains("rows that tie on every listed column come back in an order the database chooses"))
             .allSatisfy(warning -> assertThat(warning.message())
                 .containsAnyOf("'tilganger_for_feidebruker_med_fs_fiktivt_fnr'", "'films_for_actor'",
-                    "'role_assignment'"));
+                    "'role_assignment'", "'actor_category_film_count'"));
 
         assertThat(warnings)
             .as("the @asConnection same-table @nodeId advisory")
@@ -190,6 +190,18 @@ class FixtureWarningsGateTest {
                         .contains("'films_for_actor'");
                 });
         }
+
+        assertThat(warnings)
+            .as("the connection-order-not-unique advisory on the child connection paged over the keyless"
+                + " grouping view a $parentKeys condition restricts")
+            .anySatisfy(warning -> {
+                assertThat(warning)
+                    .isInstanceOfSatisfying(BuildWarning.LintFinding.class, lf ->
+                        assertThat(lf.rule()).isEqualTo(LintRule.CONNECTION_ORDER_NOT_UNIQUE));
+                assertThat(warning.message())
+                    .contains("connection 'Actor.categoryFilmCountsConnection'")
+                    .contains("'actor_category_film_count'");
+            });
 
         assertThat(warnings)
             .as("the @table-on-input deprecation advisory for the CityCountryFilter fixture")

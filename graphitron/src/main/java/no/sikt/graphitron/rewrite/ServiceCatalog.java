@@ -635,6 +635,17 @@ class ServiceCatalog {
             String typeName = bindable.typeName();
             TypeName javaType = bindable.javaType();
             var sessionBinding = sessionBound.get(pName);
+            if (sessionBinding instanceof no.sikt.graphitron.model.grammar.ArgMappingSigil.Binding.ParentKeys) {
+                // The batch's parent keys. Which parent's keys, whether the occurrence has a batch at
+                // all, and whether the declared shape can take them (SERVICE_SOURCES_NOT_KEYS) are the
+                // store's to decide; the classified rail only records that nothing it reads fills this
+                // parameter, in the shape a child @service's keys take where the type names one.
+                var keysShape = classifySourcesType(bindable.declaredType())
+                    .orElse(new SourcesShape(new SourceKey.Wrap.Row(), LoaderRegistration.Container.POSITIONAL_LIST));
+                params.add(new MethodRef.Param.Typed(pName, typeName, javaType, new ParamSource.Sources(
+                    keysShape.wrap(), List.of(), keysShape.container())));
+                continue;
+            }
             if (sessionBinding != null) {
                 params.add(new MethodRef.Param.Typed(pName, typeName, javaType, switch (sessionBinding) {
                     case no.sikt.graphitron.model.grammar.ArgMappingSigil.Binding.SessionHandle ignored ->
@@ -659,6 +670,8 @@ class ServiceCatalog {
                     case no.sikt.graphitron.model.grammar.ArgMappingSigil.Binding.ScopeMember ignored ->
                         throw new IllegalStateException("a $scope binding reached @condition claims; the"
                             + " CONDITION site does not admit it");
+                    case no.sikt.graphitron.model.grammar.ArgMappingSigil.Binding.ParentKeys ignored ->
+                        throw new IllegalStateException("unreachable: a $parentKeys binding is claimed above");
                 }));
                 continue;
             }

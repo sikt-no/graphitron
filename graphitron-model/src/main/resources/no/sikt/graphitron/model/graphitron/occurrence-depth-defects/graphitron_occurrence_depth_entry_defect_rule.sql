@@ -188,7 +188,7 @@ SELECT DISTINCT op.graph_name, d.source_name, d.source_line, d.source_column, 'S
                     WHERE pl.graph_name = op.graph_name AND pl.coordinate = op.coordinate))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter cp
                     WHERE cp.graph_name = op.graph_name AND cp.coordinate = op.coordinate
-                      AND cp.fill = 'SOURCE')
+                      AND cp.fill = 'SOURCE' AND cp.call_kind = 'SERVICE')
 UNION ALL
 -- A service under a parent holding an object rather than a table's row takes its keys as jOOQ rows or
 -- records of the key columns alone, at the field: no row is projected under such a parent to read the
@@ -200,7 +200,7 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
   JOIN graphitron_occurrence_call_parameter cp
-    ON cp.graph_name = p.graph_name AND cp.coordinate = p.coordinate AND cp.fill = 'SOURCE'
+    ON cp.graph_name = p.graph_name AND cp.coordinate = p.coordinate AND cp.fill = 'SOURCE' AND cp.call_kind = 'SERVICE'
   JOIN graphitron_occurrence_call_method cm
     ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call
   JOIN code_method_parameter mp
@@ -245,7 +245,7 @@ SELECT x.graph_name, d.source_name, d.source_line, d.source_column,
             ON cm.graph_name = p.graph_name AND cm.coordinate = p.coordinate AND cm.call = 'producer'
           LEFT JOIN graphitron_occurrence_call_parameter cp
             ON cp.graph_name = cm.graph_name AND cp.coordinate = cm.coordinate AND cp.call = cm.call
-           AND cp.fill = 'SOURCE'
+           AND cp.fill = 'SOURCE' AND cp.call_kind = 'SERVICE'
           LEFT JOIN code_method_parameter mp
             ON mp.source_name = cm.method_source_name AND mp.class_name = cm.method_class_name
            AND mp.method_name = cm.method_name AND mp.descriptor = cm.method_descriptor

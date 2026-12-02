@@ -1,0 +1,5 @@
+Reported at the `argMapping` entry. Valid: `$parentKeys` binds a `@condition` parameter to the primary keys of the parents in the batch the field's statement is built for.
+
+Only a `@condition` is folded into a statement graphitron builds for a batch of parents. Under `@service`, `@routine`, `@outbox`, a `@reference` path step's condition, `@record`, `@externalField` and `@enum` there is no such batch for the sigil to name. A child `@service` takes its batch's keys by the shape of its parameter instead.
+
+*Next step.* Write the entry in the `@condition` `argMapping` of a `@splitQuery` field or a child connection. See the xref:directives/condition.adoc#parameter-binding[`@condition` parameter binding].
