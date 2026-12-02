@@ -815,7 +815,7 @@ parallelises a module's tests is priced against that before it is tried.
         one store", blocked on its two nodes and needing both. Once the warm runs in parallel by
         either route, the model's floor is the later of the classes with stores of their own (about
         470 s, half of it planning) and the warm's end plus its 193 s `StageAnswerAgreementTest`
-        tail, and smaller rules (R876) pay first-order.
+        tail, and smaller rules (R876) pay first-order. Taken by its first route at 6 GB in step 38.
       - (2) A larger `CACHE_SIZE` on the population stores: up to about 113 s of the warm's page
         reads, paid in heap. Neutral; if taken, stated per `StoreUse` beside `QUERY_CACHE_SIZE`.
       - (3) ANALYZE skips a table its sample cannot change: 90 to 140 s, if most of ANALYZE's time
@@ -949,7 +949,8 @@ parallelises a module's tests is priced against that before it is tried.
       per-writer statement cache: H2 keeps the cache per session, so each writer carries its own
       (about 475 MB at 1,024 statements), and the route saves only what two stores duplicate, about
       54 MB of parsed views, the page cache and the shared source rows. Whether a test fork may have
-      more than 4 GB is Alf's question, and it decides either route.
+      more than 4 GB was Alf's question, and it decides either route; Filip ruled 6 GB for
+      graphitron-model on 2026-12-02, step 38.
 
 35. **No capture statement reads another graph's rows.** Done 2026-12-01, on `0c4b237b5d`.
     `GraphKeyedScanGateTest` plans every statement the fact documents' captures ran and now reads
@@ -970,7 +971,8 @@ parallelises a module's tests is priced against that before it is tried.
     - Where H2 has an index led by a foreign key's columns it takes it over a graph-led primary key
       even with the graph bound. An index carrying the graph beside such a key was measured for all
       89 keys from a graph-keyed table to a table of no graph; four are kept, for the reads that
-      needed them, two of them declared before their key so the key takes them as its own.
+      needed them, two of them declared before their key. That order is what serves, not the key
+      taking the index as its own: H2 gives the key a graph-free index all the same (step 38).
     - Three arms, A B C A B C, each a clean compile of graphitron-model warming the population at
       cache 64 (`WarmCostProbe`, a spike) beside the gate: A trunk, B the rule fixes, C the fixes
       and the 89 indexes. Warm wall time A 1,575 / 1,556 s, B 1,586 / 1,546 s, C 1,570 / 1,579 s:
@@ -1083,6 +1085,32 @@ parallelises a module's tests is priced against that before it is tried.
     - The merge's `USING` filtered to the staged rows the relation lacks or holds differently,
       at a spike over `05da36addb`: the four element relations fell out of the 40 largest maps
       (under 231 KB each), the rows written unchanged at 29,450.
+
+38. **graphitron-model's test fork runs at 6 GB with two population stores a catalog.** Done
+    2026-12-02, Filip's ruling, which answers step 34's question and which testing.adoc states.
+    - graphitron-model's surefire fork is pinned at `-Xmx6g` and sets `graphitron.populationShards`
+      to 2, so the warm captures two documents at once; graphitron's fork stays at 4 GB with one
+      store. `FactGraphs` says a module states the store count and the heap together.
+    - Two stores put step 35's gate in a store of 234 graphs rather than 452, where H2 reached two
+      graph-keyed tables through a foreign key's own index, which names no graph:
+      `graphitron_code_reference` by its method key in the expression candidates, and
+      `graphitron_occurrence_node_id_carried` by its column key in the read-order entry defect rule.
+      Each now has an index carrying the graph, declared before its key, and the expression
+      candidates take their reference's graph from the parameter, as step 35's arms do.
+    - What H2 2.5.250 does with such a pair, read in its bytecode: a new foreign key reuses an
+      existing index only when it has exactly the key's columns (`AlterTableAddConstraint`'s
+      `canUseIndex`), so a key always has a graph-free index of its own; and the planner keeps the
+      first of two equal-cost indexes in declaration order (`Table.getBestPlanItem`). Declaring the
+      key after the graph's index is what makes that index serve; a twin declared after its key lost
+      the tie in a run. Step 35's comments credited the key with taking the index as its own, and
+      the four now say what holds.
+    - Measured, one recorded `mvn clean install -Plocal-db -T 1C` each on the 4-core, 15 GB sandbox,
+      against B8's baseline at `4c292e2b`, trunk moving between: the model's test phase 804 to 508 s,
+      the module 859 to 559 s, `generate-test-schemas` 415 to 318 s, the build 36:12 to 28:07.
+      The verification build after rebasing onto R876's staging work, unrecorded, took 32:12 with
+      the module at 11:05, so one run apiece puts the module's gain between three and five minutes.
+      Memory peaked at 9.9 GB during the model's tests and at 12.9 GB of 15 while graphitron, LSP,
+      MCP and roadmap-tool ran together, the window the heap budget of B8 takes up next.
 
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
