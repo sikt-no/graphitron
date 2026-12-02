@@ -1,13 +1,13 @@
 ---
 id: R1228
 title: "Generated code is emitted from the store, each emitter owning its query and its side of every seam"
-status: Spec
+status: Ready
 bucket: architecture
 priority: 1
 theme: model-cleanup
 depends-on: []
 created: 2026-12-01
-last-updated: 2026-12-01
+last-updated: 2026-12-02
 ---
 
 # Generated code is emitted from the store, each emitter owning its query and its side of every seam
@@ -682,3 +682,5 @@ All six findings taken.
 4. "A write payload's union carrier generates, and its document is a scenario again" is here, beside "A multi-row write returning a list emits a list".
 5. The three names were in the fixed-runtime and type-generator nodes rather than the connection branch, which round 1's response missed. `ConnectionResult` and `ConnectionFetcherClassGenerator` are gone from them; `ConnectionRuntime`'s units are now the units `ConnectionRuntimeClassGenerator` writes.
 6. R876's reference reads "A routine call is stated per occurrence, as a service call is, claimed by C", on one line.
+
+Round 3, 2026-12-02: sign off. The six round-2 findings hold as revised: the "Query.node and _entities resolve apart" branch is back in R876, no R876 node waits on this item, the three store facts have R876 nodes this item blocks on, the write payload carrier is here, the three missing class names are gone from the plan, and the routine-call reference resolves. Every quoted title resolves on one line in the item its prefix names. When the session finishing the Query.node branch lands its `QueryFetchers` node, it edits R876's "A node fetcher's root method reads its own query" rather than adding a duplicate.
