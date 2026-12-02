@@ -34,15 +34,55 @@ type Personbruker @node(typeId: "20022", keyColumns: ["subjekt_id"], resolvable:
 
 ## Plan
 
-To be worked out at Spec; the shape Alf set (2026-12-02):
+The shape Alf set (2026-12-02), and what is built for it.
 
-- **Left-hand side: what the target reads.** Each name is a value one of the target type's fields reads by name, such as the key column a `@nodeId(typeId:, keyColumns:)` field encodes; the target needs no `@table`. A field of the target that reads a name the mapping does not give has no value to be constructed from, and is refused.
-- **Right-hand side: the current context, as in any `argMapping`.** On a `@table` parent, the parent row's columns; under a service or record parent, what that context binds. The target's fields then read the constructed values as they would a row's columns: a `@nodeId(typeId:, keyColumns:)` field encodes its key columns' values with that `typeId`, a plain field takes its value as it is.
-- **No query.** The object is built from the parent's own select; the target needs no `@table`, and a `@table` it carries is not joined.
-- **Refusals** to state: a left name that is no field of the target; a right path that resolves to nothing in the context; a `@nodeId` field whose key columns are not all named; `@construct` beside `@reference` or `@splitQuery`.
-- **Capture and store** follow the `argMapping` pairs already captured (`graphitron_argmapping_pair` / `_step`), with the construct site as their consumer, and the emitter reads the construct's bindings from the store.
-- **The shorthand.** `@node(typeId:, keyColumns:, resolvable: false)` on a type with no `@table` states the stub's `id` field and its `@key(fields: "id", resolvable: false)` in one directive; whether to support it is open.
-- **Relation to R1220**, which encodes another subgraph's node id as a scalar `ID` from the row's columns: this builds the object instead, so the supergraph can resolve the owner's fields.
+### The mapping
+
+- **Left-hand side: what the target reads.** Each name is a value one of the target type's fields reads by name, such as a key column of a `@nodeId(typeId:, keyColumns:)` field. The target carries no `@table`.
+- **Right-hand side: the directive's default context, as in every `argMapping`.** An unqualified name is looked up in the directive's default context, and a qualified path names its context (Alf, 2026-12-02: "the bare name is an unqualified lookup from the default context which is the $source in this directive"). `@service` and `@routine` default to the field's arguments, which is why a bare name binds an argument there; `@construct` has no arguments to bind, so it defaults to `$source`: `tilordnet_subjekt_id` and `$source.tilordnet_subjekt_id` are the same path. On a `@table` parent, `$source` is the parent row's columns; under a record or service parent, what that context binds. The argmapping and directive reference pages state each directive's default context.
+- **Per site, not per type.** A mapping belongs to its `@construct` field. Two fields may construct one stub type with different mappings, and each site is checked against the target's fields on its own. A constructed type reached another way (a `@reference` to it, a root field) is judged by that path's own rules; nothing about it is decided by its constructions.
+
+### The target's fields under a construction
+
+- **R1220's refusal narrows.** `@nodeId(typeId:, keyColumns:)` on a type bound to no table is refused today (`NODE_ID_FOREIGN_NOT_ROW_FIELD`), and its `keyColumns` resolve against the type's `@table` into `graphitron_occurrence_foreign_node_id_column`, keyed by catalog column. Under a construction its `keyColumns` name the construct's left-hand names instead: the binding resolves each key column through the site's mapping to the `$source` column it reads, and that is the column the encoder reads, with its value type taken from that column. The refusal stays for a table-less type that is not constructed at the occurrence.
+- **Plain fields** read a constructed name as they would a row's column, with the same `@field(name:)` default.
+
+### Capture and store
+
+- `graphitron_ast_argmapping_pair_entry.target_kind` gains a value for a constructed name, beside `NAME` and `TENANT`, with the `@construct` application as the mapping's owner; `graphitron_argmapping_step` resolves the right-hand paths against `$source` as it does for `@routine`'s qualified paths.
+- The binding is stated per site: a sibling of `graphitron_occurrence_foreign_node_id_column` for a constructed key column, keyed by the occurrence, the target field and the key column position, holding the `$source` column it reads. No reader joins a constructed type to a table.
+
+### Emission
+
+- `ProjectionEmitter` projects the mapped `$source` columns into the parent's select, as it projects a parent's own columns today, and builds the constructed object from them; no query is added.
+- `NodeIdEncoderQuery` reads the constructed key column bindings beside R1220's, so a constructed `@nodeId` field encodes through the same per-(typeId, key shape) helper.
+- **Null:** the field is `null` where any mapped key column a non-null field needs is `null`, as R1220's encoder is `null` where any key column is.
+
+### Refusals, each a defect code with a fact document
+
+- a left-hand name no field of the target reads;
+- a right-hand path that resolves to nothing in the context;
+- a target field reading a name the site's mapping does not give;
+- `@construct` beside `@reference` or `@splitQuery`, or on a parent whose context has no `$source` columns.
+
+### Tests
+
+- a fact document per refusal, and a scenario (the Personbruker stub over `sak`) pinning the captured pairs, the per-site bindings and no defect;
+- an execution test on PostgreSQL: the stub's `id` equals the owner's encoding for the same key, `null` for a null key, and one value per row of a list without an extra query.
+
+### Documentation
+
+- a reference page `docs/manual/reference/directives/construct.adoc`;
+- `nodeId.adoc`: `keyColumns` under a construction name the construct's left-hand names;
+- `federation-keys.adoc`: a stub built by `@construct` instead of a view and a `@reference`.
+
+### Not delivered here
+
+The `@node(typeId:, keyColumns:, resolvable: false)` shorthand on a type with no `@table`, standing for the stub's `id` field and its `@key(fields: "id", resolvable: false)`. It stays open; Alf: "we might want to support".
+
+### Relation to R1220
+
+R1220 encodes another subgraph's node id as a scalar `ID` from the row's columns; this builds the object, so the supergraph can resolve the owner's fields.
 
 ## Reviewer findings
 
