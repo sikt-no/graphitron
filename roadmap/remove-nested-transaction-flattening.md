@@ -1,7 +1,7 @@
 ---
 id: R1233
 title: "Nested transactions on the owned path take a savepoint instead of joining the outermost one"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 1
 theme: runtime-connection
@@ -198,7 +198,7 @@ The `MutationScopeService` fixtures are renamed or re-documented to match: `nest
 
 ## Implementation notes
 
-Shipped at `2821be44e` (rebased onto trunk before the verification build; the SHA on trunk may differ). The plan above shipped as written, with four departures, each one a consequence of the plan rather than a redesign:
+Shipped at `4ed44915a`, with the test fix `368ae8842`. The plan above shipped as written, with four departures, each one a consequence of the plan rather than a redesign:
 
 * **`FailedField.nullField` removed.** The instrumentation's `FailedField` carried a flag that was `false` only on the `NestedScopeFailedException` arm. With that arm gone it was always `true`, so the flag and its constructor parameter go, and every failed field has its value dropped as before.
 * **`OwnedScopeSeamGuardTest` exempts `GraphitronTransactionProviderGenerator` beside `OwnedScope`.** `inTransaction`'s `dsl.transactionResult(body)` arm, which runs when no scope is open, is the seam's own implementation, so the guard allows the call to be spelled in those two files.
