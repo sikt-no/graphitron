@@ -1659,6 +1659,14 @@ ceiling, and it falls only when the rules above it are split, never by an except
   each split into a file per code or small family in its stage's folder, the ceiling lowered as each
   batch lands. A wide arm is narrowed before it is split off, since as a file of its own it pays the
   whole join search.
+  Status (2026-12-02, on hold behind staging): branch `claude/r876-rule-split` holds the first
+  batch, unbuilt and unpriced. The rules seven deep become files at most one UNION deep (families of
+  two arms, the arms wider than six left in a residual file keeping the rule's name, the macro
+  expansion's minted name arm two deep as its MIN spans its three arms) and the ceiling falls to six;
+  it builds on D's branch `d/defect-families`. A second commit makes the width gate measure every
+  arm of a union and every CTE's own blocks (58 rules wider than six, not the 46 the six-table section states). Before
+  it lands it is priced with D's cold-prepare probe against trunk: it adds about 45 statements a
+  capture, and a split that prices slower widens its families to two UNIONs or does not land.
 * **The other rules deeper than three are one file per arm** `open`. The 11 whose arms each state
   one kind of row, a reach round's starting sets or a binding's ways to its table among them, split
   per arm in their stage's folder.
