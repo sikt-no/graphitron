@@ -62,7 +62,6 @@ import static no.sikt.graphitron.model.catalog.SchemaCoordinateSyntax.typeCoordi
 import static org.jooq.impl.DSL.castNull;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.count;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.name;
@@ -100,8 +99,9 @@ import static org.jooq.impl.DSL.when;
  * slice of origins: each level is staged, the supertypes derived from the staged levels, the rows
  * the stages lack deleted leaf to root, and the stages merged root to leaf, so an unchanged
  * recapture writes no row of the family; see {@link #derive}'s schema step. The relations around it
- * still carry the reading that wrote them and are swept of any other instant. A relation whose
- * lifetime is a property of whatever pass runs around it cannot move to another pass.
+ * and the directive grain are staged the same way; only the entry defects the two stages raise
+ * still carry the reading that wrote them. A relation whose lifetime is a property of whatever pass
+ * runs around it cannot move to another pass.
  */
 public final class MacroExpansion {
 
@@ -112,10 +112,10 @@ public final class MacroExpansion {
     /**
      * Derives the graph's element anchors; see the class javadoc.
      *
-     * <p>{@code touchedAt} is the reading's own instant, stamped on every element row and the thing
-     * their sweep tells readings apart by; the relations {@code store} stages carry none. It is the caller's rather than this method's, on every
-     * gatherer's terms: two readings sharing one could not tell each other's rows apart, so what
-     * the second stopped finding would stay.
+     * <p>{@code touchedAt} is the reading's own instant, stamped on the entry defects this stage
+     * raises and the thing their sweep tells readings apart by; the relations it stages carry none.
+     * It is the caller's rather than this method's, on every gatherer's terms: two readings sharing
+     * one could not tell each other's rows apart, so what the second stopped finding would stay.
      */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         // The carriers first, since every minted arm and the authored fields read them.
@@ -215,7 +215,7 @@ public final class MacroExpansion {
      * nodes and the keys federation mints, which the minted applications render.
      */
     public static void directives(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        applications(dsl, graphName, touchedAt);
+        applications(dsl, graphName);
         EntryDefects.derive(dsl, graphName, touchedAt, EntryDefects.DIRECTIVE_APPLICATIONS);
     }
 
@@ -223,85 +223,82 @@ public final class MacroExpansion {
      * The directive grain: three sets, what a document states, what the configuration applies and
      * what a macro adds, unioned into the anchor and then their arguments the same way.
      *
-     * <p>Marked and swept: every row the reading derives is upserted with
-     * its instant, then the arguments and the applications carrying another instant go. An
-     * application the reading still derives keeps its row, and one removed from a coordinate that
-     * still stands leaves.
+     * <p>Staged, parent and child, the arguments keying into their application: both are staged from
+     * their sets, the arguments the stage lacks deleted before the applications it lacks, which take
+     * their arguments by cascade, and the applications merged before the arguments. An application
+     * the reading states again unchanged is not written, one whose origin or position changed is
+     * updated in place, nothing keying into it by either, and one removed from a coordinate that
+     * still stands leaves. This stage is the relations' one writer, so it prunes every row of the
+     * graph.
      */
-    private static void applications(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
+    private static void applications(DSLContext dsl, String graphName) {
         var t = GRAPHITRON_DIRECTIVE_APPLICATION;
         var authored = GRAPHITRON_DIRECTIVE_APPLICATION_AUTHORED;
         var configured = GRAPHITRON_DIRECTIVE_APPLICATION_CONFIGURED;
         var minted = GRAPHITRON_DIRECTIVE_APPLICATION_MINTED;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.ORIGIN,
-                t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TOUCHED_AT)
-            .select(dsl
-                .select(authored.GRAPH_NAME, authored.COORDINATE, authored.DIRECTIVE_NAME,
-                    authored.ORDINAL, authored.ORIGIN, authored.SOURCE_NAME, authored.SOURCE_LINE,
-                    authored.SOURCE_COLUMN, val(touchedAt))
-                .from(authored)
-                .where(authored.GRAPH_NAME.eq(graphName))
-                .unionAll(dsl
-                    .select(configured.GRAPH_NAME, configured.COORDINATE, configured.DIRECTIVE_NAME,
-                        configured.ORDINAL, configured.ORIGIN, configured.SOURCE_NAME,
-                        configured.SOURCE_LINE, configured.SOURCE_COLUMN, val(touchedAt))
-                    .from(configured)
-                    .where(configured.GRAPH_NAME.eq(graphName)))
-                .unionAll(dsl
-                    .select(minted.GRAPH_NAME, minted.COORDINATE, minted.DIRECTIVE_NAME,
-                        minted.ORDINAL, minted.ORIGIN, minted.SOURCE_NAME, minted.SOURCE_LINE,
-                        minted.SOURCE_COLUMN, val(touchedAt))
-                    .from(minted)
-                    .where(minted.GRAPH_NAME.eq(graphName))))
-            .onDuplicateKeyUpdate()
-            .set(t.ORIGIN, excluded(t.ORIGIN))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        RuleText.fill(dsl, t, APPLICATION_KEY, APPLICATION_COLUMNS, dsl
+            .select(authored.GRAPH_NAME, authored.COORDINATE, authored.DIRECTIVE_NAME,
+                authored.ORDINAL, authored.ORIGIN, authored.SOURCE_NAME, authored.SOURCE_LINE,
+                authored.SOURCE_COLUMN)
+            .from(authored)
+            .where(authored.GRAPH_NAME.eq(graphName))
+            .unionAll(dsl
+                .select(configured.GRAPH_NAME, configured.COORDINATE, configured.DIRECTIVE_NAME,
+                    configured.ORDINAL, configured.ORIGIN, configured.SOURCE_NAME,
+                    configured.SOURCE_LINE, configured.SOURCE_COLUMN)
+                .from(configured)
+                .where(configured.GRAPH_NAME.eq(graphName)))
+            .unionAll(dsl
+                .select(minted.GRAPH_NAME, minted.COORDINATE, minted.DIRECTIVE_NAME,
+                    minted.ORDINAL, minted.ORIGIN, minted.SOURCE_NAME, minted.SOURCE_LINE,
+                    minted.SOURCE_COLUMN)
+                .from(minted)
+                .where(minted.GRAPH_NAME.eq(graphName))));
         var a = GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
         var authoredArg = GRAPHITRON_DIRECTIVE_APPLICATION_ARG_AUTHORED;
         var configuredArg = GRAPHITRON_DIRECTIVE_APPLICATION_ARG_CONFIGURED;
         var mintedArg = GRAPHITRON_DIRECTIVE_APPLICATION_ARG_MINTED;
-        dsl.insertInto(a)
-            .columns(a.GRAPH_NAME, a.COORDINATE, a.DIRECTIVE_NAME, a.ORDINAL,
-                a.DIRECTIVE_ARGUMENT_NAME, a.VALUE_SDL, a.TOUCHED_AT)
-            .select(dsl
-                .select(authoredArg.GRAPH_NAME, authoredArg.COORDINATE, authoredArg.DIRECTIVE_NAME,
-                    authoredArg.ORDINAL, authoredArg.DIRECTIVE_ARGUMENT_NAME, authoredArg.VALUE_SDL,
-                    val(touchedAt))
-                .from(authoredArg)
-                .where(authoredArg.GRAPH_NAME.eq(graphName))
-                .unionAll(dsl
-                    .select(configuredArg.GRAPH_NAME, configuredArg.COORDINATE,
-                        configuredArg.DIRECTIVE_NAME, configuredArg.ORDINAL,
-                        configuredArg.DIRECTIVE_ARGUMENT_NAME, configuredArg.VALUE_SDL,
-                        val(touchedAt))
-                    .from(configuredArg)
-                    .where(configuredArg.GRAPH_NAME.eq(graphName)))
-                .unionAll(dsl
-                    .select(mintedArg.GRAPH_NAME, mintedArg.COORDINATE, mintedArg.DIRECTIVE_NAME,
-                        mintedArg.ORDINAL, mintedArg.DIRECTIVE_ARGUMENT_NAME, mintedArg.VALUE_SDL,
-                        val(touchedAt))
-                    .from(mintedArg)
-                    .where(mintedArg.GRAPH_NAME.eq(graphName))))
-            .onDuplicateKeyUpdate()
-            .set(a.VALUE_SDL, excluded(a.VALUE_SDL))
-            .set(a.TOUCHED_AT, excluded(a.TOUCHED_AT))
-            .execute();
-        // Arguments first: an application swept takes its arguments by cascade, but an argument
-        // removed from an application that stands has only its own stamp to go by.
-        dsl.deleteFrom(a)
-            .where(a.GRAPH_NAME.eq(graphName))
-            .and(a.TOUCHED_AT.ne(touchedAt))
-            .execute();
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graphName))
-            .and(t.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        RuleText.fill(dsl, a, APPLICATION_ARG_KEY, APPLICATION_ARG_COLUMNS, dsl
+            .select(authoredArg.GRAPH_NAME, authoredArg.COORDINATE, authoredArg.DIRECTIVE_NAME,
+                authoredArg.ORDINAL, authoredArg.DIRECTIVE_ARGUMENT_NAME, authoredArg.VALUE_SDL)
+            .from(authoredArg)
+            .where(authoredArg.GRAPH_NAME.eq(graphName))
+            .unionAll(dsl
+                .select(configuredArg.GRAPH_NAME, configuredArg.COORDINATE,
+                    configuredArg.DIRECTIVE_NAME, configuredArg.ORDINAL,
+                    configuredArg.DIRECTIVE_ARGUMENT_NAME, configuredArg.VALUE_SDL)
+                .from(configuredArg)
+                .where(configuredArg.GRAPH_NAME.eq(graphName)))
+            .unionAll(dsl
+                .select(mintedArg.GRAPH_NAME, mintedArg.COORDINATE, mintedArg.DIRECTIVE_NAME,
+                    mintedArg.ORDINAL, mintedArg.DIRECTIVE_ARGUMENT_NAME, mintedArg.VALUE_SDL)
+                .from(mintedArg)
+                .where(mintedArg.GRAPH_NAME.eq(graphName))));
+        RuleText.prune(dsl, a, APPLICATION_ARG_KEY, noCondition(), graphName);
+        RuleText.prune(dsl, t, APPLICATION_KEY, noCondition(), graphName);
+        RuleText.merge(dsl, t, APPLICATION_KEY, APPLICATION_KEY, APPLICATION_COLUMNS, graphName);
+        RuleText.merge(dsl, a, APPLICATION_ARG_KEY, APPLICATION_ARG_KEY, APPLICATION_ARG_COLUMNS, graphName);
     }
+
+    private static final List<Field<?>> APPLICATION_KEY = List.of(GRAPHITRON_DIRECTIVE_APPLICATION.GRAPH_NAME,
+        GRAPHITRON_DIRECTIVE_APPLICATION.COORDINATE, GRAPHITRON_DIRECTIVE_APPLICATION.DIRECTIVE_NAME,
+        GRAPHITRON_DIRECTIVE_APPLICATION.ORDINAL);
+
+    private static final List<Field<?>> APPLICATION_COLUMNS = List.of(GRAPHITRON_DIRECTIVE_APPLICATION.GRAPH_NAME,
+        GRAPHITRON_DIRECTIVE_APPLICATION.COORDINATE, GRAPHITRON_DIRECTIVE_APPLICATION.DIRECTIVE_NAME,
+        GRAPHITRON_DIRECTIVE_APPLICATION.ORDINAL, GRAPHITRON_DIRECTIVE_APPLICATION.ORIGIN,
+        GRAPHITRON_DIRECTIVE_APPLICATION.SOURCE_NAME, GRAPHITRON_DIRECTIVE_APPLICATION.SOURCE_LINE,
+        GRAPHITRON_DIRECTIVE_APPLICATION.SOURCE_COLUMN);
+
+    private static final List<Field<?>> APPLICATION_ARG_KEY = List.of(
+        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.GRAPH_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.COORDINATE,
+        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.ORDINAL,
+        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_ARGUMENT_NAME);
+
+    private static final List<Field<?>> APPLICATION_ARG_COLUMNS = List.of(
+        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.GRAPH_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.COORDINATE,
+        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.ORDINAL,
+        GRAPHITRON_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_ARGUMENT_NAME, GRAPHITRON_DIRECTIVE_APPLICATION_ARG.VALUE_SDL);
 
     /**
      * What the federation directives of the minted types are read from, stored rather than left as
@@ -364,8 +361,8 @@ public final class MacroExpansion {
      * application coining it, so the withholding is never silent. What each application would have
      * written is not copied: the candidate relations keep it, keyed by the carrier that coined each.
      *
-     * <p>Stored from its rule, marked and swept like the relations beside it, so a conflict an edit
-     * resolved stops being a row.
+     * <p>Stored from its rule, staged like the relations beside it, so a conflict an edit resolved
+     * stops being a row.
      */
     private static void conflicts(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         store(dsl, graphName, GRAPHITRON_MINTED_CONFLICT, "graphitron_minted_conflict_rule",

@@ -3630,7 +3630,6 @@ CREATE TABLE graphitron_directive_application (
   source_name    VARCHAR,
   source_line    INT,
   source_column  INT,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
   FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_element (graph_name, coordinate)
     ON DELETE CASCADE,
@@ -3639,7 +3638,7 @@ CREATE TABLE graphitron_directive_application (
   -- graphql_directive_application, where every application has one.
   CHECK ((origin = 'AUTHORED') = (source_name IS NOT NULL))
 );
-COMMENT ON TABLE graphitron_directive_application IS 'Every directive application the generator emits, the author''s and the ones macro expansion minted, at the coordinate it is applied to: one row per application. For example the @key(fields: "id") federation synthesises for a node type sits here beside the @table its author wrote on it, at the same grain and answering the same questions.';
+COMMENT ON TABLE graphitron_directive_application IS 'Every directive application the generator emits, the author''s, the ones the configuration applies and the ones macro expansion minted, at the coordinate it is applied to: one row per application. For example the @key(fields: "id") federation synthesises for a node type sits here beside the @table its author wrote on it, at the same grain and answering the same questions.';
 COMMENT ON COLUMN graphitron_directive_application.graph_name IS 'the owning graph''s partition, carried from whichever set supplied the row';
 COMMENT ON COLUMN graphitron_directive_application.coordinate IS 'the coordinate the application sits on, as graphitron_element spells it; a reference into that relation, so an element the reading stopped emitting takes its applications with it';
 COMMENT ON COLUMN graphitron_directive_application.directive_name IS 'the applied directive''s name, without the leading @';
@@ -3648,7 +3647,6 @@ COMMENT ON COLUMN graphitron_directive_application.origin IS 'which set supplied
 COMMENT ON COLUMN graphitron_directive_application.source_name IS 'the file an authored application was written in; NULL on the others, which no document states';
 COMMENT ON COLUMN graphitron_directive_application.source_line IS 'source line of the at sign, 1-based; NULL where the application is not authored';
 COMMENT ON COLUMN graphitron_directive_application.source_column IS 'source column of the same; NULL where the application is not authored';
-COMMENT ON COLUMN graphitron_directive_application.touched_at IS 'when the reading that last wrote this row ran. Swept per graph after the reading upserts, so an application the reading stopped deriving leaves and the rest keep their rows; an element that went takes its applications with it through the cascade';
 
 CREATE TABLE graphitron_directive_application_arg (
   graph_name              VARCHAR NOT NULL,
@@ -3657,7 +3655,6 @@ CREATE TABLE graphitron_directive_application_arg (
   ordinal                 INT     NOT NULL,
   directive_argument_name VARCHAR NOT NULL,
   value_sdl               VARCHAR NOT NULL,
-  touched_at              TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, directive_argument_name),
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal)
     REFERENCES graphitron_directive_application (graph_name, coordinate, directive_name, ordinal)
@@ -3669,8 +3666,7 @@ COMMENT ON COLUMN graphitron_directive_application_arg.coordinate IS 'the owning
 COMMENT ON COLUMN graphitron_directive_application_arg.directive_name IS 'the owning application''s directive name, the third';
 COMMENT ON COLUMN graphitron_directive_application_arg.ordinal IS 'the owning application''s ordinal, the fourth; with the three above, a reference into graphitron_directive_application';
 COMMENT ON COLUMN graphitron_directive_application_arg.directive_argument_name IS 'the definition''s formal argument this value binds, and the rest of the grain';
-COMMENT ON COLUMN graphitron_directive_application_arg.value_sdl IS 'the value as SDL: as written on an authored application, and as the macro states it on a minted one, so a reader renders both the same way';
-COMMENT ON COLUMN graphitron_directive_application_arg.touched_at IS 'when the reading that last wrote this row ran, swept per graph like the application''s own, so an argument removed from an application that still stands leaves';
+COMMENT ON COLUMN graphitron_directive_application_arg.value_sdl IS 'the value as SDL: as written on an authored application, and as the configuration or the macro states it on the others, so a reader renders every origin the same way';
 
 -- ==== Macro synthesis provenance ==================================================
 -- What macro expansion mints is stated by views and anchored by MacroExpansion, beside the authored
@@ -15786,7 +15782,7 @@ INSERT INTO meta_grain VALUES
    'one enum value coordinate the generator emits in one graph',
    'graph_name, type_name, value_name', 'sdl'),
   ('expanded-directive-application',
-   'one directive application the generator emits at one coordinate in one graph, whether an author wrote it or macro expansion minted it',
+   'one directive application the generator emits at one coordinate in one graph, whether an author wrote it, the configuration applied it or macro expansion minted it',
    'graph_name, coordinate, directive_name, ordinal', 'sdl'),
   ('graph-source-input',
    'one schema file one graph reads, with what its recipe entry configures for it',
@@ -17740,9 +17736,9 @@ INSERT INTO meta_relation VALUES
    'For example a file matched by an entry configured with tag stable is one row carrying stable, and a file matched by an untagged entry is a row carrying none.',
    'The configuration''s tags and notes reached the schema the run emits and no relation said which element they reached, so a store-sourced reader dropped them: the tag a carrier takes from its file never reached the type it coined. The recipe entry''s own row cannot answer it, a pattern entry matching many files and the match being made only where the files are read; so it is recorded there, at the file grain the elements already carry. A store_ relation because it is configuration rather than a reading of the file: a store_graph_schema_input entry, matched to a file the graph claims in store_graph_source.'),
   ('graphitron_directive_application', 'expanded-directive-application', 'graphitron',
-   'Every directive application the generator emits, the author''s and the ones macro expansion minted, at the coordinate it is applied to: one row per application.',
+   'Every directive application the generator emits, the author''s, the ones the configuration applies and the ones macro expansion minted, at the coordinate it is applied to: one row per application.',
    'For example the @key(fields: "id") federation synthesises for a node type sits here beside the @table its author wrote on it, at the same grain and answering the same questions.',
-   'The directive grain of the emitted population, which the anchors lacked: a macro that applies a directive rather than minting an element had nowhere to put it, so the federation key rule stayed a view outside the anchor and the renderer patched it in. Three sets, told apart by origin: what a document states, carried across from graphql_directive_application, what the configuration applies to what a document declares, and what a macro adds. Marked and swept by the reading after the element sweep, as the element anchors are, so an application the reading still derives keeps its row.'),
+   'The directive grain of the emitted population, which the anchors lacked: a macro that applies a directive rather than minting an element had nowhere to put it, so the federation key rule stayed a view outside the anchor and the renderer patched it in. Three sets, told apart by origin: what a document states, carried across from graphql_directive_application, what the configuration applies to what a document declares, and what a macro adds. Staged by the reading after the element family, as the element anchors are, so an application the reading states again unchanged is not written.'),
   ('graphitron_directive_application_arg', 'expanded-directive-application-argument', 'graphitron',
    'One argument of an application graphitron_directive_application holds: the application''s own key and the formal argument the value binds.',
    'For example the fields: "id" of a synthesised @key is one row, its value the literal an author would have typed.',

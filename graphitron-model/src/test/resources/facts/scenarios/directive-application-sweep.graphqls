@@ -6,14 +6,14 @@ extend schema @withFacts(docs: [
   {path: "shapes/directive-application-sweep/a-t0", as: "directive-application-sweep.a"}])
 
 extend schema @assertContains(relation: "graphitron_directive_application", rows: """
-  coordinate, directive_name, origin,   touched_at
-  Film.title, deprecated,     AUTHORED, 1000000000
-  Film.year,  deprecated,     AUTHORED, 1000000000
+  coordinate, directive_name, origin,   source_line
+  Film.title, deprecated,     AUTHORED, 5
+  Film.year,  deprecated,     AUTHORED, 6
   """)
 
 extend schema @assertContains(relation: "graphitron_directive_application_arg", rows: """
-  coordinate, directive_name, directive_argument_name, touched_at
-  Film.title, deprecated,     reason,                  1000000000
+  coordinate, directive_name, directive_argument_name
+  Film.title, deprecated,     reason
   """)
 
 extend schema @tick(ms: 60000)
@@ -22,8 +22,8 @@ extend schema @withFacts(docs: [
   {path: "shapes/directive-application-sweep/a-t60", as: "directive-application-sweep.a"}])
 
 extend schema @assertContains(relation: "graphitron_directive_application", rows: """
-  coordinate, directive_name, origin,   touched_at
-  Film.title, deprecated,     AUTHORED, 1000000060
+  coordinate, directive_name, origin,   source_line
+  Film.title, deprecated,     AUTHORED, 6
   """)
 
 extend schema @assertAbsent(relation: "graphitron_directive_application", rows: """
