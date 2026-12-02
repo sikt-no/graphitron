@@ -89,6 +89,16 @@ public final class OrderMethodEmitter {
         return Character.toLowerCase(choice.charAt(0)) + choice.substring(1, dot) + "$" + choice.substring(dot + 1);
     }
 
+    /**
+     * What an order's method returns: the {@link OrderedEmitter} carrier of its arity, typed by the
+     * column each key sorts by, its written keys' and then its completion's, in order. A caller holding
+     * the method's result declares it as this.
+     */
+    public static TypeName returnType(String utilPackage, List<ColumnRef> columns) {
+        return ParameterizedTypeName.get(OrderedEmitter.carrier(utilPackage, columns.size()),
+            columns.stream().map(column -> CatalogRefs.columnType(column).box()).toArray(TypeName[]::new));
+    }
+
     /** How many keys an order sorts by, its written keys and its completion. */
     public static int arity(Order order) {
         return order.keys().size() + order.completion().size();
@@ -137,21 +147,21 @@ public final class OrderMethodEmitter {
             throw new IllegalStateException("Graphitron generator bug (order method): " + order.choice() + " sorts by "
                 + arity + " keys; jOOQ types a seek over at most " + OrderedEmitter.MAX_ARITY);
         }
-        var types = new ArrayList<TypeName>();
+        var columns = new ArrayList<ColumnRef>();
         var terms = new ArrayList<CodeBlock>();
         for (var key : order.keys()) {
-            types.add(CatalogRefs.columnType(key.column()).box());
+            columns.add(key.column());
             terms.add(term(read(key), key.nullable(), directed ? null : key.direction()));
         }
         for (var column : order.completion()) {
-            types.add(CatalogRefs.columnType(column).box());
+            columns.add(column);
             terms.add(term(CodeBlock.of("$L.$L", TABLE, column.javaName()), false,
                 directed ? null : order.completionDirection()));
         }
         var carrier = OrderedEmitter.carrier(utilPackage, arity);
         var method = MethodSpec.methodBuilder(methodName(order.kind(), order.choice()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(ParameterizedTypeName.get(carrier, types.toArray(TypeName[]::new)))
+            .returns(returnType(utilPackage, columns))
             .addParameter(CatalogRefs.tableClass(order.table()), TABLE);
         if (directed) {
             method.addParameter(SORT_ORDER, "dir");

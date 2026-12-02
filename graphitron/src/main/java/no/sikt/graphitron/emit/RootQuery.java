@@ -163,7 +163,8 @@ public final class RootQuery {
      * rows and their table, whether it reads a list, its order's keys in sequence, the row key
      * completing them, the condition method its table has, {@code null} where it has none, the keys a
      * lookup narrows its rows by in key order, none for a plain read, and the {@code @orderBy} choice a
-     * client picks its order by, {@code null} where it picks none, and for a connection the page it
+     * client picks its order by, {@code null} where it picks none, {@code defaultOrder} the order it is
+     * read in where the client picks none, {@code null} where it states none, and for a connection the page it
      * serves where the client asks for none, {@code null} for a list or a record. A lookup's list
      * follows its keys rather than an order, so it states neither; a list with a choice reads the
      * default order where the client picks none. {@code routine} is the routine whose result its
@@ -173,7 +174,8 @@ public final class RootQuery {
      * session, its {@code $project} then taking the executing {@code DSLContext}.
      */
     public record Emitted(String coordinate, String parentType, String fieldName, String returnType,
-                          TableRef table, boolean list, List<Key> order, Signature condition,
+                          TableRef table, boolean list, List<Key> order, DefaultOrder defaultOrder,
+                          Signature condition,
                           List<LookupArg> keys, Choice choice, Integer pageSize, Discriminated discriminated,
                           List<Facet> facets, Routine routine, ConnectionQuery.Outcome connection,
                           boolean projectionTakesSession)
@@ -419,6 +421,19 @@ public final class RootQuery {
         }
     }
 
+    /**
+     * The order a root list is read in where the client picks none, as {@code graphitron_order} keys it:
+     * its kind and name, which name its method, and the table it is read against, which names the unit
+     * holding the method ({@link OrderMethodEmitter#className}).
+     */
+    public record DefaultOrder(String kind, String choice, TableRef table) {
+        public DefaultOrder {
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(choice, "choice");
+            Objects.requireNonNull(table, "table");
+        }
+    }
+
     /** One key of an order: the column, whether it holds nulls, its direction and its collation. */
     public record Key(ColumnRef column, boolean nullable, String direction, String collation, Derived derived) {
         /** A key reading a column of the list's own table. */
@@ -574,7 +589,8 @@ public final class RootQuery {
             .orderBy(p.COORDINATE)
             .fetch();
 
-        var orders = orders(store);
+        var defaults = new LinkedHashMap<String, DefaultOrder>();
+        var orders = orders(store, defaults);
         var signatures = signatures(store);
         var lookups = lookups(store);
         var facets = facets(store);
@@ -681,6 +697,7 @@ public final class RootQuery {
             }
             out.put(at.coordinate(), new Emitted(at.coordinate(), at.parentType(), at.fieldName(), at.returnType(),
                 table, list, list && !lookup ? orders.getOrDefault(at.coordinate(), List.of()) : List.of(),
+                list && !lookup ? defaults.get(at.coordinate()) : null,
                 signature, lookup ? lookups.get(at.coordinate()) : List.of(),
                 // A lookup has no order of its own: its list follows its keys.
                 lookup ? null : choices.get(at.coordinate()),
@@ -1805,9 +1822,10 @@ public final class RootQuery {
 
     /**
      * Each root list's default order: its written keys in sequence, then the row-key columns the store
-     * completes it with. A completing column identifies the row, so it sorts no nulls apart.
+     * completes it with. A completing column identifies the row, so it sorts no nulls apart. Into
+     * {@code defaults} goes each root's default order as {@code graphitron_order} keys it.
      */
-    private static Map<String, List<Key>> orders(StoreHandle store) {
+    private static Map<String, List<Key>> orders(StoreHandle store, Map<String, DefaultOrder> defaults) {
         var od = GRAPHITRON_OCCURRENCE_ORDER;
         var sk = GRAPHITRON_ORDER_SORT_KEY;
         var kc = GRAPHITRON_ORDER_SORT_KEY_COLUMN;
@@ -1818,7 +1836,8 @@ public final class RootQuery {
         var hops = sortKeyHops(store);
         store.dsl()
             .select(od.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, c.NULLABLE,
-                sk.DIRECTION, sk.COLLATION, sk.KIND, sk.CHOICE, sk.POSITION)
+                sk.DIRECTION, sk.COLLATION, sk.KIND, sk.CHOICE, sk.POSITION, od.ORDER_KIND, od.READ_SOURCE_NAME,
+                od.READ_SCHEMA, od.READ_TABLE)
             .from(od)
             .join(p).on(p.GRAPH_NAME.eq(od.GRAPH_NAME), p.COORDINATE.eq(od.COORDINATE), p.START.eq("ROOT"))
             .join(sk).on(sk.GRAPH_NAME.eq(od.GRAPH_NAME), sk.ORDER_KIND.eq(od.ORDER_KIND), sk.CHOICE.eq(od.ORDER_CHOICE), sk.READ_SOURCE_NAME.eq(od.READ_SOURCE_NAME), sk.READ_SCHEMA.eq(od.READ_SCHEMA), sk.READ_TABLE.eq(od.READ_TABLE))
@@ -1827,10 +1846,18 @@ public final class RootQuery {
                 c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
             .where(od.GRAPH_NAME.eq(store.graphName()), od.KIND.eq("DEFAULT"))
             .orderBy(od.COORDINATE, sk.POSITION)
-            .forEach(row -> out.computeIfAbsent(row.value1(), k -> new ArrayList<>()).add(keyOf(
-                row.value2() == null ? null : new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5()),
-                Boolean.TRUE.equals(row.value6()), row.value7(), row.value8(), row.value9(),
-                List.of(row.value1(), row.value10(), row.value11()), hops)));
+            .forEach(row -> {
+                out.computeIfAbsent(row.value1(), k -> new ArrayList<>()).add(keyOf(
+                    row.value2() == null ? null : new ColumnRef(row.value2(), row.value3(), row.value4(), row.value5()),
+                    Boolean.TRUE.equals(row.value6()), row.value7(), row.value8(), row.value9(),
+                    List.of(row.value1(), row.value10(), row.value11()), hops));
+                if (!defaults.containsKey(row.value1())) {
+                    var table = tableRef(store, row.value13(), row.value14(), row.value15());
+                    if (table != null) {
+                        defaults.put(row.value1(), new DefaultOrder(row.value12(), row.value10(), table));
+                    }
+                }
+            });
         store.dsl()
             .select(od.COORDINATE, c.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE, sc.DIRECTION)
             .from(od)

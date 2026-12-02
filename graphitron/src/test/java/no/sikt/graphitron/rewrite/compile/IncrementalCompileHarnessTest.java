@@ -85,6 +85,10 @@ class IncrementalCompileHarnessTest {
      * <p>Corpus extension: {@code Film.textRating: TextRating} reads a varchar column through the
      * enum's {@code knownOrNull} helper, so {@code FilmFetchers} references {@code TextRatingType};
      * leg 2 holds the graph's leaf-derived edge for it against the emitted source.
+     *
+     * <p>Corpus extension: {@code Query.filmList} is a root list read in its default order, so
+     * {@code QueryFetchers} calls the order's method on {@code FilmOrders} and orders by the
+     * {@code Ordered} carrier it returns; the oracle holds those edges and the order units' own.
      */
     private static final String SCHEMA = """
         interface Node { id: ID! }
@@ -92,6 +96,7 @@ class IncrementalCompileHarnessTest {
         type Query {
           film: Film
           films: [Film!]! @asConnection
+          filmList: [Film!]!
           node(id: ID!): Node
         }
 
@@ -132,6 +137,7 @@ class IncrementalCompileHarnessTest {
         type Query {
           film: Film
           films: [Film!]! @asConnection
+          filmList: [Film!]!
           node(id: ID!): Node
         }
 

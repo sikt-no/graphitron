@@ -671,7 +671,8 @@ public final class PlanCompileGraph {
          * The roots the store reads whole, which launch through no row: the parent's fetchers class
          * calls its type's projection unit, its condition's glue unit, the {@code OrderByResult} carrier
          * where a choice orders it, for a connection the helper and the connection classes, and for a
-         * lookup whose keys carry a node id the encoder that decodes it. A lookup's key rows coerce
+         * lookup whose keys carry a node id the encoder that decodes it, and for a list in its default order
+         * the orders unit holding that order's method and the carrier it returns. A lookup's key rows coerce
          * through {@code ColumnValues} and refuse an id with the client exception, both frozen
          * scaffolds every fetchers class already reaches.
          */
@@ -696,6 +697,11 @@ public final class PlanCompileGraph {
                 if (root.pageSize() != null) {
                     precise(owner, require(GlobalUnitKind.CONNECTION_HELPER));
                     refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
+                }
+                // A list in its default order calls the order's method and orders by the carrier it returns.
+                if (no.sikt.graphitron.emit.RootReadEmitter.callsOrderMethod(root)) {
+                    precise(owner, units.orders(root.defaultOrder().table()));
+                    precise(owner, units.ordered());
                 }
                 if (no.sikt.graphitron.emit.RootReadEmitter.decodesNodeId(root)) {
                     precise(owner, require(GlobalUnitKind.NODE_ID_ENCODER));

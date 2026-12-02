@@ -67,7 +67,7 @@ public final class RootReadEmitter {
     /** The locals a body declares itself, which no parameter's local may take. */
     private static final Set<String> TAKEN = Set.of("dsl", "env", "condition", "orderBy", "ordering", "extraFields",
         "first", "last", "after", "before", "page", "result", "pageCondition", "selectFields", "n", "rows", "i",
-        "input", "flat", "out", "r", "idx");
+        "input", "flat", "out", "r", "idx", "ordered");
 
     private RootReadEmitter() {}
 
@@ -105,6 +105,16 @@ public final class RootReadEmitter {
     public static boolean renders(Emitted root) {
         return root.discriminated() == null && root.facets().isEmpty()
             && (root.keys().isEmpty() || root.pageSize() == null);
+    }
+
+    /**
+     * Whether {@code root}'s body orders its rows by calling its default order's method on the order's
+     * {@code <Table>Orders} unit ({@link OrderMethodEmitter}): a list this emitter renders, read in its
+     * fixed default order, with no {@code @orderBy} choice and no connection page.
+     */
+    public static boolean callsOrderMethod(Emitted root) {
+        return renders(root) && root.list() && root.keys().isEmpty() && root.choice() == null
+            && root.pageSize() == null && !root.order().isEmpty();
     }
 
     /**
@@ -232,7 +242,8 @@ public final class RootReadEmitter {
     /**
      * The {@code orderBy} local, and for a page the {@code extraFields} its cursor reads: the order the
      * request's argument chooses, or the default, from the root's {@code @orderBy} helper, else the root's
-     * own order, each derived key numbered among the order's derived keys as the helper numbers them.
+     * own order: for a list the sort fields its order's method returns, for a page each key in turn, each
+     * derived key numbered among the order's derived keys as the helper numbers them.
      */
     private static CodeBlock order(Emitted root, Names names, String table, boolean page) {
         var code = CodeBlock.builder();
@@ -245,16 +256,41 @@ public final class RootReadEmitter {
             code.addStatement("$T orderBy = ordering.sortFields()", SORT_FIELD_LIST);
             return code.addStatement("$T extraFields = ordering.columns()", FIELD_LIST).build();
         }
-        code.addStatement("$T orderBy = $T.of($L)", SORT_FIELD_LIST, LIST, sortParts(root.order(), table));
-        if (page) {
-            var columns = new ArrayList<CodeBlock>();
-            int ordinal = 0;
-            for (var key : root.order()) {
-                columns.add(OrderKeys.cursorColumn(key, table, key.derived() == null ? -1 : ordinal++));
-            }
-            code.addStatement("$T extraFields = $T.of($L)", FIELD_LIST, LIST, CodeBlock.join(columns, ", "));
+        if (!page) {
+            return defaultOrder(root, names, table);
         }
+        code.addStatement("$T orderBy = $T.of($L)", SORT_FIELD_LIST, LIST, sortParts(root.order(), table));
+        var columns = new ArrayList<CodeBlock>();
+        int ordinal = 0;
+        for (var key : root.order()) {
+            columns.add(OrderKeys.cursorColumn(key, table, key.derived() == null ? -1 : ordinal++));
+        }
+        code.addStatement("$T extraFields = $T.of($L)", FIELD_LIST, LIST, CodeBlock.join(columns, ", "));
         return code.build();
+    }
+
+    /**
+     * The {@code orderBy} local of a list read in its default order: the sort fields its order's method
+     * returns over {@code table}, each of the order's keys and then its completion.
+     */
+    private static CodeBlock defaultOrder(Emitted root, Names names, String table) {
+        var order = root.defaultOrder();
+        if (order == null) {
+            throw new IllegalStateException("Graphitron generator bug (root read): the store states " + root.coordinate()
+                + " a list read in an order of " + root.order().size() + " keys and no default order it is read in");
+        }
+        var fields = new ArrayList<CodeBlock>();
+        for (int i = 1; i <= root.order().size(); i++) {
+            fields.add(CodeBlock.of("ordered.s$L()", i));
+        }
+        var carrier = OrderMethodEmitter.returnType(names.outputPackage() + ".util",
+            root.order().stream().map(Key::column).toList());
+        return CodeBlock.builder()
+            .addStatement("$T ordered = $T.$L($L)", carrier,
+                OrderMethodEmitter.className(names.outputPackage(), order.table()),
+                OrderMethodEmitter.methodName(order.kind(), order.choice()), table)
+            .addStatement("$T orderBy = $T.of($L)", SORT_FIELD_LIST, LIST, CodeBlock.join(fields, ", "))
+            .build();
     }
 
     /**
