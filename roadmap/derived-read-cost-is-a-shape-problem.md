@@ -71,7 +71,8 @@ restated here; the history and `## Retired vocabulary` keep it.
 **The emission destination is R1228's** (2026-12-01). That a table-bound read and a `@service`
 field are generated from the store alone, the critical path to it and the emitter branches moved
 to R1228, to be worked there by one session with a handful of sub-agents. This graph keeps the
-store facts those nodes wait on; an R1228 node waiting on one names it as R876's "<title>".
+store's refactoring and performance work; R1228 adds the store facts its emitters need itself (Alf,
+2026-12-02), and an R1228 node waiting on a node here names it as R876's "<title>".
 
 **Flips in flight.** Each place where an old and a new statement of one fact both run today, and
 the node that ends it. No node adds in an area with an open subtract here unless it is that
@@ -1267,43 +1268,6 @@ before `generate` does.
     erased coercing apart from the other silences, so the erased-coercing rule reads the store.
 * **`validate` reads its verdict from the store** `blocked`, on "Each rule the walk enforces is a located defect" and "What the model admits the emitters follow". Node-id decode coverage is restated over store facts or goes, and
   `GraphQLRewriteGenerator.validate` and the `VALIDATE` projection go.
-
-### What the emitters render from is stated `open`
-
-The store facts R1228's emitters render from, each beside the subject it is a fact of, so an
-emitter reads it with its own query rather than deciding it (Alf, 2026-12-02: "I consider an sql
-query a private thing and each emitter should have its own").
-
-* **A table's generated path class is captured** `open`. The consumer's `GeneratorStrategy` names each
-  table's path class and its path methods, so they are captured rather than spelled from a formula;
-  which family holds them is open for Alf and Filip.
-* **Whether the entity dispatch and the node fetcher are emitted is stated once** `open`. The plan, the
-  schema class and the facade each decide it from the walk today; one stated fact, which each reads.
-* **A read across a tenant's tables and global ones is decided in the store** `open`. Whether such a read
-  is routed, read on one connection or refused is open; the multi-tenant example's `filmHoldings` is the
-  case, held back as `TENANTED` until it is stated.
-* **What a callee needs beside its subject is stated on its subject's relation** `open`. Whether a
-  projection unit, a condition or a body takes the session, the request's context or a table is a
-  fact beside its subject, as `takes_session` and `takes_context` are on a condition: so
-  `RootQuery.Emitted.projectionTakesSession` becomes a read of `graphitron_tabletype_session`, and
-  the walk's `ConditionGlueCall`, which decides a condition call's `env` from `WhereFilter` and never
-  passes `dsl` while the method it calls reads the stored signature, reads the stored signature too.
-* **A connection's default page size is stated** `open`. The page a connection serves where the
-  client asks for none, the carrier's `defaultFirstValue` or the unauthored default under
-  `<maxAllowedPageSize>`, is restated from `PaginationResolver` and computed twice in
-  `RootQuery.read`; with each root emitter reading its own, it is a fact several readers need, so it
-  moves into the model as a relation they each read.
-* **An enum's runtime value is stated by coordinate** `open`. It reads `graphitron_ast_enum_entry`,
-  the store's only typed copy of an enum's `@enum` reference.
-* **A scalar's resolution is stated** `open`.
-* **A discriminated interface's type resolver is stated** `open`. It reads
-  `graphitron_ast_discriminate_entry` and `graphitron_ast_discriminator_entry`.
-* **The `@error` handlers are stated** `open`.
-* **Each field's wiring is stated** `open`. The cases `FetcherEmitter.bind` switches on, read with
-  the families of R1228's "`TypeFetcherGenerator` reads the store, one family of field at a time".
-* **The undecided fact documents are sorted** `open`. Each document under `undecided` becomes a
-  scenario or states the defect it trips over, and the folder is gone; the ones the walk refuses with
-  nothing stored wait on R876's "Each rule the walk enforces is a located defect".
 
 ### What `generate` reads is stated in the store `open`
 

@@ -33,8 +33,9 @@ finds:
 
 Spun off from R876 on 2026-12-01 (Alf: "We'll take the entire emitter part of R876 and extract it to a
 spin off that we work on focused with a handful of sub agents."). R876's emission destination, its
-critical path and its emitter branches moved here verbatim; R876 keeps the store facts they wait on,
-named here as R876's "<title>".
+critical path and its emitter branches moved here verbatim. R876 keeps the store's refactoring and
+performance work, and this item adds the store facts its emitters need (Alf, 2026-12-02); a node
+here waiting on R876 names it as R876's "<title>".
 
 ## The plan, as a Mikado graph
 
@@ -106,7 +107,7 @@ ends, and a condition's signature the only one the store states. Every seam but 
 has a subject the store already keys: a fetcher its field (`graphitron_fetcher`), a body its
 producer occurrence, a projection unit its table-bound type (`graphitron_tabletype_session`), a
 condition its occurrence and table (`graphitron_occurrence_condition_signature`), an order its
-`@order` on its table. What a callee needs beside its subject is stated there too, R876's "What a callee needs beside its subject is stated on its subject's relation".
+`@order` on its table. What a callee needs beside its subject is stated there too, "What a callee needs beside its subject is stated on its subject's relation".
 
 * **A seam is named once, from its subject, the same way at both ends** `open`. Today a fetcher's
   method is `field.name()` in three emitters, `<TypeName>Type` is concatenated at both ends,
@@ -136,6 +137,46 @@ condition its occurrence and table (`graphitron_occurrence_condition_signature`)
 * **The first seam stated this way is the order method's** `blocked`, on "An order is one emitted method, called by the root's helper and by a child's query". Its subject is the
   `@order` on its table, and the store's root helper and child multisets call it by the name its
   subject gives it.
+
+### What the emitters render from is stated `open`
+
+The store facts this item's emitters render from, each beside the subject it is a fact of, so an
+emitter reads it with its own query rather than deciding it. This item adds the facts it needs
+(Alf, 2026-12-02: "We're allowed to make changes to the store, so if we need a column on
+graphitron_order then we add it. What R876 owns is the store refactoring and performance work
+etc."), each by the modeling discipline, and an emitter's SQL stays its own (Alf, 2026-12-02: "I
+consider an sql query a private thing and each emitter should have its own").
+
+* **A table's generated path class is captured** `open`. The consumer's `GeneratorStrategy` names each
+  table's path class and its path methods, so they are captured rather than spelled from a formula;
+  which family holds them is open for Alf and Filip.
+* **Whether the entity dispatch and the node fetcher are emitted is stated once** `open`. The plan, the
+  schema class and the facade each decide it from the walk today; one stated fact, which each reads.
+* **A read across a tenant's tables and global ones is decided in the store** `open`. Whether such a read
+  is routed, read on one connection or refused is open; the multi-tenant example's `filmHoldings` is the
+  case, held back as `TENANTED` until it is stated.
+* **What a callee needs beside its subject is stated on its subject's relation** `open`. Whether a
+  projection unit, a condition or a body takes the session, the request's context or a table is a
+  fact beside its subject, as `takes_session` and `takes_context` are on a condition: so
+  `RootQuery.Emitted.projectionTakesSession` becomes a read of `graphitron_tabletype_session`, and
+  the walk's `ConditionGlueCall`, which decides a condition call's `env` from `WhereFilter` and never
+  passes `dsl` while the method it calls reads the stored signature, reads the stored signature too.
+* **A connection's default page size is stated** `open`. The page a connection serves where the
+  client asks for none, the carrier's `defaultFirstValue` or the unauthored default under
+  `<maxAllowedPageSize>`, is restated from `PaginationResolver` and computed twice in
+  `RootQuery.read`; with each root emitter reading its own, it is a fact several readers need, so it
+  moves into the model as a relation they each read.
+* **An enum's runtime value is stated by coordinate** `open`. It reads `graphitron_ast_enum_entry`,
+  the store's only typed copy of an enum's `@enum` reference.
+* **A scalar's resolution is stated** `open`.
+* **A discriminated interface's type resolver is stated** `open`. It reads
+  `graphitron_ast_discriminate_entry` and `graphitron_ast_discriminator_entry`.
+* **The `@error` handlers are stated** `open`.
+* **Each field's wiring is stated** `open`. The cases `FetcherEmitter.bind` switches on, read with
+  the families of R1228's "`TypeFetcherGenerator` reads the store, one family of field at a time".
+* **The undecided fact documents are sorted** `open`. Each document under `undecided` becomes a
+  scenario or states the defect it trips over, and the folder is gone; the ones the walk refuses with
+  nothing stored wait on R876's "Each rule the walk enforces is a located defect".
 
 ### The table-bound read is emitted from the store `open`
 
@@ -273,7 +314,7 @@ condition its occurrence and table (`graphitron_occurrence_condition_signature`)
     `@order` takes no `method:` key (Alf, 2026-11-27), so each position's type is its column's, and
     `ORDER_POSITIONS_DISAGREE` already refuses participants whose keys differ in count or, at a
     position, in SQL or bound Java type.
-  * **A path key joins through the generated path class** `blocked`, on R876's "A table's generated path class is captured". An order method reads a key down
+  * **A path key joins through the generated path class** `blocked`, on "A table's generated path class is captured". An order method reads a key down
     a path as a correlated scalar subquery over its hops, a probe per sorted row at a root. jOOQ
     renders the same key as a join when it is read off the generated path class
     (`new LanguagePath(film, Keys.FILM_ORIGINAL_LANGUAGE_ID_FKEY, null).NAME`), which the spike showed
@@ -356,7 +397,7 @@ condition its occurrence and table (`graphitron_occurrence_condition_signature`)
     * **A type named like a root that the schema does not bind generates as an ordinary type** `open`. With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
     * **A root routine read as a connection or in a chosen order is the store's** `open`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are held back as `ROUTINE_SHAPE`; a routine's rows are paged, or ordered by the client's choice, as a table's are.
     * **A root routine parameter filled from a node id's key column or a generated scalar's component is the store's** `open`. `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are held back as `ROUTINE_ARGUMENT`.
-    * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on R876's "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
+    * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
 
 * **A connection's producer returns the connection, and its fields read it** `open`.
   The producers return the class generated for their connection type, built from `ConnectionsQuery`
@@ -513,7 +554,7 @@ the store is not, each emitter's query being its own.
 * **The node id encoder is not planned** `open`. It renders from the store already and is written
   straight from it, as `FixedRuntimeEmitter`'s classes are, and `GlobalUnitKind.NODE_ID_ENCODER`
   goes, with `PlanCompileGraph`'s edge to it.
-* **The facade, dev executor, registrations and schema class read the store** `blocked`, on R876's "Whether the entity dispatch and the node fetcher are emitted is stated once".
+* **The facade, dev executor, registrations and schema class read the store** `blocked`, on "Whether the entity dispatch and the node fetcher are emitted is stated once".
   `GraphitronFacadeGenerator`, `GraphitronDevExecutorGenerator`, `FetcherRegistrationsEmitter` and
   `GraphitronSchemaClassGenerator` take roots, nodes, scalars, error types and entities from the
   emitted schema and the store, once the facts below exist. Whether the entity dispatch and the node
