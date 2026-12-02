@@ -67,6 +67,9 @@ The walk's read path is gone
     │   └── A single child is looked up by its keys
     ├── A narrowed inline list is emitted from the store
     ├── An order is one emitted method, called by the root's helper and by a child's query
+    │   ├── A root list in its default order calls its order's method (done)
+    │   ├── A list's orders are a choice set with its default among them
+    │   └── The root's @orderBy helper calls its choices' order methods
     ├── A sort key's table element infers its key at the element (R876)
     └── What an occurrence takes is a binding (R876)
 ```
@@ -314,6 +317,16 @@ consider an sql query a private thing and each emitter should have its own").
     `@order` takes no `method:` key (Alf, 2026-11-27), so each position's type is its column's, and
     `ORDER_POSITIONS_DISAGREE` already refuses participants whose keys differ in count or, at a
     position, in SQL or bound Java type.
+    * **A root list in its default order calls its order's method** `done`. Each stored order is
+      written on its table's `<Table>Orders` unit beside one `Ordered` carrier, and a root list with
+      no choice and no page calls it (`be9ff60048`..`fae49fe521`).
+    * **A list's orders are a choice set with its default among them** `open`. The store states
+      them as "The order model" below has it, replacing `graphitron_order` and
+      `graphitron_occurrence_order`.
+    * **The root's `@orderBy` helper calls its choices' order methods** `blocked`, on "A list's
+      orders are a choice set with its default among them". Each choice and the default is one call,
+      with the request's direction; roots with a connection page keep today's helper until the page
+      calls the method too.
   * **A path key joins through the generated path class** `blocked`, on "A table's generated path class is captured". An order method reads a key down
     a path as a correlated scalar subquery over its hops, a probe per sorted row at a root. jOOQ
     renders the same key as a join when it is read off the generated path class
@@ -621,6 +634,38 @@ the store is not, each emitter's query being its own.
   together, the builder's deletion having moved here from R1119.
 * **A root `@routine`'s call is emitted from the store, as a service call's is** `blocked`, on R876's "A routine call is stated per occurrence, as a service call is, claimed by C".
   The routine's call is rendered from its stated parameter fills as `CallEmitter` renders a service call's, and the walk's root routine path goes with "The walk's root read arm retires, but for the fan-out".
+
+## The order model (2026-12-02)
+
+Designed with Alf and the principles-architect on 2026-12-02.
+
+1. Every list graphitron reads from a table has a deterministic order.
+2. It may offer a choice set; if it does, the default is one of the choices.
+3. The client picks a choice and a direction; `DESC` reverses the whole order.
+
+```
+graphitron_order_choice (graph_name, coordinate, choice)
+  PRIMARY KEY (graph_name, coordinate, choice)
+  FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_occurrence ON DELETE CASCADE
+graphitron_order (graph_name, coordinate, argument_coordinate, default_choice NOT NULL)
+  PRIMARY KEY (graph_name, coordinate)
+  FOREIGN KEY (graph_name, coordinate, default_choice) REFERENCES graphitron_order_choice
+```
+
+* `coordinate` is the list field's occurrence: a field takes at most one `@orderBy`, so its choice
+  set is keyed by the field. A choice is spelled from what was written: an enum value's coordinate
+  (`FilmSort.TITLE`), the field's own for its `@defaultOrder`, and for the primary key a spelling
+  no GraphQL name can take.
+* The primary key is a member of every set, and so is a `@defaultOrder` beside `@orderBy`; the
+  client reaches them only by giving no value. Today's generated helpers already default to the
+  primary key; the model now states it.
+* What a choice resolves to, its keys, path, completion and index, hangs under the choice per table
+  read. A key stores its written direction; a request's `DESC` flips every key and keeps `NULL`s
+  last.
+* Refused: a `@defaultOrder` beside an argument default value, a default on the order input's sort
+  field, and a nullable sort field. A choice with a key written `DESC` now follows `direction:`.
+* Order methods are shared by a choice's written source and read table; a fact document pins two
+  fields reading one enum value on one table to page on equal columns.
 
 ## The seam map (2026-12-01)
 
