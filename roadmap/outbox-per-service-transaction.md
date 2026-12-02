@@ -1,7 +1,7 @@
 ---
 id: R1224
 title: "@outbox on a transactionControl: SERVICE field writes its success messages in every transaction the service commits"
-status: In Progress
+status: In Review
 bucket: feature
 priority: 5
 theme: runtime-connection
@@ -15,6 +15,8 @@ last-updated: 2026-12-02
 ## Goal
 
 A mutation field with `@service(transactionControl: SERVICE)` and `@outbox` gets its success messages written inside the transactions its service commits, so each message sits in the same database transaction as the rows it explains, as it already does on every other `@outbox` field. Today such a field's success messages are written after the field settles, in a transaction of their own (`outbox.adoc` § When), which breaks the outbox's core promise (the message exists if and only if the write committed) and leaves a consumer that links row changes to their actor by transaction id with no actor at all: GitHub issue sikt-no/graphitron#590, where fs-plattform's event log reads the actor from a `pg_logical_emit_message` with the same transaction id as the WAL row changes. When this lands, graphitron writes the field's success messages as the last statements of every outermost transaction the service opens and commits on the `DSLContext` graphitron hands it, and only in a transaction that wrote something; a rolled-back transaction takes its messages with it. The consumer's hand-written jOOQ `TransactionListener` (`GrunnlagSporing` in opptak) and the services' own context-message code go away, and `@outbox` supplies `$scope.operationName`, which a service cannot know.
+
+This amends what R1113 (`transactional-outbox-directive`) delivered for a `transactionControl: SERVICE` field: its after-the-field success write is the behaviour replaced here.
 
 ## Decisions taken
 
@@ -129,6 +131,22 @@ This is also the seam R1129's transaction-start hook would use: a begin phase be
   * a service that writes outside a transaction commits its row with no message and logs the warning once;
   * off the owned path the message is written after the service returns, as today (`offTheOwnedPath_aServiceControlledField_writesItsMessageAtOnce_afterItsServiceReturned` kept, its `$result` key dropped).
 * **Retirement**: the retired names gone from main and test sources (grep at the Done gate).
+
+## Implementation
+
+Shipped in `8e336dd` (`feat(R1224)!`), one commit, verified by a full `mvn install -Plocal-db -T 1C` on the tree rebased onto trunk. Where it departs from the plan's wording:
+
+* **The warning's callback.** The provider holds no logger, so the carrier names the write: the provider's one constructor takes a second `Consumer<String>` (`autocommitWrite`) beside `consumerJoin`, and the carrier's `warnAutocommitWrite` keeps the once-per-method set (`REPORTED_AUTOCOMMIT_WRITES`, beside `REPORTED_JOINS`) and logs the method and the running field's path. The stack walk moved into a shared static `caller()` that `reportConsumerJoin` now uses too; the listener is a nested class of the provider so its frames are skipped by the provider's own name.
+* **`requireOutboxDialect(DSLContext dsl)`** takes the context, since the provider holds a `Connection` and no dialect.
+* **The write probe runs on the raw JDBC connection,** not through jOOQ, so no `ExecuteListener` (the warning's or a consumer's) sees it. PostgreSQL's probe is `select pg_current_xact_id_if_assigned()`, which needs PostgreSQL 13 or later. A row lock counts as a write, which `outbox.adoc` says (the round 2 note).
+* **`PreCommit`'s name lives on `OwnedScope`** (`OwnedScope.preCommit(provider)`), since `emit` does not import `rewrite.generators`; the generator reads the constant from there.
+* **`renderService`** keeps its `resultType` parameter and leaves the `result` parameter off where `Row.successWrittenOnServiceCommit()`; it throws if a `$result` leaf reaches such a row, which the store's key rule makes unreachable.
+* **The wrapper unit test** (`ServiceCommitWrapperTest`) compiles `ServiceEmission.serviceCommits` (package-private for it) beside the real emitted provider. The warning's once-per-method is the carrier's, so it is pinned at the execution tier (`aWriteOutsideAnyTransaction_commitsWithNoMessage_andIsWarnedAboutOncePerCallingMethod`); the provider's unit test pins the naming, the scope check and that a `SELECT` is not reported.
+* **Fact documents.** `owns_transactions` is pinned in `scenarios/occurrence-producer` (a new `Mutation.runFilmOwned`), since a second document pinning that relation trips `FactExpectationTest.duplicatePinsDoNotGrow`. `written_in`'s three values are pinned in `scenarios/outbox-error-outcome` and the new `scenarios/outbox-service-transactions`; the refusal, with no `graphitron_outbox_key` row for `$result` or `$result.<member>`, in the new `defects/outbox-service-commit-result` rather than `defects/outbox-service-result`, whose path relations a new path field would have re-pinned.
+* **Execution fixtures.** `outboxServiceWriteOne`'s service writes in autocommit, so on the owned path it now carries no message; it stays for the escape-hatch test, and six new `MutationScopeService` fixtures (`outboxServiceCommitTwice` and siblings, events defaulted to their coordinates since events are unique) carry the owned-path cases in `MutationScopeExecutionTest`. The message-failure case makes the service's transaction read-only after its write. `aServiceControlledField_thatFailsAfterItsServiceCommitted_writesItsFailureMessageOnly` became `..._writesItsSuccessAndItsFailureMessages`.
+* **A latent bug went with the deletions:** `afterSettle` called `onFieldSuccess`, which the carrier emitted only when the graph had an `ERROR` message.
+
+Take-up consultation with `principles-architect`: it raised (1) an inner join to `graphitron_ast_service_entry` would drop producer rows for a configured application with no source position: the rule uses a correlated `EXISTS`, which drops nothing; (2) keep logging on the carrier behind the existing callback seam: taken, as above; (3) pass the configuration for the dialect: taken; (4) the retirement grep would hit `"afterSettle"` in the provider test's field-name list: removed. Retirement grep at handover: `onFieldSuccess`, `afterSettle`, `successEvents`, `field.onSuccess` and the "follow the field's outcome" prose have no hits outside `roadmap/`.
 
 ## Reviewer findings
 
