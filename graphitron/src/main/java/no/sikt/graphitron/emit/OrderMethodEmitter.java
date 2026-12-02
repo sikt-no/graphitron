@@ -94,9 +94,20 @@ public final class OrderMethodEmitter {
         return order.keys().size() + order.completion().size();
     }
 
-    /** One unit per table the orders are read against. */
+    /** One unit per table the orders are read against, as source files. */
     public static List<JavaFile> render(List<Order> orders, String outputPackage, String utilPackage) {
+        return units(orders, outputPackage, utilPackage).stream()
+            .map(unit -> JavaFile.builder(unit.name().packageName(), unit.spec()).build())
+            .toList();
+    }
+
+    /** One unit: the table its orders are read against, the unit's {@link #className} and its class. */
+    public record Unit(TableRef table, ClassName name, TypeSpec spec) {}
+
+    /** One unit per table the orders are read against, in the orders' table order. */
+    public static List<Unit> units(List<Order> orders, String outputPackage, String utilPackage) {
         var byTable = new LinkedHashMap<ClassName, TypeSpec.Builder>();
+        var tables = new LinkedHashMap<ClassName, TableRef>();
         var tableOf = new LinkedHashMap<ClassName, String>();
         for (var order : orders) {
             var unit = className(outputPackage, order.table());
@@ -106,6 +117,7 @@ public final class OrderMethodEmitter {
                     + " and " + order.table().tableClassName() + " both name the orders unit " + unit
                     + "; jOOQ generates each schema of a catalog into a package of its own");
             }
+            tables.putIfAbsent(unit, order.table());
             var cls = byTable.computeIfAbsent(unit, c -> TypeSpec.classBuilder(c)
                 .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
                 .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build()));
@@ -114,9 +126,9 @@ public final class OrderMethodEmitter {
                 cls.addMethod(method(order, utilPackage, true));
             }
         }
-        var files = new ArrayList<JavaFile>();
-        byTable.forEach((unit, cls) -> files.add(JavaFile.builder(unit.packageName(), cls.build()).build()));
-        return files;
+        var units = new ArrayList<Unit>();
+        byTable.forEach((unit, cls) -> units.add(new Unit(tables.get(unit), unit, cls.build())));
+        return units;
     }
 
     private static MethodSpec method(Order order, String utilPackage, boolean directed) {

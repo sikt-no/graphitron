@@ -104,7 +104,15 @@ public class GraphQLRewriteGenerator {
     static final Logger LOGGER = LoggerFactory.getLogger(GraphQLRewriteGenerator.class);
 
     private static final List<String> OWNED_SUBPACKAGES =
-        List.of("", "util", "schema", "types", "conditions", "fetchers", "inputs");
+        List.of("", "util", "schema", "types", "conditions", "fetchers", "inputs",
+            no.sikt.graphitron.plan.GeneratedUnits.SUB_ORDERS);
+
+    /**
+     * The owned sub-packages whose units land in sub-packages of their own, swept with those: the
+     * order units, one package per jOOQ schema.
+     */
+    private static final java.util.Set<String> OWNED_WITH_SUBPACKAGES =
+        java.util.Set.of(no.sikt.graphitron.plan.GeneratedUnits.SUB_ORDERS);
 
     private final RunContext ctx;
     private final StoreHandle store;
@@ -658,6 +666,23 @@ public class GraphQLRewriteGenerator {
             conditionUnits.stream().map(no.sikt.graphitron.render.ConditionUnitRenderer.Unit::ref).toList(),
             conditionUnits.stream().map(no.sikt.graphitron.render.ConditionUnitRenderer.Unit::spec).toList(),
             emittedThisRun);
+        // Every order the store states, one method each on its table's orders unit, and the carriers
+        // those methods return their sort fields in, as wide as the widest order; read and rendered
+        // from the store at the addresses their callers call them by.
+        var orders = no.sikt.graphitron.emit.OrderMethodQuery.read(store);
+        if (!orders.isEmpty()) {
+            int arity = orders.stream().mapToInt(no.sikt.graphitron.emit.OrderMethodEmitter::arity).max().orElseThrow();
+            var connectionHelper = addresses.connectionHelper();
+            writeUnits("ordered carrier", List.of(addresses.ordered()),
+                List.of(no.sikt.graphitron.emit.OrderedEmitter.render(arity,
+                    com.palantir.javapoet.ClassName.get(connectionHelper.packageName(), connectionHelper.simpleName()))),
+                emittedThisRun);
+            for (var unit : no.sikt.graphitron.emit.OrderMethodEmitter.units(orders, outputPackage,
+                    addresses.packageName(no.sikt.graphitron.plan.GeneratedUnits.SUB_UTIL))) {
+                writeUnits("order methods", List.of(addresses.orders(unit.table())), List.of(unit.spec()),
+                    emittedThisRun);
+            }
+        }
         // The projection command relation: one $project unit per row (anchor types, anchor-prefixed
         // nesting units, per-coordinate pivot units), each landing at the address its row committed.
         writeUnits("projection units",
@@ -849,7 +874,7 @@ public class GraphQLRewriteGenerator {
                 pkgDir = pkgDir.resolve(segment);
             }
             if (!Files.isDirectory(pkgDir)) continue;
-            try (Stream<Path> files = Files.list(pkgDir)) {
+            try (Stream<Path> files = OWNED_WITH_SUBPACKAGES.contains(sub) ? Files.walk(pkgDir) : Files.list(pkgDir)) {
                 files.filter(p -> p.toString().endsWith(".java"))
                      .filter(p -> !emittedThisRun.contains(p))
                      .forEach(p -> {

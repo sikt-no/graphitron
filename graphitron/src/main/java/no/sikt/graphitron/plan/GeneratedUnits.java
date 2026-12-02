@@ -31,6 +31,7 @@ public final class GeneratedUnits {
     public static final String SUB_CONDITIONS = "conditions";
     public static final String SUB_FETCHERS = "fetchers";
     public static final String SUB_INPUTS = "inputs";
+    public static final String SUB_ORDERS = no.sikt.graphitron.emit.OrderMethodEmitter.PACKAGE;
 
     public static final String FETCHERS_SUFFIX = "Fetchers";
     public static final String CONDITIONS_SUFFIX = "Conditions";
@@ -317,6 +318,21 @@ public final class GeneratedUnits {
     /** The store-rendered voucher fields' fetchers and their registration. */
     public UnitRef vouchers() {
         return unit(SUB_FETCHERS, no.sikt.graphitron.emit.VoucherIssueEmitter.CLASS_NAME);
+    }
+
+    /**
+     * {@code <pkg>.orders.<schema>.<Table>Orders}: the unit holding the order methods of one table, at
+     * the address {@link no.sikt.graphitron.emit.OrderMethodEmitter#className} gives it, the one name
+     * its writer and every caller use.
+     */
+    public UnitRef orders(no.sikt.graphitron.model.jooq.TableRef table) {
+        var name = no.sikt.graphitron.emit.OrderMethodEmitter.className(outputPackage, table);
+        return new UnitRef(name.packageName(), name.simpleName());
+    }
+
+    /** {@code <pkg>.util.Ordered}: the carriers an order method returns its sort fields in. */
+    public UnitRef ordered() {
+        return unit(SUB_UTIL, no.sikt.graphitron.emit.OrderedEmitter.CLASS_NAME);
     }
 
     /** {@code <pkg>.util.OrderByResult} — the ordering helpers' two-view result carrier. */

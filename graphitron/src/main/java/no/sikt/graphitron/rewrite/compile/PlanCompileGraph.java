@@ -197,6 +197,7 @@ public final class PlanCompileGraph {
 
         private Projection build() {
             addNodes();
+            addOrderUnits();
             addGlobalEdges();
             addConditionEdges();
             addProjectionEdges();
@@ -254,6 +255,36 @@ public final class PlanCompileGraph {
             plan.typeUnits().inputRecordUnits().forEach(graph::addNode);
             plan.typeUnits().fetchersUnits().forEach(graph::addNode);
             plan.typeUnits().schemaShapeUnits().forEach(graph::addNode);
+        }
+
+        /**
+         * The run's naming vocabulary, its output package read off the connection helper every run
+         * writes in its util package.
+         */
+        private GeneratedUnits units() {
+            var helper = require(GlobalUnitKind.CONNECTION_HELPER).packageName();
+            return new GeneratedUnits(helper.substring(0, helper.length() - GeneratedUnits.SUB_UTIL.length() - 1));
+        }
+
+        /**
+         * The units the store's orders are written as, read off the store as their writer reads them:
+         * each table's orders unit, which returns its sort fields in the {@code Ordered} carriers, and
+         * the carriers, which decode a cursor through the connection helper.
+         */
+        private void addOrderUnits() {
+            var orders = no.sikt.graphitron.emit.OrderMethodQuery.read(store);
+            if (orders.isEmpty()) {
+                return;
+            }
+            var units = units();
+            var ordered = units.ordered();
+            graph.addNode(ordered);
+            precise(ordered, require(GlobalUnitKind.CONNECTION_HELPER));
+            for (var order : orders) {
+                var unit = units.orders(order.table());
+                graph.addNode(unit);
+                precise(unit, ordered);
+            }
         }
 
         // --------------------------------------------------------------------------------------
