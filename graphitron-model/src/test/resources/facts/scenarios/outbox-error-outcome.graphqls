@@ -4,8 +4,10 @@
 # field's outcome names: __typename, the error type's name, and a field every error type the errors
 # field holds declares with one type, here message on both members of a union, and on the one
 # @error type an errors field of a single type holds. A field may write more than one failure
-# message, as createDirect does. Arguments fill an ERROR message's keys as they fill a SUCCESS
-# message's, and a resolving ERROR application draws no defect, as a SUCCESS one does not.
+# message, as createDirect does. An ERROR message is written after the field, in a transaction of its
+# own, and a SUCCESS message of a write in the field's own transaction. Arguments fill an ERROR
+# message's keys as they fill a SUCCESS message's, and a resolving ERROR application draws no defect,
+# as a SUCCESS one does not.
 
 extend schema @withConfiguration(outboxTable: "outbox")
 extend schema @withFacts(docs: [{path: "layouts/anchor"}])
@@ -61,11 +63,11 @@ extend schema @expectEquals(relation: "graphitron_ast_outbox_entry", rows: """
   """)
 
 extend schema @expectEquals(relation: "graphitron_outbox_message", rows: """
-  coordinate,            ordinal, outcome, event
-  Mutation.createFilm,   0,       SUCCESS, FilmCreated
-  Mutation.createFilm,   1,       ERROR,   Mutation.createFilm.failed
-  Mutation.createDirect, 0,       ERROR,   DirectFailed
-  Mutation.createDirect, 1,       ERROR,   DirectAudited
+  coordinate,            ordinal, outcome, event,                      written_in
+  Mutation.createFilm,   0,       SUCCESS, FilmCreated,                FIELD_TRANSACTION
+  Mutation.createFilm,   1,       ERROR,   Mutation.createFilm.failed, AFTER_FIELD
+  Mutation.createDirect, 0,       ERROR,   DirectFailed,               AFTER_FIELD
+  Mutation.createDirect, 1,       ERROR,   DirectAudited,              AFTER_FIELD
   """)
 
 extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """

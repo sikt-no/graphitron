@@ -139,7 +139,7 @@ public final class OccurrenceProducers {
         var s = GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
         write(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE),
             List.of(s.GRAPH_NAME, s.COORDINATE, s.KIND, s.CALL, s.CALL_KIND, s.CONSTRUCTOR_SOURCE_NAME,
-                s.CONSTRUCTOR_CLASS_NAME, s.CONSTRUCTOR_DESCRIPTOR, s.VALIDATES, s.TOUCHED_AT),
+                s.CONSTRUCTOR_CLASS_NAME, s.CONSTRUCTOR_DESCRIPTOR, s.VALIDATES, s.OWNS_TRANSACTIONS, s.TOUCHED_AT),
             "graphitron_occurrence_producer_service_rule", graph, touchedAt);
         var r = GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
         write(dsl, r, List.of(r.GRAPH_NAME, r.COORDINATE),

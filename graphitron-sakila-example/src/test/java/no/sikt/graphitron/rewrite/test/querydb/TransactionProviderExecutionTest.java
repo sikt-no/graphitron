@@ -63,7 +63,7 @@ class TransactionProviderExecutionTest {
     @Test
     void aNestedFailure_onPostgres_failsTheEnclosingCommit_andTheProviderRecovers() throws SQLException {
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
-            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { });
+            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { }, caller -> { });
             DSLContext ctx = DSL.using(new DefaultConfiguration()
                 .set(connection)
                 .set(SQLDialect.POSTGRES)
@@ -103,7 +103,7 @@ class TransactionProviderExecutionTest {
     @Test
     void nestedScope_overAnAbortedTransaction_joinsAndTheStatementItRunsFailsAlone() throws SQLException {
         try (Connection connection = SakilaDatabase.connect(jdbcUrl, jdbcUser, jdbcPassword)) {
-            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { });
+            var provider = new GraphitronTransactionProvider(connection, CommitPolicy.COMMIT, caller -> { }, caller -> { });
             DSLContext ctx = DSL.using(new DefaultConfiguration()
                 .set(connection)
                 .set(SQLDialect.POSTGRES)

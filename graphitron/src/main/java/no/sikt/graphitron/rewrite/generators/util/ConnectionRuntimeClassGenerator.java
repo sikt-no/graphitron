@@ -1482,7 +1482,7 @@ public final class ConnectionRuntimeClassGenerator {
             .addCode("    $T pinned = $L;\n", pinnedConnection, acquisition)
             .addCode("    $T dsl = $T.using(pinned.connection(), pinned.dialect(), pinned.settings());\n",
                 DSL_CONTEXT, DSL)
-            .addCode("    $T provider = new $T(pinned.connection(), commitPolicy, this::warnConsumerJoin);\n", provider, provider)
+            .addCode("    $T provider = new $T(pinned.connection(), commitPolicy, this::warnConsumerJoin, this::warnAutocommitWrite);\n", provider, provider)
             .addCode("    dsl.configuration().set(provider);\n");
         if (handled) {
             entryForBuilder.addCode("    if (pinned.handle() != null) {\n")
@@ -1761,7 +1761,6 @@ public final class ConnectionRuntimeClassGenerator {
             String freshAcquisition = acquisition;
             carrier.addType(MutationFieldScopeEmitter.fieldRollbackType())
                 .addMethod(MutationFieldScopeEmitter.onFieldRollback(self))
-                .addMethod(MutationFieldScopeEmitter.onFieldSuccess(self))
                 .addMethod(MutationFieldScopeEmitter.afterRollback(self, keyType, multiTenant, true))
                 .addMethod(MutationFieldScopeEmitter.dropped(self))
                 .addMethod(MutationFieldScopeEmitter.writeOnFreshConnection(self, provider, pinnedConnection, keyType,
@@ -1785,7 +1784,9 @@ public final class ConnectionRuntimeClassGenerator {
                 .initializer("$T.getLogger($T.class)", SLF4J_LOGGER_FACTORY, self)
                 .build())
             .addField(MutationFieldScopeEmitter.reportedJoins())
-            .addMethod(MutationFieldScopeEmitter.warnConsumerJoin(self));
+            .addField(MutationFieldScopeEmitter.reportedAutocommitWrites())
+            .addMethod(MutationFieldScopeEmitter.warnConsumerJoin(self))
+            .addMethod(MutationFieldScopeEmitter.warnAutocommitWrite(self));
         carrier.addType(entryClass)
             .addType(MutationFieldScopeEmitter.fieldScopeType(self, provider, keyType, failureMessages))
             .addType(MutationFieldScopeEmitter.openingType(provider))

@@ -196,10 +196,10 @@ SELECT r.graph_name,
    AND LEFT(r.bound_to, 8) = '$result.'
    AND tc.table_source_name = w.table_source_name AND tc.table_schema = w.table_schema
    AND tc.table_name = w.table_name
- WHERE r.graph_name = ?1 AND (((r.origin = 'MESSAGE' AND r.bound_to = '$result' AND w.kind IS NOT NULL AND m.outcome = 'SUCCESS'
+ WHERE r.graph_name = ?1 AND (((r.origin = 'MESSAGE' AND r.bound_to = '$result' AND w.kind IS NOT NULL AND m.written_in = 'FIELD_TRANSACTION'
          AND nt.node_type_name IS NOT NULL AND nt.key_is_primary)
      OR (r.origin = 'MESSAGE' AND LEFT(r.bound_to, 8) = '$result.' AND w.kind IS NOT NULL
-         AND m.outcome = 'SUCCESS'
+         AND m.written_in = 'FIELD_TRANSACTION'
          AND POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0
          AND ((nid.coordinate IS NOT NULL AND nt.node_type_name IS NOT NULL AND nt.key_is_primary)
               OR (nid.coordinate IS NULL AND tc.column_name IS NOT NULL AND w.kind <> 'DELETE')))
@@ -221,7 +221,11 @@ SELECT r.graph_name,
 UNION ALL
 -- A $result over a service's returned value: bare, a scalar return a payload can carry; a path read
 -- whole ending on a member a payload can carry; or ending after a record lifted onto a node type's
--- table, on that node's id whose key is the table's primary key.
+-- table, on that node's id whose key is the table's primary key. Gated on when the message is
+-- written, not on its outcome: only a message written in the field's transaction, after the service
+-- returned, has a returned value to read. A message written in each transaction a service that owns
+-- its transactions commits is written before it returns, so its $result is left unkeyed, for the
+-- defect rule to refuse.
 SELECT r.graph_name,
        r.coordinate,
        r.ordinal,
@@ -259,7 +263,7 @@ SELECT r.graph_name,
     ON rec.graph_name = r.graph_name AND rec.coordinate = r.coordinate AND rec.ordinal = r.ordinal
    AND rec.key_name = r.key_name AND rec.consumed = rec.segments - 1 AND rec.record_read = 1
    AND NOT rec.is_list
- WHERE r.graph_name = ?1 AND (r.origin = 'MESSAGE' AND NOT rf.is_list AND m.outcome = 'SUCCESS'
+ WHERE r.graph_name = ?1 AND (r.origin = 'MESSAGE' AND NOT rf.is_list AND m.written_in = 'FIELD_TRANSACTION'
    AND ((r.bound_to = '$result'
          AND EXISTS (SELECT 1 FROM graphitron_type st
                       WHERE st.graph_name = rt.graph_name AND st.type_name = rt.target_type_name

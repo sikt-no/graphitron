@@ -56,6 +56,10 @@ class GraphitronTransactionProviderGeneratorTest {
     private final List<String> events = new ArrayList<>();
     /** The calling methods the provider reported for scopes a consumer's code opened that joined. */
     private final List<String> joins = new ArrayList<>();
+    /** The calling methods the provider reported for writes run while no scope was open. */
+    private final List<String> autocommitWrites = new ArrayList<>();
+    /** What the fake connection's write probe answers: whether the open transaction wrote. */
+    private boolean wrote;
     /** When set, the fake connection throws this from {@code releaseSavepoint}, after recording it. */
     private SQLException releaseFailure;
     /** When set, the fake connection throws this from {@code commit}, after recording it. */
@@ -95,6 +99,8 @@ class GraphitronTransactionProviderGeneratorTest {
     void resetEvents() {
         events.clear();
         joins.clear();
+        autocommitWrites.clear();
+        wrote = true;
         releaseFailure = null;
         commitFailure = null;
         savepointFailure = null;
@@ -163,10 +169,10 @@ class GraphitronTransactionProviderGeneratorTest {
         assertThat(providerClass.getConstructors()).hasSize(1);
         assertThat(providerClass.getConstructors()[0].getParameterTypes())
             .containsExactly(harnessConnectionParam(), commitPolicyCommit.getClass(),
-                java.util.function.Consumer.class);
+                java.util.function.Consumer.class, java.util.function.Consumer.class);
         assertThat(java.util.Arrays.stream(providerClass.getDeclaredFields())
             .map(java.lang.reflect.Field::getName))
-            .doesNotContain("priorAutoCommit", "afterSettle", "depth", "savepoints");
+            .doesNotContain("priorAutoCommit", "depth", "savepoints");
     }
 
     private static Class<?> harnessConnectionParam() {
@@ -546,6 +552,152 @@ class GraphitronTransactionProviderGeneratorTest {
             "getAutoCommit", "setSavepoint:sp2", "rollbackToSavepoint:sp2");
     }
 
+    // --- the pre-commit step ---------------------------------------------------------------------
+    //
+    // A field whose service owns its transactions installs its success messages as the step; the
+    // provider runs it as the last thing before each outermost commit that wrote something.
+
+    @Test
+    void preCommitStep_runsOnTheOutermostCommitOnly_andNotOnAJoinedOne() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+        install(provider, preCommit(tx -> events.add("step")));
+
+        dsl.transactionResult(outer -> outer.dsl().transactionResult(inner -> 1));
+
+        assertThat(events).containsExactly("setAutoCommit:false", "probe", "step", "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void preCommitStep_isSkipped_whenTheTransactionWroteNothing() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+        install(provider, preCommit(tx -> events.add("step")));
+        wrote = false;
+
+        dsl.transactionResult(tx -> 1);
+
+        assertThat(events).containsExactly("setAutoCommit:false", "probe", "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void preCommitStep_neverRunsOnTheCarriersOwnFieldScope() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        install(provider, preCommit(tx -> events.add("step")));
+        Object field = open(provider);
+        end(provider, field, false);
+
+        assertThat(events).containsExactly("setAutoCommit:false", "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void aThrowingPreCommitStep_leavesTheScopeOpen_andTheRollbackClosesItOnce() throws Throwable {
+        var refused = new IllegalStateException("the outbox table refused the message");
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var dsl = jooqOver(fakeConnection(), provider);
+        install(provider, preCommit(tx -> { throw refused; }));
+
+        assertThatThrownBy(() -> dsl.transactionResult(tx -> 1)).isSameAs(refused);
+        assertThat(events).containsExactly("setAutoCommit:false", "probe", "rollback", "setAutoCommit:true");
+
+        events.clear();
+        install(provider, null);
+        dsl.transactionResult(tx -> 1);
+        assertThat(events).as("the stack was empty again: the next transaction is top-level")
+            .containsExactly("setAutoCommit:false", "commit", "setAutoCommit:true");
+    }
+
+    @Test
+    void beforeOutermostCommit_returnsTheStepItReplaces() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var first = preCommit(tx -> events.add("first"));
+        assertThat(install(provider, first)).isNull();
+        assertThat(install(provider, preCommit(tx -> events.add("second")))).isSameAs(first);
+    }
+
+    @Test
+    void requireOutboxDialect_refusesAFamilyItCannotAskWhetherATransactionWrote() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var require = providerClass.getMethod("requireOutboxDialect", DSLContext.class);
+
+        require.invoke(provider, DSL.using(SQLDialect.POSTGRES));
+        assertThatThrownBy(() -> {
+            try {
+                require.invoke(provider, DSL.using(SQLDialect.H2));
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }).isInstanceOf(IllegalStateException.class).hasMessageContaining("PostgreSQL or Oracle");
+    }
+
+    @Test
+    void of_answersTheProviderADslContextRunsThrough_andNullForAnyOther() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var of = providerClass.getMethod("of", DSLContext.class);
+
+        assertThat(of.invoke(null, jooqOver(fakeConnection(), provider))).isSameAs(provider);
+        assertThat(of.invoke(null, DSL.using(fakeConnection(), SQLDialect.POSTGRES))).isNull();
+    }
+
+    // --- the autocommit warning ------------------------------------------------------------------
+
+    @Test
+    void aWriteOutsideAnyScope_isReportedWithItsCallingMethod_andRuns() throws Throwable {
+        Object provider = newProvider(fakeConnection(), commitPolicyCommit);
+        var executed = new ArrayList<String>();
+        var warning = warningOver(provider, executed);
+
+        warning.insertInto(DSL.table("film")).set(DSL.field("title"), "x").execute();
+        warning.transactionResult(tx -> tx.dsl().insertInto(DSL.table("film")).set(DSL.field("title"), "y").execute());
+        warning.selectOne().fetch();
+
+        assertThat(autocommitWrites).as("only the write outside any scope is named")
+            .hasSize(1)
+            .allSatisfy(caller -> assertThat(caller)
+                .startsWith(GraphitronTransactionProviderGeneratorTest.class.getName() + "#"));
+        assertThat(executed).as("every statement ran").hasSize(3);
+    }
+
+    /** A context over a mock connection, its transactions through {@code provider}, that warns of autocommit writes. */
+    private static DSLContext warningOver(Object provider, List<String> executed) throws Throwable {
+        var create = DSL.using(SQLDialect.POSTGRES);
+        var mock = new org.jooq.tools.jdbc.MockConnection(ctx -> {
+            executed.add(ctx.sql());
+            return ctx.sql().startsWith("select")
+                ? new org.jooq.tools.jdbc.MockResult[]{new org.jooq.tools.jdbc.MockResult(0,
+                    create.newResult(DSL.field("one", Integer.class)))}
+                : new org.jooq.tools.jdbc.MockResult[]{new org.jooq.tools.jdbc.MockResult(1, null)};
+        });
+        var dsl = DSL.using(mock, SQLDialect.POSTGRES).configuration().derive((TransactionProvider) provider).dsl();
+        try {
+            return (DSLContext) providerClass.getMethod("warningAutocommitWrites", DSLContext.class).invoke(provider, dsl);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
+    /** {@code consumer} as the provider's {@code PreCommit}. */
+    private static Object preCommit(java.util.function.Consumer<DSLContext> consumer) {
+        var type = harness.load(SCHEMA_PACKAGE + ".GraphitronTransactionProvider$PreCommit");
+        return Proxy.newProxyInstance(harness.classLoader(), new Class<?>[]{type}, (p, m, a) -> {
+            if (m.getName().equals("run")) {
+                consumer.accept((DSLContext) a[0]);
+                return null;
+            }
+            return objectMethodOrDefault(p, m, a, "step");
+        });
+    }
+
+    /** Sets {@code step}, a {@code PreCommit} or {@code null}, and answers the one it replaced. */
+    private static Object install(Object provider, Object step) throws Throwable {
+        var type = harness.load(SCHEMA_PACKAGE + ".GraphitronTransactionProvider$PreCommit");
+        try {
+            return providerClass.getMethod("beforeOutermostCommit", type).invoke(provider, step);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
     // --- driving helpers -------------------------------------------------------------------------
 
     private Object open(Object provider) throws Throwable {
@@ -599,8 +751,10 @@ class GraphitronTransactionProviderGeneratorTest {
 
     private Object newProvider(Connection connection, Object policy) throws Throwable {
         Class<?> policyClass = policy.getClass();
-        return providerClass.getConstructor(Connection.class, policyClass, java.util.function.Consumer.class)
-            .newInstance(connection, policy, (java.util.function.Consumer<String>) joins::add);
+        return providerClass.getConstructor(Connection.class, policyClass, java.util.function.Consumer.class,
+                java.util.function.Consumer.class)
+            .newInstance(connection, policy, (java.util.function.Consumer<String>) joins::add,
+                (java.util.function.Consumer<String>) autocommitWrites::add);
     }
 
     private void begin(Object provider) throws Throwable {
@@ -700,12 +854,29 @@ class GraphitronTransactionProviderGeneratorTest {
                     if (savepointFailure != null) throw savepointFailure;
                     yield savepoint(label);
                 }
+                case "createStatement" -> { events.add("probe"); yield probeStatement(); }
                 case "releaseSavepoint" -> {
                     events.add("releaseSavepoint:" + args[0]);
                     if (releaseFailure != null) throw releaseFailure;
                     yield null;
                 }
                 default -> objectMethodOrDefault(proxy, method, args, "connection");
+            });
+    }
+
+    /** The statement the write probe runs: one row, holding a transaction id where {@link #wrote}. */
+    private java.sql.Statement probeStatement() {
+        var answered = new java.util.concurrent.atomic.AtomicBoolean();
+        var rows = (java.sql.ResultSet) Proxy.newProxyInstance(
+            harness.classLoader(), new Class<?>[]{java.sql.ResultSet.class}, (p, m, a) -> switch (m.getName()) {
+                case "next" -> !answered.getAndSet(true);
+                case "getObject" -> wrote ? "742" : null;
+                default -> objectMethodOrDefault(p, m, a, "rows");
+            });
+        return (java.sql.Statement) Proxy.newProxyInstance(
+            harness.classLoader(), new Class<?>[]{java.sql.Statement.class}, (p, m, a) -> switch (m.getName()) {
+                case "executeQuery" -> rows;
+                default -> objectMethodOrDefault(p, m, a, "statement");
             });
     }
 

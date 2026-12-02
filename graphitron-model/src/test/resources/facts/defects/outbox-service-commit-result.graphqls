@@ -1,0 +1,43 @@
+# A SUCCESS message of a field whose service owns its transactions is written as each transaction the
+# service commits closes, before the service returns, so there is no returned value for $result to
+# read. The key rule keys no $result on such a message, bare or through a path that lands, and the
+# misfit says why; the same keys on a field whose transaction is graphitron's resolve, as the
+# scenarios pin.
+
+extend schema @withConfiguration(outboxTable: "outbox")
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type FilmBlurb { description: String }
+type HolderView { blurb: FilmBlurb }
+type BlurbPayload { holder: HolderView }
+
+type Query { films: [Film] }
+
+type Mutation {
+  marker(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+    @outbox(argMapping: "value: $result, marker: marker")
+  blurb(filmId: Int!): BlurbPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService", method: "byId"}, transactionControl: SERVICE)
+    @outbox(argMapping: "text: $result.holder.blurb.description")
+}
+
+extend schema @expectEquals(relation: "graphitron_outbox_message", rows: """
+  coordinate,      ordinal, outcome, written_in
+  Mutation.blurb,  0,       SUCCESS, SERVICE_COMMIT
+  Mutation.marker, 0,       SUCCESS, SERVICE_COMMIT
+  """)
+
+# The argument keys; neither $result does.
+extend schema @expectEquals(relation: "graphitron_outbox_key", rows: """
+  coordinate,      ordinal, key_name, fill
+  Mutation.marker, 0,       marker,   ARGUMENT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_argmapping_pair_defect", rows: """
+  code,                     detail
+  ARGMAPPING_SOURCE_MISFIT, "value: $result (a message written in each transaction the service commits is written before the service returns, so there is no returned value to read)"
+  ARGMAPPING_SOURCE_MISFIT, "text: $result.holder.blurb.description (a message written in each transaction the service commits is written before the service returns, so there is no returned value to read)"
+  """)

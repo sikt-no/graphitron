@@ -1,0 +1,44 @@
+# Where an @outbox message is written follows from its outcome and from who owns the transactions its
+# field's call runs in, and the store says each once. A service producer owns its transactions where
+# its @service says transactionControl: SERVICE (scenarios/occurrence-producer pins the fact itself);
+# GRAPHITRON written out and nothing written both leave the transaction the field's. A SUCCESS message of a field whose service owns its transactions
+# is written in each transaction the service commits; any other SUCCESS message in the field's own
+# transaction, after the call; an ERROR message after the field, whoever owned its transaction.
+
+extend schema @withConfiguration(outboxTable: "outbox")
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") { title: String }
+
+type Query { films: [Film] }
+
+type Mutation {
+  writeOwn(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: SERVICE)
+    @outbox(argMapping: "marker: marker")
+    @outbox(on: ERROR, argMapping: "marker: marker")
+  writeInField(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"}, transactionControl: GRAPHITRON)
+    @outbox(argMapping: "marker: marker, value: $result")
+  writeDefault(marker: String!): String
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService", method: "writeOne"})
+    @outbox(argMapping: "marker: marker")
+    @outbox(on: ERROR, argMapping: "marker: marker")
+}
+
+extend schema @expectEquals(relation: "graphitron_outbox_message", rows: """
+  coordinate,            ordinal, outcome, written_in
+  Mutation.writeDefault, 0,       SUCCESS, FIELD_TRANSACTION
+  Mutation.writeDefault, 1,       ERROR,   AFTER_FIELD
+  Mutation.writeInField, 0,       SUCCESS, FIELD_TRANSACTION
+  Mutation.writeOwn,     0,       SUCCESS, SERVICE_COMMIT
+  Mutation.writeOwn,     1,       ERROR,   AFTER_FIELD
+  """)
+
+# A $result is read in the field's transaction, after the service returned, so it keys there.
+extend schema @expectEquals(relation: "graphitron_outbox_key", where: "fill = 'RESULT'", rows: """
+  coordinate,            ordinal, key_name, reads
+  Mutation.writeInField, 0,       value,    ROOT
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

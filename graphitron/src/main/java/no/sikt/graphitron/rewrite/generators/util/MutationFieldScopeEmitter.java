@@ -136,14 +136,6 @@ final class MutationFieldScopeEmitter {
                 .addField(FieldSpec.builder(ParameterizedTypeName.get(LIST, ClassName.get(String.class)),
                         "rollbackEvents", Modifier.PRIVATE)
                     .addJavadoc("The events {@link #onRollback} writes, named when they cannot be written.\n")
-                    .build())
-                .addField(FieldSpec.builder(self.nestedClass(FIELD_ROLLBACK_CLASS_NAME), "onSuccess", Modifier.PRIVATE)
-                    .addJavadoc("What runs after a field whose service owns its transactions settled succeeded, or\n"
-                        + "{@code null}; guarded by this object's monitor.\n")
-                    .build())
-                .addField(FieldSpec.builder(ParameterizedTypeName.get(LIST, ClassName.get(String.class)),
-                        "successEvents", Modifier.PRIVATE)
-                    .addJavadoc("The events {@link #onSuccess} writes, named when they cannot be written.\n")
                     .build());
         }
         return builder
@@ -327,7 +319,7 @@ final class MutationFieldScopeEmitter {
             .endControlFlow()
             .beginControlFlow("if (first && field.serviceControlled)")
             .addComment("The field's service owns its transactions: the key is recorded, so settle knows the")
-            .addComment("field's own connection for its messages, and no scope opens on it.")
+            .addComment("field's own connection for its failure messages, and no scope opens on it.")
             .beginControlFlow("try")
             .beginControlFlow("if (commitPolicy == $T.ROLLBACK_ONLY && entry.pinned.connection().getAutoCommit())",
                 provider.nestedClass(GraphitronTransactionProviderGenerator.COMMIT_POLICY_ENUM_NAME))
@@ -423,8 +415,6 @@ final class MutationFieldScopeEmitter {
         if (failureMessages) {
             builder.addStatement("$T write", self.nestedClass(FIELD_ROLLBACK_CLASS_NAME))
                 .addStatement("$T<$T> events", LIST, String.class)
-                .addStatement("$T success", self.nestedClass(FIELD_ROLLBACK_CLASS_NAME))
-                .addStatement("$T<$T> successEvents", LIST, String.class)
                 .addStatement("$T own", optionalKey);
         }
         builder.beginControlFlow("synchronized (field)")
@@ -434,8 +424,6 @@ final class MutationFieldScopeEmitter {
             builder.addComment("The field's own connection is the first it opened: its fetcher acquires it first.")
                 .addStatement("write = field.onRollback")
                 .addStatement("events = field.rollbackEvents")
-                .addStatement("success = field.serviceControlled ? field.onSuccess : null")
-                .addStatement("successEvents = field.successEvents")
                 .addStatement("own = field.opened.isEmpty() ? null : field.opened.keySet().iterator().next()");
         }
         builder
@@ -613,11 +601,6 @@ final class MutationFieldScopeEmitter {
                 .addComment("The field's transaction rolled back: its failure messages are written now, on the")
                 .addComment("connection what happened to its own leaves, or not at all and logged.")
                 .addStatement("afterRollback(field, write, events, own, ownRollbackFailed, ownLost)")
-                .endControlFlow()
-                .beginControlFlow("if (!rollBack && success != null)")
-                .addComment("A field whose service owns its transactions succeeded: its success messages follow the")
-                .addComment("field's outcome, written now in a transaction of their own on its connection.")
-                .addStatement("afterRollback(field, success, successEvents, own, false, $T.of())", LIST)
                 .endControlFlow();
         }
         return builder
@@ -747,6 +730,40 @@ final class MutationFieldScopeEmitter {
             .addJavadoc("Warns, once per calling method, that a scope a consumer's code opened joined the open\n"
                 + "transaction instead of taking a savepoint, naming the running mutation field when there is\n"
                 + "one. Graphitron's own fetchers never reach this: their scopes are marked.\n")
+            .build();
+    }
+
+    /** {@code REPORTED_AUTOCOMMIT_WRITES}: the calling methods already warned about, for the life of the process. */
+    static FieldSpec reportedAutocommitWrites() {
+        return FieldSpec.builder(ParameterizedTypeName.get(SET, ClassName.get(String.class)), "REPORTED_AUTOCOMMIT_WRITES",
+                Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+            .initializer("$T.newKeySet()", CONCURRENT_HASH_MAP)
+            .addJavadoc("The calling methods already warned about writing outside a transaction, so a service\n"
+                + "that does so on every call logs one line for the life of the deployment.\n")
+            .build();
+    }
+
+    /**
+     * {@code private void warnAutocommitWrite(String caller)}: the provider's report of a write a
+     * service that owns its transactions ran outside any of them.
+     */
+    static MethodSpec warnAutocommitWrite(ClassName self) {
+        var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
+        return MethodSpec.methodBuilder("warnAutocommitWrite")
+            .addModifiers(Modifier.PRIVATE)
+            .addParameter(String.class, "caller")
+            .beginControlFlow("if (!REPORTED_AUTOCOMMIT_WRITES.add(caller))")
+            .addStatement("return")
+            .endControlFlow()
+            .addStatement("$T field = activeField", fieldScope)
+            .addStatement("LOGGER.warn($S, caller, field == null ? $S : field.path)",
+                "A write in {} ran outside any transaction (mutation field: {}): it committed on its own and"
+                    + " carries no @outbox message, which is written only in a transaction the service opens"
+                    + " with transaction(...) or transactionResult(...).",
+                "none")
+            .addJavadoc("Warns, once per calling method, that a service owning its transactions ran a jOOQ write\n"
+                + "outside any of them, naming the running mutation field when there is one. The statement\n"
+                + "ran; this only says that it carries no {@code @outbox} message.\n")
             .build();
     }
 
@@ -954,44 +971,6 @@ final class MutationFieldScopeEmitter {
     }
 
     /**
-     * {@code public static void onFieldSuccess(DataFetchingEnvironment env, List<String> events,
-     * FieldRollback write)}: the success messages of a field whose service owns its transactions.
-     */
-    static MethodSpec onFieldSuccess(ClassName self) {
-        var fieldScope = self.nestedClass(FIELD_SCOPE_CLASS_NAME);
-        var stringList = ParameterizedTypeName.get(LIST, ClassName.get(String.class));
-        return MethodSpec.methodBuilder("onFieldSuccess")
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .returns(boolean.class)
-            .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
-            .addParameter(stringList, "events")
-            .addParameter(self.nestedClass(FIELD_ROLLBACK_CLASS_NAME), "write")
-            .addStatement("$T field = runningField(env)", fieldScope)
-            .beginControlFlow("if (field == null || !field.serviceControlled)")
-            .addStatement("return false")
-            .endControlFlow()
-            .beginControlFlow("synchronized (field)")
-            .beginControlFlow("if (field.onSuccess == null)")
-            .addStatement("field.onSuccess = write")
-            .addStatement("field.successEvents = $T.copyOf(events)", LIST)
-            .endControlFlow()
-            .endControlFlow()
-            .addStatement("return true")
-            .addJavadoc("Registers what a running top-level mutation field whose {@code @service} owns its\n"
-                + "transactions writes once it settled succeeded, its {@code @outbox} success messages. They\n"
-                + "follow the field's outcome and not what the service committed: the carrier runs\n"
-                + "{@code write} when the field settles succeeded, in a transaction of its own on the field's\n"
-                + "connection, so a process that stops between the service's commit and the write loses\n"
-                + "them. The fetcher calls this after its service returned, and writes the messages itself\n"
-                + "where nothing was registered: without a carrier (the escape hatch) there is no settle.\n"
-                + "@param env the field's environment\n"
-                + "@param events the events {@code write} writes, named in the log when they cannot be\n"
-                + "@param write the field's success messages\n"
-                + "@return whether the carrier took them, {@code false} where no such field is running\n")
-            .build();
-    }
-
-    /**
      * {@code private void afterRollback(...)}: runs a field's failure messages on the connection
      * what happened to its own leaves, or logs their loss.
      *
@@ -1176,7 +1155,8 @@ final class MutationFieldScopeEmitter {
             .beginControlFlow("try")
             .addStatement("$T dsl = $T.using(pinned.connection(), pinned.dialect(), pinned.settings())",
                 DSL_CONTEXT, ClassName.get("org.jooq.impl", "DSL"))
-            .addStatement("dsl.configuration().set(new $T(pinned.connection(), commitPolicy, this::warnConsumerJoin))",
+            .addStatement("dsl.configuration().set(new $T(pinned.connection(), commitPolicy, this::warnConsumerJoin,"
+                + " this::warnAutocommitWrite))",
                 provider);
         if (handled) {
             builder.beginControlFlow("if (pinned.handle() != null)")

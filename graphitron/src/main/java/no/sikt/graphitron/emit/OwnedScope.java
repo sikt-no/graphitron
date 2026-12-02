@@ -23,6 +23,18 @@ public final class OwnedScope {
     }
 
     /**
+     * The provider's nested functional interface a step run before the outermost commit is,
+     * {@code void run(DSLContext tx)}: how a service-controlled field's fetcher writes its
+     * {@code @outbox} messages in each transaction its service commits.
+     */
+    public static ClassName preCommit(ClassName provider) {
+        return provider.nestedClass(PRE_COMMIT_INTERFACE_NAME);
+    }
+
+    /** The simple name of {@link #preCommit}, which the provider's generator declares it under. */
+    public static final String PRE_COMMIT_INTERFACE_NAME = "PreCommit";
+
+    /**
      * The head of an owned transaction: {@code <Provider>.owned(dsl).transactionResult(tx -> }.
      * The caller appends the lambda body and the closing parenthesis.
      *

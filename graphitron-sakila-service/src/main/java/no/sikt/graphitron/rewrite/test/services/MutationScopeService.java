@@ -170,6 +170,68 @@ public final class MutationScopeService {
         return marker;
     }
 
+    /**
+     * Commits two transactions of its own, one marker row in each. Under
+     * {@code transactionControl: SERVICE} with an {@code @outbox}, each carries its own message.
+     */
+    public static String commitTwice(DSLContext dsl, String marker) {
+        dsl.transaction(tx -> insert(DSL.using(tx), marker));
+        dsl.transaction(tx -> insert(DSL.using(tx), marker));
+        return marker;
+    }
+
+    /** Opens a transaction of its own that only reads, a plain read that locks nothing. */
+    public static String readInATransaction(DSLContext dsl, String marker) {
+        dsl.transaction(tx -> DSL.using(tx).fetchCount(DSL.table("mutation_scope_marker")));
+        return marker;
+    }
+
+    /** Writes a marker row in a transaction of its own that fails, catches the failure and returns. */
+    public static String writeThenRollBackItsOwn(DSLContext dsl, String marker) {
+        try {
+            dsl.transaction(tx -> {
+                insert(DSL.using(tx), marker);
+                throw new IllegalStateException("mutation-scope fixture: its own transaction fails");
+            });
+        } catch (IllegalStateException expected) {
+            // The service decides the failure is not fatal; its transaction rolled back.
+        }
+        return marker;
+    }
+
+    /** Writes a marker row in a transaction of its own, and another in one nested inside it, which joins. */
+    public static String writeInANestedTransaction(DSLContext dsl, String marker) {
+        dsl.transaction(outer -> {
+            insert(DSL.using(outer), marker);
+            DSL.using(outer).transaction(inner -> insert(DSL.using(inner), marker));
+        });
+        return marker;
+    }
+
+    /**
+     * Writes a marker row in a transaction of its own and then makes that transaction read-only, so a
+     * statement run in it before it commits, such as an {@code @outbox} message, fails.
+     */
+    public static String writeThenMakeItsTransactionReadOnly(DSLContext dsl, String marker) {
+        dsl.transaction(tx -> {
+            insert(DSL.using(tx), marker);
+            DSL.using(tx).execute("set transaction read only");
+        });
+        return marker;
+    }
+
+    /**
+     * Writes a marker row outside any transaction, so it commits on its own. Used by the warning
+     * test alone, so the calling method the write is reported under is this one and no other test
+     * has used it first.
+     */
+    public static String writeOutsideATransactionForWarning(DSLContext dsl, String marker) {
+        dsl.insertInto(DSL.table("mutation_scope_marker"), DSL.field("marker", String.class))
+            .values(marker)
+            .execute();
+        return marker;
+    }
+
     private static void insert(DSLContext dsl, String marker) {
         dsl.insertInto(DSL.table("mutation_scope_marker"), DSL.field("marker", String.class))
             .values(marker)

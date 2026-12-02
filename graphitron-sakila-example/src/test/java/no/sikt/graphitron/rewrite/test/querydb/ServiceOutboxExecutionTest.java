@@ -89,7 +89,8 @@ class ServiceOutboxExecutionTest {
 
         assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
         assertThat(payloads("MarkerOwnWritten", "marker", marker))
-            .as("with no carrier to settle the field, the message is written in its own transaction at once")
+            .as("its service's transactions are not graphitron's to attach to, so the message is written once,"
+                + " in a transaction of its own, after the service returned")
             .hasSize(1);
         assertThat(markers(marker)).isEqualTo(1L);
     }

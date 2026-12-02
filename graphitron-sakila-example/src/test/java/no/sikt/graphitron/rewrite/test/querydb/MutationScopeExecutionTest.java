@@ -82,7 +82,8 @@ class MutationScopeExecutionTest {
         dsl.deleteFrom(DSL.table("mutation_scope_marker"))
             .where(DSL.field("marker", String.class).in(markers)).execute();
         dsl.deleteFrom(DSL.table("film")).where(DSL.field("title", String.class).in(filmTitles)).execute();
-        dsl.execute("delete from outbox where type in ('MarkerOwnWritten', 'MarkerOwnThrown', 'MarkerOwnFailed')"
+        dsl.execute("delete from outbox where (type in ('MarkerOwnWritten', 'MarkerOwnThrown', 'MarkerOwnFailed')"
+            + " or type like 'Mutation.outboxService%')"
             + " and payload ->> 'marker' like 'MUTATION-SCOPE-%'");
     }
 
@@ -481,21 +482,59 @@ class MutationScopeExecutionTest {
         assertThat(rows(after)).isZero();
     }
 
+    // ===== @outbox on a field whose service owns its transactions =====
+    //
+    // Its success messages are the last statements of every outermost transaction the service commits
+    // on the DSLContext graphitron handed it, so each shares the transaction id of the rows it explains.
+
     @Test
-    void aServiceControlledField_thatSucceeds_writesItsMessageOnceItSettled() {
+    void aServiceControlledField_writesAMessageInEachTransactionItsServiceCommits_withThatTransactionsId() {
         String marker = marker();
 
-        ExecutionResult result = execute("""
-            mutation { outboxServiceWriteOne(marker: "%s") }
-            """.formatted(marker));
+        ExecutionResult result = execute("mutation { outboxServiceCommitTwice(marker: \"%s\") }".formatted(marker));
 
         assertThat(result.getErrors()).isEmpty();
-        assertThat(rows(marker)).isEqualTo(1);
-        assertThat(messages("MarkerOwnWritten", marker)).isEqualTo(1);
+        var rowTransactions = transactionIds("mutation_scope_marker", "marker = ?", marker);
+        assertThat(rowTransactions).as("two transactions committed, a row in each").hasSize(2).doesNotHaveDuplicates();
+        assertThat(transactionIds("outbox", "type = 'Mutation.outboxServiceCommitTwice' and payload ->> 'marker' = ?", marker))
+            .as("one message in each, in the same transaction as its row")
+            .isEqualTo(rowTransactions);
     }
 
     @Test
-    void aServiceControlledField_thatFailsAfterItsServiceCommitted_writesItsFailureMessageOnly() {
+    void aTransactionThatOnlyReads_carriesNoMessage() {
+        String marker = marker();
+
+        ExecutionResult result = execute("mutation { outboxServiceReadInATransaction(marker: \"%s\") }".formatted(marker));
+
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(messages("Mutation.outboxServiceReadInATransaction", marker)).isZero();
+    }
+
+    @Test
+    void aTransactionTheServiceRollsBack_takesItsMessageWithIt() {
+        String marker = marker();
+
+        ExecutionResult result = execute("mutation { outboxServiceRollBackItsOwn(marker: \"%s\") }".formatted(marker));
+
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(rows(marker)).isZero();
+        assertThat(messages("Mutation.outboxServiceRollBackItsOwn", marker)).isZero();
+    }
+
+    @Test
+    void aTransactionNestedInsideTheServicesOwn_joinsIt_andAddsNoMessage() {
+        String marker = marker();
+
+        ExecutionResult result = execute("mutation { outboxServiceNested(marker: \"%s\") }".formatted(marker));
+
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(rows(marker)).isEqualTo(2);
+        assertThat(messages("Mutation.outboxServiceNested", marker)).isEqualTo(1);
+    }
+
+    @Test
+    void aServiceControlledField_thatFailsAfterItsServiceCommitted_writesItsSuccessAndItsFailureMessages() {
         String marker = marker();
 
         ExecutionResult result = execute("""
@@ -505,8 +544,65 @@ class MutationScopeExecutionTest {
         assertThat(errorPaths(result)).containsExactly(List.of("outboxServiceOwnThenThrow"));
         assertThat(rows(marker)).as("what the service committed stands").isEqualTo(1);
         assertThat(messages("MarkerOwnThrown", marker))
-            .as("the messages follow the field's outcome, not what the service committed").isZero();
-        assertThat(messages("MarkerOwnFailed", marker)).isEqualTo(1);
+            .as("the transaction it committed carries its success message").isEqualTo(1);
+        assertThat(messages("MarkerOwnFailed", marker))
+            .as("and the field's failure is written after it, as on every field").isEqualTo(1);
+    }
+
+    @Test
+    void aMessageThatFailsToWrite_rollsBackTheTransactionItWasWrittenIn() {
+        String marker = marker();
+
+        ExecutionResult result = execute("mutation { outboxServiceMessageRefused(marker: \"%s\") }".formatted(marker));
+
+        assertThat(errorPaths(result)).containsExactly(List.of("outboxServiceMessageRefused"));
+        assertThat(rows(marker)).as("the commit failed, so the service's row went with it").isZero();
+        assertThat(messages("Mutation.outboxServiceMessageRefused", marker)).isZero();
+    }
+
+    @Test
+    void underRollbackOnly_aServiceControlledFieldsMessages_areDiscardedWithEverythingElse() {
+        GraphQL devEngine = GraphQL.newGraphQL(Graphitron.buildSchema(b -> {}))
+            .instrumentation(new GraphitronConnectionInstrumentation(
+                runtime, GraphitronTransactionProvider.CommitPolicy.ROLLBACK_ONLY))
+            .build();
+        String marker = marker();
+
+        ExecutionResult result = devEngine.execute(ownedInput(
+            "mutation { outboxServiceCommitTwice(marker: \"%s\") }".formatted(marker)).build());
+
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(rows(marker)).isZero();
+        assertThat(messages("Mutation.outboxServiceCommitTwice", marker)).isZero();
+    }
+
+    @Test
+    void aWriteOutsideAnyTransaction_commitsWithNoMessage_andIsWarnedAboutOncePerCallingMethod() {
+        String first = marker(), second = marker();
+
+        Captured one = warningsDuring(() -> execute(
+            "mutation { outboxServiceWriteOutside(marker: \"%s\") }".formatted(first)));
+        Captured two = warningsDuring(() -> execute(
+            "mutation { outboxServiceWriteOutside(marker: \"%s\") }".formatted(second)));
+
+        assertThat(one.result().getErrors()).isEmpty();
+        assertThat(two.result().getErrors()).isEmpty();
+        assertThat(rows(first)).as("the write ran and committed on its own").isEqualTo(1);
+        assertThat(rows(second)).isEqualTo(1);
+        assertThat(messages("Mutation.outboxServiceWriteOutside", first)
+            + messages("Mutation.outboxServiceWriteOutside", second)).isZero();
+        assertThat(one.warnings()).filteredOn(w -> w.contains("ran outside any transaction"))
+            .singleElement().asString()
+            .contains("MutationScopeService#writeOutsideATransactionForWarning")
+            .contains("outboxServiceWriteOutside");
+        assertThat(two.warnings()).as("once per calling method, not once per request")
+            .noneMatch(w -> w.contains("ran outside any transaction"));
+    }
+
+    /** The transaction ids of {@code table}'s rows {@code where} picks, as text, sorted. */
+    private List<String> transactionIds(String table, String where, String marker) {
+        return dsl.fetch("select xmin::text as id from " + table + " where " + where, marker)
+            .getValues("id", String.class).stream().sorted().toList();
     }
 
     private int messages(String type, String marker) {

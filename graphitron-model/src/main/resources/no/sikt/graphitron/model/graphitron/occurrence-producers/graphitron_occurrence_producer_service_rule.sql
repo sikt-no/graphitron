@@ -1,7 +1,9 @@
 -- Service call rule: the rows the occurrence-producers stage writes into graphitron_occurrence_producer_service.
 -- A SERVICE producer's call, its method in graphitron_occurrence_call_method, where it is an
 -- instance method the constructor its object is made with, and whether its outcome claims
--- validation: a member of its outcome's errors field is an @error with a VALIDATION handler.
+-- validation: a member of its outcome's errors field is an @error with a VALIDATION handler, and
+-- whether it owns its transactions: the @service the call came from says transactionControl: SERVICE,
+-- read through the call's directive application; NULL, the author writing nothing, is false.
 SELECT p.graph_name,
        p.coordinate,
        p.kind,
@@ -24,6 +26,13 @@ SELECT p.graph_name,
                   AND eh.handler = 'VALIDATION'
                 WHERE po.graph_name = f.graph_name AND po.type_name = f.type_name
                   AND po.field_name = f.field_name) AS validates,
+       EXISTS (SELECT 1 FROM graphitron_directive_application da
+                 JOIN graphitron_ast_service_entry se
+                   ON se.graph_name = da.graph_name AND se.source_name = da.source_name
+                  AND se.source_line = da.source_line AND se.source_column = da.source_column
+                WHERE da.graph_name = c.graph_name AND da.coordinate = c.application_coordinate
+                  AND da.directive_name = c.application_directive AND da.ordinal = c.application_ordinal
+                  AND se.transaction_control = 'SERVICE') AS owns_transactions,
        CAST(?2 AS TIMESTAMP) AS touched_at
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate

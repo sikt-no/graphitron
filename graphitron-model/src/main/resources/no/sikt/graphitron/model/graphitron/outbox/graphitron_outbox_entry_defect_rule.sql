@@ -31,13 +31,14 @@ handle_member (graph_name, member_name, source_name, class_name, method_name, de
 ),
 -- The written entries of an @outbox whose message has no key by the entry's name though its field
 -- writes or calls a service, so the message is judged; NOT_A_WRITE speaks for any other. The
--- message's outcome and the field's errors field come along, so a misfit is told by what the key
--- rule did not resolve and on which outcome, the rule's own joins not repeated.
+-- message's outcome, when it is written and the field's errors field come along, so a misfit is
+-- told by what the key rule did not resolve and on which outcome and timing, the rule's own joins
+-- not repeated.
 outbox_unkeyed (graph_name, source_name, source_line, source_column, position, coordinate, ordinal,
-                key_name, bound_to, write_kind, is_service, outcome, errors_field) AS (
+                key_name, bound_to, write_kind, is_service, outcome, written_in, errors_field) AS (
   SELECT m.graph_name, p.source_name, p.source_line, p.source_column, p.position, m.coordinate,
          m.ordinal, p.target_name, p.bound_to, w.kind,
-         CASE WHEN w.kind IS NULL THEN 1 ELSE 0 END, m.outcome,
+         CASE WHEN w.kind IS NULL THEN 1 ELSE 0 END, m.outcome, m.written_in,
          (SELECT po.outcome_type_name || '.' || po.errors_field_name
             FROM graphitron_field f
             JOIN graphitron_producer_outcome po
@@ -89,14 +90,16 @@ result_landed (graph_name, coordinate, ordinal, key_name, through_list, type_nam
 pair_defect (graph_name, source_name, source_line, source_column, position, code, detail) AS (
   -- A source found that cannot fill the place it binds, here a payload key: the whole session handle,
   -- a member whose yield JSON cannot carry, a landed $result path that reads no node id, column or
-  -- value the message can take, $result on an ERROR message, $error on a SUCCESS one, or an $error
-  -- the field's errors field does not resolve, or a field without one. A source not found is a
-  -- defect of its sigil, raised where its facts are. The detail is the entry and why.
+  -- value the message can take, $result on a message written before or after the call's value
+  -- exists, $error on a SUCCESS one, or an $error the field's errors field does not resolve, or a
+  -- field without one. A source not found is a defect of its sigil, raised where its facts are. The detail is the entry and why.
   SELECT u.graph_name, u.source_name, u.source_line, u.source_column, u.position,
          'ARGMAPPING_SOURCE_MISFIT',
          u.key_name || ': ' || u.bound_to || ' ('
-           || CASE WHEN u.outcome = 'ERROR' AND u.bound_to LIKE '$result%'
+           || CASE WHEN u.written_in = 'AFTER_FIELD' AND u.bound_to LIKE '$result%'
                      THEN 'an ERROR message is written after the rollback, when nothing the call wrote is left'
+                   WHEN u.written_in = 'SERVICE_COMMIT' AND u.bound_to LIKE '$result%'
+                     THEN 'a message written in each transaction the service commits is written before the service returns, so there is no returned value to read'
                    WHEN u.outcome = 'SUCCESS' AND u.bound_to LIKE '$error%'
                      THEN 'a SUCCESS message is written when the call succeeds, with no error to read'
                    WHEN u.bound_to LIKE '$error%' AND u.errors_field IS NULL
@@ -134,7 +137,7 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
           AND (SELECT COUNT(*) FROM handle_member hm
                 WHERE hm.graph_name = u.graph_name AND hm.member_name = SUBSTRING(u.bound_to, 10)) = 1)
       OR u.bound_to = '$result'
-      OR (u.bound_to LIKE '$result.%' AND (rl.key_name IS NOT NULL OR u.outcome = 'ERROR'))
+      OR (u.bound_to LIKE '$result.%' AND (rl.key_name IS NOT NULL OR u.written_in <> 'FIELD_TRANSACTION'))
       OR u.bound_to = '$error' OR u.bound_to LIKE '$error.%'
 ),
 -- An entry of an @outbox's own mapping whose key it binds twice, or the common payload also names,

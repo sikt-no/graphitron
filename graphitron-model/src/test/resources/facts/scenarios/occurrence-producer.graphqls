@@ -6,7 +6,9 @@
 #
 # Two service producers LauncherRelationClosureTest and MethodClosureOracleTest held inline:
 # Language.filmsViaService, a child answering each language's films keyed by the language's key as a
-# row; and Mutation.runFilm, a root handing one film record to a payload that holds it.
+# row; and Mutation.runFilm, a root handing one film record to a payload that holds it. A service
+# owns its transactions where its @service says transactionControl: SERVICE, as Mutation.runFilmOwned's
+# does, and not where it says nothing.
 
 type Language @table(name: "language") {
   name: String
@@ -28,6 +30,9 @@ type Mutation {
   runFilm: FilmRunPayload @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService",
       method: "filmForPayload"})
+  runFilmOwned: FilmRunPayload @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService",
+      method: "filmForPayload"}, transactionControl: SERVICE)
 }
 
 type Query {
@@ -57,9 +62,11 @@ extend schema @assertAbsent(relation: "graphitron_occurrence_producer", rows: ""
   """)
 
 extend schema @assertContains(relation: "graphitron_occurrence_producer_service", rows: """
-  coordinate,                     constructor_class_name
-  Query.greetingByUser,
-  Query.titleByFilmIdViaInstance, no.sikt.graphitron.rewrite.test.services.SampleInstanceService
+  coordinate,                     constructor_class_name,                                         owns_transactions
+  Query.greetingByUser,           ,                                                               FALSE
+  Query.titleByFilmIdViaInstance, no.sikt.graphitron.rewrite.test.services.SampleInstanceService, FALSE
+  Mutation.runFilm,               ,                                                               FALSE
+  Mutation.runFilmOwned,          ,                                                               TRUE
   """)
 
 extend schema @assertContains(relation: "graphitron_occurrence_call_method", rows: """

@@ -49,7 +49,7 @@ public final class Outboxes {
         RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.ORDINAL),
             List.of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OUTCOME, t.EVENT,
                 t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.OCCURRENCE_GRAPH_REF,
-                t.OCCURRENCE_COORDINATE_REF, t.TOUCHED_AT),
+                t.OCCURRENCE_COORDINATE_REF, t.WRITTEN_IN, t.TOUCHED_AT),
             "graphitron", "outbox", "graphitron_outbox_message_rule", graph, touchedAt);
         dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
     }

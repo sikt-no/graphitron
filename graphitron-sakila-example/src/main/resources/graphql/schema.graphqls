@@ -5874,8 +5874,11 @@ type Mutation {
         @outbox(event: "MarkerThrown", argMapping: "marker: marker")
         @outbox(on: ERROR, event: "MarkerFailed", argMapping: "marker: marker, at: $scope.coordinate")
     # The same under transactionControl: SERVICE (MutationScopeExecutionTest, ServiceOutboxExecutionTest):
-    # the service commits its own writes, and its messages follow the field's outcome in a transaction
-    # of their own, so a field that fails after its service committed writes its ERROR message only.
+    # the service commits its own transactions, and on the owned path each outermost one it commits
+    # that wrote something ends with its success messages; its ERROR message is written after the
+    # field, so a field that fails after its service committed writes both. Off the owned path the
+    # success messages are written once after the service returned. A write outside any transaction
+    # carries no message.
     outboxServiceWriteOne(marker: String!): String
         @service(service: {
             className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
@@ -5889,6 +5892,42 @@ type Mutation {
         }, transactionControl: SERVICE)
         @outbox(event: "MarkerOwnThrown", argMapping: "marker: marker")
         @outbox(on: ERROR, event: "MarkerOwnFailed", argMapping: "marker: marker")
+    outboxServiceCommitTwice(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "commitTwice"
+        }, transactionControl: SERVICE)
+        @outbox(argMapping: "marker: marker")
+    outboxServiceReadInATransaction(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "readInATransaction"
+        }, transactionControl: SERVICE)
+        @outbox(argMapping: "marker: marker")
+    outboxServiceRollBackItsOwn(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "writeThenRollBackItsOwn"
+        }, transactionControl: SERVICE)
+        @outbox(argMapping: "marker: marker")
+    outboxServiceNested(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "writeInANestedTransaction"
+        }, transactionControl: SERVICE)
+        @outbox(argMapping: "marker: marker")
+    outboxServiceMessageRefused(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "writeThenMakeItsTransactionReadOnly"
+        }, transactionControl: SERVICE)
+        @outbox(argMapping: "marker: marker")
+    outboxServiceWriteOutside(marker: String!): String
+        @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.MutationScopeService",
+            method: "writeOutsideATransactionForWarning"
+        }, transactionControl: SERVICE)
+        @outbox(argMapping: "marker: marker")
     outboxFilmBlurb(filmId: Int!): FilmBlurbHolder
         @service(service: {
             className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolderService",

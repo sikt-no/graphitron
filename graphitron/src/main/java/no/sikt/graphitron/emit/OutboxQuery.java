@@ -75,6 +75,15 @@ public final class OutboxQuery {
     /** The outcome a message is written on: the call committed, or it rolled back. */
     public enum Outcome { SUCCESS, ERROR }
 
+    /**
+     * Where the generated code writes a message on the owned path, as
+     * {@code graphitron_outbox_message.written_in} states it: in the field's own transaction after its
+     * write, in each outermost transaction a service that owns its transactions commits, or after the
+     * field rolled back. A {@code SERVICE_COMMIT} message reads no {@code $result}, the store keying
+     * none on it.
+     */
+    public enum WrittenIn { FIELD_TRANSACTION, SERVICE_COMMIT, AFTER_FIELD }
+
     /** Whether an entry is the directive's own or the configured common payload's. */
     public enum Origin { COMMON, MESSAGE }
 
@@ -118,12 +127,13 @@ public final class OutboxQuery {
     }
 
     /**
-     * One message: its place among the field's applications, the outcome it is written on, the event
-     * it carries, and its keys, the common payload's first.
+     * One message: its place among the field's applications, the outcome it is written on, where it
+     * is written, the event it carries, and its keys, the common payload's first.
      */
-    public record Message(int ordinal, Outcome outcome, String event, List<Leaf> leaves) {
+    public record Message(int ordinal, Outcome outcome, WrittenIn writtenIn, String event, List<Leaf> leaves) {
         public Message {
             Objects.requireNonNull(outcome, "outcome");
+            Objects.requireNonNull(writtenIn, "writtenIn");
             Objects.requireNonNull(event, "event");
             leaves = List.copyOf(leaves);
         }
@@ -247,6 +257,21 @@ public final class OutboxQuery {
             return messages.stream().filter(m -> m.outcome() == Outcome.SUCCESS).toList();
         }
 
+        /**
+         * Whether the success messages are written in each transaction a service that owns its
+         * transactions commits, before it returns: the store states one timing for every success
+         * message of a field, since it follows from the field's producer.
+         */
+        public boolean successWrittenOnServiceCommit() {
+            var success = successMessages();
+            boolean any = success.stream().anyMatch(m -> m.writtenIn() == WrittenIn.SERVICE_COMMIT);
+            if (any && !success.stream().allMatch(m -> m.writtenIn() == WrittenIn.SERVICE_COMMIT)) {
+                throw new IllegalStateException(typeName + "." + fieldName
+                    + " states its success messages at two timings; the store derives one per field");
+            }
+            return any;
+        }
+
         /** The messages written after the call rolled back, in directive order. */
         public List<Message> failureMessages() {
             return messages.stream().filter(m -> m.outcome() == Outcome.ERROR).toList();
@@ -308,7 +333,7 @@ public final class OutboxQuery {
     private record RawLeaf(String key, String origin, String kind, String path, String columnSql,
                            String columnJava, String columnType, String nodeType, Integer keyPosition) {}
 
-    private record RawMessage(int ordinal, String outcome, String event, List<RawLeaf> leaves) {}
+    private record RawMessage(int ordinal, String outcome, String writtenIn, String event, List<RawLeaf> leaves) {}
 
     /** The field's first {@code @outbox}, where a verdict on its messages is reported. */
     private static Location location(StoreHandle store, String coordinate) {
@@ -364,7 +389,7 @@ public final class OutboxQuery {
             .otherwise(l.FILL);
         Field<String> none = DSL.castNull(String.class);
         return multiset(
-            select(o.ORDINAL, o.OUTCOME, o.EVENT, multiset(
+            select(o.ORDINAL, o.OUTCOME, o.WRITTEN_IN, o.EVENT, multiset(
                     select(l.KEY_NAME, l.ORIGIN, kind, l.SOURCE_PATH, none, none, none, l.NODE_TYPE_NAME,
                             l.KEY_POSITION)
                         .from(l)
@@ -438,7 +463,7 @@ public final class OutboxQuery {
     }
 
     private static Message message(StoreHandle store, String coordinate, RawMessage m, boolean service) {
-        return new Message(m.ordinal(), Outcome.valueOf(m.outcome()), m.event(), m.leaves().stream()
+        return new Message(m.ordinal(), Outcome.valueOf(m.outcome()), WrittenIn.valueOf(m.writtenIn()), m.event(), m.leaves().stream()
             .map(l -> {
                 var kind = LeafKind.valueOf(l.kind());
                 boolean readsValue = service && (kind == LeafKind.RESULT_MEMBER || kind == LeafKind.RESULT_NODE_ID);
@@ -537,7 +562,7 @@ public final class OutboxQuery {
         // Each message at the field, with the event it is published under.
         var o = GRAPHITRON_OUTBOX_MESSAGE.as("message");
         return multiset(
-            select(o.ORDINAL, o.OUTCOME, o.EVENT, leaves(o, w))
+            select(o.ORDINAL, o.OUTCOME, o.WRITTEN_IN, o.EVENT, leaves(o, w))
                 .from(o)
                 .where(o.GRAPH_NAME.eq(w.GRAPH_NAME),
                     o.COORDINATE.eq(concat(w.TYPE_NAME, inline("."), w.FIELD_NAME)))

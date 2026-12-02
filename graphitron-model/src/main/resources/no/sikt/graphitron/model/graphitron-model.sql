@@ -9573,6 +9573,7 @@ CREATE TABLE graphitron_outbox_message (
   source_column             INT       NOT NULL,
   occurrence_graph_ref      VARCHAR,
   occurrence_coordinate_ref VARCHAR,
+  written_in                VARCHAR   NOT NULL,
   touched_at                TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, ordinal),
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal)
@@ -9582,6 +9583,9 @@ CREATE TABLE graphitron_outbox_message (
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE SET NULL,
   CHECK (directive_name = 'outbox'),
   CHECK (outcome IN ('SUCCESS', 'ERROR')),
+  CHECK (written_in IN ('FIELD_TRANSACTION', 'SERVICE_COMMIT', 'AFTER_FIELD')),
+  -- Timing follows outcome row by row: a failure message is always written after the field.
+  CHECK ((outcome = 'ERROR') = (written_in = 'AFTER_FIELD')),
   CHECK (occurrence_graph_ref IS NULL OR occurrence_graph_ref = graph_name),
   CHECK (occurrence_coordinate_ref IS NULL OR occurrence_coordinate_ref = coordinate)
 );
@@ -9598,6 +9602,7 @@ COMMENT ON COLUMN graphitron_outbox_message.source_line IS 'the line the applica
 COMMENT ON COLUMN graphitron_outbox_message.source_column IS 'the column the application starts at; with the document and the line, where a defect of the message is reported';
 COMMENT ON COLUMN graphitron_outbox_message.occurrence_graph_ref IS 'the graph again where the field has an occurrence, null where none reaches it; the first half of the reference to the call the message is written by';
 COMMENT ON COLUMN graphitron_outbox_message.occurrence_coordinate_ref IS 'the field''s occurrence, the call whose producer writes the message, or null where no occurrence reaches the field';
+COMMENT ON COLUMN graphitron_outbox_message.written_in IS 'where the generated code writes the message on the owned path: FIELD_TRANSACTION, a SUCCESS message written in the field''s own transaction after its write, so it can read what the write returned; SERVICE_COMMIT, a SUCCESS message of a field whose service owns its transactions (graphitron_occurrence_producer_service.owns_transactions), written as the last statements of every outermost transaction the service commits, before the service returns; AFTER_FIELD, an ERROR message, written after the field rolled back, in a transaction of its own. The store cannot see the path, which the deployment chooses: off the owned path a SERVICE_COMMIT message is written once, after the service returns, in a transaction of its own, and $result is refused on it there too. The one fact the emitter, the key rule, the defects and the docs read, rather than each working the timing out from the outcome and the service';
 COMMENT ON COLUMN graphitron_outbox_message.touched_at IS 'when the reading that stated this row ran; the outbox stage deletes the graph''s rows a reading did not mark';
 
 
@@ -10524,6 +10529,7 @@ CREATE TABLE graphitron_occurrence_producer_service (
   constructor_class_name  VARCHAR,
   constructor_descriptor  VARCHAR,
   validates               BOOLEAN   NOT NULL,
+  owns_transactions       BOOLEAN   NOT NULL,
   touched_at              TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate, kind)
@@ -10548,6 +10554,7 @@ COMMENT ON COLUMN graphitron_occurrence_producer_service.constructor_source_name
 COMMENT ON COLUMN graphitron_occurrence_producer_service.constructor_class_name IS 'the class that constructor makes';
 COMMENT ON COLUMN graphitron_occurrence_producer_service.constructor_descriptor IS 'the constructor''s descriptor';
 COMMENT ON COLUMN graphitron_occurrence_producer_service.validates IS 'whether the service''s outcome claims validation: a member of its outcome''s errors field is an @error with a VALIDATION handler, so the arguments its call builds are validated before the call. Decided once here, so the emitter''s validation pass, the refusal of a validating service where validation is not generated and the advisory on a column it cannot check read one fact';
+COMMENT ON COLUMN graphitron_occurrence_producer_service.owns_transactions IS 'whether the service owns its transactions: the @service the call came from says transactionControl: SERVICE, and false where it says GRAPHITRON or nothing. Decided once here, so the emitter''s service-controlled wrapper and the timing of the field''s @outbox success messages (graphitron_outbox_message.written_in) read one fact';
 COMMENT ON COLUMN graphitron_occurrence_producer_service.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_call_parameter (

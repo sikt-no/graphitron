@@ -204,12 +204,18 @@ public final class OutboxEmitter {
     }
 
     /**
-     * Renders the companion method for {@code row}, a mutation field a {@code @service} answers: it
-     * takes what the service handed back and reads its {@code $result} keys off it, a member through
-     * the methods its path calls and a node id from the record a member returns, so no statement
-     * reads anything back. Called inside the transaction the service was handed.
+     * Renders the companion method for {@code row}, a mutation field a {@code @service} answers. Where
+     * the field's messages are written in its own transaction, the companion takes what the service
+     * handed back and reads its {@code $result} keys off it, a member through the methods its path
+     * calls and a node id from the record a member returns, so no statement reads anything back; it
+     * is called inside the transaction the service was handed. Where its service owns its
+     * transactions ({@link OutboxQuery.WrittenIn#SERVICE_COMMIT}) the companion takes no value: it
+     * runs before the service returns, as each outermost transaction the service commits closes,
+     * and off the owned path once after the service returned, and the store keys no {@code $result}
+     * on such a message.
      *
-     * @param resultType what the service's call answers, the type the companion takes it as
+     * @param resultType what the service's call answers, the type the companion takes it as; read
+     *                   only where the messages are written in the field's transaction
      */
     public static MethodSpec renderService(Row row, TypeName resultType, String outputPackage, Runtime runtime) {
         Objects.requireNonNull(row, "row");
@@ -217,15 +223,28 @@ public final class OutboxEmitter {
             throw new IllegalStateException(row.typeName() + "." + row.fieldName()
                 + " is a write; its messages are rendered by render");
         }
+        boolean onServiceCommit = row.successWrittenOnServiceCommit();
         row = row.only(Outcome.SUCCESS);
+        if (onServiceCommit && anyLeaf(row, l -> java.util.EnumSet.of(LeafKind.RESULT_ROOT, LeafKind.RESULT_NODE_ID,
+                LeafKind.RESULT_COLUMN, LeafKind.RESULT_MEMBER).contains(l.kind()))) {
+            throw new IllegalStateException(row.typeName() + "." + row.fieldName()
+                + " reads $result on a message written before its service returns, which the store refuses");
+        }
         var method = MethodSpec.methodBuilder(methodName(row))
             .addModifiers(Modifier.STATIC)
             .addParameter(DSL_CONTEXT, "tx")
-            .addParameter(ENV, "env")
-            .addParameter(resultType, "result")
-            .addJavadoc("Writes the messages of {@code $L.$L}, one statement each in directive order, on the\n"
-                + "transaction the service was handed, reading its keys off what the service returned.\n",
+            .addParameter(ENV, "env");
+        if (onServiceCommit) {
+            method.addJavadoc("Writes the messages of {@code $L.$L}, one statement each in directive order, on\n"
+                + "{@code tx}: each outermost transaction its service commits, as its last statements, or\n"
+                + "off the owned path one transaction of their own after the service returned.\n",
                 row.typeName(), row.fieldName());
+        } else {
+            method.addParameter(resultType, "result")
+                .addJavadoc("Writes the messages of {@code $L.$L}, one statement each in directive order, on the\n"
+                    + "transaction the service was handed, reading its keys off what the service returned.\n",
+                    row.typeName(), row.fieldName());
+        }
         var body = CodeBlock.builder();
         body.add(prelude(row));
         for (var message : row.messages()) {

@@ -79,6 +79,24 @@ import java.util.List;
  * because a swallowed release over an aborted transaction turns into a silent rollback at the
  * enclosing commit.
  *
+ * <h2>A step before the outermost commit</h2>
+ * A mutation field whose {@code @service} owns its transactions has its {@code @outbox} success
+ * messages written inside every outermost transaction its service commits on the {@code DSLContext}
+ * graphitron handed it. Its fetcher installs the messages as the provider's pre-commit step for the
+ * length of the service call ({@code beforeOutermostCommit}, restoring the previous step in a
+ * {@code finally}); {@code commit} runs the step on the transaction just before it commits, when the
+ * scope closing is the outermost one and the transaction has written something. A step that throws
+ * leaves the scope open, so jOOQ's follow-up rollback closes it exactly once, and the service's
+ * {@code transactionResult} throws. Whether the transaction wrote is one query on the open
+ * transaction, run on the connection directly so no {@code ExecuteListener} sees it, for the
+ * PostgreSQL and Oracle families only; {@code requireOutboxDialect} refuses any other before the
+ * service runs. The carrier's own field scopes never run the step: it is set only around a call
+ * whose field opens no scope of graphitron's.
+ *
+ * <p>The same fetcher hands its service a {@code DSLContext} that names, through the carrier's
+ * second callback, the calling method of every jOOQ write run while no scope is open: a write that
+ * commits on its own and so carries no message ({@code warningAutocommitWrites}).
+ *
  * <h2>Single-connection safety</h2>
  * The provider instance is built once per pinned connection, inside the carrier entry that owns
  * the connection's one cached {@code DSLContext}, and holds that connection's only scope stack.
@@ -110,6 +128,15 @@ public final class GraphitronTransactionProviderGenerator {
     private static final ClassName CONSUMER = ClassName.get("java.util.function", "Consumer");
     private static final ClassName STACK_WALKER = ClassName.get("java.lang", "StackWalker");
     private static final ClassName STACK_FRAME = ClassName.get("java.lang", "StackWalker", "StackFrame");
+    private static final ClassName STATEMENT = ClassName.get("java.sql", "Statement");
+    private static final ClassName RESULT_SET = ClassName.get("java.sql", "ResultSet");
+    private static final ClassName EXECUTE_LISTENER = ClassName.get("org.jooq", "ExecuteListener");
+    private static final ClassName EXECUTE_CONTEXT = ClassName.get("org.jooq", "ExecuteContext");
+    private static final ClassName EXECUTE_TYPE = ClassName.get("org.jooq", "ExecuteType");
+    private static final ClassName SQL_DIALECT = ClassName.get("org.jooq", "SQLDialect");
+
+    /** The nested functional interface a pre-commit step is: {@code void run(DSLContext tx)}. */
+    private static final String PRE_COMMIT_INTERFACE_NAME = no.sikt.graphitron.emit.OwnedScope.PRE_COMMIT_INTERFACE_NAME;
 
     private GraphitronTransactionProviderGenerator() {}
 
@@ -130,6 +157,8 @@ public final class GraphitronTransactionProviderGenerator {
         var savepointed = self.nestedClass("Savepointed");
         var joined = self.nestedClass("Joined");
         var scopeDeque = ParameterizedTypeName.get(DEQUE, scope);
+        var preCommitType = self.nestedClass(PRE_COMMIT_INTERFACE_NAME);
+        var autocommitWrites = self.nestedClass("AutocommitWrites");
 
         var connectionField = FieldSpec.builder(CONNECTION, "connection", Modifier.PRIVATE, Modifier.FINAL).build();
         var policyField = FieldSpec.builder(commitPolicy, "commitPolicy", Modifier.PRIVATE, Modifier.FINAL).build();
@@ -182,20 +211,140 @@ public final class GraphitronTransactionProviderGenerator {
                 + "transaction, so the carrier can warn once per method that no savepoint was taken.\n")
             .build();
 
+        var autocommitWriteField = FieldSpec.builder(ParameterizedTypeName.get(CONSUMER, ClassName.get(String.class)),
+                "autocommitWrite", Modifier.PRIVATE, Modifier.FINAL)
+            .addJavadoc("Told the calling method of every jOOQ write run on a {@link #warningAutocommitWrites}\n"
+                + "context while no scope is open, so the carrier can warn once per method that the write\n"
+                + "committed on its own and carries no {@code @outbox} message.\n")
+            .build();
+
+        var preCommitField = FieldSpec.builder(preCommitType, "preCommit", Modifier.PRIVATE)
+            .addJavadoc("What runs on the outermost transaction just before it commits, or {@code null}; set\n"
+                + "only around a call whose service owns its transactions.\n")
+            .build();
+
         var canonicalConstructor = MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC)
             .addParameter(CONNECTION, "connection")
             .addParameter(commitPolicy, "commitPolicy")
             .addParameter(ParameterizedTypeName.get(CONSUMER, ClassName.get(String.class)), "consumerJoin")
+            .addParameter(ParameterizedTypeName.get(CONSUMER, ClassName.get(String.class)), "autocommitWrite")
             .addStatement("this.connection = connection")
             .addStatement("this.commitPolicy = commitPolicy")
             .addStatement("this.consumerJoin = consumerJoin")
+            .addStatement("this.autocommitWrite = autocommitWrite")
             .addJavadoc("Builds a provider over the pinned {@code connection} applying {@code commitPolicy}\n"
                 + "to every top-level transaction it demarcates. One instance per pinned connection,\n"
                 + "constructed inside the carrier entry that owns the connection's one cached\n"
                 + "{@code DSLContext}, so this instance's scope stack is the only record of open\n"
                 + "transactions on that connection. {@code consumerJoin} receives the calling method\n"
-                + "of each scope a consumer's code opened that joined the open transaction.\n")
+                + "of each scope a consumer's code opened that joined the open transaction, and\n"
+                + "{@code autocommitWrite} the calling method of each write run outside any scope on a\n"
+                + "context {@link #warningAutocommitWrites} handed out.\n")
+            .build();
+
+        var of = MethodSpec.methodBuilder("of")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(self)
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addStatement("return dsl.configuration().transactionProvider() instanceof $T provider ? provider : null", self)
+            .addJavadoc("The provider {@code dsl}'s transactions run through, or {@code null} where they run\n"
+                + "through one graphitron does not own: off the owned path, on a caller's\n"
+                + "{@code DSLContext}.\n")
+            .build();
+
+        var beforeOutermostCommit = MethodSpec.methodBuilder("beforeOutermostCommit")
+            .addModifiers(Modifier.PUBLIC)
+            .returns(preCommitType)
+            .addParameter(preCommitType, "step")
+            .addStatement("$T previous = preCommit", preCommitType)
+            .addStatement("preCommit = step")
+            .addStatement("return previous")
+            .addJavadoc("Sets what runs on every outermost transaction, just before it commits, when it has\n"
+                + "written something: a service-controlled field's {@code @outbox} success messages. The\n"
+                + "fetcher sets it before the service call and restores the previous step in a\n"
+                + "{@code finally}.\n"
+                + "@param step the step, or {@code null} for none\n"
+                + "@return the step it replaces\n")
+            .build();
+
+        var requireOutboxDialect = MethodSpec.methodBuilder("requireOutboxDialect")
+            .addModifiers(Modifier.PUBLIC)
+            .returns(void.class)
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addStatement("$T dialect = dsl.configuration().dialect()", SQL_DIALECT)
+            .addStatement("$T family = dialect == null ? $S : dialect.family().name()", String.class, "null")
+            .beginControlFlow("if (!$S.equals(family) && !$S.equals(family))", "POSTGRES", "ORACLE")
+            .addStatement("throw new $T($S + dialect + $S)", IllegalStateException.class,
+                "@outbox messages written in each transaction a service commits need a PostgreSQL or Oracle"
+                    + " connection, to tell whether the transaction wrote anything; this connection's dialect is ",
+                ". Nothing was written.")
+            .endControlFlow()
+            .addJavadoc("Refuses a connection whose dialect the pre-commit step cannot ask whether a\n"
+                + "transaction wrote anything, before the service runs, so the request fails having\n"
+                + "written nothing rather than rolling the service's work back inside every commit.\n"
+                + "@param dsl the context the service is handed\n"
+                + "@throws IllegalStateException when the dialect is neither PostgreSQL's nor Oracle's family\n")
+            .build();
+
+        var transactionWrote = MethodSpec.methodBuilder("transactionWrote")
+            .addModifiers(Modifier.PRIVATE)
+            .returns(boolean.class)
+            .addParameter(CONFIGURATION, "configuration")
+            .addException(SQL_EXCEPTION)
+            .addStatement("$T family = configuration.dialect().family().name()", String.class)
+            .addStatement("$T probe = $S.equals(family)\n? $S\n: $S", String.class, "ORACLE",
+                "select dbms_transaction.local_transaction_id from dual",
+                "select pg_current_xact_id_if_assigned()")
+            .beginControlFlow("try ($T statement = connection.createStatement(); $T rows = statement.executeQuery(probe))",
+                STATEMENT, RESULT_SET)
+            .addStatement("return rows.next() && rows.getObject(1) != null")
+            .endControlFlow()
+            .addJavadoc("Whether the open transaction has written something: it holds a transaction id\n"
+                + "(PostgreSQL) or a local transaction (Oracle). A row lock counts, so a transaction that\n"
+                + "only locked rows writes its messages too. Asked on the connection directly, so no\n"
+                + "{@code ExecuteListener} sees the probe.\n")
+            .build();
+
+        var warningAutocommitWrites = MethodSpec.methodBuilder("warningAutocommitWrites")
+            .addModifiers(Modifier.PUBLIC)
+            .returns(DSL_CONTEXT)
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addStatement("return dsl.configuration().deriveAppending(new $T()).dsl()", autocommitWrites)
+            .addJavadoc("{@code dsl} over a configuration with one more {@code ExecuteListener}: a jOOQ write run\n"
+                + "on it while no scope is open, which commits on its own and so carries no\n"
+                + "{@code @outbox} message, is named to the carrier with its calling method. It never\n"
+                + "refuses: the statement runs. Everything else on the configuration, the session\n"
+                + "handle in its data and this provider among it, carries over.\n"
+                + "@param dsl the context a service that owns its transactions is handed\n")
+            .build();
+
+        var autocommitWritesType = TypeSpec.classBuilder("AutocommitWrites")
+            .addModifiers(Modifier.PRIVATE, Modifier.FINAL)
+            .addSuperinterface(EXECUTE_LISTENER)
+            .addField(FieldSpec.builder(long.class, "serialVersionUID", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                .initializer("1L")
+                .build())
+            .addJavadoc("Names the calling method of a jOOQ write run while no scope of this provider is open.\n"
+                + "A write is what jOOQ reports as {@code WRITE} or {@code BATCH}; a {@code select} of a\n"
+                + "function that writes is a {@code READ} and is not seen, nor is raw JDBC on the\n"
+                + "connection.\n")
+            .addMethod(MethodSpec.methodBuilder("executeStart")
+                .addAnnotation(Override.class)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(void.class)
+                .addParameter(EXECUTE_CONTEXT, "ctx")
+                .beginControlFlow("if (!scopes.isEmpty())")
+                .addStatement("return")
+                .endControlFlow()
+                .beginControlFlow("if (ctx.type() != $T.WRITE && ctx.type() != $T.BATCH)", EXECUTE_TYPE, EXECUTE_TYPE)
+                .addStatement("return")
+                .endControlFlow()
+                .addStatement("$T caller = caller()", String.class)
+                .beginControlFlow("if (caller != null)")
+                .addStatement("autocommitWrite.accept(caller)")
+                .endControlFlow()
+                .build())
             .build();
 
         var open = MethodSpec.methodBuilder("open")
@@ -330,6 +479,12 @@ public final class GraphitronTransactionProviderGenerator {
             .addComment("when anything here throws, the scope stays open, so the rollback jOOQ issues next")
             .addComment("for the same context closes it exactly once.")
             .beginControlFlow("try")
+            .beginControlFlow("if (preCommit != null && !(closing instanceof $T) && scopes.size() == 1"
+                + " && transactionWrote(ctx.configuration()))", joined)
+            .addComment("The outermost transaction a service that owns its transactions commits: its")
+            .addComment("messages are its last statements. A throw leaves the scope open for the rollback.")
+            .addStatement("preCommit.run($T.using(ctx.configuration()))", DSL)
+            .endControlFlow()
             .addStatement("close(closing, false)")
             .nextControlFlow("catch ($T e)", SQL_EXCEPTION)
             .addStatement("throw new $T($S, e)", DATA_ACCESS_EXCEPTION, "Could not commit transaction")
@@ -338,24 +493,43 @@ public final class GraphitronTransactionProviderGenerator {
             .addStatement("ctx.data().remove($L)", SCOPE_KEY)
             .build();
 
-        var reportConsumerJoin = MethodSpec.methodBuilder("reportConsumerJoin")
-            .addModifiers(Modifier.PRIVATE)
-            .returns(void.class)
-            .addStatement("$T prefix = getClass().getName()", String.class)
-            .addStatement("$T caller = $T.getInstance().walk(frames -> frames"
+        var caller = MethodSpec.methodBuilder("caller")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(String.class)
+            .addStatement("$T prefix = $T.class.getName()", String.class, self)
+            .addStatement("return $T.getInstance().walk(frames -> frames"
                 + ".dropWhile(f -> f.getClassName().startsWith(prefix))"
                 + ".dropWhile(f -> f.getClassName().startsWith($S) || f.getClassName().startsWith($S)"
                 + " || f.getClassName().startsWith($S))"
                 + ".findFirst().map(f -> f.getClassName() + $S + f.getMethodName()).orElse(null))",
-                String.class, STACK_WALKER, "org.jooq.", "java.", "jdk.", "#")
+                STACK_WALKER, "org.jooq.", "java.", "jdk.", "#")
+            .addJavadoc("The code that called into jOOQ: walking outward, past this provider's frames (its\n"
+                + "nested classes' among them), jOOQ's and the JDK's (jOOQ runs a transaction through\n"
+                + "{@code ForkJoinPool.managedBlock}), the next frame is the code that called\n"
+                + "{@code transaction}, {@code transactionResult} or the statement. No package rule is\n"
+                + "needed, so a consumer's service placed under the output package is still named.\n")
+            .build();
+
+        var reportConsumerJoin = MethodSpec.methodBuilder("reportConsumerJoin")
+            .addModifiers(Modifier.PRIVATE)
+            .returns(void.class)
+            .addStatement("$T caller = caller()", String.class)
             .beginControlFlow("if (caller != null)")
             .addStatement("consumerJoin.accept(caller)")
             .endControlFlow()
-            .addJavadoc("Names the code that opened a scope that joined: walking outward from {@code begin}, past\n"
-                + "this provider's frames, jOOQ's and the JDK's (jOOQ runs a transaction through\n"
-                + "{@code ForkJoinPool.managedBlock}), the next frame is the code that called\n"
-                + "{@code transaction} or {@code transactionResult}. No package rule is needed, so a\n"
-                + "consumer's service placed under the output package is still named.\n")
+            .addJavadoc("Names the code that opened a scope that joined, from {@code begin}.\n")
+            .build();
+
+        var preCommitInterface = TypeSpec.interfaceBuilder(PRE_COMMIT_INTERFACE_NAME)
+            .addModifiers(Modifier.PUBLIC)
+            .addAnnotation(FunctionalInterface.class)
+            .addJavadoc("What runs on the outermost transaction just before it commits.\n")
+            .addMethod(MethodSpec.methodBuilder("run")
+                .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
+                .returns(void.class)
+                .addParameter(DSL_CONTEXT, "tx")
+                .addJavadoc("@param tx the transaction about to commit\n")
+                .build())
             .build();
 
         var markRollbackOnly = MethodSpec.methodBuilder("markRollbackOnly")
@@ -557,18 +731,27 @@ public final class GraphitronTransactionProviderGenerator {
             .addType(topLevelType)
             .addType(savepointedType)
             .addType(joinedType)
+            .addType(preCommitInterface)
+            .addType(autocommitWritesType)
             .addField(scopeKeyField)
             .addField(ownScopeKeyField)
             .addField(connectionField)
             .addField(policyField)
             .addField(consumerJoinField)
+            .addField(autocommitWriteField)
             .addField(scopesField)
+            .addField(preCommitField)
             .addMethod(canonicalConstructor)
+            .addMethod(of)
             .addMethod(owned)
             .addMethod(isOwn)
             .addMethod(begin)
             .addMethod(commit)
             .addMethod(rollback)
+            .addMethod(beforeOutermostCommit)
+            .addMethod(requireOutboxDialect)
+            .addMethod(warningAutocommitWrites)
+            .addMethod(transactionWrote)
             .addMethod(open)
             .addMethod(join)
             .addMethod(end)
@@ -576,6 +759,7 @@ public final class GraphitronTransactionProviderGenerator {
             .addMethod(innermost)
             .addMethod(markRollbackOnly)
             .addMethod(reportConsumerJoin)
+            .addMethod(caller)
             .addMethod(releaseSavepoint)
             .addMethod(settle)
             .build();
