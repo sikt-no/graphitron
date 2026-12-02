@@ -1,13 +1,13 @@
 ---
 id: R1224
 title: "@outbox on a transactionControl: SERVICE field writes its success messages in every transaction the service commits"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 5
 theme: runtime-connection
 depends-on: []
 created: 2026-12-01
-last-updated: 2026-12-01
+last-updated: 2026-12-02
 ---
 
 # @outbox on a transactionControl: SERVICE field writes its success messages in every transaction the service commits
