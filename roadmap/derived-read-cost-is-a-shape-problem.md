@@ -1509,7 +1509,8 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
     query-time tool. A census of 315 rule files found 81 using `WITH`, 205 CTEs: 85 read by another
     CTE, 162 taking a parameter, 8 never read, 4 recursive, and 32 bodies repeated in other files. In
     order, each step priced before and after:
-    * **Dead CTEs go** `open`. Eight, in five files.
+    * **Dead CTEs go** `open`. Eight, in five files. The census predates R1231's two parent-keys
+      defect rules, which use `WITH`, and the condition signature's `keyed` CTE; count them in.
     * **Cuts and single-use joins inline** `open`. About 20 to 25 files; a filter-only table moves
       into an EXISTS, within the six-table bound.
     * **Single-use union wrappers lift** `open`. The select list moves into each arm, or into a
@@ -1559,6 +1560,37 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       owes in `meta_relation`; declared in their batch.
     * **`graphql_ast_touched_coordinate` holds a reading's worklist** `open`, not a fact about the
       corpus.
+    * **The capture families stage per source** `open`. The jOOQ (`sql_*`, 23 marked), `code_*`
+      (21), GraphQL AST, store and federation families and the 51 `graphitron_ast_*_entry`
+      relations are keyed by source, not graph; `RuleText` gains a slice naming no graph once,
+      before their batches.
+    * **A stage that leaves the roster keeps its defects** `open`. Each stage prunes only its own
+      defects, so a stage no longer run leaves its last rows; the gatherer-wide sweep used to clear
+      them.
+    * **A defect's detail is stated twice** `open`. The raising rule's CTE and its detail rule hold
+      the same logic, kept together only by `DetailRuleAgreementTest`; staged detail rows could
+      derive the defect.
+    * **Hidden hierarchies wait for the subtype marking** `open`. Producer kind, `call_kind`, the call
+      parameter fill, `graphitron_occurrence_source_table.basis`, the built class's `declared_via`,
+      the value slot's `stated_by`, the node id decision's rule, join path steps told apart only by
+      table, the argMapping site and landing kinds, the code reference kind, the federation link's
+      origin, `graphitron_deprecated`'s three kinds with no column, and the ordering, tenant,
+      connection, participant and extraction families; `graphitron_node_legacy_key_defect` sits
+      outside the defect supertype, and a vouched-for supertype is unstated.
+    * **Rederivations to weigh** `open`. The occurrence producer restates `graphitron_producer`;
+      `graphitron_producer` duplicates candidate rows for reached types; `graphitron_field_many`,
+      the condition signature and `graphitron_result_class` are plain filters or joins a reader
+      could ask; `graphitron_occurrence_input_type` repeats element-grain facts; minted directive
+      applications count authored ones at read time; the built class's record-table CTE recurs in
+      four rule files; `graphitron_directive`'s authored arm copies `graphql_directive`;
+      `graphitron_spelled_table.candidates`; the tabletype and node rules are computed in Java.
+    * **Comments that disagree with their relations** `open`. The occurrence chain's example names a
+      coordinate that is no occurrence; the landing's rationale says it replaced the candidate set,
+      which is still written and read; the fetcher's names sides it lacks;
+      `graphitron_occurrence_source` says its rule is not stored, and it is; claims' priority is
+      always 0 under a comment about inferences; producer subtypes carry copied rationales;
+      `RelationRegistrationGateTest`'s comment on `graphitron_field_target`; and
+      `graphitron_result_pivot`'s comment.
 
 ### A signature's type is a fact about the position that writes it `open`
 
