@@ -1,7 +1,7 @@
 ---
 id: R1232
 title: "@construct builds a type from the current context through argMapping"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 4
 theme: nodeid
