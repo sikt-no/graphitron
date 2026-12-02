@@ -68,9 +68,12 @@ The walk's read path is gone
     ├── A narrowed inline list is emitted from the store
     ├── An order is one emitted method, called by the root's helper and by a child's query
     │   ├── A root list in its default order calls its order's method (done)
+    │   ├── A child list in its default order calls its order's method
     │   ├── A list's orders are a choice set with its default among them
     │   │   └── S0 refusals → S1 relations → S3 readers → S4 delete; S2 direction
-    │   └── The root's @orderBy helper calls its choices' order methods
+    │   ├── The root's @orderBy helper calls its choices' order methods
+    │   ├── A child list's choices call their order methods
+    │   └── A connection page calls its order's method
     ├── A sort key's table element infers its key at the element (R876)
     └── What an occurrence takes is a binding (R876)
 ```
@@ -176,14 +179,19 @@ consider an sql query a private thing and each emitter should have its own").
   `<maxAllowedPageSize>`, is restated from `PaginationResolver` and computed twice in
   `RootQuery.read`; with each root emitter reading its own, it is a fact several readers need, so it
   moves into the model as a relation they each read.
-* **An enum's runtime value is stated by coordinate** `open`. It reads `graphitron_ast_enum_entry`,
-  the store's only typed copy of an enum's `@enum` reference.
+* **An enum's runtime value is stated by coordinate** `open`. It is stated already:
+  `graphitron_enum_value.runtime_name` is the value's `@field(name:)`, else its name, the value
+  `EnumTypeGenerator` writes off the walk's `EnumValueSpec.runtimeValue`. `EnumTypeGenerator` reads
+  the relation, and `runtimeValue` and its derivation in `TypeBuilder` go. An `@enum` reference
+  (`graphitron_ast_enum_entry`) answers another question, the Java enum a call's argument converts
+  to, and goes with the call node that reads it.
 * **A scalar's resolution is stated** `open`.
 * **A discriminated interface's type resolver is stated** `open`. It reads
   `graphitron_ast_discriminate_entry` and `graphitron_ast_discriminator_entry`.
 * **The `@error` handlers are stated** `open`.
-* **Each field's wiring is stated** `open`. The cases `FetcherEmitter.bind` switches on, read with
-  the families of R1228's "`TypeFetcherGenerator` reads the store, one family of field at a time".
+* **Each field's wiring is stated** `open`, one family at a time with "`TypeFetcherGenerator` reads
+  the store, one family of field at a time": each family's node states the wiring of its fields, the
+  cases `FetcherEmitter.bind` switches on.
 * **The undecided fact documents are sorted** `open`. Each document under `undecided` becomes a
   scenario or states the defect it trips over, and the folder is gone; the ones the walk refuses with
   nothing stored wait on R876's "Each rule the walk enforces is a located defect".
@@ -358,6 +366,9 @@ consider an sql query a private thing and each emitter should have its own").
     * **A root list in its default order calls its order's method** `done`. Each stored order is
       written on its table's `<Table>Orders` unit beside one `Ordered` carrier, and a root list with
       no choice and no page calls it (`be9ff60048`..`fae49fe521`).
+    * **A child list in its default order calls its order's method** `open`. `ProjectionEmitter`'s
+      default arm renders `sortTerms` inline; it calls the order's method as the root list does, so
+      `ProjectionQuery` names the order rather than carrying its keys, which shrinks S3's move of it.
     * **A list's orders are a choice set with its default among them** `blocked`, on its slices
       below. The store states them as "The order model" below has it, and `graphitron_order`,
       `graphitron_occurrence_order` and their six children go.
@@ -380,6 +391,10 @@ consider an sql query a private thing and each emitter should have its own").
       It is a dispatch, one call per choice with the request's direction and the default's call when
       the client gives none; roots with a connection page keep today's helper until the page calls
       the method too.
+    * **A child list's choices call their order methods** `blocked`, on S2. `ProjectionEmitter`'s
+      choice arm renders each choice's keys inline; it calls each choice's method, as the root's helper does.
+    * **A connection page calls its order's method** `blocked`, on S2. A root with a connection page
+      keeps today's helper; its page step calls the order's method and seeks on its typed fields.
   * **A path key joins through the generated path class** `blocked`, on "A table's generated path class is captured". An order method reads a key down
     a path as a correlated scalar subquery over its hops, a probe per sorted row at a root. jOOQ
     renders the same key as a join when it is read off the generated path class
@@ -514,8 +529,10 @@ consider an sql query a private thing and each emitter should have its own").
     producers' facets closures read the store through the plan's facets command; the facet plans'
     groupings and condition fragments are still built from the classifier's facet specs, until R876's "A connection's facets are a producer of their own".
 
-* **A write's re-read reads what was committed, for every write shape** `open`. An execution test
-  pins the update, delete and service re-reads, as the routine and insert ones already are.
+* **A write's re-read reads what was committed, for every write shape** `open`. Update and insert are
+  pinned (`DmlReprojectionExecutionTest`), and a delete reads nothing back: it answers the ids its
+  `RETURNING` gives, and a re-read of a deleted row is `REREAD_OF_DELETED_ROWS` (`mutation.adoc`).
+  Left: an execution test pins the delete's returned ids and the service re-read.
 * **The DataLoader's key is read from the producer's lift** `blocked`, on "`TypeFetcherGenerator` reads the store, one family of field at a time".
   The fetcher's batch key and its lift are generated from `graphitron_occurrence_producer_lift`, not
   from the leaf's `KeyLift`.
@@ -651,7 +668,22 @@ the store is not, each emitter's query being its own.
   (taken by "The root query fetchers are emitted from the store"), services, DML writes, routine writes, projected child fields, batched fetches, polymorphic
   fields, pivots and the errors field each render from a query at the grain they emit, the
   launcher's routine row reading the facts R704 captured, with
-  `ProjectionUnitRenderer` folded into the families that use them.
+  `ProjectionUnitRenderer` folded into the families that use them. One node per family, in this
+  order; each states its fields' wiring and retires its `case` arms in `TypeFetcherGenerator`:
+  * **A service field's fetcher is emitted from the store** `open`. `ServiceEmission`, `CallQuery`,
+    `CallEmitter`, `FillEmitter` and `LiftEmitter` exist; the walk's service arms go.
+  * **A routine write's fetcher is emitted from the store** `blocked`, on "Routine writes read only the
+    store". `RoutineWriteQuery` and `RoutineWriteEmitter` exist.
+  * **A projected child field's fetcher is emitted from the store** `blocked`, on "The projection units
+    are rendered from the store", whose readers it is.
+  * **A DML write's fetcher is emitted from the store** `open`. The store states the write
+    (`graphitron_occurrence_producer_write`) and has no DML emitter; it releases "A write payload's
+    union carrier generates" and "A multi-row write returning a list emits a list".
+  * **A polymorphic field's fetcher is emitted from the store** `open`. `DiscriminatedQuery` and
+    `PolymorphicLiftQuery` exist.
+  * **The errors field's fetcher is emitted from the store** `open`. `ErrorChannelRelation` states
+    the channels.
+  * **A pivot's fetcher is emitted from the store** `open`. No store piece exists under `emit` yet.
   * **A batched child's fetcher is emitted from the store, on its stated connection** `blocked`,
     on "The root query fetchers are emitted from the store". A split-query child reads its DataLoader and its connection off the store.
     It does not wait for the projection units: its `$project` stays the walk's until that tier flips, as
