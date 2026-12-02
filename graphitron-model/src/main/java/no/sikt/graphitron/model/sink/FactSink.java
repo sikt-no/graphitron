@@ -148,8 +148,7 @@ public final class FactSink {
      * were each measured and each changed nothing. The remainder is jOOQ's per-value binding, not a
      * setting.
      *
-     * <p>A relation with a written statement in {@link FactWrites} is rendered by that instead. The
-     * generic arm names the columns the bucket wrote, taken once per relation as the union of its
+     * <p>The sink names the columns the bucket wrote, taken once per relation as the union of its
      * rows' touched fields, so a column the database computes is absent from the statement because
      * nothing set it. Naming every declared column instead makes such a relation unwritable through
      * this arm, and the written set is a property of the rows rather than of the schema, so nothing
@@ -162,11 +161,6 @@ public final class FactSink {
         for (Table<?> table : parentsFirst(buckets.keySet())) {
             var rows = buckets.get(table);
             if (rows.isEmpty()) {
-                continue;
-            }
-            var writer = FactWrites.of(table);
-            if (writer != null) {
-                writer.write(dsl, rows);
                 continue;
             }
             Field<?>[] fields = writtenColumns(table, rows);

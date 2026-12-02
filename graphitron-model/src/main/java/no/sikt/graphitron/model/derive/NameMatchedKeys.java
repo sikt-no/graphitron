@@ -1,13 +1,18 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_NAME_MATCHED_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
-import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
@@ -19,11 +24,11 @@ import static org.jooq.impl.DSL.selectOne;
  * the two seats that leave a function result.
  *
  * <p>Runs as a stage of the catalog gatherer, after the tables, columns and keys it reads have
- * flushed. It reads nothing else: no graph, no directive, no derivation. That is why it is a
- * function of the store's catalog rather than of the run, and why clearing it whole and re-deriving
- * is right rather than merely convenient: two graphs sharing a
- * store get the same answer from the same tables, and a capture that happens to be the one running
- * is not a fact about the result.
+ * merged. It reads nothing else: no graph, no directive, no derivation. That is why it is a
+ * function of the catalog rather than of the run: two graphs sharing a store get the same answer
+ * from the same tables, and a capture that happens to be the one running is not a fact about the
+ * result. A source's keys are its own tables', so the sources a reading opened are what it stages,
+ * prunes and merges, and a key that did not change is not written.
  *
  * <p><b>Only complete keys are stated</b>, which is the whole of what this changes about the shape
  * it replaces. A key one of whose columns the function does not expose is not a key, so it is absent
@@ -39,10 +44,17 @@ public final class NameMatchedKeys {
 
     private NameMatchedKeys() {}
 
-    /** Clears and re-derives the catalog's name-matched keys; see the class javadoc. */
-    public static void derive(DSLContext dsl) {
-        dsl.deleteFrom(SQL_NAME_MATCHED_KEY_COLUMN).execute();
+    private static final List<Field<?>> KEY = new ArrayList<>(SQL_NAME_MATCHED_KEY_COLUMN.getPrimaryKey().getFields());
 
+    /** The columns staged, in the order the rule selects them. */
+    private static final List<Field<?>> COLUMNS = List.of(SQL_NAME_MATCHED_KEY_COLUMN.SOURCE_NAME,
+        SQL_NAME_MATCHED_KEY_COLUMN.TABLE_SCHEMA, SQL_NAME_MATCHED_KEY_COLUMN.TABLE_NAME,
+        SQL_NAME_MATCHED_KEY_COLUMN.TO_SOURCE_NAME, SQL_NAME_MATCHED_KEY_COLUMN.TO_SCHEMA,
+        SQL_NAME_MATCHED_KEY_COLUMN.TO_TABLE, SQL_NAME_MATCHED_KEY_COLUMN.POSITION,
+        SQL_NAME_MATCHED_KEY_COLUMN.TO_COLUMN, SQL_NAME_MATCHED_KEY_COLUMN.COLUMN_NAME);
+
+    /** Makes the name-matched keys of {@code sources} what their catalog now says; see the class javadoc. */
+    public static void derive(DSLContext dsl, Collection<String> sources) {
         var fn = SQL_TABLE.as("fn");
         var pk = SQL_PRIMARY_KEY;
         var kc = SQL_CONSTRAINT_COLUMN;
@@ -56,13 +68,7 @@ public final class NameMatchedKeys {
         // inner join where the shape this replaces left-joined: an unmatched column contributes no
         // row, so a key that is short of one contributes fewer rows than it has columns, which is
         // what the NOT EXISTS below reads to drop it whole.
-        dsl.insertInto(SQL_NAME_MATCHED_KEY_COLUMN)
-            .columns(SQL_NAME_MATCHED_KEY_COLUMN.SOURCE_NAME,
-                SQL_NAME_MATCHED_KEY_COLUMN.TABLE_SCHEMA, SQL_NAME_MATCHED_KEY_COLUMN.TABLE_NAME,
-                SQL_NAME_MATCHED_KEY_COLUMN.TO_SOURCE_NAME, SQL_NAME_MATCHED_KEY_COLUMN.TO_SCHEMA,
-                SQL_NAME_MATCHED_KEY_COLUMN.TO_TABLE, SQL_NAME_MATCHED_KEY_COLUMN.POSITION,
-                SQL_NAME_MATCHED_KEY_COLUMN.TO_COLUMN, SQL_NAME_MATCHED_KEY_COLUMN.COLUMN_NAME)
-            .select(dsl
+        RuleText.fill(dsl, SQL_NAME_MATCHED_KEY_COLUMN, KEY, COLUMNS, dsl
                 .select(fn.SOURCE_NAME, fn.TABLE_SCHEMA, fn.TABLE_NAME,
                     pk.SOURCE_NAME, pk.TABLE_SCHEMA, pk.TABLE_NAME,
                     kc.POSITION, kc.COLUMN_NAME, fc.COLUMN_NAME)
@@ -82,7 +88,8 @@ public final class NameMatchedKeys {
                     .and(fc.TABLE_SCHEMA.eq(fn.TABLE_SCHEMA))
                     .and(fc.TABLE_NAME.eq(fn.TABLE_NAME))
                     .and(fc.COLUMN_NAME_UPPER.eq(kcc.COLUMN_NAME_UPPER))
-                .where(fn.TABLE_TYPE.eq("FUNCTION"))
+                .where(fn.SOURCE_NAME.in(sources))
+                .and(fn.TABLE_TYPE.eq("FUNCTION"))
                 // Whole keys only. A key column the function does not expose joined to nothing
                 // above, so this is what turns the missing row into a missing key rather than into
                 // a key with a hole in it: no column of this key may be one the function lacks.
@@ -101,7 +108,8 @@ public final class NameMatchedKeys {
                         .where(shortFc.SOURCE_NAME.eq(fn.SOURCE_NAME))
                         .and(shortFc.TABLE_SCHEMA.eq(fn.TABLE_SCHEMA))
                         .and(shortFc.TABLE_NAME.eq(fn.TABLE_NAME))
-                        .and(shortFc.COLUMN_NAME_UPPER.eq(shortKcc.COLUMN_NAME_UPPER)))))
-            .execute();
+                        .and(shortFc.COLUMN_NAME_UPPER.eq(shortKcc.COLUMN_NAME_UPPER)))));
+        RuleText.prune(dsl, SQL_NAME_MATCHED_KEY_COLUMN, KEY, SQL_NAME_MATCHED_KEY_COLUMN.SOURCE_NAME.in(sources));
+        RuleText.merge(dsl, SQL_NAME_MATCHED_KEY_COLUMN, KEY, KEY, COLUMNS);
     }
 }

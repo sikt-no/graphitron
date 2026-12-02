@@ -4740,7 +4740,6 @@ CREATE TABLE sql_schema (
   tables_class_fqn VARCHAR,
   schema_package   VARCHAR NOT NULL,
   catalog_package  VARCHAR,
-  touched_at       TIMESTAMP,
   PRIMARY KEY (source_name, table_schema),
   FOREIGN KEY (source_name) REFERENCES store_source (source_name)
 );
@@ -4751,7 +4750,6 @@ COMMENT ON COLUMN sql_schema.keys_class_fqn IS 'the fully qualified name of the 
 COMMENT ON COLUMN sql_schema.tables_class_fqn IS 'the fully qualified name of the generated Tables class holding this schema''s table constants, on exactly the terms the column beside it states: resolved by loading it off the codegen classpath rather than by concatenating a configured package with ".Tables", the guess and the fact diverging under multi-schema layouts where each schema gets its own Tables class in its own package. Null when the generated model carries no Tables class for the schema, which is a fact rather than a gap. This is the column that lets a reader assemble a table reference without a live catalog: every other part of one is already here or on sql_table, and the constants class was the single piece reachable only through the codegen loader, so its absence was what kept table references a walk-side construction';
 COMMENT ON COLUMN sql_schema.schema_package IS 'the Java package the schema''s classes were generated into, the package half of the source''s name, stated so a reader wanting the package reads it rather than taking the name apart';
 COMMENT ON COLUMN sql_schema.catalog_package IS 'the Java package of the catalog class the schema belongs to, which is what a graph''s jooqPackage names: the column a capture finds the sources of one catalog by, one classpath entry being able to hold several catalogs. Null where jOOQ gives the schema no catalog';
-COMMENT ON COLUMN sql_schema.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_table (
   source_name  VARCHAR NOT NULL,
@@ -4764,13 +4762,12 @@ CREATE TABLE sql_table (
   description  VARCHAR,
   table_schema_upper VARCHAR GENERATED ALWAYS AS (UPPER(table_schema)),
   table_name_upper   VARCHAR GENERATED ALWAYS AS (UPPER(table_name)),
-  touched_at         TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name),
   FOREIGN KEY (source_name) REFERENCES store_source (source_name),
-  FOREIGN KEY (source_name, table_schema) REFERENCES sql_schema (source_name, table_schema)
+  FOREIGN KEY (source_name, table_schema) REFERENCES sql_schema (source_name, table_schema) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_table IS 'One table the consumer''s catalog declares. For example public.film, carrying the kind of object it is, the generated jOOQ table class and the record class its rows bind to.';
-COMMENT ON COLUMN sql_table.source_name IS 'the catalog source: the generated package the table''s schema lives in, as the classpath entry it was read from holds it, spelled entry!package; the partition this row belongs to and the key''s leading dimension, so two modules'' catalogs carrying one (schema, table) coordinate coexist, and so do two builds of one package, a stale jar beside a fresh compile, instead of either reading sweeping the other''s rows. Both halves, because one entry carries every schema a codegen run produced, each in a package of its own, and one package may be built twice. One build reachable at two paths is two sources. Schemas flattened into one package (jOOQ''s outputSchemaToDefault) share a source, which is correct: they are regenerated together. A name to join on: the package is sql_schema.schema_package';
+COMMENT ON COLUMN sql_table.source_name IS 'the catalog source: the generated package the table''s schema lives in, as the classpath entry it was read from holds it, spelled entry!package; the partition this row belongs to and the key''s leading dimension, so two modules'' catalogs carrying one (schema, table) coordinate coexist, and so do two builds of one package, a stale jar beside a fresh compile, instead of either reading pruning the other''s rows. Both halves, because one entry carries every schema a codegen run produced, each in a package of its own, and one package may be built twice. One build reachable at two paths is two sources. Schemas flattened into one package (jOOQ''s outputSchemaToDefault) share a source, which is correct: they are regenerated together. A name to join on: the package is sql_schema.schema_package';
 COMMENT ON COLUMN sql_table.table_schema IS 'SQL schema the table lives in';
 COMMENT ON COLUMN sql_table.table_name IS 'SQL table name';
 COMMENT ON COLUMN sql_table.table_type IS 'what kind of table-like object this is, in jOOQ''s TableOptions.TableType vocabulary: TABLE, TEMPORARY, VIEW, MATERIALIZED_VIEW, FUNCTION, EXPRESSION or UNKNOWN. A property of the object every catalog states and this family recorded none of, so the store could not tell a base table from a view. FUNCTION is the value that carries weight today: it marks a table-valued function''s result, which has no primary key and no foreign keys by construction, and that one property is what every carve-out on a function-backed field turns on. A reader asking whether a name is table-valued asks this column rather than reaching back into the live catalog. The callable behind a FUNCTION row is its own subject in sql_routine, joined on the shared (source, schema, name).';
@@ -4780,7 +4777,6 @@ COMMENT ON COLUMN sql_table.jooq_name IS 'the generated jOOQ Java field name for
 COMMENT ON COLUMN sql_table.description IS 'the database comment on the table, when present';
 COMMENT ON COLUMN sql_table.table_schema_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against the namespace half of an authored table or routine reference. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_table on its key rather than by having it forwarded through a derived view';
 COMMENT ON COLUMN sql_table.table_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against the name half of an authored table or routine reference, and against the upper-cased type name where the name argument was omitted. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_table on its key rather than by having it forwarded through a derived view.';
-COMMENT ON COLUMN sql_table.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 CREATE INDEX ix_sql_table_record_class_fqn ON sql_table (record_class_fqn, source_name);
 COMMENT ON INDEX ix_sql_table_record_class_fqn IS 'Serves the match of a class to the table whose record class it is, which the occurrence-producers stage''s rule writing graphitron_occurrence_producer_result makes for a producer''s element class.';
 CREATE INDEX ix_sql_table_class_fqn ON sql_table (class_fqn);
@@ -4813,13 +4809,12 @@ CREATE TABLE sql_table_field (
   binding_type    VARCHAR NOT NULL,
   field_name_upper VARCHAR GENERATED ALWAYS AS (UPPER(field_name)),
   jooq_name_upper  VARCHAR GENERATED ALWAYS AS (UPPER(jooq_name)),
-  touched_at      TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, field_name),
   -- What a subtype references: its kind, and for a column the generated name and value class it
   -- carries too, so the two copies cannot differ.
   UNIQUE (source_name, table_schema, table_name, field_name, kind),
   UNIQUE (source_name, table_schema, table_name, field_name, kind, jooq_name, binding_type),
-  FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name),
+  FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
   CHECK (kind IN ('COLUMN', 'EMBEDDABLE'))
 );
 COMMENT ON TABLE sql_table_field IS 'One field one table''s generated class declares, a column or an embeddable, which jOOQ reads and writes as one typed value. For example film.title, a column whose value is a String, and period on public.embedded_period, an embeddable whose value is its record.';
@@ -4832,7 +4827,6 @@ COMMENT ON COLUMN sql_table_field.jooq_name IS 'the generated table class''s fie
 COMMENT ON COLUMN sql_table_field.binding_type IS 'the Java class of the field''s value: a column''s bound type, or an embeddable''s generated record class, which a comparison or an assignment on the field is typed by';
 COMMENT ON COLUMN sql_table_field.field_name_upper IS 'the field name upper-cased, the fold an authored spelling meets it under';
 COMMENT ON COLUMN sql_table_field.jooq_name_upper IS 'the generated field''s name upper-cased, the fold an authored spelling meets it under';
-COMMENT ON COLUMN sql_table_field.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_column (
   source_name  VARCHAR NOT NULL,
@@ -4851,13 +4845,12 @@ CREATE TABLE sql_column (
   column_name_upper VARCHAR GENERATED ALWAYS AS (UPPER(column_name)),
   jooq_name_upper   VARCHAR GENERATED ALWAYS AS (UPPER(jooq_name)),
   kind              VARCHAR NOT NULL DEFAULT 'COLUMN',
-  touched_at        TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, column_name),
-  FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name),
+  FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
   -- The COLUMN subtype of sql_table_field, holding the same generated name and value class.
   FOREIGN KEY (source_name, table_schema, table_name, column_name, kind, jooq_name, binding_type)
     REFERENCES sql_table_field (source_name, table_schema, table_name, field_name, kind, jooq_name, binding_type)
-    ON DELETE CASCADE ON UPDATE CASCADE,
+    ON DELETE CASCADE,
   CHECK (kind = 'COLUMN')
 );
 COMMENT ON TABLE sql_column IS 'One column of one table the consumer''s catalog declares. For example film.title, a varchar the generated model binds to java.lang.String.';
@@ -4877,7 +4870,6 @@ COMMENT ON COLUMN sql_column.declared_length IS 'the length the column''s type d
 COMMENT ON COLUMN sql_column.description IS 'the database comment on the column, when present';
 COMMENT ON COLUMN sql_column.column_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against an authored column reference or the field name standing in for one. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_column on its key rather than by having it forwarded through a derived view. sql_name_matched_key_column is the worked example of that second sentence: both of its column names are catalog values, so it reaches a key column''s fold through the foreign key sql_constraint_column already declares here';
 COMMENT ON COLUMN sql_column.jooq_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against an authored column reference or the field name standing in for one, which is the tier tried before the SQL name. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_column on its key rather than by having it forwarded through a derived view';
-COMMENT ON COLUMN sql_column.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_column_record_accessor (
   source_name   VARCHAR NOT NULL,
@@ -4886,26 +4878,23 @@ CREATE TABLE sql_column_record_accessor (
   column_name   VARCHAR NOT NULL,
   getter_name   VARCHAR NOT NULL,
   property_name VARCHAR NOT NULL,
-  touched_at    TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, column_name),
   FOREIGN KEY (source_name, table_schema, table_name, column_name)
     REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_column_record_accessor IS 'The public no-argument getter this table''s generated record reads one column through. For example film.title, which FilmRecord reads through getTitle, the Bean Validation property title.';
-COMMENT ON COLUMN sql_column_record_accessor.source_name IS 'the catalog source the table was read from, as on sql_column; the key''s leading dimension and the refresh unit the sweep is scoped by';
+COMMENT ON COLUMN sql_column_record_accessor.source_name IS 'the catalog source the table was read from, as on sql_column; the key''s leading dimension and the refresh unit the prune is scoped by';
 COMMENT ON COLUMN sql_column_record_accessor.table_schema IS 'the table''s SQL schema, as on sql_column';
 COMMENT ON COLUMN sql_column_record_accessor.table_name IS 'the table''s SQL name, as on sql_column';
 COMMENT ON COLUMN sql_column_record_accessor.column_name IS 'the column''s SQL name, as on sql_column; with the three columns above, the column this row is about';
 COMMENT ON COLUMN sql_column_record_accessor.getter_name IS 'the getter''s method name: get, then the column''s SQL name with space, hyphen and dot read as underscores and each underscore-separated word capitalised with the rest of it lower-cased, which is the name jOOQ''s default generator strategy writes. For example BILDE gives getBilde and film_id gives getFilmId. Present only where the record class declares that name as a public no-argument instance method whose return type the column''s Java type is assignable to, which also rejects a name jOOQ disambiguated against a method of Record';
 COMMENT ON COLUMN sql_column_record_accessor.property_name IS 'the Bean Validation property the getter names: the getter''s name without get, decapitalised the way java.beans does, so a name starting with two capitals keeps them. What a Validator.validateProperty call on the record names, and what a constraint mapped onto the record''s getter is registered under';
-COMMENT ON COLUMN sql_column_record_accessor.touched_at IS 'when the reading that produced this row ran, as on sql_column; the reading finishes by deleting this source''s rows carrying a different instant, which are the getters the regenerated records no longer have';
 
 CREATE TABLE sql_enum_binding (
   source_name  VARCHAR NOT NULL,
   class_fqn    VARCHAR NOT NULL,
   table_schema VARCHAR,
   type_name    VARCHAR,
-  touched_at   TIMESTAMP,
   PRIMARY KEY (source_name, class_fqn),
   FOREIGN KEY (source_name) REFERENCES store_source (source_name)
 );
@@ -4914,7 +4903,6 @@ COMMENT ON COLUMN sql_enum_binding.source_name IS 'the owning partition''s catal
 COMMENT ON COLUMN sql_enum_binding.class_fqn IS 'the fully qualified name of the enum class, as Field.getType() reports it; the value a declared parameter type is compared against, and the reason the comparison can be an equality rather than a fold: both sides are binary names nobody wrote by hand. An array-typed column contributes no row, its bound type being the array and not the element';
 COMMENT ON COLUMN sql_enum_binding.table_schema IS 'the SQL schema declaring the database enum type this class was generated for; NULL where the class names no catalog type, which is the converter-bound Java enum the table comment describes, and NULL again where it names one that is not schema-scoped. Not a foreign key into sql_schema for the first reason: that half is not a schema the walk failed to resolve, it is a row for which no schema is the right answer';
 COMMENT ON COLUMN sql_enum_binding.type_name IS 'the database enum type''s own name, as the generated class reports it; NULL where the class names no catalog type, which is the wider of the two silences beside it. Carried so a reader can name the type an author would see in their database rather than only the class jOOQ generated from it';
-COMMENT ON COLUMN sql_enum_binding.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_enum_binding_literal (
   source_name   VARCHAR NOT NULL,
@@ -4922,7 +4910,6 @@ CREATE TABLE sql_enum_binding_literal (
   constant_name VARCHAR NOT NULL,
   literal       VARCHAR NOT NULL,
   ordinal       INT     NOT NULL,
-  touched_at    TIMESTAMP,
   PRIMARY KEY (source_name, class_fqn, constant_name),
   -- Two constants spelling one database value would make the value name no constant in particular.
   UNIQUE (source_name, class_fqn, literal),
@@ -4934,7 +4921,6 @@ COMMENT ON COLUMN sql_enum_binding_literal.class_fqn IS 'the bound enum class, a
 COMMENT ON COLUMN sql_enum_binding_literal.constant_name IS 'the constant''s Java name, Enum.name(); with the class, the key';
 COMMENT ON COLUMN sql_enum_binding_literal.literal IS 'the value the database stores for the constant: EnumType.getLiteral() on a jOOQ-generated enum, where it differs from the name whenever the literal is not a Java identifier (PG-13 against PG_13), and the name itself on a converter-bound Java enum, which has no literal of its own and whose converter is what the column stores';
 COMMENT ON COLUMN sql_enum_binding_literal.ordinal IS 'the constant''s declaration position, Enum.ordinal(), so a reader lists the literals in the order the type declares them';
-COMMENT ON COLUMN sql_enum_binding_literal.touched_at IS 'when the reading that produced this row ran, swept with sql_enum_binding''s rows by the same reading';
 
 CREATE TABLE sql_constraint (
   source_name     VARCHAR NOT NULL,
@@ -4948,12 +4934,11 @@ CREATE TABLE sql_constraint (
   table_schema_upper    VARCHAR GENERATED ALWAYS AS (UPPER(table_schema)),
   constraint_name_upper VARCHAR GENERATED ALWAYS AS (UPPER(constraint_name)),
   jooq_name_upper       VARCHAR GENERATED ALWAYS AS (UPPER(jooq_name)),
-  touched_at            TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, constraint_name),
   -- The key with its form beside it, which the primary key already makes unique; it is here so
   -- sql_primary_key can reference a constraint of one form and no other.
   UNIQUE (source_name, table_schema, table_name, constraint_name, constraint_type),
-  FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name),
+  FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
   CHECK (constraint_type IN ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY')),
   CHECK (constraint_type <> 'FOREIGN KEY' OR identifies_row IS NULL)
 );
@@ -4969,7 +4954,6 @@ COMMENT ON COLUMN sql_constraint.constraint_type IS 'the standard''s TABLE_CONST
 COMMENT ON COLUMN sql_constraint.table_schema_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against the namespace half of an authored key reference, which names the schema of the table holding the constraint rather than any schema of the constraint''s own. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_constraint on its key rather than by having it forwarded through a derived view';
 COMMENT ON COLUMN sql_constraint.constraint_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against the name half of an authored key reference. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_constraint on its key rather than by having it forwarded through a derived view';
 COMMENT ON COLUMN sql_constraint.jooq_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against the name half of an authored key reference, eligible only where no SQL constraint name answers it. NULL where jooq_name is, which is the constraint that resolves to no constant and therefore matches no reference. Generated, so nothing writes it and nothing can. Fold only where an authored spelling meets a catalog name. Two values of one family are compared exactly, and a comparison that does want a fold on both sides reaches this column by joining sql_constraint on its key rather than by having it forwarded through a derived view';
-COMMENT ON COLUMN sql_constraint.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 CREATE INDEX sql_constraint_name_upper_ix ON sql_constraint (constraint_name_upper, source_name);
 COMMENT ON INDEX sql_constraint_name_upper_ix IS 'A written key meets the catalog by its folded SQL name, the primary key leading with the source and the table and so serving none of it. Measured on a sis capture of 2026-10-21, 453 key elements against 1737 constraints: graphitron_path_element_key''s rule took 0.6 to 1.7 s with no index here and 8 to 80 ms with this one and its jOOQ-name sibling.';
 CREATE INDEX sql_constraint_jooq_name_upper_ix ON sql_constraint (jooq_name_upper, source_name);
@@ -4982,12 +4966,11 @@ CREATE TABLE sql_constraint_column (
   constraint_name VARCHAR NOT NULL,
   position        INT     NOT NULL,
   column_name     VARCHAR NOT NULL,
-  touched_at      TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, constraint_name, position),
   FOREIGN KEY (source_name, table_schema, table_name, constraint_name)
-    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name),
+    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
   FOREIGN KEY (source_name, table_schema, table_name, column_name)
-    REFERENCES sql_column (source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_constraint_column IS 'One position in one constraint''s column list, naming the column that sits there. For example position 0 of film_actor''s primary key, naming actor_id.';
 COMMENT ON COLUMN sql_constraint_column.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
@@ -4996,7 +4979,6 @@ COMMENT ON COLUMN sql_constraint_column.table_name IS 'SQL table name';
 COMMENT ON COLUMN sql_constraint_column.constraint_name IS 'SQL constraint name';
 COMMENT ON COLUMN sql_constraint_column.position IS '0-based position in the constraint''s column list';
 COMMENT ON COLUMN sql_constraint_column.column_name IS 'SQL column name';
-COMMENT ON COLUMN sql_constraint_column.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_primary_key (
   source_name     VARCHAR NOT NULL,
@@ -5004,10 +4986,9 @@ CREATE TABLE sql_primary_key (
   table_name      VARCHAR NOT NULL,
   constraint_name VARCHAR NOT NULL,
   constraint_type VARCHAR NOT NULL DEFAULT 'PRIMARY KEY',
-  touched_at      TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name),
   FOREIGN KEY (source_name, table_schema, table_name, constraint_name, constraint_type)
-    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name, constraint_type),
+    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name, constraint_type) ON DELETE CASCADE,
   CHECK (constraint_type = 'PRIMARY KEY')
 );
 COMMENT ON TABLE sql_primary_key IS 'One table''s primary key, naming the constraint that is it. For example public.film, whose primary key is the constraint film_pkey.';
@@ -5016,7 +4997,6 @@ COMMENT ON COLUMN sql_primary_key.table_schema IS 'SQL schema the table lives in
 COMMENT ON COLUMN sql_primary_key.table_name IS 'SQL table name';
 COMMENT ON COLUMN sql_primary_key.constraint_name IS 'the name of the PRIMARY KEY constraint in sql_constraint';
 COMMENT ON COLUMN sql_primary_key.constraint_type IS 'always PRIMARY KEY, and here only so the foreign key into sql_constraint carries the form: a row naming a unique key or a foreign key as a table''s primary key is refused by the database rather than found by a query. Defaulted, so no writer names it';
-COMMENT ON COLUMN sql_primary_key.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_name_matched_key_column (
   source_name    VARCHAR NOT NULL,
@@ -5086,16 +5066,15 @@ CREATE TABLE sql_referential_constraint (
   referenced_schema          VARCHAR NOT NULL,
   referenced_table           VARCHAR NOT NULL,
   referenced_constraint_name VARCHAR NOT NULL,
-  touched_at                 TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, constraint_name),
   -- The key with the constraint it references beside it, which the primary key already makes
   -- unique; it is here so a column of this key can reference the key and its target together.
   UNIQUE (source_name, table_schema, table_name, constraint_name,
           referenced_source_name, referenced_schema, referenced_table, referenced_constraint_name),
   FOREIGN KEY (source_name, table_schema, table_name, constraint_name)
-    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name),
+    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
   FOREIGN KEY (referenced_source_name, referenced_schema, referenced_table, referenced_constraint_name)
-    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name)
+    REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_referential_constraint IS 'One foreign key''s reference to the constraint it resolves against. For example film_actor''s foreign key to film, referencing the film_pkey constraint of public.film.';
 COMMENT ON COLUMN sql_referential_constraint.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
@@ -5106,7 +5085,6 @@ COMMENT ON COLUMN sql_referential_constraint.referenced_source_name IS 'the refe
 COMMENT ON COLUMN sql_referential_constraint.referenced_schema IS 'schema of the referenced constraint''s table; part of the composite reference, not a denormalisation';
 COMMENT ON COLUMN sql_referential_constraint.referenced_table IS 'the referenced constraint''s table';
 COMMENT ON COLUMN sql_referential_constraint.referenced_constraint_name IS 'the referenced constraint''s name';
-COMMENT ON COLUMN sql_referential_constraint.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_referential_constraint_column (
   source_name                VARCHAR NOT NULL,
@@ -5119,11 +5097,10 @@ CREATE TABLE sql_referential_constraint_column (
   referenced_table           VARCHAR NOT NULL,
   referenced_constraint_name VARCHAR NOT NULL,
   referenced_position        INT     NOT NULL,
-  touched_at                 TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, constraint_name, position),
   UNIQUE (source_name, table_schema, table_name, constraint_name, referenced_position),
   FOREIGN KEY (source_name, table_schema, table_name, constraint_name, position)
-    REFERENCES sql_constraint_column (source_name, table_schema, table_name, constraint_name, position),
+    REFERENCES sql_constraint_column (source_name, table_schema, table_name, constraint_name, position) ON DELETE CASCADE,
   FOREIGN KEY (source_name, table_schema, table_name, constraint_name,
                referenced_source_name, referenced_schema, referenced_table, referenced_constraint_name)
     REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name,
@@ -5132,7 +5109,7 @@ CREATE TABLE sql_referential_constraint_column (
     ON DELETE CASCADE,
   FOREIGN KEY (referenced_source_name, referenced_schema, referenced_table, referenced_constraint_name,
                referenced_position)
-    REFERENCES sql_constraint_column (source_name, table_schema, table_name, constraint_name, position)
+    REFERENCES sql_constraint_column (source_name, table_schema, table_name, constraint_name, position) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_referential_constraint_column IS 'One column of one foreign key, and the position of the referenced key it names. For example position 0 of reordered_fk_child_parent_fkey, fk_b, names position 1 of reordered_pk_parent_pkey, pk_b.';
 COMMENT ON COLUMN sql_referential_constraint_column.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
@@ -5145,7 +5122,6 @@ COMMENT ON COLUMN sql_referential_constraint_column.referenced_schema IS 'schema
 COMMENT ON COLUMN sql_referential_constraint_column.referenced_table IS 'the referenced constraint''s table, forwarded as the source above is';
 COMMENT ON COLUMN sql_referential_constraint_column.referenced_constraint_name IS 'the referenced constraint''s name, forwarded as the source above is';
 COMMENT ON COLUMN sql_referential_constraint_column.referenced_position IS 'the position in the referenced constraint''s own column list that this column references, which is where the REFERENCES list puts it and not, in general, this column''s own position: SQL lets that list order the key''s columns any way it likes. A position rather than a column name, so the referenced column has one answer, the referenced constraint''s own sql_constraint_column row';
-COMMENT ON COLUMN sql_referential_constraint_column.touched_at IS 'when the reading that produced this row ran, swept as sql_referential_constraint''s instant is';
 
 CREATE TABLE sql_referential_constraint_reach (
   source_name     VARCHAR NOT NULL,
@@ -5176,7 +5152,6 @@ CREATE TABLE sql_table_reference (
   referenced_schema      VARCHAR NOT NULL,
   referenced_table       VARCHAR NOT NULL,
   constraints            INT     NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, table_schema, table_name,
                referenced_source_name, referenced_schema, referenced_table)
 );
@@ -5188,23 +5163,20 @@ COMMENT ON COLUMN sql_table_reference.referenced_source_name IS 'the referenced 
 COMMENT ON COLUMN sql_table_reference.referenced_schema IS 'schema of the referenced table';
 COMMENT ON COLUMN sql_table_reference.referenced_table IS 'the referenced table''s SQL name. The pair is ordered: the declaring end and the referenced end are not interchangeable, and a pair keyed the other way round is a different row or no row at all';
 COMMENT ON COLUMN sql_table_reference.constraints IS 'how many foreign keys connect the pair in this direction; 1 where the route between the two tables is unambiguous, which is what a reader discovering a key rather than naming one tests for. Counted here rather than by each reader, because a reader that counts is a per-row aggregate over the census and this is a fact about the catalog that does not vary with who asks';
-COMMENT ON COLUMN sql_table_reference.touched_at IS 'when the reading that produced this row ran, on sql_referential_constraint''s terms: the reading finishes by deleting this source''s rows carrying a different instant. NOT NULL where that relation''s is nullable, this one having exactly one writer, and load-bearing rather than tidy: a pair row that outlives the foreign key it counted says 1 about a pair with none, which is the arm a discovering reader takes';
 
 CREATE TABLE sql_index (
   source_name  VARCHAR NOT NULL,
   table_schema VARCHAR NOT NULL,
   table_name   VARCHAR NOT NULL,
   index_name   VARCHAR NOT NULL,
-  touched_at   TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, index_name),
-  FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name)
+  FOREIGN KEY (source_name, table_schema, table_name) REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_index IS 'One index of one table, which is the population @order(index:) and @index resolve against. For example idx_actor_last_name on public.actor.';
 COMMENT ON COLUMN sql_index.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
 COMMENT ON COLUMN sql_index.table_schema IS 'SQL schema the table lives in';
 COMMENT ON COLUMN sql_index.table_name IS 'SQL table name';
 COMMENT ON COLUMN sql_index.index_name IS 'SQL index name';
-COMMENT ON COLUMN sql_index.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_index_column (
   source_name  VARCHAR NOT NULL,
@@ -5213,10 +5185,9 @@ CREATE TABLE sql_index_column (
   index_name   VARCHAR NOT NULL,
   position     INT     NOT NULL,
   column_name  VARCHAR NOT NULL,
-  touched_at   TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, index_name, position),
   FOREIGN KEY (source_name, table_schema, table_name, index_name)
-    REFERENCES sql_index (source_name, table_schema, table_name, index_name)
+    REFERENCES sql_index (source_name, table_schema, table_name, index_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_index_column IS 'One position in one index''s column list, naming the column that sits there. For example position 0 of idx_actor_last_name, naming last_name.';
 COMMENT ON COLUMN sql_index_column.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
@@ -5225,7 +5196,6 @@ COMMENT ON COLUMN sql_index_column.table_name IS 'SQL table name';
 COMMENT ON COLUMN sql_index_column.index_name IS 'SQL index name';
 COMMENT ON COLUMN sql_index_column.position IS '0-based position in the index''s column list';
 COMMENT ON COLUMN sql_index_column.column_name IS 'SQL column name';
-COMMENT ON COLUMN sql_index_column.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_embeddable_column (
   source_name     VARCHAR NOT NULL,
@@ -5235,7 +5205,6 @@ CREATE TABLE sql_embeddable_column (
   kind            VARCHAR NOT NULL DEFAULT 'EMBEDDABLE',
   position        INT     NOT NULL,
   column_name     VARCHAR NOT NULL,
-  touched_at      TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, embeddable_name, position),
   FOREIGN KEY (source_name, table_schema, table_name, embeddable_name, kind)
     REFERENCES sql_table_field (source_name, table_schema, table_name, field_name, kind) ON DELETE CASCADE,
@@ -5252,7 +5221,6 @@ COMMENT ON COLUMN sql_embeddable_column.embeddable_name IS 'the embeddable cover
 COMMENT ON COLUMN sql_embeddable_column.kind IS 'always EMBEDDABLE, carried so the foreign key into sql_table_field holds the kind as well as the field';
 COMMENT ON COLUMN sql_embeddable_column.position IS '0-based position in the embeddable''s column list, the order its record holds them in';
 COMMENT ON COLUMN sql_embeddable_column.column_name IS 'SQL column name, a column of the table';
-COMMENT ON COLUMN sql_embeddable_column.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_routine (
   source_name          VARCHAR NOT NULL,
@@ -5262,10 +5230,9 @@ CREATE TABLE sql_routine (
   routines_class_fqn   VARCHAR,
   routines_method_name VARCHAR,
   routine_name_upper   VARCHAR GENERATED ALWAYS AS (UPPER(routine_name)),
-  touched_at           TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, routine_name),
   FOREIGN KEY (source_name) REFERENCES store_source (source_name),
-  FOREIGN KEY (source_name, table_schema) REFERENCES sql_schema (source_name, table_schema)
+  FOREIGN KEY (source_name, table_schema) REFERENCES sql_schema (source_name, table_schema) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_routine IS 'One callable the consumer''s catalog declares. For example the table-valued function public.films_for_actor, whose generated call surface is the Routines method filmsForActor.';
 COMMENT ON COLUMN sql_routine.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
@@ -5276,7 +5243,6 @@ COMMENT ON COLUMN sql_routine.routines_class_fqn IS 'the fully qualified name of
 COMMENT ON COLUMN sql_routine.routines_method_name IS 'the Routines-class method the parameters below describe: the value-parameter form, the one an emitted FROM clause calls, for a table-valued function, and the Configuration-first execute form for a routine that is no table. NULL exactly when routines_class_fqn is';
 COMMENT ON COLUMN sql_routine.routine_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against a routine name an author writes in a configuration; generated so a reading never has to know the folding';
 CREATE INDEX sql_routine_name_upper_ix ON sql_routine (routine_name_upper, source_name);
-COMMENT ON COLUMN sql_routine.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 
 CREATE TABLE sql_routine_parameter (
   source_name  VARCHAR NOT NULL,
@@ -5286,12 +5252,11 @@ CREATE TABLE sql_routine_parameter (
   jooq_name    VARCHAR NOT NULL,
   binding_type VARCHAR NOT NULL,
   sql_name     VARCHAR,
-  touched_at   TIMESTAMP,
   element_class VARCHAR NOT NULL,
   delivery     VARCHAR NOT NULL,
   PRIMARY KEY (source_name, table_schema, routine_name, position),
   FOREIGN KEY (source_name, table_schema, routine_name)
-    REFERENCES sql_routine (source_name, table_schema, routine_name),
+    REFERENCES sql_routine (source_name, table_schema, routine_name) ON DELETE CASCADE,
   CHECK (delivery IN ('DIRECT', 'MANY'))
 );
 COMMENT ON TABLE sql_routine_parameter IS 'One position in one routine''s call-surface parameter list, as the generated method takes it. For example position 0 of public.films_for_actor, a java.lang.Integer the generated method names pActorId.';
@@ -5302,7 +5267,6 @@ COMMENT ON COLUMN sql_routine_parameter.position IS '0-based position in the cal
 COMMENT ON COLUMN sql_routine_parameter.jooq_name IS 'the generated method parameter''s Java name, read reflectively; jOOQ''s camelCase transform of the database''s own parameter name, and the closest this relation gets to it. Reflection reports it only when the consumer compiled their jOOQ output with -parameters, and reports arg0, arg1 otherwise. The generator already depends on that flag, matching @routine(argMapping:) against these names, so recording the name makes an existing dependency visible rather than creating one.';
 COMMENT ON COLUMN sql_routine_parameter.binding_type IS 'the fully qualified Java type the generated method takes at this position, as on sql_column.binding_type. Unlike a column, a parameter carries no declared SQL type beside it: jOOQ generates no Routine object for a table-valued function, so the declared type survives only as an anonymous bind placeholder behind a protected field on TableImpl, and was left out rather than shipped always-null';
 COMMENT ON COLUMN sql_routine_parameter.sql_name IS 'the database''s own name for the parameter, read off the generated Routine class, for a routine that is no table: a name an author writes in a configuration, which jooq_name only camelCases. NULL on a table-valued function''s parameter, whose reading never asked for it';
-COMMENT ON COLUMN sql_routine_parameter.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and which an upsert alone cannot find. Nullable because one writer of these relations sets nothing here, and a row with no instant is not this reading''s';
 COMMENT ON COLUMN sql_routine_parameter.element_class IS 'the class the parameter takes once an array is peeled off it, on code_method_parameter.element_class'' terms: java.lang.Integer for an Integer[] as for an Integer, and the primitive''s own name for a primitive array''s element';
 COMMENT ON COLUMN sql_routine_parameter.delivery IS 'how the parameter takes that class, on code_method_parameter.delivery'' terms: DIRECT for one value, MANY for an array of them';
 
@@ -5311,10 +5275,9 @@ CREATE TABLE sql_node_metadata (
   table_schema      VARCHAR NOT NULL,
   table_name        VARCHAR NOT NULL,
   type_id           VARCHAR NOT NULL,
-  touched_at        TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name),
   FOREIGN KEY (source_name, table_schema, table_name)
-    REFERENCES sql_table (source_name, table_schema, table_name),
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE,
   CHECK (type_id <> '')
 );
 COMMENT ON TABLE sql_node_metadata IS 'One table whose generated jOOQ class publishes node-identity metadata graphitron can use. For example a film table class stating a type id of film and a key-columns array naming film_id, against a table class stating neither, which has no row here at all.';
@@ -5322,7 +5285,6 @@ COMMENT ON COLUMN sql_node_metadata.source_name IS 'the owning partition''s cata
 COMMENT ON COLUMN sql_node_metadata.table_schema IS 'SQL schema the table lives in';
 COMMENT ON COLUMN sql_node_metadata.table_name IS 'SQL table name. With the two columns above this is sql_table''s full key: the metadata is a property of the table rather than of the class, which is why the key is the table''s and not a class name';
 COMMENT ON COLUMN sql_node_metadata.type_id IS 'the type id the class states, a non-empty string';
-COMMENT ON COLUMN sql_node_metadata.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this source''s rows carrying a different instant, which are the tables, columns and keys the consumer''s database no longer has and the metadata a class no longer publishes';
 
 CREATE TABLE sql_node_key_column (
   source_name  VARCHAR NOT NULL,
@@ -5330,12 +5292,11 @@ CREATE TABLE sql_node_key_column (
   table_name   VARCHAR NOT NULL,
   position     INT     NOT NULL,
   column_name  VARCHAR NOT NULL,
-  touched_at   TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, position),
   FOREIGN KEY (source_name, table_schema, table_name)
-    REFERENCES sql_node_metadata (source_name, table_schema, table_name),
+    REFERENCES sql_node_metadata (source_name, table_schema, table_name) ON DELETE CASCADE,
   FOREIGN KEY (source_name, table_schema, table_name, column_name)
-    REFERENCES sql_column (source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_node_key_column IS 'One position in the key-columns array of a table whose node metadata graphitron can use, naming the column it resolves to. For example position 0 of a film table class''s array, naming film_id.';
 COMMENT ON COLUMN sql_node_key_column.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
@@ -5343,22 +5304,19 @@ COMMENT ON COLUMN sql_node_key_column.table_schema IS 'SQL schema the table live
 COMMENT ON COLUMN sql_node_key_column.table_name IS 'SQL table name';
 COMMENT ON COLUMN sql_node_key_column.position IS '0-based index in the stated array, recorded rather than reconstructed: the encoded identity depends on the declared order, so a reader that recovered the order from the table''s columns or from a key would encode ids that disagree with the ones already issued';
 COMMENT ON COLUMN sql_node_key_column.column_name IS 'the table''s column the entry names, by its SQL name';
-COMMENT ON COLUMN sql_node_key_column.touched_at IS 'when the reading that produced this row ran, swept with sql_node_metadata';
 
 CREATE TABLE sql_node_metadata_unreadable (
   source_name  VARCHAR NOT NULL,
   table_schema VARCHAR NOT NULL,
   table_name   VARCHAR NOT NULL,
-  touched_at   TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name),
   FOREIGN KEY (source_name, table_schema, table_name)
-    REFERENCES sql_table (source_name, table_schema, table_name)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_node_metadata_unreadable IS 'One table whose generated class declares node-identity metadata graphitron cannot use. For example a table class stating __NODE_TYPE_ID and no __NODE_KEY_COLUMNS, or a key-columns array naming a column the table does not have.';
 COMMENT ON COLUMN sql_node_metadata_unreadable.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
 COMMENT ON COLUMN sql_node_metadata_unreadable.table_schema IS 'SQL schema the table lives in';
 COMMENT ON COLUMN sql_node_metadata_unreadable.table_name IS 'SQL table name; with the two columns above, sql_table''s key';
-COMMENT ON COLUMN sql_node_metadata_unreadable.touched_at IS 'when the reading that produced this row ran, swept with the catalog''s other rows';
 
 CREATE TABLE sql_node_legacy_key_column (
   source_name  VARCHAR NOT NULL,
@@ -5366,12 +5324,11 @@ CREATE TABLE sql_node_legacy_key_column (
   table_name   VARCHAR NOT NULL,
   position     INT     NOT NULL,
   column_name  VARCHAR NOT NULL,
-  touched_at   TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name, position),
   FOREIGN KEY (source_name, table_schema, table_name)
-    REFERENCES sql_node_metadata (source_name, table_schema, table_name),
+    REFERENCES sql_node_metadata (source_name, table_schema, table_name) ON DELETE CASCADE,
   FOREIGN KEY (source_name, table_schema, table_name, column_name)
-    REFERENCES sql_column (source_name, table_schema, table_name, column_name)
+    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_node_legacy_key_column IS 'One position in the legacy key-columns array of a table whose node metadata graphitron can use, naming the column it resolves to. For example position 2 of an inventory table class''s __NODE_LEGACY_KEY_COLUMNS, naming last_update.';
 COMMENT ON COLUMN sql_node_legacy_key_column.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
@@ -5379,22 +5336,19 @@ COMMENT ON COLUMN sql_node_legacy_key_column.table_schema IS 'SQL schema the tab
 COMMENT ON COLUMN sql_node_legacy_key_column.table_name IS 'SQL table name. The foreign key is into sql_node_metadata, so a legacy array on a class publishing no usable identity pair has no row here';
 COMMENT ON COLUMN sql_node_legacy_key_column.position IS '0-based index in the stated array, recorded rather than reconstructed: it is the order the values sit in inside every id issued under the old key';
 COMMENT ON COLUMN sql_node_legacy_key_column.column_name IS 'the table''s column the entry names, by its SQL name';
-COMMENT ON COLUMN sql_node_legacy_key_column.touched_at IS 'when the reading that produced this row ran, swept with sql_node_metadata';
 
 CREATE TABLE sql_node_legacy_key_unreadable (
   source_name  VARCHAR NOT NULL,
   table_schema VARCHAR NOT NULL,
   table_name   VARCHAR NOT NULL,
-  touched_at   TIMESTAMP,
   PRIMARY KEY (source_name, table_schema, table_name),
   FOREIGN KEY (source_name, table_schema, table_name)
-    REFERENCES sql_table (source_name, table_schema, table_name)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE sql_node_legacy_key_unreadable IS 'One table whose generated class declares a legacy node key-columns array graphitron cannot use. For example a table class stating __NODE_LEGACY_KEY_COLUMNS with a null entry, or stating it with no usable __NODE_TYPE_ID and __NODE_KEY_COLUMNS beside it.';
 COMMENT ON COLUMN sql_node_legacy_key_unreadable.source_name IS 'the owning partition''s catalog source, as on sql_table; the key''s leading dimension';
 COMMENT ON COLUMN sql_node_legacy_key_unreadable.table_schema IS 'SQL schema the table lives in';
 COMMENT ON COLUMN sql_node_legacy_key_unreadable.table_name IS 'SQL table name; with the two columns above, sql_table''s key';
-COMMENT ON COLUMN sql_node_legacy_key_unreadable.touched_at IS 'when the reading that produced this row ran, swept with the catalog''s other rows';
 
 CREATE TABLE graphitron_tabletype (
   graph_name        VARCHAR NOT NULL,

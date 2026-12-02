@@ -16,7 +16,6 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,9 +37,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class JooqCatalogBuildsTest {
 
     private static final String PACKAGE = "no.sikt.graphitron.model.capture.jooq.builds";
-    private static final LocalDateTime FIRST = LocalDateTime.of(2026, 1, 1, 12, 0);
-    private static final LocalDateTime SECOND = FIRST.plusMinutes(1);
-    private static final LocalDateTime THIRD = SECOND.plusMinutes(1);
 
     @TempDir
     static Path builds;
@@ -72,21 +68,21 @@ class JooqCatalogBuildsTest {
             SeededStore.seedGraph(dsl, "a");
             SeededStore.seedGraph(dsl, "b");
             if (aFirst) {
-                capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR, FIRST);
-                capture(dsl, "b", buildB, ClasspathEntry.Origin.REACTOR, SECOND);
+                capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR);
+                capture(dsl, "b", buildB, ClasspathEntry.Origin.REACTOR);
             } else {
-                capture(dsl, "b", buildB, ClasspathEntry.Origin.REACTOR, FIRST);
-                capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR, SECOND);
+                capture(dsl, "b", buildB, ClasspathEntry.Origin.REACTOR);
+                capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR);
             }
             assertThat(tablesOf(dsl, "a")).as("graph a's tables").containsExactly("book");
             assertThat(tablesOf(dsl, "b")).as("graph b's tables").containsExactly("pamphlet");
 
-            // Read again, the build read first is re-read after the other: neither sweep reaches
+            // Read again, the build read first is re-read after the other: neither prune reaches
             // the other build's rows.
             if (aFirst) {
-                capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR, THIRD);
+                capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR);
             } else {
-                capture(dsl, "b", buildB, ClasspathEntry.Origin.REACTOR, THIRD);
+                capture(dsl, "b", buildB, ClasspathEntry.Origin.REACTOR);
             }
             assertThat(tablesOf(dsl, "a")).as("graph a's tables, after a third reading").containsExactly("book");
             assertThat(tablesOf(dsl, "b")).as("graph b's tables, after a third reading").containsExactly("pamphlet");
@@ -105,8 +101,8 @@ class JooqCatalogBuildsTest {
             var dsl = store.dsl();
             SeededStore.seedGraph(dsl, "a");
             SeededStore.seedGraph(dsl, "other");
-            capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR, FIRST);
-            capture(dsl, "other", buildA, ClasspathEntry.Origin.DECLARED, SECOND);
+            capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR);
+            capture(dsl, "other", buildA, ClasspathEntry.Origin.DECLARED);
 
             assertThat(dsl.fetchCount(STORE_SOURCE, STORE_SOURCE.SOURCE_KIND.eq("JOOQ_SCHEMA")))
                 .as("one source").isEqualTo(1);
@@ -122,10 +118,10 @@ class JooqCatalogBuildsTest {
         try (var store = GraphitronStore.inMemory()) {
             var dsl = store.dsl();
             SeededStore.seedGraph(dsl, "a");
-            capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR, FIRST);
+            capture(dsl, "a", buildA, ClasspathEntry.Origin.REACTOR);
             assertThat(claims(dsl, "a")).as("declared, the catalog is claimed").hasSize(1);
 
-            capture(dsl, "a", buildA, ClasspathEntry.Origin.TRANSITIVE, SECOND);
+            capture(dsl, "a", buildA, ClasspathEntry.Origin.TRANSITIVE);
 
             assertThat(claims(dsl, "a")).as("inherited, it is not").isEmpty();
             assertThat(tablesOf(dsl, "a")).isEmpty();
@@ -138,7 +134,7 @@ class JooqCatalogBuildsTest {
         try (var store = GraphitronStore.inMemory()) {
             var dsl = store.dsl();
             SeededStore.seedGraph(dsl, "a");
-            JooqFactCapture.capture(dsl, "a", PACKAGE, loaderOf(buildA), List.of(), null, FIRST);
+            JooqFactCapture.capture(dsl, "a", PACKAGE, loaderOf(buildA), List.of(), null);
 
             assertThat(claims(dsl, "a")).as("the source names the entry, never the package alone")
                 .containsExactly(buildA + "!" + PACKAGE + ".shelf");
@@ -146,10 +142,9 @@ class JooqCatalogBuildsTest {
         }
     }
 
-    private static void capture(DSLContext dsl, String graph, Path build, ClasspathEntry.Origin origin,
-                                LocalDateTime touchedAt) {
+    private static void capture(DSLContext dsl, String graph, Path build, ClasspathEntry.Origin origin) {
         JooqFactCapture.capture(dsl, graph, PACKAGE, loaderOf(build),
-            List.of(new ClasspathEntry(build, origin, null, null)), null, touchedAt);
+            List.of(new ClasspathEntry(build, origin, null, null)), null);
     }
 
     private static List<String> tablesOf(DSLContext dsl, String graph) {

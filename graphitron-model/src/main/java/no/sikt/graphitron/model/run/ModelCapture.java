@@ -92,7 +92,7 @@ public final class ModelCapture {
             boolean configured = StoreEntries.write(dsl, graph.name(), config, classpath, readAt);
 
             boolean catalogued = JooqFactCapture.capture(dsl, graph.name(),
-                config.jooqPackage().orElse(null), loader, classpath, observation, readAt);
+                config.jooqPackage().orElse(null), loader, classpath, observation);
             var classes = ClasspathSourceCapture.capture(dsl, graph.name(), classpath, readAt,
                 observation);
             CodeCapture.capture(dsl, classes, loader, readAt);

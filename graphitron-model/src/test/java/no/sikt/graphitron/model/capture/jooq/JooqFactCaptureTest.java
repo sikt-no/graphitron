@@ -13,7 +13,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -42,13 +41,11 @@ class JooqFactCaptureTest {
 
     private static final String GRAPH = "jooq-capture";
     private static final String OTHER = "jooq-capture-other";
-    private static final LocalDateTime FIRST = LocalDateTime.of(2026, 1, 1, 12, 0);
-    private static final LocalDateTime SECOND = FIRST.plusMinutes(1);
 
     @Test
     @DisplayName("the tables, columns and keys of the generated model are written")
     void theGeneratedModelIsWritten() {
-        withCapture(FIRST, dsl -> {
+        withCapture(dsl -> {
             assertThat(dsl.select(SQL_TABLE.TABLE_NAME).from(SQL_TABLE)
                     .fetch(SQL_TABLE.TABLE_NAME))
                 .as("the fixture database's tables").contains("film", "actor");
@@ -87,7 +84,7 @@ class JooqFactCaptureTest {
         assertThat(facts.apply("film", "film_id")).as("serial").isNull();
         assertThat(facts.apply("language", "name")).as("char(20)").isEqualTo(20);
 
-        withCapture(FIRST, dsl -> {
+        withCapture(dsl -> {
             java.util.function.BiFunction<String, String, Integer> captured = (table, column) ->
                 dsl.select(SQL_COLUMN.DECLARED_LENGTH).from(SQL_COLUMN)
                     .where(SQL_COLUMN.TABLE_SCHEMA.eq("public"), SQL_COLUMN.TABLE_NAME.eq(table),
@@ -101,34 +98,23 @@ class JooqFactCaptureTest {
     }
 
     /**
-     * Every row carries the reading that wrote it, which is what the sweep tells readings apart by.
-     * Asserted over the whole family rather than one relation, because a relation whose writer
-     * forgot the stamp would be swept away by the next reading and its rows would simply vanish.
+     * A second reading of the same catalog leaves the same rows and writes none of them. The merge
+     * passes over a row that is still there unchanged, and the prune must not take it: a gatherer
+     * whose prune slice was wrong would empty the family on the second pass rather than on the first,
+     * which is the failure a single capture cannot see. Every {@code sql_} relation is counted, the
+     * catalog's own derivations among them, so a stage that rewrote what did not change fails here.
      */
     @Test
-    @DisplayName("every row carries the instant of the reading that wrote it")
-    void everyRowCarriesItsReading() {
-        withCapture(FIRST, dsl -> assertThat(dsl.fetchCount(SQL_TABLE,
-                SQL_TABLE.TOUCHED_AT.isNull().or(SQL_TABLE.TOUCHED_AT.ne(FIRST))))
-            .as("no table row is unstamped or stamped with another reading").isZero());
-    }
-
-    /**
-     * A second reading of the same catalog leaves the same rows. The upsert handles a row that is
-     * still there, and the sweep must not take it: a gatherer whose sweep predicate was wrong would
-     * empty the family on the second pass rather than on the first, which is the failure a single
-     * capture cannot see.
-     */
-    @Test
-    @DisplayName("capturing twice leaves one catalog's rows, restamped")
+    @DisplayName("reading an unchanged catalog again leaves its rows and writes none")
     void capturingTwiceIsIdempotent() {
         try (var store = GraphitronStore.inMemory()) {
             SeededStore.seedGraph(store.dsl(), GRAPH);
-            capture(store.dsl(), GRAPH, loader(), List.of(ClasspathCorpus.catalog()), FIRST);
+            capture(store.dsl(), GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
             int afterFirst = store.dsl().fetchCount(SQL_TABLE);
             int columnsAfterFirst = store.dsl().fetchCount(SQL_COLUMN);
+            var writes = new CatalogWrites();
 
-            readAgain(store.dsl(), GRAPH, loader(), List.of(ClasspathCorpus.catalog()), SECOND);
+            readAgain(writes.counting(store.dsl()), GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
 
             assertThat(store.dsl().fetchCount(SQL_TABLE))
                 .as("the second reading replaces the first rather than adding to or emptying it")
@@ -140,8 +126,7 @@ class JooqFactCaptureTest {
                 .as("the fixture's foreign key across package partitions, still standing after the"
                     + " second reading cleared and rewrote each package in turn")
                 .isPositive();
-            assertThat(store.dsl().fetchCount(SQL_TABLE, SQL_TABLE.TOUCHED_AT.eq(SECOND)))
-                .as("and every row now carries the second reading").isEqualTo(afterFirst);
+            assertThat(writes.take()).as("the rows the second reading wrote into the sql_ relations").isEmpty();
         }
     }
 
@@ -158,7 +143,7 @@ class JooqFactCaptureTest {
     @Test
     @DisplayName("an enum binding carries the database enum's own coordinate, not just the class")
     void anEnumBindingCarriesItsCatalogCoordinate() {
-        withCapture(FIRST, dsl -> {
+        withCapture(dsl -> {
             var rows = dsl.select(SQL_ENUM_BINDING.CLASS_FQN, SQL_ENUM_BINDING.TABLE_SCHEMA,
                     SQL_ENUM_BINDING.TYPE_NAME)
                 .from(SQL_ENUM_BINDING).fetch();
@@ -178,27 +163,27 @@ class JooqFactCaptureTest {
     }
 
     /**
-     * The sweep's own claim: a row this reading did not touch goes. Stood up by planting a row for
+     * The prune's own claim: a row this reading does not state goes. Stood up by planting a row for
      * a table the catalog does not have, which is what a dropped table leaves behind.
      */
     @Test
-    @DisplayName("a table the catalog no longer has is swept")
-    void aTableTheCatalogNoLongerHasIsSwept() {
+    @DisplayName("a table the catalog no longer has is pruned")
+    void aTableTheCatalogNoLongerHasIsPruned() {
         try (var store = GraphitronStore.inMemory()) {
             SeededStore.seedGraph(store.dsl(), GRAPH);
-            capture(store.dsl(), GRAPH, loader(), List.of(ClasspathCorpus.catalog()), FIRST);
+            capture(store.dsl(), GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
             String source = store.dsl().select(SQL_TABLE.SOURCE_NAME).from(SQL_TABLE)
                 .limit(1).fetchOne(SQL_TABLE.SOURCE_NAME);
             String schema = store.dsl().select(SQL_TABLE.TABLE_SCHEMA).from(SQL_TABLE)
                 .limit(1).fetchOne(SQL_TABLE.TABLE_SCHEMA);
             store.dsl().insertInto(SQL_TABLE, SQL_TABLE.SOURCE_NAME, SQL_TABLE.TABLE_SCHEMA,
                     SQL_TABLE.TABLE_NAME, SQL_TABLE.TABLE_TYPE, SQL_TABLE.JOOQ_NAME,
-                    SQL_TABLE.CLASS_FQN, SQL_TABLE.RECORD_CLASS_FQN, SQL_TABLE.TOUCHED_AT)
+                    SQL_TABLE.CLASS_FQN, SQL_TABLE.RECORD_CLASS_FQN)
                 .values(source, schema, "dropped_by_the_dba", "TABLE", "DROPPED_BY_THE_DBA",
-                    "gone.Dropped", "gone.DroppedRecord", FIRST.minusDays(1))
+                    "gone.Dropped", "gone.DroppedRecord")
                 .execute();
 
-            readAgain(store.dsl(), GRAPH, loader(), List.of(ClasspathCorpus.catalog()), SECOND);
+            readAgain(store.dsl(), GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
 
             assertThat(store.dsl().fetchCount(SQL_TABLE,
                     SQL_TABLE.TABLE_NAME.eq("dropped_by_the_dba")))
@@ -219,13 +204,15 @@ class JooqFactCaptureTest {
             var dsl = store.dsl();
             SeededStore.seedGraph(dsl, GRAPH);
             SeededStore.seedGraph(dsl, OTHER);
-            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()), FIRST);
+            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
             int tables = dsl.fetchCount(SQL_TABLE);
+            var writes = new CatalogWrites();
 
-            capture(dsl, OTHER, loader(), List.of(ClasspathCorpus.catalog()), SECOND);
+            assertThat(capture(writes.counting(dsl), OTHER, loader(), List.of(ClasspathCorpus.catalog())))
+                .as("the catalog left alone").isTrue();
 
-            assertThat(dsl.fetchCount(SQL_TABLE, SQL_TABLE.TOUCHED_AT.eq(FIRST)))
-                .as("the first reading's rows stand, neither rewritten nor swept").isEqualTo(tables).isPositive();
+            assertThat(writes.take()).as("rows the second graph's capture wrote into the sql_ relations").isEmpty();
+            assertThat(dsl.fetchCount(SQL_TABLE)).as("the first reading's rows stand").isEqualTo(tables).isPositive();
             assertThat(claims(dsl, OTHER)).as("and the second graph claims the catalog")
                 .isEqualTo(claims(dsl, GRAPH)).isNotEmpty();
         }
@@ -244,7 +231,7 @@ class JooqFactCaptureTest {
             var dsl = store.dsl();
             SeededStore.seedGraph(dsl, GRAPH);
             SeededStore.seedGraph(dsl, OTHER);
-            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()), FIRST);
+            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
             int spellings = dsl.fetchCount(SQL_COLUMN_SPELLING);
             int keys = dsl.fetchCount(SQL_NAME_MATCHED_KEY_COLUMN);
             var touching = new java.util.concurrent.atomic.AtomicInteger();
@@ -259,7 +246,7 @@ class JooqFactCaptureTest {
                     }
                 })).dsl();
 
-            capture(counting, OTHER, loader(), List.of(ClasspathCorpus.catalog()), SECOND);
+            capture(counting, OTHER, loader(), List.of(ClasspathCorpus.catalog()));
 
             assertThat(touching.get()).as("statements the vouched capture sent to either relation").isZero();
             assertThat(dsl.fetchCount(SQL_COLUMN_SPELLING)).as("the spellings stand").isEqualTo(spellings).isPositive();
@@ -273,15 +260,13 @@ class JooqFactCaptureTest {
         try (var store = GraphitronStore.inMemory()) {
             var dsl = store.dsl();
             SeededStore.seedGraph(dsl, GRAPH);
-            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()), FIRST);
+            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
             // What an entry rebuilt since leaves: the stamp the catalog was read under is not its stamp.
             dsl.update(STORE_SOURCE).set(STORE_SOURCE.STAMP, "sha256:00")
                 .where(STORE_SOURCE.SOURCE_KIND.eq("JOOQ_SCHEMA")).execute();
 
-            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()), SECOND);
-
-            assertThat(dsl.fetchCount(SQL_TABLE, SQL_TABLE.TOUCHED_AT.ne(SECOND)))
-                .as("every row is the second reading's").isZero();
+            assertThat(capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog())))
+                .as("the catalog read again rather than left alone").isFalse();
         }
     }
 
@@ -291,15 +276,13 @@ class JooqFactCaptureTest {
         try (var store = GraphitronStore.inMemory()) {
             var dsl = store.dsl();
             SeededStore.seedGraph(dsl, GRAPH);
-            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()), FIRST);
+            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
             // What a capture stopped between the rows and the stamp leaves.
             dsl.update(STORE_SOURCE).setNull(STORE_SOURCE.STAMP)
                 .where(STORE_SOURCE.SOURCE_KIND.eq("JOOQ_SCHEMA")).execute();
 
-            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()), SECOND);
-
-            assertThat(dsl.fetchCount(SQL_TABLE, SQL_TABLE.TOUCHED_AT.ne(SECOND)))
-                .as("every row is the second reading's").isZero();
+            assertThat(capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog())))
+                .as("the catalog read again rather than left alone").isFalse();
             assertThat(dsl.fetchCount(STORE_SOURCE, STORE_SOURCE.SOURCE_KIND.eq("JOOQ_SCHEMA")
                     .and(STORE_SOURCE.STAMP.isNull())))
                 .as("and the catalog is vouched for now").isZero();
@@ -334,17 +317,17 @@ class JooqFactCaptureTest {
             var dsl = store.dsl();
             SeededStore.seedGraph(dsl, GRAPH);
             SeededStore.seedGraph(dsl, OTHER);
-            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()), FIRST);
+            capture(dsl, GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
 
             int tables = dsl.fetchCount(SQL_TABLE);
 
-            capture(dsl, OTHER, moved, List.of(ClasspathCorpus.catalog(), other), SECOND);
+            capture(dsl, OTHER, moved, List.of(ClasspathCorpus.catalog(), other));
 
-            assertThat(dsl.fetchCount(SQL_TABLE, SQL_TABLE.TOUCHED_AT.eq(SECOND)))
+            assertThat(dsl.fetchCount(SQL_TABLE, SQL_TABLE.SOURCE_NAME.in(claims(dsl, OTHER))))
                 .as("the second reading wrote the catalog again, under the other entry's sources")
                 .isEqualTo(tables).isPositive();
-            assertThat(dsl.fetchCount(SQL_TABLE, SQL_TABLE.TOUCHED_AT.eq(FIRST)))
-                .as("and the first entry's rows stand, another source no sweep of it reaches")
+            assertThat(dsl.fetchCount(SQL_TABLE, SQL_TABLE.SOURCE_NAME.in(claims(dsl, GRAPH))))
+                .as("and the first entry's rows stand, another source no prune of it reaches")
                 .isEqualTo(tables);
             assertThat(claims(dsl, OTHER)).as("each graph claims its own entry's sources")
                 .doesNotContainAnyElementsOf(claims(dsl, GRAPH));
@@ -356,15 +339,16 @@ class JooqFactCaptureTest {
      * entry leaves, its stamp no longer the one the catalog was read under.
      */
     private static void readAgain(DSLContext dsl, String graph, ClassLoader loader,
-                                  List<ClasspathEntry> classpath, LocalDateTime touchedAt) {
+                                  List<ClasspathEntry> classpath) {
         dsl.update(STORE_SOURCE).setNull(STORE_SOURCE.STAMP)
             .where(STORE_SOURCE.SOURCE_KIND.eq("JOOQ_SCHEMA")).execute();
-        capture(dsl, graph, loader, classpath, touchedAt);
+        capture(dsl, graph, loader, classpath);
     }
 
-    private static void capture(DSLContext dsl, String graph, ClassLoader loader,
-                                List<ClasspathEntry> classpath, LocalDateTime touchedAt) {
-        JooqFactCapture.capture(dsl, graph, JOOQ_PACKAGE, loader, classpath, null, touchedAt);
+    /** Whether the catalog was left alone, as {@link JooqFactCapture#capture} answers it. */
+    private static boolean capture(DSLContext dsl, String graph, ClassLoader loader,
+                                   List<ClasspathEntry> classpath) {
+        return JooqFactCapture.capture(dsl, graph, JOOQ_PACKAGE, loader, classpath, null);
     }
 
     private static List<String> claims(DSLContext dsl, String graph) {
@@ -375,10 +359,10 @@ class JooqFactCaptureTest {
             .fetch(STORE_GRAPH_SOURCE.SOURCE_NAME);
     }
 
-    private static void withCapture(LocalDateTime touchedAt, java.util.function.Consumer<DSLContext> body) {
+    private static void withCapture(java.util.function.Consumer<DSLContext> body) {
         try (var store = GraphitronStore.inMemory()) {
             SeededStore.seedGraph(store.dsl(), GRAPH);
-            capture(store.dsl(), GRAPH, loader(), List.of(ClasspathCorpus.catalog()), touchedAt);
+            capture(store.dsl(), GRAPH, loader(), List.of(ClasspathCorpus.catalog()));
             body.accept(store.dsl());
         }
     }

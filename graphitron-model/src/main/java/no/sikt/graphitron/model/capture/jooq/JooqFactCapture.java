@@ -6,6 +6,7 @@ import no.sikt.graphitron.model.derive.NameMatchedKeys;
 import no.sikt.graphitron.model.derive.ReferentialReaches;
 import no.sikt.graphitron.model.derive.RowIdentifyingKeys;
 import no.sikt.graphitron.model.sink.BindBatch;
+import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.jooq.JooqCatalog;
 import no.sikt.graphitron.model.jooq.RecordGetters;
 import no.sikt.graphitron.model.capture.code.ClasspathSourceCapture;
@@ -15,13 +16,17 @@ import no.sikt.graphitron.model.sources.Observation;
 import org.jooq.DSLContext;
 import org.jooq.EnumType;
 import org.jooq.Field;
+import org.jooq.Record7;
+import org.jooq.Row7;
 import org.jooq.Rows;
 import org.jooq.Schema;
+import org.jooq.Select;
+import org.jooq.SelectFieldOrAsterisk;
 import org.jooq.Table;
 import org.jooq.UniqueKey;
+import org.jooq.impl.DSL;
 
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -56,7 +61,6 @@ import static no.sikt.graphitron.model.Tables.SQL_TABLE_RECORD_SUPERTYPE;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE_REFERENCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.jooq.impl.DSL.count;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 import static org.jooq.impl.SQLDataType.INTEGER;
 
@@ -68,8 +72,11 @@ import static org.jooq.impl.SQLDataType.INTEGER;
  * <p>Keyed on the source rather than on a graph, because a catalog describes one database and
  * several graphs may read it. A source is one schema package as one classpath entry holds it, which
  * {@link #sourceName} spells: two builds of one package, a stale jar and a fresh compile say, are
- * two sources, so neither reading's sweep reaches the other's rows. The sweep is scoped to the
- * sources, so a source that has left the build keeps its rows until the registry drops it.
+ * two sources, so neither reading's prune reaches the other's rows. A reading stages what the
+ * catalog says, prunes the rows of the sources it opened that it no longer states and merges the
+ * rest, writing a row only where it changed, so an unchanged catalog read again writes nothing. The
+ * prune is scoped to the sources, so a source that has left the build keeps its rows until the
+ * registry drops it.
  *
  * <p>Reads {@link JooqCatalog} directly rather than a consumer-shaped view of it. A view built for
  * one reader carries that reader's narrowings, and a narrowing landing here would become a fact
@@ -103,7 +110,7 @@ public final class JooqFactCapture {
      * <p>The catalog's bytes are its entry's, so its stamp is the entry's stamp, decided by
      * {@link ClasspathSourceCapture#entryStamp} on the classpath reading's own terms, with the
      * entry's path beside it: the same classes under another entry are another reading. A catalog
-     * left alone is still claimed, and its rows are not swept, the sweep being the reading's. The
+     * left alone is still claimed, and its rows are not pruned, the prune being the reading's. The
      * stamp is written once the reading has committed, so a capture stopped before it leaves the
      * catalog unvouched and the next one reads it again.
      *
@@ -113,18 +120,16 @@ public final class JooqFactCapture {
      *         is configuration, and {@code StoreEntries} vouches that
      */
     public static boolean capture(DSLContext dsl, String graphName, String jooqPackage, ClassLoader loader,
-                                  List<ClasspathEntry> classpath, Observation observation,
-                                  LocalDateTime touchedAt) {
+                                  List<ClasspathEntry> classpath, Observation observation) {
         ClasspathEntry entry = jooqPackage == null ? null : entryOf(jooqPackage, loader, classpath);
         if (entry == null) {
-            capture(dsl, graphName, null, null, touchedAt);
+            capture(dsl, graphName, null, null);
             return jooqPackage == null;
         }
         String stamp = stampOf(dsl, entry, observation);
         Set<String> current = stamp == null ? Set.of() : vouched(dsl, jooqPackage, stamp);
         if (current.isEmpty()) {
-            var read = capture(dsl, graphName, new JooqCatalog(jooqPackage, loader), entryName(entry),
-                touchedAt);
+            var read = capture(dsl, graphName, new JooqCatalog(jooqPackage, loader), entryName(entry));
             vouch(dsl, read, stamp);
             return false;
         }
@@ -141,14 +146,14 @@ public final class JooqFactCapture {
     }
 
     private static Set<String> capture(DSLContext dsl, String graphName, JooqCatalog jooq,
-                                       String entryName, LocalDateTime touchedAt) {
+                                       String entryName) {
         Progress.started(dsl, graphName, GATHERER);
         Set<String> read = dsl.transactionResult(tx -> {
-            var sources = gather(tx.dsl(), graphName, jooq, entryName, touchedAt);
-            NameMatchedKeys.derive(tx.dsl());
-            ColumnSpellings.derive(tx.dsl());
-            ReferentialReaches.derive(tx.dsl());
-            RowIdentifyingKeys.derive(tx.dsl());
+            var sources = gather(tx.dsl(), graphName, jooq, entryName);
+            NameMatchedKeys.derive(tx.dsl(), sources);
+            ColumnSpellings.derive(tx.dsl(), sources);
+            ReferentialReaches.derive(tx.dsl(), sources);
+            RowIdentifyingKeys.derive(tx.dsl(), sources);
             return sources;
         });
         Progress.completed(dsl, graphName, GATHERER);
@@ -253,44 +258,42 @@ public final class JooqFactCapture {
         dsl.update(s).set(s.STAMP, stamp).where(s.SOURCE_NAME.in(read)).execute();
     }
 
-    private static Set<String> gather(DSLContext dsl, String graphName, JooqCatalog jooq,
-                                      String entryName, LocalDateTime touchedAt) {
+    private static Set<String> gather(DSLContext dsl, String graphName, JooqCatalog jooq, String entryName) {
         List<TableAt> tables = jooq == null ? List.of() : tablesOf(jooq, entryName);
         dropMembership(dsl, graphName, sourceNames(tables));
         if (tables.isEmpty()) {
             return Set.of();
         }
         graphSources(dsl, graphName, tables.stream().map(TableAt::source).distinct().toList(), true);
-        // Parents before children, which the sweep then takes in reverse.
         sources(dsl, tables);
-        schemas(dsl, jooq, tables, touchedAt);
-        tables(dsl, tables, touchedAt);
-        columns(dsl, jooq, tables, touchedAt);
-        List<ConstraintAt> constraints = constraintsOf(jooq, tables);
-        constraints(dsl, constraints, touchedAt);
-        constraintColumns(dsl, constraints, touchedAt);
-        primaryKeys(dsl, tables, touchedAt);
-        referentialConstraints(dsl, jooq, tables, touchedAt);
-        referentialConstraintColumns(dsl, jooq, tables, touchedAt);
-        tableReferences(dsl, sourceNames(tables), touchedAt);
-        indexes(dsl, jooq, tables, touchedAt);
-        indexColumns(dsl, jooq, tables, touchedAt);
-        embeddables(dsl, jooq, tables, touchedAt);
-        embeddableColumns(dsl, jooq, tables, touchedAt);
-        List<NodeMetadataAt> nodeMetadata = nodeMetadataOf(jooq, tables);
-        nodeMetadata(dsl, nodeMetadata, touchedAt);
-        nodeKeyColumns(dsl, nodeMetadata, touchedAt);
-        nodeMetadataUnreadable(dsl, nodeMetadata, touchedAt);
-        List<NodeLegacyKeyAt> legacyKeys = nodeLegacyKeysOf(jooq, tables, nodeMetadata);
-        nodeLegacyKeyColumns(dsl, legacyKeys, touchedAt);
-        nodeLegacyKeyUnreadable(dsl, legacyKeys, touchedAt);
-        routines(dsl, jooq, tables, touchedAt);
-        routineParameters(dsl, jooq, tables, touchedAt);
-        executableRoutines(dsl, jooq, tables, entryName, touchedAt);
+        // Every level staged, then pruned and merged together; a level derived from another's stage
+        // after it.
+        schemas(dsl, jooq, tables);
+        tables(dsl, tables);
         recordSupertypes(dsl, tables);
-        recordAccessors(dsl, jooq, tables, touchedAt);
-        enumBindings(dsl, tables, touchedAt);
-        sweep(dsl, sourceNames(tables), touchedAt);
+        columns(dsl, jooq, tables);
+        tableFields(dsl, jooq, tables);
+        recordAccessors(dsl, jooq, tables);
+        enumBindings(dsl, tables);
+        List<ConstraintAt> constraints = constraintsOf(jooq, tables);
+        constraints(dsl, constraints);
+        constraintColumns(dsl, constraints);
+        primaryKeys(dsl, tables);
+        referentialConstraints(dsl, jooq, tables);
+        referentialConstraintColumns(dsl, jooq, tables);
+        tableReferences(dsl);
+        indexes(dsl, jooq, tables);
+        indexColumns(dsl, jooq, tables);
+        embeddableColumns(dsl, jooq, tables);
+        List<NodeMetadataAt> nodeMetadata = nodeMetadataOf(jooq, tables);
+        nodeMetadata(dsl, nodeMetadata);
+        nodeKeyColumns(dsl, nodeMetadata);
+        nodeMetadataUnreadable(dsl, nodeMetadata);
+        List<NodeLegacyKeyAt> legacyKeys = nodeLegacyKeysOf(jooq, tables, nodeMetadata);
+        nodeLegacyKeyColumns(dsl, legacyKeys);
+        nodeLegacyKeyUnreadable(dsl, legacyKeys);
+        routines(dsl, jooq, tables, entryName);
+        prunedAndMerged(dsl, sourceNames(tables));
         return sourceNames(tables);
     }
 
@@ -351,56 +354,26 @@ public final class JooqFactCapture {
                 .onDuplicateKeyIgnore());
     }
 
-    private static void schemas(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                LocalDateTime touchedAt) {
-        var t = SQL_SCHEMA;
-        var seen = schemasOf(tables);
-        if (seen.isEmpty()) {
-            return;
+    private static void schemas(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
+        var rows = new ArrayList<Object[]>();
+        for (TableAt at : schemasOf(tables)) {
+            rows.add(new Object[] {at.source(), at.schema(),
+                jooq.keysClassFqn(at.table().getSchema()).orElse(null),
+                jooq.tablesClassFqn(at.table().getSchema()).orElse(null),
+                JooqCatalog.schemaPackageOf(at.table().getSchema()).orElseThrow(),
+                catalogPackageOf(at.table().getSchema())});
         }
-        var rows = seen.stream().collect(Rows.toRowList(
-            at -> val(at.source(), t.SOURCE_NAME),
-            at -> val(at.schema(), t.TABLE_SCHEMA),
-            at -> val(jooq.keysClassFqn(at.table().getSchema()).orElse(null), t.KEYS_CLASS_FQN),
-            at -> val(jooq.tablesClassFqn(at.table().getSchema()).orElse(null), t.TABLES_CLASS_FQN),
-            at -> val(JooqCatalog.schemaPackageOf(at.table().getSchema()).orElseThrow(), t.SCHEMA_PACKAGE),
-            at -> val(catalogPackageOf(at.table().getSchema()), t.CATALOG_PACKAGE),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.KEYS_CLASS_FQN, t.TABLES_CLASS_FQN,
-                    t.SCHEMA_PACKAGE, t.CATALOG_PACKAGE, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.KEYS_CLASS_FQN, excluded(t.KEYS_CLASS_FQN))
-                .set(t.TABLES_CLASS_FQN, excluded(t.TABLES_CLASS_FQN))
-                .set(t.SCHEMA_PACKAGE, excluded(t.SCHEMA_PACKAGE))
-                .set(t.CATALOG_PACKAGE, excluded(t.CATALOG_PACKAGE))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, SCHEMA, rows);
     }
 
-    private static void tables(DSLContext dsl, List<TableAt> tables, LocalDateTime touchedAt) {
-        var t = SQL_TABLE;
-        var rows = tables.stream().collect(Rows.toRowList(
-            at -> val(at.source(), t.SOURCE_NAME),
-            at -> val(at.schema(), t.TABLE_SCHEMA),
-            at -> val(at.name(), t.TABLE_NAME),
-            at -> val(at.table().getTableType().name(), t.TABLE_TYPE),
-            at -> val(at.jooqName(), t.JOOQ_NAME),
-            at -> val(at.table().getClass().getName(), t.CLASS_FQN),
-            at -> val(at.table().getRecordType().getName(), t.RECORD_CLASS_FQN),
-            at -> val(nullIfBlank(at.table().getComment()), t.DESCRIPTION),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.TABLE_TYPE, t.JOOQ_NAME,
-                    t.CLASS_FQN, t.RECORD_CLASS_FQN, t.DESCRIPTION, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TABLE_TYPE, excluded(t.TABLE_TYPE))
-                .set(t.JOOQ_NAME, excluded(t.JOOQ_NAME))
-                .set(t.CLASS_FQN, excluded(t.CLASS_FQN))
-                .set(t.RECORD_CLASS_FQN, excluded(t.RECORD_CLASS_FQN))
-                .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+    private static void tables(DSLContext dsl, List<TableAt> tables) {
+        var rows = new ArrayList<Object[]>();
+        for (TableAt at : tables) {
+            rows.add(new Object[] {at.source(), at.schema(), at.name(), at.table().getTableType().name(),
+                at.jooqName(), at.table().getClass().getName(), at.table().getRecordType().getName(),
+                nullIfBlank(at.table().getComment())});
+        }
+        stage(dsl, TABLE, rows);
     }
 
     /**
@@ -408,11 +381,8 @@ public final class JooqFactCapture {
      * table does not declare has no position the definition gives it, and is left out rather than
      * given one this reading invented.
      */
-    private static void columns(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                LocalDateTime touchedAt) {
-        var t = SQL_COLUMN;
-        List<PositionAt<TableAt>> named = new ArrayList<>();
-        List<JooqCatalog.ColumnFacts> facts = new ArrayList<>();
+    private static void columns(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
+        var rows = new ArrayList<Object[]>();
         for (TableAt at : tables) {
             Map<String, Integer> positions = declaredPositions(at.table());
             for (JooqCatalog.ColumnFacts column : jooq.columnFactsOf(at.table())) {
@@ -420,211 +390,96 @@ public final class JooqFactCapture {
                 if (ordinal == null) {
                     continue;
                 }
-                named.add(new PositionAt<>(at, ordinal, column.sqlName()));
-                facts.add(column);
+                rows.add(new Object[] {at.source(), at.schema(), at.name(), column.sqlName(), ordinal,
+                    column.javaName(), column.sqlType(), column.bindingType(), column.databaseType(),
+                    column.nullable(), column.defaulted(), column.declaredLength(),
+                    nullIfBlank(column.comment()), "COLUMN"});
             }
         }
-        if (named.isEmpty()) {
-            return;
-        }
-        var indexes = indices(named.size());
-        // The supertype row first, holding the generated name and value class the column's row
-        // repeats under its foreign key.
-        tableFields(dsl, indexes.stream().map(i -> new FieldRow(named.get(i).parent(), named.get(i).value(),
-            "COLUMN", facts.get(i).javaName(), facts.get(i).bindingType())).toList(), touchedAt);
-        var rows = indexes.stream().collect(Rows.toRowList(
-            i -> val(named.get(i).parent().source(), t.SOURCE_NAME),
-            i -> val(named.get(i).parent().schema(), t.TABLE_SCHEMA),
-            i -> val(named.get(i).parent().name(), t.TABLE_NAME),
-            i -> val(named.get(i).value(), t.COLUMN_NAME),
-            i -> val(named.get(i).position(), t.ORDINAL),
-            i -> val(facts.get(i).javaName(), t.JOOQ_NAME),
-            i -> val(facts.get(i).sqlType(), t.SQL_TYPE),
-            i -> val(facts.get(i).bindingType(), t.BINDING_TYPE),
-            i -> val(facts.get(i).databaseType(), t.DATABASE_TYPE),
-            i -> val(facts.get(i).nullable(), t.NULLABLE),
-            i -> val(facts.get(i).defaulted(), t.DEFAULTED),
-            i -> val(facts.get(i).declaredLength(), t.DECLARED_LENGTH),
-            i -> val(nullIfBlank(facts.get(i).comment()), t.DESCRIPTION),
-            i -> val("COLUMN", t.KIND),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.COLUMN_NAME, t.ORDINAL,
-                    t.JOOQ_NAME, t.SQL_TYPE, t.BINDING_TYPE, t.DATABASE_TYPE, t.NULLABLE, t.DEFAULTED,
-                    t.DECLARED_LENGTH, t.DESCRIPTION, t.KIND, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.ORDINAL, excluded(t.ORDINAL))
-                .set(t.JOOQ_NAME, excluded(t.JOOQ_NAME))
-                .set(t.SQL_TYPE, excluded(t.SQL_TYPE))
-                .set(t.BINDING_TYPE, excluded(t.BINDING_TYPE))
-                .set(t.DATABASE_TYPE, excluded(t.DATABASE_TYPE))
-                .set(t.NULLABLE, excluded(t.NULLABLE))
-                .set(t.DEFAULTED, excluded(t.DEFAULTED))
-                .set(t.DECLARED_LENGTH, excluded(t.DECLARED_LENGTH))
-                .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, COLUMN, rows);
     }
 
-    private static void constraints(DSLContext dsl, List<ConstraintAt> constraints,
-                                    LocalDateTime touchedAt) {
-        var t = SQL_CONSTRAINT;
-        if (constraints.isEmpty()) {
-            return;
-        }
-        // A primary key row repeats its constraint's type under its foreign key, so a constraint read
-        // under its name with another type than last reading's takes that row first; primaryKeys()
-        // writes the table's primary key afresh.
-        var typeOf = new java.util.HashMap<List<String>, String>();
-        constraints.forEach(c -> typeOf.put(List.of(c.at().source(), c.at().schema(), c.at().name(), c.name()), c.type()));
-        var pk = SQL_PRIMARY_KEY;
-        var sources = constraints.stream().map(c -> c.at().source()).distinct().toList();
-        for (var held : dsl.select(pk.SOURCE_NAME, pk.TABLE_SCHEMA, pk.TABLE_NAME, pk.CONSTRAINT_NAME).from(pk)
-                .where(pk.SOURCE_NAME.in(sources)).fetch()) {
-            String type = typeOf.get(List.of(held.value1(), held.value2(), held.value3(), held.value4()));
-            if (type != null && !"PRIMARY KEY".equals(type)) {
-                dsl.deleteFrom(pk).where(pk.SOURCE_NAME.eq(held.value1()), pk.TABLE_SCHEMA.eq(held.value2()),
-                    pk.TABLE_NAME.eq(held.value3())).execute();
+    /**
+     * The supertype of the columns and the embeddables, staged from what its subtypes hold: a column's
+     * row from the column staged above, carrying the generated name and value class the column's row
+     * repeats under its foreign key, and an embeddable's from the class declaring it, since the
+     * positions {@code sql_embeddable_column} holds do not carry its name or record class. Staged
+     * after the columns, whose stage it reads.
+     */
+    @SuppressWarnings("unchecked")
+    private static void tableFields(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
+        var f = SQL_TABLE_FIELD;
+        var c = RuleText.staged(SQL_COLUMN).as("c");
+        Select<Record7<String, String, String, String, String, String, String>> rows = DSL.select(
+                DSL.field(DSL.name("c", SQL_COLUMN.SOURCE_NAME.getName()), String.class),
+                DSL.field(DSL.name("c", SQL_COLUMN.TABLE_SCHEMA.getName()), String.class),
+                DSL.field(DSL.name("c", SQL_COLUMN.TABLE_NAME.getName()), String.class),
+                DSL.field(DSL.name("c", SQL_COLUMN.COLUMN_NAME.getName()), String.class),
+                DSL.field(DSL.name("c", SQL_COLUMN.KIND.getName()), String.class),
+                DSL.field(DSL.name("c", SQL_COLUMN.JOOQ_NAME.getName()), String.class),
+                DSL.field(DSL.name("c", SQL_COLUMN.BINDING_TYPE.getName()), String.class))
+            .from(c);
+        var embeddables = new ArrayList<Row7<String, String, String, String, String, String, String>>();
+        for (TableAt at : tables) {
+            for (JooqCatalog.EmbeddableFacts embeddable : jooq.embeddableFactsOf(at.table())) {
+                embeddables.add(DSL.row(at.source(), at.schema(), at.name(), embeddable.name(), "EMBEDDABLE",
+                    embeddable.jooqName(), embeddable.recordClass()));
             }
         }
-        var rows = constraints.stream().collect(Rows.toRowList(
-            c -> val(c.at().source(), t.SOURCE_NAME),
-            c -> val(c.at().schema(), t.TABLE_SCHEMA),
-            c -> val(c.at().name(), t.TABLE_NAME),
-            c -> val(c.name(), t.CONSTRAINT_NAME),
-            c -> val(c.type(), t.CONSTRAINT_TYPE),
-            c -> val(c.jooqName(), t.JOOQ_NAME),
-            c -> val(c.keyPosition(), t.KEY_POSITION),
-            c -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME,
-                    t.CONSTRAINT_TYPE, t.JOOQ_NAME, t.KEY_POSITION, t.TOUCHED_AT)
-                .values(markers)
-                // The key named: left to find any key, the upsert matches the primary key or the
-                // unique one, and an OR finds no index.
-                .onConflict(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME)
-                .doUpdate()
-                .set(t.CONSTRAINT_TYPE, excluded(t.CONSTRAINT_TYPE))
-                .set(t.JOOQ_NAME, excluded(t.JOOQ_NAME))
-                .set(t.KEY_POSITION, excluded(t.KEY_POSITION))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        if (!embeddables.isEmpty()) {
+            rows = rows.unionAll(DSL.selectFrom(DSL.values(embeddables.toArray(Row7[]::new))
+                .as("e", f.SOURCE_NAME.getName(), f.TABLE_SCHEMA.getName(), f.TABLE_NAME.getName(),
+                    f.FIELD_NAME.getName(), f.KIND.getName(), f.JOOQ_NAME.getName(), f.BINDING_TYPE.getName())));
+        }
+        RuleText.fill(dsl, f, TABLE_FIELD.key(), TABLE_FIELD.columns(), rows);
     }
 
-    private static void constraintColumns(DSLContext dsl, List<ConstraintAt> constraints,
-                                          LocalDateTime touchedAt) {
-        var t = SQL_CONSTRAINT_COLUMN;
-        List<PositionAt<ConstraintAt>> named = new ArrayList<>();
+    private static void constraints(DSLContext dsl, List<ConstraintAt> constraints) {
+        var rows = new ArrayList<Object[]>();
+        for (ConstraintAt c : constraints) {
+            rows.add(new Object[] {c.at().source(), c.at().schema(), c.at().name(), c.name(), c.type(),
+                c.jooqName(), c.keyPosition()});
+        }
+        stage(dsl, CONSTRAINT, rows);
+    }
+
+    private static void constraintColumns(DSLContext dsl, List<ConstraintAt> constraints) {
+        var rows = new ArrayList<Object[]>();
         for (ConstraintAt c : constraints) {
             for (int i = 0; i < c.columns().size(); i++) {
-                named.add(new PositionAt<>(c, i, c.columns().get(i)));
+                rows.add(new Object[] {c.at().source(), c.at().schema(), c.at().name(), c.name(), i,
+                    c.columns().get(i)});
             }
         }
-        if (named.isEmpty()) {
-            return;
-        }
-        var rows = named.stream().collect(Rows.toRowList(
-            at -> val(at.parent().at().source(), t.SOURCE_NAME),
-            at -> val(at.parent().at().schema(), t.TABLE_SCHEMA),
-            at -> val(at.parent().at().name(), t.TABLE_NAME),
-            at -> val(at.parent().name(), t.CONSTRAINT_NAME),
-            at -> val(at.position(), t.POSITION),
-            at -> val(at.value(), t.COLUMN_NAME),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME,
-                    t.POSITION, t.COLUMN_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.COLUMN_NAME, excluded(t.COLUMN_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, CONSTRAINT_COLUMN, rows);
     }
 
-    private static void primaryKeys(DSLContext dsl, List<TableAt> tables, LocalDateTime touchedAt) {
-        var t = SQL_PRIMARY_KEY;
-        var withKey = tables.stream().filter(at -> at.table().getPrimaryKey() != null).toList();
-        if (withKey.isEmpty()) {
-            return;
+    private static void primaryKeys(DSLContext dsl, List<TableAt> tables) {
+        var rows = new ArrayList<Object[]>();
+        for (TableAt at : tables) {
+            if (at.table().getPrimaryKey() != null) {
+                rows.add(new Object[] {at.source(), at.schema(), at.name(),
+                    at.table().getPrimaryKey().getName(), "PRIMARY KEY"});
+            }
         }
-        var rows = withKey.stream().collect(Rows.toRowList(
-            at -> val(at.source(), t.SOURCE_NAME),
-            at -> val(at.schema(), t.TABLE_SCHEMA),
-            at -> val(at.name(), t.TABLE_NAME),
-            at -> val(at.table().getPrimaryKey().getName(), t.CONSTRAINT_NAME),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME,
-                    t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.CONSTRAINT_NAME, excluded(t.CONSTRAINT_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, PRIMARY_KEY, rows);
     }
 
     /**
      * The referential half of a foreign key: the constraint it references. Which of that
      * constraint's columns each of its own names is {@link #referentialConstraintColumns}'s.
      */
-    private static void referentialConstraints(DSLContext dsl, JooqCatalog jooq,
-                                               List<TableAt> tables, LocalDateTime touchedAt) {
-        var t = SQL_REFERENTIAL_CONSTRAINT;
+    private static void referentialConstraints(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
         Map<String, String> sourceByTable = sourceByTable(tables);
-        List<TableAt> owners = new ArrayList<>();
-        List<JooqCatalog.ForeignKeyFacts> keys = new ArrayList<>();
+        var rows = new ArrayList<Object[]>();
         for (TableAt at : tables) {
             for (JooqCatalog.ForeignKeyFacts key : jooq.foreignKeyFactsOf(at.table())) {
-                owners.add(at);
-                keys.add(key);
+                rows.add(new Object[] {at.source(), at.schema(), at.name(), key.constraintName(),
+                    sourceByTable.getOrDefault(key.targetTable(), at.source()), split(key.targetTable())[0],
+                    split(key.targetTable())[1], key.referencedConstraintName()});
             }
         }
-        if (keys.isEmpty()) {
-            return;
-        }
-        // A key read under its name with another target than last reading's goes first, its columns
-        // with it: they repeat the target under their foreign key, so updating it in place would leave
-        // them naming the old one. The upsert below then writes it, and its columns, afresh.
-        var targetOf = new java.util.HashMap<List<String>, List<String>>();
-        for (int i = 0; i < keys.size(); i++) {
-            var key = keys.get(i);
-            targetOf.put(List.of(owners.get(i).source(), owners.get(i).schema(), owners.get(i).name(), key.constraintName()),
-                List.of(sourceByTable.getOrDefault(key.targetTable(), owners.get(i).source()),
-                    split(key.targetTable())[0], split(key.targetTable())[1], key.referencedConstraintName()));
-        }
-        var sources = owners.stream().map(TableAt::source).distinct().toList();
-        for (var held : dsl.select(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME,
-                    t.REFERENCED_SOURCE_NAME, t.REFERENCED_SCHEMA, t.REFERENCED_TABLE, t.REFERENCED_CONSTRAINT_NAME)
-                .from(t).where(t.SOURCE_NAME.in(sources)).fetch()) {
-            var target = targetOf.get(List.of(held.value1(), held.value2(), held.value3(), held.value4()));
-            if (target != null && !target.equals(List.of(held.value5(), held.value6(), held.value7(), held.value8()))) {
-                dsl.deleteFrom(t).where(t.SOURCE_NAME.eq(held.value1()), t.TABLE_SCHEMA.eq(held.value2()),
-                    t.TABLE_NAME.eq(held.value3()), t.CONSTRAINT_NAME.eq(held.value4())).execute();
-            }
-        }
-        var indexes = indices(keys.size());
-        var rows = indexes.stream().collect(Rows.toRowList(
-            i -> val(owners.get(i).source(), t.SOURCE_NAME),
-            i -> val(sourceByTable.getOrDefault(keys.get(i).targetTable(), owners.get(i).source()),
-                t.REFERENCED_SOURCE_NAME),
-            i -> val(owners.get(i).schema(), t.TABLE_SCHEMA),
-            i -> val(owners.get(i).name(), t.TABLE_NAME),
-            i -> val(keys.get(i).constraintName(), t.CONSTRAINT_NAME),
-            i -> val(split(keys.get(i).targetTable())[0], t.REFERENCED_SCHEMA),
-            i -> val(split(keys.get(i).targetTable())[1], t.REFERENCED_TABLE),
-            i -> val(keys.get(i).referencedConstraintName(), t.REFERENCED_CONSTRAINT_NAME),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.REFERENCED_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME,
-                    t.CONSTRAINT_NAME, t.REFERENCED_SCHEMA, t.REFERENCED_TABLE,
-                    t.REFERENCED_CONSTRAINT_NAME, t.TOUCHED_AT)
-                .values(markers)
-                // The primary key, named: the referenced constraint beside it is a second unique
-                // key, and an upsert matching on either scans every source's rows.
-                .onConflict(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME)
-                .doUpdate()
-                .set(t.REFERENCED_SOURCE_NAME, excluded(t.REFERENCED_SOURCE_NAME))
-                .set(t.REFERENCED_SCHEMA, excluded(t.REFERENCED_SCHEMA))
-                .set(t.REFERENCED_TABLE, excluded(t.REFERENCED_TABLE))
-                .set(t.REFERENCED_CONSTRAINT_NAME, excluded(t.REFERENCED_CONSTRAINT_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, REFERENTIAL_CONSTRAINT, rows);
     }
 
     /**
@@ -633,48 +488,20 @@ public final class JooqFactCapture {
      * the referenced key's own declaration, so the pairing is read off the key rather than matched
      * on position.
      */
-    private static void referentialConstraintColumns(DSLContext dsl, JooqCatalog jooq,
-                                                     List<TableAt> tables, LocalDateTime touchedAt) {
-        var t = SQL_REFERENTIAL_CONSTRAINT_COLUMN;
+    private static void referentialConstraintColumns(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
         Map<String, String> sourceByTable = sourceByTable(tables);
-        record Paired(TableAt owner, JooqCatalog.ForeignKeyFacts key, int position) {}
-        List<Paired> paired = new ArrayList<>();
+        var rows = new ArrayList<Object[]>();
         for (TableAt at : tables) {
             for (JooqCatalog.ForeignKeyFacts key : jooq.foreignKeyFactsOf(at.table())) {
                 for (int i = 0; i < key.referencedPositions().size(); i++) {
-                    paired.add(new Paired(at, key, i));
+                    rows.add(new Object[] {at.source(), at.schema(), at.name(), key.constraintName(), i,
+                        sourceByTable.getOrDefault(key.targetTable(), at.source()), split(key.targetTable())[0],
+                        split(key.targetTable())[1], key.referencedConstraintName(),
+                        key.referencedPositions().get(i)});
                 }
             }
         }
-        if (paired.isEmpty()) {
-            return;
-        }
-        var rows = paired.stream().collect(Rows.toRowList(
-            p -> val(p.owner().source(), t.SOURCE_NAME),
-            p -> val(p.owner().schema(), t.TABLE_SCHEMA),
-            p -> val(p.owner().name(), t.TABLE_NAME),
-            p -> val(p.key().constraintName(), t.CONSTRAINT_NAME),
-            p -> val(p.position(), t.POSITION),
-            p -> val(sourceByTable.getOrDefault(p.key().targetTable(), p.owner().source()),
-                t.REFERENCED_SOURCE_NAME),
-            p -> val(split(p.key().targetTable())[0], t.REFERENCED_SCHEMA),
-            p -> val(split(p.key().targetTable())[1], t.REFERENCED_TABLE),
-            p -> val(p.key().referencedConstraintName(), t.REFERENCED_CONSTRAINT_NAME),
-            p -> val(p.key().referencedPositions().get(p.position()), t.REFERENCED_POSITION),
-            p -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME,
-                    t.POSITION, t.REFERENCED_SOURCE_NAME, t.REFERENCED_SCHEMA, t.REFERENCED_TABLE,
-                    t.REFERENCED_CONSTRAINT_NAME, t.REFERENCED_POSITION, t.TOUCHED_AT)
-                .values(markers)
-                .onConflict(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME, t.POSITION)
-                .doUpdate()
-                .set(t.REFERENCED_SOURCE_NAME, excluded(t.REFERENCED_SOURCE_NAME))
-                .set(t.REFERENCED_SCHEMA, excluded(t.REFERENCED_SCHEMA))
-                .set(t.REFERENCED_TABLE, excluded(t.REFERENCED_TABLE))
-                .set(t.REFERENCED_CONSTRAINT_NAME, excluded(t.REFERENCED_CONSTRAINT_NAME))
-                .set(t.REFERENCED_POSITION, excluded(t.REFERENCED_POSITION))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, REFERENTIAL_CONSTRAINT_COLUMN, rows);
     }
 
     /**
@@ -687,7 +514,7 @@ public final class JooqFactCapture {
      * row for a value that varies with the catalog alone. Stated as its own relation rather than
      * as a column beside each key, which would repeat one value down every constraint of a pair.
      *
-     * <p>Read out of the rows the stage above it just wrote rather than out of the catalog a
+     * <p>Read out of the rows the stage above it just staged rather than out of the catalog a
      * second time, which is what makes the count exactly the one the census holds: a key the
      * reference rows deduplicated is one key here too, where a second walk of the catalog would
      * have counted it twice.
@@ -695,163 +522,52 @@ public final class JooqFactCapture {
      * <p>Ordered, the declaring end and the referenced end not being interchangeable. A
      * self-referential key is one row, both ends being the same table.
      */
-    private static void tableReferences(DSLContext dsl, Set<String> sources,
-                                        LocalDateTime touchedAt) {
-        var t = SQL_TABLE_REFERENCE;
+    private static void tableReferences(DSLContext dsl) {
         var rc = SQL_REFERENTIAL_CONSTRAINT;
-        dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.REFERENCED_SOURCE_NAME,
-                t.REFERENCED_SCHEMA, t.REFERENCED_TABLE, t.CONSTRAINTS, t.TOUCHED_AT)
-            .select(dsl
-                .select(rc.SOURCE_NAME, rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.REFERENCED_SOURCE_NAME,
-                    rc.REFERENCED_SCHEMA, rc.REFERENCED_TABLE,
-                    count().cast(INTEGER), val(touchedAt, t.TOUCHED_AT))
-                .from(rc)
-                .where(rc.SOURCE_NAME.in(sources))
-                .groupBy(rc.SOURCE_NAME, rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.REFERENCED_SOURCE_NAME,
-                    rc.REFERENCED_SCHEMA, rc.REFERENCED_TABLE))
-            .onDuplicateKeyUpdate()
-            .set(t.CONSTRAINTS, excluded(t.CONSTRAINTS))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        var r = RuleText.staged(rc).as("r");
+        var keys = List.of(rc.SOURCE_NAME, rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.REFERENCED_SOURCE_NAME,
+            rc.REFERENCED_SCHEMA, rc.REFERENCED_TABLE).stream()
+            .map(column -> DSL.field(DSL.name("r", column.getName()), String.class)).toList();
+        var selected = new ArrayList<SelectFieldOrAsterisk>(keys);
+        selected.add(count().cast(INTEGER));
+        RuleText.fill(dsl, SQL_TABLE_REFERENCE, TABLE_REFERENCE.key(), TABLE_REFERENCE.columns(),
+            DSL.select(selected).from(r).groupBy(keys));
     }
 
-    private static void indexes(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                LocalDateTime touchedAt) {
-        var t = SQL_INDEX;
-        List<TableAt> owners = new ArrayList<>();
-        List<JooqCatalog.IndexFacts> found = new ArrayList<>();
+    private static void indexes(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
+        var rows = new ArrayList<Object[]>();
         for (TableAt at : tables) {
             for (JooqCatalog.IndexFacts index : jooq.indexFactsOf(at.table())) {
-                owners.add(at);
-                found.add(index);
+                rows.add(new Object[] {at.source(), at.schema(), at.name(), index.name()});
             }
         }
-        if (found.isEmpty()) {
-            return;
-        }
-        var indexes = indices(found.size());
-        var rows = indexes.stream().collect(Rows.toRowList(
-            i -> val(owners.get(i).source(), t.SOURCE_NAME),
-            i -> val(owners.get(i).schema(), t.TABLE_SCHEMA),
-            i -> val(owners.get(i).name(), t.TABLE_NAME),
-            i -> val(found.get(i).name(), t.INDEX_NAME),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.INDEX_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, INDEX, rows);
     }
 
-    private static void indexColumns(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                     LocalDateTime touchedAt) {
-        var t = SQL_INDEX_COLUMN;
-        List<PositionAt<TableAt>> named = new ArrayList<>();
-        List<String> indexNames = new ArrayList<>();
+    private static void indexColumns(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
+        var rows = new ArrayList<Object[]>();
         for (TableAt at : tables) {
             for (JooqCatalog.IndexFacts index : jooq.indexFactsOf(at.table())) {
                 for (int i = 0; i < index.columns().size(); i++) {
-                    named.add(new PositionAt<>(at, i, index.columns().get(i)));
-                    indexNames.add(index.name());
+                    rows.add(new Object[] {at.source(), at.schema(), at.name(), index.name(), i,
+                        index.columns().get(i)});
                 }
             }
         }
-        if (named.isEmpty()) {
-            return;
-        }
-        var indexes = indices(named.size());
-        var rows = indexes.stream().collect(Rows.toRowList(
-            i -> val(named.get(i).parent().source(), t.SOURCE_NAME),
-            i -> val(named.get(i).parent().schema(), t.TABLE_SCHEMA),
-            i -> val(named.get(i).parent().name(), t.TABLE_NAME),
-            i -> val(indexNames.get(i), t.INDEX_NAME),
-            i -> val(named.get(i).position(), t.POSITION),
-            i -> val(named.get(i).value(), t.COLUMN_NAME),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.INDEX_NAME, t.POSITION,
-                    t.COLUMN_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.COLUMN_NAME, excluded(t.COLUMN_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, INDEX_COLUMN, rows);
     }
 
-    /** One row of sql_table_field: a field of a table, its kind, generated name and value class. */
-    private record FieldRow(TableAt table, String name, String kind, String jooqName, String bindingType) {}
-
-    private static void tableFields(DSLContext dsl, List<FieldRow> fields, LocalDateTime touchedAt) {
-        if (fields.isEmpty()) {
-            return;
-        }
-        var t = SQL_TABLE_FIELD;
-        var rows = indices(fields.size()).stream().collect(Rows.toRowList(
-            i -> val(fields.get(i).table().source(), t.SOURCE_NAME),
-            i -> val(fields.get(i).table().schema(), t.TABLE_SCHEMA),
-            i -> val(fields.get(i).table().name(), t.TABLE_NAME),
-            i -> val(fields.get(i).name(), t.FIELD_NAME),
-            i -> val(fields.get(i).kind(), t.KIND),
-            i -> val(fields.get(i).jooqName(), t.JOOQ_NAME),
-            i -> val(fields.get(i).bindingType(), t.BINDING_TYPE),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.FIELD_NAME, t.KIND, t.JOOQ_NAME,
-                    t.BINDING_TYPE, t.TOUCHED_AT)
-                .values(markers)
-                .onConflict(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.FIELD_NAME)
-                .doUpdate()
-                .set(t.KIND, excluded(t.KIND))
-                .set(t.JOOQ_NAME, excluded(t.JOOQ_NAME))
-                .set(t.BINDING_TYPE, excluded(t.BINDING_TYPE))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
-    }
-
-    /** The EMBEDDABLE rows of sql_table_field, one per embeddable a table's generated class declares. */
-    private static void embeddables(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                    LocalDateTime touchedAt) {
-        List<FieldRow> fields = new ArrayList<>();
-        for (TableAt at : tables) {
-            for (JooqCatalog.EmbeddableFacts embeddable : jooq.embeddableFactsOf(at.table())) {
-                fields.add(new FieldRow(at, embeddable.name(), "EMBEDDABLE", embeddable.jooqName(),
-                    embeddable.recordClass()));
-            }
-        }
-        tableFields(dsl, fields, touchedAt);
-    }
-
-    private static void embeddableColumns(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                          LocalDateTime touchedAt) {
-        var t = SQL_EMBEDDABLE_COLUMN;
-        List<PositionAt<TableAt>> named = new ArrayList<>();
-        List<String> embeddableNames = new ArrayList<>();
+    private static void embeddableColumns(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
+        var rows = new ArrayList<Object[]>();
         for (TableAt at : tables) {
             for (JooqCatalog.EmbeddableFacts embeddable : jooq.embeddableFactsOf(at.table())) {
                 for (int i = 0; i < embeddable.columns().size(); i++) {
-                    named.add(new PositionAt<>(at, i, embeddable.columns().get(i)));
-                    embeddableNames.add(embeddable.name());
+                    rows.add(new Object[] {at.source(), at.schema(), at.name(), embeddable.name(), i,
+                        embeddable.columns().get(i), "EMBEDDABLE"});
                 }
             }
         }
-        if (named.isEmpty()) {
-            return;
-        }
-        var indexes = indices(named.size());
-        var rows = indexes.stream().collect(Rows.toRowList(
-            i -> val(named.get(i).parent().source(), t.SOURCE_NAME),
-            i -> val(named.get(i).parent().schema(), t.TABLE_SCHEMA),
-            i -> val(named.get(i).parent().name(), t.TABLE_NAME),
-            i -> val(embeddableNames.get(i), t.EMBEDDABLE_NAME),
-            i -> val(named.get(i).position(), t.POSITION),
-            i -> val(named.get(i).value(), t.COLUMN_NAME),
-            i -> val("EMBEDDABLE", t.KIND),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.EMBEDDABLE_NAME, t.POSITION,
-                    t.COLUMN_NAME, t.KIND, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.COLUMN_NAME, excluded(t.COLUMN_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, EMBEDDABLE_COLUMN, rows);
     }
 
     /** Read once per table, since the reading is reflection and a failed attempt logs. */
@@ -866,64 +582,29 @@ public final class JooqFactCapture {
         return found;
     }
 
-    private static void nodeMetadata(DSLContext dsl, List<NodeMetadataAt> nodeMetadata,
-                                     LocalDateTime touchedAt) {
-        var t = SQL_NODE_METADATA;
-        List<TableAt> owners = new ArrayList<>();
-        List<JooqCatalog.NodeIdMetadata> found = new ArrayList<>();
+    private static void nodeMetadata(DSLContext dsl, List<NodeMetadataAt> nodeMetadata) {
+        var rows = new ArrayList<Object[]>();
         for (NodeMetadataAt at : nodeMetadata) {
             if (at.lookup() instanceof JooqCatalog.NodeIdMetadataLookup.Present p) {
-                owners.add(at.table());
-                found.add(p.metadata());
+                rows.add(new Object[] {at.table().source(), at.table().schema(), at.table().name(),
+                    p.metadata().typeId()});
             }
         }
-        if (found.isEmpty()) {
-            return;
-        }
-        var indexes = indices(found.size());
-        var rows = indexes.stream().collect(Rows.toRowList(
-            i -> val(owners.get(i).source(), t.SOURCE_NAME),
-            i -> val(owners.get(i).schema(), t.TABLE_SCHEMA),
-            i -> val(owners.get(i).name(), t.TABLE_NAME),
-            i -> val(found.get(i).typeId(), t.TYPE_ID),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.TYPE_ID, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TYPE_ID, excluded(t.TYPE_ID))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, NODE_METADATA, rows);
     }
 
-    private static void nodeKeyColumns(DSLContext dsl, List<NodeMetadataAt> nodeMetadata,
-                                       LocalDateTime touchedAt) {
-        var t = SQL_NODE_KEY_COLUMN;
-        List<PositionAt<TableAt>> named = new ArrayList<>();
+    private static void nodeKeyColumns(DSLContext dsl, List<NodeMetadataAt> nodeMetadata) {
+        var rows = new ArrayList<Object[]>();
         for (NodeMetadataAt at : nodeMetadata) {
             if (at.lookup() instanceof JooqCatalog.NodeIdMetadataLookup.Present p) {
                 var keys = p.metadata().keyColumns();
                 for (int i = 0; i < keys.size(); i++) {
-                    named.add(new PositionAt<>(at.table(), i, keys.get(i).sqlName()));
+                    rows.add(new Object[] {at.table().source(), at.table().schema(), at.table().name(), i,
+                        keys.get(i).sqlName()});
                 }
             }
         }
-        if (named.isEmpty()) {
-            return;
-        }
-        var rows = named.stream().collect(Rows.toRowList(
-            at -> val(at.parent().source(), t.SOURCE_NAME),
-            at -> val(at.parent().schema(), t.TABLE_SCHEMA),
-            at -> val(at.parent().name(), t.TABLE_NAME),
-            at -> val(at.position(), t.POSITION),
-            at -> val(at.value(), t.COLUMN_NAME),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.POSITION, t.COLUMN_NAME,
-                    t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.COLUMN_NAME, excluded(t.COLUMN_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, NODE_KEY_COLUMN, rows);
     }
 
     /**
@@ -948,109 +629,84 @@ public final class JooqFactCapture {
         return found;
     }
 
-    private static void nodeLegacyKeyColumns(DSLContext dsl, List<NodeLegacyKeyAt> legacyKeys,
-                                             LocalDateTime touchedAt) {
-        var t = SQL_NODE_LEGACY_KEY_COLUMN;
-        List<PositionAt<TableAt>> named = new ArrayList<>();
+    private static void nodeLegacyKeyColumns(DSLContext dsl, List<NodeLegacyKeyAt> legacyKeys) {
+        var rows = new ArrayList<Object[]>();
         for (NodeLegacyKeyAt at : legacyKeys) {
             if (at.lookup() instanceof JooqCatalog.NodeLegacyKeyLookup.Present p) {
                 var keys = p.legacyKeyColumns();
                 for (int i = 0; i < keys.size(); i++) {
-                    named.add(new PositionAt<>(at.table(), i, keys.get(i).sqlName()));
+                    rows.add(new Object[] {at.table().source(), at.table().schema(), at.table().name(), i,
+                        keys.get(i).sqlName()});
                 }
             }
         }
-        if (named.isEmpty()) {
-            return;
-        }
-        var rows = named.stream().collect(Rows.toRowList(
-            at -> val(at.parent().source(), t.SOURCE_NAME),
-            at -> val(at.parent().schema(), t.TABLE_SCHEMA),
-            at -> val(at.parent().name(), t.TABLE_NAME),
-            at -> val(at.position(), t.POSITION),
-            at -> val(at.value(), t.COLUMN_NAME),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.POSITION, t.COLUMN_NAME,
-                    t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.COLUMN_NAME, excluded(t.COLUMN_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, NODE_LEGACY_KEY_COLUMN, rows);
     }
 
-    private static void nodeLegacyKeyUnreadable(DSLContext dsl, List<NodeLegacyKeyAt> legacyKeys,
-                                                LocalDateTime touchedAt) {
-        var t = SQL_NODE_LEGACY_KEY_UNREADABLE;
-        List<TableAt> attempted = new ArrayList<>();
+    private static void nodeLegacyKeyUnreadable(DSLContext dsl, List<NodeLegacyKeyAt> legacyKeys) {
+        var rows = new ArrayList<Object[]>();
         for (NodeLegacyKeyAt at : legacyKeys) {
             if (at.lookup() instanceof JooqCatalog.NodeLegacyKeyLookup.Malformed) {
-                attempted.add(at.table());
+                rows.add(new Object[] {at.table().source(), at.table().schema(), at.table().name()});
             }
         }
-        if (attempted.isEmpty()) {
-            return;
-        }
-        var rows = attempted.stream().collect(Rows.toRowList(
-            at -> val(at.source(), t.SOURCE_NAME),
-            at -> val(at.schema(), t.TABLE_SCHEMA),
-            at -> val(at.name(), t.TABLE_NAME),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, NODE_LEGACY_KEY_UNREADABLE, rows);
     }
 
-    private static void nodeMetadataUnreadable(DSLContext dsl, List<NodeMetadataAt> nodeMetadata,
-                                               LocalDateTime touchedAt) {
-        var t = SQL_NODE_METADATA_UNREADABLE;
-        List<TableAt> attempted = new ArrayList<>();
+    private static void nodeMetadataUnreadable(DSLContext dsl, List<NodeMetadataAt> nodeMetadata) {
+        var rows = new ArrayList<Object[]>();
         for (NodeMetadataAt at : nodeMetadata) {
             if (at.lookup() instanceof JooqCatalog.NodeIdMetadataLookup.Malformed) {
-                attempted.add(at.table());
+                rows.add(new Object[] {at.table().source(), at.table().schema(), at.table().name()});
             }
         }
-        if (attempted.isEmpty()) {
-            return;
-        }
-        var rows = attempted.stream().collect(Rows.toRowList(
-            at -> val(at.source(), t.SOURCE_NAME),
-            at -> val(at.schema(), t.TABLE_SCHEMA),
-            at -> val(at.name(), t.TABLE_NAME),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, NODE_METADATA_UNREADABLE, rows);
     }
 
-    private static void routines(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                 LocalDateTime touchedAt) {
-        var t = SQL_ROUTINE;
-        var functions = functionsOf(tables);
-        if (functions.isEmpty()) {
-            return;
+    /**
+     * Every callable: the table-valued functions the table census reached, and the routines that are
+     * no table, procedures and scalar or void functions, which it cannot reach. A routine is staged
+     * where its schema is one a table registered, the rows' foreign keys needing it, and never over a
+     * table-valued function of the same name. Staged together with their parameters, one stage
+     * table each holding both kinds.
+     */
+    private static void routines(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables, String entryName) {
+        var routines = new ArrayList<Object[]>();
+        var parameters = new ArrayList<Object[]>();
+        for (TableAt at : functionsOf(tables)) {
+            var call = jooq.routineCallFactsOf(at.table());
+            routines.add(new Object[] {at.source(), at.schema(), at.name(), "FUNCTION", call.routinesClassFqn(),
+                call.methodName()});
+            for (int i = 0; i < call.parameters().size(); i++) {
+                var parameter = call.parameters().get(i);
+                parameters.add(new Object[] {at.source(), at.schema(), at.name(), i, parameter.javaName(),
+                    parameter.bindingType(), elementClassOf(parameter.bindingType()),
+                    deliveryOf(parameter.bindingType()), null});
+            }
         }
-        var rows = functions.stream().collect(Rows.toRowList(
-            at -> val(at.source(), t.SOURCE_NAME),
-            at -> val(at.schema(), t.TABLE_SCHEMA),
-            at -> val(at.name(), t.ROUTINE_NAME),
-            at -> val("FUNCTION", t.ROUTINE_TYPE),
-            at -> val(jooq.routineCallFactsOf(at.table()).routinesClassFqn(), t.ROUTINES_CLASS_FQN),
-            at -> val(jooq.routineCallFactsOf(at.table()).methodName(), t.ROUTINES_METHOD_NAME),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.ROUTINE_NAME, t.ROUTINE_TYPE,
-                    t.ROUTINES_CLASS_FQN, t.ROUTINES_METHOD_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.ROUTINE_TYPE, excluded(t.ROUTINE_TYPE))
-                .set(t.ROUTINES_CLASS_FQN, excluded(t.ROUTINES_CLASS_FQN))
-                .set(t.ROUTINES_METHOD_NAME, excluded(t.ROUTINES_METHOD_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        Set<String> schemas = new LinkedHashSet<>();
+        tables.forEach(at -> schemas.add(at.source() + " " + at.schema()));
+        Set<String> tableValued = new LinkedHashSet<>();
+        functionsOf(tables).forEach(at -> tableValued.add(at.source() + " " + at.schema() + " " + at.name()));
+        // The catalog names a routine's schema package; its source is that package in this entry.
+        for (var routine : jooq.executableRoutineFacts()) {
+            String source = sourceName(entryName, routine.schemaPackage());
+            if (!schemas.contains(source + " " + routine.schemaName())
+                    || tableValued.contains(source + " " + routine.schemaName() + " " + routine.sqlName())) {
+                continue;
+            }
+            routines.add(new Object[] {source, routine.schemaName(), routine.sqlName(),
+                routine.returnsValue() ? "FUNCTION" : "PROCEDURE", routine.routinesClassFqn(),
+                routine.methodName()});
+            for (int i = 0; i < routine.parameters().size(); i++) {
+                var parameter = routine.parameters().get(i);
+                parameters.add(new Object[] {source, routine.schemaName(), routine.sqlName(), i,
+                    parameter.javaName(), parameter.bindingType(), elementClassOf(parameter.bindingType()),
+                    deliveryOf(parameter.bindingType()), parameter.sqlName()});
+            }
+        }
+        stage(dsl, ROUTINE, routines);
+        stage(dsl, ROUTINE_PARAMETER, parameters);
     }
 
     /**
@@ -1085,124 +741,6 @@ public final class JooqFactCapture {
     /** How a routine parameter takes its element: MANY for an array, DIRECT for one value. */
     static String deliveryOf(String bindingType) {
         return bindingType.startsWith("[") ? "MANY" : "DIRECT";
-    }
-
-    private static void routineParameters(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                          LocalDateTime touchedAt) {
-        var t = SQL_ROUTINE_PARAMETER;
-        List<TableAt> owners = new ArrayList<>();
-        List<Integer> positions = new ArrayList<>();
-        List<JooqCatalog.RoutineParamFacts> found = new ArrayList<>();
-        for (TableAt at : functionsOf(tables)) {
-            var parameters = jooq.routineCallFactsOf(at.table()).parameters();
-            for (int i = 0; i < parameters.size(); i++) {
-                owners.add(at);
-                positions.add(i);
-                found.add(parameters.get(i));
-            }
-        }
-        if (found.isEmpty()) {
-            return;
-        }
-        var indexes = indices(found.size());
-        var rows = indexes.stream().collect(Rows.toRowList(
-            i -> val(owners.get(i).source(), t.SOURCE_NAME),
-            i -> val(owners.get(i).schema(), t.TABLE_SCHEMA),
-            i -> val(owners.get(i).name(), t.ROUTINE_NAME),
-            i -> val(positions.get(i), t.POSITION),
-            i -> val(found.get(i).javaName(), t.JOOQ_NAME),
-            i -> val(found.get(i).bindingType(), t.BINDING_TYPE),
-            i -> val(elementClassOf(found.get(i).bindingType()), t.ELEMENT_CLASS),
-            i -> val(deliveryOf(found.get(i).bindingType()), t.DELIVERY),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.ROUTINE_NAME, t.POSITION, t.JOOQ_NAME,
-                    t.BINDING_TYPE, t.ELEMENT_CLASS, t.DELIVERY, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.JOOQ_NAME, excluded(t.JOOQ_NAME))
-                .set(t.BINDING_TYPE, excluded(t.BINDING_TYPE))
-                .set(t.ELEMENT_CLASS, excluded(t.ELEMENT_CLASS))
-                .set(t.DELIVERY, excluded(t.DELIVERY))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
-    }
-
-    /**
-     * The routines that are no table: procedures and scalar or void functions, which the table census
-     * cannot reach. A routine is written where its schema is one a table registered, the rows' foreign
-     * keys needing it, and never over a table-valued function of the same name, whose rows the two
-     * writers above own.
-     */
-    private static void executableRoutines(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                           String entryName, LocalDateTime touchedAt) {
-        Set<String> schemas = new LinkedHashSet<>();
-        tables.forEach(at -> schemas.add(at.source() + " " + at.schema()));
-        Set<String> tableValued = new LinkedHashSet<>();
-        functionsOf(tables).forEach(at -> tableValued.add(at.source() + " " + at.schema() + " " + at.name()));
-        // The catalog names a routine's schema package; its source is that package in this entry.
-        var routines = jooq.executableRoutineFacts().stream()
-            .filter(r -> schemas.contains(sourceName(entryName, r.schemaPackage()) + " " + r.schemaName()))
-            .filter(r -> !tableValued.contains(sourceName(entryName, r.schemaPackage()) + " "
-                + r.schemaName() + " " + r.sqlName()))
-            .toList();
-        if (routines.isEmpty()) {
-            return;
-        }
-        var t = SQL_ROUTINE;
-        var rows = routines.stream().collect(Rows.toRowList(
-            r -> val(sourceName(entryName, r.schemaPackage()), t.SOURCE_NAME),
-            r -> val(r.schemaName(), t.TABLE_SCHEMA),
-            r -> val(r.sqlName(), t.ROUTINE_NAME),
-            r -> val(r.returnsValue() ? "FUNCTION" : "PROCEDURE", t.ROUTINE_TYPE),
-            r -> val(r.routinesClassFqn(), t.ROUTINES_CLASS_FQN),
-            r -> val(r.methodName(), t.ROUTINES_METHOD_NAME),
-            r -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.ROUTINE_NAME, t.ROUTINE_TYPE,
-                    t.ROUTINES_CLASS_FQN, t.ROUTINES_METHOD_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.ROUTINE_TYPE, excluded(t.ROUTINE_TYPE))
-                .set(t.ROUTINES_CLASS_FQN, excluded(t.ROUTINES_CLASS_FQN))
-                .set(t.ROUTINES_METHOD_NAME, excluded(t.ROUTINES_METHOD_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
-
-        var p = SQL_ROUTINE_PARAMETER;
-        List<JooqCatalog.ExecutableRoutineFacts> owners = new ArrayList<>();
-        List<Integer> positions = new ArrayList<>();
-        List<JooqCatalog.ExecutableParamFacts> found = new ArrayList<>();
-        for (var routine : routines) {
-            for (int i = 0; i < routine.parameters().size(); i++) {
-                owners.add(routine);
-                positions.add(i);
-                found.add(routine.parameters().get(i));
-            }
-        }
-        if (found.isEmpty()) {
-            return;
-        }
-        var parameterRows = indices(found.size()).stream().collect(Rows.toRowList(
-            i -> val(sourceName(entryName, owners.get(i).schemaPackage()), p.SOURCE_NAME),
-            i -> val(owners.get(i).schemaName(), p.TABLE_SCHEMA),
-            i -> val(owners.get(i).sqlName(), p.ROUTINE_NAME),
-            i -> val(positions.get(i), p.POSITION),
-            i -> val(found.get(i).javaName(), p.JOOQ_NAME),
-            i -> val(found.get(i).bindingType(), p.BINDING_TYPE),
-            i -> val(elementClassOf(found.get(i).bindingType()), p.ELEMENT_CLASS),
-            i -> val(deliveryOf(found.get(i).bindingType()), p.DELIVERY),
-            i -> val(found.get(i).sqlName(), p.SQL_NAME),
-            i -> val(touchedAt, p.TOUCHED_AT)));
-        BindBatch.execute(dsl, parameterRows, markers ->
-            dsl.insertInto(p, p.SOURCE_NAME, p.TABLE_SCHEMA, p.ROUTINE_NAME, p.POSITION, p.JOOQ_NAME,
-                    p.BINDING_TYPE, p.ELEMENT_CLASS, p.DELIVERY, p.SQL_NAME, p.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(p.JOOQ_NAME, excluded(p.JOOQ_NAME))
-                .set(p.BINDING_TYPE, excluded(p.BINDING_TYPE))
-                .set(p.ELEMENT_CLASS, excluded(p.ELEMENT_CLASS))
-                .set(p.DELIVERY, excluded(p.DELIVERY))
-                .set(p.SQL_NAME, excluded(p.SQL_NAME))
-                .set(p.TOUCHED_AT, excluded(p.TOUCHED_AT)));
     }
 
     /**
@@ -1301,9 +839,7 @@ public final class JooqFactCapture {
      * that can state the closure whatever the classpath holds.
      */
     private static void recordSupertypes(DSLContext dsl, List<TableAt> tables) {
-        var t = SQL_TABLE_RECORD_SUPERTYPE;
-        record Supertype(TableAt at, String name) {}
-        var found = new ArrayList<Supertype>();
+        var rows = new ArrayList<Object[]>();
         for (TableAt at : tables) {
             Class<?> recordClass = at.table().getRecordType();
             if (recordClass == null || recordClass.getName().equals("org.jooq.Record")) {
@@ -1312,19 +848,12 @@ public final class JooqFactCapture {
             var seen = new LinkedHashSet<Class<?>>();
             collectSupertypes(recordClass, seen);
             seen.remove(recordClass);
-            seen.forEach(supertype -> found.add(new Supertype(at, supertype.getName())));
+            seen.forEach(supertype -> rows.add(new Object[] {at.source(), at.schema(), at.name(),
+                supertype.getName()}));
         }
-        var rows = found.stream().collect(Rows.toRowList(
-            found1 -> val(found1.at().source(), t.SOURCE_NAME),
-            found1 -> val(found1.at().schema(), t.TABLE_SCHEMA),
-            found1 -> val(found1.at().name(), t.TABLE_NAME),
-            found1 -> val(found1.name(), t.SUPERTYPE_NAME)));
         // Every column is a key column, so a row that is still true is the row that is already
-        // there and there is nothing on it to update.
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.SUPERTYPE_NAME)
-                .values(markers)
-                .onDuplicateKeyIgnore());
+        // there and the merge has nothing on it to update.
+        stage(dsl, RECORD_SUPERTYPE, rows);
     }
 
     /** The closure above one class: its interfaces, their interfaces, and its superclass chain. */
@@ -1344,11 +873,8 @@ public final class JooqFactCapture {
      * kept only where the live record class declares it, so a strategy that renames getters leaves
      * its columns without a row rather than with a guessed one.
      */
-    private static void recordAccessors(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables,
-                                        LocalDateTime touchedAt) {
-        var t = SQL_COLUMN_RECORD_ACCESSOR;
-        record Accessor(TableAt at, String column, String getter) {}
-        var found = new ArrayList<Accessor>();
+    private static void recordAccessors(DSLContext dsl, JooqCatalog jooq, List<TableAt> tables) {
+        var rows = new ArrayList<Object[]>();
         for (TableAt at : tables) {
             Class<?> recordClass = at.table().getRecordType();
             if (recordClass == null || recordClass.getName().equals("org.jooq.Record")) {
@@ -1362,28 +888,11 @@ public final class JooqFactCapture {
                     continue;
                 }
                 recordGetter(recordClass, field.getName(), field.getType())
-                    .ifPresent(getter -> found.add(new Accessor(at, field.getName(), getter)));
+                    .ifPresent(getter -> rows.add(new Object[] {at.source(), at.schema(), at.name(),
+                        field.getName(), getter, RecordGetters.propertyName(getter)}));
             }
         }
-        if (found.isEmpty()) {
-            return;
-        }
-        var rows = found.stream().collect(Rows.toRowList(
-            a -> val(a.at().source(), t.SOURCE_NAME),
-            a -> val(a.at().schema(), t.TABLE_SCHEMA),
-            a -> val(a.at().name(), t.TABLE_NAME),
-            a -> val(a.column(), t.COLUMN_NAME),
-            a -> val(a.getter(), t.GETTER_NAME),
-            a -> val(RecordGetters.propertyName(a.getter()), t.PROPERTY_NAME),
-            a -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.COLUMN_NAME, t.GETTER_NAME,
-                    t.PROPERTY_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.GETTER_NAME, excluded(t.GETTER_NAME))
-                .set(t.PROPERTY_NAME, excluded(t.PROPERTY_NAME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, COLUMN_RECORD_ACCESSOR, rows);
     }
 
     /**
@@ -1407,8 +916,7 @@ public final class JooqFactCapture {
     }
 
     /** The Java enum a column binds to, which is a fact about the generated code and not the table. */
-    private static void enumBindings(DSLContext dsl, List<TableAt> tables, LocalDateTime touchedAt) {
-        var t = SQL_ENUM_BINDING;
+    private static void enumBindings(DSLContext dsl, List<TableAt> tables) {
         Map<String, TableAt> byClass = new LinkedHashMap<>();
         Map<String, Field<?>> fieldByClass = new LinkedHashMap<>();
         for (TableAt at : tables) {
@@ -1420,94 +928,226 @@ public final class JooqFactCapture {
                 }
             }
         }
-        if (byClass.isEmpty()) {
-            return;
+        var rows = new ArrayList<Object[]>();
+        for (String key : byClass.keySet()) {
+            Field<?> field = fieldByClass.get(key);
+            rows.add(new Object[] {byClass.get(key).source(), field.getType().getName(), enumSchemaOf(field),
+                enumTypeNameOf(field)});
         }
-        var keys = new ArrayList<>(byClass.keySet());
-        var rows = keys.stream().collect(Rows.toRowList(
-            key -> val(byClass.get(key).source(), t.SOURCE_NAME),
-            key -> val(fieldByClass.get(key).getType().getName(), t.CLASS_FQN),
-            key -> val(enumSchemaOf(fieldByClass.get(key)), t.TABLE_SCHEMA),
-            key -> val(enumTypeNameOf(fieldByClass.get(key)), t.TYPE_NAME),
-            key -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.CLASS_FQN, t.TABLE_SCHEMA, t.TYPE_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
-        enumLiterals(dsl, keys.stream().map(key -> new EnumAt(byClass.get(key).source(), fieldByClass.get(key).getType()))
-            .toList(), touchedAt);
+        stage(dsl, ENUM_BINDING, rows);
+        enumLiterals(dsl, byClass.keySet().stream()
+            .map(key -> new EnumAt(byClass.get(key).source(), fieldByClass.get(key).getType()))
+            .toList());
     }
 
     /** A bound enum class and the source it was reached through. */
     private record EnumAt(String source, Class<?> enumClass) {}
 
-    /** One constant of a bound enum: its class, its name, the value the database stores, its position. */
-    private record Literal(String source, String classFqn, String constantName, String literal, int ordinal) {}
-
     /**
      * Each bound enum's constants, with the value the database stores for each: the literal of a
      * jOOQ-generated {@link EnumType}, the name of a converter-bound Java enum.
      */
-    private static void enumLiterals(DSLContext dsl, List<EnumAt> enums, LocalDateTime touchedAt) {
-        var t = SQL_ENUM_BINDING_LITERAL;
-        var literals = new ArrayList<Literal>();
+    private static void enumLiterals(DSLContext dsl, List<EnumAt> enums) {
+        var rows = new ArrayList<Object[]>();
         for (EnumAt at : enums) {
             for (Object constant : at.enumClass().getEnumConstants()) {
                 var e = (Enum<?>) constant;
-                literals.add(new Literal(at.source(), at.enumClass().getName(), e.name(),
-                    constant instanceof EnumType type ? type.getLiteral() : e.name(), e.ordinal()));
+                rows.add(new Object[] {at.source(), at.enumClass().getName(), e.name(),
+                    constant instanceof EnumType type ? type.getLiteral() : e.name(), e.ordinal()});
             }
         }
-        if (literals.isEmpty()) {
-            return;
-        }
-        var rows = literals.stream().collect(Rows.toRowList(
-            l -> val(l.source(), t.SOURCE_NAME),
-            l -> val(l.classFqn(), t.CLASS_FQN),
-            l -> val(l.constantName(), t.CONSTANT_NAME),
-            l -> val(l.literal(), t.LITERAL),
-            l -> val(l.ordinal(), t.ORDINAL),
-            l -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.CLASS_FQN, t.CONSTANT_NAME, t.LITERAL, t.ORDINAL, t.TOUCHED_AT)
-                .values(markers)
-                .onConflict(t.SOURCE_NAME, t.CLASS_FQN, t.CONSTANT_NAME)
-                .doUpdate()
-                .set(t.LITERAL, excluded(t.LITERAL))
-                .set(t.ORDINAL, excluded(t.ORDINAL))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        stage(dsl, ENUM_BINDING_LITERAL, rows);
     }
 
-    // ------------------------------------------------------------------------------ mark and sweep
+    // ----------------------------------------------------------------------- stage, prune, merge
 
     /**
-     * Every relation this gatherer writes, parents first. Listed rather than found by prefix: a
-     * relation added above and not here would keep its stale rows silently.
+     * One relation this gatherer writes, as its stage writes it: its primary key, the columns a row
+     * cannot change in place, and the columns staged, which are every column the reading states. A
+     * column a later stage writes, or the database generates, is not among them, so the merge
+     * neither nulls nor rewrites it.
      */
-    private static final List<Table<?>> TABLES_TO_SWEEP = List.of(
-        SQL_SCHEMA, SQL_TABLE, SQL_TABLE_FIELD, SQL_COLUMN, SQL_COLUMN_RECORD_ACCESSOR, SQL_CONSTRAINT, SQL_CONSTRAINT_COLUMN, SQL_PRIMARY_KEY,
-        SQL_REFERENTIAL_CONSTRAINT, SQL_REFERENTIAL_CONSTRAINT_COLUMN, SQL_TABLE_REFERENCE, SQL_INDEX, SQL_INDEX_COLUMN,
-        SQL_EMBEDDABLE_COLUMN, SQL_NODE_METADATA,
-        SQL_NODE_KEY_COLUMN, SQL_NODE_LEGACY_KEY_COLUMN, SQL_NODE_METADATA_UNREADABLE,
-        SQL_NODE_LEGACY_KEY_UNREADABLE, SQL_ROUTINE, SQL_ROUTINE_PARAMETER, SQL_ENUM_BINDING, SQL_ENUM_BINDING_LITERAL);
+    private record Level(Table<?> target, List<Field<?>> key, List<Field<?>> identity,
+                         List<Field<?>> columns) {}
 
     /**
-     * Deletes the rows of the sources this reading walked that it did not touch, which are the
-     * tables, columns and keys the consumer's database no longer has.
+     * The level of {@code target}, staging {@code columns} in the order its rows hold them; its
+     * identity is its key and {@code held}, the columns a dependent's foreign key holds besides the
+     * key, so a row changed there is deleted, its dependents with it, and inserted again.
+     */
+    private static Level level(Table<?> target, List<Field<?>> columns, Field<?>... held) {
+        List<Field<?>> key = new ArrayList<>(target.getPrimaryKey().getFields());
+        var identity = new ArrayList<>(key);
+        identity.addAll(List.of(held));
+        return new Level(target, List.copyOf(key), List.copyOf(identity), columns);
+    }
+
+    private static final Level SCHEMA = level(SQL_SCHEMA, List.of(SQL_SCHEMA.SOURCE_NAME,
+        SQL_SCHEMA.TABLE_SCHEMA, SQL_SCHEMA.KEYS_CLASS_FQN, SQL_SCHEMA.TABLES_CLASS_FQN,
+        SQL_SCHEMA.SCHEMA_PACKAGE, SQL_SCHEMA.CATALOG_PACKAGE));
+
+    private static final Level TABLE = level(SQL_TABLE, List.of(SQL_TABLE.SOURCE_NAME, SQL_TABLE.TABLE_SCHEMA,
+        SQL_TABLE.TABLE_NAME, SQL_TABLE.TABLE_TYPE, SQL_TABLE.JOOQ_NAME, SQL_TABLE.CLASS_FQN,
+        SQL_TABLE.RECORD_CLASS_FQN, SQL_TABLE.DESCRIPTION));
+
+    private static final Level RECORD_SUPERTYPE = level(SQL_TABLE_RECORD_SUPERTYPE, List.of(
+        SQL_TABLE_RECORD_SUPERTYPE.SOURCE_NAME, SQL_TABLE_RECORD_SUPERTYPE.TABLE_SCHEMA,
+        SQL_TABLE_RECORD_SUPERTYPE.TABLE_NAME, SQL_TABLE_RECORD_SUPERTYPE.SUPERTYPE_NAME));
+
+    /** Its subtypes' foreign keys hold the kind, and a column's the generated name and value class. */
+    private static final Level TABLE_FIELD = level(SQL_TABLE_FIELD, List.of(SQL_TABLE_FIELD.SOURCE_NAME,
+            SQL_TABLE_FIELD.TABLE_SCHEMA, SQL_TABLE_FIELD.TABLE_NAME, SQL_TABLE_FIELD.FIELD_NAME,
+            SQL_TABLE_FIELD.KIND, SQL_TABLE_FIELD.JOOQ_NAME, SQL_TABLE_FIELD.BINDING_TYPE),
+        SQL_TABLE_FIELD.KIND, SQL_TABLE_FIELD.JOOQ_NAME, SQL_TABLE_FIELD.BINDING_TYPE);
+
+    /**
+     * Keyed by its key alone: a column whose kind, generated name or value class changed goes with
+     * the field row its foreign key holds them on.
+     */
+    private static final Level COLUMN = level(SQL_COLUMN, List.of(SQL_COLUMN.SOURCE_NAME,
+        SQL_COLUMN.TABLE_SCHEMA, SQL_COLUMN.TABLE_NAME, SQL_COLUMN.COLUMN_NAME, SQL_COLUMN.ORDINAL,
+        SQL_COLUMN.JOOQ_NAME, SQL_COLUMN.SQL_TYPE, SQL_COLUMN.BINDING_TYPE, SQL_COLUMN.DATABASE_TYPE,
+        SQL_COLUMN.NULLABLE, SQL_COLUMN.DEFAULTED, SQL_COLUMN.DECLARED_LENGTH, SQL_COLUMN.DESCRIPTION,
+        SQL_COLUMN.KIND));
+
+    private static final Level COLUMN_RECORD_ACCESSOR = level(SQL_COLUMN_RECORD_ACCESSOR, List.of(
+        SQL_COLUMN_RECORD_ACCESSOR.SOURCE_NAME, SQL_COLUMN_RECORD_ACCESSOR.TABLE_SCHEMA,
+        SQL_COLUMN_RECORD_ACCESSOR.TABLE_NAME, SQL_COLUMN_RECORD_ACCESSOR.COLUMN_NAME,
+        SQL_COLUMN_RECORD_ACCESSOR.GETTER_NAME, SQL_COLUMN_RECORD_ACCESSOR.PROPERTY_NAME));
+
+    private static final Level ENUM_BINDING = level(SQL_ENUM_BINDING, List.of(SQL_ENUM_BINDING.SOURCE_NAME,
+        SQL_ENUM_BINDING.CLASS_FQN, SQL_ENUM_BINDING.TABLE_SCHEMA, SQL_ENUM_BINDING.TYPE_NAME));
+
+    private static final Level ENUM_BINDING_LITERAL = level(SQL_ENUM_BINDING_LITERAL, List.of(
+        SQL_ENUM_BINDING_LITERAL.SOURCE_NAME, SQL_ENUM_BINDING_LITERAL.CLASS_FQN,
+        SQL_ENUM_BINDING_LITERAL.CONSTANT_NAME, SQL_ENUM_BINDING_LITERAL.LITERAL,
+        SQL_ENUM_BINDING_LITERAL.ORDINAL));
+
+    /**
+     * The primary key's foreign key holds the type. Whether the key identifies a row is not staged:
+     * {@link RowIdentifyingKeys} writes it afterwards, so a merge writing it would null it first.
+     */
+    private static final Level CONSTRAINT = level(SQL_CONSTRAINT, List.of(SQL_CONSTRAINT.SOURCE_NAME,
+            SQL_CONSTRAINT.TABLE_SCHEMA, SQL_CONSTRAINT.TABLE_NAME, SQL_CONSTRAINT.CONSTRAINT_NAME,
+            SQL_CONSTRAINT.CONSTRAINT_TYPE, SQL_CONSTRAINT.JOOQ_NAME, SQL_CONSTRAINT.KEY_POSITION),
+        SQL_CONSTRAINT.CONSTRAINT_TYPE);
+
+    private static final Level CONSTRAINT_COLUMN = level(SQL_CONSTRAINT_COLUMN, List.of(
+        SQL_CONSTRAINT_COLUMN.SOURCE_NAME, SQL_CONSTRAINT_COLUMN.TABLE_SCHEMA, SQL_CONSTRAINT_COLUMN.TABLE_NAME,
+        SQL_CONSTRAINT_COLUMN.CONSTRAINT_NAME, SQL_CONSTRAINT_COLUMN.POSITION, SQL_CONSTRAINT_COLUMN.COLUMN_NAME));
+
+    private static final Level PRIMARY_KEY = level(SQL_PRIMARY_KEY, List.of(SQL_PRIMARY_KEY.SOURCE_NAME,
+        SQL_PRIMARY_KEY.TABLE_SCHEMA, SQL_PRIMARY_KEY.TABLE_NAME, SQL_PRIMARY_KEY.CONSTRAINT_NAME,
+        SQL_PRIMARY_KEY.CONSTRAINT_TYPE));
+
+    /** Its columns' foreign key holds the constraint it references. */
+    private static final Level REFERENTIAL_CONSTRAINT = level(SQL_REFERENTIAL_CONSTRAINT, List.of(
+            SQL_REFERENTIAL_CONSTRAINT.SOURCE_NAME, SQL_REFERENTIAL_CONSTRAINT.TABLE_SCHEMA,
+            SQL_REFERENTIAL_CONSTRAINT.TABLE_NAME, SQL_REFERENTIAL_CONSTRAINT.CONSTRAINT_NAME,
+            SQL_REFERENTIAL_CONSTRAINT.REFERENCED_SOURCE_NAME, SQL_REFERENTIAL_CONSTRAINT.REFERENCED_SCHEMA,
+            SQL_REFERENTIAL_CONSTRAINT.REFERENCED_TABLE, SQL_REFERENTIAL_CONSTRAINT.REFERENCED_CONSTRAINT_NAME),
+        SQL_REFERENTIAL_CONSTRAINT.REFERENCED_SOURCE_NAME, SQL_REFERENTIAL_CONSTRAINT.REFERENCED_SCHEMA,
+        SQL_REFERENTIAL_CONSTRAINT.REFERENCED_TABLE, SQL_REFERENTIAL_CONSTRAINT.REFERENCED_CONSTRAINT_NAME);
+
+    private static final Level REFERENTIAL_CONSTRAINT_COLUMN = level(SQL_REFERENTIAL_CONSTRAINT_COLUMN, List.of(
+        SQL_REFERENTIAL_CONSTRAINT_COLUMN.SOURCE_NAME, SQL_REFERENTIAL_CONSTRAINT_COLUMN.TABLE_SCHEMA,
+        SQL_REFERENTIAL_CONSTRAINT_COLUMN.TABLE_NAME, SQL_REFERENTIAL_CONSTRAINT_COLUMN.CONSTRAINT_NAME,
+        SQL_REFERENTIAL_CONSTRAINT_COLUMN.POSITION, SQL_REFERENTIAL_CONSTRAINT_COLUMN.REFERENCED_SOURCE_NAME,
+        SQL_REFERENTIAL_CONSTRAINT_COLUMN.REFERENCED_SCHEMA, SQL_REFERENTIAL_CONSTRAINT_COLUMN.REFERENCED_TABLE,
+        SQL_REFERENTIAL_CONSTRAINT_COLUMN.REFERENCED_CONSTRAINT_NAME,
+        SQL_REFERENTIAL_CONSTRAINT_COLUMN.REFERENCED_POSITION));
+
+    private static final Level TABLE_REFERENCE = level(SQL_TABLE_REFERENCE, List.of(
+        SQL_TABLE_REFERENCE.SOURCE_NAME, SQL_TABLE_REFERENCE.TABLE_SCHEMA, SQL_TABLE_REFERENCE.TABLE_NAME,
+        SQL_TABLE_REFERENCE.REFERENCED_SOURCE_NAME, SQL_TABLE_REFERENCE.REFERENCED_SCHEMA,
+        SQL_TABLE_REFERENCE.REFERENCED_TABLE, SQL_TABLE_REFERENCE.CONSTRAINTS));
+
+    private static final Level INDEX = level(SQL_INDEX, List.of(SQL_INDEX.SOURCE_NAME, SQL_INDEX.TABLE_SCHEMA,
+        SQL_INDEX.TABLE_NAME, SQL_INDEX.INDEX_NAME));
+
+    private static final Level INDEX_COLUMN = level(SQL_INDEX_COLUMN, List.of(SQL_INDEX_COLUMN.SOURCE_NAME,
+        SQL_INDEX_COLUMN.TABLE_SCHEMA, SQL_INDEX_COLUMN.TABLE_NAME, SQL_INDEX_COLUMN.INDEX_NAME,
+        SQL_INDEX_COLUMN.POSITION, SQL_INDEX_COLUMN.COLUMN_NAME));
+
+    private static final Level EMBEDDABLE_COLUMN = level(SQL_EMBEDDABLE_COLUMN, List.of(
+        SQL_EMBEDDABLE_COLUMN.SOURCE_NAME, SQL_EMBEDDABLE_COLUMN.TABLE_SCHEMA, SQL_EMBEDDABLE_COLUMN.TABLE_NAME,
+        SQL_EMBEDDABLE_COLUMN.EMBEDDABLE_NAME, SQL_EMBEDDABLE_COLUMN.POSITION, SQL_EMBEDDABLE_COLUMN.COLUMN_NAME,
+        SQL_EMBEDDABLE_COLUMN.KIND));
+
+    private static final Level NODE_METADATA = level(SQL_NODE_METADATA, List.of(SQL_NODE_METADATA.SOURCE_NAME,
+        SQL_NODE_METADATA.TABLE_SCHEMA, SQL_NODE_METADATA.TABLE_NAME, SQL_NODE_METADATA.TYPE_ID));
+
+    private static final Level NODE_KEY_COLUMN = level(SQL_NODE_KEY_COLUMN, List.of(
+        SQL_NODE_KEY_COLUMN.SOURCE_NAME, SQL_NODE_KEY_COLUMN.TABLE_SCHEMA, SQL_NODE_KEY_COLUMN.TABLE_NAME,
+        SQL_NODE_KEY_COLUMN.POSITION, SQL_NODE_KEY_COLUMN.COLUMN_NAME));
+
+    private static final Level NODE_LEGACY_KEY_COLUMN = level(SQL_NODE_LEGACY_KEY_COLUMN, List.of(
+        SQL_NODE_LEGACY_KEY_COLUMN.SOURCE_NAME, SQL_NODE_LEGACY_KEY_COLUMN.TABLE_SCHEMA,
+        SQL_NODE_LEGACY_KEY_COLUMN.TABLE_NAME, SQL_NODE_LEGACY_KEY_COLUMN.POSITION,
+        SQL_NODE_LEGACY_KEY_COLUMN.COLUMN_NAME));
+
+    private static final Level NODE_METADATA_UNREADABLE = level(SQL_NODE_METADATA_UNREADABLE, List.of(
+        SQL_NODE_METADATA_UNREADABLE.SOURCE_NAME, SQL_NODE_METADATA_UNREADABLE.TABLE_SCHEMA,
+        SQL_NODE_METADATA_UNREADABLE.TABLE_NAME));
+
+    private static final Level NODE_LEGACY_KEY_UNREADABLE = level(SQL_NODE_LEGACY_KEY_UNREADABLE, List.of(
+        SQL_NODE_LEGACY_KEY_UNREADABLE.SOURCE_NAME, SQL_NODE_LEGACY_KEY_UNREADABLE.TABLE_SCHEMA,
+        SQL_NODE_LEGACY_KEY_UNREADABLE.TABLE_NAME));
+
+    private static final Level ROUTINE = level(SQL_ROUTINE, List.of(SQL_ROUTINE.SOURCE_NAME,
+        SQL_ROUTINE.TABLE_SCHEMA, SQL_ROUTINE.ROUTINE_NAME, SQL_ROUTINE.ROUTINE_TYPE,
+        SQL_ROUTINE.ROUTINES_CLASS_FQN, SQL_ROUTINE.ROUTINES_METHOD_NAME));
+
+    private static final Level ROUTINE_PARAMETER = level(SQL_ROUTINE_PARAMETER, List.of(
+        SQL_ROUTINE_PARAMETER.SOURCE_NAME, SQL_ROUTINE_PARAMETER.TABLE_SCHEMA, SQL_ROUTINE_PARAMETER.ROUTINE_NAME,
+        SQL_ROUTINE_PARAMETER.POSITION, SQL_ROUTINE_PARAMETER.JOOQ_NAME, SQL_ROUTINE_PARAMETER.BINDING_TYPE,
+        SQL_ROUTINE_PARAMETER.ELEMENT_CLASS, SQL_ROUTINE_PARAMETER.DELIVERY, SQL_ROUTINE_PARAMETER.SQL_NAME));
+
+    /**
+     * Every relation this gatherer writes, parents first, which is the order the merge takes and the
+     * prune takes reversed. Listed rather than found by prefix: a relation staged above and not here
+     * would never reach the store.
+     */
+    private static final List<Level> LEVELS = List.of(SCHEMA, TABLE, RECORD_SUPERTYPE, TABLE_FIELD, COLUMN,
+        COLUMN_RECORD_ACCESSOR, ENUM_BINDING, ENUM_BINDING_LITERAL, CONSTRAINT, CONSTRAINT_COLUMN, PRIMARY_KEY,
+        REFERENTIAL_CONSTRAINT, REFERENTIAL_CONSTRAINT_COLUMN, TABLE_REFERENCE, INDEX, INDEX_COLUMN,
+        EMBEDDABLE_COLUMN, NODE_METADATA, NODE_KEY_COLUMN, NODE_LEGACY_KEY_COLUMN, NODE_METADATA_UNREADABLE,
+        NODE_LEGACY_KEY_UNREADABLE, ROUTINE, ROUTINE_PARAMETER);
+
+    /**
+     * Stages {@code rows} for {@code level}, each holding its columns' values in their order. A key
+     * stated twice keeps the row stated last, as the upsert that wrote these relations did, rather
+     * than failing the stage's key.
+     */
+    private static void stage(DSLContext dsl, Level level, List<Object[]> rows) {
+        int[] key = level.key().stream().mapToInt(level.columns()::indexOf).toArray();
+        var byKey = new LinkedHashMap<List<Object>, Object[]>();
+        for (Object[] row : rows) {
+            var values = new ArrayList<>(key.length);
+            for (int at : key) {
+                values.add(row[at]);
+            }
+            byKey.put(values, row);
+        }
+        RuleText.fill(dsl, level.target(), level.key(), level.columns(), new ArrayList<>(byKey.values()));
+    }
+
+    /**
+     * Makes the relations of {@code sources} what this reading staged: the rows it no longer states
+     * deleted, leaf to root, the rest merged, root to leaf, a row written only where it changed. The
+     * sources are pruned as one slice, since a foreign key may reference a constraint of another
+     * source the same reading opened.
      *
-     * <p>Reversed, because these relations reference one another: a table deleted before its
-     * columns is a foreign key violation, and the same list read backwards cannot produce one.
+     * <p>Every key between these relations deletes downstream, so a row whose identity changed takes
+     * what hangs off it with it, and the merge writes it and them again.
      */
-    private static void sweep(DSLContext dsl, Set<String> sources, LocalDateTime touchedAt) {
-        for (Table<?> table : TABLES_TO_SWEEP.reversed()) {
-            // Table.field(Field) is a lookup by name returning this table's own typed column.
-            var named = SQL_TABLE;
-            dsl.deleteFrom(table)
-                .where(table.field(named.SOURCE_NAME).in(sources))
-                .and(table.field(named.TOUCHED_AT).isNull()
-                    .or(table.field(named.TOUCHED_AT).ne(touchedAt)))
-                .execute();
+    private static void prunedAndMerged(DSLContext dsl, Set<String> sources) {
+        for (Level level : LEVELS.reversed()) {
+            RuleText.prune(dsl, level.target(), level.identity(),
+                level.target().field(SQL_TABLE.SOURCE_NAME.getName(), String.class).in(sources));
+        }
+        for (Level level : LEVELS) {
+            RuleText.merge(dsl, level.target(), level.key(), level.identity(), level.columns());
         }
     }
 

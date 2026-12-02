@@ -121,10 +121,12 @@ public final class SeededStore {
         // matches are whole. It has to be here at all because the relation is derived where the
         // view it replaced computed on read, and a harness that seeds the catalog by hand gets
         // nothing from a derivation nobody ran.
-        NameMatchedKeys.derive(dsl);
-        ColumnSpellings.derive(dsl);
-        ReferentialReaches.derive(dsl);
-        RowIdentifyingKeys.derive(dsl);
+        // Every source the store holds, a seeded catalog being no one reading's.
+        var sources = dsl.select(STORE_SOURCE.SOURCE_NAME).from(STORE_SOURCE).fetch(STORE_SOURCE.SOURCE_NAME);
+        NameMatchedKeys.derive(dsl, sources);
+        ColumnSpellings.derive(dsl, sources);
+        ReferentialReaches.derive(dsl, sources);
+        RowIdentifyingKeys.derive(dsl, sources);
         // The element anchors first, because every relation keyed at an emitted coordinate points
         // at them and the supertype transcription below is the first of those. By the production
         // call, so a fixture cannot hold its own idea of what the emitted population is.

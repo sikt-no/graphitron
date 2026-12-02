@@ -1,8 +1,13 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
@@ -26,33 +31,45 @@ import static org.jooq.impl.DSL.selectOne;
  * every column of some primary or unique key of the table it arrives at.
  *
  * <p>Runs as a stage of the catalog gatherer after {@link ColumnSpellings}, over the constraints it
- * has just flushed, and clears and re-derives the relation whole on that class's terms: it reads no
- * graph, so two graphs sharing a store get the same rows from the same tables.
+ * has just merged, and stages, prunes and merges the reaches of the sources a reading opened on that
+ * class's terms: a key's reach reads the constraints of its own source and of the one it references,
+ * which the same reading opened, and no graph, so two graphs sharing a store get the same rows from
+ * the same tables, and a reach that did not change is not written.
  */
 public final class ReferentialReaches {
 
     private ReferentialReaches() {}
 
-    /** Clears and re-derives the catalog's referential reaches; see the class javadoc. */
-    public static void derive(DSLContext dsl) {
-        dsl.deleteFrom(SQL_REFERENTIAL_CONSTRAINT_REACH).execute();
+    private static final List<Field<?>> KEY =
+        new ArrayList<>(SQL_REFERENTIAL_CONSTRAINT_REACH.getPrimaryKey().getFields());
+
+    /** The columns staged, in the order both arms select them. */
+    private static final List<Field<?>> COLUMNS = List.of(SQL_REFERENTIAL_CONSTRAINT_REACH.SOURCE_NAME,
+        SQL_REFERENTIAL_CONSTRAINT_REACH.TABLE_SCHEMA, SQL_REFERENTIAL_CONSTRAINT_REACH.TABLE_NAME,
+        SQL_REFERENTIAL_CONSTRAINT_REACH.CONSTRAINT_NAME, SQL_REFERENTIAL_CONSTRAINT_REACH.DIRECTION,
+        SQL_REFERENTIAL_CONSTRAINT_REACH.TO_ONE);
+
+    /** Makes the referential reaches of {@code sources} what their catalog now says; see the class javadoc. */
+    public static void derive(DSLContext dsl, Collection<String> sources) {
         var r = SQL_REFERENTIAL_CONSTRAINT.as("r");
         var t = SQL_REFERENTIAL_CONSTRAINT_REACH;
 
         // FORWARD: arriving on the referenced table, on the columns of the key the foreign key names.
-        dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME, t.DIRECTION, t.TO_ONE)
-            .select(select(r.SOURCE_NAME, r.TABLE_SCHEMA, r.TABLE_NAME, r.CONSTRAINT_NAME, inline("FORWARD"),
-                    field(covers(r.REFERENCED_SOURCE_NAME, r.REFERENCED_SCHEMA, r.REFERENCED_TABLE,
-                        r.REFERENCED_CONSTRAINT_NAME)))
-                .from(r))
-            .execute();
+        var forward = select(r.SOURCE_NAME, r.TABLE_SCHEMA, r.TABLE_NAME, r.CONSTRAINT_NAME, inline("FORWARD"),
+                field(covers(r.REFERENCED_SOURCE_NAME, r.REFERENCED_SCHEMA, r.REFERENCED_TABLE,
+                    r.REFERENCED_CONSTRAINT_NAME)))
+            .from(r)
+            .where(r.SOURCE_NAME.in(sources));
 
         // BACKWARD: arriving on the declaring table, on the foreign key's own columns.
-        dsl.insertInto(t, t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME, t.CONSTRAINT_NAME, t.DIRECTION, t.TO_ONE)
-            .select(select(r.SOURCE_NAME, r.TABLE_SCHEMA, r.TABLE_NAME, r.CONSTRAINT_NAME, inline("BACKWARD"),
-                    field(covers(r.SOURCE_NAME, r.TABLE_SCHEMA, r.TABLE_NAME, r.CONSTRAINT_NAME)))
-                .from(r))
-            .execute();
+        var backward = select(r.SOURCE_NAME, r.TABLE_SCHEMA, r.TABLE_NAME, r.CONSTRAINT_NAME, inline("BACKWARD"),
+                field(covers(r.SOURCE_NAME, r.TABLE_SCHEMA, r.TABLE_NAME, r.CONSTRAINT_NAME)))
+            .from(r)
+            .where(r.SOURCE_NAME.in(sources));
+
+        RuleText.fill(dsl, t, KEY, COLUMNS, forward.unionAll(backward));
+        RuleText.prune(dsl, t, KEY, t.SOURCE_NAME.in(sources));
+        RuleText.merge(dsl, t, KEY, KEY, COLUMNS);
     }
 
     /**

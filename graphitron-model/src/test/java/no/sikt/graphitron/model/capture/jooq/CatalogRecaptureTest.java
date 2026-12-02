@@ -13,7 +13,6 @@ import java.io.UncheckedIOException;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -64,18 +63,18 @@ class CatalogRecaptureTest {
         var fresh = new java.util.LinkedHashMap<Table<?>, List<String>>();
         SeededStore.withSeededStore(GRAPH, dsl -> {
             compile(entry, first(), tmp.resolve("sources-1"));
-            capture(dsl, GRAPH, entry, LocalDateTime.of(2026, 11, 25, 10, 0));
+            capture(dsl, GRAPH, entry);
             assertThat(rows(dsl, entry).get(SQL_REFERENTIAL_CONSTRAINT))
                 .as("the first reading's foreign key references the four-column element")
                 .anyMatch(row -> row.contains("melding_element_fk") && row.contains("utsendingsbunt_element"));
 
             compile(entry, second(), tmp.resolve("sources-2"));
-            capture(dsl, GRAPH, entry, LocalDateTime.of(2026, 11, 25, 11, 0));
+            capture(dsl, GRAPH, entry);
             recaptured.putAll(rows(dsl, entry));
 
             SeededStore.seedGraph(dsl, FRESH_GRAPH);
             compile(freshEntry, second(), tmp.resolve("sources-3"));
-            capture(dsl, FRESH_GRAPH, freshEntry, LocalDateTime.of(2026, 11, 25, 12, 0));
+            capture(dsl, FRESH_GRAPH, freshEntry);
             fresh.putAll(rows(dsl, freshEntry));
         });
         for (var table : COMPARED) {
@@ -90,25 +89,104 @@ class CatalogRecaptureTest {
             .anyMatch(row -> row.contains("uq_x"));
     }
 
-    private static void capture(DSLContext dsl, String graph, Path entry, LocalDateTime touchedAt) {
+    /**
+     * A reading writes what changed and nothing else. Read again unchanged, the catalog writes no
+     * {@code sql_} row; with one column's comment changed, it writes that one column's row; with a
+     * table dropped, it deletes the table, and its columns, keys and every row derived from them go
+     * with it, while the tables beside it stand.
+     *
+     * <p>Each step recompiles the catalog into its entry, so each is a reading and not a catalog left
+     * alone, which writes nothing for a reason that is no evidence here.
+     */
+    @Test
+    @DisplayName("a catalog read again writes only what changed, and a dropped table goes with its dependents")
+    void aReadingWritesOnlyWhatChanged(@TempDir Path tmp) {
+        Path entry = tmp.resolve("catalog");
+        var writes = new CatalogWrites();
+        SeededStore.withSeededStore(GRAPH, store -> {
+            var dsl = writes.counting(store);
+            compile(entry, first(), tmp.resolve("sources-1"));
+            capture(dsl, GRAPH, entry);
+            assertThat(rowsAbout(store, entry, "x")).as("table x, before it is dropped").containsKeys(
+                "SQL_TABLE", "SQL_TABLE_FIELD", "SQL_COLUMN", "SQL_COLUMN_SPELLING", "SQL_CONSTRAINT",
+                "SQL_CONSTRAINT_COLUMN", "SQL_PRIMARY_KEY");
+            writes.take();
+
+            compile(entry, first(), tmp.resolve("sources-2"));
+            assertThat(capture(dsl, GRAPH, entry)).as("the recompiled catalog read again").isFalse();
+            assertThat(writes.take()).as("rows the unchanged reading wrote").isEmpty();
+
+            var commented = new java.util.LinkedHashMap<>(first());
+            commented.computeIfPresent(PACKAGE + ".rc.X", (name, source) -> source.replace(
+                "name(\"q\"), org.jooq.impl.SQLDataType.INTEGER.nullable(false), this, \"\")",
+                "name(\"q\"), org.jooq.impl.SQLDataType.INTEGER.nullable(false), this, \"the q column\")"));
+            assertThat(commented).as("the catalog with x.q commented").isNotEqualTo(first());
+            compile(entry, commented, tmp.resolve("sources-3"));
+            assertThat(capture(dsl, GRAPH, entry)).as("the changed catalog read again").isFalse();
+            assertThat(writes.take()).as("rows the reading changing one column's comment wrote")
+                .isEqualTo(java.util.Map.of("MERGE SQL_COLUMN", 1L));
+
+            compile(entry, withoutX(commented), tmp.resolve("sources-4"));
+            assertThat(capture(dsl, GRAPH, entry)).as("the catalog without x read again").isFalse();
+            assertThat(writes.take()).as("what the reading dropping x wrote: deletes alone")
+                .containsKey("DELETE SQL_TABLE")
+                .allSatisfy((statement, rows) -> assertThat(statement).startsWith("DELETE "));
+            assertThat(rowsAbout(store, entry, "x")).as("every row about x, by relation").isEmpty();
+            assertThat(rowsAbout(store, entry, "melding")).as("the table beside it stands")
+                .containsKeys("SQL_TABLE", "SQL_COLUMN", "SQL_CONSTRAINT", "SQL_REFERENTIAL_CONSTRAINT");
+        });
+    }
+
+    /**
+     * How many rows each {@code sql_} relation holds about {@code table} of the catalog read from
+     * {@code entry}, by its {@code table_name}, a relation holding none absent.
+     */
+    private static java.util.Map<String, Integer> rowsAbout(DSLContext dsl, Path entry, String table) {
+        var counts = new java.util.TreeMap<String, Integer>();
+        for (var relation : no.sikt.graphitron.model.Public.PUBLIC.getTables()) {
+            var name = relation.field("TABLE_NAME", String.class);
+            var source = relation.field("SOURCE_NAME", String.class);
+            if (!relation.getName().toUpperCase(java.util.Locale.ROOT).startsWith("SQL_") || name == null
+                    || source == null) {
+                continue;
+            }
+            int rows = dsl.fetchCount(relation, name.eq(table).and(source.startsWith(entry + "!")));
+            if (rows > 0) {
+                counts.put(relation.getName().toUpperCase(java.util.Locale.ROOT), rows);
+            }
+        }
+        return counts;
+    }
+
+    /** {@code sources} with table x taken out of the catalog. */
+    private static java.util.Map<String, String> withoutX(java.util.Map<String, String> sources) {
+        var without = new java.util.LinkedHashMap<>(sources);
+        without.remove(PACKAGE + ".rc.X");
+        without.computeIfPresent(PACKAGE + ".rc.Rc", (name, source) -> source.replace(", Tables.X)", ")"));
+        without.computeIfPresent(PACKAGE + ".rc.Tables", (name, source) -> source.lines()
+            .filter(line -> !line.contains(" X X ")).collect(java.util.stream.Collectors.joining("\n")));
+        return without;
+    }
+
+    /** Whether the catalog was left alone, as {@link JooqFactCapture#capture} answers it. */
+    private static boolean capture(DSLContext dsl, String graph, Path entry) {
         try (var loader = new URLClassLoader(new java.net.URL[] {entry.toUri().toURL()},
                 CatalogRecaptureTest.class.getClassLoader())) {
-            JooqFactCapture.capture(dsl, graph, PACKAGE, loader, List.of(), null, touchedAt);
+            return JooqFactCapture.capture(dsl, graph, PACKAGE, loader, List.of(), null);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
     /**
-     * Each compared relation's rows of the catalog read from {@code entry}, every column but the
-     * instant, sorted, the entry's own path spelled as a placeholder so two readings of one catalog
+     * Each compared relation's rows of the catalog read from {@code entry}, every column, sorted, the entry's own path spelled as a placeholder so two readings of one catalog
      * under two sources compare equal.
      */
     private static Map<Table<?>, List<String>> rows(DSLContext dsl, Path entry) {
         String source = entry.toString();
         var out = new java.util.LinkedHashMap<Table<?>, List<String>>();
         for (var table : COMPARED) {
-            var fields = Stream.of(table.fields()).filter(f -> !f.getName().equalsIgnoreCase("touched_at")).toList();
+            var fields = List.of(table.fields());
             out.put(table, dsl.select(fields).from(table).fetch().stream()
                 .map(row -> String.join("|", Stream.of(row.intoArray()).map(String::valueOf).toList()) + "|")
                 .filter(row -> row.contains(source))

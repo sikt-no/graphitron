@@ -21,24 +21,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
- * The gate over capture's written insert statements: a relation whose write is stated rather than
- * assembled has to state <em>all</em> of it.
+ * The gate over the sink's insert statements: every relation the schema computes a column for is
+ * writable through the sink, and the statement names every column of it the database does not
+ * compute.
  *
- * <p>Two properties, and neither needs a list of relations or of columns to check against, which is
- * the point: a roster would be the thing that rots. Every relation the schema computes a column for
- * is writable, whether it has a written statement or goes through the generic arm, because an
- * insert naming a column the database computes is rejected outright and that rejection is what this
- * gate moves from a run to the build. And every write function names every column of its relation
- * the database does not compute, checked by writing a row whose every writable column carries a
- * distinct value and reading it back: a column left out of the statement comes back null, and a
- * pair bound in the wrong order comes back swapped.
+ * <p>Neither needs a list of relations or of columns to check against, which is the point: a roster
+ * would be the thing that rots. An insert naming a column the database computes is rejected
+ * outright, and that rejection is what this gate moves from a run to the build; a column left out of
+ * the statement comes back null and a pair bound in the wrong order comes back swapped, checked by
+ * writing a row whose every writable column carries a distinct value and reading it back.
  *
- * <p>The generic arm used to be the reason a computed column needed a written statement at all: it
- * named every column a relation declared, so a relation with one could not be inserted through it.
- * It now names the columns a row actually touched, and nothing touches a computed one, so a
- * relation is free to have no statement of its own. That is what the first property checks rather
- * than assumes; requiring a statement instead would be asserting the old constraint against a
- * writer that no longer has it.
+ * <p>The sink names the columns a row actually touched, and nothing touches a computed one, so a
+ * relation needs no statement of its own to carry a computed column.
  *
  * <p>The store is bent for the probe, referential integrity off and the check constraints dropped,
  * because the subject here is a statement's column list and not a relation's domains. Nothing else
@@ -48,6 +42,12 @@ import static org.assertj.core.api.Assertions.fail;
 // callers that merely write through one and goes with the class itself.
 @SuppressWarnings("deprecation")
 class WrittenStatementCoverageTest {
+
+    /** How one relation's rows become a statement, the sink's generic arm addressed as one. */
+    @FunctionalInterface
+    private interface RelationWriter {
+        void write(DSLContext dsl, List<TableRecord<?>> rows);
+    }
 
     @Test
     @DisplayName("A relation carrying a computed column is writable through whichever arm takes it")
@@ -61,32 +61,10 @@ class WrittenStatementCoverageTest {
                     continue;
                 }
                 covered.add(table.getName());
-                var writer = FactWrites.of(table);
-                probe(dsl, table, writer != null ? writer : throughTheSink());
+                probe(dsl, table, throughTheSink());
             }
             assertThat(covered)
                 .describedAs("the schema computes columns somewhere, or this gate is vacuous")
-                .isNotEmpty();
-        }
-    }
-
-    @Test
-    @DisplayName("A written statement names every column its relation does not compute")
-    void everyWrittenStatementCoversItsWritableColumns() {
-        try (var store = FactStores.inMemory()) {
-            DSLContext dsl = store.dsl();
-            relax(dsl);
-            var covered = new ArrayList<String>();
-            for (Table<?> table : Public.PUBLIC.getTables()) {
-                var writer = FactWrites.of(table);
-                if (writer == null) {
-                    continue;
-                }
-                covered.add(table.getName());
-                probe(dsl, table, writer);
-            }
-            assertThat(covered)
-                .describedAs("the registry FactSink dispatches through")
                 .isNotEmpty();
         }
     }
@@ -96,7 +74,7 @@ class WrittenStatementCoverageTest {
      * is taken off the row rather than fixed, because the sink stamps it and the probe is checking
      * that every value it wrote survives, that column included.
      */
-    private static FactWrites.RelationWriter throughTheSink() {
+    private static RelationWriter throughTheSink() {
         return (dsl, rows) -> {
             var graph = rows.get(0).getTable().field("GRAPH_NAME", String.class);
             // Both stamps are fed the probe's own values, so the sink writing them back leaves the
@@ -112,7 +90,7 @@ class WrittenStatementCoverageTest {
 
     /** Writes one fully-populated row through {@code writer} and asserts every value survived. */
     @SuppressWarnings("unchecked")
-    private static void probe(DSLContext dsl, Table<?> table, FactWrites.RelationWriter writer) {
+    private static void probe(DSLContext dsl, Table<?> table, RelationWriter writer) {
         Set<String> computed = generatedColumns(dsl, table);
         var writable = new ArrayList<Field<?>>();
         for (Field<?> field : table.fields()) {
@@ -132,12 +110,12 @@ class WrittenStatementCoverageTest {
 
         List<? extends Record> stored = dsl.selectFrom(table).fetch();
         assertThat(stored)
-            .describedAs("%s's written statement inserted no row", table.getName())
+            .describedAs("the sink inserted no %s row", table.getName())
             .hasSize(1);
         for (int i = 0; i < writable.size(); i++) {
             Field<?> field = writable.get(i);
             assertThat(stored.get(0).get(field))
-                .describedAs("%s.%s: the written statement either does not name this column or "
+                .describedAs("%s.%s: the sink's statement either does not name this column or "
                     + "binds it out of order", table.getName(), field.getName())
                 .isEqualTo(expected.get(i));
         }

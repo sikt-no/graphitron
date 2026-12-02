@@ -6,7 +6,6 @@ import no.sikt.graphitron.model.test.SeededStore;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDateTime;
 
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN_RECORD_ACCESSOR;
@@ -25,14 +24,13 @@ class JooqRecordAccessorCaptureTest {
 
     private static final String GRAPH = "jooq-record-accessor";
     private static final String PACKAGE = "no.sikt.graphitron.model.capture.jooq.handwritten";
-    private static final LocalDateTime AT = LocalDateTime.of(2026, 1, 1, 12, 0);
 
     @Test
     @DisplayName("an upper-case column is read through the getter that capitalises only its first letter")
     void anUpperCaseColumnReadsThroughItsDefaultGetter() {
         try (var store = GraphitronStore.inMemory()) {
             SeededStore.seedGraph(store.dsl(), GRAPH);
-            JooqFactCapture.capture(store.dsl(), GRAPH, PACKAGE, loader(), classpath(), null, AT);
+            JooqFactCapture.capture(store.dsl(), GRAPH, PACKAGE, loader(), classpath(), null);
             var t = SQL_COLUMN_RECORD_ACCESSOR;
             assertThat(store.dsl().select(t.COLUMN_NAME, t.GETTER_NAME, t.PROPERTY_NAME).from(t)
                     .where(t.TABLE_NAME.eq("PERSONBILDE")).orderBy(t.COLUMN_NAME)
@@ -46,7 +44,7 @@ class JooqRecordAccessorCaptureTest {
     void aRenamedGetterHasNoRow() {
         try (var store = GraphitronStore.inMemory()) {
             SeededStore.seedGraph(store.dsl(), GRAPH);
-            JooqFactCapture.capture(store.dsl(), GRAPH, PACKAGE, loader(), classpath(), null, AT);
+            JooqFactCapture.capture(store.dsl(), GRAPH, PACKAGE, loader(), classpath(), null);
             var t = SQL_COLUMN_RECORD_ACCESSOR;
             assertThat(store.dsl().fetchCount(SQL_COLUMN, SQL_COLUMN.TABLE_NAME.eq("renamed")))
                 .as("both columns are captured").isEqualTo(2);
