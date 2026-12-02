@@ -196,6 +196,21 @@ Their behaviour no longer exists.
 
 The `MutationScopeService` fixtures are renamed or re-documented to match: `nestedScopeFailsAndIsCaught`, `nestedSqlFailureIsCaught`, `queryNestedFailureIsCaught`, and `writeInANestedTransaction` ("which joins"). `nestedScopeForWarning` is deleted.
 
+## Implementation notes
+
+Shipped at `2821be44e` (rebased onto trunk before the verification build; the SHA on trunk may differ). The plan above shipped as written, with four departures, each one a consequence of the plan rather than a redesign:
+
+* **`FailedField.nullField` removed.** The instrumentation's `FailedField` carried a flag that was `false` only on the `NestedScopeFailedException` arm. With that arm gone it was always `true`, so the flag and its constructor parameter go, and every failed field has its value dropped as before.
+* **`OwnedScopeSeamGuardTest` exempts `GraphitronTransactionProviderGenerator` beside `OwnedScope`.** `inTransaction`'s `dsl.transactionResult(body)` arm, which runs when no scope is open, is the seam's own implementation, so the guard allows the call to be spelled in those two files.
+* **`OwnedBuildSettleSurfaceTest`'s `NestedScopeFailedException` assertion is deleted, not inverted.** A `doesNotContain` would keep the retired name in the tree for the sweep to trip over.
+* **`SessionIdentityPoolIsolationExecutionTest`'s case is `mutationFieldWhoseNestedTransactionFailedUncaught_returnsTheConnectionCleared`, over `scopeNestedFailsUncaught`.** The spec named it `mutationFieldThatFailed_returnsTheConnectionCleared` over an uncaught service exception, but `mutationFieldWhoseServiceThrowsAfterWriting_returnsTheConnectionCleared` already covers that. The uncaught nested failure keeps a savepoint on the failure path the test pins.
+
+The retirement grep's remaining hits are expected:
+
+* The `rollbackOnly_…` test names in `GraphitronTransactionProviderGeneratorTest` refer to `CommitPolicy.ROLLBACK_ONLY`, not the retired mark.
+* R534's recorded measurement results quote the old message as observed history.
+* R1183's body is discarded with it at Done.
+
 ## Other solutions we've considered
 
 * **Flatten only inside the transaction graphitron opens for a field, and take savepoints inside one the consumer opens (`SERVICE`, Query `@service`).** This deletes nothing and adds a fork in the provider on who opened the outermost scope, so the same service method would mean different things depending on which field calls it. It would also be built only to be removed, since the join's premises fail inside the field too: the all-or-nothing promise survives without it, and catching an exception is the consumer's explicit decision.
