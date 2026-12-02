@@ -214,6 +214,33 @@ consider an sql query a private thing and each emitter should have its own").
   with no shared-alias names; those cases stay with the walk's emitters until the units are designed.
   Dropping the threaded `rkPath` changes the result-key aliases the walk's field readers read, so the
   unit keeps today's alias formula or those readers flip in the same pass.
+  * **A nesting occurrence's absence is stated and projected** `open`. When a nesting field is
+    absent is settled (Alf, 2026-12-02) and stated in `code-generation-triggers.adoc`, which R1232
+    reads too: a nesting field is absent by its column-mapped fields, a column field when its column
+    is null and a keyed reference when any column of its first step's key is; with non-null
+    column-mapped fields the object is absent when any of them is, otherwise when all are; nothing
+    else takes part, a type with none is never absent, the selection plays no part, and an absent
+    object is null whatever the field's nullability. The projection decides it, not the fetcher. Add: two relations derived in anchoring, keyed per
+    occurrence since a `@construct` fills a type's columns differently at each parent, one giving a
+    nesting occurrence's mode (any or all of its members absent; no row, never absent) and one the
+    parent-row columns whose null makes each member absent, from `graphitron_occurrence_column`,
+    the first step of `graphitron_join_path_step_column` and `graphitron_field.non_null`; and
+    `ProjectionEmitter` projecting one boolean per nesting occurrence over them. Measure: the
+    projection census gains the nesting occurrences it states. Nothing flips here.
+  * **A nesting type and the units that nest it are emitted from the store, censused** `blocked`,
+    on "A nesting occurrence's absence is stated and projected". A nesting type's fetchers read the
+    row as the unit writes it, so they flip together with the unit of every parent that reaches
+    the type, and not before: a census per nesting type gives its reason while any reaching unit
+    is still the walk's. The store's nesting fetcher returns null where the absence flag is set and
+    reads each column-mapped field by its slot, so R1232's `@construct` rides this flip. A
+    strangler: the walk keeps every nesting type a reaching unit holds back, so "every nesting
+    type" waits on the units this node does not reach. Subtract, per flipped type, the walk's
+    `nestingBody` and its `presenceCheck`, `NestedUnit` and `CallWrap.Splice`; once the census is
+    empty, `Presence`'s probe and computed leaves, `PresenceProbes`, `probeOf` and
+    `compareNestedFieldsShape`. The behaviour change is pinned anew where the walk's rule is
+    pinned today (`NestingNullContractExecutionTest`, `NestingFieldPipelineTest`, `PresenceTest`),
+    and the manual's `map-types-to-tables.adoc` § "When a single object resolves to `null`",
+    `externalField.adoc` and `migrating-from-legacy.adoc` change with the first flip.
   * **A projection unit is emitted from the store, censused** `open`. A `ProjectionQuery` and a
     `ProjectionEmitter`, additive and uncalled, render a type's unit from `graphitron_occurrence_column`,
     `graphitron_occurrence_node_id`, each occurrence's path and, for a scalar down a path, its join
