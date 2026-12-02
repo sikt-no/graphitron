@@ -3462,21 +3462,31 @@ COMMENT ON COLUMN graphitron_field_reference_entry.source_column IS 'source colu
 -- by no reader here, so an anchor over them would be a copy of graphql_enum_value with no question
 -- to answer; the CHECK on element_kind is where that boundary is stated rather than left to the
 -- population, and an emitter reading this family for a whole schema is what would move it.
+--
+-- The supertype carries origin, which population answered (Alf, 2026-12-01): "graphitron_element
+-- is a super type relation and should thus carry origin." Each owner stages its origins' rows,
+-- deletes only the rows of its own slice the stage lacks, and merges the rest, so an unchanged
+-- recapture writes no row: macro-expansion owns AUTHORED and MINTED, federation-vocabulary
+-- FEDERATION. A rewritten carrier is an authored element and a minted field, and its element is
+-- MINTED, the field level deciding. The type level is split further, into one subtype per origin.
 
 CREATE TABLE graphitron_element (
   graph_name        VARCHAR NOT NULL,
   coordinate        VARCHAR NOT NULL,
   element_kind      VARCHAR NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
+  origin            VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
+  -- What a type references, so a type row hangs only under an element of its own origin.
+  UNIQUE (graph_name, coordinate, origin),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
-  CHECK (element_kind IN ('NAMED_TYPE', 'FIELD', 'INPUT_FIELD', 'ENUM_VALUE', 'FIELD_ARGUMENT'))
+  CHECK (element_kind IN ('NAMED_TYPE', 'FIELD', 'INPUT_FIELD', 'ENUM_VALUE', 'FIELD_ARGUMENT')),
+  CHECK (origin IN ('AUTHORED', 'MINTED', 'FEDERATION'))
 );
 COMMENT ON TABLE graphitron_element IS 'A schema element the generator emits exists in this graph, whether an author declared it or macro expansion minted it: the supertype of the four element relations beside it, keyed by the schema coordinate the GraphQL specification spells for it. For example a QueryFilmsConnection no author wrote is the row QueryFilmsConnection here and no row at all in graphql_element, and the field carrying the macro is one row in each.';
 COMMENT ON COLUMN graphitron_element.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_element.coordinate IS 'the coordinate itself, in the specification''s own grammar and spelled exactly as graphql_element spells it: Type for a named type, Type.field for a field or an input field of one, and Type.field(argument:) for an argument of a field. Total by construction, which is what lets one column stand for a coordinate of any kind where the decomposed keys beside it cannot';
 COMMENT ON COLUMN graphitron_element.element_kind IS 'which kind of schema element this row is, in the specification''s own vocabulary, and so which relation beside this one a reader joins to get the parts, FIELD and INPUT_FIELD sharing one. Five of the specification''s seven kinds, the two directive forms being the ones left out';
-COMMENT ON COLUMN graphitron_element.touched_at IS 'the reading that last wrote this row, which is what its sweep tells readings apart by: a row this reading did not rewrite is one the corpus stopped stating and goes. The other half of the lifecycle the walk''s clear used to stand in for, the cascade above being the first';
+COMMENT ON COLUMN graphitron_element.origin IS 'which population answered: AUTHORED, an element a document declares; MINTED, one macro expansion adds or rewrites, a rewritten carrier among them; FEDERATION, a type of the federation vocabulary the graph imports. The slice each owner stages, deletes and merges, macro-expansion the first two and federation-vocabulary the third, and what a type''s foreign key holds its own origin to';
 
 CREATE TABLE graphitron_type (
   graph_name  VARCHAR NOT NULL,
@@ -3490,7 +3500,10 @@ CREATE TABLE graphitron_type (
   -- What a subtype references, so a subtype row can only hang under a type of the kind it is for:
   -- a table is an object or an interface, and a node is a table.
   UNIQUE (graph_name, type_name, kind),
-  FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_element (graph_name, coordinate),
+  -- And of the origin it is for: graphitron_type_authored, _minted and _federation.
+  UNIQUE (graph_name, type_name, origin),
+  FOREIGN KEY (graph_name, coordinate, origin)
+    REFERENCES graphitron_element (graph_name, coordinate, origin),
   CHECK (kind IN ('OBJECT', 'INTERFACE', 'UNION', 'ENUM', 'INPUT_OBJECT', 'SCALAR')),
   CHECK (origin IN ('AUTHORED', 'MINTED', 'FEDERATION'))
 );
@@ -3500,7 +3513,7 @@ COMMENT ON COLUMN graphitron_type.type_name IS 'the type''s name; with the graph
 COMMENT ON COLUMN graphitron_type.coordinate IS 'this row as graphitron_element spells it, which for a type is the type name beside it; the join down from the supertype, so a reader holding a coordinate reaches the parts here rather than splitting the spelling. Generated from the key columns beside it, so nothing writes it; the foreign key into graphitron_element is what holds that relation''s spelling to this one';
 COMMENT ON COLUMN graphitron_type.type_name_folded IS 'the type''s name upper-cased, the name a filesystem that folds case gives its generated file; two rows sharing it in one graph are a case collision. For example Film and FILM both fold to FILM';
 COMMENT ON COLUMN graphitron_type.kind IS 'the type''s kind in graphql_type''s vocabulary, carried across rather than restated so a reader joins one column whichever arm supplied its row';
-COMMENT ON COLUMN graphitron_type.origin IS 'which population answered: AUTHORED, a type a document declares; MINTED, one a macro adds; FEDERATION, a scalar or enum of the federation vocabulary the graph imports. Each population is written and swept by the stage that owns it, macro-expansion the first two and federation-vocabulary the third';
+COMMENT ON COLUMN graphitron_type.origin IS 'which population answered: AUTHORED, a type a document declares; MINTED, one a macro adds; FEDERATION, a scalar or enum of the federation vocabulary the graph imports. Each population is staged, deleted and merged by the stage that owns it, macro-expansion the first two and federation-vocabulary the third, and has a subtype of its own; the element above carries the same origin, held to it by the foreign key';
 COMMENT ON COLUMN graphitron_type.description IS 'the docstring the generator emits: authored on an authored type, with its file''s configured note appended, which mints it, and written by the macro on a minted one; display material, never a dimension';
 CREATE INDEX graphitron_type_folded_ix ON graphitron_type (graph_name, type_name_folded);
 COMMENT ON INDEX graphitron_type_folded_ix IS 'A rule holding a type asks for the other types of its graph whose names fold to the same name, and the primary key, the name as written, serves none of them: the case collision rule reads it by equality rather than comparing every type with every other.';
@@ -3720,11 +3733,12 @@ COMMENT ON COLUMN graphitron_minted_conflict.touched_at IS 'when the reading tha
 -- costs a second write on every producer and a choice on every reader, which is what this section
 -- exists to stop.
 
--- ==== The sets the emitted element anchor is the union of ==========================
+-- ==== The sets the emitted element family is staged from ==========================
 -- graphitron_element is four populations, and they used to be four arms of one statement with
--- their precedence rules interleaved in Java. Each is named here instead, so a reader can ask what
--- a set contains without reading the others, and so the anchor's own writer is a union and nothing
--- else. The columns are the same four in each, the instant being the reading's rather than a set's.
+-- their precedence rules interleaved in Java. Each level is named here instead, so a reader can ask
+-- what a set contains without reading the others, and the element itself is derived from the
+-- staged levels rather than stated again: a coordinate is an element because a type, field,
+-- argument or enum value of the emitted schema stands at it, of the origin that level states.
 --
 -- Two rules are shared and are stated once per set rather than once: a coordinate several
 -- applications would mint and disagree about belongs to none of them, and a coordinate the
@@ -3847,48 +3861,34 @@ COMMENT ON COLUMN graphitron_voucher_field.source_name IS 'the marker''s file, t
 COMMENT ON COLUMN graphitron_voucher_field.source_line IS 'the marker''s line';
 COMMENT ON COLUMN graphitron_voucher_field.source_column IS 'the marker''s column';
 
-CREATE VIEW graphitron_element_authored (graph_name, coordinate, element_kind) AS
-SELECT e.graph_name, e.coordinate, e.element_kind
-  FROM graphql_element e
- WHERE e.element_kind IN ('NAMED_TYPE', 'FIELD', 'INPUT_FIELD', 'ENUM_VALUE', 'FIELD_ARGUMENT')
-   -- A field an @issue absorbs, and its arguments, are sealed into the voucher, not emitted.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_voucher_member m
-                    WHERE m.graph_name = e.graph_name AND m.coordinate = e.coordinate)
-   AND NOT EXISTS (SELECT 1 FROM graphql_argument_element a
-                     JOIN graphitron_voucher_member m
-                       ON m.graph_name = a.graph_name AND m.type_name = a.type_name
-                      AND m.field_name = a.field_name
-                    WHERE a.graph_name = e.graph_name AND a.coordinate = e.coordinate);
-COMMENT ON VIEW graphitron_element_authored IS 'One of the four sets graphitron_element is the union of: an element an author declared, at the coordinate the transcription spells for it, of a kind this family anchors. For example the Film in type Film { title: String } is one row, and the Film.title written inside it is another.';
--- COMMENT ON COLUMN graphitron_element_authored.graph_name IS 'the owning graph''s partition, carried from the transcription';
--- COMMENT ON COLUMN graphitron_element_authored.coordinate IS 'the coordinate itself, as graphql_element spells it';
--- COMMENT ON COLUMN graphitron_element_authored.element_kind IS 'the kind, in the specification''s own vocabulary and narrowed to the five this family anchors';
-
 -- ==== The sets the three emitted part relations are the unions of =================================
 -- Each of graphitron_type, graphitron_field and graphitron_argument is an authored set and a minted
--- set, named here for the reasons the element sets above are. They are stated rather than derived
--- from the element sets, though the element grain answers a question that looks the same, because at
--- one coordinate the two disagree: a rewritten carrier is an authored element and a minted field.
--- Deriving either from the other would be right at five of the six and silently wrong at the sixth.
+-- set, named here for the reasons the element sets above are. The element is derived from them, so
+-- at the one coordinate where the transcription and the expansion disagree, a rewritten carrier, the
+-- field level decides and the element is MINTED (Alf, 2026-12-01: "MINTED should work, if we need
+-- we split").
+--
+-- The type level's sets are tables, one subtype of graphitron_type per origin (Alf, 2026-12-01):
+-- "Different origins should have proper subtype tables they stage to. The type table is an obvious
+-- one." Each holds only what is its own, the key and its pinned origin; the kind and the docstring
+-- are common to every origin and stay on the supertype. The rules each is staged from are
+-- macro-expansion's graphitron_type_authored_rule and graphitron_type_minted_rule, and
+-- federation-vocabulary's graphitron_type_federation_rule. The field and argument levels keep
+-- their sets as views and have no subtype per origin.
 
-CREATE VIEW graphitron_type_authored (graph_name, type_name, coordinate, kind, description,
-                                      note) AS
-SELECT t.graph_name, t.type_name, t.type_name, t.kind, t.description, s.description_note
-  FROM graphql_type t
-  -- A type takes the note of the file holding its base definition, the one its description is
-  -- read from; a scalar takes none.
-  LEFT JOIN graphql_type_declaration d
-    ON d.graph_name = t.graph_name AND d.type_name = t.type_name
-   AND d.merge_ordinal = 0 AND NOT d.is_extension AND d.kind <> 'SCALAR'
-  LEFT JOIN store_graph_source_input s
-    ON s.graph_name = d.graph_name AND s.source_name = d.source_name;
-COMMENT ON VIEW graphitron_type_authored IS 'One of the two sets graphitron_type is the union of: a type an author declared, carried across whole. For example type Film { title: String } is the row Film here, with the kind and docstring the author wrote.';
--- COMMENT ON COLUMN graphitron_type_authored.graph_name IS 'the owning graph''s partition, carried from the transcription';
--- COMMENT ON COLUMN graphitron_type_authored.type_name IS 'the type''s name, as the author spelled it';
--- COMMENT ON COLUMN graphitron_type_authored.coordinate IS 'the same name again, a named type''s coordinate being its name; spelled here so the join up to graphitron_element is a column rather than a concatenation a reader has to trust';
--- COMMENT ON COLUMN graphitron_type_authored.kind IS 'the type''s kind in graphql_type''s vocabulary, carried rather than restated';
--- COMMENT ON COLUMN graphitron_type_authored.description IS 'the docstring the author wrote, or nothing';
--- COMMENT ON COLUMN graphitron_type_authored.note IS 'the note its file''s entry configures, which the anchor appends to the description, minting the one the generator emits; NULL where none is configured';
+CREATE TABLE graphitron_type_authored (
+  graph_name VARCHAR NOT NULL,
+  type_name  VARCHAR NOT NULL,
+  origin     VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  FOREIGN KEY (graph_name, type_name, origin)
+    REFERENCES graphitron_type (graph_name, type_name, origin) ON DELETE CASCADE,
+  CHECK (origin = 'AUTHORED')
+);
+COMMENT ON TABLE graphitron_type_authored IS 'A type the generator works with that an author declared: the AUTHORED subtype of graphitron_type, one row per such type name in the graph. For example type Film { title: String } is the row Film here, its kind and docstring on graphitron_type.';
+COMMENT ON COLUMN graphitron_type_authored.graph_name IS 'the owning graph''s partition, carried from graphitron_type';
+COMMENT ON COLUMN graphitron_type_authored.type_name IS 'the type''s name, as the author spelled it; with the graph, the grain, and the key into graphitron_type';
+COMMENT ON COLUMN graphitron_type_authored.origin IS 'always AUTHORED, pinned so the foreign key holds the row to an authored type';
 
 CREATE TABLE graphitron_facet_binding (
   graph_name      VARCHAR   NOT NULL,
@@ -3994,22 +3994,22 @@ CREATE TABLE graphitron_minted_coinage (
 COMMENT ON TABLE graphitron_minted_coinage IS 'Which coordinate coined each type the expansion mints: one row per minted type name and the application it was derived from. For example films: [Film!]! @asConnection with a title facet coins QueryFilmsConnection, QueryFilmsConnectionEdge, PageInfo, QueryFilmsConnectionFacets and StringFacetValue, all at Query.films.';
 COMMENT ON COLUMN graphitron_minted_coinage.graph_name IS 'the owning graph''''s partition, carried from the carrier';
 COMMENT ON COLUMN graphitron_minted_coinage.type_name IS 'the minted type''''s name; not unique here, one name being coinable by several applications';
-COMMENT ON COLUMN graphitron_minted_coinage.coordinate IS 'the application that coined it, on graphitron_element_authored.coordinate''''s terms; with the name above, the grain';
+COMMENT ON COLUMN graphitron_minted_coinage.coordinate IS 'the application that coined it, spelled as graphitron_element spells one; with the name above, the grain';
 COMMENT ON COLUMN graphitron_minted_coinage.touched_at IS 'when the reading that last found this coinage ran: the mark the sweep reads, so a coinage still made survives a reading and one no longer made goes';
 
-CREATE VIEW graphitron_type_minted (graph_name, type_name, coordinate, kind, description) AS
-SELECT DISTINCT m.graph_name, m.type_name, m.coordinate, 'OBJECT', m.description
-  FROM graphitron_type_minted_candidate m
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_minted_conflict c
-                    WHERE c.graph_name = m.graph_name AND c.coordinate = m.type_name)
-   AND NOT EXISTS (SELECT 1 FROM graphql_type_element t
-                    WHERE t.graph_name = m.graph_name AND t.type_name = m.type_name);
-COMMENT ON VIEW graphitron_type_minted IS 'One of the two sets graphitron_type is the union of: a type macro expansion adds, filling a name no author took. For example QueryFilmsConnection where the author wrote only films: [Film!]! @asConnection.';
--- COMMENT ON COLUMN graphitron_type_minted.graph_name IS 'the owning graph''s partition, carried from the carrier';
--- COMMENT ON COLUMN graphitron_type_minted.type_name IS 'the minted type''s name: a carrier''s connection, its edge, or the page info every carrier states';
--- COMMENT ON COLUMN graphitron_type_minted.coordinate IS 'the same name again, on graphitron_type_authored.coordinate''s terms';
--- COMMENT ON COLUMN graphitron_type_minted.kind IS 'always OBJECT, the three arms minting nothing else';
--- COMMENT ON COLUMN graphitron_type_minted.description IS 'the docstring the macro writes, which is a property of the arm rather than of the carrier; identical across the carriers that state one shared type, which is what lets the distinct collapse them';
+CREATE TABLE graphitron_type_minted (
+  graph_name VARCHAR NOT NULL,
+  type_name  VARCHAR NOT NULL,
+  origin     VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  FOREIGN KEY (graph_name, type_name, origin)
+    REFERENCES graphitron_type (graph_name, type_name, origin) ON DELETE CASCADE,
+  CHECK (origin = 'MINTED')
+);
+COMMENT ON TABLE graphitron_type_minted IS 'A type the generator works with that macro expansion adds, filling a name no author took: the MINTED subtype of graphitron_type, one row per such type name in the graph. For example QueryFilmsConnection where the author wrote only films: [Film!]! @asConnection.';
+COMMENT ON COLUMN graphitron_type_minted.graph_name IS 'the owning graph''s partition, carried from graphitron_type';
+COMMENT ON COLUMN graphitron_type_minted.type_name IS 'the minted type''s name: a carrier''s connection, its edge, or the page info every carrier states; with the graph, the grain, and the key into graphitron_type';
+COMMENT ON COLUMN graphitron_type_minted.origin IS 'always MINTED, pinned so the foreign key holds the row to a minted type';
 
 CREATE VIEW graphitron_field_authored (graph_name, type_name, field_name, coordinate, ordinal,
                                        type_sdl, named_type, non_null, list_depth, item_non_null,
@@ -4181,7 +4181,7 @@ COMMENT ON VIEW graphitron_field_minted IS 'One of the two sets graphitron_field
 -- COMMENT ON COLUMN graphitron_field_minted.graph_name IS 'the owning graph''s partition, carried from the minting row';
 -- COMMENT ON COLUMN graphitron_field_minted.type_name IS 'the type the minted field sits on';
 -- COMMENT ON COLUMN graphitron_field_minted.field_name IS 'the field''s own name';
--- COMMENT ON COLUMN graphitron_field_minted.coordinate IS 'Type.field, on graphitron_field_authored.coordinate''s terms. The one place the element grain and this one part company: a rewritten carrier is an authored element and a minted field, so this coordinate can be one graphitron_element_authored also carries, where no other minted set''s can';
+-- COMMENT ON COLUMN graphitron_field_minted.coordinate IS 'Type.field, on graphitron_field_authored.coordinate''s terms. The one place the transcription and this set part company: a rewritten carrier is an authored element and a minted field, so this coordinate can be one graphql_element also carries, where no other minted set''s can, and its element takes this set''s origin, MINTED';
 -- COMMENT ON COLUMN graphitron_field_minted.ordinal IS 'where the expansion put it among the type''s fields; a rewritten carrier keeps the position its author wrote, the expansion restating it unchanged';
 -- COMMENT ON COLUMN graphitron_field_minted.type_sdl IS 'the type expression the expansion wrote, wrappers included; for a rewritten carrier this is the whole of what changed';
 -- COMMENT ON COLUMN graphitron_field_minted.named_type IS 'the name at the bottom of that expression';
@@ -4189,7 +4189,7 @@ COMMENT ON VIEW graphitron_field_minted IS 'One of the two sets graphitron_field
 -- COMMENT ON COLUMN graphitron_field_minted.list_depth IS 'how many list wrappers the expression has';
 -- COMMENT ON COLUMN graphitron_field_minted.item_non_null IS 'whether a list''s items are non-null, and nothing where it is not a list';
 -- COMMENT ON COLUMN graphitron_field_minted.default_value_sdl IS 'always nothing, and stated here rather than carried: no macro writes a default onto an output field and every field minted or rewritten today is one, so the nullness is a property of this population rather than a column any arm declined to hold';
--- COMMENT ON COLUMN graphitron_field_minted.rewrite IS 'whether this row restates a field the author wrote rather than adding one. The rewritten carrier is the only arm that does, and it is what tells the element arm which coordinates are already anchored by the transcription';
+-- COMMENT ON COLUMN graphitron_field_minted.rewrite IS 'whether this row restates a field the author wrote rather than adding one. The rewritten carrier is the only arm that does, and it is what lets the field set restate a coordinate the transcription anchors';
 -- COMMENT ON COLUMN graphitron_field_minted.description IS 'the docstring the macro wrote; identical across the carriers that state one shared machinery field, which is what lets the distinct collapse them';
 -- COMMENT ON COLUMN graphitron_field_minted.note IS 'on a rewritten carrier, the note its file''s entry configures, which the anchor appends to the description, minting the one the generator emits; NULL where none is configured';
 
@@ -6873,18 +6873,19 @@ COMMENT ON COLUMN graphitron_directive_argument.item_non_null IS 'whether a list
 COMMENT ON COLUMN graphitron_directive_argument.default_value_sdl IS 'its default as written, NULL where none is declared';
 COMMENT ON COLUMN graphitron_directive_argument.description IS 'its description, NULL where none is written';
 
-CREATE VIEW graphitron_type_federation (graph_name, type_name, coordinate, kind, description) AS
-SELECT f.graph_name, f.local_name, f.local_name, f.kind, d.description
-  FROM graphitron_federation_definition f
-  JOIN federation_version_definition d
-    ON d.source_name = f.source_name AND d.version = f.version AND d.name = f.name
- WHERE f.kind <> 'DIRECTIVE';
-COMMENT ON VIEW graphitron_type_federation IS 'One of the sets graphitron_type is the union of: a type a graph''s federation link brings in. For example federation__FieldSet, the scalar @key''s fields: argument takes, in a graph whose link does not import FieldSet.';
--- COMMENT ON COLUMN graphitron_type_federation.graph_name IS 'the federated graph';
--- COMMENT ON COLUMN graphitron_type_federation.type_name IS 'the type as the graph names it';
--- COMMENT ON COLUMN graphitron_type_federation.coordinate IS 'its coordinate, which for a named type is its name';
--- COMMENT ON COLUMN graphitron_type_federation.kind IS 'SCALAR or ENUM';
--- COMMENT ON COLUMN graphitron_type_federation.description IS 'its description as the specification writes it';
+CREATE TABLE graphitron_type_federation (
+  graph_name VARCHAR NOT NULL,
+  type_name  VARCHAR NOT NULL,
+  origin     VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  FOREIGN KEY (graph_name, type_name, origin)
+    REFERENCES graphitron_type (graph_name, type_name, origin) ON DELETE CASCADE,
+  CHECK (origin = 'FEDERATION')
+);
+COMMENT ON TABLE graphitron_type_federation IS 'A type the generator works with that a graph''s federation link brings in: the FEDERATION subtype of graphitron_type, one row per such type name in the graph. For example federation__FieldSet, the scalar @key''s fields: argument takes, in a graph whose link does not import FieldSet.';
+COMMENT ON COLUMN graphitron_type_federation.graph_name IS 'the federated graph';
+COMMENT ON COLUMN graphitron_type_federation.type_name IS 'the type as the graph names it; with the graph, the grain, and the key into graphitron_type';
+COMMENT ON COLUMN graphitron_type_federation.origin IS 'always FEDERATION, pinned so the foreign key holds the row to a federation type';
 
 CREATE VIEW graphitron_synthesized_node_type_id
   (graph_name, type_name, type_id) AS
@@ -14385,6 +14386,8 @@ INSERT INTO meta_stage_write VALUES
   ('macro-expansion', 'graphitron_connection_facet'),
   ('macro-expansion', 'graphitron_inherited_directive'),
   ('macro-expansion', 'graphitron_type'),
+  ('macro-expansion', 'graphitron_type_authored'),
+  ('macro-expansion', 'graphitron_type_minted'),
   ('macro-expansion', 'graphitron_type_member'),
   ('macro-expansion', 'graphitron_scalar_class'),
   ('macro-expansion', 'graphitron_type_arrival'),
@@ -14398,6 +14401,7 @@ INSERT INTO meta_stage_write VALUES
   ('federation-vocabulary', 'graphitron_element'),
   ('federation-vocabulary', 'graphitron_federation_definition'),
   ('federation-vocabulary', 'graphitron_type'),
+  ('federation-vocabulary', 'graphitron_type_federation'),
   ('federation-vocabulary', 'graphitron_entry_defect'),
   ('argmapping-candidates', 'graphitron_argmapping_candidate'),
   ('node-key-columns', 'graphitron_node_keycolumn'),
@@ -14996,6 +15000,17 @@ INSERT INTO meta_stage_write_kind VALUES
   ('entity-key-alternatives', 'graphitron_entry_defect', 'stage', 'entity-key-alternatives'),
   ('outbox', 'graphitron_entry_defect', 'stage', 'outbox'),
   ('nodes-served-by-id', 'graphitron_entry_defect', 'stage', 'nodes-served-by-id');
+
+-- The element family splits between its two writers by origin (Alf, 2026-12-01): each stages,
+-- deletes and merges only its own origins' rows of the supertypes, and the type level's subtype
+-- per origin is the writing stage's alone.
+INSERT INTO meta_stage_write_kind VALUES
+  ('macro-expansion', 'graphitron_element', 'origin', 'AUTHORED'),
+  ('macro-expansion', 'graphitron_element', 'origin', 'MINTED'),
+  ('macro-expansion', 'graphitron_type', 'origin', 'AUTHORED'),
+  ('macro-expansion', 'graphitron_type', 'origin', 'MINTED'),
+  ('federation-vocabulary', 'graphitron_element', 'origin', 'FEDERATION'),
+  ('federation-vocabulary', 'graphitron_type', 'origin', 'FEDERATION');
 
 CREATE TABLE store_graph_progress (
   graph_name     VARCHAR   NOT NULL,
@@ -17648,7 +17663,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_element', 'expanded-element', 'graphitron',
    'A schema element the generator emits exists in this graph, whether an author declared it or macro expansion minted it: the supertype of the four element relations beside it, keyed by the schema coordinate the GraphQL specification spells for it.',
    'For example a QueryFilmsConnection no author wrote is the row QueryFilmsConnection here and no row at all in graphql_element, and the field carrying the macro is one row in each.',
-   'A graphitron relation naming a coordinate has nowhere to key. graphql_element holds what the document declares, so a foreign key there excludes exactly the coordinates macro expansion minted, which is what a connection is made of; the relation that shipped as graphitron_field was written with that key and the build failed on a minted connection''s own field. The union views that answered for the expanded population could not stand in, a view being no key''s target. So this is that population written down, at the grain the specification already gives it, with the same spelling and the same kind vocabulary graphql_element uses so that a reader holding a coordinate from either family holds the same string. The three subtypes beside it carry the parts and the payload together, which is where this family parts company with the transcription: an element the expansion minted has no twin to join for its details, so an anchor that carried only a key would send every reader back through a union.'),
+   'A graphitron relation naming a coordinate has nowhere to key. graphql_element holds what the document declares, so a foreign key there excludes exactly the coordinates macro expansion minted, which is what a connection is made of; the relation that shipped as graphitron_field was written with that key and the build failed on a minted connection''s own field. The union views that answered for the expanded population could not stand in, a view being no key''s target. So this is that population written down, at the grain the specification already gives it, with the same spelling and the same kind vocabulary graphql_element uses so that a reader holding a coordinate from either family holds the same string. The three subtypes beside it carry the parts and the payload together, which is where this family parts company with the transcription: an element the expansion minted has no twin to join for its details, so an anchor that carried only a key would send every reader back through a union. It carries origin, as a supertype carries what its subtypes have in common, so each owner stages, deletes and merges only its own origin''s rows.'),
   ('graphitron_facet_binding', 'facet-binding', 'graphitron',
    'What one @asFacet application binds, at the applications that are well formed: the column its counts group by, the named type those counts are keyed on, and whether such a key may be null.',
    'For example @asFacet on FilmFilter.rating is one row naming the rating column and the type its values carry.',
@@ -17670,10 +17685,6 @@ INSERT INTO meta_relation VALUES
    'For example a graph whose schema applies @composeDirective(name: "@nodeType") gets one row per node type, Film''s carrying the id its @node declares, its class publishes, or its own name. A stub, @node(resolvable: false), gets none: the subgraph owning the entity publishes its id.',
    'A derivation and not a capture, on the minted key''s terms: a node subgraph resolving Query.node(id) has to learn which type an id belongs to, and the supergraph can only carry that if the owning subgraph publishes it, so the emitted schema gains a directive no author wrote. The type id is graphitron_node.type_id as resolved, so nothing here restates the three-tier rule or the node population, which is that relation''s, table-bound by its key. The condition is the author''s own composition of the directive, read from graphitron_ast_compose_directive_entry: composing it is the opt-in, so no setting exists and a graph that does not compose it publishes what it published before. This relation is its own provenance, which is what lets the synthesized application stay out of the transcription families entirely.'),
 
-  ('graphitron_element_authored', 'expanded-element', 'graphitron',
-   'One of the four sets graphitron_element is the union of: an element an author declared, at the coordinate the transcription spells for it, of a kind this family anchors.',
-   'For example the Film in type Film { title: String } is one row, and the Film.title written inside it is another.',
-   'Named rather than left inside the anchor''s writer, where it was one arm of a four-arm insert whose admission rules lived in Java predicates a reader of the schema could not find. The five kinds it claims are listed rather than the other two excluded, so a kind added to graphql_element arrives refused rather than uninvited, and the refusal is a row missing from the schema rather than a silent widening. This set alone carries no precedence: an author''s declaration is the thing the minted sets stand down to, so what admits a row here is only that the transcription anchors it.'),
   ('graphitron_minted_coinage', 'minted-coinage', 'graphitron',
    'Which coordinate coined each type the expansion mints: one row per minted type name and the application it was derived from.',
    'For example films: [Film!]! @asConnection with a title facet coins QueryFilmsConnection, QueryFilmsConnectionEdge, PageInfo, QueryFilmsConnectionFacets and StringFacetValue, all at Query.films.',
@@ -17691,17 +17702,17 @@ INSERT INTO meta_relation VALUES
    'For example fields: federation__FieldSet! of @key in a graph whose link imports @key and not FieldSet, its type under the name the graph sees.',
    'On graphitron_directive''s terms, at the argument grain, which is what the editor''s argument checks read.'),
   ('graphitron_type_federation', 'expanded-type', 'graphitron',
-   'One of the sets graphitron_type is the union of: a type a graph''s federation link brings in.',
+   'A type the generator works with that a graph''s federation link brings in: the FEDERATION subtype of graphitron_type, one row per such type name in the graph.',
    'For example federation__FieldSet, the scalar @key''s fields: argument takes, in a graph whose link does not import FieldSet.',
-   'The composed schema holds the types the link brings in, and a reader asking what a federation argument''s type is asks graphitron_type like any other. Written after the link''s imports, a name an author or the mint already holds staying theirs.'),
+   'The FEDERATION slice of graphitron_type, on graphitron_type_authored''s terms. The composed schema holds the types the link brings in, and a reader asking what a federation argument''s type is asks graphitron_type like any other. Staged by federation-vocabulary after the link''s imports, a name graphitron_type_authored or graphitron_type_minted already holds staying theirs, and that stage deletes and merges this slice and no other.'),
   ('graphitron_type', 'expanded-type', 'graphitron',
    'Every type the generator works with, the author''s and the ones macro expansion minted, under one key: one row per type name in the graph.',
    'For example a Connection type the connection macro minted sits here beside the type whose field carried the macro. Total from federation-vocabulary on, the stage adding the last population, so a consumer from there joins this rather than left-joining it.',
    'The type grain of the emitted population, as a table where it was a view. Two things follow from being a table and neither is available to a union: a relation about a minted type can key here, and a reader can be given an index. The payload is carried rather than joined from graphql_type because a minted type has no row there, so the join would be a left join whose null arm is the whole reason this relation exists. What it does not carry is the declaration site, that being a fact only the transcription can assert. The supertype every type-grained relation keys into by type and kind: a table is a type, and a node is a table.'),
   ('graphitron_type_authored', 'expanded-type', 'graphitron',
-   'One of the two sets graphitron_type is the union of: a type an author declared, carried across whole.',
-   'For example type Film { title: String } is the row Film here, with the kind and docstring the author wrote.',
-   'Named rather than left as an arm of the anchor''s writer, where it was one half of a union whose admission lived in a Java predicate. It excludes nothing, and that absence is the minting rule showing through: no arm of the type mint replaces, so an author''s declaration always survives, and an exclusion that excludes nothing would read as though something could.'),
+   'A type the generator works with that an author declared: the AUTHORED subtype of graphitron_type, one row per such type name in the graph.',
+   'For example type Film { title: String } is the row Film here, its kind and docstring on graphitron_type.',
+   'The AUTHORED slice of graphitron_type as a relation of its own, so the supertype carries what the three origins have in common and each origin is a relation a reader names and keys into rather than a filter on a column. It holds only what is its own, which is nothing beyond the key: the kind and the docstring, the author''s with its file''s note appended, are common to every type and sit on graphitron_type. Staged by macro-expansion beside the minted slice, the supertype derived from the two, and deleted with its type by the cascade. It excludes nothing, and that absence is the minting rule showing through: no arm of the type mint replaces, so an author''s declaration always survives.'),
   ('graphitron_type_minted_candidate', 'minted-type-candidate', 'graphitron',
    'One type one arm of the type mint states for one carrier, before any disagreement between the arms is resolved.',
    'For example connectionName: "PageInfo" on films: [Film!]! @asConnection is two PageInfo rows at Query.films, the CONNECTION arm''s and the PAGE_INFO arm''s, whose descriptions disagree, so graphitron_minted_conflict holds PageInfo and graphitron_type_minted does not.',
@@ -17715,9 +17726,9 @@ INSERT INTO meta_relation VALUES
    'For example a carrier whose author already wrote first is one row here and none in graphitron_argument_minted.',
    'On graphitron_type_minted_candidate''s terms, keyed by the argument''s coordinate with no carrier or arm beside it: each arm adds its own argument to its own carrier, so the coordinate names both.'),
   ('graphitron_type_minted', 'expanded-type', 'graphitron',
-   'One of the two sets graphitron_type is the union of: a type macro expansion adds, filling a name no author took.',
+   'A type the generator works with that macro expansion adds, filling a name no author took: the MINTED subtype of graphitron_type, one row per such type name in the graph.',
    'For example QueryFilmsConnection where the author wrote only films: [Film!]! @asConnection.',
-   'The complement of graphitron_type_authored, and disjoint from it by the same constraint: a mint fills a name nobody took, so no coordinate is in both. Distinct because shared machinery is stated whole by every carrier that wants it, the rows differing in nothing but which carrier wrote them. A coordinate the applications disagree about is in neither set, graphitron_minted_conflict holding the reason.'),
+   'The MINTED slice of graphitron_type, on graphitron_type_authored''s terms and disjoint from it by the same constraint: a mint fills a name nobody took, so no name is in both. Distinct because shared machinery is stated whole by every carrier that wants it, the rows differing in nothing but which carrier wrote them. A name the applications disagree about is in neither slice, graphitron_minted_conflict holding the reason.'),
   ('graphitron_field_authored', 'expanded-field', 'graphitron',
    'One of the two sets graphitron_field is the union of: a field an author declared that no expansion rewrote, carried across whole.',
    'For example the title in type Film { title: String }, where films: [Film!]! @asConnection is not here, the expansion having restated it.',

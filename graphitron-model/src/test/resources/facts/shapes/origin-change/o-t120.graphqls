@@ -1,0 +1,12 @@
+# The third reading: the author drops the scalar again, so the name is the link's once more.
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+type Film @table(name: "film") {
+    filmId: Int!   @field(name: "film_id")
+    title:  String @field(name: "title")
+}
+
+extend type Query {
+    filmsPicked: [Film!]! @defaultOrder(fields: [{name: "title"}])
+}

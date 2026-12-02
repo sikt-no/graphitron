@@ -1,0 +1,88 @@
+# origin-change, read in steps: a name changes owner between readings. The second reading's author
+# declares a scalar the federation link held, which macro expansion deletes from the federation
+# slice before merging its own: the one row of another owner's slice it deletes, since a name the
+# author or the mint holds stays theirs. The same reading drops a sort enum and its order input, so
+# their types go while the orderings the last reading wrote still key into them, and those go with
+# them by cascade. The third reading gives the name back to the link. Each @withFacts writes the
+# files of one reading, the clock moving between readings, and the claims after it check what that
+# reading left.
+
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/origin-change/o-t0", as: "origin-change.o"}])
+
+extend schema @expectEquals(relation: "graphitron_type", where: """
+  type_name IN ('federation__FieldSet', 'FilmSort', 'FilmOrderBy')
+  """, rows: """
+  type_name,            kind,         origin
+  federation__FieldSet, SCALAR,       FEDERATION
+  FilmSort,             ENUM,         AUTHORED
+  FilmOrderBy,          INPUT_OBJECT, AUTHORED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_type_federation",
+    where: "type_name = 'federation__FieldSet'", rows: """
+  type_name
+  federation__FieldSet
+  """)
+
+extend schema @expectEquals(relation: "graphitron_sort_enum", rows: """
+  type_name
+  FilmSort
+  """)
+
+extend schema @expectEquals(relation: "graphitron_order_input", rows: """
+  type_name,   sort_field_name, direction_field_name
+  FilmOrderBy, field,           direction
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/origin-change/o-t60", as: "origin-change.o"}])
+
+# The author holds the name now: the federation row went, and the element updated in place.
+extend schema @expectEquals(relation: "graphitron_type", where: """
+  type_name IN ('federation__FieldSet', 'FilmSort', 'FilmOrderBy')
+  """, rows: """
+  type_name,            kind,   origin
+  federation__FieldSet, SCALAR, AUTHORED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_element",
+    where: "coordinate = 'federation__FieldSet'", rows: """
+  coordinate,           element_kind, origin
+  federation__FieldSet, NAMED_TYPE,   AUTHORED
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_type_federation", rows: """
+  type_name
+  federation__FieldSet
+  """)
+
+extend schema @assertContains(relation: "graphitron_type_authored", rows: """
+  type_name
+  federation__FieldSet
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_sort_enum")
+
+extend schema @assertEmpty(relation: "graphitron_order_input")
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/origin-change/o-t120", as: "origin-change.o"}])
+
+# The author dropped it, so macro expansion deletes it from its own slice and the link writes it
+# again.
+extend schema @expectEquals(relation: "graphitron_type", where: "type_name = 'federation__FieldSet'",
+    rows: """
+  type_name,            kind,   origin
+  federation__FieldSet, SCALAR, FEDERATION
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_type_authored", rows: """
+  type_name
+  federation__FieldSet
+  """)

@@ -351,10 +351,10 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_type", Arm.DERIVED);
         registrations.put("graphitron_field", Arm.DERIVED);
         registrations.put("graphitron_argument", Arm.DERIVED);
-        // The named sets the four above are the unions of. Derived for the reason their targets
-        // are, and covered by the same claim: a set is a view, so a producer cannot fill one
-        // without filling what it feeds.
-        registrations.put("graphitron_element_authored", Arm.DERIVED);
+        // The named sets the four above are staged from. Derived for the reason their targets
+        // are, and covered by the same claim: the field and argument sets are views, and the type
+        // level's are its per-origin subtype tables, staged with the supertype they key into, so a
+        // producer cannot fill one without filling what it feeds.
         registrations.put("graphitron_type_authored", Arm.DERIVED);
         registrations.put("graphitron_type_minted", Arm.DERIVED);
         registrations.put("graphitron_field_authored", Arm.DERIVED);

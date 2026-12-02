@@ -1,0 +1,15 @@
+# The second reading: the author declares the scalar the link held, and drops the sort enum and its
+# input with the argument that picked them.
+
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+scalar federation__FieldSet
+
+type Film @table(name: "film") {
+    filmId: Int!   @field(name: "film_id")
+    title:  String @field(name: "title")
+}
+
+extend type Query {
+    filmsPicked: [Film!]! @defaultOrder(fields: [{name: "title"}])
+}

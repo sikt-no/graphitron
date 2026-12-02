@@ -186,24 +186,55 @@ public final class RuleText {
 
     /**
      * Writes the rows {@code rule} yields into {@code target} through a stage table, so a row the
-     * reading states again unchanged is not written at all. The rule's rows go into the session's own
-     * {@code stage_<target>}, emptied first; the target's rows in the graph {@code parameters} binds
-     * first, among those {@code only} admits, that the stage lacks by {@code key} are deleted; and the
-     * stage is merged in, a row updated only where a column outside {@code key} differs and inserted
-     * where it is new. {@code columns} are the target's, which carry no mark, in the rule's select
-     * list's order; {@code parameters} bind {@code ?1} and on as {@link #write} binds them.
+     * reading states again unchanged is not written at all: {@link #fill} stages the rule's rows,
+     * {@link #prune} deletes the target's rows in the graph {@code parameters} binds first, among
+     * those {@code only} admits, that the stage lacks by {@code key}, and {@link #merge} merges the
+     * stage in. {@code columns} are the target's, which carry no mark, in the rule's select list's
+     * order; {@code parameters} bind {@code ?1} and on as {@link #write} binds them.
      *
-     * <p>The stage table is created {@code LOCAL TEMPORARY}, so no other session sees it, {@code NOT
-     * PERSISTENT}, so its rows never reach the store's file, and {@code TRANSACTIONAL}, so creating it
-     * commits nothing of the gatherer's open transaction; it is created where the session has none and
-     * never dropped, since dropping a table empties every session's statement cache. It is emptied
-     * with {@code DELETE}, since {@code TRUNCATE} would commit.
+     * <p>The one-relation case. A supertype with subtypes keyed into it calls the three apart, every
+     * level filled first, then pruned leaf to root, then merged root to leaf.
      *
      * @return the rows deleted, updated and inserted
      */
     public static int stage(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                             List<? extends Field<?>> columns, org.jooq.Condition only, String gatherer,
                             String stage, String rule, Object... parameters) {
+        fill(dsl, target, key, columns, gatherer, stage, rule, parameters);
+        String graph = (String) parameters[0];
+        return prune(dsl, target, key, only, graph) + merge(dsl, target, key, key, columns, graph);
+    }
+
+    /**
+     * The session's stage table for {@code target}, {@code stage_<target>}, by name: what
+     * {@link #fill} writes and {@link #prune} and {@link #merge} read, and what a stage deriving one
+     * stage table from another selects from.
+     */
+    public static org.jooq.Table<org.jooq.Record> staged(org.jooq.Table<?> target) {
+        return DSL.table(DSL.name(STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT)));
+    }
+
+    /**
+     * Stages the rows {@code rule} yields for {@code target}: its stage table, created where the
+     * session has none, emptied, and filled from the rule's text. {@code columns} name the stage's
+     * columns, typed as the fields given, in the rule's select list's order, and {@code key} its
+     * primary key; they may be wider than the target's, a stage table carrying everything the levels
+     * derived from it need. {@code parameters} bind {@code ?1} and on as {@link #write} binds them.
+     *
+     * <p>The stage table is created {@code LOCAL TEMPORARY}, so no other session sees it, {@code NOT
+     * PERSISTENT}, so its rows never reach the store's file, and {@code TRANSACTIONAL}, so creating it
+     * commits nothing of the gatherer's open transaction; it is never dropped, since dropping a table
+     * empties every session's statement cache. It is emptied with {@code DELETE}, since
+     * {@code TRUNCATE} would commit. Two stages staging for one target share the table by its name,
+     * so they declare the same columns.
+     *
+     * @return the rows staged
+     * @throws IllegalStateException where an arm of the rule names no {@code ?1}, or where the store
+     *         checks rule shapes and the rule's output columns are not {@code columns}
+     */
+    public static int fill(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                           List<? extends Field<?>> columns, String gatherer, String stage, String rule,
+                           Object... parameters) {
         String path = gatherer + "/" + stage + "/" + rule;
         String text = templated(filtered(path, of(gatherer, stage, rule)));
         QueryPart[] values = new QueryPart[parameters.length];
@@ -214,6 +245,74 @@ public final class RuleText {
                 && VERIFIED.add(path + " " + names(columns))) {
             verify(dsl, path, text, columns, values);
         }
+        String staged = open(dsl, target, key, columns);
+        return dsl.query("insert into " + staged + " (" + quoted(dsl, columns) + ")\n" + text, values).execute();
+    }
+
+    /**
+     * {@link #fill(DSLContext, org.jooq.Table, List, List, String, String, String, Object...)} from
+     * {@code rows} rather than a rule: a supertype's stage derived from its subtypes' staged rows,
+     * which hold only this reading's graph, or a level whose rows a stage composes itself.
+     *
+     * @return the rows staged
+     */
+    public static int fill(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                           List<? extends Field<?>> columns, org.jooq.Select<?> rows) {
+        String staged = open(dsl, target, key, columns);
+        return dsl.query("insert into " + staged + " (" + quoted(dsl, columns) + ")\n{0}", rows).execute();
+    }
+
+    /**
+     * Deletes the rows of {@code target} in {@code graph}, among those {@code only} admits, that no row
+     * of its stage table matches on {@code identity}: the rows of this owner's slice the reading no
+     * longer states. {@code identity} is the key, or the key and the columns a row cannot change in
+     * place, so a row whose kind changed is deleted here, its dependents with it, and inserted again by
+     * {@link #merge}.
+     *
+     * @return the rows deleted
+     */
+    public static int prune(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> identity,
+                            org.jooq.Condition only, String graph) {
+        return dsl.deleteFrom(target)
+            .where(target.field("GRAPH_NAME", String.class).eq(graph), only)
+            .andNotExists(DSL.selectOne().from(staged(target).as("s")).where(sameRow(identity, target, "s")))
+            .execute();
+    }
+
+    /**
+     * Merges {@code target}'s stage table into it on {@code key}, within {@code graph}: a staged row
+     * the target lacks is inserted, and one it holds is updated only where a column outside
+     * {@code identity} differs, so a row the reading states again unchanged is not written. A
+     * column in {@code identity} is never updated, {@link #prune} having deleted the row where it
+     * changed. {@code columns} are the target's, by name, a subset of the stage's.
+     *
+     * @return the rows updated and inserted
+     */
+    public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                            List<? extends Field<?>> identity, List<? extends Field<?>> columns, String graph) {
+        String staged = dsl.render(DSL.name(STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT)));
+        String table = dsl.render(target);
+        String graphName = dsl.render(DSL.name("GRAPH_NAME"));
+        String keyed = key.stream()
+            .map(k -> "s." + dsl.render(DSL.name(k.getName())) + " = t." + dsl.render(DSL.name(k.getName())))
+            .collect(Collectors.joining(" and "));
+        var rest = columns.stream().filter(c -> !identity.contains(c)).toList();
+        String update = rest.isEmpty() ? "" : " when matched and ("
+            + rest.stream().map(c -> "t." + dsl.render(DSL.name(c.getName())) + " is distinct from s."
+                + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(" or "))
+            + ") then update set "
+            + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s." + dsl.render(DSL.name(c.getName())))
+                .collect(Collectors.joining(", "));
+        return dsl.query("merge into " + table + " t using " + staged + " s on (t." + graphName + " = {0} and "
+                + keyed + ")" + update + " when not matched then insert (" + quoted(dsl, columns) + ") values ("
+                + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
+                + ")",
+            DSL.val(graph)).execute();
+    }
+
+    /** The stage table for {@code target}, created where the session has none, and emptied. */
+    private static String open(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                               List<? extends Field<?>> columns) {
         String name = STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT);
         String staged = dsl.render(DSL.name(name));
         // The key named, since a name the database picks may be one a store relation's key holds.
@@ -224,28 +323,7 @@ public final class RuleText {
             + ", constraint " + dsl.render(DSL.name(name + "_PK")) + " primary key (" + quoted(dsl, key) + "))"
             + " not persistent transactional");
         dsl.execute("delete from " + staged);
-        dsl.query("insert into " + staged + " (" + quoted(dsl, columns) + ")\n" + text, values).execute();
-        String table = dsl.render(target);
-        String graph = dsl.render(DSL.name("GRAPH_NAME"));
-        String keyed = key.stream()
-            .map(k -> "s." + dsl.render(DSL.name(k.getName())) + " = t." + dsl.render(DSL.name(k.getName())))
-            .collect(Collectors.joining(" and "));
-        int changed = dsl.query("delete from " + table + " t where t." + graph + " = {0} and {1}"
-                + " and not exists (select 1 from " + staged + " s where " + keyed + ")",
-            DSL.val(parameters[0]), only).execute();
-        var rest = columns.stream().filter(c -> !key.contains(c)).toList();
-        String update = rest.isEmpty() ? "" : " when matched and ("
-            + rest.stream().map(c -> "t." + dsl.render(DSL.name(c.getName())) + " is distinct from s."
-                + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(" or "))
-            + ") then update set "
-            + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s." + dsl.render(DSL.name(c.getName())))
-                .collect(Collectors.joining(", "));
-        changed += dsl.query("merge into " + table + " t using " + staged + " s on (t." + graph + " = {0} and "
-                + keyed + ")" + update + " when not matched then insert (" + quoted(dsl, columns) + ") values ("
-                + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
-                + ")",
-            DSL.val(parameters[0])).execute();
-        return changed;
+        return staged;
     }
 
     /**

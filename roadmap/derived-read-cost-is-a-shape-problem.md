@@ -1539,8 +1539,6 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
   `touched_at`; every reader of its mark reads it whole in the same change. The measurements live in
   R1131's step for it. Relations move a group at a time; `graphitron_directive_argument`, a cheap
   leaf, moved first and proved the mechanism:
-  * **The element family is staged** `open`. `graphitron_element` and its subtypes, the supertype
-    derived from the staged subtypes as fact-model.adoc orders it.
   * **The occurrence family is staged** `open`. The per-depth writers, with their readers' mark
     filters, about 30 sites.
 

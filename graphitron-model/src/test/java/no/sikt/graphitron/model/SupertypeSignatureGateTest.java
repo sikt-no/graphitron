@@ -92,10 +92,14 @@ class SupertypeSignatureGateTest {
      * measures.
      *
      * <p>Two rows are neither a supertype owed nor a reference list, and both come from the element
-     * family the generator emits. {@code graphitron_element} and {@code graphql_element} carry one
-     * column apiece and it is the same column, because the second is the first's population widened
-     * by what macro expansion minted: two populations of one shape, which is the whole point of the
-     * pair, where a supertype over them would say an element exists in one graph twice.
+     * family the generator emits. {@code graphitron_element} and {@code graphql_element} shared one
+     * column until the first gained its origin, which the second has no use for, holding one
+     * population only. The type level's subtypes per origin each carry their pinned origin and
+     * nothing else beside the key, as {@code graphitron_directive_application} carries the origin
+     * of the population that answered and nothing else beside its key and its provenance: one word
+     * in common, and not one fact. The subtypes' supertype is written, {@code graphitron_type},
+     * which each references by its whole payload; the directive application's origin is its own
+     * vocabulary, so the four group here and no supertype is owed.
      * {@code graphitron_field} and {@code graphitron_argument} share a payload for a reason the
      * specification already gives: a field and a field argument both carry a type expression, its
      * four decomposed wrappers, a default and a description, and the specification declares no
@@ -232,7 +236,10 @@ class SupertypeSignatureGateTest {
         // by the graph that configures it rather than by a constraint, an index or a key position.
         Set.of("sql_constraint_column", "sql_index_column", "sql_node_key_column",
                "sql_node_legacy_key_column", "graphitron_tenant_column"),
-        Set.of("graphitron_element", "graphql_element"),
+        // The type subtypes per origin and the directive application, sharing the one column
+        // origin by name and not by meaning; see above.
+        Set.of("graphitron_directive_application", "graphitron_type_authored",
+               "graphitron_type_federation", "graphitron_type_minted"),
 
         // The rest of this roster is the decode migration, and it reads as one thing rather than
         // as eleven. A position-keyed entry relation and the coordinate-keyed relation it will be

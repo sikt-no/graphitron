@@ -14,13 +14,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_DEFINITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_FEDERATION;
-import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
+import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.noCondition;
-import static org.jooq.impl.DSL.notExists;
-import static org.jooq.impl.DSL.select;
-import static org.jooq.impl.DSL.selectOne;
-import static org.jooq.impl.DSL.val;
 
 /**
  * The writer of the graph's composed vocabulary: the federation definitions its link brings in under
@@ -29,11 +26,14 @@ import static org.jooq.impl.DSL.val;
  *
  * <p>The last step of the graphitron-ast anchor, after the link's imports, since what a definition
  * is called depends on them and the imports on what the mint applied. Every graph gets its directives,
- * a graph with no link its written ones alone. The arguments are staged, written only where they
- * changed; the rest are marked and swept per graph on the reading's instant.
- * The federation types are elements like any other, of origin {@code FEDERATION} in
- * {@code graphitron_type}: this step marks and sweeps them, and {@link MacroExpansion}'s sweep
- * leaves them be. A name an author or the mint holds stays theirs.
+ * a graph with no link its written ones alone. The arguments and the types are staged, written only
+ * where they changed; the definitions and the directives are marked and swept per graph on the
+ * reading's instant. The federation types are elements like any other, of origin {@code FEDERATION}
+ * in {@code graphitron_element} and {@code graphitron_type}, with a subtype of their own,
+ * {@code graphitron_type_federation}: this step stages, deletes and merges that slice, and
+ * {@link MacroExpansion} its own. A name an author or the mint holds stays theirs: this step leaves
+ * it out, and where an author has just declared one this slice held, the expansion's stage, running
+ * first, has already deleted the federation row it replaces.
  */
 final class FederationVocabulary {
 
@@ -43,7 +43,7 @@ final class FederationVocabulary {
         definitions(dsl, graph, touchedAt);
         directives(dsl, graph, touchedAt);
         arguments(dsl, graph);
-        types(dsl, graph, touchedAt);
+        types(dsl, graph);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.FEDERATION_VOCABULARY);
     }
 
@@ -83,48 +83,62 @@ final class FederationVocabulary {
             noCondition(), "graphitron", "federation-vocabulary", "graphitron_directive_argument_rule", graph);
     }
 
-    private static void types(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var f = GRAPHITRON_TYPE_FEDERATION;
-        var e = GRAPHITRON_ELEMENT;
+    private static final List<Field<?>> TYPE_KEY = List.of(GRAPHITRON_TYPE.GRAPH_NAME, GRAPHITRON_TYPE.TYPE_NAME);
+
+    /**
+     * What a type is beyond its name, on {@link MacroExpansion}'s terms: a changed kind is a delete
+     * and an insert.
+     */
+    private static final List<Field<?>> TYPE_IDENTITY = List.of(GRAPHITRON_TYPE.GRAPH_NAME,
+        GRAPHITRON_TYPE.TYPE_NAME, GRAPHITRON_TYPE.KIND, GRAPHITRON_TYPE.ORIGIN);
+
+    /** The type stage's columns, {@link MacroExpansion}'s the same: the two share the stage table. */
+    private static final List<Field<?>> TYPE_COLUMNS = List.of(GRAPHITRON_TYPE.GRAPH_NAME,
+        GRAPHITRON_TYPE.TYPE_NAME, GRAPHITRON_TYPE.ORIGIN, GRAPHITRON_TYPE.KIND, GRAPHITRON_TYPE.DESCRIPTION);
+
+    private static final List<Field<?>> ELEMENT_KEY =
+        List.of(GRAPHITRON_ELEMENT.GRAPH_NAME, GRAPHITRON_ELEMENT.COORDINATE);
+
+    /** The element stage's columns, {@link MacroExpansion}'s the same: the two share the stage table. */
+    private static final List<Field<?>> ELEMENT_COLUMNS = List.of(GRAPHITRON_ELEMENT.GRAPH_NAME,
+        GRAPHITRON_ELEMENT.COORDINATE, GRAPHITRON_ELEMENT.ELEMENT_KIND, GRAPHITRON_ELEMENT.ORIGIN);
+
+    private static final List<Field<?>> FEDERATION_KEY =
+        List.of(GRAPHITRON_TYPE_FEDERATION.GRAPH_NAME, GRAPHITRON_TYPE_FEDERATION.TYPE_NAME);
+
+    private static final List<Field<?>> FEDERATION_COLUMNS = List.of(GRAPHITRON_TYPE_FEDERATION.GRAPH_NAME,
+        GRAPHITRON_TYPE_FEDERATION.TYPE_NAME, GRAPHITRON_TYPE_FEDERATION.ORIGIN);
+
+    /**
+     * The federation types, the element family's {@code FEDERATION} slice, staged subtypes first: the
+     * rule's rows into {@code graphitron_type_federation}'s stage, a name an author or the mint holds
+     * left out, the type and element stages derived from them; then this slice's stale types and
+     * elements deleted, a type's subtype going with it by the cascade, and the stages merged root to
+     * leaf. Nothing outside the slice is read for deletion or written.
+     */
+    private static void types(DSLContext dsl, String graph) {
         var t = GRAPHITRON_TYPE;
-        // A federation type this stage wrote before takes this reading's mark; a name the author or
-        // a macro holds stays theirs.
-        var owned = GRAPHITRON_TYPE.as("owned");
-        dsl.update(e)
-            .set(e.TOUCHED_AT, touchedAt)
-            .where(e.GRAPH_NAME.eq(graph))
-            .and(exists(selectOne().from(f)
-                .where(f.GRAPH_NAME.eq(e.GRAPH_NAME), f.COORDINATE.eq(e.COORDINATE))))
-            .and(exists(selectOne().from(owned)
-                .where(owned.GRAPH_NAME.eq(e.GRAPH_NAME), owned.COORDINATE.eq(e.COORDINATE),
-                    owned.ORIGIN.eq("FEDERATION"))))
-            .execute();
-        dsl.insertInto(e)
-            .columns(e.GRAPH_NAME, e.COORDINATE, e.ELEMENT_KIND, e.TOUCHED_AT)
-            .select(dsl.select(f.GRAPH_NAME, f.COORDINATE, inline("NAMED_TYPE"), val(touchedAt, e.TOUCHED_AT))
-                .from(f)
-                .where(f.GRAPH_NAME.eq(graph))
-                .and(notExists(selectOne().from(e)
-                    .where(e.GRAPH_NAME.eq(f.GRAPH_NAME)).and(e.COORDINATE.eq(f.COORDINATE)))))
-            .execute();
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.KIND, t.ORIGIN, t.DESCRIPTION)
-            .select(dsl.select(f.GRAPH_NAME, f.TYPE_NAME, f.KIND, inline("FEDERATION"),
-                    f.DESCRIPTION)
-                .from(f)
-                .where(f.GRAPH_NAME.eq(graph))
-                .and(notExists(selectOne().from(t)
-                    .where(t.GRAPH_NAME.eq(f.GRAPH_NAME)).and(t.TYPE_NAME.eq(f.TYPE_NAME)))))
-            .execute();
-        // The federation types this reading no longer imports, type before element.
-        var stale = dsl.select(t.COORDINATE)
-            .from(t)
-            .join(e).on(e.GRAPH_NAME.eq(t.GRAPH_NAME), e.COORDINATE.eq(t.COORDINATE))
-            .where(t.GRAPH_NAME.eq(graph), t.ORIGIN.eq("FEDERATION"), e.TOUCHED_AT.ne(touchedAt))
-            .fetchSet(t.COORDINATE);
-        if (!stale.isEmpty()) {
-            dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.COORDINATE.in(stale)).execute();
-            dsl.deleteFrom(e).where(e.GRAPH_NAME.eq(graph)).and(e.COORDINATE.in(stale)).execute();
-        }
+        var e = GRAPHITRON_ELEMENT;
+        RuleText.fill(dsl, GRAPHITRON_TYPE_FEDERATION, TYPE_KEY, TYPE_COLUMNS, "graphitron",
+            "federation-vocabulary", "graphitron_type_federation_rule", graph);
+        RuleText.fill(dsl, t, TYPE_KEY, TYPE_COLUMNS, dsl
+            .select(at(t.GRAPH_NAME), at(t.TYPE_NAME), at(t.ORIGIN), at(t.KIND), at(t.DESCRIPTION))
+            .from(RuleText.staged(GRAPHITRON_TYPE_FEDERATION).as("f")));
+        RuleText.fill(dsl, e, ELEMENT_KEY, ELEMENT_COLUMNS, dsl
+            .select(at(t.GRAPH_NAME), at(t.TYPE_NAME), inline("NAMED_TYPE"), at(t.ORIGIN))
+            .from(RuleText.staged(GRAPHITRON_TYPE_FEDERATION).as("f")));
+        RuleText.prune(dsl, t, TYPE_IDENTITY, t.ORIGIN.eq(FEDERATION), graph);
+        RuleText.prune(dsl, e, ELEMENT_KEY, e.ORIGIN.eq(FEDERATION), graph);
+        RuleText.merge(dsl, e, ELEMENT_KEY, ELEMENT_KEY, ELEMENT_COLUMNS, graph);
+        RuleText.merge(dsl, t, TYPE_KEY, TYPE_IDENTITY, TYPE_COLUMNS, graph);
+        RuleText.merge(dsl, GRAPHITRON_TYPE_FEDERATION, FEDERATION_KEY, FEDERATION_COLUMNS, FEDERATION_COLUMNS,
+            graph);
+    }
+
+    private static final String FEDERATION = "FEDERATION";
+
+    /** {@code column} of the federation stage read under the alias {@code f}, by name. */
+    private static <T> Field<T> at(Field<T> column) {
+        return field(name("f", column.getName()), column.getDataType());
     }
 }

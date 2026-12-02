@@ -37,7 +37,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_M
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT_MINTED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_AUTHORED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_BINDING_ENTRY;
@@ -67,6 +66,7 @@ import static org.jooq.impl.DSL.count;
 import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.inline;
+import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.select;
@@ -87,7 +87,7 @@ import static org.jooq.impl.DSL.when;
  * into, a table being a type and a node a table, so it is written before any of them. A type whose
  * kind changed is a stale row, deleted with what hangs off it before it is written again, never
  * rewritten in place under rows that hold its old kind. The federation vocabulary's types join the
- * supertype later, written and swept by their own stage.
+ * supertype later, of their own origin, staged and merged by their own stage.
  *
  * <p>A phase rather than a stage beside the expansion, on the shape the other gatherers already
  * have: each transcribes, then anchors what it transcribed, the anchoring living in a class of its
@@ -96,11 +96,13 @@ import static org.jooq.impl.DSL.when;
  * emitted population exists because expansion adds coordinates no document declares, and without
  * the mint these relations would be a copy of the {@code graphql_} anchors under another name.
  *
- * <p>The anchor is the union of named sets, one view per population, so what a set holds and what
- * admits it are readable without reading the others. It also owns its own lifetime: every row
- * carries the reading that wrote it, and the phase ends by dropping this graph's coordinates
- * carrying any other instant, children first. A relation whose lifetime is a property of whatever
- * pass runs around it cannot move to another pass.
+ * <p>The element family is staged from named sets, one per population, so what a set holds and what
+ * admits it are readable without reading the others. It also owns its own lifetime, in its own
+ * slice of origins: each level is staged, the supertypes derived from the staged levels, the rows
+ * the stages lack deleted leaf to root, and the stages merged root to leaf, so an unchanged
+ * recapture writes no row of the family; see {@link #derive}'s schema step. The relations around it
+ * still carry the reading that wrote them and are swept of any other instant. A relation whose
+ * lifetime is a property of whatever pass runs around it cannot move to another pass.
  */
 public final class MacroExpansion {
 
@@ -170,14 +172,8 @@ public final class MacroExpansion {
             GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.DEFAULT_VALUE_SDL);
         // Then the conflicts, because every arm below withholds what this finds.
         conflicts(dsl, graphName, touchedAt);
-        elements(dsl, graphName, touchedAt);
-        changedKinds(dsl, graphName);
-        types(dsl, graphName);
-        fields(dsl, graphName);
-        arguments(dsl, graphName);
-        enumValues(dsl, graphName);
-        sweep(dsl, graphName, touchedAt);
-        // After the sweep, so the sets join only the coordinates this reading kept.
+        schema(dsl, graphName);
+        // After the schema, so the sets join only the coordinates this reading kept.
         federation(dsl, graphName, touchedAt);
         // The members of each union and interface, the class each scalar arrives as and the
         // classes each input type may be handed to, which reads it, then the connection shape,
@@ -242,11 +238,10 @@ public final class MacroExpansion {
     }
 
     /**
-     * The directive grain, on {@link #elements}' terms: three sets, what a document states, what the
-     * configuration applies and what a macro adds, unioned into the anchor and then their arguments
-     * the same way.
+     * The directive grain: three sets, what a document states, what the configuration applies and
+     * what a macro adds, unioned into the anchor and then their arguments the same way.
      *
-     * <p>Marked and swept as the element grains are: every row the reading derives is upserted with
+     * <p>Marked and swept: every row the reading derives is upserted with
      * its instant, then the arguments and the applications carrying another instant go. An
      * application the reading still derives keeps its row, and one removed from a coordinate that
      * still stands leaves.
@@ -327,49 +322,6 @@ public final class MacroExpansion {
     }
 
     /**
-     * Drops the anchors this reading did not rewrite, which are the elements the corpus stopped
-     * emitting.
-     *
-     * <p>Children before the supertype, because the four subtypes key into it and a delete in the
-     * other order would be refused. They need no stamp of their own: a subtype row exists exactly
-     * when its supertype row does, so the supertype's is the whole of the question, and the upserts
-     * above rewrite every row they keep.
-     *
-     * <p>This is the lifecycle the walk's clear used to stand in for: an element this reading
-     * stopped deriving goes here, and its directive applications go with it through their cascade.
-     */
-    private static void sweep(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        // The federation vocabulary's types are its own stage's to mark and sweep.
-        var owned = GRAPHITRON_TYPE.as("owned");
-        var stale = dsl.select(GRAPHITRON_ELEMENT.COORDINATE)
-            .from(GRAPHITRON_ELEMENT)
-            .where(GRAPHITRON_ELEMENT.GRAPH_NAME.eq(graphName))
-            .and(GRAPHITRON_ELEMENT.TOUCHED_AT.ne(touchedAt))
-            .andNotExists(selectOne().from(owned)
-                .where(owned.GRAPH_NAME.eq(GRAPHITRON_ELEMENT.GRAPH_NAME),
-                    owned.COORDINATE.eq(GRAPHITRON_ELEMENT.COORDINATE), owned.ORIGIN.eq("FEDERATION")))
-            .fetchSet(GRAPHITRON_ELEMENT.COORDINATE);
-        if (stale.isEmpty()) {
-            return;
-        }
-        dsl.deleteFrom(GRAPHITRON_ARGUMENT)
-            .where(GRAPHITRON_ARGUMENT.GRAPH_NAME.eq(graphName))
-            .and(GRAPHITRON_ARGUMENT.COORDINATE.in(stale)).execute();
-        dsl.deleteFrom(GRAPHITRON_ENUM_VALUE)
-            .where(GRAPHITRON_ENUM_VALUE.GRAPH_NAME.eq(graphName))
-            .and(GRAPHITRON_ENUM_VALUE.COORDINATE.in(stale)).execute();
-        dsl.deleteFrom(GRAPHITRON_FIELD)
-            .where(GRAPHITRON_FIELD.GRAPH_NAME.eq(graphName))
-            .and(GRAPHITRON_FIELD.COORDINATE.in(stale)).execute();
-        dsl.deleteFrom(GRAPHITRON_TYPE)
-            .where(GRAPHITRON_TYPE.GRAPH_NAME.eq(graphName))
-            .and(GRAPHITRON_TYPE.COORDINATE.in(stale)).execute();
-        dsl.deleteFrom(GRAPHITRON_ELEMENT)
-            .where(GRAPHITRON_ELEMENT.GRAPH_NAME.eq(graphName))
-            .and(GRAPHITRON_ELEMENT.COORDINATE.in(stale)).execute();
-    }
-
-    /**
      * What the federation directives of the minted types are read from, stored rather than left as
      * views: the tags the configuration applies, which application coined each minted type, and the
      * tags and {@code @shareable} each such carrier carries. H2 evaluates a view again for every row
@@ -447,146 +399,249 @@ public final class MacroExpansion {
             GRAPHITRON_MINTED_CONFLICT.ELEMENT_KIND, GRAPHITRON_MINTED_CONFLICT.VARIANTS);
     }
 
-    // ---------------------------------------------------------------- the fills
+    // ---------------------------------------------------------------- the element family
+
+    private static final String AUTHORED = "AUTHORED";
+    private static final String MINTED = "MINTED";
+
+    private static final List<Field<?>> ELEMENT_KEY =
+        List.of(GRAPHITRON_ELEMENT.GRAPH_NAME, GRAPHITRON_ELEMENT.COORDINATE);
+
+    /** The element stage's columns, federation-vocabulary's the same: the two share the stage table. */
+    private static final List<Field<?>> ELEMENT_COLUMNS = List.of(GRAPHITRON_ELEMENT.GRAPH_NAME,
+        GRAPHITRON_ELEMENT.COORDINATE, GRAPHITRON_ELEMENT.ELEMENT_KIND, GRAPHITRON_ELEMENT.ORIGIN);
+
+    private static final List<Field<?>> TYPE_KEY = List.of(GRAPHITRON_TYPE.GRAPH_NAME, GRAPHITRON_TYPE.TYPE_NAME);
 
     /**
-     * The anchor is the union of its sets, and nothing else.
-     *
-     * <p>Each set is a view naming what it contains, so what a population holds and what admits it
-     * are readable without reading the other three. The minted ones are the type, field and argument
-     * sets, read at their coordinates with the kind each stands for; a rewritten carrier is the one
-     * minted field the authored set holds instead. This was four arms of one statement with two
-     * precedence rules interleaved through them, and the legality of each arm lived in Java
-     * predicates rather than anywhere a reader of the schema could find it.
-     *
-     * <p>{@code UNION ALL} rather than {@code UNION}: the sets are disjoint by construction, every
-     * minted set excluding the coordinates the transcription anchors, which is the whole of what
-     * the authored set holds, and no two minted sets sharing a coordinate grammar. Deduplicating
-     * across them would pay on every capture for a question each view has already settled.
-     *
-     * <p>What is left here is the instant and the upsert. A coordinate already anchored takes this
-     * reading's stamp and provenance, a new one is inserted beside it, and {@link #sweep} removes
-     * what this reading did not write.
-     *
-     * <p>Each arm names its own view's columns rather than looking them up by string. One helper
-     * taking a table would have been shorter; it would also return null for a column whose name it
-     * got wrong, and produce a union that compiles and is silently missing a set.
+     * What a type is beyond its name: a type whose kind or origin changed is deleted, with what hangs
+     * off it, and written afresh, never rewritten in place under rows that hold its old kind. A table
+     * or a node keyed to the old kind goes by the cascade, and a subtype keyed to the old origin with
+     * it.
      */
-    private static void elements(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        var authored = GRAPHITRON_ELEMENT_AUTHORED;
-        var mintedType = GRAPHITRON_TYPE_MINTED;
-        var mintedField = GRAPHITRON_FIELD_MINTED;
-        var mintedArgument = GRAPHITRON_ARGUMENT_MINTED;
-        dsl.insertInto(GRAPHITRON_ELEMENT)
-            .columns(GRAPHITRON_ELEMENT.GRAPH_NAME, GRAPHITRON_ELEMENT.COORDINATE,
-                GRAPHITRON_ELEMENT.ELEMENT_KIND, GRAPHITRON_ELEMENT.TOUCHED_AT)
-            .select(dsl
-                .select(authored.GRAPH_NAME, authored.COORDINATE, authored.ELEMENT_KIND,
-                    val(touchedAt))
-                .from(authored)
-                .where(authored.GRAPH_NAME.eq(graphName))
-                .unionAll(dsl
-                    .select(mintedType.GRAPH_NAME, mintedType.COORDINATE,
-                        inline("NAMED_TYPE"), val(touchedAt))
-                    .from(mintedType)
-                    .where(mintedType.GRAPH_NAME.eq(graphName)))
-                // A rewritten carrier is an authored element and a minted field at once: the
-                // transcription already anchors its coordinate, so the authored set holds it.
-                .unionAll(dsl
-                    .select(mintedField.GRAPH_NAME, mintedField.COORDINATE,
-                        inline("FIELD"), val(touchedAt))
-                    .from(mintedField)
-                    .where(mintedField.GRAPH_NAME.eq(graphName))
-                    .and(mintedField.REWRITE.isFalse()))
-                .unionAll(dsl
-                    .select(mintedArgument.GRAPH_NAME, mintedArgument.COORDINATE,
-                        inline("FIELD_ARGUMENT"), val(touchedAt))
-                    .from(mintedArgument)
-                    .where(mintedArgument.GRAPH_NAME.eq(graphName))))
-            .onDuplicateKeyUpdate()
-            .set(GRAPHITRON_ELEMENT.ELEMENT_KIND, excluded(GRAPHITRON_ELEMENT.ELEMENT_KIND))
-            .set(GRAPHITRON_ELEMENT.TOUCHED_AT, excluded(GRAPHITRON_ELEMENT.TOUCHED_AT))
-            .execute();
-    }
+    private static final List<Field<?>> TYPE_IDENTITY = List.of(GRAPHITRON_TYPE.GRAPH_NAME,
+        GRAPHITRON_TYPE.TYPE_NAME, GRAPHITRON_TYPE.KIND, GRAPHITRON_TYPE.ORIGIN);
+
+    /** The type stage's columns, federation-vocabulary's the same: the two share the stage table. */
+    private static final List<Field<?>> TYPE_COLUMNS = List.of(GRAPHITRON_TYPE.GRAPH_NAME,
+        GRAPHITRON_TYPE.TYPE_NAME, GRAPHITRON_TYPE.ORIGIN, GRAPHITRON_TYPE.KIND, GRAPHITRON_TYPE.DESCRIPTION);
+
+    /** The note an authored row's file configures, which the type stage folds into its description. */
+    private static final Field<String> NOTE = field(name("NOTE"), GRAPHITRON_TYPE.DESCRIPTION.getDataType());
+
+    private static final List<Field<?>> TYPE_AUTHORED_STAGE = List.of(GRAPHITRON_TYPE.GRAPH_NAME,
+        GRAPHITRON_TYPE.TYPE_NAME, GRAPHITRON_TYPE.ORIGIN, GRAPHITRON_TYPE.KIND, GRAPHITRON_TYPE.DESCRIPTION,
+        NOTE);
+
+    private static final List<Field<?>> TYPE_AUTHORED_KEY =
+        List.of(GRAPHITRON_TYPE_AUTHORED.GRAPH_NAME, GRAPHITRON_TYPE_AUTHORED.TYPE_NAME);
+
+    private static final List<Field<?>> TYPE_AUTHORED_COLUMNS = List.of(GRAPHITRON_TYPE_AUTHORED.GRAPH_NAME,
+        GRAPHITRON_TYPE_AUTHORED.TYPE_NAME, GRAPHITRON_TYPE_AUTHORED.ORIGIN);
+
+    private static final List<Field<?>> TYPE_MINTED_KEY =
+        List.of(GRAPHITRON_TYPE_MINTED.GRAPH_NAME, GRAPHITRON_TYPE_MINTED.TYPE_NAME);
+
+    private static final List<Field<?>> TYPE_MINTED_COLUMNS = List.of(GRAPHITRON_TYPE_MINTED.GRAPH_NAME,
+        GRAPHITRON_TYPE_MINTED.TYPE_NAME, GRAPHITRON_TYPE_MINTED.ORIGIN);
+
+    private static final List<Field<?>> FIELD_KEY =
+        List.of(GRAPHITRON_FIELD.GRAPH_NAME, GRAPHITRON_FIELD.TYPE_NAME, GRAPHITRON_FIELD.FIELD_NAME);
+
+    private static final List<Field<?>> FIELD_COLUMNS = List.of(GRAPHITRON_FIELD.GRAPH_NAME,
+        GRAPHITRON_FIELD.TYPE_NAME, GRAPHITRON_FIELD.FIELD_NAME, GRAPHITRON_FIELD.ORDINAL,
+        GRAPHITRON_FIELD.TYPE_SDL, GRAPHITRON_FIELD.NAMED_TYPE, GRAPHITRON_FIELD.NON_NULL,
+        GRAPHITRON_FIELD.LIST_DEPTH, GRAPHITRON_FIELD.ITEM_NON_NULL, GRAPHITRON_FIELD.DEFAULT_VALUE_SDL,
+        GRAPHITRON_FIELD.DESCRIPTION, GRAPHITRON_FIELD.BOUND_NAME);
+
+    /** The field stage's columns: the field's, with the origin its element takes after the key. */
+    private static final List<Field<?>> FIELD_STAGE = List.of(GRAPHITRON_FIELD.GRAPH_NAME,
+        GRAPHITRON_FIELD.TYPE_NAME, GRAPHITRON_FIELD.FIELD_NAME, GRAPHITRON_ELEMENT.ORIGIN,
+        GRAPHITRON_FIELD.ORDINAL, GRAPHITRON_FIELD.TYPE_SDL, GRAPHITRON_FIELD.NAMED_TYPE,
+        GRAPHITRON_FIELD.NON_NULL, GRAPHITRON_FIELD.LIST_DEPTH, GRAPHITRON_FIELD.ITEM_NON_NULL,
+        GRAPHITRON_FIELD.DEFAULT_VALUE_SDL, GRAPHITRON_FIELD.DESCRIPTION, GRAPHITRON_FIELD.BOUND_NAME);
+
+    private static final List<Field<?>> ARGUMENT_KEY = List.of(GRAPHITRON_ARGUMENT.GRAPH_NAME,
+        GRAPHITRON_ARGUMENT.TYPE_NAME, GRAPHITRON_ARGUMENT.FIELD_NAME, GRAPHITRON_ARGUMENT.ARGUMENT_NAME);
+
+    private static final List<Field<?>> ARGUMENT_COLUMNS = List.of(GRAPHITRON_ARGUMENT.GRAPH_NAME,
+        GRAPHITRON_ARGUMENT.TYPE_NAME, GRAPHITRON_ARGUMENT.FIELD_NAME, GRAPHITRON_ARGUMENT.ARGUMENT_NAME,
+        GRAPHITRON_ARGUMENT.ORDINAL, GRAPHITRON_ARGUMENT.TYPE_SDL, GRAPHITRON_ARGUMENT.NAMED_TYPE,
+        GRAPHITRON_ARGUMENT.NON_NULL, GRAPHITRON_ARGUMENT.LIST_DEPTH, GRAPHITRON_ARGUMENT.ITEM_NON_NULL,
+        GRAPHITRON_ARGUMENT.DEFAULT_VALUE_SDL, GRAPHITRON_ARGUMENT.DESCRIPTION);
+
+    /** The argument stage's columns: the argument's, with the origin its element takes after the key. */
+    private static final List<Field<?>> ARGUMENT_STAGE = List.of(GRAPHITRON_ARGUMENT.GRAPH_NAME,
+        GRAPHITRON_ARGUMENT.TYPE_NAME, GRAPHITRON_ARGUMENT.FIELD_NAME, GRAPHITRON_ARGUMENT.ARGUMENT_NAME,
+        GRAPHITRON_ELEMENT.ORIGIN, GRAPHITRON_ARGUMENT.ORDINAL, GRAPHITRON_ARGUMENT.TYPE_SDL,
+        GRAPHITRON_ARGUMENT.NAMED_TYPE, GRAPHITRON_ARGUMENT.NON_NULL, GRAPHITRON_ARGUMENT.LIST_DEPTH,
+        GRAPHITRON_ARGUMENT.ITEM_NON_NULL, GRAPHITRON_ARGUMENT.DEFAULT_VALUE_SDL,
+        GRAPHITRON_ARGUMENT.DESCRIPTION);
+
+    private static final List<Field<?>> ENUM_VALUE_KEY = List.of(GRAPHITRON_ENUM_VALUE.GRAPH_NAME,
+        GRAPHITRON_ENUM_VALUE.TYPE_NAME, GRAPHITRON_ENUM_VALUE.VALUE_NAME);
+
+    private static final List<Field<?>> ENUM_VALUE_COLUMNS = List.of(GRAPHITRON_ENUM_VALUE.GRAPH_NAME,
+        GRAPHITRON_ENUM_VALUE.TYPE_NAME, GRAPHITRON_ENUM_VALUE.VALUE_NAME, GRAPHITRON_ENUM_VALUE.ORDINAL,
+        GRAPHITRON_ENUM_VALUE.DESCRIPTION, GRAPHITRON_ENUM_VALUE.RUNTIME_NAME);
+
+    /** The enum value stage's columns: the value's, with the origin its element takes after the key. */
+    private static final List<Field<?>> ENUM_VALUE_STAGE = List.of(GRAPHITRON_ENUM_VALUE.GRAPH_NAME,
+        GRAPHITRON_ENUM_VALUE.TYPE_NAME, GRAPHITRON_ENUM_VALUE.VALUE_NAME, GRAPHITRON_ELEMENT.ORIGIN,
+        GRAPHITRON_ENUM_VALUE.ORDINAL, GRAPHITRON_ENUM_VALUE.DESCRIPTION, GRAPHITRON_ENUM_VALUE.RUNTIME_NAME);
 
     /**
-     * The type grain, on {@link #elements}' terms: two named sets and a union over them.
+     * The schema the generator works with, the authored and minted slices of the element family,
+     * staged and merged so that a row the reading states again unchanged is not written (Alf,
+     * 2026-12-01): "The staging table must carry everything we need to populate all levels of the
+     * hierarchy. The supertypes carry what's common between the subtypes."
      *
-     * <p>The authored set excludes nothing. That is the minting rule showing up as absence: no arm of
-     * the type mint replaces, so an author's declaration always survives, and a view saying so with
-     * an exclusion that excludes nothing would read as though something could.
+     * <p>Subtypes first. Each level the sets state is staged: the type level into one stage per
+     * origin, {@code graphitron_type_authored} and {@code graphitron_type_minted}, each from its rule,
+     * and the fields, arguments and enum values from their sets. The supertypes are derived from the
+     * staged rows rather than stated again: {@code graphitron_type} from its two subtypes, and
+     * {@code graphitron_element} from every level, a coordinate taking the origin its level states, so
+     * a rewritten carrier, an authored element and a minted field, is MINTED.
+     *
+     * <p>Then the stale rows go, leaf to root, each level only in this stage's own slice: the
+     * arguments, the enum values and the fields the stages lack, and those of a type that goes; the
+     * types of origin {@code AUTHORED} or {@code MINTED} the stage lacks by name, kind and origin, so
+     * a changed kind or origin is a delete and an insert; the elements of those two origins it lacks
+     * by coordinate. The type subtypes go with their type by the cascade. A name this stage now
+     * states that the federation vocabulary held, an author declaring it, is the one row of another
+     * origin it deletes: the vocabulary's own stage stands down on that name in the same reading.
+     *
+     * <p>Then the stages are merged root to leaf, the element, the type, its subtypes, the field, the
+     * argument and the enum value, each row inserted where it is new and updated only where a column
+     * the stage states differs. An element's kind and origin update in place, nothing keying into it
+     * by either but its type, which a changed origin has already deleted.
      */
-    private static void types(DSLContext dsl, String graphName) {
-        var authored = GRAPHITRON_TYPE_AUTHORED;
-        var minted = GRAPHITRON_TYPE_MINTED;
-        dsl.insertInto(GRAPHITRON_TYPE)
-            .columns(GRAPHITRON_TYPE.GRAPH_NAME, GRAPHITRON_TYPE.TYPE_NAME,
-                GRAPHITRON_TYPE.KIND, GRAPHITRON_TYPE.ORIGIN, GRAPHITRON_TYPE.DESCRIPTION)
-            .select(dsl
-                .select(authored.GRAPH_NAME, authored.TYPE_NAME,
-                    authored.KIND, inline("AUTHORED"), mintedDescription(authored.DESCRIPTION, authored.NOTE))
-                .from(authored)
-                .where(authored.GRAPH_NAME.eq(graphName))
-                .unionAll(dsl
-                    .select(minted.GRAPH_NAME, minted.TYPE_NAME,
-                        minted.KIND, inline("MINTED"), minted.DESCRIPTION)
-                    .from(minted)
-                    .where(minted.GRAPH_NAME.eq(graphName))))
-            .onConflict(GRAPHITRON_TYPE.GRAPH_NAME, GRAPHITRON_TYPE.TYPE_NAME)
-            .doUpdate()
-            .set(GRAPHITRON_TYPE.ORIGIN, excluded(GRAPHITRON_TYPE.ORIGIN))
-            .set(GRAPHITRON_TYPE.DESCRIPTION, excluded(GRAPHITRON_TYPE.DESCRIPTION))
-            .execute();
-    }
+    private static void schema(DSLContext dsl, String graphName) {
+        RuleText.fill(dsl, GRAPHITRON_TYPE_AUTHORED, TYPE_KEY, TYPE_AUTHORED_STAGE, GATHERER, STAGE,
+            "graphitron_type_authored_rule", graphName);
+        RuleText.fill(dsl, GRAPHITRON_TYPE_MINTED, TYPE_KEY, TYPE_COLUMNS, GATHERER, STAGE,
+            "graphitron_type_minted_rule", graphName);
+        stageTypes(dsl);
+        stageFields(dsl, graphName);
+        stageArguments(dsl, graphName);
+        stageEnumValues(dsl, graphName);
+        stageElements(dsl);
 
-    /**
-     * Deletes each type this reading writes with another kind than the stored row's, with its fields'
-     * arguments, its fields and its enum values, so the types below write it afresh: a kind is part
-     * of what a type is, and a table or a node keyed to the old kind goes by the cascade rather than
-     * standing under a kind it was never written for.
-     */
-    private static void changedKinds(DSLContext dsl, String graphName) {
-        var authored = GRAPHITRON_TYPE_AUTHORED;
-        var minted = GRAPHITRON_TYPE_MINTED;
         var t = GRAPHITRON_TYPE;
-        var changed = dsl.select(t.TYPE_NAME)
-            .from(t)
-            .where(t.GRAPH_NAME.eq(graphName))
-            .and(exists(selectOne().from(authored)
-                    .where(authored.GRAPH_NAME.eq(t.GRAPH_NAME), authored.TYPE_NAME.eq(t.TYPE_NAME),
-                        authored.KIND.ne(t.KIND)))
-                .or(exists(selectOne().from(minted)
-                    .where(minted.GRAPH_NAME.eq(t.GRAPH_NAME), minted.TYPE_NAME.eq(t.TYPE_NAME),
-                        minted.KIND.ne(t.KIND)))))
+        var stated = selectOne().from(RuleText.staged(t).as("k"))
+            .where(at("k", t.GRAPH_NAME).eq(t.GRAPH_NAME), at("k", t.TYPE_NAME).eq(t.TYPE_NAME));
+        var owned = t.ORIGIN.in(AUTHORED, MINTED).or(exists(stated));
+        var gone = dsl.select(t.TYPE_NAME).from(t)
+            .where(t.GRAPH_NAME.eq(graphName), owned)
+            .andNotExists(selectOne().from(RuleText.staged(t).as("s"))
+                .where(RuleText.sameRow(TYPE_IDENTITY, t, "s")))
             .fetchSet(t.TYPE_NAME);
-        if (changed.isEmpty()) {
-            return;
+        if (!gone.isEmpty()) {
+            dsl.deleteFrom(GRAPHITRON_ARGUMENT)
+                .where(GRAPHITRON_ARGUMENT.GRAPH_NAME.eq(graphName), GRAPHITRON_ARGUMENT.TYPE_NAME.in(gone))
+                .execute();
         }
-        dsl.deleteFrom(GRAPHITRON_ARGUMENT)
-            .where(GRAPHITRON_ARGUMENT.GRAPH_NAME.eq(graphName))
-            .and(GRAPHITRON_ARGUMENT.TYPE_NAME.in(changed)).execute();
-        dsl.deleteFrom(GRAPHITRON_FIELD)
-            .where(GRAPHITRON_FIELD.GRAPH_NAME.eq(graphName))
-            .and(GRAPHITRON_FIELD.TYPE_NAME.in(changed)).execute();
-        dsl.deleteFrom(GRAPHITRON_ENUM_VALUE)
-            .where(GRAPHITRON_ENUM_VALUE.GRAPH_NAME.eq(graphName))
-            .and(GRAPHITRON_ENUM_VALUE.TYPE_NAME.in(changed)).execute();
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graphName))
-            .and(t.TYPE_NAME.in(changed)).execute();
+        RuleText.prune(dsl, GRAPHITRON_ARGUMENT, ARGUMENT_KEY, noCondition(), graphName);
+        if (!gone.isEmpty()) {
+            dsl.deleteFrom(GRAPHITRON_ENUM_VALUE)
+                .where(GRAPHITRON_ENUM_VALUE.GRAPH_NAME.eq(graphName), GRAPHITRON_ENUM_VALUE.TYPE_NAME.in(gone))
+                .execute();
+        }
+        RuleText.prune(dsl, GRAPHITRON_ENUM_VALUE, ENUM_VALUE_KEY, noCondition(), graphName);
+        if (!gone.isEmpty()) {
+            dsl.deleteFrom(GRAPHITRON_FIELD)
+                .where(GRAPHITRON_FIELD.GRAPH_NAME.eq(graphName), GRAPHITRON_FIELD.TYPE_NAME.in(gone))
+                .execute();
+        }
+        RuleText.prune(dsl, GRAPHITRON_FIELD, FIELD_KEY, noCondition(), graphName);
+        RuleText.prune(dsl, t, TYPE_IDENTITY, owned, graphName);
+        RuleText.prune(dsl, GRAPHITRON_ELEMENT, ELEMENT_KEY, GRAPHITRON_ELEMENT.ORIGIN.in(AUTHORED, MINTED),
+            graphName);
+
+        RuleText.merge(dsl, GRAPHITRON_ELEMENT, ELEMENT_KEY, ELEMENT_KEY, ELEMENT_COLUMNS, graphName);
+        RuleText.merge(dsl, t, TYPE_KEY, TYPE_IDENTITY, TYPE_COLUMNS, graphName);
+        RuleText.merge(dsl, GRAPHITRON_TYPE_AUTHORED, TYPE_AUTHORED_KEY, TYPE_AUTHORED_COLUMNS,
+            TYPE_AUTHORED_COLUMNS, graphName);
+        RuleText.merge(dsl, GRAPHITRON_TYPE_MINTED, TYPE_MINTED_KEY, TYPE_MINTED_COLUMNS, TYPE_MINTED_COLUMNS,
+            graphName);
+        RuleText.merge(dsl, GRAPHITRON_FIELD, FIELD_KEY, FIELD_KEY, FIELD_COLUMNS, graphName);
+        RuleText.merge(dsl, GRAPHITRON_ARGUMENT, ARGUMENT_KEY, ARGUMENT_KEY, ARGUMENT_COLUMNS, graphName);
+        RuleText.merge(dsl, GRAPHITRON_ENUM_VALUE, ENUM_VALUE_KEY, ENUM_VALUE_KEY, ENUM_VALUE_COLUMNS, graphName);
+    }
+
+    /** {@code column} of the stage table read under {@code alias}, by name. */
+    private static <T> Field<T> at(String alias, Field<T> column) {
+        return field(name(alias, column.getName()), column.getDataType());
+    }
+
+    /**
+     * The type grain, derived from its two staged subtypes: the authored set excludes nothing, which
+     * is the minting rule showing up as absence, no arm of the type mint replacing, so an author's
+     * declaration always survives. The authored description takes its file's note here.
+     */
+    private static void stageTypes(DSLContext dsl) {
+        var t = GRAPHITRON_TYPE;
+        var a = RuleText.staged(GRAPHITRON_TYPE_AUTHORED).as("a");
+        var m = RuleText.staged(GRAPHITRON_TYPE_MINTED).as("m");
+        RuleText.fill(dsl, t, TYPE_KEY, TYPE_COLUMNS, dsl
+            .select(at("a", t.GRAPH_NAME), at("a", t.TYPE_NAME), at("a", t.ORIGIN), at("a", t.KIND),
+                mintedDescription(at("a", t.DESCRIPTION), at("a", NOTE)))
+            .from(a)
+            .unionAll(dsl
+                .select(at("m", t.GRAPH_NAME), at("m", t.TYPE_NAME), at("m", t.ORIGIN), at("m", t.KIND),
+                    at("m", t.DESCRIPTION))
+                .from(m)));
+    }
+
+    /**
+     * The element grain, derived from every staged level: a coordinate is an element because a type,
+     * a field, an argument or an enum value stands at it, of the origin its level states. A field is
+     * an input field where its type is an input object.
+     *
+     * <p>{@code UNION ALL} rather than {@code UNION}: the levels' coordinate grammars are disjoint, so
+     * deduplicating across them would pay on every capture for a question the spelling settles.
+     */
+    private static void stageElements(DSLContext dsl) {
+        var e = GRAPHITRON_ELEMENT;
+        var t = GRAPHITRON_TYPE;
+        var f = GRAPHITRON_FIELD;
+        var arg = GRAPHITRON_ARGUMENT;
+        var v = GRAPHITRON_ENUM_VALUE;
+        RuleText.fill(dsl, e, ELEMENT_KEY, ELEMENT_COLUMNS, dsl
+            .select(at("t", t.GRAPH_NAME), at("t", t.TYPE_NAME), inline("NAMED_TYPE"), at("t", t.ORIGIN))
+            .from(RuleText.staged(t).as("t"))
+            .unionAll(dsl
+                .select(at("f", f.GRAPH_NAME),
+                    at("f", f.TYPE_NAME).concat(inline(".")).concat(at("f", f.FIELD_NAME)),
+                    when(at("d", t.KIND).eq(inline("INPUT_OBJECT")), inline("INPUT_FIELD"))
+                        .otherwise(inline("FIELD")),
+                    at("f", e.ORIGIN))
+                .from(RuleText.staged(f).as("f"))
+                .leftJoin(RuleText.staged(t).as("d"))
+                .on(at("d", t.GRAPH_NAME).eq(at("f", f.GRAPH_NAME)), at("d", t.TYPE_NAME).eq(at("f", f.TYPE_NAME))))
+            .unionAll(dsl
+                .select(at("a", arg.GRAPH_NAME),
+                    at("a", arg.TYPE_NAME).concat(inline(".")).concat(at("a", arg.FIELD_NAME))
+                        .concat(inline("(")).concat(at("a", arg.ARGUMENT_NAME)).concat(inline(":)")),
+                    inline("FIELD_ARGUMENT"), at("a", e.ORIGIN))
+                .from(RuleText.staged(arg).as("a")))
+            .unionAll(dsl
+                .select(at("v", v.GRAPH_NAME),
+                    at("v", v.TYPE_NAME).concat(inline(".")).concat(at("v", v.VALUE_NAME)),
+                    inline("ENUM_VALUE"), at("v", e.ORIGIN))
+                .from(RuleText.staged(v).as("v"))));
     }
 
     /**
      * The field grain, and the one where the two sets are not simply authored and the rest.
      *
      * <p>A rewritten carrier is in the minted set and out of the authored one, which is what
-     * {@code REPLACE} buys and the only grain that spends it. So this is the only place the part
-     * sets and the element sets disagree about a coordinate: {@code Query.films} is an authored
-     * element and a minted field. The disagreement is why the two families are stated separately
-     * rather than one being derived from the other, which would be right five times and silently
-     * wrong here.
+     * {@code REPLACE} buys and the only grain that spends it. So this is the only place the
+     * transcription and the expansion disagree about a coordinate: {@code Query.films} is an authored
+     * element and a minted field. The field level decides, its element staged from this stage as
+     * {@code MINTED}.
      */
-    private static void fields(DSLContext dsl, String graphName) {
+    private static void stageFields(DSLContext dsl, String graphName) {
         var authored = GRAPHITRON_FIELD_AUTHORED;
         var minted = GRAPHITRON_FIELD_MINTED;
         // The name a field reads by: what its first @field application wrote, else its own name.
@@ -605,49 +660,26 @@ public final class MacroExpansion {
         var bType = b.field(fe.TYPE_NAME);
         var bField = b.field(fe.FIELD_NAME);
         var bName = b.field(be.NAME_REF);
-        dsl.insertInto(GRAPHITRON_FIELD)
-            .columns(GRAPHITRON_FIELD.GRAPH_NAME, GRAPHITRON_FIELD.TYPE_NAME,
-                GRAPHITRON_FIELD.FIELD_NAME, GRAPHITRON_FIELD.ORDINAL,
-                GRAPHITRON_FIELD.TYPE_SDL, GRAPHITRON_FIELD.NAMED_TYPE, GRAPHITRON_FIELD.NON_NULL,
-                GRAPHITRON_FIELD.LIST_DEPTH, GRAPHITRON_FIELD.ITEM_NON_NULL,
-                GRAPHITRON_FIELD.DEFAULT_VALUE_SDL, GRAPHITRON_FIELD.DESCRIPTION,
-                GRAPHITRON_FIELD.BOUND_NAME)
-            .select(dsl
-                .select(authored.GRAPH_NAME, authored.TYPE_NAME, authored.FIELD_NAME,
-                    authored.ORDINAL, authored.TYPE_SDL, authored.NAMED_TYPE,
-                    authored.NON_NULL, authored.LIST_DEPTH, authored.ITEM_NON_NULL,
-                    authored.DEFAULT_VALUE_SDL, mintedDescription(authored.DESCRIPTION, authored.NOTE),
-                    coalesce(bName, authored.FIELD_NAME))
-                .from(authored)
-                .leftJoin(b).on(bGraph.eq(authored.GRAPH_NAME),
-                    bType.eq(authored.TYPE_NAME), bField.eq(authored.FIELD_NAME))
-                .where(authored.GRAPH_NAME.eq(graphName))
-                .unionAll(dsl
-                    .select(minted.GRAPH_NAME, minted.TYPE_NAME, minted.FIELD_NAME,
-                        minted.ORDINAL, minted.TYPE_SDL, minted.NAMED_TYPE,
-                        minted.NON_NULL, minted.LIST_DEPTH, minted.ITEM_NON_NULL,
-                        minted.DEFAULT_VALUE_SDL, mintedDescription(minted.DESCRIPTION, minted.NOTE),
-                        coalesce(bName, minted.FIELD_NAME))
-                    .from(minted)
-                    .leftJoin(b).on(bGraph.eq(minted.GRAPH_NAME),
-                        bType.eq(minted.TYPE_NAME), bField.eq(minted.FIELD_NAME))
-                    .where(minted.GRAPH_NAME.eq(graphName))))
-            // On the key, not onDuplicateKeyUpdate: with the UNIQUE coordinate beside the key jOOQ
-            // renders H2's MERGE ON as key-or-coordinate, which no index serves. The coordinate is
-            // generated from the key, so the coordinate arm can never match alone.
-            .onConflict(GRAPHITRON_FIELD.GRAPH_NAME, GRAPHITRON_FIELD.TYPE_NAME,
-                GRAPHITRON_FIELD.FIELD_NAME)
-            .doUpdate()
-            .set(GRAPHITRON_FIELD.ORDINAL, excluded(GRAPHITRON_FIELD.ORDINAL))
-            .set(GRAPHITRON_FIELD.TYPE_SDL, excluded(GRAPHITRON_FIELD.TYPE_SDL))
-            .set(GRAPHITRON_FIELD.NAMED_TYPE, excluded(GRAPHITRON_FIELD.NAMED_TYPE))
-            .set(GRAPHITRON_FIELD.NON_NULL, excluded(GRAPHITRON_FIELD.NON_NULL))
-            .set(GRAPHITRON_FIELD.LIST_DEPTH, excluded(GRAPHITRON_FIELD.LIST_DEPTH))
-            .set(GRAPHITRON_FIELD.ITEM_NON_NULL, excluded(GRAPHITRON_FIELD.ITEM_NON_NULL))
-            .set(GRAPHITRON_FIELD.DEFAULT_VALUE_SDL, excluded(GRAPHITRON_FIELD.DEFAULT_VALUE_SDL))
-            .set(GRAPHITRON_FIELD.DESCRIPTION, excluded(GRAPHITRON_FIELD.DESCRIPTION))
-            .set(GRAPHITRON_FIELD.BOUND_NAME, excluded(GRAPHITRON_FIELD.BOUND_NAME))
-            .execute();
+        RuleText.fill(dsl, GRAPHITRON_FIELD, FIELD_KEY, FIELD_STAGE, dsl
+            .select(authored.GRAPH_NAME, authored.TYPE_NAME, authored.FIELD_NAME, inline(AUTHORED),
+                authored.ORDINAL, authored.TYPE_SDL, authored.NAMED_TYPE,
+                authored.NON_NULL, authored.LIST_DEPTH, authored.ITEM_NON_NULL,
+                authored.DEFAULT_VALUE_SDL, mintedDescription(authored.DESCRIPTION, authored.NOTE),
+                coalesce(bName, authored.FIELD_NAME))
+            .from(authored)
+            .leftJoin(b).on(bGraph.eq(authored.GRAPH_NAME),
+                bType.eq(authored.TYPE_NAME), bField.eq(authored.FIELD_NAME))
+            .where(authored.GRAPH_NAME.eq(graphName))
+            .unionAll(dsl
+                .select(minted.GRAPH_NAME, minted.TYPE_NAME, minted.FIELD_NAME, inline(MINTED),
+                    minted.ORDINAL, minted.TYPE_SDL, minted.NAMED_TYPE,
+                    minted.NON_NULL, minted.LIST_DEPTH, minted.ITEM_NON_NULL,
+                    minted.DEFAULT_VALUE_SDL, mintedDescription(minted.DESCRIPTION, minted.NOTE),
+                    coalesce(bName, minted.FIELD_NAME))
+                .from(minted)
+                .leftJoin(b).on(bGraph.eq(minted.GRAPH_NAME),
+                    bType.eq(minted.TYPE_NAME), bField.eq(minted.FIELD_NAME))
+                .where(minted.GRAPH_NAME.eq(graphName))));
     }
 
     /**
@@ -668,65 +700,34 @@ public final class MacroExpansion {
     }
 
     /** The enum value grain, one authored set and nothing minted, on the type grain's terms. */
-    private static void enumValues(DSLContext dsl, String graphName) {
+    private static void stageEnumValues(DSLContext dsl, String graphName) {
         var authored = GRAPHITRON_ENUM_VALUE_AUTHORED;
-        var t = GRAPHITRON_ENUM_VALUE;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.VALUE_NAME, t.ORDINAL, t.DESCRIPTION, t.RUNTIME_NAME)
-            .select(dsl
-                .select(authored.GRAPH_NAME, authored.TYPE_NAME, authored.VALUE_NAME,
-                    authored.ORDINAL, mintedDescription(authored.DESCRIPTION, authored.NOTE),
-                    authored.RUNTIME_NAME)
-                .from(authored)
-                .where(authored.GRAPH_NAME.eq(graphName)))
-            .onConflict(t.GRAPH_NAME, t.TYPE_NAME, t.VALUE_NAME)
-            .doUpdate()
-            .set(t.ORDINAL, excluded(t.ORDINAL))
-            .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-            .set(t.RUNTIME_NAME, excluded(t.RUNTIME_NAME))
-            .execute();
+        RuleText.fill(dsl, GRAPHITRON_ENUM_VALUE, ENUM_VALUE_KEY, ENUM_VALUE_STAGE, dsl
+            .select(authored.GRAPH_NAME, authored.TYPE_NAME, authored.VALUE_NAME, inline(AUTHORED),
+                authored.ORDINAL, mintedDescription(authored.DESCRIPTION, authored.NOTE),
+                authored.RUNTIME_NAME)
+            .from(authored)
+            .where(authored.GRAPH_NAME.eq(graphName)));
     }
 
     /** The argument grain, on the two above's terms and with the type grain's empty exclusion. */
-    private static void arguments(DSLContext dsl, String graphName) {
+    private static void stageArguments(DSLContext dsl, String graphName) {
         var authored = GRAPHITRON_ARGUMENT_AUTHORED;
         var minted = GRAPHITRON_ARGUMENT_MINTED;
-        dsl.insertInto(GRAPHITRON_ARGUMENT)
-            .columns(GRAPHITRON_ARGUMENT.GRAPH_NAME, GRAPHITRON_ARGUMENT.TYPE_NAME,
-                GRAPHITRON_ARGUMENT.FIELD_NAME, GRAPHITRON_ARGUMENT.ARGUMENT_NAME,
-                GRAPHITRON_ARGUMENT.ORDINAL,
-                GRAPHITRON_ARGUMENT.TYPE_SDL, GRAPHITRON_ARGUMENT.NAMED_TYPE,
-                GRAPHITRON_ARGUMENT.NON_NULL, GRAPHITRON_ARGUMENT.LIST_DEPTH,
-                GRAPHITRON_ARGUMENT.ITEM_NON_NULL, GRAPHITRON_ARGUMENT.DEFAULT_VALUE_SDL,
-                GRAPHITRON_ARGUMENT.DESCRIPTION)
-            .select(dsl
-                .select(authored.GRAPH_NAME, authored.TYPE_NAME, authored.FIELD_NAME,
-                    authored.ARGUMENT_NAME, authored.ORDINAL,
-                    authored.TYPE_SDL, authored.NAMED_TYPE, authored.NON_NULL, authored.LIST_DEPTH,
-                    authored.ITEM_NON_NULL, authored.DEFAULT_VALUE_SDL,
-                    mintedDescription(authored.DESCRIPTION, authored.NOTE))
-                .from(authored)
-                .where(authored.GRAPH_NAME.eq(graphName))
-                .unionAll(dsl
-                    .select(minted.GRAPH_NAME, minted.TYPE_NAME, minted.FIELD_NAME,
-                        minted.ARGUMENT_NAME, minted.ORDINAL,
-                        minted.TYPE_SDL, minted.NAMED_TYPE, minted.NON_NULL, minted.LIST_DEPTH,
-                        minted.ITEM_NON_NULL, minted.DEFAULT_VALUE_SDL, minted.DESCRIPTION)
-                    .from(minted)
-                    .where(minted.GRAPH_NAME.eq(graphName))))
-            // On the key, for the field grain's reason above.
-            .onConflict(GRAPHITRON_ARGUMENT.GRAPH_NAME, GRAPHITRON_ARGUMENT.TYPE_NAME,
-                GRAPHITRON_ARGUMENT.FIELD_NAME, GRAPHITRON_ARGUMENT.ARGUMENT_NAME)
-            .doUpdate()
-            .set(GRAPHITRON_ARGUMENT.ORDINAL, excluded(GRAPHITRON_ARGUMENT.ORDINAL))
-            .set(GRAPHITRON_ARGUMENT.TYPE_SDL, excluded(GRAPHITRON_ARGUMENT.TYPE_SDL))
-            .set(GRAPHITRON_ARGUMENT.NAMED_TYPE, excluded(GRAPHITRON_ARGUMENT.NAMED_TYPE))
-            .set(GRAPHITRON_ARGUMENT.NON_NULL, excluded(GRAPHITRON_ARGUMENT.NON_NULL))
-            .set(GRAPHITRON_ARGUMENT.LIST_DEPTH, excluded(GRAPHITRON_ARGUMENT.LIST_DEPTH))
-            .set(GRAPHITRON_ARGUMENT.ITEM_NON_NULL, excluded(GRAPHITRON_ARGUMENT.ITEM_NON_NULL))
-            .set(GRAPHITRON_ARGUMENT.DEFAULT_VALUE_SDL,
-                excluded(GRAPHITRON_ARGUMENT.DEFAULT_VALUE_SDL))
-            .set(GRAPHITRON_ARGUMENT.DESCRIPTION, excluded(GRAPHITRON_ARGUMENT.DESCRIPTION))
-            .execute();
+        RuleText.fill(dsl, GRAPHITRON_ARGUMENT, ARGUMENT_KEY, ARGUMENT_STAGE, dsl
+            .select(authored.GRAPH_NAME, authored.TYPE_NAME, authored.FIELD_NAME,
+                authored.ARGUMENT_NAME, inline(AUTHORED), authored.ORDINAL,
+                authored.TYPE_SDL, authored.NAMED_TYPE, authored.NON_NULL, authored.LIST_DEPTH,
+                authored.ITEM_NON_NULL, authored.DEFAULT_VALUE_SDL,
+                mintedDescription(authored.DESCRIPTION, authored.NOTE))
+            .from(authored)
+            .where(authored.GRAPH_NAME.eq(graphName))
+            .unionAll(dsl
+                .select(minted.GRAPH_NAME, minted.TYPE_NAME, minted.FIELD_NAME,
+                    minted.ARGUMENT_NAME, inline(MINTED), minted.ORDINAL,
+                    minted.TYPE_SDL, minted.NAMED_TYPE, minted.NON_NULL, minted.LIST_DEPTH,
+                    minted.ITEM_NON_NULL, minted.DEFAULT_VALUE_SDL, minted.DESCRIPTION)
+                .from(minted)
+                .where(minted.GRAPH_NAME.eq(graphName))));
     }
 }

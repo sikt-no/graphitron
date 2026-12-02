@@ -59,15 +59,18 @@ extend schema @expectEquals(relation: "graphitron_argument", where: """
   after,         String
   """)
 
+# The element takes the origin its level states, so the rewritten carrier, an authored element and
+# a minted field, is MINTED.
 extend schema @expectEquals(relation: "graphitron_element", where: """
-  coordinate IN ('Film', 'Film.title', 'FilmFilter.title', 'Query.films(filter:)', 'Query.films(first:)', 'Rating.G', 'QueryFilmsConnection')
+  coordinate IN ('Film', 'Film.title', 'FilmFilter.title', 'Query.films', 'Query.films(filter:)', 'Query.films(first:)', 'Rating.G', 'QueryFilmsConnection')
   """, rows: """
-  coordinate,           element_kind
-  Film,                 NAMED_TYPE
-  Film.title,           FIELD
-  FilmFilter.title,     INPUT_FIELD
-  Query.films(filter:), FIELD_ARGUMENT
-  Query.films(first:),  FIELD_ARGUMENT
-  Rating.G,             ENUM_VALUE
-  QueryFilmsConnection, NAMED_TYPE
+  coordinate,           element_kind,   origin
+  Film,                 NAMED_TYPE,     AUTHORED
+  Film.title,           FIELD,          AUTHORED
+  FilmFilter.title,     INPUT_FIELD,    AUTHORED
+  Query.films,          FIELD,          MINTED
+  Query.films(filter:), FIELD_ARGUMENT, AUTHORED
+  Query.films(first:),  FIELD_ARGUMENT, MINTED
+  Rating.G,             ENUM_VALUE,     AUTHORED
+  QueryFilmsConnection, NAMED_TYPE,     MINTED
   """)
