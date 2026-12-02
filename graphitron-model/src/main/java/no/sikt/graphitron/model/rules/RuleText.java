@@ -355,8 +355,22 @@ public final class RuleText {
      */
     public static int prune(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> identity,
                             org.jooq.Condition only, String graph) {
+        return prune(dsl, target, identity, target.field("GRAPH_NAME", String.class).eq(graph).and(only));
+    }
+
+    /**
+     * Deletes the rows of {@code target} that {@code slice} admits and no row of its stage table matches
+     * on {@code identity}: {@link #prune(DSLContext, org.jooq.Table, List, org.jooq.Condition, String)}
+     * for an owner whose slice is not a graph's, such as a capture's, whose slice is the sources its
+     * reading opened. {@code slice} is a condition on {@code target} and names every row this owner
+     * states, so a row outside it is another owner's or a reading's that did not run, and stays.
+     *
+     * @return the rows deleted
+     */
+    public static int prune(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> identity,
+                            org.jooq.Condition slice) {
         return dsl.deleteFrom(target)
-            .where(target.field("GRAPH_NAME", String.class).eq(graph), only)
+            .where(slice)
             .andNotExists(DSL.selectOne().from(staged(target).as("s")).where(sameRow(identity, target, "s")))
             .execute();
     }
@@ -374,9 +388,28 @@ public final class RuleText {
      */
     public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns, String graph) {
+        return mergeWithin(dsl, target, key, identity, columns,
+            "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and ", DSL.val(graph));
+    }
+
+    /**
+     * Merges {@code target}'s stage table into it on {@code key}, the target's whole primary key:
+     * {@link #merge(DSLContext, org.jooq.Table, List, List, List, String)} for an owner whose slice is
+     * not a graph's. The stage holds only the owner's rows, so matching on the whole key reaches no
+     * other owner's row and the merge needs no slice of its own.
+     *
+     * @return the rows updated and inserted
+     */
+    public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                            List<? extends Field<?>> identity, List<? extends Field<?>> columns) {
+        return mergeWithin(dsl, target, key, identity, columns, "");
+    }
+
+    private static int mergeWithin(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                                   List<? extends Field<?>> identity, List<? extends Field<?>> columns,
+                                   String within, org.jooq.QueryPart... bindings) {
         String staged = dsl.render(DSL.name(STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT)));
         String table = dsl.render(target);
-        String graphName = dsl.render(DSL.name("GRAPH_NAME"));
         String keyed = key.stream()
             .map(k -> "s." + dsl.render(DSL.name(k.getName())) + " = t." + dsl.render(DSL.name(k.getName())))
             .collect(Collectors.joining(" and "));
@@ -384,15 +417,15 @@ public final class RuleText {
         String unchanged = keyed + rest.stream().map(c -> " and t." + dsl.render(DSL.name(c.getName()))
             + " is not distinct from s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining());
         String changed = "(select s.* from " + staged + " s where not exists (select 1 from " + table
-            + " t where t." + graphName + " = {0} and " + unchanged + "))";
+            + " t where " + within + unchanged + "))";
         String update = rest.isEmpty() ? "" : " when matched then update set "
             + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s." + dsl.render(DSL.name(c.getName())))
                 .collect(Collectors.joining(", "));
-        return dsl.query("merge into " + table + " t using " + changed + " s on (t." + graphName + " = {0} and "
+        return dsl.query("merge into " + table + " t using " + changed + " s on (" + within
                 + keyed + ")" + update + " when not matched then insert (" + quoted(dsl, columns) + ") values ("
                 + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
                 + ")",
-            DSL.val(graph)).execute();
+            bindings).execute();
     }
 
     /**
