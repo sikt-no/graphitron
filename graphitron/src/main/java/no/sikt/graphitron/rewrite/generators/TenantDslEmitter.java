@@ -49,11 +49,10 @@ import java.util.List;
  * whether it can return that answer early, has had it returned by a dominating caller, or has no
  * rendering for it.
  *
- * <p>The per-row family ({@link TenantBinding.NodeIdBound}, {@link TenantBinding.EntityRepBound})
- * partitions at its dispatch surfaces ({@code QueryNodeFetcherClassGenerator},
- * {@code EntityFetcherDispatchClassGenerator}), not here; a per-row-bound coordinate reaching one
+ * <p>The per-row {@link TenantBinding.EntityRepBound} partitions at its dispatch surface
+ * ({@code EntityFetcherDispatchClassGenerator}), not here; a per-row-bound coordinate reaching one
  * of these sites falls back to the inherited-value read, which fails loudly rather than routing
- * to a default connection.
+ * to a default connection. {@code Query.node} has no binding and reaches none of these sites.
  */
 final class TenantDslEmitter {
 
@@ -178,7 +177,6 @@ final class TenantDslEmitter {
                     + "FanOut reached the generic DSL-declaration site; the fanned-fetcher emission "
                     + "owns this coordinate and acquires per tenant through scatter.");
             case TenantBinding.Inherited ignored -> inheritedRead(ownedConnections);
-            case TenantBinding.NodeIdBound ignored -> inheritedRead(ownedConnections);
             case TenantBinding.EntityRepBound ignored -> inheritedRead(ownedConnections);
             case TenantBinding.ParentRowBound parentRow -> parentRowRead(parentRow, ownedConnections);
         };
@@ -268,7 +266,6 @@ final class TenantDslEmitter {
                     + "FanOut reached an expression-only DSL site (a service-call path); the "
                     + "service fan-out combination is deferred and rejected at validation.");
             case TenantBinding.Inherited ignored -> inheritedReadExpression(ownedConnections);
-            case TenantBinding.NodeIdBound ignored -> inheritedReadExpression(ownedConnections);
             case TenantBinding.EntityRepBound ignored -> inheritedReadExpression(ownedConnections);
             case TenantBinding.ParentRowBound ignored -> throw parentRowUnreachable(ctx, fieldName);
         };
@@ -371,7 +368,6 @@ final class TenantDslEmitter {
             // localContext stamping, not through this field's own loader name.
             case TenantBinding.FanOut ignored -> barePath;
             case TenantBinding.ArgumentBound ignored -> barePath;
-            case TenantBinding.NodeIdBound ignored -> barePath;
             case TenantBinding.EntityRepBound ignored -> barePath;
             case TenantBinding.Untenanted ignored -> barePath;
         };

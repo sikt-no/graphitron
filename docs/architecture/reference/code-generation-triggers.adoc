@@ -492,9 +492,7 @@ _entities here while `Query.node` answers its id with `null`. `Query.node` selec
 its own (`QueryNodeEmitter`, reading `NodeQuery` alone): a loader per node type and connection key,
 one `VALUES` join per batch, the tenant read off the key's tenant position. The entity query
 (`EntityKeyQuery`) states only the types an entity key states, and the plan commits the entity
-dispatch only where one does, so a graph with no federation link has no entity dispatch at all. The
-walk's own entities still count every node; that half of the coupling is debt, ended by the roadmap
-node "The walk's entities are the keyed types alone".
+dispatch only where one does, so a graph with no federation link has no entity dispatch at all.
 
 An argument filling a parameter with a table's jOOQ record writes, for each column, what the input
 sent for it: a value, or an explicit `null` written as `NULL`, whatever else the input decodes into

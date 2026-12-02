@@ -127,8 +127,8 @@ type Language @table(name: "language") {
     films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
 }
 
-# NodeIdBound arm: the node id key embeds the tenant column (position 1), so a nodes(ids:) batch
-# spanning tenants partitions per decoded tenant at the dispatch surface.
+# The node id key embeds the tenant column (position 1), so a nodes(ids:) batch spanning tenants
+# partitions per decoded tenant in the node lookup.
 type FilmActor implements Node @table(name: "film_actor") @node(keyColumns: ["actor_id", "film_id"]) {
     id: ID! @nodeId
     actorId: Int @field(name: "actor_id")

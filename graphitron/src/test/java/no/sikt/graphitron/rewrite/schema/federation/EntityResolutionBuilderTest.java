@@ -1,5 +1,8 @@
 package no.sikt.graphitron.rewrite.schema.federation;
 
+import no.sikt.graphitron.common.configuration.TestConfiguration;
+import no.sikt.graphitron.rewrite.GraphitronSchema;
+import no.sikt.graphitron.rewrite.GraphitronSchemaBuilder;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.GraphitronType.UnclassifiedType;
 import no.sikt.graphitron.rewrite.model.KeyAlternative;
@@ -11,17 +14,14 @@ import no.sikt.graphitron.model.schema.federation.KeyNodeSynthesiser;
 
 /**
  * Classify-time behavior of {@link EntityResolutionBuilder}: how {@code @key} directives
- * (and the implicit {@code @node}-to-{@code @key} synthesis) translate into
- * {@link no.sikt.graphitron.rewrite.model.EntityResolution} entries on the
- * {@code entitiesByType} sidecar.
+ * translate into {@link no.sikt.graphitron.rewrite.model.EntityResolution} entries on the
+ * {@code entitiesByType} sidecar. Only a keyed type is an entity; a node with no key is not.
  *
  * <p>Tests use real tables from the {@code TestConfiguration} jOOQ catalog (e.g.
  * {@code customer}, {@code film}). They declare {@code @key} inline since
  * {@code TestSchemaHelper} does not run {@link KeyNodeSynthesiser} (that lives in
- * the capture's attribution, which the helper bypasses).
- * The {@link EntityResolutionBuilder} also synthesises a {@link KeyAlternative.NodeId}
- * alternative for every NodeType regardless of {@code @link} presence, so {@code @node}
- * types in test SDLs still get an entity entry.
+ * the capture's attribution, which the helper bypasses); {@link #buildFederated} runs it, as a
+ * federation-linked graph's attribution does.
  */
 @UnitTier
 class EntityResolutionBuilderTest {
@@ -30,16 +30,36 @@ class EntityResolutionBuilderTest {
         directive @key(fields: String!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE
         """;
 
+    /** {@code sdl} as a federation-linked graph's walk reads it: every resolvable node keyed by its id. */
+    private static GraphitronSchema buildFederated(String sdl) {
+        var registry = TestSchemaHelper.parseRegistryWithPrelude(FEDERATION_DIRECTIVES + sdl);
+        KeyNodeSynthesiser.apply(registry, TestSchemaHelper.nodeDeclaration());
+        return GraphitronSchemaBuilder.build(registry, TestConfiguration.testContext());
+    }
+
     @Test
-    void nodeType_alwaysGetsNodeIdAlternative_evenWithoutFederation() {
+    void nodeType_withoutAKey_isNoEntity() {
         var schema = TestSchemaHelper.buildSchema("""
             type Query { customer: Customer }
             type Customer implements Node @table(name: "customer") @node {
                 id: ID! @nodeId
             }
             """);
+        assertThat(schema.entityResolution("Customer"))
+            .as("a node with no key is Query.node's, not an entity")
+            .isNull();
+    }
+
+    @Test
+    void nodeType_inAFederationLinkedGraph_isKeyedByItsId() {
+        var schema = buildFederated("""
+            type Query { customer: Customer }
+            type Customer implements Node @table(name: "customer") @node {
+                id: ID! @nodeId
+            }
+            """);
         var resolution = schema.entityResolution("Customer");
-        assertThat(resolution).as("@node type always gets an entity entry").isNotNull();
+        assertThat(resolution).as("the minted id key makes the node an entity").isNotNull();
         assertThat(resolution.alternatives()).hasSize(1);
         var alt = resolution.alternatives().get(0);
         assertThat(alt).isInstanceOf(KeyAlternative.NodeId.class);
@@ -52,7 +72,7 @@ class EntityResolutionBuilderTest {
 
     @Test
     void nodeType_withExplicitTypeId_carriesItInResolution() {
-        var schema = TestSchemaHelper.buildSchema("""
+        var schema = buildFederated("""
             type Query { customer: Customer }
             type Customer implements Node @table(name: "customer") @node(typeId: "C") {
                 id: ID! @nodeId
@@ -96,35 +116,43 @@ class EntityResolutionBuilderTest {
             .isTrue();
     }
 
+    private static final String FILM_WITH_TWO_KEYS = """
+        type Query { film: Film }
+        type Film implements Node @table(name: "film") @node @key(fields: "filmId") @key(fields: "title") {
+            id: ID! @nodeId
+            filmId: Int @field(name: "film_id")
+            title: String
+        }
+        """;
+
     @Test
     void multipleKeyDirectives_produceMultipleAlternatives() {
-        var schema = TestSchemaHelper.buildSchema(FEDERATION_DIRECTIVES + """
-            type Query { film: Film }
-            type Film implements Node @table(name: "film") @node @key(fields: "filmId") @key(fields: "title") {
-                id: ID! @nodeId
-                filmId: Int @field(name: "film_id")
-                title: String
-            }
-            """);
-        var resolution = schema.entityResolution("Film");
+        var resolution = TestSchemaHelper.buildSchema(FEDERATION_DIRECTIVES + FILM_WITH_TWO_KEYS)
+            .entityResolution("Film");
         assertThat(resolution).isNotNull();
-        // NodeId synthetic alt (prepended) + 2 Direct alts from the @key directives
-        assertThat(resolution.alternatives()).hasSize(3);
-        assertThat(resolution.alternatives().get(0))
-            .as("NodeId alt is prepended for @node types")
-            .isInstanceOf(KeyAlternative.NodeId.class);
+        assertThat(resolution.alternatives())
+            .as("a node's authored keys alone are its alternatives where no id key is minted")
+            .extracting(a -> a.requiredFields().toString())
+            .containsExactly("[filmId]", "[title]");
+        assertThat(resolution.alternatives()).noneMatch(a -> a instanceof KeyAlternative.NodeId);
+    }
+
+    @Test
+    void multipleKeyDirectives_onANodeInAFederationLinkedGraph_addTheMintedIdKeyLast() {
+        var resolution = buildFederated(FILM_WITH_TWO_KEYS).entityResolution("Film");
+        assertThat(resolution).isNotNull();
         assertThat(resolution.alternatives())
             .extracting(a -> a.requiredFields().toString())
-            .containsExactly("[id]", "[filmId]", "[title]");
+            .containsExactly("[filmId]", "[title]", "[id]");
+        assertThat(resolution.alternatives().get(2)).isInstanceOf(KeyAlternative.NodeId.class);
     }
 
     @Test
     void nodeTypeWithExplicitIdKey_dedupes() {
         // When a @node type also carries an explicit @key(fields: "id"), the explicit one
-        // produces the NODE_ID alternative (via buildAlternative's id-field check) and we
-        // do NOT prepend a synthetic one. Plus carries through the consumer's resolvable
-        // value if set.
-        var schema = TestSchemaHelper.buildSchema(FEDERATION_DIRECTIVES + """
+        // produces the NODE_ID alternative (via buildAlternative's id-field check) and none is
+        // minted beside it. Plus carries through the consumer's resolvable value if set.
+        var schema = buildFederated("""
             type Query { customer: Customer }
             type Customer implements Node @table(name: "customer") @node @key(fields: "id", resolvable: false) {
                 id: ID! @nodeId
@@ -143,7 +171,7 @@ class EntityResolutionBuilderTest {
             .as("consumer's resolvable: false carries through, dispatcher will skip this alt")
             .isFalse();
         assertThat(resolution.resolvable())
-            .as("the opted-out id key is the only alternative, so neither _entities nor Query.node dispatches it")
+            .as("the opted-out id key is the only alternative, so _entities does not dispatch it")
             .isFalse();
     }
 
@@ -173,7 +201,7 @@ class EntityResolutionBuilderTest {
 
     @Test
     void nodeIdAlternative_requiredFieldsIsAlwaysIdSingleton() {
-        var schema = TestSchemaHelper.buildSchema("""
+        var schema = buildFederated("""
             type Query { customer: Customer }
             type Customer implements Node @table(name: "customer") @node {
                 id: ID! @nodeId

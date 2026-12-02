@@ -1891,17 +1891,11 @@ judges each id against `NodeQuery`. Which argument a node fetcher decodes is sta
 has it (Alf, 2026-11-19): `graphitron_occurrence_producer_node`; the fetcher still spells the two
 names and reads the row once it renders from the node query.
 
-* **The walk's entities are the keyed types alone** `open`. `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
-  its node id alternative, `Query.node` no longer reading it. First, `TenantBindingIndex.classifyNodeDispatch`
-  keys `Query.node`'s tenant verdict on `resolvableEntity`, which reads the walk's entities: dropping nodes
-  from them could flip an unfederated multi-tenant `Query.node` to a global read, so that fold reads
-  `NodeType` itself, or goes if nothing reads it now that `QueryNodeEmitter` takes its tenant from `NodeQuery`.
 * **The node lookup's presence is read off the store** `open`. `EmitPlan` adds the `QueryNodeFetcher` row
   when the classifier states a resolvable `NodeType`, and `TypeFetcherGenerator` wires `Query.node` and
   `Query.nodes` from the classifier; both read the store instead, the row existing exactly when a root field
   is a node fetcher (`graphitron_occurrence_producer_node`), its targets already `NodeQuery`'s.
-* **Each direction is pinned** `blocked`,
-  on "The walk's entities are the keyed types alone". `Query.node` over a node with no `@key`,
+* **Each direction is pinned** `open`. `Query.node` over a node with no `@key`,
   federated and not, and in a multi-tenant build; _entities over a node whose minted key is its only
   alternative; a stub keyed by its id, resolved by _entities and not by `Query.node`.
 * **A node fetcher's root method reads its own query** `open`. Its field, whether it answers a list
@@ -3154,6 +3148,9 @@ not surviving the harvest, so they are recorded here as they land rather than fo
   passed as an array.
 
 ## Retired vocabulary
+
+**`TenantBinding.NodeIdBound`** (2026-12-02). `Query.node`'s dispatcher reads each node's tenant off
+`NodeQuery`, so the field's own tenant arm had no reader; the walk gives `Query.node` no arm.
 
 **The walk's root lookup chain goes** (2026-11-28). With the store refusing every root lookup it
 held back (`LOOKUP_KEY_UNBOUND`, `TENANT_FAN_OUT_ON_LOOKUP`, `LOOKUP_KEY_ON_UNBOUND_TYPE` widened), a

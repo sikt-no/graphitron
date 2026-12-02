@@ -323,20 +323,14 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void aDispatchVetoOnACycleMemberRejectsOnceAndTheCycleInherits() {
-        // No Query.node: the unroutable node key is the only dispatch entry into the cycle. Every
-        // fix that keeps the entry resolvable routes it, so the cycle is judged as entered routed,
-        // and the node key's own text is the one error (not repeated as a federation key).
+    void aNodeKeyWithoutTheTenantColumnIsTheStoresAndTheCycleInherits() {
+        // No Query.node and no federation: no dispatch surface enters the cycle, so the binding
+        // root is the only way in. The node key lacking the tenant column is the store's refusal
+        // (NODE_KEY_WITHOUT_TENANT_COLUMN), not the walk's.
         var schema = build(filmInventoryCycle("",
             "implements Node @node(keyColumns: [\"inventory_id\"]) ", "\n    id: ID! @nodeId", ""));
 
-        assertThat(schema.tenantBindings().rejections()).singleElement()
-            .satisfies(e -> assertThat(e.rejection())
-                .isInstanceOfSatisfying(Rejection.AuthorError.NoTenantBinding.class, r -> {
-                    assertThat(r.coordinate()).isEqualTo("Inventory");
-                    assertThat(r.detail()).contains("node id key")
-                        .endsWith("Add tenant column 'film_id' to @node(keyColumns:).");
-                }));
+        assertThat(schema.tenantBindings().rejections()).isEmpty();
         assertInherited(schema, "Film", "inventories");
         assertInherited(schema, "Inventory", "film");
     }
@@ -503,8 +497,8 @@ class TenantBindingClassificationTest {
 
     @Test
     void aNonResolvableNodeTypeUnderABindingRootLetsItsChildrenInherit() {
-        // An explicit non-resolvable id key opts the node type out of Query.node dispatch too,
-        // which reaches it only through the same per-alternative skip as _entities.
+        // The explicit non-resolvable id key keeps _entities out, and no field dispatches by node
+        // id, so Query.films is the only way in.
         var schema = build(KEY_DIRECTIVE + """
             type Film @table(name: "film") {
                 title: String
@@ -653,15 +647,16 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void nodeDispatchOverOnlyGlobalNodeTypesIsAGlobalRead() {
+    void nodeDispatchIsNoRoutingSite() {
+        // Its dispatcher reads each node's tenant off the store's node facts, so the field has no arm.
         var schema = build("""
             interface Node { id: ID! }
             type Language implements Node @table(name: "language") @node { id: ID! @nodeId }
             type Query { node(id: ID!): Node }
             """);
 
-        assertThat(schema.tenantBindingOf("Query", "node"))
-            .isEqualTo(TenantBinding.Untenanted.GlobalRead.INSTANCE);
+        assertThat(schema.tenantBindingOf("Query", "node")).isNull();
+        assertThat(schema.tenantBindings().rejections()).isEmpty();
     }
 
     @Test
@@ -698,50 +693,73 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void nodeIdKeyEmbeddingTenantColumnYieldsNodeIdBound() {
+    void queryNodeWithoutFederationHandsATenantScopedNodeItsTenantAndAGlobalOneNone() {
+        // No federation, so no entities: Query.node enters each node on its own facts. Film is
+        // read on the tenant its id names and hands it down; Language is global, read on the
+        // default source, so a tenant-scoped child under it finds no tenant.
         var schema = build("""
-            type FilmActor implements Node @table(name: "film_actor")
-                    @node(keyColumns: ["actor_id", "film_id"]) {
+            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
                 id: ID! @nodeId
+                inventories: [Inventory!]!
             }
-            type Query {
-                node(id: ID!): Node
+            type Inventory @table(name: "inventory") { inventoryId: Int }
+            type Language implements Node @table(name: "language") @node {
+                id: ID! @nodeId
+                films: [LanguageFilm!]! @reference(path: [{key: "film_language_id_fkey"}])
             }
+            type LanguageFilm @table(name: "film") { title: String }
+            type Query { node(id: ID!): Node }
             """);
 
-        var binding = schema.tenantBindingOf("Query", "node");
-        assertThat(binding).isInstanceOf(TenantBinding.NodeIdBound.class);
-        // The decoded tenant position rides on the entity-side facts the dispatcher reads
-        // (node dispatch synthesises reps and resolves through the entity surface).
-        assertThat(schema.tenantBindings().byEntityType().get("FilmActor").alternatives())
-            .anyMatch(slot -> slot.source().equals(
-                new TenantBinding.EntityRepBound.TenantSource.KeyColumn(1)));
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
+        assertThat(schema.entitiesByType()).isEmpty();
+        assertThat(schema.tenantBindings().byEntityType()).isEmpty();
+        assertThat(schema.tenantBindingOf("Query", "node")).isNull();
+        assertInherited(schema, "Film", "inventories");
+        assertThat(schema.tenantBindingOf("Language", "films")).isNull();
+        assertThat(schema.tenantBindings().rejections()).singleElement()
+            .satisfies(e -> assertThat(e.rejection())
+                .isInstanceOfSatisfying(Rejection.AuthorError.NoTenantBinding.class, r -> {
+                    assertThat(r.coordinate()).isEqualTo("Language.films");
+                    assertThat(r.detail()).contains("no ancestor established a tenant context");
+                }));
     }
 
     @Test
-    void nodeIdKeyMissingTenantColumnOnTenantScopedTableRejects() {
-        var schema = build("""
-            type Inventory implements Node @table(name: "inventory")
-                    @node(keyColumns: ["inventory_id"]) {
+    void aNodeThatIsAlsoAnEntityComposesBothFacts() {
+        // Each type is both an entity, by its key over its id, and a node Query.node enters: the
+        // entity facts and the node facts both hold it, and the fold reads either. Film hands its
+        // tenant down through both, and Language is global through both, so a tenant-scoped child
+        // under it still finds no tenant.
+        var schema = build(KEY_DIRECTIVE + """
+            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) @key(fields: "id") {
                 id: ID! @nodeId
+                inventories: [Inventory!]!
             }
-            type Query {
-                node(id: ID!): Node
+            type Inventory @table(name: "inventory") { inventoryId: Int }
+            type Language implements Node @table(name: "language") @node @key(fields: "id") {
+                id: ID! @nodeId
+                films: [LanguageFilm!]! @reference(path: [{key: "film_language_id_fkey"}])
             }
+            type LanguageFilm @table(name: "film") { title: String }
+            type Query { node(id: ID!): Node }
             """);
 
-        assertThat(schema.tenantBindings().rejections())
-            .anyMatch(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding r
-                && r.coordinate().equals("Inventory")
-                && r.detail().contains("node id key"));
+        assertThat(schema.entitiesByType()).containsKeys("Film", "Language");
+        assertThat(schema.tenantBindings().byEntityType()).containsKey("Film");
+        assertThat(schema.tenantBindingOf("Query", "node")).isNull();
+        assertInherited(schema, "Film", "inventories");
+        assertThat(schema.tenantBindingOf("Language", "films")).isNull();
+        assertThat(schema.tenantBindings().rejections()).singleElement()
+            .satisfies(e -> assertThat(e.rejection())
+                .isInstanceOfSatisfying(Rejection.AuthorError.NoTenantBinding.class,
+                    r -> assertThat(r.coordinate()).isEqualTo("Language.films")));
     }
 
     @Test
     void entityRepresentationCarryingTenantColumnYieldsEntityRepBound() {
-        var schema = build("""
+        var schema = build(KEY_DIRECTIVE + """
             type FilmActor implements Node @table(name: "film_actor")
-                    @node(keyColumns: ["actor_id", "film_id"]) {
+                    @node(keyColumns: ["actor_id", "film_id"]) @key(fields: "id") {
                 id: ID! @nodeId
             }
             type Query { unused: FilmActor }
@@ -2432,32 +2450,14 @@ class TenantBindingClassificationTest {
         """;
 
     @Test
-    void aNodeKeyMissingTheTenantColumnRejectsAloneAndOtherNodeTypesKeepTheirContext() {
-        // One bad key no longer voids node dispatch for every node type: Film still routes.
+    void aNodeKeyMissingTheTenantColumnIsTheStoresAndOtherNodeTypesKeepTheirContext() {
+        // The store refuses Inventory's key (NODE_KEY_WITHOUT_TENANT_COLUMN); the walk adds no
+        // text of its own, and one bad key voids no other node's context: Film still routes.
         var schema = build(TWO_NODE_TYPES.formatted("\"inventory_id\""));
 
-        assertThat(schema.tenantBindings().rejections()).singleElement()
-            .satisfies(e -> assertThat(e.rejection())
-                .isInstanceOfSatisfying(Rejection.AuthorError.NoTenantBinding.class, r -> {
-                    assertThat(r.coordinate()).isEqualTo("Inventory");
-                    assertThat(r.detail()).contains("node id key").doesNotContain("@defaultTenant");
-                }));
+        assertThat(schema.tenantBindings().rejections()).isEmpty();
         assertInherited(schema, "Film", "inventories");
-        assertThat(schema.tenantBindingOf("Query", "node")).isEqualTo(TenantBinding.NodeIdBound.INSTANCE);
-    }
-
-    @Test
-    void nodeDispatchOverOnlyUnroutableTenantScopedTypesIsStillNodeIdBound() {
-        // The arm the fold's answer implies: once the key is fixed, node dispatch routes.
-        var schema = build("""
-            type Inventory implements Node @table(name: "inventory") @node(keyColumns: ["inventory_id"]) {
-                id: ID! @nodeId
-            }
-            type Query { node(id: ID!): Node }
-            """);
-
-        assertRejects(schema, "Inventory", "node id key");
-        assertThat(schema.tenantBindingOf("Query", "node")).isEqualTo(TenantBinding.NodeIdBound.INSTANCE);
+        assertThat(schema.tenantBindingOf("Query", "node")).isNull();
     }
 
     @Test

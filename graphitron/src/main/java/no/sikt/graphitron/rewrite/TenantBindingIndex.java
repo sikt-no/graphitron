@@ -402,12 +402,18 @@ public record TenantBindingIndex(
         /** Types reached, along any path, below a {@code @tenantFanOut} edge. */
         private Set<String> belowFannedEdge;
 
+        private final Map<FieldCoordinates, GraphitronField> fields;
         /**
-         * The dispatch facts, decided once by {@link #classifyNodeDispatch} and
-         * {@link #classifyEntityDispatch}: type name -> how {@code _entities} and
-         * {@code Query.node} enter it. See {@link DispatchFact}.
+         * The entity dispatch facts, decided once by {@link #classifyEntityDispatch}: type name ->
+         * how {@code _entities} enters it. See {@link DispatchFact}.
          */
-        private final Map<String, DispatchFact> dispatchFacts = new LinkedHashMap<>();
+        private final Map<String, DispatchFact> entityFacts = new LinkedHashMap<>();
+        /**
+         * The node dispatch facts, decided once by {@link #classifyNodeDispatch}: type name -> how
+         * {@code Query.node} enters it. Apart from {@link #entityFacts}, since the two surfaces
+         * resolve apart and only the entity side is projected into {@link #routedEntities}.
+         */
+        private final Map<String, DispatchFact> nodeFacts = new LinkedHashMap<>();
         /**
          * The sites {@link #handsDownAsIfFixed} counts, computed once before the ancestor folds
          * read them. Identity-keyed: each {@link Site} is one classified instance.
@@ -484,6 +490,7 @@ public record TenantBindingIndex(
             this.rowTenants = rowTenants;
             this.serviceConnections = serviceConnections;
             this.domain = domain;
+            this.fields = fields;
             this.entitiesByType = entitiesByType;
             this.types = types;
             this.scopes = scopes;
@@ -528,9 +535,15 @@ public record TenantBindingIndex(
         private record Site(FieldCoordinates coord, OutputField field, List<OperationMember> members,
                             boolean nested) {}
 
-        /** One site's tenant verdict: an arm, or the rejections that stand in for one. */
+        /**
+         * One site's tenant verdict: an arm, the rejections that stand in for one, or no arm at a
+         * site that routes nothing itself.
+         */
         private sealed interface Verdict {
             record Arm(TenantBinding binding) implements Verdict {}
+
+            /** The site is no routing site, so its coordinate records no arm and no rejection. */
+            enum NoArm implements Verdict { INSTANCE }
 
             record Rejected(List<ValidationError> rejections) implements Verdict {
                 public Rejected {
@@ -625,6 +638,7 @@ public record TenantBindingIndex(
                 case Verdict.Rejected ignored -> true;
                 case Verdict.Arm a -> a.binding() instanceof TenantBinding.ParentRowBound
                     || a.binding() instanceof TenantBinding.Inherited;
+                case Verdict.NoArm ignored -> false;
             };
             if (!expected && countedSites.contains(site)) {
                 var coord = site.coord();
@@ -668,6 +682,7 @@ public record TenantBindingIndex(
                             disagree = true;
                         }
                     }
+                    case Verdict.NoArm ignored -> { }
                 }
             }
             return rejected || disagree ? null : arm;
@@ -817,6 +832,12 @@ public record TenantBindingIndex(
                     graphql.language.SourceLocation.EMPTY));
             }
             var members = site.members();
+            // Node dispatch is no routing site, whatever its arguments read: its dispatcher reads
+            // each node's tenant off the node's own key, as the store states it, so the field gets
+            // no arm.
+            if (hasKind(members, OperationMember.Kind.NODE_RESOLVE)) {
+                return Verdict.NoArm.INSTANCE;
+            }
             var direct = directBinding(site);
             boolean needsTenant = needsTenant(reach);
             // The parent decides first, ahead of the field's own arguments: a parent that already
@@ -865,15 +886,6 @@ public record TenantBindingIndex(
                         List.of(optionalOnlyDetail(site, coordinate, conditional.slots())));
                 }
                 default -> { }
-            }
-            if (hasKind(members, OperationMember.Kind.NODE_RESOLVE)) {
-                // Node dispatch spans types, and routes the decoded id's tenant wherever some
-                // node type it dispatches is tenant-scoped (a key missing the tenant column is
-                // rejected once in classifyNodeDispatch, and read as routed once fixed). None
-                // at all means node dispatch reads only global tables, which is a global read.
-                return new Verdict.Arm(nodeDispatchRoutes()
-                    ? TenantBinding.NodeIdBound.INSTANCE
-                    : TenantBinding.Untenanted.GlobalRead.INSTANCE);
             }
             if (!needsTenant) {
                 return new Verdict.Arm(untenantedLeaf(members));
@@ -1864,25 +1876,32 @@ public record TenantBindingIndex(
         // ===== Dispatch entries =====
 
         /**
-         * How the batched dispatch surfaces, {@code _entities} and {@code Query.node}, enter one
-         * type. A type with no resolvable alternative ({@link EntityResolution#resolvable}), or no
-         * entity entry at all, is entered by neither and has no fact.
+         * How a batched dispatch surface, {@code _entities} or {@code Query.node}, enters one type.
+         * Each surface has its own map, {@link #entityFacts} and {@link #nodeFacts}; a type a surface
+         * does not enter has no fact there.
          */
         private sealed interface DispatchFact {
 
             /**
-             * The entry routes each representation by its alternative's tenant source, the tenant
-             * column of its key.
+             * The entity entry routes each representation by its alternative's tenant source, the
+             * tenant column of its key.
              */
             record Routed(TenantBinding.EntityRepBound binding) implements DispatchFact {}
 
             /**
-             * Tenant-scoped, and rejected because a resolvable alternative or the node key lacks
-             * the tenant column. Read as routed: every fix that keeps the entry resolvable routes
-             * it, and the one that does not removes the entry, leaving the type to its field
-             * edges. Only a failing build carries one.
+             * A tenant-scoped entity, rejected because a resolvable alternative lacks the tenant
+             * column. Read as routed: every fix that keeps the entry resolvable routes it, and the
+             * one that does not removes the entry, leaving the type to its field edges. Only a
+             * failing build carries one.
              */
             enum RoutedOnceFixed implements DispatchFact { INSTANCE }
+
+            /**
+             * A tenant-scoped node {@code Query.node} serves by id, read on the tenant its key names.
+             * The store refuses a node key without the tenant column, so a build that generates
+             * routes every one.
+             */
+            enum RoutedByNodeId implements DispatchFact { INSTANCE }
 
             /** A global entity or node type, served from the default source. */
             enum ServedUntenanted implements DispatchFact { INSTANCE }
@@ -1893,25 +1912,18 @@ public record TenantBindingIndex(
             }
         }
 
-        private DispatchFact dispatchFact(String typeName) {
-            return dispatchFacts.get(typeName);
-        }
-
         /**
-         * Whether node dispatch routes the decoded id's tenant: some node type it dispatches is
-         * tenant-scoped, routed now or once fixed. The one question behind node dispatch's arm in
-         * {@link #armOf} and its divining answer in {@link #siteDivinesTenant}.
+         * Whether node dispatch routes the decoded id's tenant: some node type it serves is
+         * tenant-scoped. The divining answer of a node dispatch site in {@link #siteDivinesTenant}.
          */
         private boolean nodeDispatchRoutes() {
-            return dispatchFacts.entrySet().stream().anyMatch(e ->
-                types.get(e.getKey()) instanceof GraphitronType.NodeType
-                    && e.getValue().handsDownTenant());
+            return nodeFacts.values().stream().anyMatch(DispatchFact::handsDownTenant);
         }
 
         /** The {@link DispatchFact.Routed} projection: the map the emitted dispatcher stamps rows from. */
         private Map<String, TenantBinding.EntityRepBound> routedEntities() {
             var routed = new LinkedHashMap<String, TenantBinding.EntityRepBound>();
-            dispatchFacts.forEach((typeName, fact) -> {
+            entityFacts.forEach((typeName, fact) -> {
                 if (fact instanceof DispatchFact.Routed r) {
                     routed.put(typeName, r.binding());
                 }
@@ -1919,47 +1931,37 @@ public record TenantBindingIndex(
             return routed;
         }
 
-        private boolean resolvableEntity(String typeName) {
-            var resolution = entitiesByType.get(typeName);
-            return resolution != null && resolution.resolvable();
-        }
-
         /**
-         * Rejects every tenant-scoped node type whose key does not embed the tenant column, and
-         * records it {@link DispatchFact.RoutedOnceFixed}. Runs ahead of
-         * {@link #classifyEntityDispatch}, which reads that fact to leave the type's
-         * {@link KeyAlternative.NodeId} alternative to this text.
+         * Decides the {@link DispatchFact} of every node {@code Query.node} serves by id: global, or
+         * read on its id's tenant. Only where some field dispatches by node id, the surface's only way
+         * in. A node is served by id when it is resolvable and its {@code id} encodes the node id: an
+         * {@code id} carrying {@code @field} reads a column and is served by no id, as the store says.
          */
         private void classifyNodeDispatch() {
+            boolean dispatched = sites.values().stream().flatMap(List::stream)
+                .anyMatch(site -> hasKind(site.members(), OperationMember.Kind.NODE_RESOLVE));
+            if (!dispatched) return;
             for (GraphitronType type : types.values()) {
-                // A node this subgraph does not resolve is not dispatched by its id here.
-                if (!(type instanceof GraphitronType.NodeType nt) || !nt.resolvable()) continue;
-                TableRef table = nt.table();
-                if (!tenantScoped(table)) continue;
-                List<ColumnRef> keyColumns = nt.nodeKeyColumns().isEmpty()
-                    ? table.primaryKeyColumns()
-                    : nt.nodeKeyColumns();
-                if (tenantIndex(keyColumns) >= 0) continue;
-                rejections.add(new ValidationError(
-                    nt.name(),
-                    Rejection.noTenantBinding(
-                        nt.name(), table.tableName(),
-                        "its node id key does not embed tenant column '"
-                            + scopes.columnName() + "', so a decoded id cannot name the"
-                            + " tenant to fetch from. Add tenant column '" + scopes.columnName()
-                            + "' to @node(keyColumns:)."),
-                    graphql.language.SourceLocation.EMPTY));
-                if (resolvableEntity(nt.name())) {
-                    dispatchFacts.put(nt.name(), DispatchFact.RoutedOnceFixed.INSTANCE);
+                if (!(type instanceof GraphitronType.NodeType nt) || !nt.resolvable()
+                        || idReadsAColumn(nt.name())) {
+                    continue;
                 }
+                nodeFacts.put(nt.name(), tenantScoped(nt.table())
+                    ? DispatchFact.RoutedByNodeId.INSTANCE
+                    : DispatchFact.ServedUntenanted.INSTANCE);
             }
+        }
+
+        private boolean idReadsAColumn(String typeName) {
+            return fields.get(FieldCoordinates.coordinates(typeName, "id"))
+                    instanceof ChildField.ColumnBackedField cf
+                && !cf.isComposite()
+                && !(cf.compaction() instanceof no.sikt.graphitron.rewrite.model.CallSiteCompaction.NodeIdEncodeKeys);
         }
 
         /**
          * Decides every resolvable entity's {@link DispatchFact}: global, routed by the tenant
-         * source of every resolvable alternative, or rejected and routed once fixed. A
-         * {@link KeyAlternative.NodeId} alternative of a node type
-         * {@link #classifyNodeDispatch} already rejected is not rejected twice. An alternative
+         * source of every resolvable alternative, or rejected and routed once fixed. An alternative
          * lacking the tenant column is rejected: a request names no tenant to fetch it from.
          */
         private void classifyEntityDispatch() {
@@ -1968,10 +1970,9 @@ public record TenantBindingIndex(
                 EntityResolution res = entry.getValue();
                 if (!res.resolvable()) continue;
                 if (!tenantScoped(res.table())) {
-                    dispatchFacts.put(typeName, DispatchFact.ServedUntenanted.INSTANCE);
+                    entityFacts.put(typeName, DispatchFact.ServedUntenanted.INSTANCE);
                     continue;
                 }
-                boolean nodeRejected = dispatchFact(typeName) instanceof DispatchFact.RoutedOnceFixed;
                 var alternatives = new ArrayList<TenantBinding.EntityRepBound.AlternativeSlot>();
                 boolean routable = true;
                 var keyAlternatives = res.alternatives();
@@ -1986,7 +1987,6 @@ public record TenantBindingIndex(
                     }
                     routable = false;
                     boolean nodeKey = alt instanceof KeyAlternative.NodeId;
-                    if (nodeKey && nodeRejected) continue;
                     rejections.add(new ValidationError(
                         typeName,
                         Rejection.noTenantBinding(
@@ -2002,7 +2002,7 @@ public record TenantBindingIndex(
                                         + " resolvable: false.")),
                         graphql.language.SourceLocation.EMPTY));
                 }
-                dispatchFacts.put(typeName, routable
+                entityFacts.put(typeName, routable
                     ? new DispatchFact.Routed(new TenantBinding.EntityRepBound(alternatives))
                     : DispatchFact.RoutedOnceFixed.INSTANCE);
             }
@@ -2115,30 +2115,35 @@ public record TenantBindingIndex(
 
         /**
          * Batched dispatch surfaces reach the type outside the field-edge graph, whatever else
-         * reaches it, but only when this subgraph resolves it: an entity with no resolvable
-         * alternative is entered by neither {@code _entities} nor {@code Query.node}, which share
-         * one dispatch core, and has no {@link DispatchFact}. A surface that does enter hands the
-         * type no tenant only when it serves it from the default source,
-         * {@link DispatchFact.ServedUntenanted}: every global entity, node types among them. A
-         * tenant-scoped entry whose key lacks the tenant column is rejected on its own and read
-         * as routed, so it voids no context below it.
+         * reaches it, but only when this subgraph resolves it there: an entity with no resolvable
+         * alternative is entered by no {@code _entities}, a node served by no id by no
+         * {@code Query.node}, and neither has a {@link DispatchFact} on that surface. A surface that
+         * does enter hands the type no tenant only when it serves it from the default source,
+         * {@link DispatchFact.ServedUntenanted}: every global entity or node. A tenant-scoped entity
+         * whose key lacks the tenant column is rejected on its own and read as routed, so it voids no
+         * context below it.
          */
         private boolean unboundDispatchEntry(String typeName) {
-            return dispatchFact(typeName) instanceof DispatchFact.ServedUntenanted;
+            return entityFacts.get(typeName) instanceof DispatchFact.ServedUntenanted
+                || nodeFacts.get(typeName) instanceof DispatchFact.ServedUntenanted;
         }
 
         /**
-         * A dispatch surface that hands its type a tenant: {@link DispatchFact.Routed}, node types
-         * whose key embeds the tenant column included, or {@link DispatchFact.RoutedOnceFixed},
-         * which only a failing build carries. {@link DispatchFact.Routed} is what
-         * {@link #routedEntities} projects into the map the dispatcher routes and stamps each
-         * resolved row from
+         * A dispatch surface that hands its type a tenant: on {@code _entities},
+         * {@link DispatchFact.Routed}, or {@link DispatchFact.RoutedOnceFixed}, which only a failing
+         * build carries; on {@code Query.node}, {@link DispatchFact.RoutedByNodeId}.
+         * {@link DispatchFact.Routed} is what {@link #routedEntities} projects into the map the entity
+         * dispatcher routes and stamps each resolved row from
          * ({@link no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator}),
          * so in every build that generates, "the classifier says this surface hands a tenant
-         * down" and "the emitted dispatcher stamps this surface's rows" are one fact.
+         * down" and "the emitted dispatcher stamps this surface's rows" are one fact. The node
+         * dispatcher hands down the tenant each node's key names.
          */
         private boolean routableDispatchSurface(String typeName) {
-            var fact = dispatchFact(typeName);
+            return handsDownTenant(entityFacts.get(typeName)) || handsDownTenant(nodeFacts.get(typeName));
+        }
+
+        private static boolean handsDownTenant(DispatchFact fact) {
             return fact != null && fact.handsDownTenant();
         }
 
@@ -2207,7 +2212,7 @@ public record TenantBindingIndex(
             if (hasKind(site.members(), OperationMember.Kind.NODE_RESOLVE)) {
                 // Each node type's own dispatch fact decides what node dispatch hands it: a
                 // global one is an unbound entry, seeded in foldAncestorContexts, and a
-                // tenant-scoped one routes, or will once its key is fixed.
+                // tenant-scoped one routes.
                 return true;
             }
             // The parent row names the tenant per row, so the subtree below the edge is

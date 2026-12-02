@@ -91,7 +91,7 @@
     <div class="pane">
       <div class="head">The per-row family: one batch spans tenants</div>
       <div class="body">
-        <p><strong><code>NodeIdBound</code></strong>: resolved by node id; the tenant is a decoded-column position of the batch key. Each id carries its own tenant.</p>
+        <p><strong><code>NodeIdBound</code></strong> (retired 2026-12-02): resolved by node id; the tenant is a decoded-column position of the batch key. <code>Query.node</code> now reads it off each node's key in its own lookup and records no arm.</p>
         <p><strong><code>EntityRepBound</code></strong>: federation <code>_entities</code>; the tenant is a decoded position of each representation.</p>
         <p><strong><code>ParentRowBound</code></strong>: a batched child whose foreign key lands on the tenant column; each parent row names its own tenant at the paired column. R992 landed it for global parents; R505 extends it to children of a declared <em>tenant-index</em> parent, which arrives with the index scope.</p>
       </div>

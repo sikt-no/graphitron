@@ -30,14 +30,13 @@ import no.sikt.graphitron.model.schema.federation.KeyNodeSynthesiser;
  * renders from the store's entities ({@link no.sikt.graphitron.emit.EntityKeyQuery}) and takes from
  * this map only the tenant routing {@link no.sikt.graphitron.rewrite.TenantBindingIndex} folds over
  * it, paired with the store's alternatives through
- * {@link no.sikt.graphitron.rewrite.generators.util.EntityTenantRouting}. Its other readers decide
- * whether the dispatch is emitted at all, and the validator names entity types by it. The builder
- * goes when the tenant facts are stated in the store and that decision is read from it.
+ * {@link no.sikt.graphitron.rewrite.generators.util.EntityTenantRouting}. The builder goes when
+ * the tenant facts are stated in the store.
  *
- * <p>One {@link EntityResolution} per type whose
- * SDL declaration carries a federation {@code @key} directive (or {@code @node}, which is
- * synthesised into a {@code @key(fields: "id", resolvable: true)} by
- * {@link KeyNodeSynthesiser} ahead of classify time).
+ * <p>One {@link EntityResolution} per type carrying a federation {@code @key} directive, authored
+ * or the {@code @key(fields: "id")} {@link KeyNodeSynthesiser} gives every resolvable node of a
+ * federation-linked graph ahead of classify time. A node with no key is no entity: it is
+ * {@code Query.node}'s, which is resolved apart.
  *
  * <p>Run after {@link no.sikt.graphitron.rewrite.TypeBuilder} has produced the type map and
  * after {@link no.sikt.graphitron.rewrite.FieldBuilder} has classified each field (so column
@@ -74,9 +73,8 @@ public final class EntityResolutionBuilder {
 
     /**
      * Walks the classified type map and returns an entity-resolution entry for every type
-     * whose schema element carries at least one {@code @key} directive it can resolve, and every
-     * node type. A resolvable key it cannot resolve is the store's refusal, so the type is skipped;
-     * a non-resolvable one is passed over.
+     * whose schema element carries at least one {@code @key} directive. A resolvable key it cannot
+     * resolve is the store's refusal, so the type is skipped; a non-resolvable one is passed over.
      *
      * @param registry the classifier's type registry (read-only here)
      * @param fields the classifier's field map (read-only)
@@ -94,13 +92,7 @@ public final class EntityResolutionBuilder {
             GraphQLNamedType assembledType = assembled.getType(typeName) instanceof GraphQLNamedType nt ? nt : null;
             if (!(assembledType instanceof GraphQLObjectType objType)) continue;
             var keys = objType.getAppliedDirectives(KEY_DIRECTIVE);
-            // NodeTypes always get an entity entry: their NODE_ID alternative is the canonical
-            // SELECT path used by Query.node, Query.nodes, and federation _entities, regardless
-            // of whether federation @link is present.
-            // A node this subgraph does not resolve is no entity by its id alone, another subgraph owning
-            // it; an authored key on it still makes it one, below.
-            boolean isNodeType = gType instanceof NodeType node && node.resolvable();
-            if (keys.isEmpty() && !isNodeType) continue;
+            if (keys.isEmpty()) continue;
             // An entity is resolved by a SELECT on its table. A type that is not a table or node
             // type here is either a reference-only stub or refused by the store, and a type already
             // rejected upstream carries its own cause.
@@ -120,26 +112,11 @@ public final class EntityResolutionBuilder {
                 alternatives.add(alt);
             }
             if (refused) continue;
-            // Synthesise a NODE_ID alternative when no explicit @key(fields: "id") is among the
-            // user-declared keys (KeyNodeSynthesiser fills this in at the registry level; tests
-            // that bypass the attributed read rely on this synthesis instead). Prepend so the
-            // most-specific selection logic still finds the user's wider keys first. Not where the
-            // node's id is a column mapping: an id carrying @field encodes no node id to decode.
-            if (isNodeType && !hasNodeIdAlternative(alternatives)
-                    && columnOf(fields.get(FieldCoordinates.coordinates(typeName, ID_FIELD))) == null) {
-                NodeType nt = (NodeType) gType;
-                alternatives.add(0, new KeyAlternative.NodeId(
-                    nt.typeId(), List.copyOf(nt.nodeKeyColumns()), true));
-            }
 
             var tableBacked = (GraphitronType.TableBackedType) registry.get(typeName);
             out.put(typeName, new EntityResolution(typeName, tableBacked.table(), List.copyOf(alternatives)));
         }
         return Map.copyOf(out);
-    }
-
-    private static boolean hasNodeIdAlternative(List<KeyAlternative> alternatives) {
-        return alternatives.stream().anyMatch(a -> a instanceof KeyAlternative.NodeId);
     }
 
     /**

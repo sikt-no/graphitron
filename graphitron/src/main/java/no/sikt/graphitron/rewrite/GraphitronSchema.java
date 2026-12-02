@@ -91,7 +91,8 @@ public record GraphitronSchema(
 
     /**
      * The field's tenant-binding arm, or {@code null} when the axis is absent (single-tenant
-     * build) or the coordinate carries no arm (a rejected unroutable field, or a coordinate
+     * build) or the coordinate carries no arm (a rejected unroutable field, a node dispatch such as
+     * {@code Query.node}, whose dispatcher reads each node's tenant off its key, or a coordinate
      * that is not a classified {@link OutputField}). The single seam consumers read the
      * per-field arm through, mirroring {@link #sourceOf(FieldCoordinates)}.
      */
@@ -560,7 +561,7 @@ public record GraphitronSchema(
 
     /**
      * Returns the federation entity-resolution metadata for {@code typeName}, or {@code null}
-     * if the type carries no {@code @key} (and is not a {@code @node}). The classifier records
+     * if the type carries no {@code @key}. The classifier records
      * one entry here per type whose SDL declaration carries at least one resolvable
      * {@code @key} alternative; the runtime entity dispatcher consumes these to wire the
      * {@code _entities} fetcher.

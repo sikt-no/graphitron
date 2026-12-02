@@ -146,8 +146,8 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'KEY_FIELD_N
  GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column
 UNION ALL
 -- A type whose projection reads the session, resolved as an entity: by a resolvable @key, authored or
--- minted, as the entity dispatch reads one, or as a node this subgraph serves by its id. The dispatch,
--- which Query.node and _entities both read through, selects the type's projection without the
+-- minted, as the entity dispatch reads one, or as a node this subgraph serves by its id. The entity
+-- dispatch and the node lookup, resolved apart, each select the type's projection without the
 -- statement's connection, so the type is refused at its declaration, the type in the detail.
 SELECT DISTINCT el.graph_name, el.source_name, el.source_line, el.source_column,
        'SESSION_PROJECTION_PATH_UNSUPPORTED' AS code, ts.type_name AS detail, 'entity-key-alternatives' AS stage, CAST(?2 AS TIMESTAMP) AS touched_at

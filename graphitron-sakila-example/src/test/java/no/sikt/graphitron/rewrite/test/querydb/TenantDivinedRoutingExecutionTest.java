@@ -1363,7 +1363,7 @@ class TenantDivinedRoutingExecutionTest {
         assertThat(TENANT_1_OPENED.get()).isZero();
     }
 
-    // ===== NodeIdBound: a nodes(ids:) batch spanning tenants partitions per decoded tenant =====
+    // ===== Query.nodes: a batch spanning tenants partitions per decoded tenant =====
 
     @Test
     void nodes_batchSpanningTenants_partitionsPerDecodedTenant() {

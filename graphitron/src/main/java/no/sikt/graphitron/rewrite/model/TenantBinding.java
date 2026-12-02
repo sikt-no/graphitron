@@ -14,19 +14,18 @@ import no.sikt.graphitron.model.jooq.TableRef;
  * tables and run on the key whose tenant part is empty; they differ only in whether the statement
  * is graphitron's own read or a write or service call.
  *
- * <p>{@link NodeIdBound} and {@link EntityRepBound} form the per-row family: a single batch
- * spans tenants, so their consumers partition per tenant rather than hand one value down. Where a
- * representation names its tenant, the model carries the tenant column's position in the decoded
- * key, never a reference into the raw id string or representation map (wire format stays a
- * boundary concern): node ids and federation representations both decode at the DataFetcher
- * boundary. An entity alternative whose key cannot name the tenant is refused at classification:
- * a request names no tenant to fetch it from.
+ * <p>{@link EntityRepBound} is per row: a single {@code _entities} batch spans tenants, so its
+ * dispatcher partitions per tenant rather than hand one value down. The model carries the tenant
+ * column's position in the decoded key, never a reference into the representation map (wire
+ * format stays a boundary concern). An entity alternative whose key cannot name the tenant is
+ * refused at classification: a request names no tenant to fetch it from. {@code Query.node} has
+ * no arm: its dispatcher reads each node's tenant off the store's node facts.
  *
  * <p>{@link ParentRowBound} reads the tenant off the parent row: the field's first join hop
  * lands on the tenant column, so the paired parent column names the tenant that holds the child
  * row. It divines and hands down like {@link ArgumentBound}, and partitions its loader per tenant
- * like {@link Inherited}; it is not part of the per-row family above, which a dispatch surface
- * partitions and the generic DSL sites read as an inherited value.
+ * like {@link Inherited}; unlike {@link EntityRepBound}, which a dispatch surface partitions, it
+ * is read at the generic DSL sites.
  *
  * <p>A field reaching a tenant-scoped table with no binding in scope classifies to no arm at
  * all; it is the typed {@code noTenantBinding} rejection, because routing tenant data through
@@ -290,18 +289,6 @@ public sealed interface TenantBinding {
         public BoundSlot primary() {
             return bindings.get(0);
         }
-    }
-
-    /**
-     * The field resolves by node id: each id in a batch carries its own tenant, and the batch
-     * partitions per decoded tenant at the dispatch surface. The arm is the verdict alone; where
-     * the dispatcher reads each type's tenant lives on the entity-side facts
-     * ({@link EntityRepBound}, keyed by type in the binding index), because node dispatch
-     * synthesises representations and resolves through the same surface. A node id alternative
-     * always reads it at a decoded position ({@link EntityRepBound.TenantSource.KeyColumn}).
-     */
-    record NodeIdBound() implements TenantBinding {
-        public static final NodeIdBound INSTANCE = new NodeIdBound();
     }
 
     /**
