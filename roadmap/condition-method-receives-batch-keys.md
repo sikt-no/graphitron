@@ -1,7 +1,7 @@
 ---
 id: R1231
 title: "A condition method on a batched child can receive the batch parent keys"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 4
 theme: pagination
