@@ -57,7 +57,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R467` | Upgrade graphql-java 25.0 -> 26.0 | Ready | 2026-08-08 <sub>created 2026-07-10</sub> | [plan](upgrade-graphql-java-26.md) |
 | `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-02 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
 | `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
-| `R1224` | @outbox on a transactionControl: SERVICE field writes its success messages in every transaction the service commits | In Review | 2026-12-02 <sub>created 2026-12-01</sub> | [plan](outbox-per-service-transaction.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R1169` | Connection pagination on a routine-backed child field | In Review | 2026-11-26 <sub>created 2026-11-11</sub> | [plan](routine-child-connection.md) |
@@ -652,7 +651,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R1192` [**A fan-out worker releases its connection lease when it finishes**](fan-out-worker-releases-its-lease.md) — Backlog, architecture, blocked by [signed-reference-entities-across-subgraphs](signed-reference-entities-across-subgraphs.md)
 - `R1223` [**A tenant slot past a node id names the node-id row it rests on, so the connection read stops re-deriving its node type**](tenant-slot-names-its-node-id-row.md) — Backlog, cleanup
 - `R1201` [**@outbox events are types in the sending schema, built from the mutation input and result**](outbox-events-are-schema-types.md) — Backlog, feature, blocked by [transactional-outbox-directive](transactional-outbox-directive.md)
-- `R1224` [**@outbox on a transactionControl: SERVICE field writes its success messages in every transaction the service commits**](outbox-per-service-transaction.md) — In Review, feature
 - `R1113` [**@outbox: emit a transactional outbox message in the mutation field transaction**](transactional-outbox-directive.md) — In Review, feature
 - `R1181` [**A connection ordered on a date or timestamp column holding infinity cannot page past it**](infinity-in-a-date-or-timestamp-order-column.md) — Backlog, bug
 - `R460` [**Targeted read-only enforcement for query paths graphitron does not control (@routine, @service)**](query-read-only-enforcement.md) — Backlog, architecture
