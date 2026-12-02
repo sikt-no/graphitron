@@ -5,7 +5,7 @@ status: Spec
 bucket: feature
 priority: 4
 theme: nodeid
-depends-on: []
+depends-on: [emitters-read-the-store]
 created: 2026-12-02
 last-updated: 2026-12-02
 ---
@@ -34,79 +34,93 @@ type Personbruker @node(typeId: "20022", keyColumns: ["subjekt_id"], resolvable:
 
 ## Plan
 
-The shape Alf set (2026-12-02), revised at take-up the same day: a `@construct` field is a nesting field, its fields read off the parent's row, and the construct adds one thing the nesting machinery does not have, a mapping from the names the target reads to the parent's columns (Alf: "we need an extra relation for the construct parts, but we can leverage the existing nesting type machinery, so we shouldn't even need to change the emitters"). The first signed plan added a per-site binding beside R1220's and had `ProjectionEmitter` build the object; both go, see § Revision.
+The shape Alf set (2026-12-02), revised twice at take-up the same day. A `@construct` field is a nesting field. A nesting type's definition gives the slots its fields read, and the query that reaches a nesting field fills them; `@construct` is the way a field says how its parent's row fills them when the names differ. What blocks it is that projection is still the walk's, which cannot fill slots by name, so this item depends on R1228 (Alf: "What's blocking us is the fact that projection is on the walk and it can't handle this. We depend on R1228.").
 
-### The mapping
+### Slots: what a nesting type reads
 
-- **Left-hand side: what the target reads.** Each name is a value one of the target type's fields reads by name: a plain field's column (its `@field(name:)`, else its own name) or a key column of a `@nodeId(typeId:, keyColumns:)` field. The target carries no `@table`.
-- **Right-hand side: the directive's default context, as in every `argMapping`.** An unqualified name is looked up in the directive's default context, and a qualified path names its context (Alf, 2026-12-02: "the bare name is an unqualified lookup from the default context which is the $source in this directive"). `@service` and `@routine` default to the field's arguments, which is why a bare name binds an argument there; `@construct` has no arguments to bind, so it defaults to `$source`: `tilordnet_subjekt_id` and `$source.tilordnet_subjekt_id` are the same path. This item delivers `@construct` on a `@table` parent, where `$source` is the parent row's columns.
-- **The mapping closes the scope.** Under a construction a target field reads only names the mapping gives; it does not fall back to a parent column of the same name.
+- **The definition gives the slots** (Alf, 2026-12-02: "The available slots are given by the nesting type definition, including any @nodeId or @node directive"). A nesting type is an object type with no `@table`, reached by a field whose path is empty (`graphitron_occurrence_nesting`). Its slots are:
+  - each field's name, or its `@field(name:)` where it has one (Alf: "If a nesting type contains a @field directive on a field then that's what the slot is called");
+  - each key column of a `@nodeId(typeId:, keyColumns:)` field, named as written;
+  - each key column of the type's `@node(keyColumns:)`, where it carries one.
+- **The fetchers read slots, not columns.** The column leaves of a nesting type follow its own field names (Alf: "The column leaves in the nesting type should follow the field names in the nesting type"). Every field's fetcher reads its slot by that name, the same at every occurrence, so one fetcher per field serves every parent the type is reached from. `Personbruker.id` reads slot `subjekt_id` and encodes it with R1220's foreign helper, whether it sits under `Sak` or `Merknad`.
 
-### A construction is a nesting occurrence
+### Filling slots: the query reaching the nesting field
 
-- `Sak.saksbehandler` with `@construct` is a row of `graphitron_occurrence_nesting`, as it would be with no directive: an empty path to a type bound to no table, whose fields land on the parent's table (`graphitron_path_need_table`). The walk classifies it as a `ChildField.NestingField`, its fields as the `ColumnBackedField`s a nesting type's fields are today.
-- **R1220's refusal moves to the occurrence.** `NODE_ID_FOREIGN_NOT_ROW_FIELD`'s "not on a @table type" arm judges the declaration; it is replaced by a judgement at the occurrence, in `occurrence-bindings`: a foreign `@nodeId` occurrence whose need lands on no table is refused. A nesting occurrence lands on its parent's table, so a foreign `@nodeId` on a nesting type binds there, with or without `@construct`, which is what "a nesting field reads its parent's row" already says.
-- **Presence** is the nesting field's, whatever rule holds for nesting fields; this item states none of its own. When a nullable nesting field is null is open (R1234): the recorded rule (`code-generation-triggers.adoc` § Producer, Alf, 2026-11-15) says never on its own account, the walk's `Presence` renders null where every field it reads is null, and Alf (2026-12-02) thinks the recorded rule probably wrong. Under the walk's rendering, which this item leaves unchanged, the Personbruker stub reads one column and is null exactly where `tilordnet_subjekt_id` is; under the recorded rule it is an object with a null `id`. The Goal's "null where the value is null" holds once R1234 settles on the walk's side.
+- **The query is responsible** (Alf: "The query we generate for the occurrences taking us to the nesting field is responsible for matching the target expectations. A mismatch is a refusal."). The parent's projection selects each slot of a nesting occurrence under the slot's name, in the nesting level's own name space (`ProjectionEmitter`: every selection set nested into one row gets a name space of its own), so two nesting fields of one type in one row do not collide.
+- **A plain nesting field** fills slot `s` from the parent row's column `s`, resolved through `sql_column_spelling`, which is how it reads today.
+- **`@construct`** fills slots through its mapping: the left-hand side names a slot, the right-hand side the value filling it. The mapping closes the scope: a slot the mapping does not fill is not filled from a parent column of the same name.
+- **A mismatch is a refusal**, at the occurrence: a slot the query does not fill, or a mapped name that is no slot of the target.
+- Open for Spec: what a slot's value class is where nothing in the definition declares one, a key column slot filled from columns of different classes at different occurrences. A plain field's slot takes its scalar's class.
+
+### The mapping's right-hand side
+
+- **The directive's default context, as in every `argMapping`.** An unqualified name is looked up in the directive's default context, and a qualified path names its context (Alf, 2026-12-02: "the bare name is an unqualified lookup from the default context which is the $source in this directive"). `@service` and `@routine` default to the field's arguments, which is why a bare name binds an argument there; `@construct` has no arguments to bind, so it defaults to `$source`: `tilordnet_subjekt_id` and `$source.tilordnet_subjekt_id` are the same path. This item delivers `@construct` on a `@table` parent, where `$source` is the parent row's columns.
+
+### Presence: decided here
+
+When a nullable nesting field is null is part of this item, not a separate one (Alf, 2026-12-02). The recorded rule (`code-generation-triggers.adoc` § Producer, Alf, 2026-11-15) says a nesting field is never null on its own account. The walk's `Presence` returns `null` where every presence leaf of the subtree is absent. `ProjectionEmitter` states no presence. Alf's view on 2026-12-02, a proposal for this Spec and not yet a ruling: the recorded rule is probably wrong. A nullable nesting field should probably be null where every slot is null, and it must be null where the slot of a non-null field is null. A non-null nesting field is always an object. The ruling, once given, is recorded in `code-generation-triggers.adoc` § Producer in this item, and the store-side nesting fetcher renders it. Under the proposal the Personbruker stub, with one slot, is null exactly where `tilordnet_subjekt_id` is, which is the Goal's "null where the value is null".
 
 ### Capture and store
 
 - `directive @construct(argMapping: String!) on FIELD_DEFINITION` in `directives.graphqls`, registered as a claim so `@construct` beside `@reference`, `@splitQuery`, `@service`, `@routine` or `@externalField` is the claims' `CLAIMS_CONFLICT`.
-- The mapping is captured as every `argMapping` is: `graphitron_ast_argmapping_pair_entry` rows with `target_kind` `NAME` (no new value: a constructed name is "a name the mapping's site gives its meaning"), and a `graphitron_argmapping_site` row with `directive_name` `construct`, owner `argMapping`, kind `ROOT`, as `@routine`'s.
-- **The default context is stated once, as a fact.** `graphitron_argmapping_site` gains a generated `default_context` (a `CASE` over `directive_name`: `SOURCE` for `construct`, `ARGUMENTS` for the others); `graphitron_argmapping_pair` gains the resolved `context` (`ARGUMENTS`, `SOURCE`, or the sigil's), whether it was `WRITTEN` or `DEFAULT`, and the path with the sigil stripped. `@construct` reads `SOURCE` pairs from it. Converting `@routine`'s `$source.` readers (`Steps.java`, the `LIKE '$source.%'` in `graphitron_occurrence_routine_parameter_defect_rule.sql`) onto the fact is in scope if it stays mechanical, and filed as a follow-up otherwise.
-- **One new relation, `graphitron_occurrence_construct_name`.** Grain: "at this construct occurrence, the name N reads column C of the parent's row". Key (graph, construct occurrence, name); foreign keys to `graphitron_occurrence_nesting` (cascade), to the `graphitron_argmapping_pair` it was written as (cascade, provenance), and the resolved catalog column. Owner `occurrence-bindings`, declared in `meta_relation`, written after the nesting rows and before the column rules, marked and swept. A right-hand side that resolves to no column of the parent's table writes no row.
-- **The existing bindings resolve through it.** `graphitron_occurrence_column_rule` (and its binding rule) and `graphitron_occurrence_foreign_node_id_binding_rule` / `_column_rule` take the spelling from the enclosing construct occurrence's row where the occurrence's parent is one, and the field's own name otherwise; `matched_by` records `CONSTRUCT`. They write their ordinary per-occurrence rows: `Sak.saksbehandler.id`'s key column is `sak.tilordnet_subjekt_id` in `graphitron_occurrence_foreign_node_id_column`, with its value type from the catalog column. No sibling binding relation.
+- The mapping is captured as every `argMapping` is (`GraphitronArgMappingEntries` reads any argument of that name): `graphitron_ast_argmapping_pair_entry` rows with `target_kind` `NAME`, and a `graphitron_argmapping_site` row with `directive_name` `construct`, owner `argMapping`, kind `ROOT`, as `@routine`'s.
+- **The default context is stated once, as a fact.** `graphitron_argmapping_site` gains a generated `default_context` (a `CASE` over `directive_name`: `SOURCE` for `construct`, `ARGUMENTS` for the others); `graphitron_argmapping_pair` gains the resolved `context`, whether it was `WRITTEN` or `DEFAULT`, and the path with the sigil stripped. Converting `@routine`'s `$source.` readers (`Steps.java`, the `LIKE '$source.%'` in `graphitron_occurrence_routine_parameter_defect_rule.sql`) onto the fact is in scope if it stays mechanical, and filed as a follow-up otherwise.
+- **The slots, at the type's grain.** A relation of each nesting type's slots: "this type reads a slot named `s`, for this field or this key column position". Anchored per type, since the definition is the same wherever the type is reached.
+- **The fill, at the occurrence's grain.** A relation of each nesting occurrence's fills: "at this occurrence, slot `s` is filled from column `c` of the parent's row", recording whether the slot's own name or a `@construct` pair filled it (provenance, `fact-model.adoc`), with a foreign key to the pair where one did. Owner `occurrence-bindings`, written after the nesting rows, marked and swept. A slot that resolves to no column writes no fill row, and the refusal is that absence.
+- **R1220's refusal moves to the occurrence.** `NODE_ID_FOREIGN_NOT_ROW_FIELD`'s "not on a @table type" arm judges the declaration; a foreign `@nodeId` on a nesting type reads its key slots, which the occurrence's fill states. What stays refused is a foreign `@nodeId` on a type that is neither table-bound nor a nesting type.
+- Names, keys and grains are settled at Spec with the principles architect, including whether the existing per-occurrence column bindings of a nesting type's fields remain or dissolve into the fill.
 
-### Emission: per occurrence, from the store
+### Emission, through R1228
 
-- Everything below the construct is keyed by occurrence, and the occurrence coordinate carries the parent field: `Sak.saksbehandler.id` and `Merknad.forfatter.id` are two occurrences of `Personbruker.id`, each with its own `graphitron_occurrence_foreign_node_id_column` rows, so two parents mapping `subjekt_id` to differently named columns are two answers and nothing to reconcile. That is the point of `@construct`: one stub type serving every parent that holds the key, whatever the parent calls the column.
-- A nesting type's fetchers are generated once for each occurrence, as the projection's nesting levels are (`ProjectionEmitter`, one level per chain), each reading its own occurrence's bindings. No emitter learns anything about `@construct`: it sees a nesting occurrence whose fields' bindings name parent columns, which is what it renders today.
-- **The nesting fetchers move to a store-based emitter.** Today a nesting type's fetchers are generated by the walk, once per type (`TypeFetcherGenerator`, `FetcherEmitter`, held together across parents by `GraphitronSchemaValidator.validateNestingParentCompat`), and R1220's foreign ids reach the walk by declaration (`NodeIdEncoderQuery.readForeign`). Neither can hold two answers for one declaration, and patching the walk to do so is the extension the strangler rule forbids. So this item migrates the nesting occurrence's fetchers to an emitter over the store, one per occurrence, reading the occurrence's bindings with its own query (Alf, 2026-12-02: "it's easier to migrate it to a store based emitter rather than patch the walk emitter"). The walk stands down at a nesting occurrence the store emits, as it does at a `@service` field. Whether the migration covers every nesting occurrence or only those under a construct is settled at Spec, with the architect: every one is the clean flip and deletes `validateNestingParentCompat`'s nesting arm; construct-only is a strangler and is said so.
+- The parent's projection unit, emitted from the store by R1228, selects each fill aliased by slot name under the nesting level. The nesting type's fetchers, emitted from the store at `<TypeName>Fetchers.<field>` by R1228, read slot names and render the presence ruling. Nothing in the walk changes; the walk's per-type nesting fetchers and `GraphitronSchemaValidator.validateNestingParentCompat` go with R1228's flip, not with this item.
+- If R1228's nesting fetchers or projection do not yet read slots when this is taken up, that change is a node of R1228's graph this item waits on, named there.
 
 ### Refusals, reusing codes where the rule exists
 
 - `CLAIMS_CONFLICT`: `@construct` beside another field-delivery directive (above).
 - `ARGMAPPING_PATH_UNRESOLVED`: a right-hand side naming no column of the parent's table, its guidance fragment extended for `$source` at a construct; a sigil other than `$source` on the right, or `$tenant` on the left, is the `argmapping-pairs` sigil rules' existing defect with a construct arm.
-- `COLUMN_UNRESOLVED` at the target field: a field reading a name the mapping does not give, the construct occurrence in its detail.
-- `CONSTRUCT_NAME_UNREAD` (new): a left-hand name no field of the target reads.
+- `COLUMN_UNRESOLVED`: a slot the occurrence's query does not fill, at the slot's field, the occurrence in its detail; for a plain nesting field this is today's refusal.
+- `CONSTRUCT_NAME_NOT_SLOT` (new): a left-hand name that is no slot of the target.
 - `CONSTRUCT_PARENT_NOT_TABLE` (new): `@construct` under a parent with no `@table`, until record and service parents are taken up.
 
 Each new code gets a guidance fragment under `model/defects/` and a fact document under `defects/`.
 
 ### Tests
 
-- fact documents: one per refusal above (the reused codes as cases in their existing documents), and a scenario `scenarios/construct-stub` pinning the captured pairs, the `graphitron_occurrence_construct_name` rows, the resolved foreign key columns, a plain field read through the mapping, and no defect; it carries one stub constructed under two parents whose key columns differ in name, and ideally in type.
-- execution, in `graphitron` from the scenario, as `ChildOutcomeExecutionTest` does: under each parent the stub's `id` equals the encoder's own `encode` for that parent's key, the stub is `null` for a null key, and a list of parents costs one query (`QUERY_COUNT`).
+- fact documents: one per refusal above (the reused codes as cases in their existing documents), and a scenario `scenarios/construct-stub` pinning the slots of the stub type, the fills under two parents whose key columns differ in name, a plain field and an `@field(name:)` slot, and no defect.
+- execution, in `graphitron` from the scenario, as `ChildOutcomeExecutionTest` does: under each parent the stub's `id` equals the encoder's own `encode` for that parent's key, the presence ruling holds for a null key, and a list of parents costs one query (`QUERY_COUNT`).
 - no new unit: the encoder helper is R1220's, covered by `NodeIdForeignEncodeTest`.
 
 ### Documentation
 
-- a reference page `docs/manual/reference/directives/construct.adoc`, carrying the default-context rule for `@construct` and one stub type constructed under several parents;
+- a reference page `docs/manual/reference/directives/construct.adoc`: slots, the default context, one stub type under several parents;
+- the manual's nesting type documentation: slots come from the type's definition and the parent fills them;
 - `routine.adoc` § "Where a parameter takes its value": a bare name is an argument as `@routine`'s default context, the rule stated beside `@construct`'s;
-- `nodeId.adoc`: a foreign `@nodeId` on a nesting type reads the parent's row, and under a construction its `keyColumns` name the construct's left-hand names;
+- `nodeId.adoc`: a foreign `@nodeId` on a nesting type reads its key slots;
 - `federation-keys.adoc`: a stub built by `@construct` instead of a view and a `@reference`;
+- `code-generation-triggers.adoc` § Producer: the presence ruling;
 - the regenerated directive-support report.
 
 ### Not delivered here
 
-- The `@node(typeId:, keyColumns:, resolvable: false)` shorthand on a type with no `@table`. Alf: "we might want to support".
+- The `@node(typeId:, keyColumns:, resolvable: false)` shorthand standing for the stub's `id` field and its `@key`. Alf: "we might want to support". A type-level `@node`'s key columns are slots all the same.
 - `@construct` under a record or service parent.
-- When a nullable nesting field is null, constructed or not: R1234.
 
-### Relation to R1220
+### Relation to R1220 and R1228
 
-R1220 encodes another subgraph's node id as a scalar `ID` from the row's columns; this builds the object around it, so the supergraph can resolve the owner's fields.
+R1220 encodes another subgraph's node id as a scalar `ID` from the row's columns; this builds the object around it, so the supergraph can resolve the owner's fields. R1228 moves projection and fetchers onto the store, which is what lets a nesting type's slots be filled per occurrence.
 
 ### Revision (2026-12-02, at take-up)
 
-Reopened from Ready by the implementing session before any code, after the take-up consultation with the principles architect found the signed plan leaning on code production does not run: `ProjectionEmitter` is censused but not called outside tests, `graphitron_argmapping_step` resolves argument paths and not `$source` (that is `Steps.java`), and R1220's handoff to the walk is keyed by declaration. Changed against the signed plan, each by Alf's direction or the architect's reading of the recorded principles:
+Reopened from Ready by the implementing session before any code, after the take-up consultation with the principles architect found the signed plan leaning on code production does not run: `ProjectionEmitter` is censused but not called outside tests, `graphitron_argmapping_step` resolves argument paths and not `$source` (that is `Steps.java`), and R1220's handoff to the walk is keyed by declaration. Changed against the signed plan, by Alf's direction unless said:
 
-- the construct is a nesting occurrence, emitted per occurrence (Alf: "a nesting type's fetcher should generate once for each occurrence"), by a store-based emitter the nesting fetchers migrate to rather than a patched walk emitter (Alf);
-- no new `target_kind`, and no sibling binding relation: one `graphitron_occurrence_construct_name` relation that the existing column and foreign node id rules resolve through (Alf: "an extra relation for the construct parts");
-- the plan's own null rule goes: a constructed field's presence is a nesting field's, which R1234 settles;
-- `NODE_ID_FOREIGN_NOT_ROW_FIELD`'s table check moves from the declaration to the occurrence, so a plain nesting type's foreign `@nodeId` binds too;
-- the default context is a stored fact on the argMapping site and pair, rather than read off the raw string;
-- refusals reuse `CLAIMS_CONFLICT`, `ARGMAPPING_PATH_UNRESOLVED` and `COLUMN_UNRESOLVED`.
-
+- a construct is a nesting occurrence; the nesting type's definition gives its slots, and the query reaching it fills them, a mismatch refused (Alf);
+- blocked on projection being the walk's: `depends-on: [emitters-read-the-store]`, R1228 (Alf);
+- the null rule is decided in this item (Alf); the separately filed R1234 is discarded;
+- no new `target_kind`, and no sibling binding relation: a slot relation per type and a fill relation per occurrence;
+- the default context is a stored fact on the argMapping site and pair, rather than read off the raw string (the architect's reading);
+- `NODE_ID_FOREIGN_NOT_ROW_FIELD`'s table check moves from the declaration to the occurrence;
+- refusals reuse `CLAIMS_CONFLICT`, `ARGMAPPING_PATH_UNRESOLVED` and `COLUMN_UNRESOLVED` (the architect's reading).
 
 ## Reviewer findings
 
