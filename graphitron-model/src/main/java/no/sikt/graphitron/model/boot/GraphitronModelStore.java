@@ -186,6 +186,17 @@ public final class GraphitronModelStore implements AutoCloseable {
     static final long LOCK_TIMEOUT_MILLIS = 1;
 
     /**
+     * Turns off H2's reuse of a query block's last result, on every URL a store or its console opens.
+     * H2 reuses a block's result when the parameters written in the block's own text are unchanged
+     * and no table it reads has changed; a block that reads a common table expression taking
+     * parameters carries none of that expression's parameters in its own list, so it answers its
+     * previous execution's rows when only those parameters moved, another graph's among them. A
+     * database-level setting, stated on the URL so the first connection sets it before any statement
+     * is cached, and readers inherit it.
+     */
+    static final String NO_RESULT_REUSE = ";OPTIMIZE_REUSE_RESULTS=0";
+
+    /**
      * The database user {@link #reader(ReadBudget)} connects as, created by the DDL's "Store access"
      * section with {@code SELECT} on the schema and nothing else. Spelled in the DDL as well, so a
      * rename here without the file fails the first reader's connect.
@@ -291,7 +302,7 @@ public final class GraphitronModelStore implements AutoCloseable {
      */
     public static GraphitronModelStore open(StoreUse use) {
         String url = "jdbc:h2:mem:graphitron-model-" + UUID.randomUUID()
-            + ";DB_CLOSE_DELAY=-1;ANALYZE_AUTO=0;QUERY_CACHE_SIZE=" + use.cacheSize();
+            + ";DB_CLOSE_DELAY=-1;ANALYZE_AUTO=0;QUERY_CACHE_SIZE=" + use.cacheSize() + NO_RESULT_REUSE;
         Connection connection = connect(url);
         create(connection);
         stamp(connection);
@@ -839,7 +850,7 @@ public final class GraphitronModelStore implements AutoCloseable {
     private static String fileUrl(Path directory, StoreUse use) {
         return "jdbc:h2:retry:" + directory.toAbsolutePath().resolve(DATABASE)
             + ";LOCK_TIMEOUT=" + LOCK_TIMEOUT_MILLIS + ";ANALYZE_AUTO=0;QUERY_CACHE_SIZE=" + use.cacheSize()
-            + (use.keepsFile() ? "" : ";MAX_COMPACT_TIME=0");
+            + NO_RESULT_REUSE + (use.keepsFile() ? "" : ";MAX_COMPACT_TIME=0");
     }
 
     /**
