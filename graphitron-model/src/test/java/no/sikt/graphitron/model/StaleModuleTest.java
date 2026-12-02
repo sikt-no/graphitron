@@ -129,7 +129,7 @@ class StaleModuleTest {
             .set(STORE_CLASS_FILE.SOURCE_NAME, entry.toString())
             .set(STORE_CLASS_FILE.FILE_PATH, "ex/A.class")
             .set(STORE_CLASS_FILE.MTIME, at)
-            .set(STORE_CLASS_FILE.TOUCHED_AT, READ)
+            .set(STORE_CLASS_FILE.READ_BY, "CENSUS")
             .execute();
     }
 

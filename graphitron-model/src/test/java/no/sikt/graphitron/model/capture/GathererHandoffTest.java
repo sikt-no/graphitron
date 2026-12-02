@@ -50,7 +50,7 @@ class GathererHandoffTest {
                 var file = dsl.newRecord(STORE_CLASS_FILE);
                 file.setSourceName(SOURCE);
                 file.setFilePath(FILE);
-                file.setTouchedAt(PROBE_INSTANT);
+                file.setReadBy("CENSUS");
                 sink.add(file);
                 sink.flush();
 
@@ -66,7 +66,6 @@ class GathererHandoffTest {
                 declared.setSourceName(SOURCE);
                 declared.setClassName("com.example.Thing");
                 declared.setFilePath(FILE);
-                declared.setTouchedAt(PROBE_INSTANT);
                 sink.add(declared);
                 sink.flush();
 

@@ -323,8 +323,8 @@ class CodeCaptureTest {
     }
 
     @Test
-    @DisplayName("reading twice restamps rather than doubling")
-    void readingTwiceRestamps() {
+    @DisplayName("reading twice neither doubles nor empties")
+    void readingTwiceNeitherDoublesNorEmpties() {
         try (var store = GraphitronStore.inMemory()) {
             var dsl = store.dsl();
             CodeCapture.capture(dsl,
@@ -337,18 +337,12 @@ class CodeCaptureTest {
 
             assertThat(dsl.fetchCount(CODE_SCALAR_CONSTANT))
                 .as("the same constants, not doubled and not emptied").isEqualTo(afterFirst);
-            assertThat(dsl.fetchCount(CODE_SCALAR_CONSTANT,
-                    CODE_SCALAR_CONSTANT.TOUCHED_AT.eq(FIRST)))
-                .as("and none still carrying the older reading's instant").isZero();
             assertThat(dsl.fetchCount(CODE_THROWABLE))
                 .as("the same throwables").isEqualTo(throwablesAfterFirst);
             assertThat(dsl.fetchCount(CODE_THROWABLE_SUPERTYPE))
-                .as("and the same ancestry, which is swept on its own instant rather than by"
-                    + " cascade and would empty if that sweep were wrong")
+                .as("and the same ancestry, which is pruned on its own level rather than by"
+                    + " cascade and would empty if that prune were wrong")
                 .isEqualTo(ancestorsAfterFirst);
-            assertThat(dsl.fetchCount(CODE_THROWABLE_SUPERTYPE,
-                    CODE_THROWABLE_SUPERTYPE.TOUCHED_AT.eq(FIRST)))
-                .as("none of it carrying the older reading's instant either").isZero();
         }
     }
 

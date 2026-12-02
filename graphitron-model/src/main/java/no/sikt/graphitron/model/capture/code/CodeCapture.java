@@ -5,10 +5,11 @@ import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.classpath.ClassfileCensus;
 import no.sikt.graphitron.model.classpath.ScalarConstantInput;
 import no.sikt.graphitron.model.config.ClasspathEntry;
-import no.sikt.graphitron.model.sink.BindBatch;
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Condition;
+import org.jooq.Field;
 import org.jooq.Record3;
-import org.jooq.Rows;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -20,7 +21,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_DECLARED_SUPERTYPE;
 import static no.sikt.graphitron.model.Tables.CODE_CONDITION_METHOD;
 import static no.sikt.graphitron.model.Tables.CODE_EXTERNAL_FIELD_METHOD;
@@ -45,8 +45,6 @@ import static no.sikt.graphitron.model.Tables.CODE_THROWABLE_SUPERTYPE;
 import static no.sikt.graphitron.model.Tables.CODE_DELIVERY_CONTAINER;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_HANDLE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Writes what a schema may name in Java: one arm per directive that takes a Java reference, each
@@ -75,8 +73,11 @@ import static org.jooq.impl.DSL.val;
  * each is one value on every row the arm could ever hold. The supertype over them is a thing to write once several arms exist and their shared
  * payload is a measured fact rather than a prediction.
  *
- * <p>Keyed and swept on the classpath entry, because an entry is shared: several graphs may read
- * one, and a reading replaces the rows of the entries it read and no others.
+ * <p>Keyed and pruned on the classpath entry, because an entry is shared: several graphs may read
+ * one, and a reading replaces the rows of the entries it read and no others. Staged rather than
+ * marked: a reading states every row of the entries it opened, prunes what they no longer declare
+ * and merges the rest, so a row read again unchanged is not written, and an entry left unopened is
+ * not touched at all.
  */
 public final class CodeCapture {
 
@@ -133,7 +134,7 @@ public final class CodeCapture {
                                ClassLoader loader, LocalDateTime touchedAt) {
         Progress.started(dsl, reading.graph(), GATHERER);
         dsl.transaction(tx -> {
-            gather(tx.dsl(), reading, loader, touchedAt);
+            gather(tx.dsl(), reading, loader);
             // Each stage asks the store whether what it derived from has moved: an entry is the
             // store's, read by whichever graph's capture found it changed, and the order is the
             // graph's.
@@ -153,34 +154,38 @@ public final class CodeCapture {
         new AnchorStage("class-exits", ClassExits.class, ClassExits::write),
         new AnchorStage("graph-classes", GraphClasses.class, GraphClasses::write));
 
-    private static void gather(DSLContext dsl, ClasspathSourceCapture.Reading reading,
-                               ClassLoader loader, LocalDateTime touchedAt) {
+    private static void gather(DSLContext dsl, ClasspathSourceCapture.Reading reading, ClassLoader loader) {
         var census = reading.census();
-        // Before the empty-census return: a warm round that re-read nothing still has to read the
-        // handle class when the configuration only just named it.
-        handleSlots(dsl, reading, touchedAt);
-        if (census.entries().isEmpty()) {
-            return;
+        var opened = reading.read();
+        if (!census.entries().isEmpty()) {
+            var staged = new Staged();
+            // Every handle class any graph names, in each entry opened, before the census's own rows,
+            // which win where both state one key: the entry's rows are pruned whole below, so they
+            // hold what every graph reading the entry needs of it, not only what this graph does.
+            handles(dsl, staged, opened);
+            // The entry rows are the corpus reader's, not this gatherer's: one reading of the
+            // classpath records where its rows came from, and two writers of that would be two
+            // answers to the same question.
+            classes(staged, census.classes());
+            scalarConstants(staged, census.classes(), loader);
+            enumConstants(staged, census.classes());
+            var catalog = catalogClasses(census);
+            var reactor = memberClasses(census, catalog);
+            var nested = nestedClasses(reactor, deliveryContainers(dsl));
+            admitted(staged, nested);
+            try (var headers = new ClassHeaders(headerEntries(reading.sources()))) {
+                var ancestry = new ClassAncestry(census.classes(), headers);
+                throwables(staged, census.classes(), ancestry);
+                methods(dsl, staged, reactor, nested, catalog, ancestry);
+                throwableSlots(dsl, staged, census, lookup(census), ancestry);
+            }
+            // Every entry read, not only the ones that declared something, so an entry that stopped
+            // declaring a member loses its row.
+            staged.replace(dsl, opened);
         }
-        // The entry rows are the corpus reader's, not this gatherer's: one reading of the
-        // classpath records where its rows came from, and two writers of that would be two
-        // answers to the same question.
-        classes(dsl, census.classes(), touchedAt);
-        scalarConstants(dsl, census.classes(), loader, touchedAt);
-        enumConstants(dsl, census.classes(), touchedAt);
-        var catalog = catalogClasses(census);
-        var reactor = memberClasses(census, catalog);
-        var nested = nestedClasses(reactor, deliveryContainers(dsl));
-        admitted(dsl, nested, touchedAt);
-        try (var headers = new ClassHeaders(headerEntries(reading.sources()))) {
-            var ancestry = new ClassAncestry(census.classes(), headers);
-            throwables(dsl, census.classes(), ancestry, touchedAt);
-            methods(dsl, reactor, nested, catalog, ancestry, touchedAt);
-            throwableSlots(dsl, census, lookup(census), ancestry, touchedAt);
-        }
-        // Every entry read, not only the ones that declared something, so an entry that stopped
-        // declaring a member loses its row.
-        sweep(dsl, reading.read(), touchedAt);
+        // After the entries opened: a warm round that re-read nothing still has to read the handle
+        // class when the configuration only just named it.
+        handleSlots(dsl, reading);
     }
 
     /**
@@ -208,9 +213,14 @@ public final class CodeCapture {
      * rule a handle's members follow: a jOOQ record handle offers {@code principal} and
      * {@code sessionNo}, not the {@code Record} API it inherits. A class no entry holds, or a
      * non-public one, writes nothing, and the derivation that reads these rows says so.
+     *
+     * <p>Here from the entries this reading left unchanged, the ones it opened having had every
+     * graph's handle read with them by {@link #handles}. Read from each entry that holds the class,
+     * as an entry's rows are read off the entry alone, and only added: the rows an unchanged entry
+     * already holds are the reading's that opened it, and nothing a handle reads is pruned from one,
+     * an entry's rows of a class no graph names any longer going when a reading next opens it.
      */
-    private static void handleSlots(DSLContext dsl, ClasspathSourceCapture.Reading reading,
-                                    LocalDateTime touchedAt) {
+    private static void handleSlots(DSLContext dsl, ClasspathSourceCapture.Reading reading) {
         var handle = dsl.select(STORE_GRAPH_SESSION_HANDLE.HANDLE_CLASS)
             .from(STORE_GRAPH_SESSION_HANDLE)
             .where(STORE_GRAPH_SESSION_HANDLE.GRAPH_NAME.eq(reading.graph()))
@@ -218,13 +228,40 @@ public final class CodeCapture {
         if (handle.isEmpty()) {
             return;
         }
-        // The entries this run reads, never one it skipped: a skipped entry is not this run's to
-        // read and has no source row for the class it holds to hang on.
-        var entries = reading.sources().stream()
-            .filter(source -> !(source instanceof ClasspathSourceCapture.ClasspathSource.Skipped))
-            .map(source -> java.nio.file.Path.of(source.sourceName()))
-            .toList();
-        readWhole(dsl, entries, handle.get(), touchedAt);
+        // The entries this run left alone, never one it skipped: a skipped entry is not this run's
+        // to read and has no source row for the class it holds to hang on.
+        var staged = new Staged();
+        for (var source : reading.sources()) {
+            if (source instanceof ClasspathSourceCapture.ClasspathSource.Unchanged
+                    && !PlatformClasses.SOURCE.equals(source.sourceName())) {
+                readWhole(dsl, staged, java.nio.file.Path.of(source.sourceName()), handle.get());
+            }
+        }
+        staged.addAbsent(dsl);
+    }
+
+    /**
+     * Every class a graph of the store names as its session handle, read whole from each entry this
+     * reading opened that holds it, on {@link #handleSlots}' terms. Every graph's and not this one's:
+     * what the store holds for an entry is every graph's whose classpath carries it, and the reading
+     * that opens an entry prunes its rows whole, so a handle another graph reads from the entry is
+     * read again here rather than pruned until that graph next captures.
+     */
+    private static void handles(DSLContext dsl, Staged staged, List<String> opened) {
+        var named = dsl.selectDistinct(STORE_GRAPH_SESSION_HANDLE.HANDLE_CLASS)
+            .from(STORE_GRAPH_SESSION_HANDLE)
+            .fetch(STORE_GRAPH_SESSION_HANDLE.HANDLE_CLASS);
+        if (named.isEmpty()) {
+            return;
+        }
+        for (String source : opened) {
+            if (PlatformClasses.SOURCE.equals(source)) {
+                continue;
+            }
+            for (String handle : named) {
+                readWhole(dsl, staged, java.nio.file.Path.of(source), handle);
+            }
+        }
     }
 
     /**
@@ -287,48 +324,36 @@ public final class CodeCapture {
     }
 
     /**
-     * {@code className} read whole from {@code entries}, its class and its slots written; nothing
-     * where no entry holds it. The session handle's reading: the handle is read on its own, its
-     * slots the members it declares.
+     * {@code className} read whole from {@code entry}, its class and its slots staged; nothing
+     * where the entry does not hold it. The session handle's reading: the handle is read on its own,
+     * its slots the members it declares.
      */
-    private static void readWhole(DSLContext dsl, List<java.nio.file.Path> entries, String className,
-                                  LocalDateTime touchedAt) {
-        var at = ClassfileCensus.readNamed(entries, className);
+    private static void readWhole(DSLContext dsl, Staged staged, java.nio.file.Path entry, String className) {
+        var at = ClassfileCensus.readNamed(List.of(entry), className);
         if (at.isEmpty()) {
             return;
         }
-        admitted(dsl, List.of(at.get()), touchedAt);
+        admitted(staged, List.of(at.get()));
         var containers = deliveryContainers(dsl);
         // The spellings its members declare, so a slot's type is in the dictionary as a method's is.
-        types(dsl, at.get().methods().stream()
+        types(staged, at.get().methods().stream()
             .map(method -> new Member(at.get().source(), at.get().className(), method))
-            .toList(), containers, touchedAt);
-        slots(dsl, List.of(at.get()), List.of(at.get()), containers, touchedAt);
+            .toList(), containers);
+        slots(staged, List.of(at.get()), List.of(at.get()), containers);
     }
 
     /**
-     * The classes read by name rather than by the census, written as the census writes its own: a
-     * class read by name is no census class, so the reading left it no file row, and the rows its
-     * slots and its construction key to hang on one. The census's own write of the same keys is an
-     * idempotent upsert, and a file row left alone where it exists is the corpus reader's.
+     * The classes read by name rather than by the census, staged as the census writes its own: a
+     * nested class read by name is no census class, so the reading left it no file row, and the rows
+     * its slots and its construction key to hang on one. Its file is staged as read by name, the
+     * subtype this gatherer prunes; where the census holds the file already, a top-level handle's,
+     * the census's row stays the census's, the merge never updating the subtype a row was read as.
      */
-    private static void admitted(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                                 LocalDateTime touchedAt) {
-        if (classes.isEmpty()) {
-            return;
-        }
-        var file = STORE_CLASS_FILE;
+    private static void admitted(Staged staged, List<ClassfileCensus.ClassAt> classes) {
         for (ClassfileCensus.ClassAt at : classes) {
-            dsl.insertInto(file, file.SOURCE_NAME, file.FILE_PATH, file.BYTE_SIZE, file.MTIME, file.TOUCHED_AT)
-                .values(at.source(), at.filePath(),
-                    at.byteSize() < 0 ? null : at.byteSize(),
-                    at.mtimeMillis() < 0 ? null : LocalDateTime.ofInstant(
-                        java.time.Instant.ofEpochMilli(at.mtimeMillis()), java.time.ZoneId.systemDefault()),
-                    touchedAt)
-                .onDuplicateKeyIgnore()
-                .execute();
+            staged.add(STORE_CLASS_FILE, ClasspathSourceCapture.classFile(at, ClasspathSourceCapture.NAME));
         }
-        classes(dsl, classes, touchedAt);
+        classes(staged, classes);
     }
 
     /**
@@ -341,8 +366,8 @@ public final class CodeCapture {
      * being a live object rather than a signature, so that column alone costs a class load and is
      * null wherever the load or the read does not reach one.
      */
-    private static void scalarConstants(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                                        ClassLoader loader, LocalDateTime touchedAt) {
+    private static void scalarConstants(Staged staged, List<ClassfileCensus.ClassAt> classes,
+                                        ClassLoader loader) {
         record Constant(String source, String className, String fieldName) {}
         var found = new ArrayList<Constant>();
         for (ClassfileCensus.ClassAt at : classes) {
@@ -352,22 +377,10 @@ public final class CodeCapture {
                 }
             }
         }
-        if (found.isEmpty()) {
-            return;
+        for (Constant c : found) {
+            staged.add(CODE_SCALAR_CONSTANT, c.source(), c.className(), c.fieldName(),
+                ScalarConstantInput.of(c.className(), c.fieldName(), loader));
         }
-        var t = CODE_SCALAR_CONSTANT;
-        var rows = found.stream().collect(Rows.toRowList(
-            c -> val(c.source(), t.SOURCE_NAME),
-            c -> val(c.className(), t.CLASS_NAME),
-            c -> val(c.fieldName(), t.FIELD_NAME),
-            c -> val(ScalarConstantInput.of(c.className(), c.fieldName(), loader), t.INPUT_TYPE),
-            c -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.CLASS_NAME, t.FIELD_NAME, t.INPUT_TYPE, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.INPUT_TYPE, excluded(t.INPUT_TYPE))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
     }
 
     /**
@@ -375,8 +388,7 @@ public final class CodeCapture {
      * handed {@code Enum.valueOf} of, by its name or its {@code @field(name:)}. Read off the
      * classfile's enum flag, so a class the census did not read has no rows rather than an empty set.
      */
-    private static void enumConstants(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                                      LocalDateTime touchedAt) {
+    private static void enumConstants(Staged staged, List<ClassfileCensus.ClassAt> classes) {
         record Constant(String source, String className, String constantName) {}
         var found = new ArrayList<Constant>();
         for (ClassfileCensus.ClassAt at : classes) {
@@ -386,20 +398,9 @@ public final class CodeCapture {
                 }
             }
         }
-        if (found.isEmpty()) {
-            return;
+        for (Constant c : found) {
+            staged.add(CODE_ENUM_CONSTANT, c.source(), c.className(), c.constantName());
         }
-        var t = CODE_ENUM_CONSTANT;
-        var rows = found.stream().collect(Rows.toRowList(
-            c -> val(c.source(), t.SOURCE_NAME),
-            c -> val(c.className(), t.CLASS_NAME),
-            c -> val(c.constantName(), t.CONSTANT_NAME),
-            c -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.CLASS_NAME, t.CONSTANT_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
     }
 
     /**
@@ -417,8 +418,8 @@ public final class CodeCapture {
      * handler matches on, and none of it can be recomputed here later, the chain running through
      * classes that are on no classpath entry and have no rows.
      */
-    private static void throwables(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                                   ClassAncestry ancestry, LocalDateTime touchedAt) {
+    private static void throwables(Staged staged, List<ClassfileCensus.ClassAt> classes,
+                                   ClassAncestry ancestry) {
         record Ancestor(String source, String className, String supertypeName) {}
         var found = new ArrayList<ClassfileCensus.ClassAt>();
         var ancestors = new ArrayList<Ancestor>();
@@ -431,33 +432,12 @@ public final class CodeCapture {
                 ancestors.add(new Ancestor(at.source(), at.className(), supertype));
             }
         }
-        if (found.isEmpty()) {
-            return;
+        for (ClassfileCensus.ClassAt at : found) {
+            staged.add(CODE_THROWABLE, at.source(), at.className());
         }
-        var t = CODE_THROWABLE;
-        var rows = found.stream().collect(Rows.toRowList(
-            at -> val(at.source(), t.SOURCE_NAME),
-            at -> val(at.className(), t.CLASS_NAME),
-            at -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.CLASS_NAME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
-        if (ancestors.isEmpty()) {
-            return;
+        for (Ancestor a : ancestors) {
+            staged.add(CODE_THROWABLE_SUPERTYPE, a.source(), a.className(), a.supertypeName());
         }
-        var s = CODE_THROWABLE_SUPERTYPE;
-        var ancestorRows = ancestors.stream().collect(Rows.toRowList(
-            a -> val(a.source(), s.SOURCE_NAME),
-            a -> val(a.className(), s.CLASS_NAME),
-            a -> val(a.supertypeName(), s.SUPERTYPE_NAME),
-            a -> val(touchedAt, s.TOUCHED_AT)));
-        BindBatch.execute(dsl, ancestorRows, markers ->
-            dsl.insertInto(s, s.SOURCE_NAME, s.CLASS_NAME, s.SUPERTYPE_NAME, s.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(s.TOUCHED_AT, excluded(s.TOUCHED_AT)));
     }
 
     /**
@@ -475,9 +455,9 @@ public final class CodeCapture {
      * applies no filter of its own and a candidate for it is anything that is not already an
      * answer to something else.
      */
-    private static void methods(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
+    private static void methods(DSLContext dsl, Staged staged, List<ClassfileCensus.ClassAt> classes,
                                 List<ClassfileCensus.ClassAt> nested, Set<String> catalog,
-                                ClassAncestry ancestry, LocalDateTime touchedAt) {
+                                ClassAncestry ancestry) {
         record Declared(String source, String className, ClassfileCensus.MethodAt at) {}
         var found = new ArrayList<Declared>();
         for (ClassfileCensus.ClassAt at : classes) {
@@ -489,71 +469,49 @@ public final class CodeCapture {
             return;
         }
         var containers = deliveryContainers(dsl);
-        types(dsl, found.stream()
+        types(staged, found.stream()
             .map(d -> new Member(d.source(), d.className(), d.at()))
-            .toList(), containers, touchedAt);
+            .toList(), containers);
 
-        var m = CODE_METHOD;
-        var methodRows = found.stream().collect(Rows.toRowList(
-            d -> val(d.source(), m.SOURCE_NAME),
-            d -> val(d.className(), m.CLASS_NAME),
-            d -> val(d.at().name(), m.METHOD_NAME),
-            d -> val(d.at().descriptor(), m.DESCRIPTOR),
-            d -> val(d.at().isStatic(), m.IS_STATIC),
-            d -> val(d.at().qualifiedReturnType(), m.RESULT_TYPE),
-            // The parse, at the position that wrote it. The same three values go into the type
-            // dictionary beside this, keyed by the spelling; they are a fact about this position
-            // and the dictionary is what cannot be swept per class.
-            d -> val(rootOf(d.at().returnTypeRefs()), m.RESULT_ERASED_CLASS),
-            d -> val(elementOf(deliveryOf(d.at().returnTypeRefs(), containers)),
-                m.RESULT_ELEMENT_CLASS),
-            d -> val(deliveryNameOf(deliveryOf(d.at().returnTypeRefs(), containers)),
-                m.RESULT_DELIVERY),
-            d -> val(firstArgumentOf(d.at().returnTypeRefs()), m.RESULT_FIRST_ARGUMENT_CLASS),
-            d -> val(formOf(d.at(), ancestry), m.FORM),
-            d -> val(touchedAt, m.TOUCHED_AT)));
-        BindBatch.execute(dsl, methodRows, markers ->
-            dsl.insertInto(m, m.SOURCE_NAME, m.CLASS_NAME, m.METHOD_NAME, m.DESCRIPTOR, m.IS_STATIC,
-                    m.RESULT_TYPE, m.RESULT_ERASED_CLASS, m.RESULT_ELEMENT_CLASS, m.RESULT_DELIVERY,
-                    m.RESULT_FIRST_ARGUMENT_CLASS, m.FORM, m.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(m.IS_STATIC, excluded(m.IS_STATIC))
-                .set(m.RESULT_TYPE, excluded(m.RESULT_TYPE))
-                .set(m.RESULT_ERASED_CLASS, excluded(m.RESULT_ERASED_CLASS))
-                .set(m.RESULT_ELEMENT_CLASS, excluded(m.RESULT_ELEMENT_CLASS))
-                .set(m.RESULT_DELIVERY, excluded(m.RESULT_DELIVERY))
-                .set(m.RESULT_FIRST_ARGUMENT_CLASS, excluded(m.RESULT_FIRST_ARGUMENT_CLASS))
-                .set(m.FORM, excluded(m.FORM))
-                .set(m.TOUCHED_AT, excluded(m.TOUCHED_AT)));
-        exceptions(dsl, found.stream()
+        for (Declared d : found) {
+            var returned = d.at().returnTypeRefs();
+            staged.add(CODE_METHOD, d.source(), d.className(), d.at().name(), d.at().descriptor(),
+                d.at().isStatic(), d.at().qualifiedReturnType(),
+                // The parse, at the position that wrote it. The same three values go into the type
+                // dictionary beside this, keyed by the spelling; they are a fact about this position
+                // and the dictionary is what cannot be pruned per class.
+                rootOf(returned), elementOf(deliveryOf(returned, containers)),
+                deliveryNameOf(deliveryOf(returned, containers)), firstArgumentOf(returned),
+                formOf(d.at(), ancestry));
+        }
+        exceptions(staged, found.stream()
             .map(d -> new Member(d.source(), d.className(), d.at()))
-            .toList(), touchedAt);
-        parameters(dsl, found.stream()
+            .toList());
+        parameters(staged, found.stream()
             .map(d -> new Member(d.source(), d.className(), d.at()))
-            .toList(), ancestry, containers, touchedAt);
+            .toList(), ancestry, containers);
 
         // The nested classes these name offer slots and are made like any other class, a
         // reactor base's accessors inherited among them; their methods name no candidate.
         var all = new ArrayList<ClassfileCensus.ClassAt>(classes);
         all.addAll(nested);
-        slots(dsl, all, all, containers, touchedAt);
-        construction(dsl, classes, all, containers, touchedAt);
+        slots(staged, all, all, containers);
+        construction(staged, classes, all, containers);
 
         // The arms are what an author is offered at a directive, and the generated catalog is no
         // code an author names there: its methods are facts above and candidates nowhere.
         var named = found.stream()
             .filter(d -> !catalog.contains(d.source() + '\u0000' + d.className()))
             .toList();
-        arm(dsl, CODE_CONDITION_METHOD, named.stream()
+        arm(staged, CODE_CONDITION_METHOD, named.stream()
             .filter(d -> isConditionMethod(d.at()))
-            .map(d -> new Member(d.source(), d.className(), d.at())).toList(), touchedAt);
-        arm(dsl, CODE_EXTERNAL_FIELD_METHOD, named.stream()
+            .map(d -> new Member(d.source(), d.className(), d.at())).toList());
+        arm(staged, CODE_EXTERNAL_FIELD_METHOD, named.stream()
             .filter(d -> isLifterMethod(d.at(), ancestry))
-            .map(d -> new Member(d.source(), d.className(), d.at())).toList(), touchedAt);
-        arm(dsl, CODE_SERVICE_METHOD, named.stream()
+            .map(d -> new Member(d.source(), d.className(), d.at())).toList());
+        arm(staged, CODE_SERVICE_METHOD, named.stream()
             .filter(d -> !isConditionMethod(d.at()) && !isLifterMethod(d.at(), ancestry))
-            .map(d -> new Member(d.source(), d.className(), d.at())).toList(), touchedAt);
+            .map(d -> new Member(d.source(), d.className(), d.at())).toList());
 
         // The classes an instance service method was found on, whose constructors make its holder.
         var holders = named.stream()
@@ -561,9 +519,9 @@ public final class CodeCapture {
             .filter(d -> !isConditionMethod(d.at()) && !isLifterMethod(d.at(), ancestry))
             .map(d -> d.source() + '\u0000' + d.className())
             .collect(java.util.stream.Collectors.toSet());
-        constructors(dsl, classes.stream()
+        constructors(staged, classes.stream()
             .filter(at -> holders.contains(at.source() + '\u0000' + at.className()))
-            .toList(), ancestry, containers, touchedAt);
+            .toList(), ancestry, containers);
     }
 
     /**
@@ -575,9 +533,8 @@ public final class CodeCapture {
      * such method is declared on has no holder to choose. An abstract class is passed over for the
      * same reason: its constructors make no object of it, so none of them is a holder.
      */
-    private static void constructors(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                                     ClassAncestry ancestry, Map<String, Container> containers,
-                                     LocalDateTime touchedAt) {
+    private static void constructors(Staged staged, List<ClassfileCensus.ClassAt> classes,
+                                     ClassAncestry ancestry, Map<String, Container> containers) {
         var found = new ArrayList<Member>();
         for (ClassfileCensus.ClassAt at : classes) {
             if (at.isAbstract()) {
@@ -590,56 +547,16 @@ public final class CodeCapture {
         if (found.isEmpty()) {
             return;
         }
-        types(dsl, found, containers, touchedAt);
-
-        var c = CODE_CONSTRUCTOR;
-        var constructorRows = found.stream().collect(Rows.toRowList(
-            member -> val(member.source(), c.SOURCE_NAME),
-            member -> val(member.className(), c.CLASS_NAME),
-            member -> val(member.at().descriptor(), c.DESCRIPTOR),
-            member -> val(member.at().parameters().size(), c.WIDTH),
-            member -> val(isBuildable(member.at(), ancestry), c.IS_BUILDABLE),
-            member -> val(touchedAt, c.TOUCHED_AT)));
-        BindBatch.execute(dsl, constructorRows, markers ->
-            dsl.insertInto(c, c.SOURCE_NAME, c.CLASS_NAME, c.DESCRIPTOR, c.WIDTH, c.IS_BUILDABLE,
-                    c.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(c.WIDTH, excluded(c.WIDTH))
-                .set(c.IS_BUILDABLE, excluded(c.IS_BUILDABLE))
-                .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT)));
-
-        record At(Member member, ClassfileCensus.ParameterAt at) {}
-        var positions = new ArrayList<At>();
+        types(staged, found, containers);
         for (Member member : found) {
-            for (ClassfileCensus.ParameterAt parameter : member.at().parameters()) {
-                positions.add(new At(member, parameter));
+            staged.add(CODE_CONSTRUCTOR, member.source(), member.className(), member.at().descriptor(),
+                member.at().parameters().size(), isBuildable(member.at(), ancestry));
+            for (ClassfileCensus.ParameterAt at : member.at().parameters()) {
+                staged.add(CODE_CONSTRUCTOR_PARAMETER, member.source(), member.className(),
+                    member.at().descriptor(), at.position(), at.name(), at.qualifiedType(),
+                    rootOf(at.typeRefs()), roleOf(at, ancestry));
             }
         }
-        if (positions.isEmpty()) {
-            return;
-        }
-        var p = CODE_CONSTRUCTOR_PARAMETER;
-        var parameterRows = positions.stream().collect(Rows.toRowList(
-            row -> val(row.member().source(), p.SOURCE_NAME),
-            row -> val(row.member().className(), p.CLASS_NAME),
-            row -> val(row.member().at().descriptor(), p.DESCRIPTOR),
-            row -> val(row.at().position(), p.POSITION),
-            row -> val(row.at().name(), p.PARAMETER_NAME),
-            row -> val(row.at().qualifiedType(), p.PARAMETER_TYPE),
-            row -> val(rootOf(row.at().typeRefs()), p.ERASED_CLASS),
-            row -> val(roleOf(row.at(), ancestry), p.ROLE),
-            row -> val(touchedAt, p.TOUCHED_AT)));
-        BindBatch.execute(dsl, parameterRows, markers ->
-            dsl.insertInto(p, p.SOURCE_NAME, p.CLASS_NAME, p.DESCRIPTOR, p.POSITION,
-                    p.PARAMETER_NAME, p.PARAMETER_TYPE, p.ERASED_CLASS, p.ROLE, p.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(p.PARAMETER_NAME, excluded(p.PARAMETER_NAME))
-                .set(p.PARAMETER_TYPE, excluded(p.PARAMETER_TYPE))
-                .set(p.ERASED_CLASS, excluded(p.ERASED_CLASS))
-                .set(p.ROLE, excluded(p.ROLE))
-                .set(p.TOUCHED_AT, excluded(p.TOUCHED_AT)));
     }
 
     /**
@@ -661,8 +578,7 @@ public final class CodeCapture {
      * references to one row rather than two statements of the same thing. Over this module's main
      * sources that is thirteen hundred positions over two hundred types.
      */
-    private static void types(DSLContext dsl, List<Member> members,
-                              Map<String, Container> containers, LocalDateTime touchedAt) {
+    private static void types(Staged staged, List<Member> members, Map<String, Container> containers) {
         record Written(String source, String typeName, String displayName, String rootClass,
                        Delivery delivery) {}
         var byKey = new java.util.LinkedHashMap<String, Written>();
@@ -690,54 +606,19 @@ public final class CodeCapture {
             byKey.putIfAbsent(written.source() + '\u0000' + element,
                 new Written(written.source(), element, simpleName(element), element, null));
         }
-        if (byKey.isEmpty()) {
-            return;
-        }
-        writeTypes(dsl, byKey.values().stream()
+        writeTypes(staged, byKey.values().stream()
             .map(row -> new Named(row.source(), row.typeName(), row.displayName(),
                 row.rootClass()))
-            .toList(), touchedAt);
-
-        var resolved = byKey.values().stream().filter(row -> row.delivery() != null).toList();
-        if (resolved.isEmpty()) {
-            return;
+            .toList());
+        for (Written row : byKey.values()) {
+            if (row.delivery() == null) {
+                continue;
+            }
+            staged.add(CODE_TYPE_ELEMENT, row.source(), row.typeName(), row.delivery().elementClass(),
+                row.delivery().delivery());
+            row.delivery().arguments().forEach((position, argumentClass) ->
+                staged.add(CODE_TYPE_ELEMENT_ARGUMENT, row.source(), row.typeName(), position, argumentClass));
         }
-        var e = CODE_TYPE_ELEMENT;
-        var elementRows = resolved.stream().collect(Rows.toRowList(
-            row -> val(row.source(), e.SOURCE_NAME),
-            row -> val(row.typeName(), e.TYPE_NAME),
-            row -> val(row.delivery().elementClass(), e.ELEMENT_CLASS),
-            row -> val(row.delivery().delivery(), e.DELIVERY),
-            row -> val(touchedAt, e.TOUCHED_AT)));
-        BindBatch.execute(dsl, elementRows, markers ->
-            dsl.insertInto(e, e.SOURCE_NAME, e.TYPE_NAME, e.ELEMENT_CLASS, e.DELIVERY, e.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(e.ELEMENT_CLASS, excluded(e.ELEMENT_CLASS))
-                .set(e.DELIVERY, excluded(e.DELIVERY))
-                .set(e.TOUCHED_AT, excluded(e.TOUCHED_AT)));
-
-        record Argument(String source, String typeName, int position, String argumentClass) {}
-        var arguments = resolved.stream()
-            .flatMap(row -> row.delivery().arguments().entrySet().stream()
-                .map(a -> new Argument(row.source(), row.typeName(), a.getKey(), a.getValue())))
-            .toList();
-        if (arguments.isEmpty()) {
-            return;
-        }
-        var a = CODE_TYPE_ELEMENT_ARGUMENT;
-        var argumentRows = arguments.stream().collect(Rows.toRowList(
-            row -> val(row.source(), a.SOURCE_NAME),
-            row -> val(row.typeName(), a.TYPE_NAME),
-            row -> val(row.position(), a.POSITION),
-            row -> val(row.argumentClass(), a.ARGUMENT_CLASS),
-            row -> val(touchedAt, a.TOUCHED_AT)));
-        BindBatch.execute(dsl, argumentRows, markers ->
-            dsl.insertInto(a, a.SOURCE_NAME, a.TYPE_NAME, a.POSITION, a.ARGUMENT_CLASS, a.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(a.ARGUMENT_CLASS, excluded(a.ARGUMENT_CLASS))
-                .set(a.TOUCHED_AT, excluded(a.TOUCHED_AT)));
     }
 
     /**
@@ -759,9 +640,8 @@ public final class CodeCapture {
      * {@code boolean} or {@code Boolean}. An {@code isTitle} returning a String offers nothing, the
      * {@code is} prefix being a boolean's (Alf, 2026-11-17), so the slots read as the walk does.
      */
-    private static void slots(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                              List<ClassfileCensus.ClassAt> lookup,
-                              Map<String, Container> containers, LocalDateTime touchedAt) {
+    private static void slots(Staged staged, List<ClassfileCensus.ClassAt> classes,
+                              List<ClassfileCensus.ClassAt> lookup, Map<String, Container> containers) {
         record Slot(String source, String className, String declaringClass,
                     ClassfileCensus.MethodAt at, String slotName, String origin) {}
         var byName = byName(lookup);
@@ -791,41 +671,19 @@ public final class CodeCapture {
         // inherited accessor was read from the base class's entry, so its result type was written
         // down under that one, and a slot is partitioned by where the class an author names was
         // found rather than by where the method behind it was.
-        types(dsl, found.stream()
+        types(staged, found.stream()
             .map(row -> new Member(row.source(), row.className(), row.at()))
-            .toList(), containers, touchedAt);
-        var t = CODE_READ_SLOT;
-        var rows = found.stream().collect(Rows.toRowList(
-            row -> val(row.source(), t.SOURCE_NAME),
-            row -> val(row.className(), t.CLASS_NAME),
-            row -> val(row.at().name(), t.METHOD_NAME),
-            row -> val(row.at().descriptor(), t.DESCRIPTOR),
-            row -> val(row.declaringClass(), t.DECLARING_CLASS),
-            row -> val(row.slotName(), t.SLOT_NAME),
-            row -> val(row.at().qualifiedReturnType(), t.SLOT_TYPE),
-            // The parse, at the slot, on code_method's result terms. What the offering class yields
-            // is the slot's fact, so it is stated here even where the accessor's row states it too.
-            row -> val(rootOf(row.at().returnTypeRefs()), t.ERASED_CLASS),
-            row -> val(elementOf(deliveryOf(row.at().returnTypeRefs(), containers)),
-                t.ELEMENT_CLASS),
-            row -> val(deliveryNameOf(deliveryOf(row.at().returnTypeRefs(), containers)),
-                t.DELIVERY),
-            row -> val(row.origin(), t.ORIGIN),
-            row -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.CLASS_NAME, t.METHOD_NAME, t.DESCRIPTOR,
-                    t.DECLARING_CLASS, t.SLOT_NAME, t.SLOT_TYPE, t.ERASED_CLASS, t.ELEMENT_CLASS,
-                    t.DELIVERY, t.ORIGIN, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.DECLARING_CLASS, excluded(t.DECLARING_CLASS))
-                .set(t.SLOT_NAME, excluded(t.SLOT_NAME))
-                .set(t.SLOT_TYPE, excluded(t.SLOT_TYPE))
-                .set(t.ERASED_CLASS, excluded(t.ERASED_CLASS))
-                .set(t.ELEMENT_CLASS, excluded(t.ELEMENT_CLASS))
-                .set(t.DELIVERY, excluded(t.DELIVERY))
-                .set(t.ORIGIN, excluded(t.ORIGIN))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+            .toList(), containers);
+        for (Slot row : found) {
+            var returned = row.at().returnTypeRefs();
+            staged.add(CODE_READ_SLOT, row.source(), row.className(), row.at().name(),
+                row.at().descriptor(), row.declaringClass(), row.slotName(), row.at().qualifiedReturnType(),
+                // The parse, at the slot, on code_method's result terms. What the offering class
+                // yields is the slot's fact, so it is stated here even where the accessor's row states
+                // it too.
+                rootOf(returned), elementOf(deliveryOf(returned, containers)),
+                deliveryNameOf(deliveryOf(returned, containers)), row.origin());
+        }
     }
 
     /**
@@ -855,9 +713,8 @@ public final class CodeCapture {
      * its entry. Only a throwable's: what any other class inherits from a base on another entry stays
      * outside its slots, as it always has.
      */
-    private static void throwableSlots(DSLContext dsl, ClassfileCensus.Census census,
-                                       List<ClassfileCensus.ClassAt> lookup, ClassAncestry ancestry,
-                                       LocalDateTime touchedAt) {
+    private static void throwableSlots(DSLContext dsl, Staged staged, ClassfileCensus.Census census,
+                                       List<ClassfileCensus.ClassAt> lookup, ClassAncestry ancestry) {
         var throwing = census.classes().stream()
             .filter(at -> ancestry.isThrowable(at.className()))
             .toList();
@@ -865,10 +722,10 @@ public final class CodeCapture {
             return;
         }
         var containers = deliveryContainers(dsl);
-        types(dsl, throwing.stream()
+        types(staged, throwing.stream()
             .flatMap(at -> at.methods().stream().map(method -> new Member(at.source(), at.className(), method)))
-            .toList(), containers, touchedAt);
-        slots(dsl, throwing, lookup, containers, touchedAt);
+            .toList(), containers);
+        slots(staged, throwing, lookup, containers);
     }
 
     /**
@@ -989,9 +846,8 @@ public final class CodeCapture {
      * same answer to a consumer, which is that this is not a class a generator can hand over, and
      * the walk stops there rather than recording a shape nobody can emit.
      */
-    private static void construction(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                                     List<ClassfileCensus.ClassAt> lookup,
-                                     Map<String, Container> containers, LocalDateTime touchedAt) {
+    private static void construction(Staged staged, List<ClassfileCensus.ClassAt> classes,
+                                     List<ClassfileCensus.ClassAt> lookup, Map<String, Container> containers) {
         var byName = byName(lookup);
         var queue = new java.util.ArrayDeque<ClassfileCensus.ClassAt>();
         var reached = java.util.Collections.newSetFromMap(
@@ -1051,22 +907,11 @@ public final class CodeCapture {
                         parameter.declaredType(), rootOf(parameter.typeRefs())));
             }
         }
-        writeTypes(dsl, List.copyOf(named.values()), touchedAt);
-
-        var c = CODE_CONSTRUCTION;
-        var constructionRows = made.stream().collect(Rows.toRowList(
-            row -> val(row.at().source(), c.SOURCE_NAME),
-            row -> val(row.at().className(), c.CLASS_NAME),
-            row -> val(row.shape(), c.SHAPE),
-            row -> val(row.constructor().descriptor(), c.DESCRIPTOR),
-            row -> val(touchedAt, c.TOUCHED_AT)));
-        BindBatch.execute(dsl, constructionRows, markers ->
-            dsl.insertInto(c, c.SOURCE_NAME, c.CLASS_NAME, c.SHAPE, c.DESCRIPTOR, c.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(c.SHAPE, excluded(c.SHAPE))
-                .set(c.DESCRIPTOR, excluded(c.DESCRIPTOR))
-                .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT)));
+        writeTypes(staged, List.copyOf(named.values()));
+        for (Made row : made) {
+            staged.add(CODE_CONSTRUCTION, row.at().source(), row.at().className(), row.shape(),
+                row.constructor().descriptor());
+        }
 
         record Slot(String source, String className, String methodName, String descriptor,
                     int position, String slotName, ClassfileCensus.ParameterAt parameter) {}
@@ -1088,37 +933,14 @@ public final class CodeCapture {
                     setter.parameters().getFirst()));
             }
         }
-        if (slots.isEmpty()) {
-            return;
+        for (Slot row : slots) {
+            var carried = row.parameter().typeRefs();
+            staged.add(CODE_WRITE_SLOT, row.source(), row.className(), row.methodName(), row.descriptor(),
+                row.position(), row.slotName(), row.parameter().qualifiedType(),
+                // The parse, at the argument that carries the member, on code_method_parameter's terms.
+                rootOf(carried), elementOf(deliveryOf(carried, containers)),
+                deliveryNameOf(deliveryOf(carried, containers)));
         }
-        var w = CODE_WRITE_SLOT;
-        var slotRows = slots.stream().collect(Rows.toRowList(
-            row -> val(row.source(), w.SOURCE_NAME),
-            row -> val(row.className(), w.CLASS_NAME),
-            row -> val(row.methodName(), w.METHOD_NAME),
-            row -> val(row.descriptor(), w.DESCRIPTOR),
-            row -> val(row.position(), w.POSITION),
-            row -> val(row.slotName(), w.SLOT_NAME),
-            row -> val(row.parameter().qualifiedType(), w.SLOT_TYPE),
-            // The parse, at the argument that carries the member, on code_method_parameter's terms.
-            row -> val(rootOf(row.parameter().typeRefs()), w.ERASED_CLASS),
-            row -> val(elementOf(deliveryOf(row.parameter().typeRefs(), containers)),
-                w.ELEMENT_CLASS),
-            row -> val(deliveryNameOf(deliveryOf(row.parameter().typeRefs(), containers)),
-                w.DELIVERY),
-            row -> val(touchedAt, w.TOUCHED_AT)));
-        BindBatch.execute(dsl, slotRows, markers ->
-            dsl.insertInto(w, w.SOURCE_NAME, w.CLASS_NAME, w.METHOD_NAME, w.DESCRIPTOR, w.POSITION,
-                    w.SLOT_NAME, w.SLOT_TYPE, w.ERASED_CLASS, w.ELEMENT_CLASS, w.DELIVERY,
-                    w.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(w.SLOT_NAME, excluded(w.SLOT_NAME))
-                .set(w.SLOT_TYPE, excluded(w.SLOT_TYPE))
-                .set(w.ERASED_CLASS, excluded(w.ERASED_CLASS))
-                .set(w.ELEMENT_CLASS, excluded(w.ELEMENT_CLASS))
-                .set(w.DELIVERY, excluded(w.DELIVERY))
-                .set(w.TOUCHED_AT, excluded(w.TOUCHED_AT)));
     }
 
     /** Queues what a declared type delivers, where that is a class this reading read. */
@@ -1220,46 +1042,14 @@ public final class CodeCapture {
      * read. What a class is through them depends on which copy of each name a graph sees, so it is
      * decided per graph, by {@link GraphClasses}, and never here.
      */
-    private static void classes(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                                LocalDateTime touchedAt) {
-        if (classes.isEmpty()) {
-            return;
+    private static void classes(Staged staged, List<ClassfileCensus.ClassAt> classes) {
+        for (ClassfileCensus.ClassAt at : classes) {
+            staged.add(CODE_CLASS, at.source(), at.className(), at.filePath());
+            for (var supertype : at.supertypes()) {
+                staged.add(CODE_CLASS_DECLARED_SUPERTYPE, at.source(), at.className(), supertype.name(),
+                    supertype.declaredVia());
+            }
         }
-        var c = CODE_CLASS;
-        var rows = classes.stream().collect(Rows.toRowList(
-            at -> val(at.source(), c.SOURCE_NAME),
-            at -> val(at.className(), c.CLASS_NAME),
-            at -> val(at.filePath(), c.FILE_PATH),
-            at -> val(touchedAt, c.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(c, c.SOURCE_NAME, c.CLASS_NAME, c.FILE_PATH, c.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(c.FILE_PATH, excluded(c.FILE_PATH))
-                .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT)));
-        record Edge(String source, String className, String supertypeName, String declaredVia) {}
-        var edges = classes.stream()
-            .flatMap(at -> at.supertypes().stream()
-                .map(supertype -> new Edge(at.source(), at.className(), supertype.name(),
-                    supertype.declaredVia())))
-            .toList();
-        if (edges.isEmpty()) {
-            return;
-        }
-        var s = CODE_CLASS_DECLARED_SUPERTYPE;
-        var edgeRows = edges.stream().collect(Rows.toRowList(
-            e -> val(e.source(), s.SOURCE_NAME),
-            e -> val(e.className(), s.CLASS_NAME),
-            e -> val(e.supertypeName(), s.SUPERTYPE_NAME),
-            e -> val(e.declaredVia(), s.DECLARED_VIA),
-            e -> val(touchedAt, s.TOUCHED_AT)));
-        BindBatch.execute(dsl, edgeRows, markers ->
-            dsl.insertInto(s, s.SOURCE_NAME, s.CLASS_NAME, s.SUPERTYPE_NAME, s.DECLARED_VIA,
-                    s.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(s.DECLARED_VIA, excluded(s.DECLARED_VIA))
-                .set(s.TOUCHED_AT, excluded(s.TOUCHED_AT)));
     }
 
     /** One type as this gatherer names it: where it was read, its key, and how it renders. */
@@ -1267,32 +1057,17 @@ public final class CodeCapture {
                          String rootClass) {}
 
     /**
-     * The type rows, idempotently.
+     * The type rows, the last pass to state a type's row deciding it.
      *
      * <p>Two passes write them, and neither is the other's subset. The signature pass reaches a
      * type by reading a method, and the construction pass reaches one by following what a
      * constructor takes, which is a signature no method walk visits. So the relation is filled
      * where a type is first needed rather than in one place that would have to anticipate both.
      */
-    private static void writeTypes(DSLContext dsl, List<Named> types, LocalDateTime touchedAt) {
-        if (types.isEmpty()) {
-            return;
+    private static void writeTypes(Staged staged, List<Named> types) {
+        for (Named row : types) {
+            staged.add(CODE_TYPE, row.source(), row.typeName(), row.displayName(), row.rootClass());
         }
-        var t = CODE_TYPE;
-        var rows = types.stream().collect(Rows.toRowList(
-            row -> val(row.source(), t.SOURCE_NAME),
-            row -> val(row.typeName(), t.TYPE_NAME),
-            row -> val(row.displayName(), t.DISPLAY_NAME),
-            row -> val(row.rootClass(), t.ROOT_CLASS),
-            row -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.TYPE_NAME, t.DISPLAY_NAME, t.ROOT_CLASS,
-                    t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.DISPLAY_NAME, excluded(t.DISPLAY_NAME))
-                .set(t.ROOT_CLASS, excluded(t.ROOT_CLASS))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
     }
 
     /**
@@ -1325,24 +1100,10 @@ public final class CodeCapture {
      * what an arm says once the declaration's facts are held once, so they take one writer rather
      * than three that would have to agree.
      */
-    private static void arm(DSLContext dsl, org.jooq.impl.TableImpl<?> table,
-                            List<Member> members, LocalDateTime touchedAt) {
-        if (members.isEmpty()) {
-            return;
+    private static void arm(Staged staged, org.jooq.Table<?> table, List<Member> members) {
+        for (Member member : members) {
+            staged.add(table, member.source(), member.className(), member.at().name(), member.at().descriptor());
         }
-        var t = CODE_SERVICE_METHOD;
-        var rows = members.stream().collect(Rows.toRowList(
-            member -> val(member.source(), t.SOURCE_NAME),
-            member -> val(member.className(), t.CLASS_NAME),
-            member -> val(member.at().name(), t.METHOD_NAME),
-            member -> val(member.at().descriptor(), t.DESCRIPTOR),
-            member -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(table, table.field(t.SOURCE_NAME), table.field(t.CLASS_NAME),
-                    table.field(t.METHOD_NAME), table.field(t.DESCRIPTOR), table.field(t.TOUCHED_AT))
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(table.field(t.TOUCHED_AT), excluded(table.field(t.TOUCHED_AT))));
     }
 
 
@@ -1351,31 +1112,13 @@ public final class CodeCapture {
      * check and by {@code @condition}'s admission, which refuses a set of same-named declarations
      * that disagree on it.
      */
-    private static void exceptions(DSLContext dsl, List<Member> members, LocalDateTime touchedAt) {
-        record Thrown(Member member, String exceptionClass) {}
-        var rows = new ArrayList<Thrown>();
+    private static void exceptions(Staged staged, List<Member> members) {
         for (Member member : members) {
             for (String thrown : member.at().declaredExceptions()) {
-                rows.add(new Thrown(member, thrown));
+                staged.add(CODE_METHOD_EXCEPTION, member.source(), member.className(), member.at().name(),
+                    member.at().descriptor(), thrown);
             }
         }
-        if (rows.isEmpty()) {
-            return;
-        }
-        var e = CODE_METHOD_EXCEPTION;
-        var bound = rows.stream().collect(Rows.toRowList(
-            row -> val(row.member().source(), e.SOURCE_NAME),
-            row -> val(row.member().className(), e.CLASS_NAME),
-            row -> val(row.member().at().name(), e.METHOD_NAME),
-            row -> val(row.member().at().descriptor(), e.DESCRIPTOR),
-            row -> val(row.exceptionClass(), e.EXCEPTION_CLASS),
-            row -> val(touchedAt, e.TOUCHED_AT)));
-        BindBatch.execute(dsl, bound, markers ->
-            dsl.insertInto(e, e.SOURCE_NAME, e.CLASS_NAME, e.METHOD_NAME, e.DESCRIPTOR,
-                    e.EXCEPTION_CLASS, e.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(e.TOUCHED_AT, excluded(e.TOUCHED_AT)));
     }
 
     /**
@@ -1517,54 +1260,21 @@ public final class CodeCapture {
      * because a position typed as a jOOQ table is typed that way whoever is asking. What that
      * means at a coordinate is the arm's reading of it.
      */
-    private static void parameters(DSLContext dsl, List<Member> members, ClassAncestry ancestry,
-                                   Map<String, Container> containers, LocalDateTime touchedAt) {
-        record At(Member member, ClassfileCensus.ParameterAt at, String role, String extraction) {}
-        var found = new ArrayList<At>();
+    private static void parameters(Staged staged, List<Member> members, ClassAncestry ancestry,
+                                   Map<String, Container> containers) {
         for (Member member : members) {
-            for (ClassfileCensus.ParameterAt parameter : member.at().parameters()) {
-                String root = rootClass(parameter);
-                found.add(new At(member, parameter, roleOf(parameter, ancestry),
-                    root != null && ancestry.isEnum(root) ? "ENUM_VALUE_OF" : "DIRECT"));
+            for (ClassfileCensus.ParameterAt at : member.at().parameters()) {
+                String root = rootClass(at);
+                var refs = at.typeRefs();
+                staged.add(CODE_METHOD_PARAMETER, member.source(), member.className(), member.at().name(),
+                    member.at().descriptor(), at.position(), at.name(), at.qualifiedType(),
+                    // The parse, at the position, on code_method's result terms.
+                    rootOf(refs), elementOf(deliveryOf(refs, containers)),
+                    deliveryNameOf(deliveryOf(refs, containers)), firstArgumentOf(refs),
+                    elementOf(deliveryOf(refs, LIST_ONLY)), roleOf(at, ancestry),
+                    root != null && ancestry.isEnum(root) ? "ENUM_VALUE_OF" : "DIRECT");
             }
         }
-        if (found.isEmpty()) {
-            return;
-        }
-        var p = CODE_METHOD_PARAMETER;
-        var rows = found.stream().collect(Rows.toRowList(
-            row -> val(row.member().source(), p.SOURCE_NAME),
-            row -> val(row.member().className(), p.CLASS_NAME),
-            row -> val(row.member().at().name(), p.METHOD_NAME),
-            row -> val(row.member().at().descriptor(), p.DESCRIPTOR),
-            row -> val(row.at().position(), p.POSITION),
-            row -> val(row.at().name(), p.PARAMETER_NAME),
-            row -> val(row.at().qualifiedType(), p.PARAMETER_TYPE),
-            // The parse, at the position, on code_method's result terms.
-            row -> val(rootOf(row.at().typeRefs()), p.ERASED_CLASS),
-            row -> val(elementOf(deliveryOf(row.at().typeRefs(), containers)), p.ELEMENT_CLASS),
-            row -> val(deliveryNameOf(deliveryOf(row.at().typeRefs(), containers)), p.DELIVERY),
-            row -> val(firstArgumentOf(row.at().typeRefs()), p.FIRST_ARGUMENT_CLASS),
-            row -> val(elementOf(deliveryOf(row.at().typeRefs(), LIST_ONLY)), p.LIST_ELEMENT_CLASS),
-            row -> val(row.role(), p.ROLE),
-            row -> val(row.extraction(), p.EXTRACTION),
-            row -> val(touchedAt, p.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(p, p.SOURCE_NAME, p.CLASS_NAME, p.METHOD_NAME, p.DESCRIPTOR, p.POSITION,
-                    p.PARAMETER_NAME, p.PARAMETER_TYPE, p.ERASED_CLASS, p.ELEMENT_CLASS, p.DELIVERY,
-                    p.FIRST_ARGUMENT_CLASS, p.LIST_ELEMENT_CLASS, p.ROLE, p.EXTRACTION, p.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(p.PARAMETER_NAME, excluded(p.PARAMETER_NAME))
-                .set(p.PARAMETER_TYPE, excluded(p.PARAMETER_TYPE))
-                .set(p.ERASED_CLASS, excluded(p.ERASED_CLASS))
-                .set(p.ELEMENT_CLASS, excluded(p.ELEMENT_CLASS))
-                .set(p.DELIVERY, excluded(p.DELIVERY))
-                .set(p.FIRST_ARGUMENT_CLASS, excluded(p.FIRST_ARGUMENT_CLASS))
-                .set(p.LIST_ELEMENT_CLASS, excluded(p.LIST_ELEMENT_CLASS))
-                .set(p.ROLE, excluded(p.ROLE))
-                .set(p.EXTRACTION, excluded(p.EXTRACTION))
-                .set(p.TOUCHED_AT, excluded(p.TOUCHED_AT)));
     }
 
     /**
@@ -1720,27 +1430,160 @@ public final class CodeCapture {
         return new Delivery(element, many ? "MANY" : descended ? "WRAPPED" : "DIRECT", arguments);
     }
 
+    /** One relation this gatherer stages: the columns its stage holds, in order, and what a row is matched on. */
+    private record Level(org.jooq.Table<?> table, List<Field<?>> columns, List<Field<?>> identity) {
+
+        Level(org.jooq.Table<?> table, Field<?>... columns) {
+            this(table, List.of(columns), table.getPrimaryKey().getFields().stream()
+                .<Field<?>>map(field -> field).toList());
+        }
+
+        List<? extends Field<?>> key() {
+            return table.getPrimaryKey().getFields();
+        }
+
+        /**
+         * The rows this owner states of the relation among the entries {@code opened}: every row of
+         * them but, for the class files, the census's, which the classpath reading prunes.
+         */
+        Condition slice(List<String> opened) {
+            Condition slice = table.field(STORE_CLASS_FILE.SOURCE_NAME).in(opened);
+            return table == STORE_CLASS_FILE
+                ? slice.and(STORE_CLASS_FILE.READ_BY.eq(ClasspathSourceCapture.NAME))
+                : slice;
+        }
+    }
+
     /**
-     * Deletes the rows of the entries this reading read that it did not touch, which are the
-     * members those entries no longer declare.
-     *
-     * <p>The ancestry rows, a throwable's and any class's declared supertypes, are swept before
-     * their parents and on their own instant rather than by cascade: a class that kept its row and
-     * lost a supertype is a live case, the class having been recompiled against a shallower
-     * hierarchy, and a cascade from the parent would never fire for it.
+     * Every relation this gatherer writes, root to leaf: a level's parents, by the foreign keys it
+     * holds, before it. The class files it states are the ones it read by name.
      */
-    private static void sweep(DSLContext dsl, List<String> sources, LocalDateTime touchedAt) {
-        for (org.jooq.Table<?> table : List.of(
-                CODE_METHOD_PARAMETER, CODE_METHOD_EXCEPTION, CODE_WRITE_SLOT, CODE_CONSTRUCTION,
-                CODE_CONSTRUCTOR_PARAMETER, CODE_CONSTRUCTOR, CODE_READ_SLOT,
-                CODE_SERVICE_METHOD, CODE_CONDITION_METHOD, CODE_EXTERNAL_FIELD_METHOD,
-                CODE_METHOD, CODE_TYPE_ELEMENT_ARGUMENT, CODE_TYPE_ELEMENT, CODE_TYPE,
-                CODE_THROWABLE_SUPERTYPE, CODE_THROWABLE, CODE_SCALAR_CONSTANT, CODE_ENUM_CONSTANT,
-                CODE_CLASS_DECLARED_SUPERTYPE, CODE_CLASS)) {
-            dsl.deleteFrom(table)
-                .where(table.field(CODE_METHOD.SOURCE_NAME).in(sources))
-                .and(table.field(CODE_METHOD.TOUCHED_AT).ne(touchedAt))
-                .execute();
+    private static final List<Level> LEVELS = List.of(
+        new Level(STORE_CLASS_FILE, ClasspathSourceCapture.CLASS_FILE_COLUMNS,
+            ClasspathSourceCapture.CLASS_FILE_IDENTITY),
+        new Level(CODE_CLASS, CODE_CLASS.SOURCE_NAME, CODE_CLASS.CLASS_NAME, CODE_CLASS.FILE_PATH),
+        new Level(CODE_CLASS_DECLARED_SUPERTYPE, CODE_CLASS_DECLARED_SUPERTYPE.SOURCE_NAME,
+            CODE_CLASS_DECLARED_SUPERTYPE.CLASS_NAME, CODE_CLASS_DECLARED_SUPERTYPE.SUPERTYPE_NAME,
+            CODE_CLASS_DECLARED_SUPERTYPE.DECLARED_VIA),
+        new Level(CODE_TYPE, CODE_TYPE.SOURCE_NAME, CODE_TYPE.TYPE_NAME, CODE_TYPE.DISPLAY_NAME,
+            CODE_TYPE.ROOT_CLASS),
+        new Level(CODE_TYPE_ELEMENT, CODE_TYPE_ELEMENT.SOURCE_NAME, CODE_TYPE_ELEMENT.TYPE_NAME,
+            CODE_TYPE_ELEMENT.ELEMENT_CLASS, CODE_TYPE_ELEMENT.DELIVERY),
+        new Level(CODE_TYPE_ELEMENT_ARGUMENT, CODE_TYPE_ELEMENT_ARGUMENT.SOURCE_NAME,
+            CODE_TYPE_ELEMENT_ARGUMENT.TYPE_NAME, CODE_TYPE_ELEMENT_ARGUMENT.POSITION,
+            CODE_TYPE_ELEMENT_ARGUMENT.ARGUMENT_CLASS),
+        new Level(CODE_THROWABLE, CODE_THROWABLE.SOURCE_NAME, CODE_THROWABLE.CLASS_NAME),
+        new Level(CODE_THROWABLE_SUPERTYPE, CODE_THROWABLE_SUPERTYPE.SOURCE_NAME,
+            CODE_THROWABLE_SUPERTYPE.CLASS_NAME, CODE_THROWABLE_SUPERTYPE.SUPERTYPE_NAME),
+        new Level(CODE_SCALAR_CONSTANT, CODE_SCALAR_CONSTANT.SOURCE_NAME, CODE_SCALAR_CONSTANT.CLASS_NAME,
+            CODE_SCALAR_CONSTANT.FIELD_NAME, CODE_SCALAR_CONSTANT.INPUT_TYPE),
+        new Level(CODE_ENUM_CONSTANT, CODE_ENUM_CONSTANT.SOURCE_NAME, CODE_ENUM_CONSTANT.CLASS_NAME,
+            CODE_ENUM_CONSTANT.CONSTANT_NAME),
+        new Level(CODE_METHOD, CODE_METHOD.SOURCE_NAME, CODE_METHOD.CLASS_NAME, CODE_METHOD.METHOD_NAME,
+            CODE_METHOD.DESCRIPTOR, CODE_METHOD.IS_STATIC, CODE_METHOD.RESULT_TYPE,
+            CODE_METHOD.RESULT_ERASED_CLASS, CODE_METHOD.RESULT_ELEMENT_CLASS, CODE_METHOD.RESULT_DELIVERY,
+            CODE_METHOD.RESULT_FIRST_ARGUMENT_CLASS, CODE_METHOD.FORM),
+        new Level(CODE_METHOD_PARAMETER, CODE_METHOD_PARAMETER.SOURCE_NAME, CODE_METHOD_PARAMETER.CLASS_NAME,
+            CODE_METHOD_PARAMETER.METHOD_NAME, CODE_METHOD_PARAMETER.DESCRIPTOR, CODE_METHOD_PARAMETER.POSITION,
+            CODE_METHOD_PARAMETER.PARAMETER_NAME, CODE_METHOD_PARAMETER.PARAMETER_TYPE,
+            CODE_METHOD_PARAMETER.ERASED_CLASS, CODE_METHOD_PARAMETER.ELEMENT_CLASS,
+            CODE_METHOD_PARAMETER.DELIVERY, CODE_METHOD_PARAMETER.FIRST_ARGUMENT_CLASS,
+            CODE_METHOD_PARAMETER.LIST_ELEMENT_CLASS, CODE_METHOD_PARAMETER.ROLE,
+            CODE_METHOD_PARAMETER.EXTRACTION),
+        new Level(CODE_METHOD_EXCEPTION, CODE_METHOD_EXCEPTION.SOURCE_NAME, CODE_METHOD_EXCEPTION.CLASS_NAME,
+            CODE_METHOD_EXCEPTION.METHOD_NAME, CODE_METHOD_EXCEPTION.DESCRIPTOR,
+            CODE_METHOD_EXCEPTION.EXCEPTION_CLASS),
+        arm(CODE_SERVICE_METHOD),
+        arm(CODE_CONDITION_METHOD),
+        arm(CODE_EXTERNAL_FIELD_METHOD),
+        new Level(CODE_READ_SLOT, CODE_READ_SLOT.SOURCE_NAME, CODE_READ_SLOT.CLASS_NAME,
+            CODE_READ_SLOT.METHOD_NAME, CODE_READ_SLOT.DESCRIPTOR, CODE_READ_SLOT.DECLARING_CLASS,
+            CODE_READ_SLOT.SLOT_NAME, CODE_READ_SLOT.SLOT_TYPE, CODE_READ_SLOT.ERASED_CLASS,
+            CODE_READ_SLOT.ELEMENT_CLASS, CODE_READ_SLOT.DELIVERY, CODE_READ_SLOT.ORIGIN),
+        new Level(CODE_CONSTRUCTION, CODE_CONSTRUCTION.SOURCE_NAME, CODE_CONSTRUCTION.CLASS_NAME,
+            CODE_CONSTRUCTION.SHAPE, CODE_CONSTRUCTION.DESCRIPTOR),
+        new Level(CODE_WRITE_SLOT, CODE_WRITE_SLOT.SOURCE_NAME, CODE_WRITE_SLOT.CLASS_NAME,
+            CODE_WRITE_SLOT.METHOD_NAME, CODE_WRITE_SLOT.DESCRIPTOR, CODE_WRITE_SLOT.POSITION,
+            CODE_WRITE_SLOT.SLOT_NAME, CODE_WRITE_SLOT.SLOT_TYPE, CODE_WRITE_SLOT.ERASED_CLASS,
+            CODE_WRITE_SLOT.ELEMENT_CLASS, CODE_WRITE_SLOT.DELIVERY),
+        new Level(CODE_CONSTRUCTOR, CODE_CONSTRUCTOR.SOURCE_NAME, CODE_CONSTRUCTOR.CLASS_NAME,
+            CODE_CONSTRUCTOR.DESCRIPTOR, CODE_CONSTRUCTOR.WIDTH, CODE_CONSTRUCTOR.IS_BUILDABLE),
+        new Level(CODE_CONSTRUCTOR_PARAMETER, CODE_CONSTRUCTOR_PARAMETER.SOURCE_NAME,
+            CODE_CONSTRUCTOR_PARAMETER.CLASS_NAME, CODE_CONSTRUCTOR_PARAMETER.DESCRIPTOR,
+            CODE_CONSTRUCTOR_PARAMETER.POSITION, CODE_CONSTRUCTOR_PARAMETER.PARAMETER_NAME,
+            CODE_CONSTRUCTOR_PARAMETER.PARAMETER_TYPE, CODE_CONSTRUCTOR_PARAMETER.ERASED_CLASS,
+            CODE_CONSTRUCTOR_PARAMETER.ROLE));
+
+    /** An arm's level: its four columns are the method's key, by name on every arm. */
+    private static Level arm(org.jooq.Table<?> table) {
+        var t = CODE_SERVICE_METHOD;
+        return new Level(table, table.field(t.SOURCE_NAME), table.field(t.CLASS_NAME),
+            table.field(t.METHOD_NAME), table.field(t.DESCRIPTOR));
+    }
+
+    /**
+     * The rows one reading states, by relation and key, in the order {@link #LEVELS} lists each
+     * relation's columns. Several passes state one key, the type dictionary's and a class's slots
+     * among them, and the last to state it decides the row, as an upsert would have.
+     */
+    private static final class Staged {
+
+        private final Map<org.jooq.Table<?>, java.util.LinkedHashMap<List<Object>, Object[]>> rows =
+            new HashMap<>();
+
+        void add(org.jooq.Table<?> table, Object... row) {
+            var level = level(table);
+            var key = new ArrayList<Object>();
+            for (var field : level.key()) {
+                key.add(row[level.columns().indexOf(field)]);
+            }
+            rows.computeIfAbsent(table, ignored -> new java.util.LinkedHashMap<>()).put(key, row);
+        }
+
+        private List<Object[]> of(Level level) {
+            var stated = rows.get(level.table());
+            return stated == null ? List.of() : List.copyOf(stated.values());
+        }
+
+        /**
+         * Makes the rows of the entries {@code opened} be what this reading states of them: every
+         * level staged, then pruned of the rows of those entries its stage lacks, leaf to root, and
+         * merged root to leaf, so a row stated again unchanged is not written and a row no longer
+         * stated is deleted, an ancestry row a class lost among them though the class kept its own.
+         */
+        void replace(DSLContext dsl, List<String> opened) {
+            for (Level level : LEVELS) {
+                RuleText.fill(dsl, level.table(), level.key(), level.columns(), of(level));
+            }
+            for (Level level : LEVELS.reversed()) {
+                RuleText.prune(dsl, level.table(), level.identity(), level.slice(opened));
+            }
+            for (Level level : LEVELS) {
+                RuleText.merge(dsl, level.table(), level.key(), level.identity(), level.columns());
+            }
+        }
+
+        /**
+         * Adds the rows stated here that the store lacks, root to leaf, and changes no row it holds:
+         * the merge matching on every column leaves a held row as it is.
+         */
+        void addAbsent(DSLContext dsl) {
+            for (Level level : LEVELS) {
+                var stated = of(level);
+                if (!stated.isEmpty()) {
+                    RuleText.fill(dsl, level.table(), level.key(), level.columns(), stated);
+                    RuleText.merge(dsl, level.table(), level.key(), level.columns(), level.columns());
+                }
+            }
+        }
+
+        private static Level level(org.jooq.Table<?> table) {
+            for (Level level : LEVELS) {
+                if (level.table() == table) {
+                    return level;
+                }
+            }
+            throw new IllegalArgumentException(table.getName() + " is no relation this gatherer stages");
         }
     }
 }

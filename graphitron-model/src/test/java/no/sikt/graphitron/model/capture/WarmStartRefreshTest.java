@@ -41,6 +41,7 @@ import java.util.zip.ZipOutputStream;
 import static no.sikt.graphitron.model.test.TestRunContext.JOOQ_PACKAGE;
 import no.sikt.graphitron.model.test.TestRunContext;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_ENUM_CONSTANT;
 import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_EXTENSION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
@@ -73,8 +74,8 @@ class WarmStartRefreshTest {
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    /** An instant no reading would choose, which is what makes a surviving row visible. */
-    private static final LocalDateTime TAMPERED = LocalDateTime.of(1999, 12, 31, 23, 59, 58);
+    /** A constant no reading would state, which is what makes a surviving row visible. */
+    private static final String TAMPERED = "TAMPERED";
 
     private static final String SDL = """
         type Query { films: [Film!]! }
@@ -364,16 +365,18 @@ class WarmStartRefreshTest {
         String first = stampOf(directory, jar);
         assertThat(first).as("a jar the scan read is a jar it stamped").isNotNull();
 
-        // An instant no reading would choose, so it survives a retained partition and does not
-        // survive a re-walked one.
+        // A constant no class of the jar declares, so it survives a retained partition and does not
+        // survive a re-walked one, which prunes what the entry no longer states.
         try (var tampered = GraphitronModelStore.openAt(directory)) {
-            tampered.dsl().update(CODE_CLASS).set(CODE_CLASS.TOUCHED_AT, TAMPERED)
-                .where(CODE_CLASS.CLASS_NAME.eq("com.example.lib.LibraryClass")).execute();
+            tampered.dsl().insertInto(CODE_ENUM_CONSTANT, CODE_ENUM_CONSTANT.SOURCE_NAME,
+                    CODE_ENUM_CONSTANT.CLASS_NAME, CODE_ENUM_CONSTANT.CONSTANT_NAME)
+                .values(jar.toString(), "com.example.lib.LibraryClass", TAMPERED)
+                .execute();
         }
         capture(directory, tmp, jar);
-        assertThat(stampedAt(directory, "com.example.lib.LibraryClass"))
+        assertThat(tampered(directory))
             .as("the bytes had not moved, so the partition was left alone")
-            .isEqualTo(TAMPERED);
+            .isTrue();
         assertThat(stampOf(directory, jar))
             .as("and the stamp is the one the rows still standing were read under")
             .isEqualTo(first);
@@ -381,9 +384,9 @@ class WarmStartRefreshTest {
         Files.delete(jar);
         jarWith(tmp, "com.example.lib.LibraryClass", "com.example.lib.Added");
         capture(directory, tmp, jar);
-        assertThat(stampedAt(directory, "com.example.lib.LibraryClass"))
+        assertThat(tampered(directory))
             .as("the bytes moved, so the partition was re-walked and the tampering is gone")
-            .isNotEqualTo(TAMPERED);
+            .isFalse();
         try (var store = GraphitronModelStore.openAt(directory)) {
             assertThat(store.dsl().select(CODE_CLASS.CLASS_NAME).from(CODE_CLASS)
                     .where(CODE_CLASS.CLASS_NAME.startsWith("com.example.lib.")).fetch(0, String.class))
@@ -401,11 +404,10 @@ class WarmStartRefreshTest {
             .isEqualTo(second);
     }
 
-    /** One class's stamp, which is what a retained partition keeps and a re-walk resets. */
-    private static LocalDateTime stampedAt(Path directory, String className) {
+    /** Whether the tampered row stands, which a retained partition keeps and a re-walk prunes. */
+    private static boolean tampered(Path directory) {
         try (var store = GraphitronModelStore.openAt(directory)) {
-            return store.dsl().select(CODE_CLASS.TOUCHED_AT).from(CODE_CLASS)
-                .where(CODE_CLASS.CLASS_NAME.eq(className)).fetchOne(0, LocalDateTime.class);
+            return store.dsl().fetchExists(CODE_ENUM_CONSTANT, CODE_ENUM_CONSTANT.CONSTANT_NAME.eq(TAMPERED));
         }
     }
 

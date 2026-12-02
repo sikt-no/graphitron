@@ -105,7 +105,10 @@ class GraphKeyedScanGateTest {
      */
     private static final Map<String, String> ACROSS_GRAPHS = Map.of(
         "STORE_GRAPH_SOURCE in STORE_SOURCE",
-        "a source row is deleted only when no graph still holds it, so the delete asks every graph");
+        "a source row is deleted only when no graph still holds it, so the delete asks every graph",
+        "STORE_GRAPH_SESSION_HANDLE in SELECT",
+        "a classpath entry's rows are every graph's, so the reading that opens one reads every graph's"
+            + " session handle from it, or its prune takes a handle another graph reads there");
 
     /**
      * A rule's shape check, {@code select * from (rule) q where 1 = 0}: run by the tests' stores alone

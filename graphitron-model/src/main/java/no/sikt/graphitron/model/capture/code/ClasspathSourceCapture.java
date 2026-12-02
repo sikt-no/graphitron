@@ -7,8 +7,10 @@ import no.sikt.graphitron.model.config.ClasspathEntry;
 import no.sikt.graphitron.model.read.SourceStamp;
 import no.sikt.graphitron.model.sink.BindBatch;
 import no.sikt.graphitron.model.sources.Observation;
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Rows;
 
 import java.io.IOException;
@@ -88,9 +90,8 @@ public final class ClasspathSourceCapture {
          * An entry whose bytes are the ones this graph's rows were already derived from.
          *
          * <p>Not opened, which is the whole of the saving: the classfiles are the expensive thing
-         * and nothing in them has moved. Its rows carry the instant of the reading that wrote
-         * them and are outside every sweep this reading performs, a sweep being scoped to the
-         * entries it read.
+         * and nothing in them has moved. Its rows are the ones the reading that opened it wrote,
+         * and are outside every slice this reading prunes, a slice being the entries it read.
          *
          * <p>The store's answer, not the graph's: the entry's rows are every graph's, so a jar
          * another graph's capture transcribed is unchanged here too. A graph's own derivations
@@ -103,8 +104,8 @@ public final class ClasspathSourceCapture {
     /**
      * Reads {@code classpath} and records what was read.
      *
-     * <p>The instant is the caller's, on every gatherer's terms: the rows the gatherers below write
-     * carry it, and their sweeps tell this reading's rows from the last one's by it.
+     * <p>The instant is the caller's, on every gatherer's terms: the entries' source rows and this
+     * graph's claims carry it, which is what a later reading's observation dates them by.
      *
      * @param observation what a dev session watches and has seen move, so an entry nothing moved
      *                    under is left alone on the stamp the store holds; null for a run watching
@@ -223,7 +224,7 @@ public final class ClasspathSourceCapture {
     /**
      * The platform's source: left alone where the store holds its rows for this image, read
      * otherwise, its throwables written as class files and handed on as an entry read, so the code
-     * gatherer transcribes them and the sweep scoped to entries read takes what an older image had.
+     * gatherer transcribes them and the prune scoped to entries read takes what an older image had.
      */
     private static ClasspathSource platform(DSLContext dsl, java.util.Map<String, Held> held,
                                             LocalDateTime readAt) {
@@ -234,8 +235,7 @@ public final class ClasspathSourceCapture {
         }
         var classes = PlatformClasses.throwables();
         writeSources(dsl, List.of(PLATFORM_ENTRY), readAt);
-        writeClassFiles(dsl, classes, readAt);
-        sweepClassFiles(dsl, List.of(PlatformClasses.SOURCE), readAt);
+        classFiles(dsl, classes, List.of(PlatformClasses.SOURCE));
         return new ClasspathSource.Read(PlatformClasses.SOURCE, classes, stamp);
     }
 
@@ -349,10 +349,9 @@ public final class ClasspathSourceCapture {
         census.entries().forEach(at -> read.add(at.source()));
         writeSources(dsl, census.entries(), readAt);
         // The files under those entries, which is the grain the families below key themselves by
-        // and therefore the grain a deletion has to be noticed at. Marked here and swept below, so
+        // and therefore the grain a deletion has to be noticed at. Staged and pruned per entry, so
         // a class a compile removed takes its rows with it rather than outliving them.
-        writeClassFiles(dsl, census.classes(), readAt);
-        sweepClassFiles(dsl, read, readAt);
+        classFiles(dsl, census.classes(), read);
 
         var byEntry = census.classes().stream()
             .collect(java.util.stream.Collectors.groupingBy(ClassfileCensus.ClassAt::source));
@@ -400,7 +399,7 @@ public final class ClasspathSourceCapture {
     public record Reading(ClassfileCensus.Census census, List<ClasspathSource> sources,
                           String graph) {
 
-        /** The entries this reading opened, which is the scope every gatherer's sweep takes. */
+        /** The entries this reading opened, which is the slice every gatherer writing from it prunes. */
         public List<String> read() {
             return sources.stream()
                 .filter(ClasspathSource.Read.class::isInstance)
@@ -583,52 +582,63 @@ public final class ClasspathSourceCapture {
     }
 
     /**
+     * The value of {@code store_class_file.read_by} for a file the census found walking an entry it
+     * opened: this gatherer's subtype of the relation.
+     */
+    static final String CENSUS = "CENSUS";
+
+    /**
+     * The value of {@code store_class_file.read_by} for a file {@link CodeCapture} read by its class
+     * name, which the census left out: that gatherer's subtype of the relation.
+     */
+    static final String NAME = "NAME";
+
+    /** What a class file's stage holds, in its order; its key is the relation's. */
+    static final List<Field<?>> CLASS_FILE_COLUMNS = List.of(STORE_CLASS_FILE.SOURCE_NAME,
+        STORE_CLASS_FILE.FILE_PATH, STORE_CLASS_FILE.BYTE_SIZE, STORE_CLASS_FILE.MTIME, STORE_CLASS_FILE.READ_BY);
+
+    /**
+     * What a class file is matched on: its key and the subtype it was read as, which is never updated
+     * in place, so neither owner's merge turns the other's row into its own.
+     */
+    static final List<Field<?>> CLASS_FILE_IDENTITY = List.of(STORE_CLASS_FILE.SOURCE_NAME,
+        STORE_CLASS_FILE.FILE_PATH, STORE_CLASS_FILE.READ_BY);
+
+    /** One class file as a stage row on {@link #CLASS_FILE_COLUMNS}' terms, read as {@code readBy}. */
+    static Object[] classFile(ClassfileCensus.ClassAt at, String readBy) {
+        return new Object[] {at.source(), at.filePath(), at.byteSize() < 0 ? null : at.byteSize(),
+            at.mtimeMillis() < 0 ? null : LocalDateTime.ofInstant(
+                java.time.Instant.ofEpochMilli(at.mtimeMillis()), ZoneId.systemDefault()),
+            readBy};
+    }
+
+    /**
      * One row per class <em>file</em> the reading found, which is not one row per class: a file may
      * declare more than one, and several classes naming one path are one file that was opened once.
      *
      * <p>What is written is what the reading saw of the file, its length and when it was last
      * written, so a later reading can compare without opening it. Which class came out of it is
      * code_class's to say.
+     *
+     * <p>Staged, then pruned of the census's files under the entries this reading opened that it no
+     * longer found, which are the classes a compile removed, and merged, so a file found again
+     * unchanged is not written. Scoped to those entries and to the census's subtype: an entry nobody
+     * read this time says nothing about its files, and a file the code gatherer read by name is its
+     * own to prune.
      */
-    private static void writeClassFiles(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                                        LocalDateTime readAt) {
-        record FileAt(String source, String path, long size, long mtime) {}
-        var files = new java.util.LinkedHashMap<String, FileAt>();
-        for (var at : classes) {
-            files.putIfAbsent(at.source() + "\u0000" + at.filePath(),
-                new FileAt(at.source(), at.filePath(), at.byteSize(), at.mtimeMillis()));
-        }
-        var t = STORE_CLASS_FILE;
-        var rows = files.values().stream().collect(Rows.toRowList(
-            at -> val(at.source(), t.SOURCE_NAME),
-            at -> val(at.path(), t.FILE_PATH),
-            at -> val(at.size() < 0 ? null : at.size(), t.BYTE_SIZE),
-            at -> val(at.mtime() < 0 ? null : LocalDateTime.ofInstant(
-                java.time.Instant.ofEpochMilli(at.mtime()), java.time.ZoneId.systemDefault()), t.MTIME),
-            at -> val(readAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.FILE_PATH, t.BYTE_SIZE, t.MTIME, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.BYTE_SIZE, excluded(t.BYTE_SIZE))
-                .set(t.MTIME, excluded(t.MTIME))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
-    }
-
-    /**
-     * The files this reading did not find under the entries it opened, which are the classes a
-     * compile removed. Scoped to those entries: an entry nobody read this time says nothing about
-     * its files, and sweeping it would delete a reading somebody else still holds.
-     */
-    private static void sweepClassFiles(DSLContext dsl, Collection<String> readEntries,
-                                        LocalDateTime readAt) {
-        if (readEntries.isEmpty()) {
+    private static void classFiles(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
+                                   Collection<String> opened) {
+        if (opened.isEmpty()) {
             return;
         }
+        var files = new java.util.LinkedHashMap<String, Object[]>();
+        for (var at : classes) {
+            files.putIfAbsent(at.source() + "\u0000" + at.filePath(), classFile(at, CENSUS));
+        }
         var t = STORE_CLASS_FILE;
-        dsl.deleteFrom(t)
-            .where(t.SOURCE_NAME.in(readEntries))
-            .and(t.TOUCHED_AT.ne(readAt))
-            .execute();
+        var key = t.getPrimaryKey().getFields();
+        RuleText.fill(dsl, t, key, CLASS_FILE_COLUMNS, List.copyOf(files.values()));
+        RuleText.prune(dsl, t, CLASS_FILE_IDENTITY, t.SOURCE_NAME.in(opened).and(t.READ_BY.eq(CENSUS)));
+        RuleText.merge(dsl, t, key, CLASS_FILE_IDENTITY, CLASS_FILE_COLUMNS);
     }
 }

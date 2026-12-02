@@ -401,16 +401,17 @@ CREATE TABLE store_class_file (
   file_path   VARCHAR NOT NULL,
   byte_size   BIGINT,
   mtime       TIMESTAMP,
-  touched_at  TIMESTAMP NOT NULL,
+  read_by     VARCHAR NOT NULL,
   PRIMARY KEY (source_name, file_path),
-  FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE
+  FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE,
+  CHECK (read_by IN ('CENSUS', 'NAME'))
 );
 COMMENT ON TABLE store_class_file IS 'One class file the classpath reading found, at the entry it was found under and the path it sits at: the unit a reading opens, and therefore the unit it can decline to open again. For example no/sikt/example/FilmService.class under a consumer''s target/classes is one row, and a file a later compile removed is no row at all.';
-COMMENT ON COLUMN store_class_file.source_name IS 'the classpath entry the file was found under; the key''s leading dimension and what it is swept with, an entry that leaves taking its files by cascade';
+COMMENT ON COLUMN store_class_file.source_name IS 'the classpath entry the file was found under; the key''s leading dimension and the slice a reading that opens the entry prunes, an entry that leaves taking its files by cascade';
 COMMENT ON COLUMN store_class_file.file_path IS 'where the file sits under that entry, forward-slashed on every platform so a store written on one machine and compared on another does not disagree about files neither has changed. With the entry above, the grain. Not the class name with dots for slashes: what a file declares is what reading it said, which code_class states';
 COMMENT ON COLUMN store_class_file.byte_size IS 'the file''s length when it was last read; half of what a later reading compares to decide whether to open it again. Null where it could not be established, which reads as changed';
 COMMENT ON COLUMN store_class_file.mtime IS 'when the file was last written, as the filesystem reports it; the other half of the comparison. Trustworthy here because this is build output and a compiler wrote it, which is not a claim to make about a file a person edits';
-COMMENT ON COLUMN store_class_file.touched_at IS 'the reading that last found this file; what the sweep compares against, so a file the reading no longer finds is deleted and takes what was read out of it with it';
+COMMENT ON COLUMN store_class_file.read_by IS 'how the file came to be read, and the column identifying the subtype: CENSUS for a file the classpath reading found walking an entry it opened, NAME for one the code gatherer read by its class name where the census holds no row of the file, a nested class a reactor signature names or a nested session handle, both of which the census leaves out. Each owner prunes only its own subtype within the entries it states, so the census opening an entry never takes the files read by name, nor what code_class hangs off them by cascade';
 
 CREATE TABLE store_graph_source (
   graph_name  VARCHAR NOT NULL,
@@ -5550,7 +5551,6 @@ CREATE TABLE code_class (
   source_name VARCHAR NOT NULL,
   class_name  VARCHAR NOT NULL,
   file_path   VARCHAR NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name),
   FOREIGN KEY (source_name, file_path)
     REFERENCES store_class_file (source_name, file_path) ON DELETE CASCADE
@@ -5559,14 +5559,12 @@ COMMENT ON TABLE code_class IS 'One class the reading read, and the file under t
 COMMENT ON COLUMN code_class.file_path IS 'the file it was read out of, under that entry. Not part of the key, a file being free to declare more than one class; the foreign key is what lets a file the next reading does not find take its classes, and their members, with it';
 COMMENT ON COLUMN code_class.source_name IS 'the classpath entry the class was read from; the key''s leading dimension, and the reason one name declared by two entries is two classes. A graph resolves a name to one of them through code_graph_class, which holds the copy its classpath order puts first; a reader that wants every entry declaring a name, to name the entry in a refusal, reaches this relation through store_graph_source';
 COMMENT ON COLUMN code_class.class_name IS 'the fully-qualified binary name as the classfile spells it';
-COMMENT ON COLUMN code_class.touched_at IS 'when the reading that produced this row ran; swept with the entry it was read from';
 
 CREATE TABLE code_class_declared_supertype (
   source_name    VARCHAR   NOT NULL,
   class_name     VARCHAR   NOT NULL,
   supertype_name VARCHAR   NOT NULL,
   declared_via   VARCHAR   NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, supertype_name),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE,
@@ -5577,7 +5575,6 @@ COMMENT ON COLUMN code_class_declared_supertype.source_name IS 'the classpath en
 COMMENT ON COLUMN code_class_declared_supertype.class_name IS 'the class whose header names the supertype, as on code_class; the row is deleted with it';
 COMMENT ON COLUMN code_class_declared_supertype.supertype_name IS 'the binary name the clause writes, completing the key. A name and never a foreign key: the class it names may be on no entry the graph reads, which is a fact a reader asks about rather than one the store refuses. java.lang.Object is no row where the JVM writes it for a class with no extends clause, so what remains is what the author typed';
 COMMENT ON COLUMN code_class_declared_supertype.declared_via IS 'EXTENDS for a class''s superclass and for an interface''s super-interfaces, which the source writes after extends though the classfile keeps them where a class keeps its interfaces; IMPLEMENTS for a class''s interfaces';
-COMMENT ON COLUMN code_class_declared_supertype.touched_at IS 'when the reading that produced this row ran; swept with the entry it was read from, so a class recompiled against another supertype loses the old row though it keeps its own';
 CREATE INDEX code_class_declared_supertype_supertype_ix ON code_class_declared_supertype (supertype_name);
 COMMENT ON INDEX code_class_declared_supertype_supertype_ix IS 'Serves the graph-classes stage reading downward: whether a graph''s class is a jOOQ record, or reaches a name the graph reads no class of, grows from the names a round settled to the classes naming them, and without it each round would read every edge to find the few naming those names.';
 
@@ -5650,22 +5647,19 @@ CREATE TABLE code_type (
   type_name    VARCHAR NOT NULL,
   display_name VARCHAR NOT NULL,
   root_class   VARCHAR,
-  touched_at   TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, type_name),
   FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE code_type IS 'One type the signatures of an entry''s methods mention, as the source wrote it. For example java.util.List<no.sikt.example.Film>, beside the plain java.lang.String and the int that other positions carry.';
-COMMENT ON COLUMN code_type.source_name IS 'the classpath entry whose signatures mention the type; the key''s leading dimension, so a type is swept with the entry that mentioned it rather than outliving it. A type name is global and this relation is not, which is the same trade every relation in the family makes: what a reading read is what it can answer for';
+COMMENT ON COLUMN code_type.source_name IS 'the classpath entry whose signatures mention the type; the key''s leading dimension, so a type is pruned with the entry that mentioned it rather than outliving it. A type name is global and this relation is not, which is the same trade every relation in the family makes: what a reading read is what it can answer for';
 COMMENT ON COLUMN code_type.type_name IS 'the type as the source declared it, type arguments kept and packages kept, which is what makes it a key: two Foo<X> from different packages render alike and are two types. A primitive is its own spelling and an array is its component''s with brackets, so the three silences a resolution cannot tell apart, a primitive, an array and a type variable, are told apart here by the name itself. A type variable spells only its own identifier, so two methods writing T share this row; that costs nothing while the only thing stored about it is that it resolves to no class, and stops being adequate the moment anything method-specific is';
 COMMENT ON COLUMN code_type.display_name IS 'the same type with its packages dropped, which is what a surface shows a person: List<Film> where the name beside it is java.util.List<no.sikt.example.Film>. A rendering and not an identity, which is why it is not the key: two Foo<X> from different packages render alike. Here rather than at each site because a rendering is a property of the type, so it is stated once per type rather than once per position carrying one, and here rather than nowhere because the editor surfaces render a member''s type and a store that held only identities could not tell them what to show';
-COMMENT ON COLUMN code_type.touched_at IS 'when the reading that produced this row ran; swept with the entry it was read from';
 
 CREATE TABLE code_type_element (
   source_name   VARCHAR NOT NULL,
   type_name     VARCHAR NOT NULL,
   element_class VARCHAR NOT NULL,
   delivery      VARCHAR NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, type_name),
   FOREIGN KEY (source_name, type_name)
     REFERENCES code_type (source_name, type_name) ON DELETE CASCADE,
@@ -5676,14 +5670,12 @@ COMMENT ON COLUMN code_type_element.source_name IS 'the entry whose signatures m
 COMMENT ON COLUMN code_type_element.type_name IS 'the type, as on code_type, completing the key; the row is deleted with it';
 COMMENT ON COLUMN code_type_element.element_class IS 'the binary name of the class the type arrives at once every container is peeled off it. Presence is the fact this relation states, which is why the columns are not on the type: a void, a primitive, an array and a type variable name no class, and a placeholder would make four different silences look like one answer. Not a foreign key: a type delivering a class no classpath entry declares is the ordinary case at the end of a declared type, so a reader learns the name here and learns nothing further about it';
 COMMENT ON COLUMN code_type_element.delivery IS 'how a caller receives what the type hands over: DIRECT where the type is the class and nothing was peeled, WRAPPED where containers were peeled and none of them multiplies, MANY where at least one does. A List, a Set, a Collection or a jOOQ Result multiplies; an Optional, a CompletableFuture or a Map does not, those being one value in a wrapper. The decision rather than the containers behind it, which is what lets a reader ask its own question without knowing the vocabulary: whether one value may be handed to a position is DIRECT, and whether a field backed by this type is a list is MANY. Stating it as the container''s own name would make both questions a test against a class name, and a rule that turns on java.util.List not happening to equal java.lang.Integer is a coincidence doing load-bearing work';
-COMMENT ON COLUMN code_type_element.touched_at IS 'when the reading that produced this row ran; swept with the type it hangs on';
 
 CREATE TABLE code_type_element_argument (
   source_name    VARCHAR NOT NULL,
   type_name      VARCHAR NOT NULL,
   position       INT     NOT NULL CHECK (position >= 0),
   argument_class VARCHAR NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, type_name, position),
   FOREIGN KEY (source_name, type_name)
     REFERENCES code_type_element (source_name, type_name) ON DELETE CASCADE
@@ -5693,7 +5685,6 @@ COMMENT ON COLUMN code_type_element_argument.source_name IS 'the entry whose sig
 COMMENT ON COLUMN code_type_element_argument.type_name IS 'the type, as on code_type_element; the row is deleted with it';
 COMMENT ON COLUMN code_type_element_argument.position IS 'the 0-based position of the argument among the element''s type arguments, as written';
 COMMENT ON COLUMN code_type_element_argument.argument_class IS 'the binary name of the class written at that position. A position naming no class exactly, a wildcard, a bounded one included, a type variable or an array, has no row, so a reader requiring a class at every position sees the gap rather than a placeholder';
-COMMENT ON COLUMN code_type_element_argument.touched_at IS 'when the reading that produced this row ran; swept with the type it hangs on';
 
 CREATE TABLE code_method (
   source_name VARCHAR NOT NULL,
@@ -5707,7 +5698,6 @@ CREATE TABLE code_method (
   result_delivery      VARCHAR,
   result_first_argument_class VARCHAR,
   form        VARCHAR NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE,
@@ -5730,7 +5720,6 @@ COMMENT ON COLUMN code_method.is_static IS 'whether the method is static. A prop
 COMMENT ON COLUMN code_method.result_first_argument_class IS 'the class the result type names as its first type argument, on code_method_parameter.first_argument_class'' terms, or NULL where it names none. Field<FilmRecord> says FilmRecord, which no peel reaches, a jOOQ Field being an expression of its argument rather than a container of it: what an @externalField method hands a field is this class, and a Field<Boolean> is what a condition method may return besides a Condition';
 COMMENT ON COLUMN code_method.form IS 'the jOOQ call form the method''s signature offers, whoever wrote it: EXECUTE for a static method taking an org.jooq.Configuration first, which runs a routine and returns its value; VALUE for a static method returning an org.jooq.Field, a routine called inside a statement; TABLE for a static method returning an org.jooq.Table, a table-valued function called in FROM; AGGREGATE for one returning an org.jooq.AggregateFunction; NONE for any other method. Decided when the classfile is read, as a parameter''s role is, because the table form asks whether the result is a Table through any number of supertypes and a rule over the stored rows could not climb the jOOQ runtime the classpath may not carry. A generated Routines holder offers the forms for each routine, and a hand-written method of the same shape offers them too';
 COMMENT ON COLUMN code_method.result_type IS 'the type the method results in, by reference. Not a relation of its own beside the parameters, because a result is the one thing a method has exactly one of and it carries neither a name nor an ordinal to be bound at: a parameter binds a type to a named position, and a result is the type';
-COMMENT ON COLUMN code_method.touched_at IS 'when the reading that produced this row ran; swept by the reading that replaces it';
 
 CREATE TABLE code_method_parameter (
   source_name    VARCHAR NOT NULL,
@@ -5747,7 +5736,6 @@ CREATE TABLE code_method_parameter (
   list_element_class VARCHAR,
   role           VARCHAR NOT NULL,
   extraction     VARCHAR NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor, position),
   FOREIGN KEY (source_name, class_name, method_name, descriptor)
     REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE,
@@ -5774,7 +5762,6 @@ COMMENT ON COLUMN code_method_parameter.parameter_type IS 'the type bound at thi
 COMMENT ON COLUMN code_method_parameter.first_argument_class IS 'the class the declaration names as its first type argument, read off the census''s reference at that position, or NULL where it names none: a raw or non-generic type, a type variable or an unbounded wildcard there. Set<FilmRecord> says FilmRecord and Set<List<FilmRecord>> says java.util.List, which element_class and delivery do not tell apart';
 COMMENT ON COLUMN code_method_parameter.role IS 'what the position is for as far as its type alone decides, in a closed vocabulary of five, and the five are exclusive because no type satisfies two of them. DSL_CONTEXT: the run''s own jOOQ context is passed here, the position declared as org.jooq.DSLContext exactly. CONFIGURATION: the same context as an org.jooq.Configuration, declared exactly so; a class implementing either is OTHER, a value of that class. TABLE_CONCRETE: the declaration names one generated table, the sql_table whose class_fqn is the erased class. TABLE_ANY: the declaration is org.jooq.Table itself, raw or wildcarded, a type variable, or org.jooq.TableLike, which every table is, so the position takes whatever table the site supplies; java.lang.Object takes one too and is OTHER, naming no table type. OTHER: everything else, whose role is the application''s to decide from the arguments and context keys in scope at the site. Decided here rather than by a reader because deciding the table roles needs an assignability walk, which a reader either re-derives through a recursive closure or asks a loader for';
 COMMENT ON COLUMN code_method_parameter.extraction IS 'how a value bound to this position is coerced into it, decided by the declared type alone: ENUM_VALUE_OF where that type is an enum and DIRECT otherwise. The standing rule rather than the last word, a parameter bound to a slot carrying @nodeId receiving that slot''s decoded key instead, an exception the generator applies. Decided by loading the class, which is what makes it answerable for both populations at once: an author''s own enum and a generated one a column binds to, the second living in the package this reading excludes and so reachable no other way';
-COMMENT ON COLUMN code_method_parameter.touched_at IS 'when the reading that produced this row ran; swept with the method it hangs on';
 
 CREATE TABLE code_read_slot (
   source_name     VARCHAR NOT NULL,
@@ -5788,7 +5775,6 @@ CREATE TABLE code_read_slot (
   element_class   VARCHAR,
   delivery        VARCHAR,
   origin          VARCHAR NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE,
@@ -5810,7 +5796,6 @@ COMMENT ON COLUMN code_read_slot.element_class IS 'the class the member delivers
 COMMENT ON COLUMN code_read_slot.delivery IS 'how the member delivers that class, on code_method.result_delivery'' terms; NULL with the element beside it';
 COMMENT ON COLUMN code_read_slot.slot_name IS 'the name @field(name:) resolves against: a record component''s own name, or the property a getter offers, which is the remainder after get or is with its first letter lowered. Deliberately not unique within a class, two spellings of one property being two rows; a reader wanting one takes the first and a reader offering candidates offers both';
 COMMENT ON COLUMN code_read_slot.origin IS 'RECORD_COMPONENT or BEAN_ACCESSOR, which is a fact about the offering class rather than the member: a class takes exactly one arm, chosen by its declared form, so a record answers with its components and anything else with its getters. Carried because two readers turn on it, one choosing where a go-to-definition lands and one choosing the noun a diagnostic uses';
-COMMENT ON COLUMN code_read_slot.touched_at IS 'when the reading that produced this row ran; swept with the accessor it hangs on';
 CREATE INDEX code_read_slot_name_ix ON code_read_slot (source_name, slot_name);
 COMMENT ON INDEX code_read_slot_name_ix IS 'The slot name is a join key rather than a filter, graphitron_type_backing''s rule''s hop matching every coordinate in a graph against every slot a source offers without binding a class first, so the answer is a product and the name is the only thing narrowing it. The primary key leads with the class and cannot serve that, and the same access without an index on the name was measured in minutes rather than seconds on the relation this replaces.';
 CREATE INDEX code_read_slot_class_ix ON code_read_slot (class_name, slot_name);
@@ -5821,7 +5806,6 @@ CREATE TABLE code_construction (
   class_name  VARCHAR NOT NULL,
   shape       VARCHAR NOT NULL,
   descriptor  VARCHAR NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE,
@@ -5832,7 +5816,6 @@ COMMENT ON COLUMN code_construction.source_name IS 'the entry the class was read
 COMMENT ON COLUMN code_construction.class_name IS 'the class being made, keyed into code_class because how a value is made is a fact about a class: a parameter names a type, but what is eventually constructed is the class that type delivers, and it is that class a compile can change. So a class the next reading does not find takes its construction and its write slots with it';
 COMMENT ON COLUMN code_construction.shape IS 'POSITIONAL or SETTERS: whether the members go in through the constructor all at once or one at a time afterwards. A record is the first, everything else with a usable no-argument constructor is the second, and a jOOQ record is the second like any other, being made empty and then filled. Carried because two emitters fork on it and it is the decision rather than the evidence for it: reading it off the class''s declared form would put the rule in the readers';
 COMMENT ON COLUMN code_construction.descriptor IS 'the constructor to call. At POSITIONAL that is the canonical one, whose parameters are the components in header order; at SETTERS it is ()V. Named by descriptor rather than by presence because a class may declare several and only one of them is the one this shape means';
-COMMENT ON COLUMN code_construction.touched_at IS 'when the reading that produced this row ran; swept with the class it hangs on';
 
 CREATE TABLE code_constructor (
   source_name  VARCHAR   NOT NULL,
@@ -5840,7 +5823,6 @@ CREATE TABLE code_constructor (
   descriptor   VARCHAR   NOT NULL,
   width        INT       NOT NULL,
   is_buildable BOOLEAN   NOT NULL,
-  touched_at   TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, descriptor),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE,
@@ -5854,7 +5836,6 @@ COMMENT ON COLUMN code_constructor.class_name IS 'the class the constructor make
 COMMENT ON COLUMN code_constructor.descriptor IS 'the constructor''s descriptor, completing the key: a class may declare several public constructors, and the descriptor is what tells them apart';
 COMMENT ON COLUMN code_constructor.width IS 'how many parameters it takes, one per code_constructor_parameter row under it; what makes one buildable constructor wider than another';
 COMMENT ON COLUMN code_constructor.is_buildable IS 'whether the run can call it to make the object an instance service method runs on: every position is the jOOQ context, at most once, so it takes nothing or one DSLContext by exact type. Decided where the parameters are written, by their role rule, so the holder rule and the defect reporting a class with none read one answer. For example SampleInstanceService(DSLContext) and a no-argument constructor are buildable, and one taking a String is not';
-COMMENT ON COLUMN code_constructor.touched_at IS 'when the reading that produced this row ran; swept with the class it hangs on';
 
 CREATE TABLE code_constructor_parameter (
   source_name    VARCHAR   NOT NULL,
@@ -5865,7 +5846,6 @@ CREATE TABLE code_constructor_parameter (
   parameter_type VARCHAR   NOT NULL,
   erased_class   VARCHAR,
   role           VARCHAR   NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, descriptor, position),
   FOREIGN KEY (source_name, class_name, descriptor)
     REFERENCES code_constructor (source_name, class_name, descriptor) ON DELETE CASCADE,
@@ -5882,7 +5862,6 @@ COMMENT ON COLUMN code_constructor_parameter.parameter_name IS 'the parameter''s
 COMMENT ON COLUMN code_constructor_parameter.parameter_type IS 'the type bound at this position, by reference, as on code_method_parameter.parameter_type';
 COMMENT ON COLUMN code_constructor_parameter.erased_class IS 'the class the parameter type erases to, on code_method_parameter.erased_class''s terms';
 COMMENT ON COLUMN code_constructor_parameter.role IS 'what the position is for as far as its type alone decides, by the rule and in the vocabulary of code_method_parameter.role: DSL_CONTEXT or CONFIGURATION where the position is declared as that jOOQ type exactly, the two table roles, else OTHER';
-COMMENT ON COLUMN code_constructor_parameter.touched_at IS 'when the reading that produced this row ran; swept with the constructor it hangs on';
 
 CREATE TABLE code_write_slot (
   source_name VARCHAR NOT NULL,
@@ -5895,7 +5874,6 @@ CREATE TABLE code_write_slot (
   erased_class  VARCHAR,
   element_class VARCHAR,
   delivery      VARCHAR,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor, position),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_construction (source_name, class_name) ON DELETE CASCADE,
@@ -5915,7 +5893,6 @@ COMMENT ON COLUMN code_write_slot.slot_type IS 'what the member is filled with, 
 COMMENT ON COLUMN code_write_slot.erased_class IS 'the class the member''s type erases to, on code_method_parameter.erased_class'' terms';
 COMMENT ON COLUMN code_write_slot.element_class IS 'the class the member takes once its containers are peeled off, on code_method_parameter.element_class'' terms: which class the value bound here is built as';
 COMMENT ON COLUMN code_write_slot.delivery IS 'how the member takes that class, on code_method_parameter.delivery'' terms; NULL with the element beside it';
-COMMENT ON COLUMN code_write_slot.touched_at IS 'when the reading that produced this row ran; swept with the construction it hangs on';
 CREATE INDEX code_write_slot_name_ix ON code_write_slot (source_name, slot_name);
 COMMENT ON INDEX code_write_slot_name_ix IS 'The read side''s index, for the same access and the same reason: graphitron_type_backing''s rule''s hop matches every input coordinate in a graph against every member a source can fill, without binding a class first, so the answer is a product and the name is the only thing narrowing it. The primary key leads with the class and the foreign key with the entry, and neither can serve that. Measured rather than assumed: on a corpus of five thousand fillable members, the arm without this index scanned two and a half million rows against the read arm''s twenty thousand, the planner falling back to the foreign key''s own index and filtering the name per row. Both arms took about the same wall clock, which is why the plan is what says this is needed and the clock is not.';
 
@@ -5925,7 +5902,6 @@ CREATE TABLE code_method_exception (
   method_name     VARCHAR NOT NULL,
   descriptor      VARCHAR NOT NULL,
   exception_class VARCHAR NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor, exception_class),
   FOREIGN KEY (source_name, class_name, method_name, descriptor)
     REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE
@@ -5936,14 +5912,12 @@ COMMENT ON COLUMN code_method_exception.class_name IS 'the declaring class, as o
 COMMENT ON COLUMN code_method_exception.method_name IS 'the method, as on code_method';
 COMMENT ON COLUMN code_method_exception.descriptor IS 'the method''s descriptor, as on code_method; with the three columns above, the method this clause belongs to, and the row is deleted with it';
 COMMENT ON COLUMN code_method_exception.exception_class IS 'the exception by binary name, completing the key. A set and not a list: the clause is read to decide whether same-named declarations agree and whether a field''s @error channel covers them, and neither comparison is order-sensitive, so declaration order would be a column nothing reads and a second way for two equal clauses to differ. Deliberately no foreign key to code_throwable: the classes a throws clause names are usually the JDK''s, which no classpath entry ships, so a name here is ordinarily a name and nothing further';
-COMMENT ON COLUMN code_method_exception.touched_at IS 'when the reading that produced this row ran; swept with the method it hangs on';
 
 CREATE TABLE code_service_method (
   source_name VARCHAR NOT NULL,
   class_name  VARCHAR NOT NULL,
   method_name VARCHAR NOT NULL,
   descriptor  VARCHAR NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor),
   FOREIGN KEY (source_name, class_name, method_name, descriptor)
     REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE
@@ -5953,14 +5927,12 @@ COMMENT ON COLUMN code_service_method.source_name IS 'the entry the declaring cl
 COMMENT ON COLUMN code_service_method.class_name IS 'the declaring class, as on code_method';
 COMMENT ON COLUMN code_service_method.method_name IS 'the method, as on code_method';
 COMMENT ON COLUMN code_service_method.descriptor IS 'the method''s descriptor, completing the key. The whole row is the key: what the method returns and takes is code_method''s and does not vary by the directive that reached it, so membership is the only thing this relation has to say';
-COMMENT ON COLUMN code_service_method.touched_at IS 'when the reading that produced this row ran; swept with the method it hangs on';
 
 CREATE TABLE code_condition_method (
   source_name VARCHAR NOT NULL,
   class_name  VARCHAR NOT NULL,
   method_name VARCHAR NOT NULL,
   descriptor  VARCHAR NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor),
   FOREIGN KEY (source_name, class_name, method_name, descriptor)
     REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE
@@ -5970,14 +5942,12 @@ COMMENT ON COLUMN code_condition_method.source_name IS 'the entry the declaring 
 COMMENT ON COLUMN code_condition_method.class_name IS 'the declaring class, as on code_method';
 COMMENT ON COLUMN code_condition_method.method_name IS 'the method, as on code_method';
 COMMENT ON COLUMN code_condition_method.descriptor IS 'the method''s descriptor, completing the key. The whole row is the key, on code_service_method.descriptor''s terms; the return type this arm admits on is fixed by the admission and would repeat its own predicate on every row';
-COMMENT ON COLUMN code_condition_method.touched_at IS 'when the reading that produced this row ran; swept with the method it hangs on';
 
 CREATE TABLE code_external_field_method (
   source_name VARCHAR NOT NULL,
   class_name  VARCHAR NOT NULL,
   method_name VARCHAR NOT NULL,
   descriptor  VARCHAR NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, method_name, descriptor),
   FOREIGN KEY (source_name, class_name, method_name, descriptor)
     REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE
@@ -5987,7 +5957,6 @@ COMMENT ON COLUMN code_external_field_method.source_name IS 'the entry the decla
 COMMENT ON COLUMN code_external_field_method.class_name IS 'the declaring class, as on code_method';
 COMMENT ON COLUMN code_external_field_method.method_name IS 'the method, as on code_method';
 COMMENT ON COLUMN code_external_field_method.descriptor IS 'the method''s descriptor, completing the key. The table the lifter lifts from was a column here and is code_method_parameter''s role at position 0: a parameter''s type is the parameter''s fact, and a reader asking which table a lifter takes asks the position rather than the arm';
-COMMENT ON COLUMN code_external_field_method.touched_at IS 'when the reading that produced this row ran; swept with the method it hangs on';
 
 -- jOOQ's own public types a method may declare where it takes a table or a record, with what each
 -- accepts. Whether a parameter fits a table is Java assignability, and above a generated table class
@@ -6023,7 +5992,6 @@ CREATE TABLE code_scalar_constant (
   class_name  VARCHAR NOT NULL,
   field_name  VARCHAR NOT NULL,
   input_type  VARCHAR,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, field_name),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE
@@ -6037,13 +6005,11 @@ COMMENT ON COLUMN code_scalar_constant.source_name IS 'the classpath entry the o
 COMMENT ON COLUMN code_scalar_constant.class_name IS 'the owning class''s binary name, the left part of the reference an author writes';
 COMMENT ON COLUMN code_scalar_constant.field_name IS 'the constant''s own name, the right part of that reference; completing the key';
 COMMENT ON COLUMN code_scalar_constant.input_type IS 'the fully-qualified Java type a value of this constant''s scalar arrives as, the input parameter of the Coercing it holds, boxed where that is primitive. NULL where the constant does not resolve to one, which folds four cases this arm does not tell apart: the class does not load, the field is not a public static GraphQLScalarType, its initialiser throws, or the coercing declares no usable input. The one column here that a classfile cannot answer, read by loading the class instead, so absence is unresolved and never not-a-scalar';
-COMMENT ON COLUMN code_scalar_constant.touched_at IS 'when the reading that produced this row ran; the reading ends by deleting the rows of the entries it read that still carry an older instant, which are the constants a recompiled entry no longer declares';
 
 CREATE TABLE code_enum_constant (
   source_name   VARCHAR NOT NULL,
   class_name    VARCHAR NOT NULL,
   constant_name VARCHAR NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, constant_name),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE
@@ -6052,25 +6018,21 @@ COMMENT ON TABLE code_enum_constant IS 'One constant an enum class declares: one
 COMMENT ON COLUMN code_enum_constant.source_name IS 'the classpath entry the enum class was read from; the key''s leading dimension';
 COMMENT ON COLUMN code_enum_constant.class_name IS 'the enum class''s binary name';
 COMMENT ON COLUMN code_enum_constant.constant_name IS 'the constant''s own name, what Enum.valueOf takes; completing the key';
-COMMENT ON COLUMN code_enum_constant.touched_at IS 'when the reading that produced this row ran; the reading ends by deleting the rows of the entries it read that still carry an older instant, which are the constants a recompiled enum no longer declares';
 
 CREATE TABLE code_throwable (
   source_name VARCHAR NOT NULL,
   class_name  VARCHAR NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name),
   FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE code_throwable IS 'One throwable on the classpath, which is what an author may name as an @error handler''s exception. For example org.jooq.exception.IntegrityConstraintViolationException, read from the jOOQ jar.';
 COMMENT ON COLUMN code_throwable.source_name IS 'the classpath entry the class was read from, anchored by store_source; the key''s leading dimension, and what a reader joins through to rank a candidate by origin or by coordinate, which store_graph_dependency holds per graph';
 COMMENT ON COLUMN code_throwable.class_name IS 'the throwable''s binary name, which is what an author writes; completing the key';
-COMMENT ON COLUMN code_throwable.touched_at IS 'when the reading that produced this row ran; the reading ends by deleting the rows of the entries it read that still carry an older instant, which are the throwables a recompiled entry no longer declares';
 
 CREATE TABLE code_throwable_supertype (
   source_name    VARCHAR NOT NULL,
   class_name     VARCHAR NOT NULL,
   supertype_name VARCHAR NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (source_name, class_name, supertype_name),
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_throwable (source_name, class_name) ON DELETE CASCADE
@@ -6079,7 +6041,6 @@ COMMENT ON TABLE code_throwable_supertype IS 'Every type a throwable is, itself 
 COMMENT ON COLUMN code_throwable_supertype.source_name IS 'the entry the throwable was read from, as on code_throwable; the key''s leading dimension';
 COMMENT ON COLUMN code_throwable_supertype.class_name IS 'the throwable this row is about, as on code_throwable; the row is deleted with it';
 COMMENT ON COLUMN code_throwable_supertype.supertype_name IS 'one type the throwable is, by binary name, completing the key. java.lang.Throwable is a row on every throwable, being the admission fact itself, and java.lang.Object is a row for the same reason it is one on sql_table_record_supertype: this states what the class is rather than what its source declared, and a throwable is an Object';
-COMMENT ON COLUMN code_throwable_supertype.touched_at IS 'when the reading that produced this row ran; swept with the throwable it hangs on';
 
 -- ==== Java source declaration facts ===============================================
 -- What the consumer's .java sources declare, in the source language's vocabulary: where each
