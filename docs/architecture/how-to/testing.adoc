@@ -464,6 +464,8 @@ is about half what the shorter chain alone would give. It is a flag rather than 
 because `.mvn/` is the contributor's own, and because maven-invoker-plugin's nested builds would
 inherit the file.
 
+The two heaviest test JVMs have their heaps pinned in their poms, so a local build judges what CI does: `graphitron`'s at 4 GB, and `graphitron-model`'s at 6 GB with the fact population spread over two stores a catalog, so the warm captures two documents at once (Filip, 2026-12-02). Each store carries a statement cache of its own, which a 4 GB fork has no room for; the store count and the heap are set together, in the module's surefire configuration.
+
 Local builds often run with a large heap (`-Xmx6g` through `JDK_JAVA_OPTIONS` on agent machines),
 while CI's test JVMs take the default share of the runner's memory. A heap regression, typically in
 H2's planner over a new view or join, passes locally and runs out of memory on CI. So a

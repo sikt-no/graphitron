@@ -334,14 +334,19 @@
                          forks get, so a local build judges what CI does and a growth fails here first.
                          The shared fact population (FactGraphs) keeps every store open for the whole
                          fork and the population-wide checks warm all of them; without a pin the build
-                         would pass or fail on the machine it ran on. -->
-                    <argLine>@{argLine} -Xmx4g</argLine>
+                         would pass or fail on the machine it ran on. 6 GB rather than graphitron's 4
+                         buys the population a second store a catalog, set below, so the warm captures
+                         two documents at once; each store carries a statement cache of its own, which
+                         4 GB has no room for. See testing.adoc's build commands. -->
+                    <argLine>@{argLine} -Xmx6g</argLine>
                     <!-- The most stores one test JVM may open; FactStores refuses the boot past it.
                          Raised from 250 to 300 when fixtures read the emitted schema off a store of
                          their own, one per distinct fixture schema; raise it only after a recount
                          says the new boots are ones the module means to pay for. -->
                     <systemPropertyVariables combine.children="append">
                         <graphitron.test.bootBudget>300</graphitron.test.bootBudget>
+                        <!-- Two population stores a catalog, which the 6 GB above pays for. -->
+                        <graphitron.populationShards>2</graphitron.populationShards>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
