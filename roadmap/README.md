@@ -43,7 +43,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
-| `R1231` | A condition method on a batched child can receive the batch parent keys | In Progress | 2026-12-02 | [plan](condition-method-receives-batch-keys.md) |
+| `R1231` | A condition method on a batched child can receive the batch parent keys | In Review | 2026-12-02 | [plan](condition-method-receives-batch-keys.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
@@ -634,7 +634,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 ### pagination
 
 - `R1230` [**A batched child connection restricts its source to the batch parent keys**](batched-connection-source-restricted-to-parent-keys.md) — In Progress, feature
-- `R1231` [**A condition method on a batched child can receive the batch parent keys**](condition-method-receives-batch-keys.md) — In Progress, feature
+- `R1231` [**A condition method on a batched child can receive the batch parent keys**](condition-method-receives-batch-keys.md) — In Review, feature
 - `R297` [**Collapse the shareable boolean on ConnectionType/EdgeType/PageInfoType; read federation flags off schemaType()**](collapse-connection-shareable-boolean.md) — Backlog, tech-debt
 - `R10` [**Drop the assembled-schema rebuild in favour of per-variant graphql-java forms**](drop-assembled-schema-rebuild.md) — Backlog, cleanup
 - `R208` [**Retire the @asConnection(connectionName:) deprecated argument**](retire-connection-name-override.md) — Backlog, cleanup
