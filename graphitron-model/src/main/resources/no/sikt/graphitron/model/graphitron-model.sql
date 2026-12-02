@@ -3391,27 +3391,6 @@ COMMENT ON COLUMN graphitron_deprecated.graph_name IS 'the owning graph''s parti
 COMMENT ON COLUMN graphitron_deprecated.coordinate IS 'the element that was deprecated, in the specification''s grammar. No foreign key into graphql_element, and the reason is a producer rather than the model: that relation still has two writers, and the older one predates the two directive coordinate kinds, so a row here naming a retired directive would resolve under one producer and dangle under the other. The key becomes a reference the day the second writer goes. One relation rather than three, which is what a coordinate buys: this was a relation per shape of key, a directive under its name, an argument of one under two names, an input field under a type and a field, each carrying the same reason under a differently spelled key. A reader asking whether something is deprecated asks once and does not sort out which of three relations to ask';
 COMMENT ON COLUMN graphitron_deprecated.reason IS 'the replacement hint, as the author wrote it. Empty where the marker carried none, which is a marker without advice rather than no marker: absence of a row is what says a thing is not deprecated. Which of the two markers said so is not recorded and not asked. GraphQL forces them apart, the native marker being illegal on a directive definition, so a retired directive says so with a token in its description instead; unifying the two is what this family is for';
 
-CREATE TABLE graphitron_field_reference_entry (
-  graph_name    VARCHAR NOT NULL,
-  type_name     VARCHAR NOT NULL,
-  field_name    VARCHAR NOT NULL,
-  ordinal       INT     NOT NULL,
-  source_name   VARCHAR,
-  source_line   INT,
-  source_column INT,
-  PRIMARY KEY (graph_name, type_name, field_name, ordinal),
-  FOREIGN KEY (graph_name, type_name, field_name) REFERENCES graphql_field_element (graph_name, type_name, field_name)
-    ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_field_reference_entry IS '@reference on a field or input field: one row per application, because an application is a fact of its own. An empty path means FK auto-discovery between the endpoints, and the rule that every application in a multi-application chain must carry an element is per-application; both are invisible in a flat concatenated chain. The effective chain the consumers read is the steps ordered by (ordinal, position), and the written-order interleaving with @routine applications on the same field is an ORDER BY over the two relations'' source positions. Deprecated: written by the decode the incumbent walk drives, which goes when the decode reads the entry relations instead of a registry. Nothing has been written to replace it yet.';
-COMMENT ON COLUMN graphitron_field_reference_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
-COMMENT ON COLUMN graphitron_field_reference_entry.type_name IS 'the GraphQL type this row is about';
-COMMENT ON COLUMN graphitron_field_reference_entry.field_name IS 'the field name within the owning type';
-COMMENT ON COLUMN graphitron_field_reference_entry.ordinal IS 'repeatable; document order';
-COMMENT ON COLUMN graphitron_field_reference_entry.source_name IS 'the SDL file the row was captured from';
-COMMENT ON COLUMN graphitron_field_reference_entry.source_line IS 'source line, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphitron_field_reference_entry.source_column IS 'source column, 1-based per the graphql-java convention';
-
 -- @experimental_constructType has no relation, and unlike every other name in this section it
 -- is not a graphitron directive: its declaration in directives.graphqls is a bug (the census
 -- found no consumer anywhere; the declaration's only effect is that emission strips
@@ -13714,7 +13693,7 @@ COMMENT ON VIEW meta_family IS 'The family roster: one row per relation-name pre
 CREATE VIEW meta_family_headline (relation_name, ordinal) AS VALUES
   ('store_graph', 0), ('store_graph_source', 1), ('store_stamp', 2),
   ('graphql_type_element', 0), ('graphql_field', 1), ('graphql_directive_application', 2),
-  ('graphitron_ast_table_entry', 0), ('graphitron_field_reference_entry', 1), 
+  ('graphitron_ast_table_entry', 0), ('graphitron_ast_reference_entry', 1), 
   ('graphitron_node', 2),
   ('sql_table', 0), ('sql_column', 1), ('sql_referential_constraint', 2),
   ('java_file', 0), ('java_class_declaration', 1), ('java_method_declaration', 2),

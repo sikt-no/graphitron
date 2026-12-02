@@ -1006,11 +1006,11 @@ pass and no stratum that clears and recomputes.
   `@lookupKey` readers now read.
   * **The untwinned entries get an ast entry first** `open`. Each entry with no `graphitron_ast_`
     twin gets one, its readers move, and the old one goes. Left: `graphitron_spelled_reference_entry`,
-    a spelling being a column of several `graphitron_ast_` entries and no relation of its own, and
-    the decode's `graphitron_field_reference_entry`, whose twin is `graphitron_ast_reference_entry`.
-    The registry decode still writes both, `@routine`'s spelling among them, and
-    `graphitron_entry_defect_rule`'s root `@reference` rule reads the field reference beside the
-    field's `@routine` applications.
+    a spelling being a column of several `graphitron_ast_` entries and no relation of its own. The
+    registry decode writes only that now, `@routine`'s spelling among them. The decode's
+    `graphitron_field_reference_entry` is gone: the anchor's root-field rule, its one reader, finds a
+    root field's first `@reference` through `graphitron_ast_reference_entry` joined to
+    `graphql_directive_application` at ordinal zero, beside the field's `@routine` applications.
 * **The supertype roster becomes shrink-only** `open`. The roster of duplicated entries is a
   ratchet that can only lose rows.
 * **`GraphitronAssemblyCapture` is gone, its steps the anchor's own lines** `blocked`, on the child

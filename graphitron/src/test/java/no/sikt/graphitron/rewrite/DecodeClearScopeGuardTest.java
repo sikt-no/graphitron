@@ -41,8 +41,12 @@ class DecodeClearScopeGuardTest {
     private static final Path DECODE = Path.of("graphitron-model/src/main/java/no/sikt/graphitron"
         + "/model/capture/graphitron/GraphitronFactCapture.java");
 
-    /** A floor against a scan that matched nothing and would then agree with any list at all. */
-    private static final int MIN_WRITTEN_RELATIONS = 2;
+    /**
+     * A floor against a scan that matched nothing and would then agree with any list at all. One,
+     * because the decode writes one relation, the spelled reference; the applications it once wrote
+     * beside it are the ast entries' now.
+     */
+    private static final int MIN_WRITTEN_RELATIONS = 1;
 
     @Test
     @DisplayName("the decode's clear names exactly the relations the decode writes")

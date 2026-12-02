@@ -59,7 +59,6 @@ class RelationRegistrationGateTest {
             // One pair where there were ten. The five sites and their five argument relations
             // keyed one fact five ways; both producers now write the coordinate instead.
             "graphql_directive_application", "graphql_directive_application_arg",
-            "graphitron_field_reference_entry",
             // The spelling rides the arm of the sites that spell it, written in the same walk as
             // the per-site row it sits beside, so a coordinate the walk claims contributes to it.
             "graphitron_spelled_reference_entry",

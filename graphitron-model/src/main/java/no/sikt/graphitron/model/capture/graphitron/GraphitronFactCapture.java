@@ -27,11 +27,9 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.function.Consumer;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_REFERENCE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_SPELLED_REFERENCE_ENTRY;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.val;
@@ -136,19 +134,14 @@ public final class GraphitronFactCapture {
                                boolean inputField) {
         switch (directive.getName()) {
             case "reference" -> {
-                if (!sink.claim(GRAPHITRON_FIELD_REFERENCE_ENTRY, type, field, ordinal)) return;
-                var record = sink.dsl().newRecord(GRAPHITRON_FIELD_REFERENCE_ENTRY);
-                record.setTypeName(type);
-                record.setFieldName(field);
-                record.setOrdinal(ordinal);
-                position(directive, record::setSourceName, record::setSourceLine, record::setSourceColumn);
-                sink.add(record);
-                int position = 0;
+                // The application is graphitron_ast_reference_entry's; the claim reads each one once
+                // for its steps' spellings.
+                if (!sink.claim(GRAPHITRON_SPELLED_REFERENCE_ENTRY, "REFERENCE_STEP", type, field,
+                        ordinal)) return;
                 for (Value<?> element : list(directive, "path")) {
                     var step = referenceElement(element, directive);
                     if (step == null) continue;
                     spelling(step.table());
-                    position++;
                 }
             }
             case "referenceFor" -> {
@@ -314,11 +307,6 @@ public final class GraphitronFactCapture {
         };
     }
 
-    private static void position(Directive directive, Consumer<String> name,
-                                 Consumer<Integer> line, Consumer<Integer> column) {
-        no.sikt.graphitron.model.capture.sdl.SdlFactCapture.setPosition(directive.getSourceLocation(), name, line, column);
-    }
-
     /**
      * One spelling into {@link no.sikt.graphitron.model.Tables#GRAPHITRON_SPELLED_REFERENCE_ENTRY},
      * deduplicated through {@link FactSink#claim} because the same spelling authored at five
@@ -374,9 +362,7 @@ public final class GraphitronFactCapture {
      * here would empty rows the pass had already written and the relation would read as though the
      * corpus never declared the directive.
      */
-    private static final List<Table<?>> DECODED = List.of(
-        GRAPHITRON_FIELD_REFERENCE_ENTRY,
-        GRAPHITRON_SPELLED_REFERENCE_ENTRY);
+    private static final List<Table<?>> DECODED = List.of(GRAPHITRON_SPELLED_REFERENCE_ENTRY);
 
     /** {@code DECODED} ordered so every relation follows the ones whose keys point at it. */
     private static List<Table<?>> childrenFirst(List<Table<?>> tables) {

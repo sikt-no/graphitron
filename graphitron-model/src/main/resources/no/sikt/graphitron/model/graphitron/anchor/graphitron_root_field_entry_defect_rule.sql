@@ -28,21 +28,22 @@ WITH head (graph_name, type_name, field_name, coordinate, source_name, source_li
 -- written only after the @reference starts its query too late for it, so that @reference is refused
 -- as well.
 root_reference (graph_name, type_name, field_name, source_name, source_line, source_column) AS (
-  SELECT fr.graph_name, fr.type_name, fr.field_name, fr.source_name, fr.source_line, fr.source_column
-    FROM graphitron_field_reference_entry fr
+  SELECT fr.graph_name, fe.type_name, fe.field_name, fr.source_name, fr.source_line, fr.source_column
+    FROM graphql_directive_application fr
+    JOIN graphitron_ast_reference_entry rf
+      ON rf.graph_name = fr.graph_name AND rf.source_name = fr.source_name
+     AND rf.source_line = fr.source_line AND rf.source_column = fr.source_column
+    JOIN graphql_field_element fe
+      ON fe.graph_name = fr.graph_name AND fe.coordinate = fr.coordinate
     JOIN graphql_root_operation ro
-      ON ro.graph_name = fr.graph_name AND ro.type_name = fr.type_name
+      ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
      AND ro.operation IN ('QUERY', 'MUTATION')
-   WHERE fr.graph_name = ?1 AND (fr.source_name IS NOT NULL
-     AND fr.ordinal = (SELECT MIN(f2.ordinal) FROM graphitron_field_reference_entry f2
-                        WHERE f2.graph_name = fr.graph_name AND f2.type_name = fr.type_name
-                          AND f2.field_name = fr.field_name)
+   WHERE fr.graph_name = ?1 AND (fr.directive_name = 'reference' AND fr.ordinal = 0
      AND NOT EXISTS (SELECT 1 FROM graphql_directive_application r
                        JOIN graphitron_ast_routine_entry re
                          ON re.graph_name = r.graph_name AND re.source_name = r.source_name
                         AND re.source_line = r.source_line AND re.source_column = r.source_column
-                      WHERE r.graph_name = fr.graph_name
-                        AND r.coordinate = fr.type_name || '.' || fr.field_name
+                      WHERE r.graph_name = fr.graph_name AND r.coordinate = fr.coordinate
                         AND r.directive_name = 'routine' AND r.source_name = fr.source_name
                         AND (r.source_line < fr.source_line
                              OR (r.source_line = fr.source_line

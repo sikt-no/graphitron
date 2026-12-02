@@ -18,32 +18,6 @@ WITH head (graph_name, type_name, field_name, coordinate, source_name, source_li
                        WHERE r2.graph_name = r.graph_name AND r2.coordinate = r.coordinate
                          AND r2.directive_name = 'routine'))
 ),
--- A root field's first @reference with no @routine written before it. A @routine establishes the
--- table-bound producer a @reference must be part of, and a root field has no source row, so a path
--- written there departs from nothing until a routine written ahead of it gives it one. A @routine
--- written only after the @reference starts its query too late for it, so that @reference is refused
--- as well.
-root_reference (graph_name, type_name, field_name, source_name, source_line, source_column) AS (
-  SELECT fr.graph_name, fr.type_name, fr.field_name, fr.source_name, fr.source_line, fr.source_column
-    FROM graphitron_field_reference_entry fr
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fr.graph_name AND ro.type_name = fr.type_name
-     AND ro.operation IN ('QUERY', 'MUTATION')
-   WHERE fr.graph_name = ?1 AND (fr.source_name IS NOT NULL
-     AND fr.ordinal = (SELECT MIN(f2.ordinal) FROM graphitron_field_reference_entry f2
-                        WHERE f2.graph_name = fr.graph_name AND f2.type_name = fr.type_name
-                          AND f2.field_name = fr.field_name)
-     AND NOT EXISTS (SELECT 1 FROM graphql_directive_application r
-                       JOIN graphitron_ast_routine_entry re
-                         ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-                        AND re.source_line = r.source_line AND re.source_column = r.source_column
-                      WHERE r.graph_name = fr.graph_name
-                        AND r.coordinate = fr.type_name || '.' || fr.field_name
-                        AND r.directive_name = 'routine' AND r.source_name = fr.source_name
-                        AND (r.source_line < fr.source_line
-                             OR (r.source_line = fr.source_line
-                                 AND r.source_column < fr.source_column))))
-),
 -- Union membership and interface implementation as one container and member, as graphql_poly_member
 -- states them, read off the two tables holding them.
 poly_member (graph_name, container_name, member_type_name) AS (
