@@ -273,14 +273,12 @@ condition its occurrence and table (`graphitron_occurrence_condition_signature`)
     `@order` takes no `method:` key (Alf, 2026-11-27), so each position's type is its column's, and
     `ORDER_POSITIONS_DISAGREE` already refuses participants whose keys differ in count or, at a
     position, in SQL or bound Java type.
-  * **A path key joins through the generated path class** `open`. An order method reads a key down
+  * **A path key joins through the generated path class** `blocked`, on R876's "A table's generated path class is captured". An order method reads a key down
     a path as a correlated scalar subquery over its hops, a probe per sorted row at a root. jOOQ
     renders the same key as a join when it is read off the generated path class
     (`new LanguagePath(film, Keys.FILM_ORIGINAL_LANGUAGE_ID_FKEY, null).NAME`), which the spike showed
     in a root, a multiset and a scalar subquery. The class's name is the consumer's
-    `GeneratorStrategy`'s, so it is captured, not spelled from a formula: no relation states a
-    table's path class or path methods today, and which family captures them is open for Alf and
-    Filip. The swap stays inside the order method, its signature over the generated table class
+    `GeneratorStrategy`'s, so it is captured, not spelled from a formula. The swap stays inside the order method, its signature over the generated table class
     unchanged, so no caller changes with it. FS main writes no `path:` order, so it serves sakila
     and later schemas.
   * **A narrowed inline list is emitted from the store** `open`.
@@ -331,9 +329,6 @@ condition its occurrence and table (`graphitron_occurrence_condition_signature`)
       facets and the steps each one groups across are read by a query of its own, so
       `storeFacetPlanOf` and its `hopOf` go, and with them `RootQuery.facets`, which the walk's
       `rootCatalogRow` reads today as a second reader.
-    * **A node fetcher's root method reads its own query** `open`. Its field, whether it answers a list
-      and whether the build is multi-tenant are one small read of `graphitron_occurrence_producer_node`,
-      so it takes no arm of `RootQuery`.
     * **A root's condition call and its compile edges read the store's rows** `open`. The callers'
       condition signatures and `PlanCompileGraph`'s edges to the conditions classes still come off the
       walk's `ConditionCommand` rows while the classes are rendered from the store; until they move, the
@@ -344,7 +339,7 @@ condition its occurrence and table (`graphitron_occurrence_condition_signature`)
       through `GeneratedUnits.typeClass`, while the generated compile holds it to the walk's closure,
       which also marks a unit from a presence probe's filter over a field fetched by a query of its own;
       the store makes no such mark, and the probes go with the units.
-    * **No root verdict is shared, each reader reading the store itself** `blocked`, on "A root read over one table is read by its emitter's own query", "A root over several tables is rendered from its own query", "A discriminated root is rendered from its own query", "A faceted root connection is rendered from its own query" and "A node fetcher's root method reads its own query".
+    * **No root verdict is shared, each reader reading the store itself** `blocked`, on "A root read over one table is read by its emitter's own query", "A root over several tables is rendered from its own query", "A discriminated root is rendered from its own query", "A faceted root connection is rendered from its own query" and R876's "A node fetcher's root method reads its own query".
       `RootQuery.read`'s one verdict reaches `LauncherCommands`, `LauncherRelation`, `RootFrame.Rows`,
       `FetcherEdgeCommands`, `TypeFetcherGenerator`, `RootReadEmitter` and `OrderByHelperEmitter`,
       a shared query the rule admits no exception to (Alf, 2026-12-01). Once each emitter admits its
@@ -361,7 +356,7 @@ condition its occurrence and table (`graphitron_occurrence_condition_signature`)
     * **A type named like a root that the schema does not bind generates as an ordinary type** `open`. With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
     * **A root routine read as a connection or in a chosen order is the store's** `open`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are held back as `ROUTINE_SHAPE`; a routine's rows are paged, or ordered by the client's choice, as a table's are.
     * **A root routine parameter filled from a node id's key column or a generated scalar's component is the store's** `open`. `actorFilmsFiltered`, `filmsForOptionalActor` and `filmsForOptionalActorFilter` are held back as `ROUTINE_ARGUMENT`.
-    * **A root read across a tenant's tables and global ones is decided in the store** `open`. The multi-tenant example's `filmHoldings` is held back as `TENANTED`; whether such a read is routed, read on one connection or refused is open.
+    * **A root read across a tenant's tables and global ones is emitted from the store** `blocked`, on R876's "A read across a tenant's tables and global ones is decided in the store". The multi-tenant example's `filmHoldings` is held back as `TENANTED` until then.
 
 * **A connection's producer returns the connection, and its fields read it** `open`.
   The producers return the class generated for their connection type, built from `ConnectionsQuery`
@@ -433,6 +428,11 @@ own, so its output is fixed by the store, the emitted schema and the run's confi
   * **The authored pagination default change is announced** `open`. When the walk's schema stops
     shipping, an authored `first` no longer gets the page size as its default; the manual or the
     changelog says so.
+* **The shadow tests go with their walk side** `blocked`, on "The generator builds no schema". `RoutineSpentInputShadowTest`
+  and `NodeTypeShadowTest` are deleted.
+* **The corpus goes** `blocked`, on "The shadow tests go with their walk side". The corpus
+  documents and `CorpusStore` are deleted, each reader becoming a fact document or going with the walk
+  it tests; `CorpusExpectations` and `CorpusDocuments` stay, the fact documents' assertions and loader.
 * **The generator's inputs are values** `open`. `GraphQLRewriteGenerator` takes a `StoreHandle`,
   the `CapturedSchema` and the run's configuration, and its constructor over `CapturedGraph` goes.
 
@@ -503,22 +503,22 @@ the store is not, each emitter's query being its own.
   follows them, its record of what it wrote no longer spelled in the planner's `GlobalUnitKind`.
 * **The `util` package's fixed classes are not planned** `open`. `GraphitronValues`, `LightFetcher`,
   `ColumnValues`, `SelectionOccurrences` and `OrderByResult` are written from the package alone;
-  `ConnectionResult` and `ConnectionHelper` take the tenancy flag (which goes where it only says how
+  `ConnectionHelper` takes the tenancy flag (which goes where it only says how
   connections are keyed, tenancy no longer being a runtime mode), `NestingCoordinates` the nesting
   reach, and `OneOfDirectiveSdl` the federation link and `@oneOf`.
-* **The configuration-read runtime classes read the store** `blocked`, on R876's "The generator reads its configuration from the store". `ConnectionRuntime`'s units,
-  `GraphitronConnectionInstrumentation`, `ConnectionResult` and `ConnectionHelper` take the
+* **The configuration-read runtime classes read the store** `blocked`, on R876's "The generator reads its configuration from the store". The units
+  `ConnectionRuntimeClassGenerator` writes, `GraphitronConnectionInstrumentation` and `ConnectionHelper` take the
   connection key's shape from the store rather than from `GraphitronSchema`; the session hooks they took
   go with R1119's connection contract.
 * **The node id encoder is not planned** `open`. It renders from the store already and is written
   straight from it, as `FixedRuntimeEmitter`'s classes are, and `GlobalUnitKind.NODE_ID_ENCODER`
   goes, with `PlanCompileGraph`'s edge to it.
-* **The facade, dev executor, registrations and schema class read the store** `open`.
+* **The facade, dev executor, registrations and schema class read the store** `blocked`, on R876's "Whether the entity dispatch and the node fetcher are emitted is stated once".
   `GraphitronFacadeGenerator`, `GraphitronDevExecutorGenerator`, `FetcherRegistrationsEmitter` and
   `GraphitronSchemaClassGenerator` take roots, nodes, scalars, error types and entities from the
   emitted schema and the store, once the facts below exist. Whether the entity dispatch and the node
   fetcher are emitted, decided from the walk by the plan, the schema class and the facade alike, is
-  one fact this node states once; the dispatch itself renders from `EntityKeyQuery`.
+  read from that stated fact; the dispatch itself renders from `EntityKeyQuery`.
   * **An enum value's ordering is read from the store** `open`. The generator reads an enum value's
     `@order` and `@index` off the schema; `graphitron_ast_order_entry`,
     `graphitron_ast_order_field_entry` and `graphitron_ast_index_entry` are the store's only typed copy.
@@ -529,7 +529,7 @@ the store is not, each emitter's query being its own.
     registered as `PropertyDataFetcher.fetching("attemptedId")`, against the rule that every field
     is wired (Alf, 2026-11-11); it gets a fetcher on `FilmLookupInvalidFetchers` naming its member.
 * **The type and input generators read the emitted schema and the store** `open`. The enum, input
-  and object type generators, `InputRecordGenerator` and `ConnectionFetcherClassGenerator` stop
+  and object type generators and `InputRecordGenerator` stop
   taking the walk's types, and the variants stop carrying forms nothing renders.
   * **An absent emitted form is an invariant failure** `open`. `CarriesObjectForm.formOf`, the enum
     value source and the schema class's scalar form fail rather than fall back, ahead of the variants
@@ -566,6 +566,13 @@ the store is not, each emitter's query being its own.
   `fetch` with the encoder mapped over every returned row is the shape. When it lands,
   `scenarios/write-hands` gains this delete and pins `matches = MANY` handing `MANY`, which no
   generating scenario states today.
+* **A write payload's union carrier generates, and its document is a scenario again** `open`.
+  `undecided/write-payload-member.graphqls` states the sources the store gives a field of a root
+  write's payload typed as a union of tables, each member reached from the written rows; the
+  generator refuses that carrier today ("not a recognized DML payload data-field shape"), so the
+  document went to `undecided` by ruling (Alf, 2026-11-13), the folder's ceiling raised once for
+  it. When the DML write family of `TypeFetcherGenerator` reads the store, the carrier generates
+  from those sources, the document moves back to `scenarios` and the ceiling comes down.
 * **The entity dispatch's tenant routing is read from the store** `blocked`, on R876's "The tenant column and the session hook signature are captured".
   `EntityTenantRouting` is filled from the walk's tenant fold over `EntityResolutionBuilder`'s map,
   paired with the store's keys by field list, a disagreement failing the build; filled from the
@@ -573,31 +580,6 @@ the store is not, each emitter's query being its own.
   together, the builder's deletion having moved here from R1119.
 * **A root `@routine`'s call is emitted from the store, as a service call's is** `blocked`, on R876's "A routine call is stated per occurrence, as a service call is, claimed by C".
   The routine's call is rendered from its stated parameter fills as `CallEmitter` renders a service call's, and the walk's root routine path goes with "The walk's root read arm retires, but for the fan-out".
-
-### Query.node and _entities resolve apart `open`
-
-Neither resolver may depend on the other (Alf, 2026-12-01; `code-generation-triggers.adoc`): _entities
-reads the entity key facts and a node id key's decode, `Query.node` reads `graphitron_node_served_by_id`,
-and the one link is the minted `@key(fields: "id")` of a resolvable node in a federation-linked graph.
-Node resolution and entity resolution are separate lookups with a query each (ruled 2026-11-12, in
-`fact-model.adoc`). The node query, the type-id map rendered from it on the node fetcher and the
-removal of `typenameForTypeId` were R1146's (Filip, 2026-11-20) and landed at `a2e24973`: the fetcher
-judges each id against `NodeQuery`. Which argument a node fetcher decodes is stated, by name as Relay
-has it (Alf, 2026-11-19): `graphitron_occurrence_producer_node`; the fetcher still spells the two
-names and reads the row once it renders from the node query.
-
-* **The entity query reads entity facts alone** `open`. `EntityKeyQuery`'s rows are the table types an entity key states and its alternatives exactly their `@key` applications, with no
-  `graphitron_node_served_by_id` in its driver and no node id alternative synthesised for a served node; what is an entity is then a stored fact.
-* **The walk's entities are the keyed types alone** `open`. `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
-  its node id alternative, `Query.node` no longer reading it.
-* **The node lookup's presence is read off the store** `open`. `EmitPlan` adds the `QueryNodeFetcher` row
-  when the classifier states a resolvable `NodeType`, and `TypeFetcherGenerator` wires `Query.node` and
-  `Query.nodes` from the classifier; both read the store instead, the row existing exactly when a root field
-  is a node fetcher (`graphitron_occurrence_producer_node`), its targets already `NodeQuery`'s.
-* **Each direction is pinned** `blocked`,
-  on "The entity query reads entity facts alone" and "The walk's entities are the keyed types alone". `Query.node` over a node with no `@key`,
-  federated and not, and in a multi-tenant build; _entities over a node whose minted key is its only
-  alternative; a stub keyed by its id, resolved by _entities and not by `Query.node`.
 
 ## The seam map (2026-12-01)
 
@@ -689,3 +671,14 @@ Round 2, 2026-12-02: request revisions, question 2 (the boundary). Most of round
 6. **A reference in R876 to a renamed title dangles and wraps:** "A routine call is stated per occurrence and emitted from the store, as a service call is, claimed by C" is now "A routine call is stated per occurrence, as a service call is, claimed by C".
 
 Ready once the branch is back in R876, no R876 node waits on this item, the three store facts have nodes in R876, and the three names are gone.
+
+### Author response to round 2 (2026-12-02)
+
+All six findings taken.
+
+1. "Query.node and _entities resolve apart" is back in R876 with its nodes, where it stood, and with it "A node fetcher's root method reads its own query", read as the `QueryFetchers` node: it is the root method `QueryFetchers.node` and `nodes` answer through. "No root verdict is shared, each reader reading the store itself" now waits on it as R876's.
+2. No R876 node waits on this item; a check over both files holds it. "The tenant column and the session hook signature are captured" is `open`, its fact stated by capture whatever the walk does, the walk's classifier going with the walk here. "The shadow tests go with their walk side" moved here, under "The generator builds no schema", and "The corpus goes", which waited on it and on nothing else in R876, moved with it; both delete tests that compare the walk against the store.
+3. Three R876 nodes, under "What the emitters render from is stated", state the facts: "A table's generated path class is captured", "Whether the entity dispatch and the node fetcher are emitted is stated once" and "A read across a tenant's tables and global ones is decided in the store". "A path key joins through the generated path class" and "The facade, dev executor, registrations and schema class read the store" block on them, and the tenant node here is restated as its emission, "A root read across a tenant's tables and global ones is emitted from the store".
+4. "A write payload's union carrier generates, and its document is a scenario again" is here, beside "A multi-row write returning a list emits a list".
+5. The three names were in the fixed-runtime and type-generator nodes rather than the connection branch, which round 1's response missed. `ConnectionResult` and `ConnectionFetcherClassGenerator` are gone from them; `ConnectionRuntime`'s units are now the units `ConnectionRuntimeClassGenerator` writes.
+6. R876's reference reads "A routine call is stated per occurrence, as a service call is, claimed by C", on one line.

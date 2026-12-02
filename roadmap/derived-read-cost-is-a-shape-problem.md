@@ -99,10 +99,10 @@ subtract's prerequisite, and a node that adds says which line it retires.
 * An argument's or input field's `@nodeId` route in `NodeIdLeafResolver`'s walk and in the store's
   inferred and written paths. Ends at "The classifier reads its routes from the store, the @nodeId filter first".
 * `graphitron_node` and `NodeDeclaration.isNodeType`, each saying what a node is, held to one set
-  by `NodeTypeShadowTest`. Ends at "The shadow tests go with their walk side", the predicate's
+  by `NodeTypeShadowTest`. Ends at R1228's "The shadow tests go with their walk side", the predicate's
   readers going at "The classifier reads its routes from the store, the @nodeId filter first" and
   R1228's "The generator builds no schema".
-* Walk derivations and their store replacements, pinned by the shadow tests. Ends at "The shadow tests go with their walk side".
+* Walk derivations and their store replacements, pinned by the shadow tests. Ends at R1228's "The shadow tests go with their walk side".
 * The vocabulary listed twice, by the editor from `graphitron_directive` and by MCP from
   `graphql_directive`. Ends at "The MCP lists the composed vocabulary".
 * `SeededStore` and capture, both building test stores. Ends at "`SeededStore` is deleted".
@@ -1075,8 +1075,7 @@ pass and no stratum that clears and recomputes.
       `ROUTINE_BOUND_INPUT_FILTERED`, and a parameter bound to an input object `PARAMETER_MISMATCH`,
       each an arm of `graphitron_occurrence_routine_parameter_defect_rule`, the walk standing aside
       at a root and keeping its checks below one. A path through a list and a coercing extraction
-      stay the walk's deferrals until "A routine call is stated per occurrence and emitted from the
-      store, as a service call is, claimed by C" decides whether the call path carries them.
+      stay the walk's deferrals until "A routine call is stated per occurrence, as a service call is, claimed by C" decides whether the call path carries them.
     * **What a producer's object result holds is judged by the families it is stated in** `open`.
       The walk's single-channel rules for the type a write, a routine or a service returns are no
       rule of the model: each field under the result is an occurrence with its own lift off its parent, so two
@@ -1275,6 +1274,14 @@ The store facts R1228's emitters render from, each beside the subject it is a fa
 emitter reads it with its own query rather than deciding it (Alf, 2026-12-02: "I consider an sql
 query a private thing and each emitter should have its own").
 
+* **A table's generated path class is captured** `open`. The consumer's `GeneratorStrategy` names each
+  table's path class and its path methods, so they are captured rather than spelled from a formula;
+  which family holds them is open for Alf and Filip.
+* **Whether the entity dispatch and the node fetcher are emitted is stated once** `open`. The plan, the
+  schema class and the facade each decide it from the walk today; one stated fact, which each reads.
+* **A read across a tenant's tables and global ones is decided in the store** `open`. Whether such a read
+  is routed, read on one connection or refused is open; the multi-tenant example's `filmHoldings` is the
+  case, held back as `TENANTED` until it is stated.
 * **What a callee needs beside its subject is stated on its subject's relation** `open`. Whether a
   projection unit, a condition or a body takes the session, the request's context or a table is a
   fact beside its subject, as `takes_session` and `takes_context` are on a condition: so
@@ -1297,13 +1304,6 @@ query a private thing and each emitter should have its own").
 * **The undecided fact documents are sorted** `open`. Each document under `undecided` becomes a
   scenario or states the defect it trips over, and the folder is gone; the ones the walk refuses with
   nothing stored wait on R876's "Each rule the walk enforces is a located defect".
-  * **A write payload's union carrier generates, and its document is a scenario again** `open`.
-    `undecided/write-payload-member.graphqls` states the sources the store gives a field of a root
-    write's payload typed as a union of tables, each member reached from the written rows; the
-    generator refuses that carrier today ("not a recognized DML payload data-field shape"), so the
-    document went to `undecided` by ruling (Alf, 2026-11-13), the folder's ceiling raised once for
-    it. When the DML write family of `TypeFetcherGenerator` reads the store, the carrier generates
-    from those sources, the document moves back to `scenarios` and the ceiling comes down.
 
 ### What `generate` reads is stated in the store `open`
 
@@ -1313,7 +1313,7 @@ a stated fact rather than a value `generate` derives or is handed.
 * **The generator reads its configuration from the store** `open`. Each setting it still takes off
   `RunContext` or `BuildContext` (the tenant column, the lint configuration, the session hooks, the
   output coordinates) is read from the `store_graph_` relations, and `RunContext` stops carrying it.
-  * **The tenant column and the session hook signature are captured** `blocked`, on R1228's "The generator builds no schema".
+  * **The tenant column and the session hook signature are captured** `open`.
     `<tenantColumn>` is one pattern, matched against database names as jOOQ matches them: a Java
     regular expression, case-insensitive, whole-name against `column`, `table.column` or
     `schema.table.column`, so a plain name matches what it matched before. The fact is per matched
@@ -1325,7 +1325,7 @@ a stated fact rather than a value `generate` derives or is handed.
     `TenantColumnAgreementTest` holds it to `TenantScopeClassifier`; what is left is the pattern, the
     two defects, whose locus is Alf's to decide. An argument or
     input field is a tenant field when its column joins a matched column, which needs the argument
-    model; the walk's classifier goes with the walk rather than learning the pattern, its tenant fold
+    model; the walk's classifier goes with the walk (R1228) rather than learning the pattern, its tenant fold
     routing a tenant-keyed node's decode with it, resolvable or not. The session hook half, capturing
     the mount and unmount signatures, dissolves: R1119's connection contract leaves Graphitron no
     mount or unmount to call, the consumer's connection source doing both (Alf, 2026-11-16).
@@ -1844,11 +1844,6 @@ relation rather than what it shadows.
   silence check goes, and `@assertEmpty` applies to every relation carrying the graph.
 * **The fact model cites what pins it** `blocked`, on "A registration says what pins a relation, not what it shadows". `fact-model.adoc` stops naming `FactCaptureAgreementTest`.
 * **`FactCaptureAgreementTest` is gone** `blocked`, on "The oracle writers' lifecycle cases stay with their writers", "A registration says what pins a relation, not what it shadows" and "Any relation that carries the graph can be asserted empty".
-* **The shadow tests go with their walk side** `blocked`, on R1228's "The generator builds no schema". `RoutineSpentInputShadowTest`
-  and `NodeTypeShadowTest` are deleted.
-* **The corpus goes** `blocked`, on "The shadow tests go with their walk side". The corpus
-  documents and `CorpusStore` are deleted, each reader becoming a fact document or going with the walk
-  it tests; `CorpusExpectations` and `CorpusDocuments` stay, the fact documents' assertions and loader.
 
 ### The editor's answers are tested where the editor gets them `open`
 
@@ -1921,6 +1916,34 @@ real failure look like noise. The LSP test JVM crash seen once is in the two
   views with no one dominating. No H2 setting is a lever, and an upstream change dropping a view
   query's token list is worth about 7 MB. So the levers are less view text, R876's simplification,
   and fewer stores; the measure for a change is the probe's view text in characters.
+
+### Query.node and _entities resolve apart `open`
+
+Neither resolver may depend on the other (Alf, 2026-12-01; `code-generation-triggers.adoc`): _entities
+reads the entity key facts and a node id key's decode, `Query.node` reads `graphitron_node_served_by_id`,
+and the one link is the minted `@key(fields: "id")` of a resolvable node in a federation-linked graph.
+Node resolution and entity resolution are separate lookups with a query each (ruled 2026-11-12, in
+`fact-model.adoc`). The node query, the type-id map rendered from it on the node fetcher and the
+removal of `typenameForTypeId` were R1146's (Filip, 2026-11-20) and landed at `a2e24973`: the fetcher
+judges each id against `NodeQuery`. Which argument a node fetcher decodes is stated, by name as Relay
+has it (Alf, 2026-11-19): `graphitron_occurrence_producer_node`; the fetcher still spells the two
+names and reads the row once it renders from the node query.
+
+* **The entity query reads entity facts alone** `open`. `EntityKeyQuery`'s rows are the table types an entity key states and its alternatives exactly their `@key` applications, with no
+  `graphitron_node_served_by_id` in its driver and no node id alternative synthesised for a served node; what is an entity is then a stored fact.
+* **The walk's entities are the keyed types alone** `open`. `EntityResolutionBuilder` stops treating every node as an entity and stops synthesising
+  its node id alternative, `Query.node` no longer reading it.
+* **The node lookup's presence is read off the store** `open`. `EmitPlan` adds the `QueryNodeFetcher` row
+  when the classifier states a resolvable `NodeType`, and `TypeFetcherGenerator` wires `Query.node` and
+  `Query.nodes` from the classifier; both read the store instead, the row existing exactly when a root field
+  is a node fetcher (`graphitron_occurrence_producer_node`), its targets already `NodeQuery`'s.
+* **Each direction is pinned** `blocked`,
+  on "The entity query reads entity facts alone" and "The walk's entities are the keyed types alone". `Query.node` over a node with no `@key`,
+  federated and not, and in a multi-tenant build; _entities over a node whose minted key is its only
+  alternative; a stub keyed by its id, resolved by _entities and not by `Query.node`.
+* **A node fetcher's root method reads its own query** `open`. Its field, whether it answers a list
+  and whether the build is multi-tenant are one small read of `graphitron_occurrence_producer_node`,
+  so it takes no arm of `RootQuery`.
 
 ## User documentation (first-client check): paths
 
