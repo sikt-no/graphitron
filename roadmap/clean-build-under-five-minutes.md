@@ -1040,6 +1040,39 @@ parallelises a module's tests is priced against that before it is tried.
       bytes in 443 chunks at a chunk fill rate of 11%, 98,601 live pages of 570,220. About nine
       tenths of the open file is superseded page copies the store has not compacted yet, which is
       why it closes to 34,644 KB. That is the cost staging removes at its source.
+    - The element family staged, at `69b2268ce2`: its five relations wrote 6,060 rows over the
+      unchanged recaptures before and none after, the whole store 35,510 rows before and 29,450
+      after, in 2,430 statements against 1,560. The file still grew every round, so a census of
+      the pages each map writes followed (2026-12-02, `MVStoreTool.dump` of the open file before
+      and after the ten rounds, at `05da36addb`; runs beside a build, so their milliseconds are
+      soft).
+    - What the rounds wrote, 41,712 KB of pages in 27 chunks: the transaction's undo log
+      10,219 KB, the largest map; the staged element relations still 776 KB
+      (`graphitron_directive_argument`), 705 (`graphitron_field`), 345 (`graphitron_element`) and
+      215 (`graphitron_type`) on no row changed; no stage table's map at all. H2's `MERGE` locks
+      every row its `ON` matches before it tests `WHEN MATCHED AND`, an undo entry and a page
+      rewrite each, which is those relations' pages.
+    - The undo log is mostly the relations', not the stage tables'. Counted per transaction from
+      a jOOQ listener, at `3b888a8b05` with `WRITE_DELAY` 3,600,000 so H2 stores only on its
+      memory trigger, interleaved pairs: stock H2 2.5.250 logged 292,579 and 292,669 undo entries
+      over the rounds; an H2 patched to keep a volatile map's entries out of the persistent undo
+      log logged 248,996 and 249,112 there and 43,650 in the volatile log, both times. So the stage
+      tables are about 15% of the entries. The undo pages written did not fall with them: stock
+      4,537 and 5,447 KB in 13 stores, patched 6,359 and 6,143 KB in 11. The patch is on
+      alf/h2database's `volatile-undo-log`, its tests passing, and is not taken. An earlier
+      single comparison, 10,219 KB stock against 11,264 KB patched, set a quiet run beside a
+      loaded one and is superseded by these pairs.
+    - How often H2 stores is the larger lever. `WRITE_DELAY` 3,600,000 halved the pages, to
+      19,844 KB, undo 5,004. `WRITE_DELAY 0`, a store at every transaction end, kept undo out of the
+      40 largest maps but wrote 30,537 KB in 1,053 chunks, 14,296 of them metadata, and a larger
+      file. An auto-commit buffer of 500,000 KB, set by reflection since H2 passes it from no URL,
+      stored once in the rounds, 1,129 KB, and the whole file stayed at 243,888 KB against about
+      1.2 GB, heap peak 982 MB against 1,483. A buffer of 1 GiB overflows `int` in
+      `TransactionStore.endTransaction` and `MVStore.requireStore`, so its run measured a store at
+      every transaction end instead. None of these settings is taken.
+    - The merge's `USING` filtered to the staged rows the relation lacks or holds differently,
+      at a spike over `05da36addb`: the four element relations fell out of the 40 largest maps
+      (under 231 KB each), the rows written unchanged at 29,450.
 
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every

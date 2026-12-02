@@ -282,9 +282,11 @@ public final class RuleText {
     /**
      * Merges {@code target}'s stage table into it on {@code key}, within {@code graph}: a staged row
      * the target lacks is inserted, and one it holds is updated only where a column outside
-     * {@code identity} differs, so a row the reading states again unchanged is not written. A
-     * column in {@code identity} is never updated, {@link #prune} having deleted the row where it
-     * changed. {@code columns} are the target's, by name, a subset of the stage's.
+     * {@code identity} differs, so a row the reading states again unchanged is not written. Only
+     * those staged rows reach the merge at all, since H2 locks every row a merge's ON condition
+     * matches, logging an undo entry and rewriting the row's page, before it tests a WHEN MATCHED
+     * condition. A column in {@code identity} is never updated, {@link #prune} having deleted the
+     * row where it changed. {@code columns} are the target's, by name, a subset of the stage's.
      *
      * @return the rows updated and inserted
      */
@@ -297,13 +299,14 @@ public final class RuleText {
             .map(k -> "s." + dsl.render(DSL.name(k.getName())) + " = t." + dsl.render(DSL.name(k.getName())))
             .collect(Collectors.joining(" and "));
         var rest = columns.stream().filter(c -> !identity.contains(c)).toList();
-        String update = rest.isEmpty() ? "" : " when matched and ("
-            + rest.stream().map(c -> "t." + dsl.render(DSL.name(c.getName())) + " is distinct from s."
-                + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(" or "))
-            + ") then update set "
+        String unchanged = keyed + rest.stream().map(c -> " and t." + dsl.render(DSL.name(c.getName()))
+            + " is not distinct from s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining());
+        String changed = "(select s.* from " + staged + " s where not exists (select 1 from " + table
+            + " t where t." + graphName + " = {0} and " + unchanged + "))";
+        String update = rest.isEmpty() ? "" : " when matched then update set "
             + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s." + dsl.render(DSL.name(c.getName())))
                 .collect(Collectors.joining(", "));
-        return dsl.query("merge into " + table + " t using " + staged + " s on (t." + graphName + " = {0} and "
+        return dsl.query("merge into " + table + " t using " + changed + " s on (t." + graphName + " = {0} and "
                 + keyed + ")" + update + " when not matched then insert (" + quoted(dsl, columns) + ") values ("
                 + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
                 + ")",
