@@ -1119,25 +1119,31 @@ parallelises a module's tests is priced against that before it is tried.
       MB; `generate-test-schemas` 1.5 GB and MCP's docs index 256 MB. testing.adoc states them, and
       `check-heap-pins` in roadmap-tool fails the build when a test fork or an `exec` of `java`
       states none, an `argLine` a profile sets included.
-    - Set against two clean builds with every JVM recorded, one with none of these pinned and one
-      with the pins. Unpinned, LSP's fork grew to 3.4 GB of heap and 4.0 GB resident, MCP's to 3.2
-      and 3.9, sakila-example's to 2.6 and 3.3, the plugin's to 2.3 and 2.8, `generate-test-schemas`
-      to 1.3 and 1.5, roadmap-tool's to 0.7 and 0.9 while holding 108 MB after a collection; what
-      the collector grows a heap to is not a size on its own, and the pinned build is what confirms
-      each, LSP holding 1.9 GB after a collection under its 2 GB. LSP, MCP and the plugin run four
-      test classes at once under graphitron-model's JUnit configuration. The docs index's 256 MB was
-      confirmed on a cold run embedding all 761 chunks, 143 MB after a collection, since both builds
-      reused its cached bundle.
-    - Measured, one recorded clean build each, every JVM recorded: the build's peak memory 11.8 to
-      9.2 GB used, leaving out two idle mvnd daemons, 1.4 GB, that sat beside the unpinned build
-      only and made its figure 13.2. In the window where LSP's and MCP's forks ran, 7.5 GB resident
-      together beside `generate-test-schemas`, it fell 11.8 to 8.7 GB, so the peak is now during
-      graphitron-model's tests. Collection pauses rose 32.6 to 42.3 s in LSP's fork, its heap at 1.9
-      of 2 GB after a collection, 10.7 to 14.5 s in MCP's and 17.3 to 23.1 s in
-      `generate-test-schemas`, which is on graphitron's chain and was then raised from 1 to 1.5 GB:
-      about 24 s of collection in all. The build took 31:45 and 33:31, inside this machine's spread
-      of several minutes between runs. LSP stays at 2 GB, the heap testing.adoc called CI-sized, so
-      a heap regression in its tests now fails the build.
+    - Set against two clean builds with every JVM recorded, one with none of the new pins and one
+      with them; graphitron-model's and graphitron's pins predate both and ran in both. Unpinned,
+      LSP's fork grew to 3.4 GB of heap and 4.0 GB resident, MCP's to 3.2 and 3.9, sakila-example's
+      to 2.6 and 3.3, the plugin's to 2.3 and 2.8, `generate-test-schemas` to 1.3 and 1.5,
+      roadmap-tool's to 0.7 and 0.9 while holding 108 MB after a collection; what the collector
+      grows a heap to is not a size on its own, and the pinned build is what confirms each but
+      `generate-test-schemas`, which it ran at 1 GB, LSP holding 1.9 GB after a collection under its
+      2 GB. LSP, MCP and the plugin run four test classes at once under graphitron-model's JUnit
+      configuration. The docs index's 256 MB was confirmed on a cold run embedding all 761 chunks,
+      143 MB after a collection, since both builds reused its cached bundle.
+    - Measured, one recorded clean build each, every JVM recorded, leaving out two idle mvnd
+      daemons, 1.4 GB, that sat beside the unpinned build only. The unpinned build peaked at 11.8 GB
+      used, 13.2 with the daemons, in the window where LSP's and MCP's forks ran, 7.5 GB resident
+      together beside `generate-test-schemas`; with the pins that window fell to 8.7 GB,
+      `generate-test-schemas` still at 1 GB there. The peak is now during graphitron-model's tests,
+      a window no new pin reaches, which measured 9.7 GB in the unpinned build, 9.2 in the pinned
+      one and 9.5 in the unrecorded verification build with these pins, varying with Maven's own
+      JVM, 1.9 GB resident there unpinned and 1.3 pinned. So the pins took the peak from 11.8 GB to
+      between 9.2 and 9.7; the message of `eede587f`, which landed them, credits them with the whole
+      fall to 9.2. Collection pauses rose 32.6 to 42.3 s in LSP's fork, its heap at 1.9 of 2 GB
+      after a collection, 10.7 to 14.5 s in MCP's and 17.3 to 23.1 s in `generate-test-schemas`,
+      which is on graphitron's chain and was then raised from 1 to 1.5 GB: about 24 s of collection
+      in all. The build took 31:45 and 33:31, inside this machine's spread of several minutes
+      between runs. LSP stays at 2 GB, the heap testing.adoc called CI-sized, so a heap regression
+      in its tests now fails the build.
     - Left at the default, as testing.adoc says: Maven's own JVM, 2.9 GB resident at its peak, which
       no pom reaches (`MAVEN_OPTS`, `JDK_JAVA_OPTIONS` or `.mvn/jvm.config` under `mvn`;
       `mvnd.maxHeapSize`, `mvnd.jvmArgs` or `.mvn/jvm.config` under `mvnd`); the invoker's builds,
