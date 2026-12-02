@@ -1505,6 +1505,42 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
   leaf, moved first and proved the mechanism:
   * **The occurrence family is staged** `open`. The per-depth writers, with their readers' mark
     filters, about 30 sites.
+  * **What the staging pass found** `open`. Each relation is checked as it converts: does it
+    rederive held facts, does it keep the modeling discipline, does it hide a subtype hierarchy, and
+    do its comments and `meta_relation` row agree with it (Alf, 2026-12-02). A finding is fixed in
+    the conversion only when the fix is trivial, and otherwise logged here:
+    * **The column identifying a subtype is marked in a model relation** `open`. One row per
+      supertype naming its identifying column, and a gate holding every relation whose rows come in
+      kinds to having one (fact-model.adoc, "What makes a hierarchy is subtyping").
+    * **A relation's documentation is model rows, and the build renders it** `open`. What the
+      `COMMENT ON` statements say moves into columns of model relations, and a custom jOOQ generator
+      in a module built before graphitron-model (as `NodeIdFixtureGenerator` is for sakila) reads
+      them from the live store codegen boots and writes the generated javadoc, with `@Deprecated` on
+      a relation that is dissolving. jOOQ's own `<comments>` configuration would do the same but is
+      not in the open-source edition. The principles architect is consulted at take-up.
+    * **The per-origin type subtypes hold nothing of their own** `open`. `graphitron_type_authored`,
+      `_minted` and `_federation` carry only the key and their origin; by the subtyping ruling a
+      subtype gets a table only for what the supertype's row cannot hold.
+    * **Directive applications are an origin hierarchy** `open`. `graphitron_directive_application`'s
+      `origin` identifies its subtypes, and only `AUTHORED` rows hold a source position, under a
+      `CHECK`; six model views select the origins, where rules are private files.
+    * **A claim's stage restates its kind's family** `open`. `graphitron_claim.stage` follows from
+      `kind` through `graphitron_claim_kind.family`; binding claims are a table, producer claims a
+      view, type claims nothing.
+    * **An occurrence source's winner is decided twice** `open`. `OccurrenceSources` deletes the
+      sources a stronger claim now beats before the rule writes them; the rule alone may be able to
+      state it.
+    * **An occurrence call's two key shapes** `open`. Producer calls and per-table calls carry
+      different keys, held by `CHECK`s over the spelling: possibly two subtypes.
+    * **An entry defect's stage has no foreign key to the stage roster** `open`, where
+      `store_graph_write_stage`'s has one.
+    * **A type arrival copies held facts and hides three kinds** `open`. Its `EXACT` arm copies
+      `graphitron_scalar_class.java_class` with no foreign key back, its other two arms restate
+      `graphitron_type` rows, and `arrival_kind` identifies three subtypes.
+    * **Six `store_graph_*` relations have no owner declared** `open`, which every stored relation
+      owes in `meta_relation`; declared in their batch.
+    * **`graphql_ast_touched_coordinate` holds a reading's worklist** `open`, not a fact about the
+      corpus.
 
 ### A signature's type is a fact about the position that writes it `open`
 
