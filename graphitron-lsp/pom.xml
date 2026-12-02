@@ -168,7 +168,8 @@
                       the call; declare the access up-front. @{argLine} leads so the JaCoCo
                       agent flags from -Pcoverage survive this override.
                     -->
-                    <argLine>@{argLine} --enable-native-access=ALL-UNNAMED</argLine>
+                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
+                    <argLine>@{argLine} -Xmx2g --enable-native-access=ALL-UNNAMED</argLine>
                     <!-- The most stores one test JVM may open; FactStores refuses the boot past it,
                          and StoreBootCountTest says what the boots are. -->
                     <systemPropertyVariables combine.children="append">

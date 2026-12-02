@@ -153,7 +153,8 @@
                          surefire argLine, so this module's test JVM does not emit the runtime
                          "restricted method ... has been called" warning. @{argLine} leads so the
                          JaCoCo agent flags from -Pcoverage survive this override. -->
-                    <argLine>@{argLine} --enable-native-access=ALL-UNNAMED</argLine>
+                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
+                    <argLine>@{argLine} -Xmx1536m --enable-native-access=ALL-UNNAMED</argLine>
                     <!-- DevMojo is the one goal whose store home is the per-user cache, and its
                          resolver consults this property the way Maven would inject the parameter.
                          Without the pin, a test constructing a DevMojo writes the developer's or CI

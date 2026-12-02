@@ -230,6 +230,18 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <!-- Fail the build if a test fork or an exec of java states no heap, a
+                             profile's argLine included: such a JVM may grow to a quarter of the
+                             machine, so what it takes would depend on where it runs. Rules and
+                             rationale: HeapPinCheck. -->
+                        <id>check-heap-pins</id>
+                        <phase>verify</phase>
+                        <goals><goal>java</goal></goals>
+                        <configuration>
+                            <commandlineArgs>check-heap-pins ${project.basedir}/..</commandlineArgs>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <!-- Fail the build if a module carrying the ONNX/tokenizer stack binds an
                              in-process exec:java execution. Such an execution loads a native library
                              behind a class loader the plugin rebuilds per execution, and the JVM
@@ -246,6 +258,14 @@
                         </configuration>
                     </execution>
                 </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
+                    <argLine>@{argLine} -Xmx512m</argLine>
+                </configuration>
             </plugin>
         </plugins>
     </build>

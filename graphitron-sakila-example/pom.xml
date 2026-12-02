@@ -666,6 +666,14 @@
                     </execution>
                 </executions>
             </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
+                    <argLine>@{argLine} -Xmx2g</argLine>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>

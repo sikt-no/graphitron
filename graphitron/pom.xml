@@ -285,6 +285,8 @@
                             <workingDirectory>${project.basedir}</workingDirectory>
                             <classpathScope>test</classpathScope>
                             <arguments>
+                                <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
+                                <argument>-Xmx1536m</argument>
                                 <!-- This phase runs before process-test-resources, so on a clean build
                                      target/test-classes holds no logback-test.xml yet and Logback falls
                                      back to DEBUG, where jOOQ's LoggerListener writes every store

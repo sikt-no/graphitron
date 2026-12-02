@@ -221,7 +221,8 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <argLine>@{argLine} --enable-native-access=ALL-UNNAMED</argLine>
+                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
+                    <argLine>@{argLine} -Xmx2g --enable-native-access=ALL-UNNAMED</argLine>
                     <!-- The most stores one test JVM may open; FactStores refuses the boot past it. -->
                     <systemPropertyVariables combine.children="append">
                         <graphitron.test.bootBudget>300</graphitron.test.bootBudget>
@@ -264,6 +265,7 @@
                             <executable>${java.home}/bin/java</executable>
                             <classpathScope>compile</classpathScope>
                             <arguments>
+                                <argument>-Xmx256m</argument>
                                 <argument>--enable-native-access=ALL-UNNAMED</argument>
                                 <argument>-classpath</argument>
                                 <classpath/>

@@ -453,8 +453,6 @@ mvn test -Plocal-db
 # Skip execution tier for fast inner loops
 mvn test -pl :graphitron -Plocal-db -DexcludedGroups=execution
 
-# LSP tests at a CI-sized heap (after installing its upstream: -DskipTests -pl graphitron-lsp -am)
-JDK_JAVA_OPTIONS=-Xmx2g mvn test -pl graphitron-lsp
 ----
 
 `-T 1C` runs graphitron-lsp, graphitron-mcp, roadmap-tool and docs beside `graphitron`, none of them
@@ -464,13 +462,9 @@ is about half what the shorter chain alone would give. It is a flag rather than 
 because `.mvn/` is the contributor's own, and because maven-invoker-plugin's nested builds would
 inherit the file.
 
-The two heaviest test JVMs have their heaps pinned in their poms, so a local build judges what CI does: `graphitron`'s at 4 GB, and `graphitron-model`'s at 6 GB with the fact population spread over two stores a catalog, so the warm captures two documents at once (Filip, 2026-12-02). Each store carries a statement cache of its own, which a 4 GB fork has no room for; the store count and the heap are set together, in the module's surefire configuration.
+Every test JVM the build starts has its heap pinned in its module's pom, so a local build judges what CI does and each test JVM takes the same heap on every machine (Filip, 2026-12-02). `graphitron-model`'s tests take 6 GB, with the fact population spread over two stores a catalog so the warm captures two documents at once; each store carries a statement cache of its own, which a 4 GB fork has no room for, so the store count and the heap are set together in its surefire configuration. `graphitron`'s tests take 4 GB; LSP's, MCP's and `graphitron-sakila-example`'s 2 GB; the plugin's 1.5 GB; roadmap-tool's 512 MB and `graphitron-sakila-db`'s 256 MB; `generate-test-schemas` 1.5 GB and MCP's docs index 256 MB. Each was set against two recorded builds, one with no heap set and one with the pins, the second confirming it in the collection pauses and the heap held after a collection under the pin. What a JVM grows to with no heap set is not a size on its own, since the collector grows it toward its ceiling: LSP's reached 3.4 GB, and under its 2 GB pin, the size these docs had called CI-sized, it holds 1.9 GB. LSP, MCP and the plugin run four test classes at once under `graphitron-model`'s JUnit configuration. The docs index's pin was confirmed on a cold run embedding every page, at 143 MB after a collection.
 
-Local builds often run with a large heap (`-Xmx6g` through `JDK_JAVA_OPTIONS` on agent machines),
-while CI's test JVMs take the default share of the runner's memory. A heap regression, typically in
-H2's planner over a new view or join, passes locally and runs out of memory on CI. So a
-change that adds or reshapes views or joins over the path or occurrence relations runs the LSP tests
-at `-Xmx2g` as above before it is handed over.
+Three kinds of JVM keep the default, a quarter of the machine: Maven itself, which no pom reaches (`MAVEN_OPTS`, `JDK_JAVA_OPTIONS` or `.mvn/jvm.config` under `mvn`; `mvnd.maxHeapSize`, `mvnd.jvmArgs` or `.mvn/jvm.config` under `mvnd`, whose daemon stays resident for up to three hours after a build) and which peaked at 2.9 GB resident; the plugin's invoker builds, under 1 GB each, whose `mavenOpts` would replace the `MAVEN_OPTS` the build was started with, the GitLab publish job's among them; and the short-lived JVMs a test starts. A heap regression, typically in H2's planner over a new view or join, fails locally as it would on CI. A test JVM that needs more raises its own pin once a recorded build says so, and `check-heap-pins`, a roadmap-tool check run on every build, fails the build when a test fork or an `exec` of `java` states no heap, an `argLine` a profile sets included.
 
 A test JVM that stops fails the build rather than holding it. `StallGuard`, in `graphitron-sakila-db`'s test-jar, halts a JVM that has sat idle for `graphitron.test.stallMinutes` (the root pom sets 10, and `-Dgraphitron.test.stallMinutes=0` turns it off) with no test finishing, or four times as long busy, after writing `target/surefire-reports/stall-<pid>.txt`: a `jcmd` thread dump first, the one dump that names a wait on another thread's class initialization, then the tests that started and did not finish. Surefire then reports a fork that ended without saying goodbye. Idle is what tells a hang from slowness, since a slow JVM is busy. In the build workflow, `.github/scripts/stall-dumps.sh` is the shell of each long step and covers every JVM, test or not: it dumps their threads into the log after 20 minutes without output and stops the build after 45, or when the job is cancelled or the step times out. The six modules whose tests read the fixture catalogs take the test-jar by name in their poms; a module that starts reading them takes it too.
 
