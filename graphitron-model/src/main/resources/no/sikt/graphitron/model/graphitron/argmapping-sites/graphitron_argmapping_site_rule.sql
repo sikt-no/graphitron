@@ -12,7 +12,7 @@ SELECT v.graph_name,
        en.entry_kind AS element_kind,
        v.source_name,
        v.source_line,
-       v.source_column, CAST(?2 AS TIMESTAMP) AS touched_at
+       v.source_column
   FROM (SELECT DISTINCT graph_name, source_name, source_line, source_column, argument_name,
                argument_index, path_index
           FROM graphitron_ast_argmapping_pair_entry) m

@@ -87,7 +87,7 @@ SELECT t.graph_name, t.coordinate, t.ordinal, t.node_path, t.parent_path,
        CASE c.field_name WHEN 'is' THEN 'IS' WHEN 'implements' THEN 'IMPLEMENTS'
                          WHEN 'anyOf' THEN 'ANY_OF' WHEN 'allOf' THEN 'ALL_OF' ELSE 'NOT' END AS operator,
        CASE WHEN c.field_name IN ('is', 'implements') THEN c.field_text END AS type_name,
-       t.source_name, t.source_line, t.source_column, CAST(?2 AS TIMESTAMP) AS touched_at
+       t.source_name, t.source_line, t.source_column
   FROM tree t
   JOIN cond c
     ON c.graph_name = t.graph_name AND c.source_name = t.source_name

@@ -1861,8 +1861,8 @@ COMMENT ON VIEW graphql_poly_member IS 'Union membership and interface implement
 -- A derivation over the transcription: every relation below is a function of the generic
 -- directive applications the graphql_ family captured, decoded into graphitron's vocabulary.
 
--- The dotted paths this family stores as written, decomposed once each. Every relation below
--- whose right-hand side is an argument path shares this one decode, so it leads the family.
+-- What an argMapping right-hand side may name, stated once per coordinate, so a written path is
+-- resolved by meeting it on an equality, as graphitron_argmapping_match does.
 CREATE TABLE graphitron_argmapping_candidate (
   graph_name    VARCHAR NOT NULL,
   coordinate    VARCHAR NOT NULL,
@@ -2533,7 +2533,6 @@ CREATE TABLE graphitron_argmapping_site (
   source_name      VARCHAR NOT NULL,
   source_line      INT     NOT NULL,
   source_column    INT     NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   -- A mapping is named by its application and what it is written under there, the code reference
   -- whose field it is, or the application itself where it takes the mapping as its own.
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner),
@@ -2563,8 +2562,7 @@ COMMENT ON COLUMN graphitron_argmapping_site.ordinal IS 'that application''s rep
 COMMENT ON COLUMN graphitron_argmapping_site.coordinate IS 'the element the application is written on, as graphql_ast_element_entry spells it';
 COMMENT ON COLUMN graphitron_argmapping_site.element_kind IS 'what kind of element that is, a field, an argument, an input field or a type, as graphql_ast_entry names its kinds';
 COMMENT ON COLUMN graphitron_argmapping_site.owner IS 'what the mapping is written under in its application, spelled as graphitron_code_reference''s owner, completing the key: the code reference whose field the string is (service, path.0), so a mapping and its reference share a key, or argMapping where the application takes the mapping as its own, as @routine and @outbox do';
-COMMENT ON COLUMN graphitron_argmapping_site.kind IS 'which owner that is, as graphitron_code_reference''s kind: ROOT on the application, PATH_ELEMENT on a path element''s reference';
-COMMENT ON COLUMN graphitron_argmapping_site.touched_at IS 'when the reading that derived this row ran. Swept per graph after the reading upserts, so a mapping whose site no longer derives leaves; a mapping the author removed goes through the cascade on its written string';
+COMMENT ON COLUMN graphitron_argmapping_site.kind IS 'which owner that is, as graphitron_code_reference''s kind: ROOT on the application, PATH_ELEMENT on a path element''s reference, ORDER_FIELD_PATH on an element of an @order field''s path, ROUTE_PATH under the removed @multitableReference';
 
 CREATE VIEW graphitron_code_reference_site
   (graph_name, source_name, source_line, source_column,
@@ -4494,7 +4492,6 @@ CREATE TABLE graphitron_argmapping_pair (
   source_line    INT       NOT NULL,
   source_column  INT       NOT NULL,
   position       INT       NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name),
   -- The mapping the pair is one of.
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner)
@@ -4521,7 +4518,6 @@ COMMENT ON COLUMN graphitron_argmapping_pair.source_name IS 'the file the mappin
 COMMENT ON COLUMN graphitron_argmapping_pair.source_line IS 'source line of the mapping string';
 COMMENT ON COLUMN graphitron_argmapping_pair.source_column IS 'source column of the mapping string';
 COMMENT ON COLUMN graphitron_argmapping_pair.position IS 'the pair''s position in its mapping';
-COMMENT ON COLUMN graphitron_argmapping_pair.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 -- Each step a written argMapping path takes through the occurrences under its call, stored so a
@@ -4542,7 +4538,6 @@ CREATE TABLE graphitron_argmapping_step (
   rest             VARCHAR   NOT NULL,
   step_coordinate  VARCHAR   NOT NULL,
   repeats_own_name BOOLEAN   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
                call_coordinate, consumed),
   -- The pair, so a step cannot outlive what an author wrote.
@@ -4571,7 +4566,6 @@ COMMENT ON COLUMN graphitron_argmapping_step.segments IS 'how many dot-separated
 COMMENT ON COLUMN graphitron_argmapping_step.rest IS 'the names not yet consumed, dot-separated, empty where every name is';
 COMMENT ON COLUMN graphitron_argmapping_step.step_coordinate IS 'the occurrence the consumed names reach';
 COMMENT ON COLUMN graphitron_argmapping_step.repeats_own_name IS 'whether the head was the call''s own name rather than something it opens into';
-COMMENT ON COLUMN graphitron_argmapping_step.touched_at IS 'the reading that last wrote this row; the next step reads only this reading''s, and the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_argmapping_landing (
   graph_name         VARCHAR   NOT NULL,
@@ -4587,7 +4581,6 @@ CREATE TABLE graphitron_argmapping_landing (
   repeats_own_name   BOOLEAN   NOT NULL,
   descends           BOOLEAN   NOT NULL,
   receives           VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   component_kind     VARCHAR,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
                call_coordinate),
@@ -4618,7 +4611,6 @@ COMMENT ON COLUMN graphitron_argmapping_landing.descends IS 'whether the path go
 COMMENT ON COLUMN graphitron_argmapping_landing.receives IS 'what the landing hands over: COMPONENT, the one component of a generated scalar''s decoded value that trailing_name names; for a node id COLUMN, the one key column the path names past the id; WHOLE otherwise, the value as it arrives, for a node id the whole key wherever the path stops on it or descends onto it, the encoded id at an @outbox payload key, whose clients see the id as the API does';
 COMMENT ON COLUMN graphitron_argmapping_landing.component_kind IS 'at COMPONENT, the generated scalar''s kind, which with trailing_name keys the component in graphitron_generated_scalar_component, the class it is decoded as among its facts; NULL otherwise';
 COMMENT ON COLUMN graphitron_argmapping_landing.repeats_own_name IS 'whether the path began with the call''s own name, as an argument-level or input-field-level argMapping was once required to: a spelling that still resolves';
-COMMENT ON COLUMN graphitron_argmapping_landing.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 CREATE INDEX graphitron_argmapping_landing_landing_ix
   ON graphitron_argmapping_landing (graph_name, landing_coordinate);
 COMMENT ON INDEX graphitron_argmapping_landing_landing_ix IS 'A reader holding an occurrence asks whether an argMapping entry hands it to a call, by the occurrence''s coordinate, and the primary key, led by the entry, serves none of that.';
@@ -7150,7 +7142,6 @@ CREATE TABLE graphitron_call_parameter_table (
   table_name        VARCHAR   NOT NULL,
   fit               VARCHAR   NOT NULL,
   delivery          VARCHAR,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, class_name, method_name, descriptor, position,
                table_source_name, table_schema, table_name, fit),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
@@ -7174,7 +7165,6 @@ COMMENT ON COLUMN graphitron_call_parameter_table.table_schema IS 'the table''s 
 COMMENT ON COLUMN graphitron_call_parameter_table.table_name IS 'the table';
 COMMENT ON COLUMN graphitron_call_parameter_table.fit IS 'how it fits: CLASS, declared as the table''s own generated class; JOOQ_TYPE, declared as one of jOOQ''s table types in code_jooq_class, its record argument absent, the table''s record, or one of jOOQ''s record types the record is; RECORD, taking the table''s generated record, itself or as the element its containers deliver. A reader preferring the closer declaration where both fit prefers CLASS, and a reader asking whether a position takes a table reads CLASS and JOOQ_TYPE';
 COMMENT ON COLUMN graphitron_call_parameter_table.delivery IS 'how the parameter delivers its element, as code_method_parameter.delivery: DIRECT, WRAPPED or MANY, NULL where its type peels to no class; a reader taking the element alone asks for it not to be NULL';
-COMMENT ON COLUMN graphitron_call_parameter_table.touched_at IS 'the reading that last wrote this row; the stage sweeps the graph''s rows an older reading wrote';
 CREATE INDEX graphitron_call_parameter_table_method_ix
   ON graphitron_call_parameter_table (source_name, class_name, method_name, descriptor, graph_name);
 COMMENT ON INDEX graphitron_call_parameter_table_method_ix IS 'A reader holding a method asks for its parameters'' fits, and the engine otherwise takes the foreign key index on the graph alone over the primary key, reading every fit of the graph: the service arm of the occurrence-depth-defects stage''s keys and lift rule asks it of every service under a parent.';
@@ -7199,7 +7189,6 @@ CREATE TABLE graphitron_call_context_key (
   origin_column   INT       NOT NULL,
   origin_position INT       NOT NULL,
   written_once    BOOLEAN   NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   -- Every writing of a key for a parameter of a call, a parameter written twice holding two rows.
   -- One application is written in one file, so where in it completes the key.
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, parameter_name,
@@ -7224,7 +7213,6 @@ COMMENT ON COLUMN graphitron_call_context_key.origin_line IS 'source line of wha
 COMMENT ON COLUMN graphitron_call_context_key.origin_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_call_context_key.origin_position IS 'the pair''s position in its mapping, or the element''s in its list';
 COMMENT ON COLUMN graphitron_call_context_key.written_once IS 'true where no other row writes a key for the same parameter of the same call: the row that fills the parameter. False on each writing of a parameter written twice, which fills nothing';
-COMMENT ON COLUMN graphitron_call_context_key.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- The defects judging the written code references, written by the code-references stage beside
 -- graphitron_code_reference: a reference resolving to no one method, a @condition whose overloads
@@ -7415,7 +7403,6 @@ CREATE TABLE graphitron_assert_type (
   coordinate VARCHAR   NOT NULL,
   ordinal    INT       NOT NULL,
   component  VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, ordinal),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_element (graph_name, coordinate) ON DELETE CASCADE
@@ -7425,7 +7412,6 @@ COMMENT ON COLUMN graphitron_assert_type.graph_name IS 'the owning graph''s part
 COMMENT ON COLUMN graphitron_assert_type.coordinate IS 'the argument or input field the requirement is written on, spelled as graphitron_element spells it: Type.field(argument:) for an argument, Input.field for an input field';
 COMMENT ON COLUMN graphitron_assert_type.ordinal IS 'which of the element''s @assertType applications this is, numbered from zero in the order graphql_directive_application numbers them; the directive repeats, and every one must hold';
 COMMENT ON COLUMN graphitron_assert_type.component IS 'the component argument as written, the name of one component of the value whose type the condition judges. Whether the element''s scalar has such a component is the ASSERT_TYPE_COMPONENT_UNKNOWN rule''s question, not this column''s, so a misspelt one is a row and a defect rather than an absence';
-COMMENT ON COLUMN graphitron_assert_type.touched_at IS 'when the reading that derived this row ran; the assert-types stage deletes the graph''s rows a reading did not mark';
 
 CREATE TABLE graphitron_assert_type_node (
   graph_name    VARCHAR   NOT NULL,
@@ -7438,7 +7424,6 @@ CREATE TABLE graphitron_assert_type_node (
   source_name   VARCHAR   NOT NULL,
   source_line   INT       NOT NULL,
   source_column INT       NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, ordinal, node_path),
   FOREIGN KEY (graph_name, coordinate, ordinal)
     REFERENCES graphitron_assert_type (graph_name, coordinate, ordinal) ON DELETE CASCADE,
@@ -7459,7 +7444,6 @@ COMMENT ON COLUMN graphitron_assert_type_node.type_name IS 'the type an atom nam
 COMMENT ON COLUMN graphitron_assert_type_node.source_name IS 'the file the node''s condition was written in, where a defect about it points; carried, not keyed';
 COMMENT ON COLUMN graphitron_assert_type_node.source_line IS 'the line of the condition''s object literal, 1-based';
 COMMENT ON COLUMN graphitron_assert_type_node.source_column IS 'its column, 1-based';
-COMMENT ON COLUMN graphitron_assert_type_node.touched_at IS 'when the reading that derived this row ran; the assert-types stage deletes the graph''s rows a reading did not mark';
 
 CREATE TABLE graphitron_occurrence_input_type (
   graph_name VARCHAR   NOT NULL,

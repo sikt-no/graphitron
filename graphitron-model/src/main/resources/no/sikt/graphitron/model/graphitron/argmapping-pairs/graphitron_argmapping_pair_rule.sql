@@ -1,4 +1,3 @@
--- An argMapping entry binding a parameter to an argument path, under one occurrence of its call.
 -- One pair of a written argMapping, named: the mapping's site and the parameter the pair binds, the
 -- first written of two naming one parameter kept. The entry's position rides along for a defect.
 SELECT s.graph_name,
@@ -12,7 +11,7 @@ SELECT s.graph_name,
        e.source_name,
        e.source_line,
        e.source_column,
-       e.position, CAST(?2 AS TIMESTAMP) AS touched_at
+       e.position
   FROM graphitron_ast_argmapping_pair_entry e
   JOIN graphitron_argmapping_site s
     ON s.graph_name = e.graph_name AND s.source_name = e.source_name

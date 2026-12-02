@@ -8,18 +8,19 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_STEP;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The writer of {@code graphitron_argmapping_step} and {@code graphitron_argmapping_landing}: each
  * step a written argMapping entry's argument path takes, and where it lands, under each occurrence of
  * its call, for one graph.
  *
- * <p>A step of the graphitron assembly, right after the occurrences it walks. The steps are taken a
- * name at a time, the heads from {@code graphitron_argmapping_step_head_rule} and each later count
- * from {@code graphitron_argmapping_step_next_rule} over this reading's steps one count down, so
- * every statement is over one graph's rows; a path ends because each step consumes a name. The
- * landing is then the deepest step, inserted from {@code graphitron_argmapping_landing_rule}. Both
- * are marked and swept, the steps before the landing reads them, so a step an older reading took
+ * <p>A step of the graphitron assembly, right after the occurrences it walks. The steps are staged a
+ * count at a time, the heads from {@code graphitron_argmapping_step_head_rule} and each later count
+ * from {@code graphitron_argmapping_step_next_rule} over the steps one count down, each count pruned
+ * and merged before the next reads it, so every statement is over one graph's rows; a path ends
+ * because each step consumes a name. The landing is then the deepest step, staged from
+ * {@code graphitron_argmapping_landing_rule} once the steps are whole, so a step an older reading took
  * cannot pass for the deepest.
  */
 public final class ArgMappingLandings {
@@ -27,43 +28,39 @@ public final class ArgMappingLandings {
     private ArgMappingLandings() {}
 
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        steps(dsl, graph, touchedAt);
+        steps(dsl, graph);
         var t = GRAPHITRON_ARGMAPPING_LANDING;
-        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.TARGET_KIND, t.TARGET_NAME,
-                t.CALL_COORDINATE),
+        RuleText.stage(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.TARGET_KIND,
+                t.TARGET_NAME, t.CALL_COORDINATE),
             List.of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.TARGET_KIND,
                 t.TARGET_NAME, t.CALL_COORDINATE, t.LANDING_COORDINATE, t.TRAILING_NAME,
-                t.REPEATS_OWN_NAME, t.DESCENDS, t.RECEIVES, t.COMPONENT_KIND, t.TOUCHED_AT),
-            "graphitron", "argmapping-landings", "graphitron_argmapping_landing_rule", graph, touchedAt);
-
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph))
-            .and(t.TOUCHED_AT.ne(touchedAt))
-            .execute();
+                t.REPEATS_OWN_NAME, t.DESCENDS, t.RECEIVES, t.COMPONENT_KIND),
+            noCondition(), "graphitron", "argmapping-landings", "graphitron_argmapping_landing_rule", graph);
     }
 
-    /** The heads, then each count from the one before, then the sweep of what no count reached. */
-    private static void steps(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    /**
+     * The heads, then each count from the one before, each count its prune's slice; the count no
+     * path reaches is pruned with every count past it, a step not hanging off the one before it.
+     */
+    private static void steps(DSLContext dsl, String graph) {
         var s = GRAPHITRON_ARGMAPPING_STEP;
         var key = List.of(s.GRAPH_NAME, s.COORDINATE, s.DIRECTIVE_NAME, s.ORDINAL, s.OWNER, s.TARGET_KIND,
             s.TARGET_NAME, s.CALL_COORDINATE, s.CONSUMED);
         var columns = List.of(s.GRAPH_NAME, s.COORDINATE, s.DIRECTIVE_NAME, s.ORDINAL, s.OWNER, s.TARGET_KIND,
             s.TARGET_NAME, s.CALL_COORDINATE, s.CONSUMED, s.BOUND_TO, s.SEGMENTS, s.REST, s.STEP_COORDINATE,
-            s.REPEATS_OWN_NAME, s.TOUCHED_AT);
-        RuleText.write(dsl, s, key, columns, "graphitron", "argmapping-landings",
-            "graphitron_argmapping_step_head_rule", graph, touchedAt);
-        // Each count takes this reading's paths one name further, until none has a name left: the
-        // rule steps from the steps this reading marked at the count before, ?3.
+            s.REPEATS_OWN_NAME);
+        int taken = RuleText.fill(dsl, s, key, columns, "graphitron", "argmapping-landings",
+            "graphitron_argmapping_step_head_rule", graph);
+        // Each count takes the paths one name further, until none has a name left: the rule steps
+        // from the merged steps at the count before, ?2.
         for (int count = 1; ; count++) {
-            int taken = RuleText.write(dsl, s, key, columns, "graphitron", "argmapping-landings",
-                "graphitron_argmapping_step_next_rule", graph, touchedAt, count);
+            RuleText.prune(dsl, s, key, taken == 0 ? s.CONSUMED.ge(count) : s.CONSUMED.eq(count), graph);
             if (taken == 0) {
-                break;
+                return;
             }
+            RuleText.merge(dsl, s, key, key, columns, graph);
+            taken = RuleText.fill(dsl, s, key, columns, "graphitron", "argmapping-landings",
+                "graphitron_argmapping_step_next_rule", graph, count);
         }
-        dsl.deleteFrom(s)
-            .where(s.GRAPH_NAME.eq(graph))
-            .and(s.TOUCHED_AT.ne(touchedAt))
-            .execute();
     }
 }

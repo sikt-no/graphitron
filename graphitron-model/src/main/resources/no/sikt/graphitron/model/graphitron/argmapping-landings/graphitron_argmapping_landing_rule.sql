@@ -28,7 +28,7 @@ SELECT s.graph_name,
        CASE WHEN gc.component IS NOT NULL THEN 'COMPONENT'
             WHEN s.consumed < s.segments THEN 'COLUMN'
             ELSE 'WHOLE' END AS receives,
-       gc.kind AS component_kind, CAST(?2 AS TIMESTAMP) AS touched_at
+       gc.kind AS component_kind
   FROM graphitron_argmapping_step s
   JOIN graphitron_occurrence co ON co.graph_name = s.graph_name AND co.coordinate = s.call_coordinate
   JOIN graphitron_occurrence lo ON lo.graph_name = s.graph_name AND lo.coordinate = s.step_coordinate

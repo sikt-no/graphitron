@@ -1,9 +1,6 @@
 -- The head. On a field it names one of the field's arguments; on an argument or an input field it
 -- names a field of what that opens into, or the call's own name, which the coordinate's own name
 -- wins where an input field shares it.
--- The head. On a field it names one of the field's arguments; on an argument or an input field it
--- names a field of what that opens into, or the call's own name, which the coordinate's own name
--- wins where an input field shares it.
 -- A written argMapping entry binding a parameter to a path, under each occurrence of the field,
 -- argument or input field its directive is written on. A path names arguments and input fields, or,
 -- after an @outbox's $result, the fields of what the call returns. Any other sigil binds something
@@ -36,7 +33,7 @@ SELECT e.graph_name,
        e.segments,
        e.rest,
        o.coordinate AS step_coordinate,
-       FALSE AS repeats_own_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       FALSE AS repeats_own_name
   FROM entry_call e
   JOIN graphitron_occurrence o
     ON o.graph_name = e.graph_name AND o.parent_coordinate = e.call_coordinate AND o.name = e.head
@@ -59,7 +56,7 @@ SELECT e.graph_name,
        e.segments,
        e.rest,
        o.coordinate AS step_coordinate,
-       FALSE AS repeats_own_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       FALSE AS repeats_own_name
   FROM entry_call e
   JOIN graphitron_occurrence o
     ON o.graph_name = e.graph_name AND o.parent_coordinate = e.call_coordinate AND o.name = e.head
@@ -79,7 +76,7 @@ SELECT e.graph_name,
        e.segments,
        e.rest,
        o.coordinate AS step_coordinate,
-       FALSE AS repeats_own_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       FALSE AS repeats_own_name
   FROM entry_call e
   JOIN graphitron_field cf ON cf.graph_name = e.graph_name AND cf.coordinate = e.coordinate
   JOIN graphitron_field_target ct
@@ -102,6 +99,6 @@ SELECT e.graph_name,
        e.segments,
        e.rest,
        e.call_coordinate AS step_coordinate,
-       TRUE AS repeats_own_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       TRUE AS repeats_own_name
   FROM entry_call e
  WHERE e.graph_name = ?1 AND (e.call_kind <> 'FIELD' AND e.head = e.call_name)

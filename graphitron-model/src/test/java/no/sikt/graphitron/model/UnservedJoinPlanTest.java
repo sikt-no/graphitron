@@ -136,7 +136,7 @@ class UnservedJoinPlanTest {
 
     /**
      * The plans of the statements, among those the capture-cadence writers run, whose inlined SQL
-     * contains {@code marker}.
+     * contains {@code marker}; a stage table's creation has no plan and is left out.
      */
     private static List<String> plansOf(DSLContext dsl, String marker) {
         var statements = new ArrayList<String>();
@@ -155,7 +155,7 @@ class UnservedJoinPlanTest {
         MacroExpansion.directives(recording, GRAPH, at);
         ArgMappingCandidates.derive(recording, GRAPH);
         return statements.stream()
-            .filter(sql -> sql.contains(marker))
+            .filter(sql -> sql.contains(marker) && !sql.startsWith("create "))
             .map(sql -> dsl.fetch("EXPLAIN " + sql).getFirst().get(0, String.class))
             .toList();
     }

@@ -29,7 +29,7 @@ SELECT n.graph_name,
        t.table_schema,
        t.table_name,
        'CLASS' AS fit,
-       p.delivery, CAST(?2 AS TIMESTAMP) AS touched_at
+       p.delivery
   FROM named n
   JOIN code_method_parameter p
     ON p.source_name = n.source_name AND p.class_name = n.class_name
@@ -48,7 +48,7 @@ SELECT n.graph_name,
        t.table_schema,
        t.table_name,
        'JOOQ_TYPE' AS fit,
-       p.delivery, CAST(?2 AS TIMESTAMP) AS touched_at
+       p.delivery
   FROM named n
   JOIN code_method_parameter p
     ON p.source_name = n.source_name AND p.class_name = n.class_name
@@ -75,7 +75,7 @@ SELECT n.graph_name,
        t.table_schema,
        t.table_name,
        'RECORD' AS fit,
-       p.delivery, CAST(?2 AS TIMESTAMP) AS touched_at
+       p.delivery
   FROM named n
   JOIN code_method_parameter p
     ON p.source_name = n.source_name AND p.class_name = n.class_name

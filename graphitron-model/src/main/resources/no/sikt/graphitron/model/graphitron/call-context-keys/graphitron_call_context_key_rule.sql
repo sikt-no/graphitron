@@ -64,6 +64,6 @@ SELECT w.graph_name,
                       AND d.directive_name = w.directive_name AND d.ordinal = w.ordinal
                       AND d.owner = w.owner AND d.parameter_name = w.parameter_name
                       AND (d.origin_line <> w.origin_line OR d.origin_column <> w.origin_column
-                           OR d.origin_position <> w.origin_position)) AS written_once, CAST(?2 AS TIMESTAMP) AS touched_at
+                           OR d.origin_position <> w.origin_position)) AS written_once
   FROM written w
  WHERE w.graph_name = ?1

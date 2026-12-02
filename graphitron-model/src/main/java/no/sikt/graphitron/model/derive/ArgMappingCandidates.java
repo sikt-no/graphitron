@@ -1,8 +1,10 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_SITE;
@@ -34,10 +36,13 @@ import static org.jooq.impl.DSL.when;
 
 /**
  * The capture-cadence writer of {@code graphitron_argmapping_candidate}: every right-hand side an
- * argMapping may write, under the schema coordinate the directive carrying it sits on. Runs inside
- * capture's own transaction after the flush, clears the run's graph partition first, and
- * re-derives. Stored rather than stated as a view because the descent is recursive and a view has
- * no safe recursive form over it, which is the reason the input occurrence surface is stored too.
+ * argMapping may write, under the schema coordinate the directive carrying it sits on. Staged a depth
+ * at a time, the depth being each prune's slice: the roots are staged, pruned and merged, and each
+ * pass then stages the depth below from the merged depth above, so the descent reads this reading's
+ * rows alone and a candidate the reading states again unchanged is not written. The depth no pass
+ * reaches is pruned empty, the deeper rows an older reading left going by the cascade from their
+ * parents. Stored rather than stated as a view because the descent is recursive and a view has no
+ * safe recursive form over it, which is the reason the input occurrence surface is stored too.
  *
  * <p>One relation over three coordinates and no discriminator between them, because the coordinate
  * itself says which is which. A directive on a field is written at that field, whose arguments its
@@ -90,20 +95,46 @@ public final class ArgMappingCandidates {
 
     private ArgMappingCandidates() {}
 
-    /** Clears and re-derives the graph's candidate partition; see the class javadoc. */
+    /** The relation's key, which the stage is keyed by and the merge matches on. */
+    private static final List<Field<?>> KEY = List.of(GRAPHITRON_ARGMAPPING_CANDIDATE.GRAPH_NAME,
+        GRAPHITRON_ARGMAPPING_CANDIDATE.COORDINATE, GRAPHITRON_ARGMAPPING_CANDIDATE.PATH);
+
+    /** The column list every seeding statement writes, in one place so the arms cannot drift. */
+    private static final List<Field<?>> COLUMNS = List.of(GRAPHITRON_ARGMAPPING_CANDIDATE.GRAPH_NAME,
+        GRAPHITRON_ARGMAPPING_CANDIDATE.COORDINATE, GRAPHITRON_ARGMAPPING_CANDIDATE.PATH,
+        GRAPHITRON_ARGMAPPING_CANDIDATE.PARENT_PATH, GRAPHITRON_ARGMAPPING_CANDIDATE.NAME,
+        GRAPHITRON_ARGMAPPING_CANDIDATE.ELEMENT_KIND, GRAPHITRON_ARGMAPPING_CANDIDATE.CONTAINER_TYPE_NAME,
+        GRAPHITRON_ARGMAPPING_CANDIDATE.NAMED_TYPE, GRAPHITRON_ARGMAPPING_CANDIDATE.IS_LIST,
+        GRAPHITRON_ARGMAPPING_CANDIDATE.DEPTH, GRAPHITRON_ARGMAPPING_CANDIDATE.CLOSES_CYCLE,
+        GRAPHITRON_ARGMAPPING_CANDIDATE.DEPRECATED, GRAPHITRON_ARGMAPPING_CANDIDATE.AMBIGUOUS);
+
+    /**
+     * The stage table the seeds and each pass insert into, typed as the relation so the statements
+     * below name its columns as they named the relation's.
+     */
+    private static final GraphitronArgmappingCandidate STAGED =
+        GRAPHITRON_ARGMAPPING_CANDIDATE.rename(RuleText.staged(GRAPHITRON_ARGMAPPING_CANDIDATE));
+
+    /** Stages, prunes and merges the graph's candidates a depth at a time; see the class javadoc. */
     public static void derive(DSLContext dsl, String graphName) {
         var c = GRAPHITRON_ARGMAPPING_CANDIDATE;
-        // One statement: the parent link cascades, so a root taken out takes its subtree with it.
-        dsl.deleteFrom(c).where(c.GRAPH_NAME.eq(graphName)).execute();
         int bound = 2 + dsl.fetchCount(GRAPHQL_TYPE,
             GRAPHQL_TYPE.GRAPH_NAME.eq(graphName).and(GRAPHQL_TYPE.KIND.eq("INPUT_OBJECT")));
-        seedFieldCoordinateArguments(dsl, graphName);
-        seedCarrierItself(dsl, graphName);
-        seedCarrierChildren(dsl, graphName);
+        RuleText.fill(dsl, c, KEY, COLUMNS, List.of());
+        int staged = seedFieldCoordinateArguments(dsl, graphName)
+            + seedCarrierItself(dsl, graphName)
+            + seedCarrierChildren(dsl, graphName)
+            + seedSigilRoots(dsl, graphName);
         markContestedCarrierName(dsl, graphName);
-        seedSigilRoots(dsl, graphName);
-        for (int depth = 0; expand(dsl, graphName, depth) > 0; depth++) {
-            if (depth > bound) {
+        for (int depth = 0; ; depth++) {
+            // A depth pruned before it is merged, so a stale row takes its subtree by the cascade.
+            RuleText.prune(dsl, c, KEY, c.DEPTH.eq(depth), graphName);
+            if (staged == 0) {
+                return;
+            }
+            RuleText.merge(dsl, c, KEY, KEY, COLUMNS, graphName);
+            staged = expand(dsl, graphName, depth);
+            if (staged > 0 && depth > bound) {
                 throw new IllegalStateException(
                     "graphitron_argmapping_candidate expansion for graph '" + graphName
                         + "' did not converge in " + bound + " passes; the cycle marker has stopped"
@@ -112,12 +143,9 @@ public final class ArgMappingCandidates {
         }
     }
 
-    /** The column list every seeding statement writes, in one place so the arms cannot drift. */
+    /** The stage's columns, for an insert into it. */
     private static Field<?>[] columns() {
-        var c = GRAPHITRON_ARGMAPPING_CANDIDATE;
-        return new Field<?>[] {c.GRAPH_NAME, c.COORDINATE, c.PATH, c.PARENT_PATH, c.NAME,
-            c.ELEMENT_KIND, c.CONTAINER_TYPE_NAME, c.NAMED_TYPE, c.IS_LIST, c.DEPTH,
-            c.CLOSES_CYCLE, c.DEPRECATED, c.AMBIGUOUS};
+        return COLUMNS.toArray(new Field<?>[0]);
     }
 
     /**
@@ -180,10 +208,10 @@ public final class ArgMappingCandidates {
      * than an anchor beside one, and a root is told apart by having no parent. Nothing here repeats
      * a name, a head at a field coordinate naming an argument and not the field.
      */
-    private static void seedFieldCoordinateArguments(DSLContext dsl, String graphName) {
+    private static int seedFieldCoordinateArguments(DSLContext dsl, String graphName) {
         var a = GRAPHQL_ARGUMENT;
         var fc = GRAPHQL_FIELD_ELEMENT;
-        dsl.insertInto(GRAPHITRON_ARGMAPPING_CANDIDATE, columns())
+        return dsl.insertInto(STAGED, columns())
             .select(dsl.select(a.GRAPH_NAME, fc.COORDINATE, a.ARGUMENT_NAME,
                     inline((String) null), a.ARGUMENT_NAME, val("ARGUMENT"),
                     inline((String) null), a.NAMED_TYPE, a.IS_LIST, val(0),
@@ -200,10 +228,10 @@ public final class ArgMappingCandidates {
      * the whole of it. Not deprecated, there being no other way to say it, and the root every
      * repeating spelling below hangs from.
      */
-    private static void seedCarrierItself(DSLContext dsl, String graphName) {
+    private static int seedCarrierItself(DSLContext dsl, String graphName) {
         var e = GRAPHQL_ELEMENT;
         var k = Carrier.of(e);
-        dsl.insertInto(GRAPHITRON_ARGMAPPING_CANDIDATE, columns())
+        return dsl.insertInto(STAGED, columns())
             .select(k.appendTo(dsl.select(e.GRAPH_NAME, e.COORDINATE, k.name(),
                     inline((String) null), k.name(),
                     // An argument coordinate carries an argument and declares no type; an
@@ -225,11 +253,11 @@ public final class ArgMappingCandidates {
      * is the one place two readings can meet at a root, and the mark for it is written separately
      * so the loser's absence is not silent.
      */
-    private static void seedCarrierChildren(DSLContext dsl, String graphName) {
+    private static int seedCarrierChildren(DSLContext dsl, String graphName) {
         var e = GRAPHQL_ELEMENT;
         var k = Carrier.of(e);
         var x = GRAPHQL_FIELD.as("child");
-        dsl.insertInto(GRAPHITRON_ARGMAPPING_CANDIDATE, columns())
+        return dsl.insertInto(STAGED, columns())
             .select(k.appendTo(dsl.select(e.GRAPH_NAME, e.COORDINATE, x.FIELD_NAME,
                     inline((String) null), x.FIELD_NAME, val("INPUT_FIELD"),
                     k.type(), x.NAMED_TYPE, x.IS_LIST, val(0),
@@ -251,7 +279,7 @@ public final class ArgMappingCandidates {
      * infer. Which reading lost needs no column: it is the carrier's type opened one step.
      */
     private static void markContestedCarrierName(DSLContext dsl, String graphName) {
-        var c = GRAPHITRON_ARGMAPPING_CANDIDATE;
+        var c = STAGED;
         var e = GRAPHQL_ELEMENT;
         var k = Carrier.of(e);
         var x = GRAPHQL_FIELD.as("child");
@@ -279,10 +307,10 @@ public final class ArgMappingCandidates {
      * several parameters, which is several entries and one candidate. A sigil begins with a
      * character no GraphQL name may begin with, so it collides with nothing here.
      */
-    private static void seedSigilRoots(DSLContext dsl, String graphName) {
+    private static int seedSigilRoots(DSLContext dsl, String graphName) {
         var p = GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY;
         var s = GRAPHITRON_ARGMAPPING_SITE;
-        dsl.insertInto(GRAPHITRON_ARGMAPPING_CANDIDATE, columns())
+        return dsl.insertInto(STAGED, columns())
             .select(dsl.selectDistinct(p.GRAPH_NAME, s.COORDINATE, p.BOUND_TO,
                     inline((String) null), p.TAIL_NAME, val("SIGIL"),
                     inline((String) null), inline((String) null), val(false), val(0),
@@ -354,9 +382,8 @@ public final class ArgMappingCandidates {
             previous = ancestor;
         }
 
-        return dsl.insertInto(c, columns())
-            .select(from.where(c.GRAPH_NAME.eq(graphName)).and(c.DEPTH.eq(depth))
-                .and(c.CLOSES_CYCLE.isFalse()))
-            .execute();
+        // The stage emptied and filled with the depth below, read off the merged depth above.
+        return RuleText.fill(dsl, c, KEY, COLUMNS, from.where(c.GRAPH_NAME.eq(graphName)).and(c.DEPTH.eq(depth))
+            .and(c.CLOSES_CYCLE.isFalse()));
     }
 }

@@ -3,7 +3,7 @@
 SELECT da.graph_name,
        da.coordinate,
        da.ordinal,
-       cv.written_text AS component, CAST(?2 AS TIMESTAMP) AS touched_at
+       cv.written_text AS component
   FROM graphql_directive_application da
   JOIN graphitron_element el
     ON el.graph_name = da.graph_name AND el.coordinate = da.coordinate
