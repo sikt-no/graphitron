@@ -139,7 +139,7 @@ public final class GraphitronAssemblyCapture {
         // anchor's table types: a chain grows through a field whose target is an object type with no
         // table.
         new AnchorStage("occurrences", Occurrences.class,
-            Occurrences::derive),
+            (dsl, graph, readAt) -> Occurrences.derive(dsl, graph)),
         // Where each written argMapping path lands under each occurrence of its call, a walk over the
         // occurrences just written; then a path that lands nowhere, and its entries.
         new AnchorStage("argmapping-landings", ArgMappingLandings.class, (dsl, graph, readAt) -> {

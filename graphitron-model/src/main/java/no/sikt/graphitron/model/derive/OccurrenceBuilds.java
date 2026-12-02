@@ -74,7 +74,7 @@ public final class OccurrenceBuilds {
     public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt, String statedBy) {
         var o = GRAPHITRON_OCCURRENCE;
         Integer deepest = dsl.select(max(o.DEPTH)).from(o)
-            .where(o.GRAPH_NAME.eq(graph)).and(o.TOUCHED_AT.eq(touchedAt))
+            .where(o.GRAPH_NAME.eq(graph))
             .fetchOne(0, Integer.class);
         if (deepest == null) {
             return;

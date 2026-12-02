@@ -28,7 +28,7 @@ public final class OccurrenceOverrides {
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var o = GRAPHITRON_OCCURRENCE;
         Integer deepest = dsl.select(max(o.DEPTH)).from(o)
-            .where(o.GRAPH_NAME.eq(graph)).and(o.TOUCHED_AT.eq(touchedAt))
+            .where(o.GRAPH_NAME.eq(graph))
             .fetchOne(0, Integer.class);
         // A field may carry the override itself, at depth 0.
         if (deepest != null) {

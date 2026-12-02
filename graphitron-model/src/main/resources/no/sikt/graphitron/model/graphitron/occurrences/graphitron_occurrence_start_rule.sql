@@ -1,5 +1,5 @@
 -- Occurrence start rule: the rows the occurrences stage writes into graphitron_occurrence at depth 0,
--- the depth binding ?3. For example Film.title on the table-bound Film, and Mutation.createFilm on the
+-- the depth binding ?2. For example Film.title on the table-bound Film, and Mutation.createFilm on the
 -- root.
 -- Where an occurrence chain starts: a field of an object type that is a root, is table-bound or is
 -- targeted by no output field, a connection type being targeted by the field that returns it, and a
@@ -7,8 +7,8 @@
 -- multi-table interface is reached through its participants' own fields, and an input field only
 -- under an argument.
 SELECT DISTINCT f.graph_name, f.coordinate, f.coordinate AS element_coordinate, f.field_name AS name,
-       'FIELD' AS kind, CAST(?3 AS INT) AS depth, f.graph_name AS element_graph_ref,
-       f.coordinate AS element_coordinate_ref, CAST(?2 AS TIMESTAMP) AS touched_at
+       'FIELD' AS kind, CAST(?2 AS INT) AS depth, f.graph_name AS element_graph_ref,
+       f.coordinate AS element_coordinate_ref
   FROM graphitron_field f
   JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.type_name
  WHERE f.graph_name = ?1

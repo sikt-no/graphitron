@@ -1,8 +1,8 @@
 -- Occurrence step rule: the rows the occurrences stage writes into graphitron_occurrence one step
--- below the occurrences this reading wrote at one depth, the parent's depth binding ?3 and the child's
--- ?4. For example Emne.navn.en under Emne.navn, Query.films(filter:) under Query.films, and
--- Query.films(filter.cast:) under Query.films(filter:).
--- One step down from an occurrence this reading has written: into the fields of the object type with
+-- below the occurrences at one depth, the parent's depth binding ?2 and the child's ?3. For example
+-- Emne.navn.en under Emne.navn, Query.films(filter:) under Query.films, and Query.films(filter.cast:)
+-- under Query.films(filter:).
+-- One step down from an occurrence at the depth above: into the fields of the object type with
 -- no table a field targets, the connection type for a field returning one rather than the element
 -- the target names, onto a field's arguments, and into the fields of the input type an argument
 -- or an input field is, spelled inside the argument's parentheses, so Type.field.x is only ever a
@@ -13,12 +13,11 @@
 WITH parent (graph_name, coordinate, element_coordinate, kind, depth) AS (
   SELECT o.graph_name, o.coordinate, o.element_coordinate, o.kind, o.depth
     FROM graphitron_occurrence o
-    JOIN store_graph g ON g.graph_name = o.graph_name AND g.last_captured = o.touched_at
-   WHERE o.graph_name = ?1 AND o.depth = ?3
+   WHERE o.graph_name = ?1 AND o.depth = ?2
 )
 SELECT p.graph_name, p.coordinate || '.' || c.field_name AS coordinate, c.coordinate AS element_coordinate,
-       c.field_name AS name, 'FIELD' AS kind, CAST(?4 AS INT) AS depth, p.graph_name AS element_graph_ref,
-       c.coordinate AS element_coordinate_ref, CAST(?2 AS TIMESTAMP) AS touched_at
+       c.field_name AS name, 'FIELD' AS kind, CAST(?3 AS INT) AS depth, p.graph_name AS element_graph_ref,
+       c.coordinate AS element_coordinate_ref
   FROM parent p
   JOIN graphitron_field f ON f.graph_name = p.graph_name AND f.coordinate = p.element_coordinate
   JOIN graphitron_field_target ft
@@ -35,7 +34,7 @@ SELECT p.graph_name, p.coordinate || '.' || c.field_name AS coordinate, c.coordi
                       AND ch.type_name = t.type_name)
 UNION ALL
 SELECT p.graph_name, p.coordinate || '(' || a.argument_name || ':)', a.coordinate, a.argument_name,
-       'FIELD_ARGUMENT', CAST(?4 AS INT), p.graph_name, a.coordinate, CAST(?2 AS TIMESTAMP)
+       'FIELD_ARGUMENT', CAST(?3 AS INT), p.graph_name, a.coordinate
   FROM parent p
   JOIN graphitron_field f ON f.graph_name = p.graph_name AND f.coordinate = p.element_coordinate
   JOIN graphitron_argument a
@@ -43,8 +42,7 @@ SELECT p.graph_name, p.coordinate || '(' || a.argument_name || ':)', a.coordinat
  WHERE p.graph_name = ?1 AND p.kind = 'FIELD'
 UNION ALL
 SELECT p.graph_name, LEFT(p.coordinate, CHAR_LENGTH(p.coordinate) - 2) || '.' || c.field_name || ':)',
-       c.coordinate, c.field_name, 'INPUT_FIELD', CAST(?4 AS INT), p.graph_name, c.coordinate,
-       CAST(?2 AS TIMESTAMP)
+       c.coordinate, c.field_name, 'INPUT_FIELD', CAST(?3 AS INT), p.graph_name, c.coordinate
   FROM parent p
   JOIN graphitron_argument a ON a.graph_name = p.graph_name AND a.coordinate = p.element_coordinate
   JOIN graphitron_type t
@@ -56,8 +54,7 @@ SELECT p.graph_name, LEFT(p.coordinate, CHAR_LENGTH(p.coordinate) - 2) || '.' ||
                       AND ch.type_name = t.type_name)
 UNION ALL
 SELECT p.graph_name, LEFT(p.coordinate, CHAR_LENGTH(p.coordinate) - 2) || '.' || c.field_name || ':)',
-       c.coordinate, c.field_name, 'INPUT_FIELD', CAST(?4 AS INT), p.graph_name, c.coordinate,
-       CAST(?2 AS TIMESTAMP)
+       c.coordinate, c.field_name, 'INPUT_FIELD', CAST(?3 AS INT), p.graph_name, c.coordinate
   FROM parent p
   JOIN graphitron_field f ON f.graph_name = p.graph_name AND f.coordinate = p.element_coordinate
   JOIN graphitron_type t

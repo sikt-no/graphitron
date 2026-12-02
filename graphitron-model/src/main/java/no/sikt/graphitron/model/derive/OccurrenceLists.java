@@ -33,7 +33,7 @@ public final class OccurrenceLists {
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         var o = GRAPHITRON_OCCURRENCE;
         Integer deepest = dsl.select(max(o.DEPTH)).from(o)
-            .where(o.GRAPH_NAME.eq(graph)).and(o.TOUCHED_AT.eq(touchedAt))
+            .where(o.GRAPH_NAME.eq(graph))
             .fetchOne(0, Integer.class);
         // An input field sits at depth 1 at the shallowest, under its argument; an argument may be
         // optional at any depth.

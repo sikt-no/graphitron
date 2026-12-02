@@ -4370,7 +4370,6 @@ CREATE TABLE graphitron_occurrence (
   name                   VARCHAR   NOT NULL,
   kind                   VARCHAR   NOT NULL,
   depth                  INT       NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   element_graph_ref      VARCHAR,
   element_coordinate_ref VARCHAR,
   -- The ancestors, each a function of the coordinate's grammar rather than a fact a writer states.
@@ -4393,7 +4392,7 @@ CREATE TABLE graphitron_occurrence (
   FOREIGN KEY (graph_name, parent_coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   -- What it is an occurrence of, through the anchor's own copy of the key: a key to what an anchor was
-  -- built from does not cascade, and the sweep removes the row the element no longer reaches.
+  -- built from does not cascade, and the stage prunes the row the element no longer reaches.
   FOREIGN KEY (element_graph_ref, element_coordinate_ref)
     REFERENCES graphitron_element (graph_name, coordinate) ON DELETE SET NULL,
   CHECK (element_graph_ref IS NULL OR element_graph_ref = graph_name),
@@ -4413,7 +4412,6 @@ COMMENT ON COLUMN graphitron_occurrence.argument_coordinate IS 'the argument occ
 COMMENT ON COLUMN graphitron_occurrence.name IS 'the field or argument name at this step, the last segment of the coordinate, stated so a reader walks a path by name without parsing the coordinate';
 COMMENT ON COLUMN graphitron_occurrence.kind IS 'what the element is, in graphitron_element''s vocabulary: FIELD, INPUT_FIELD or FIELD_ARGUMENT, so an argument and an input field are told apart without parsing';
 COMMENT ON COLUMN graphitron_occurrence.depth IS 'how many steps the occurrence is below where its chain starts, 0 at the start';
-COMMENT ON COLUMN graphitron_occurrence.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 COMMENT ON COLUMN graphitron_occurrence.element_graph_ref IS 'the graph half of the element''s key, nullable so the element''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_occurrence.element_coordinate_ref IS 'the coordinate half of the element''s key, equal to element_coordinate while the element stands';
 
@@ -7496,7 +7494,6 @@ CREATE TABLE graphitron_occurrence_input_type (
   type_kind  VARCHAR   NOT NULL,
   is_list    BOOLEAN   NOT NULL,
   java_class VARCHAR,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -7512,7 +7509,6 @@ COMMENT ON COLUMN graphitron_occurrence_input_type.type_name IS 'the named type 
 COMMENT ON COLUMN graphitron_occurrence_input_type.type_kind IS 'SCALAR, ENUM or INPUT_OBJECT, the named type''s kind, pinned so the foreign key holds it to a type of that kind';
 COMMENT ON COLUMN graphitron_occurrence_input_type.is_list IS 'whether the declared element is a list';
 COMMENT ON COLUMN graphitron_occurrence_input_type.java_class IS 'the class one value of the named type arrives as, graphitron_scalar_class''s, NULL for an enum, an input object or a scalar whose class is not known; the list is is_list''s to say';
-COMMENT ON COLUMN graphitron_occurrence_input_type.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 
 CREATE TABLE graphitron_edge (
   graph_name     VARCHAR   NOT NULL,
@@ -7939,7 +7935,6 @@ CREATE TABLE graphitron_occurrence_chain (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, type_name),
   FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_occurrence (graph_name, coordinate)
     ON DELETE CASCADE
@@ -7948,7 +7943,6 @@ COMMENT ON TABLE graphitron_occurrence_chain IS 'A type one occurrence''s chain 
 COMMENT ON COLUMN graphitron_occurrence_chain.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_chain.coordinate IS 'the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_chain.type_name IS 'a type on its chain, completing the key: one declaring the field of the occurrence or of one above it';
-COMMENT ON COLUMN graphitron_occurrence_chain.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE VIEW intent_resolved_node_key_shape
   (graph_name, type_name, arity, record_class, sole_column_name, sole_column_java_type) AS

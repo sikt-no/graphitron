@@ -133,7 +133,7 @@ public final class PathNeeds {
                 .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME),
                     ft.FIELD_NAME.eq(f.FIELD_NAME))
                 .leftJoin(t).on(t.GRAPH_NAME.eq(ft.GRAPH_NAME), t.TYPE_NAME.eq(ft.TARGET_TYPE_NAME))
-                .where(o.GRAPH_NAME.eq(graph), o.TOUCHED_AT.eq(touchedAt), o.DEPTH.eq(depth),
+                .where(o.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth),
                     o.KIND.eq("FIELD")))
             .onConflict(n.GRAPH_NAME, n.COORDINATE, n.TARGET_TYPE)
             .doUpdate()
@@ -187,7 +187,7 @@ public final class PathNeeds {
         var forked = dsl.select(o.COORDINATE).from(o)
             .join(st).on(st.GRAPH_NAME.eq(o.GRAPH_NAME), st.COORDINATE.eq(o.COORDINATE),
                 st.TOUCHED_AT.eq(touchedAt))
-            .where(o.GRAPH_NAME.eq(graph), o.TOUCHED_AT.eq(touchedAt), o.DEPTH.eq(depth),
+            .where(o.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth),
                 o.KIND.eq("FIELD"))
             .groupBy(o.COORDINATE)
             .having(count().gt(1))

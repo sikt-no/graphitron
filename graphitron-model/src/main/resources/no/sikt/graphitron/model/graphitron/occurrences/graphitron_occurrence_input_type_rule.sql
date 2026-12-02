@@ -2,7 +2,7 @@
 -- graphitron_occurrence_input_type, the type each argument and input field occurrence takes and the
 -- Java class its values arrive as.
 SELECT e.graph_name, e.coordinate, t.type_name, t.kind AS type_kind, COALESCE(ga.is_list, gf.is_list) AS is_list,
-       sc.java_class, CAST(?2 AS TIMESTAMP) AS touched_at
+       sc.java_class
   FROM graphitron_occurrence e
   LEFT JOIN graphitron_argument ga ON ga.graph_name = e.graph_name AND ga.coordinate = e.element_coordinate
   LEFT JOIN graphitron_field gf ON gf.graph_name = e.graph_name AND gf.coordinate = e.element_coordinate

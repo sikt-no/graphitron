@@ -190,8 +190,7 @@ public final class Paths {
                 when(nodeInferred, nt.TABLE_SCHEMA).otherwise(n.LANDING_SCHEMA).as("target_schema"),
                 when(nodeInferred, nt.TABLE_NAME).otherwise(n.LANDING_TABLE).as("target_table"))
             .from(n)
-            .join(o).on(o.GRAPH_NAME.eq(n.GRAPH_NAME), o.COORDINATE.eq(n.COORDINATE),
-                o.TOUCHED_AT.eq(touchedAt), o.DEPTH.eq(val(depth)))
+            .join(o).on(o.GRAPH_NAME.eq(n.GRAPH_NAME), o.COORDINATE.eq(n.COORDINATE), o.DEPTH.eq(val(depth)))
             .leftJoin(cl).on(cl.GRAPH_NAME.eq(o.GRAPH_NAME), cl.COORDINATE.eq(o.ELEMENT_COORDINATE),
                 cl.KIND.eq("NODE_ID"), o.KIND.in("FIELD_ARGUMENT", "INPUT_FIELD"))
             .leftJoin(gn).on(gn.GRAPH_NAME.eq(cl.GRAPH_NAME),
