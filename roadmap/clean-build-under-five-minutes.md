@@ -1112,6 +1112,40 @@ parallelises a module's tests is priced against that before it is tried.
       Memory peaked at 9.9 GB during the model's tests and at 12.9 GB of 15 while graphitron, LSP,
       MCP and roadmap-tool ran together, the window the heap budget of B8 takes up next.
 
+39. **Every test JVM and `exec` java the build starts has a pinned heap.** Done 2026-12-02, Filip's
+    call, the memory budget B8 asks for first.
+    - The pins: graphitron-model's tests 6 GB (step 38) and graphitron's 4 GB, as before; LSP's,
+      MCP's and sakila-example's 2 GB, the plugin's 1.5 GB, roadmap-tool's 512 MB, sakila-db's 256
+      MB; `generate-test-schemas` 1.5 GB and MCP's docs index 256 MB. testing.adoc states them, and
+      `check-heap-pins` in roadmap-tool fails the build when a test fork or an `exec` of `java`
+      states none, an `argLine` a profile sets included.
+    - Set against two clean builds with every JVM recorded, one with none of these pinned and one
+      with the pins. Unpinned, LSP's fork grew to 3.4 GB of heap and 4.0 GB resident, MCP's to 3.2
+      and 3.9, sakila-example's to 2.6 and 3.3, the plugin's to 2.3 and 2.8, `generate-test-schemas`
+      to 1.3 and 1.5, roadmap-tool's to 0.7 and 0.9 while holding 108 MB after a collection; what
+      the collector grows a heap to is not a size on its own, and the pinned build is what confirms
+      each, LSP holding 1.9 GB after a collection under its 2 GB. LSP, MCP and the plugin run four
+      test classes at once under graphitron-model's JUnit configuration. The docs index's 256 MB was
+      confirmed on a cold run embedding all 761 chunks, 143 MB after a collection, since both builds
+      reused its cached bundle.
+    - Measured, one recorded clean build each, every JVM recorded: the build's peak memory 11.8 to
+      9.2 GB used, leaving out two idle mvnd daemons, 1.4 GB, that sat beside the unpinned build
+      only and made its figure 13.2. In the window where LSP's and MCP's forks ran, 7.5 GB resident
+      together beside `generate-test-schemas`, it fell 11.8 to 8.7 GB, so the peak is now during
+      graphitron-model's tests. Collection pauses rose 32.6 to 42.3 s in LSP's fork, its heap at 1.9
+      of 2 GB after a collection, 10.7 to 14.5 s in MCP's and 17.3 to 23.1 s in
+      `generate-test-schemas`, which is on graphitron's chain and was then raised from 1 to 1.5 GB:
+      about 24 s of collection in all. The build took 31:45 and 33:31, inside this machine's spread
+      of several minutes between runs. LSP stays at 2 GB, the heap testing.adoc called CI-sized, so
+      a heap regression in its tests now fails the build.
+    - Left at the default, as testing.adoc says: Maven's own JVM, 2.9 GB resident at its peak, which
+      no pom reaches (`MAVEN_OPTS`, `JDK_JAVA_OPTIONS` or `.mvn/jvm.config` under `mvn`;
+      `mvnd.maxHeapSize`, `mvnd.jvmArgs` or `.mvn/jvm.config` under `mvnd`); the invoker's builds,
+      under 1 GB each, whose `mavenOpts` would replace the `MAVEN_OPTS` the build was started with,
+      the GitLab publish job's among them; and the JVMs a test starts.
+    - For B8: the model's and graphitron's forks alone are 12 GB resident, so with LSP, MCP and
+      Maven beside them the overlap still exceeds a 16 GB runner, at about 20 GB.
+
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
 session on the database, the writer's included. The model suite runs it four times, so it costs the
@@ -1382,13 +1416,15 @@ and set aside; do not try ordering again.
 - *Result.* graphitron started at 79 s instead of 883 s. At 202 s the kernel's OOM killer took the
   runner's fork (exit 137, 4.6 GB resident), used memory having reached 14.6 GB of 15 with the
   model's fork, graphitron's `generate-test-schemas` JVM, LSP's and MCP's forks and Maven running at
-  once. LSP's and MCP's forks and the `generate-test-schemas` and docs-index JVMs set no heap, so each
-  may take a quarter of the machine. CI's runners have 16 GB; the workstation has 32.
-- *What it would take.* A memory budget first, a measured heap for every JVM the reactor starts;
-  then the runner priced in interleaved pairs on the workstation and once on 4 CPUs and 16 GB, with
-  its surefire counts and coverage checked against today's. graphitron's runner after that, with
-  `generate-test-schemas` and its test compile still on the plugin's chain, since the plugin and
-  sakila-example take graphitron's test-jar.
+  once. LSP's and MCP's forks and the `generate-test-schemas` and docs-index JVMs set no heap then,
+  so each could take a quarter of the machine; step 39 has since pinned them. CI's runners have 16
+  GB; the workstation has 32.
+- *What it would take.* A memory budget first, a measured heap for every JVM the reactor starts
+  (step 39 for every test fork and `exec` of `java`; Maven's own JVM and the invoker's builds keep
+  the default); then the runner priced in interleaved pairs on the workstation and once on 4 CPUs
+  and 16 GB, with its surefire counts and coverage checked against today's. graphitron's runner
+  after that, with `generate-test-schemas` and its test compile still on the plugin's chain, since
+  the plugin and sakila-example take graphitron's test-jar.
 - *Alf's and Filip's, before it lands.* A3 publishes the warmed population with the model's test-jar,
   which needs graphitron behind the model's tests, the edge the runner removes, so one of the two is
   withdrawn. Whether `install` may install graphitron-model before its tests have passed. And the
