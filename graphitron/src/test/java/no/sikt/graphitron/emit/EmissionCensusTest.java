@@ -26,8 +26,9 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.testCont
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Which of the sakila example's connections, conditions and projection units the store emits, and
- * why each of the rest stays with the classified model's emitters: censuses the flips move through,
+ * Which of the sakila example's connections, conditions, projection units and order methods the store
+ * emits, which root reads call an order method, and why each of the rest stays with the classified
+ * model's emitters: censuses the flips move through,
  * one exclusion at a time, over one capture of the example's schema. Every condition emitted
  * compiles. The services have no census: the store emits every one it accepts, and
  * {@link ServiceEmission#emit} throws as a generator bug on one it cannot.
@@ -52,6 +53,7 @@ class EmissionCensusTest {
     private static Map<BuildQuery.Root, BuildQuery.Result> builds;
     private static Map<String, ProjectionQuery.Unit> projections;
     private static Map<String, RootQuery.Result> roots;
+    private static List<OrderMethodQuery.Order> orders;
     /** The multi-tenant example's root reads, under the tenant column its build configures. */
     private static Map<String, RootQuery.Result> tenantRoots;
     /** The connection the store states for each of the multi-tenant example's producers. */
@@ -70,6 +72,7 @@ class EmissionCensusTest {
                 builds = BuildQuery.read(handle);
                 projections = ProjectionQuery.read(handle);
                 roots = RootQuery.read(handle);
+                orders = OrderMethodQuery.read(handle);
                 return null;
             });
         // Under the tenant column the example's multi-tenant build sets in its pom.
@@ -436,6 +439,229 @@ class EmissionCensusTest {
                     "Query.filmsForOptionalActorFilter")),
                 Map.entry("ROUTINE_SHAPE", List.of("Query.recentFilmsForActorConnection", "Query.tilgangerConnection",
                     "Query.tilgangerSortert")));
+        });
+    }
+
+    /**
+     * The order methods the store's orders are written as, each {@code <schema>.<Table>Orders#<method>}
+     * by the names its writer and its callers share, and the root reads that call one: a list the store
+     * states whole, read in its default order with no {@code @orderBy} choice and no connection page.
+     */
+    @Test
+    void theCensusOfTheExampleSchemasOrders() {
+        var written = orders.stream()
+            .map(order -> {
+                var unit = OrderMethodEmitter.className("census", order.table());
+                return unit.packageName().substring("census.orders.".length()) + "." + unit.simpleName() + "#"
+                    + OrderMethodEmitter.methodName(order.kind(), order.choice());
+            })
+            .sorted().toList();
+        var calling = roots.values().stream()
+            .filter(RootQuery.Emitted.class::isInstance).map(RootQuery.Emitted.class::cast)
+            .filter(RootReadEmitter::callsOrderMethod)
+            .map(root -> root.coordinate() + " " + OrderMethodEmitter.methodName(root.defaultOrder().kind(),
+                root.defaultOrder().choice()))
+            .sorted().toList();
+        org.assertj.core.api.SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(written).as("the order methods the store's orders are written as").containsExactly(
+                "public_.ActorOrders#actorSort$ACTOR_ID", "public_.ActorOrders#actorSort$FIRST_NAME",
+                "public_.ActorOrders#actorSort$LAST_NAME", "public_.ActorOrders#film$actorsByCondition",
+                "public_.ActorOrders#film$actorsConnection", "public_.ActorOrders#film$actorsOrderedBySplit",
+                "public_.ActorOrders#film$actorsOrderedBySplitLookup",
+                "public_.ActorOrders#film$actorsOrderedConnection",
+                "public_.ActorOrders#film$actorsViaJunctionCondition", "public_.ActorOrders#film$castActorsViaChain",
+                "public_.ActorOrders#primaryKey", "public_.ActorOrders#query$actorsByFilmFilterConnection",
+                "public_.AddressOrders#primaryKey", "public_.CatalogueItemOrders#primaryKey",
+                "public_.CatalogueOrders#primaryKey", "public_.CatalogueShelfOrders#primaryKey",
+                "public_.CategoryLabelOrders#primaryKey", "public_.CategoryOrders#category$children",
+                "public_.CategoryOrders#primaryKey", "public_.CityOrders#primaryKey",
+                "public_.CityOrders#query$citiesFaceted", "public_.ContentOrders#film$filmContents",
+                "public_.ContentOrders#film$filmContentsByFilmTitle", "public_.ContentOrders#primaryKey",
+                "public_.ContentOrders#query$allContentByFilmTitle",
+                "public_.ContentOrders#query$allContentConnectionByFilmTitle",
+                "public_.ConverterCampusOrders#converterOrg$campuses", "public_.ConverterCampusOrders#primaryKey",
+                "public_.ConverterCampusOrders#query$converterCampuses",
+                "public_.ConverterCampusOrders#query$converterCampusesByOrgCode",
+                "public_.ConverterCampusOrders#query$converterCampusesByOrgCodes",
+                "public_.ConverterCampusOrders#query$converterPlacesConnection",
+                "public_.ConverterCampusTermOrders#primaryKey",
+                "public_.ConverterCampusTermOrders#query$converterCampusTerms",
+                "public_.ConverterIdChangeOrders#primaryKey",
+                "public_.ConverterIdChangeOrders#query$converterIdChanges",
+                "public_.ConverterIdChangeOrders#query$converterIdChangesConnection",
+                "public_.ConverterOrgOrders#query$converterOrgs", "public_.ConverterOrgOrders#query$divergedRefOrgs",
+                "public_.ConverterSiteOrders#query$converterPlacesConnection",
+                "public_.CustomerOrders#occupantSort$LAST_NAME", "public_.CustomerOrders#occupantSort$OCCUPANT_ID",
+                "public_.CustomerOrders#occupantSort$STORE",
+                "public_.CustomerOrders#occupantSort$STORE_DESC_THEN_NAME",
+                "public_.CustomerOrders#occupantSort$STORE_THEN_NAME_DESC", "public_.CustomerOrders#primaryKey",
+                "public_.CustomerOrders#query$customersByDistrictBean",
+                "public_.CustomerOrders#query$customersByTwoNames",
+                "public_.CustomerOrders#query$customersOfPrincipal",
+                "public_.CustomerOrders#query$occupantsByLastName", "public_.CustomerOrders#query$occupantsOrdered",
+                "public_.CustomerOrders#query$occupantsOrderedConnection",
+                "public_.CustomerOrders#sessionStore$customersOfPrincipal", "public_.CustomerOrders#store$customers",
+                "public_.CustomerOrders#store$customersByAddressDistrict",
+                "public_.CustomerOrders#store$customersByAddressDistrictSplit",
+                "public_.CustomerOrders#store$customersByFirstName",
+                "public_.CustomerOrders#store$customersByFirstNameSplit",
+                "public_.CustomerOrders#store$customersByNodeId",
+                "public_.CustomerOrders#store$customersByNodeIdSplit", "public_.CustomerOrders#store$customersFirstN",
+                "public_.CustomerOrders#store$customersSeenByUser",
+                "public_.DisplayNameAccountOrders#displayNamedSort$DISPLAY_NAME",
+                "public_.DisplayNameAccountOrders#query$displayNamedConnection",
+                "public_.DisplayNamePersonOrders#displayNamedSort$DISPLAY_NAME",
+                "public_.DisplayNamePersonOrders#query$displayNamedConnection",
+                "public_.DivergedRefChildOrders#divergedRefOrg$children",
+                "public_.DivergedRefChildOrders#divergedRefOrg$splitChildren",
+                "public_.DivergedRefChildOrders#primaryKey",
+                "public_.DivergedRefChildOrders#query$divergedRefChildren", "public_.EmailOrders#primaryKey",
+                "public_.FanBaseOrders#primaryKey", "public_.FanDetailOrders#fanAlpha$details",
+                "public_.FanDetailOrders#fanBeta$details", "public_.FanDetailOrders#fanItem$details",
+                "public_.FanMarkOrders#fanAlpha$marks", "public_.FanMarkOrders#fanBeta$marks",
+                "public_.FanOwnerOrders#primaryKey", "public_.FilmActorOrders#primaryKey",
+                "public_.FilmActorOrders#query$filmActorsFaceted", "public_.FilmBookmarkOrders#primaryKey",
+                "public_.FilmCategoryOrders#primaryKey", "public_.FilmEndorsementOrders#primaryKey",
+                "public_.FilmOrders#actor$recentFilms", "public_.FilmOrders#actor$recentFilmsInferred",
+                "public_.FilmOrders#actor$recentFilmsSplit", "public_.FilmOrders#film$castRecentFilms",
+                "public_.FilmOrders#filmLanguageSort$LANGUAGE_UPDATED",
+                "public_.FilmOrders#filmLanguageSort$ORIGINAL_LANGUAGE", "public_.FilmOrders#filmSort$FILM_ID",
+                "public_.FilmOrders#filmSort$RATE_DESC_TITLE_ASC", "public_.FilmOrders#filmSort$RATING",
+                "public_.FilmOrders#filmSort$RENTAL_RATE", "public_.FilmOrders#filmSort$TITLE",
+                "public_.FilmOrders#language$filmsByOriginalLanguage",
+                "public_.FilmOrders#language$filmsByRentalRate",
+                "public_.FilmOrders#language$filmsInlineByOriginalLanguage",
+                "public_.FilmOrders#language$filmsInlineByOriginalLanguageDesc",
+                "public_.FilmOrders#language$filmsListByOriginalLanguage",
+                "public_.FilmOrders#language$filmsListByOriginalLanguageDesc",
+                "public_.FilmOrders#language$filmsSplitByOriginalLanguageList", "public_.FilmOrders#primaryKey",
+                "public_.FilmOrders#query$filmsByLanguages", "public_.FilmOrders#query$filmsByLanguagesList",
+                "public_.FilmOrders#query$filmsByOptionalLanguage",
+                "public_.FilmOrders#query$filmsByOriginalLanguage",
+                "public_.FilmOrders#query$filmsByOriginalLanguageDescList",
+                "public_.FilmOrders#query$filmsByOriginalLanguageId",
+                "public_.FilmOrders#query$filmsByOriginalLanguageList",
+                "public_.FilmOrders#query$filmsByRateDescTitleAsc", "public_.FilmOrders#query$filmsByRentalRate",
+                "public_.FilmOrders#query$filmsBySearchBean", "public_.FilmOrders#query$filmsByTitleBean",
+                "public_.FilmOrders#query$filmsByTitleBeans", "public_.FilmOrders#query$filmsByTitlePrefix",
+                "public_.FilmOrders#query$filmsConnection", "public_.FilmOrders#query$filmsConnectionByOptionalIds",
+                "public_.FilmOrders#query$filmsConnectionByRequiredIds",
+                "public_.FilmOrders#query$filmsConnectionDesc", "public_.FilmOrders#query$filmsFaceted",
+                "public_.FilmOrders#query$filmsOfLanguageIds", "public_.FilmOrders#query$filmsOfLanguageIdsFilter",
+                "public_.FilmOrders#query$filmsOfLanguageIdsWithOriginal",
+                "public_.FilmOrders#query$filmsOfPickedLanguageIds", "public_.FilmOrders#query$filmsOrdered",
+                "public_.FilmOrders#query$filmsOrderedByOneKeyConnection",
+                "public_.FilmOrders#query$filmsOrderedConnection", "public_.FilmOrders#query$filmsWithActors",
+                "public_.FilmsForActorOrders#actor$filmCards", "public_.FilmsForActorOrders#actor$filmCardsSplit",
+                "public_.FilmsForActorOrders#actor$films", "public_.FilmsForActorOrders#actor$filmsConnection",
+                "public_.FilmsForActorOrders#actor$filmsConnectionSplit",
+                "public_.FilmsForActorOrders#actor$filmsNested", "public_.FilmsForActorOrders#actor$filmsSplit",
+                "public_.FilmsForActorOrders#actorFilmSort$FILM_ID",
+                "public_.FilmsForActorOrders#actorFilmSort$TITLE", "public_.FilmsForActorOrders#film$castFilms",
+                "public_.FilmsForActorOrders#query$actorFilmsFiltered", "public_.InventoryOrders#film$Length",
+                "public_.InventoryOrders#primaryKey", "public_.JtiAppAccountOrders#primaryKey",
+                "public_.JtiPersonOrders#primaryKey", "public_.KeyedNodeOrders#primaryKey",
+                "public_.LanguageOrders#primaryKey", "public_.LevelIntervalOrders#query$levelIntervals",
+                "public_.MailboxOrders#primaryKey", "public_.PagedAOrders#primaryKey",
+                "public_.PagedAOrders#query$pagedItemsByName", "public_.PagedBOrders#primaryKey",
+                "public_.PagedBOrders#query$pagedItemsByName", "public_.PartyCompanyOrders#primaryKey",
+                "public_.PartyIndividualOrders#primaryKey", "public_.PaymentOrders#primaryKey",
+                "public_.PivotNestingHostOrders#primaryKey", "public_.PresenceDetailOrders#primaryKey",
+                "public_.PresenceHostOrders#primaryKey", "public_.PresenceItemOrders#primaryKey",
+                "public_.ProjectEventOrders#primaryKey", "public_.ProjectNoteOrders#primaryKey",
+                "public_.ProjectOrders#primaryKey", "public_.RecordlessNoteOrders#primaryKey",
+                "public_.RentFilmsInOrderOrders#mutation$rentFilmsInOrder", "public_.RentalOrders#primaryKey",
+                "public_.RoleAssignmentOrders#roleHolder$roles",
+                "public_.RoleAssignmentOrders#roleHolder$rolesByCode", "public_.RoleHolderOrders#query$roleHolders",
+                "public_.SecureNoteOrders#query$secureNotes", "public_.SplitFilterParentOrders#primaryKey",
+                "public_.SplitFilterParentOrders#query$splitFilterParents", "public_.SplitKeyChildOrders#primaryKey",
+                "public_.SplitKeyParentOrders#primaryKey", "public_.SplitParentOrders#query$splitParents",
+                "public_.SplitParentTagOrders#splitParent$tags", "public_.SquadMemberOrders#query$squadMembers",
+                "public_.SquadMemberOrders#squadMemberSort$SQUAD_FOUNDER",
+                "public_.StaffOrders#occupantSort$LAST_NAME", "public_.StaffOrders#occupantSort$OCCUPANT_ID",
+                "public_.StaffOrders#occupantSort$STORE", "public_.StaffOrders#occupantSort$STORE_DESC_THEN_NAME",
+                "public_.StaffOrders#occupantSort$STORE_THEN_NAME_DESC", "public_.StaffOrders#primaryKey",
+                "public_.StaffOrders#query$occupantsByLastName", "public_.StaffOrders#query$occupantsOrdered",
+                "public_.StaffOrders#query$occupantsOrderedConnection", "public_.StorageBinOrders#primaryKey",
+                "public_.StoreOrders#primaryKey", "public_.StoreOrders#query$sessionStores",
+                "public_.StoreOrders#query$stores", "public_.StudyLevelOrders#primaryKey",
+                "public_.StudyLevelOrders#query$studyLevels",
+                "public_.TilgangerForFeidebrukerMedFsFiktivtFnrOrders#query$tilganger",
+                "public_.TilgangerForFeidebrukerMedFsFiktivtFnrOrders#query$tilgangerAdmin",
+                "public_.TilgangerForFeidebrukerMedFsFiktivtFnrOrders#query$tilgangerConnection",
+                "public_.TilgangerForFeidebrukerMedFsFiktivtFnrOrders#query$tilgangerSortert",
+                "public_.TilgangerForFeidebrukerMedFsFiktivtFnrOrders#tilgangSort$ORGANISASJONSKODE",
+                "public_.TilgangerForFeidebrukerMedFsFiktivtFnrOrders#tilgangSort$ROLLEKODE",
+                "public_.ValidityPeriodOrders#primaryKey",
+                "public_.ValidityPeriodOrders#query$validityPeriodsByValidTo",
+                "public_.ValidityPeriodOrders#query$validityPeriodsByValidToDesc",
+                "public_.ValidityPeriodOrders#query$validityPeriodsByValidToDescList",
+                "public_.ValidityPeriodOrders#validityPeriodSort$VALID_TO", "public_.XlatChildOrders#primaryKey",
+                "public_.XlatCompChildOrders#primaryKey", "public_.XlatCompParentOrders#primaryKey",
+                "public_.XlatParentOrders#primaryKey");
+            soft.assertThat(calling).as("the root reads that call their default order's method").containsExactly(
+                "Query.actorsByFilmFilter primaryKey", "Query.actorsByFilmIds primaryKey",
+                "Query.addressesByCountryName primaryKey", "Query.addressesByCustomerIds primaryKey",
+                "Query.addressesByCustomerIdsInferred primaryKey", "Query.allActors primaryKey",
+                "Query.allFanOwners primaryKey", "Query.allIndividuals primaryKey",
+                "Query.citiesByCountryFilter primaryKey", "Query.citiesByCountryName primaryKey",
+                "Query.converterCampusTermByNodeId primaryKey",
+                "Query.converterCampusTerms query$converterCampusTerms",
+                "Query.converterCampusTermsByNodeIds primaryKey", "Query.converterCampuses query$converterCampuses",
+                "Query.converterCampusesByOrgCode query$converterCampusesByOrgCode",
+                "Query.converterCampusesByOrgCodes query$converterCampusesByOrgCodes",
+                "Query.converterIdChangeByNodeId primaryKey", "Query.converterIdChanges query$converterIdChanges",
+                "Query.converterOrgs query$converterOrgs", "Query.customers primaryKey",
+                "Query.customersByAddressDistrict primaryKey", "Query.customersByAddressDistrictActive primaryKey",
+                "Query.customersByAddresses primaryKey", "Query.customersByCityFilter primaryKey",
+                "Query.customersByCityId primaryKey", "Query.customersByConditionDistrict primaryKey",
+                "Query.customersByDistrictBean query$customersByDistrictBean",
+                "Query.customersByMultiFieldFilter primaryKey", "Query.customersByNullableAddressIds primaryKey",
+                "Query.customersByTwoNames query$customersByTwoNames",
+                "Query.customersOfPrincipal query$customersOfPrincipal", "Query.customersSeenByUser primaryKey",
+                "Query.divergedRefChildren query$divergedRefChildren", "Query.divergedRefOrgs query$divergedRefOrgs",
+                "Query.endorsementsByNodeId primaryKey", "Query.filmActorBySingularCompositeNodeId primaryKey",
+                "Query.filmActorsByCompositeNodeIds primaryKey", "Query.filmActorsByNullableNodeIds primaryKey",
+                "Query.filmActorsByPairList primaryKey", "Query.filmActorsByPairs primaryKey",
+                "Query.filmSameRows primaryKey", "Query.films primaryKey",
+                "Query.filmsByBridgedActorFirstName primaryKey", "Query.filmsByCastNames primaryKey",
+                "Query.filmsByEffectiveNullability primaryKey", "Query.filmsByJunctionActorId primaryKey",
+                "Query.filmsByLanguagePairs primaryKey", "Query.filmsByNodeIdArg primaryKey",
+                "Query.filmsByNodeIdArgWithTitleFilter primaryKey", "Query.filmsByNullableNodeIds primaryKey",
+                "Query.filmsByOneOf primaryKey", "Query.filmsByOptionalLanguage query$filmsByOptionalLanguage",
+                "Query.filmsByOptionalLanguages primaryKey",
+                "Query.filmsByOriginalLanguageDescList query$filmsByOriginalLanguageDescList",
+                "Query.filmsByOriginalLanguageList query$filmsByOriginalLanguageList",
+                "Query.filmsByOriginalLanguages primaryKey", "Query.filmsByPlainInput primaryKey",
+                "Query.filmsByRentalRateBounds primaryKey", "Query.filmsByRentalRateRange primaryKey",
+                "Query.filmsByRentalRateRangeDefaulted primaryKey", "Query.filmsByRentalRateRangeExplicit primaryKey",
+                "Query.filmsBySameTableNodeId primaryKey", "Query.filmsBySearchBean query$filmsBySearchBean",
+                "Query.filmsByTitleBean query$filmsByTitleBean", "Query.filmsByTitleBeans query$filmsByTitleBeans",
+                "Query.filmsByTitlePrefix query$filmsByTitlePrefix", "Query.filmsNestedInput primaryKey",
+                "Query.filmsOfLanguageIds query$filmsOfLanguageIds",
+                "Query.filmsOfLanguageIdsFilter query$filmsOfLanguageIdsFilter",
+                "Query.filmsOfLanguageIdsWithOriginal query$filmsOfLanguageIdsWithOriginal",
+                "Query.filmsOfPickedLanguageIds query$filmsOfPickedLanguageIds",
+                "Query.filmsOuterOverrideFilterInput primaryKey", "Query.filmsOuterOverridePlainInput primaryKey",
+                "Query.filmsWithActors query$filmsWithActors", "Query.filmsWithImplicitInput primaryKey",
+                "Query.filmsWithImplicitInputOuterOverride primaryKey",
+                "Query.filmsWithInputFieldCondition primaryKey", "Query.filmsWithInputFieldOverride primaryKey",
+                "Query.filmsWithMultiImplicit primaryKey", "Query.filmsWithNestedImplicit primaryKey",
+                "Query.hostLabelRows primaryKey", "Query.inventoryItemsByIds primaryKey",
+                "Query.levelIntervals query$levelIntervals", "Query.namedCitiesByCountryName primaryKey",
+                "Query.pivotHosts primaryKey", "Query.presenceHosts primaryKey",
+                "Query.projectNotesByPlainFilter primaryKey", "Query.projectNotesByProject primaryKey",
+                "Query.projects primaryKey", "Query.recentComedyFilmsForActor primaryKey",
+                "Query.recentFilmsForActor primaryKey", "Query.recentFilmsForActorInferred primaryKey",
+                "Query.rentalsByInventoryItem primaryKey", "Query.roleHolders query$roleHolders",
+                "Query.secureNotes query$secureNotes", "Query.sessionStores query$sessionStores",
+                "Query.splitFilterParents query$splitFilterParents",
+                "Query.splitFilterParentsByTargetLabel primaryKey", "Query.splitParents query$splitParents",
+                "Query.studyLevels query$studyLevels", "Query.tilganger query$tilganger",
+                "Query.tilgangerAdmin query$tilgangerAdmin",
+                "Query.validityPeriodsByValidToDescList query$validityPeriodsByValidToDescList",
+                "Query.xlatChildByParentId primaryKey", "Query.xlatChildrenByFilter primaryKey",
+                "Query.xlatChildrenByParentIds primaryKey", "Query.xlatCompChildrenByParentIds primaryKey");
         });
     }
 
