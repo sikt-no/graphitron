@@ -2664,6 +2664,8 @@ CREATE TABLE graphitron_ast_mutation_entry (
   table_ref     VARCHAR,
   table_ref_namespace_part VARCHAR,
   table_ref_name_part      VARCHAR,
+  table_ref_namespace_part_upper VARCHAR GENERATED ALWAYS AS (UPPER(table_ref_namespace_part)),
+  table_ref_name_part_upper      VARCHAR GENERATED ALWAYS AS (UPPER(table_ref_name_part)),
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
@@ -2682,6 +2684,8 @@ COMMENT ON COLUMN graphitron_ast_mutation_entry.fail_on_missing IS 'the failOnMi
 COMMENT ON COLUMN graphitron_ast_mutation_entry.table_ref IS 'the table argument as written, or NULL where none was; what an omitted table resolves to is a resolution and not this relation''s business';
 COMMENT ON COLUMN graphitron_ast_mutation_entry.table_ref_namespace_part IS 'the schema half of the written name, or NULL where none was written; split by QualifiedNameGrammar, which only cuts the string';
 COMMENT ON COLUMN graphitron_ast_mutation_entry.table_ref_name_part IS 'the table half of the same';
+COMMENT ON COLUMN graphitron_ast_mutation_entry.table_ref_namespace_part_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against sql_table''s table_schema_upper. Generated, so nothing writes it and nothing can. NULL where the column beside it is, which is an unqualified spelling and is admitted against any schema the graph''s sources carry';
+COMMENT ON COLUMN graphitron_ast_mutation_entry.table_ref_name_part_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against sql_table''s table_name_upper. Generated, so nothing writes it and nothing can. NULL where no table was written. It exists because an authored spelling meets a catalog name here, which is the only reason anything in this schema is folded';
 
 CREATE TABLE graphitron_ast_service_entry (
   graph_name          VARCHAR NOT NULL,
@@ -2713,6 +2717,8 @@ CREATE TABLE graphitron_ast_routine_entry (
   routine_ref   VARCHAR NOT NULL,
   routine_ref_namespace_part VARCHAR,
   routine_ref_name_part      VARCHAR,
+  routine_ref_namespace_part_upper VARCHAR GENERATED ALWAYS AS (UPPER(routine_ref_namespace_part)),
+  routine_ref_name_part_upper      VARCHAR GENERATED ALWAYS AS (UPPER(routine_ref_name_part)),
   argmapping    VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2729,6 +2735,8 @@ COMMENT ON COLUMN graphitron_ast_routine_entry.touched_at IS 'when the reading t
 COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref IS 'the name argument exactly as written, optionally schema-qualified. Nullable although the definition marks it required, because a document that omits it still applied the directive';
 COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_namespace_part IS 'the schema half of the written name, or NULL where none was written; split by QualifiedNameGrammar, which only cuts the string';
 COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_name_part IS 'the routine half of the same';
+COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_namespace_part_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against sql_table''s table_schema_upper, jOOQ modelling a function result as a catalog table. Generated, so nothing writes it and nothing can. NULL where the column beside it is, which is an unqualified spelling and is admitted against any schema the graph''s sources carry';
+COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_name_part_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against sql_table''s table_name_upper. Generated, so nothing writes it and nothing can. It exists because an authored spelling meets a catalog name here, which is the only reason anything in this schema is folded';
 COMMENT ON COLUMN graphitron_ast_routine_entry.argmapping IS 'the argMapping argument, kept as the one string the author typed; what its segments name is a question for the argument-mapping derivation';
 
 CREATE TABLE graphitron_ast_outbox_entry (

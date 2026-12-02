@@ -243,7 +243,8 @@ public final class RuleText {
     public static int fill(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                            List<? extends Field<?>> columns, String gatherer, String stage, String rule,
                            Object... parameters) {
-        return insert(dsl, open(dsl, target, key, columns), columns, gatherer, stage, rule, parameters);
+        String head = "insert into " + open(dsl, target, key, columns) + " (" + quoted(dsl, columns) + ")";
+        return insert(dsl, head, columns, gatherer, stage, rule, parameters);
     }
 
     /**
@@ -259,15 +260,45 @@ public final class RuleText {
                            List<? extends Field<?>> columns, String gatherer, String stage, List<String> rules,
                            List<Object[]> parameters) {
         String staged = open(dsl, target, key, columns);
+        String head = "insert into " + staged + " (" + quoted(dsl, columns) + ")";
         int rows = 0;
         for (int i = 0; i < rules.size(); i++) {
-            rows += insert(dsl, staged, columns, gatherer, stage, rules.get(i), parameters.get(i));
+            rows += insert(dsl, head, columns, gatherer, stage, rules.get(i), parameters.get(i));
         }
         return rows;
     }
 
-    /** Inserts {@code rule}'s rows into the open stage table {@code staged}, checked as {@link #fill} says. */
-    private static int insert(DSLContext dsl, String staged, List<? extends Field<?>> columns, String gatherer,
+    /**
+     * {@link #fill(DSLContext, org.jooq.Table, List, List, String, String, List, List)} where two of
+     * the rules may state one row: each rule's rows are merged into the stage on {@code key} rather
+     * than inserted, so a row a second rule states again is the row the first staged and not a key
+     * collision. A level whose rows several kinds of site state, each kind a rule, is the case: one
+     * name written at two kinds of site is one row. Every rule binds {@code parameters}.
+     *
+     * @return the rows the rules stated, a row two of them state counted once for each
+     * @throws IllegalArgumentException where {@code key} is empty, a stage without one having
+     *         nothing to merge on
+     */
+    public static int fillMerging(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                                  List<? extends Field<?>> columns, String gatherer, String stage,
+                                  List<String> rules, Object... parameters) {
+        if (key.isEmpty()) {
+            throw new IllegalArgumentException("a stage merging " + rules + " needs a key to merge on");
+        }
+        String staged = open(dsl, target, key, columns);
+        String head = "merge into " + staged + " (" + quoted(dsl, columns) + ") key (" + quoted(dsl, key) + ")";
+        int rows = 0;
+        for (String rule : rules) {
+            rows += insert(dsl, head, columns, gatherer, stage, rule, parameters);
+        }
+        return rows;
+    }
+
+    /**
+     * Writes {@code rule}'s rows into an open stage table through {@code head}, the statement's
+     * {@code insert into} or {@code merge into} with its column list, checked as {@link #fill} says.
+     */
+    private static int insert(DSLContext dsl, String head, List<? extends Field<?>> columns, String gatherer,
                               String stage, String rule, Object... parameters) {
         String path = gatherer + "/" + stage + "/" + rule;
         String text = templated(filtered(path, of(gatherer, stage, rule)));
@@ -279,7 +310,7 @@ public final class RuleText {
                 && VERIFIED.add(path + " " + names(columns))) {
             verify(dsl, path, text, columns, values);
         }
-        return dsl.query("insert into " + staged + " (" + quoted(dsl, columns) + ")\n" + text, values).execute();
+        return dsl.query(head + "\n" + text, values).execute();
     }
 
     /**

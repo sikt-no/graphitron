@@ -1,6 +1,6 @@
-# Every table or routine name the graph authors, once per distinct spelling. Seven relations carry a
-# spelling of this shape, one per directive that can name a table, and none of them is the spelling:
-# each is a site, keyed by where the name was written. This relation is the name.
+# Every table or routine name the graph authors, resolved against the catalog once per distinct
+# spelling. Each directive that can name a table is a site keyed by where the name was written, and
+# none of them is the spelling: graphitron_spelled_table is keyed by the name, one row per candidate.
 
 # Two sites, one spelling. @table names film here and a @reference path element names it again
 # below, and the two are one fact and one row: the relation is keyed by the spelling because the
@@ -22,10 +22,10 @@ type Mutation { dropInventory(id: ID!): ID @mutation(typeName: DELETE, table: "i
 
 type Query { films: [Film!]! }
 
-extend schema @assertContains(relation: "graphitron_spelled_reference_entry", rows: """
-  spelling, namespace_part, name_part
-  film,     ,               film
-  language, ,               language
-  Actor,    ,               Actor
-  inventory, ,              inventory
+extend schema @assertContains(relation: "graphitron_spelled_table", rows: """
+  spelling,  table_schema, table_name, candidates
+  film,      public,       film,       1
+  language,  public,       language,   1
+  Actor,     public,       actor,      1
+  inventory, public,       inventory,  1
   """)

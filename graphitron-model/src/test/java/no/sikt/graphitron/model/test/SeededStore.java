@@ -160,10 +160,10 @@ public final class SeededStore {
     /**
      * Fills the relations capture writes beside a site rather than instead of it, from the site
      * rows a case seeded. Stands in for capture's second write, and lives here rather than in the
-     * seed helpers for a reason about when it can run: capture knows a spelling is authored at the
-     * moment it reads the directive, and a fixture only knows which sites exist once the case has
-     * finished seeding, so the transcription has to be late. {@link #derive} is the line every case
-     * already calls at exactly that moment.
+     * seed helpers for a reason about when it can run: capture writes these at the moment it reads
+     * the directive, and a fixture only knows which sites exist once the case has finished seeding,
+     * so the transcription has to be late. {@link #derive} is the line every case already calls at
+     * exactly that moment.
      *
      * <p>Beside rather than instead of is the whole of what selects a relation into this method.
      *
@@ -178,29 +178,6 @@ public final class SeededStore {
      * otherwise leave the first graph's rows behind a stale copy of themselves.
      */
     public static void transcribeSupertypes(DSLContext dsl) {
-        dsl.execute("DELETE FROM graphitron_spelled_reference_entry");
-        dsl.execute("""
-            INSERT INTO graphitron_spelled_reference_entry (graph_name, spelling, namespace_part, name_part)
-            SELECT graph_name, spelling, namespace_part, name_part FROM (
-              SELECT a.graph_name, COALESCE(e.table_ref, a.coordinate) AS spelling,
-                     e.table_ref_namespace_part AS namespace_part,
-                     COALESCE(e.table_ref_name_part, a.coordinate) AS name_part
-                FROM graphql_directive_application a
-                LEFT JOIN graphitron_ast_table_entry e
-                  ON e.graph_name = a.graph_name AND e.source_name = a.source_name
-                 AND e.source_line = a.source_line AND e.source_column = a.source_column
-               WHERE a.directive_name = 'table' AND a.ordinal = 0
-              UNION
-              SELECT a.graph_name, e.table_ref, e.table_ref_namespace_part, e.table_ref_name_part
-                FROM graphql_directive_application a
-                JOIN graphitron_ast_mutation_entry e
-                  ON e.graph_name = a.graph_name AND e.source_name = a.source_name
-                 AND e.source_line = a.source_line AND e.source_column = a.source_column
-               WHERE a.directive_name = 'mutation' AND a.ordinal = 0 AND e.table_ref IS NOT NULL
-              UNION
-              SELECT graph_name, routine_ref, routine_ref_namespace_part, routine_ref_name_part
-                FROM graphitron_ast_routine_entry) spellings
-            """);
         // The connection shape is macro expansion's to write from these rows, so the stage writes it.
         dsl.execute("DELETE FROM graphitron_field_position");
         dsl.execute("DELETE FROM graphitron_connection");
