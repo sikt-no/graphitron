@@ -1,15 +1,15 @@
 -- The key columns of each foreign node id, in the order keyColumns was written: each element
 -- resolved against the bound table by sql_column_spelling, which the binding already required to
--- answer exactly once for every element.
-SELECT f.graph_name,
+-- answer exactly once for every element. Each position once, however many needs land on the bound
+-- table, since the stage table refuses a duplicate key.
+SELECT DISTINCT f.graph_name,
        f.coordinate,
        f.bound,
        e.position,
        c.source_name AS table_source_name,
        c.table_schema,
        c.table_name,
-       c.column_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.column_name
   FROM graphitron_occurrence_foreign_node_id f
   JOIN graphitron_occurrence o
     ON o.graph_name = f.graph_name AND o.coordinate = f.coordinate

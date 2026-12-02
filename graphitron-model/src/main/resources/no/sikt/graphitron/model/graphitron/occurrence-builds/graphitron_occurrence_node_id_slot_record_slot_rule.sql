@@ -13,8 +13,7 @@ SELECT o.graph_name,
        CAST(NULL AS VARCHAR) AS element_class,
        CAST(NULL AS VARCHAR) AS delivery,
        bc.class_source_ref AS type_source_name,
-       bc.class_name_ref AS declared_type,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       bc.class_name_ref AS declared_type
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_occurrence_built_class bc

@@ -13,8 +13,7 @@ SELECT sr.graph_name,
        bc.record_source_name AS column_source_name,
        bc.record_schema AS column_schema,
        bc.record_table AS column_table,
-       c.column_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.column_name
   FROM graphitron_occurrence_node_id_slot_record sr
   JOIN graphitron_occurrence_built_class bc
     ON bc.graph_name = sr.graph_name AND bc.coordinate = sr.parent_coordinate
@@ -27,7 +26,7 @@ SELECT sr.graph_name,
 UNION ALL
 -- A record of the node's own table, with no path from it: the key's own columns.
 SELECT sr.graph_name, sr.coordinate, sr.class_name, n.bound, n.position,
-       bc.record_source_name, bc.record_schema, bc.record_table, n.column_name, CAST(?2 AS TIMESTAMP)
+       bc.record_source_name, bc.record_schema, bc.record_table, n.column_name
   FROM graphitron_occurrence_node_id_slot_record sr
   JOIN graphitron_occurrence_built_class bc
     ON bc.graph_name = sr.graph_name AND bc.coordinate = sr.parent_coordinate

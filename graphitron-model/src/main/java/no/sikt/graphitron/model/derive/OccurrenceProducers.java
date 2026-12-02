@@ -55,15 +55,14 @@ public final class OccurrenceProducers {
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         write(dsl, graph);
-        OccurrenceCallParameters.writeServices(dsl, graph, touchedAt);
+        OccurrenceCallParameters.writeServices(dsl, graph);
         OccurrenceCallParameters.writeWrites(dsl, graph);
-        OccurrenceCallParameters.writeRoutines(dsl, graph, touchedAt);
+        OccurrenceCallParameters.writeRoutines(dsl, graph);
         writeResults(dsl, graph);
         // The classes the service, write and routine calls build their input objects into, ahead of
         // the depth loop, which reads a record's table off them for its fields.
-        OccurrenceBuilds.write(dsl, graph, touchedAt, OccurrenceBuilds.SERVICE);
-        OccurrenceBuilds.sweep(dsl, graph, touchedAt, OccurrenceBuilds.SERVICE);
-        OccurrenceValueSlots.write(dsl, graph, touchedAt, OccurrenceValueSlots.MEMBER, OccurrenceBuilds.SERVICE);
+        OccurrenceBuilds.write(dsl, graph, OccurrenceBuilds.SERVICE);
+        OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.MEMBER, OccurrenceBuilds.SERVICE);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.PRODUCERS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.SERVICE_SHAPES);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.SERVICE_SOURCES);

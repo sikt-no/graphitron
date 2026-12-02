@@ -4,8 +4,7 @@
 SELECT bm.graph_name,
        bm.coordinate,
        bm.bound,
-       'MEMBER' AS kind,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'MEMBER' AS kind
   FROM graphitron_occurrence_binding_member bm
   JOIN graphitron_occurrence o ON o.graph_name = bm.graph_name AND o.coordinate = bm.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

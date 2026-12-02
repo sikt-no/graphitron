@@ -1,4 +1,4 @@
--- Where each member of a class a service, write or routine call builds, ?4, of the kind ?3 takes its
+-- Where each member of a class a service, write or routine call builds, ?3, of the kind ?2 takes its
 -- value: graphitron_occurrence_producer_value_slot_rule's query with the select list cut to the member's
 -- columns, written once the places are, since it references its place.
 WITH place (graph_name, coordinate, slot, kind, stated_by, call_coordinate, call, position, bound,
@@ -13,7 +13,7 @@ WITH place (graph_name, coordinate, slot, kind, stated_by, call_coordinate, call
       ON mp.source_name = cm.method_source_name AND mp.class_name = cm.method_class_name
      AND mp.method_name = cm.method_name AND mp.descriptor = cm.method_descriptor
      AND mp.position = cp.position
-   WHERE cp.graph_name = ?1 AND cp.call_kind = 'SERVICE' AND cp.call_kind = ?4 AND cp.fill = 'ARGUMENT'
+   WHERE cp.graph_name = ?1 AND cp.call_kind = 'SERVICE' AND cp.call_kind = ?3 AND cp.fill = 'ARGUMENT'
      AND mp.parameter_type NOT LIKE '%[]'
   UNION ALL
   SELECT cp.graph_name, cp.landing_coordinate, cp.coordinate || ' ' || cp.call || ' ' || cp.position,
@@ -25,7 +25,7 @@ WITH place (graph_name, coordinate, slot, kind, stated_by, call_coordinate, call
     JOIN sql_routine_parameter sp
       ON sp.source_name = pr.routine_source_name AND sp.table_schema = pr.table_schema
      AND sp.routine_name = pr.routine_name AND sp.position = cp.position
-   WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.call_kind = ?4 AND cp.fill = 'ARGUMENT'
+   WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.call_kind = ?3 AND cp.fill = 'ARGUMENT'
   UNION ALL
   SELECT bm.graph_name, bm.coordinate, bm.bound, 'MEMBER', bm.stated_by, CAST(NULL AS VARCHAR),
          CAST(NULL AS VARCHAR), CAST(NULL AS INT), bm.bound,
@@ -35,7 +35,7 @@ WITH place (graph_name, coordinate, slot, kind, stated_by, call_coordinate, call
       ON ws.source_name = bm.slot_source_name AND ws.class_name = bm.class_name
      AND ws.method_name = bm.slot_method_name AND ws.descriptor = bm.slot_descriptor
      AND ws.position = bm.slot_position
-   WHERE bm.graph_name = ?1 AND bm.stated_by = 'SERVICE' AND bm.stated_by = ?4 AND ws.slot_type NOT LIKE '%[]'
+   WHERE bm.graph_name = ?1 AND bm.stated_by = 'SERVICE' AND bm.stated_by = ?3 AND ws.slot_type NOT LIKE '%[]'
 ),
 arriving (graph_name, coordinate, slot, kind, stated_by, call_coordinate, call, position, bound,
           element_class, takes_many, type_name, is_list, component_class) AS (
@@ -68,10 +68,9 @@ SELECT a.graph_name,
        a.coordinate,
        a.bound,
        a.kind,
-       a.stated_by,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       a.stated_by
   FROM arriving a
- WHERE a.graph_name = ?1 AND a.kind = ?3 AND a.stated_by = ?4
+ WHERE a.graph_name = ?1 AND a.kind = ?2 AND a.stated_by = ?3
    AND (a.component_class IS NOT NULL
     OR EXISTS (SELECT 1 FROM graphitron_type_arrival ar
                 WHERE ar.graph_name = a.graph_name AND ar.type_name = a.type_name

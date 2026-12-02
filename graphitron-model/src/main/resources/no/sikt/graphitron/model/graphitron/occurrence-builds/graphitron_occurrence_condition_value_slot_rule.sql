@@ -11,7 +11,7 @@
 -- class has no place here, and neither has a service's array parameter or a member set through an
 -- array, whose element the code family does not state yet, nor an input object filling a routine's
 -- parameter, which takes none.
--- The stage's share of graphitron_occurrence_value_slot and its subtypes: the places of the kind ?3
+-- The stage's share of graphitron_occurrence_value_slot and its subtypes: the places of the kind ?2
 -- a @condition's call states, its CONDITION rows, whose service and root routine places the
 -- occurrence-producers stage writes from files of its own.
 WITH place (graph_name, coordinate, slot, kind, stated_by, call_coordinate, call, position, bound,
@@ -89,10 +89,9 @@ SELECT a.graph_name,
             WHEN POSITION('.' IN a.element_class) > 0 AND a.element_class NOT LIKE 'java.%'
              AND EXISTS (SELECT 1 FROM graphitron_type_arrival ar
                           WHERE ar.graph_name = a.graph_name AND ar.type_name = a.type_name
-                            AND ar.arrival_kind = 'ANY_NON_JDK') THEN 'ANY_NON_JDK' END AS arrival_kind,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+                            AND ar.arrival_kind = 'ANY_NON_JDK') THEN 'ANY_NON_JDK' END AS arrival_kind
   FROM arriving a
- WHERE a.graph_name = ?1 AND a.kind = ?3 AND a.stated_by = 'CONDITION'
+ WHERE a.graph_name = ?1 AND a.kind = ?2 AND a.stated_by = 'CONDITION'
    AND (a.component_class IS NOT NULL
     OR EXISTS (SELECT 1 FROM graphitron_type_arrival ar
                 WHERE ar.graph_name = a.graph_name AND ar.type_name = a.type_name

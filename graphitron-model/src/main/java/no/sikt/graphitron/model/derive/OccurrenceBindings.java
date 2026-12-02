@@ -43,9 +43,9 @@ public final class OccurrenceBindings {
         // The nesting fields first: a producer beneath one is lifted off the row it reads.
         OccurrenceNestings.write(dsl, graph, touchedAt);
         OccurrenceLifts.write(dsl, graph, touchedAt);
-        OccurrenceNodeIds.write(dsl, graph, touchedAt);
-        OccurrenceForeignNodeIds.write(dsl, graph, touchedAt);
-        OccurrenceNodeIdCarriedColumns.write(dsl, graph, touchedAt);
+        OccurrenceNodeIds.write(dsl, graph);
+        OccurrenceForeignNodeIds.write(dsl, graph);
+        OccurrenceNodeIdCarriedColumns.write(dsl, graph);
         LandingKeyColumns.write(dsl, graph, touchedAt);
         OccurrenceColumns.write(dsl, graph);
         OccurrenceColumnConversions.write(dsl, graph, touchedAt);
@@ -55,9 +55,6 @@ public final class OccurrenceBindings {
         OccurrenceFilterTerms.write(dsl, graph, touchedAt);
         OccurrenceConditions.write(dsl, graph);
         // The lifts need no sweep: their writer clears what this reading did not mark before it writes.
-        OccurrenceNodeIdCarriedColumns.sweep(dsl, graph, touchedAt);
-        OccurrenceNodeIds.sweep(dsl, graph, touchedAt);
-        OccurrenceForeignNodeIds.sweep(dsl, graph, touchedAt);
         LandingKeyColumns.sweep(dsl, graph, touchedAt);
         OccurrenceColumnConversions.sweep(dsl, graph, touchedAt);
         OccurrenceNestings.sweep(dsl, graph, touchedAt);

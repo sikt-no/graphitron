@@ -5,7 +5,6 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.impl.DSL;
 
-import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 
@@ -104,11 +103,11 @@ public final class OccurrenceCallParameters {
      * rule file {@code graphitron_occurrence_call_parameter_rule}, which states the pinned method's
      * fills and the record table each takes.
      */
-    public static void writeServices(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    public static void writeServices(DSLContext dsl, String graph) {
         fills(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_call_parameter_rule");
         pairs(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_call_parameter_pair_rule", "SERVICE");
         bindings(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_binding_parameter_rule", "SERVICE");
-        OccurrenceValueSlots.write(dsl, graph, touchedAt, OccurrenceValueSlots.PARAMETER, "SERVICE");
+        OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.PARAMETER, "SERVICE");
         defects(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_service_parameter_defect_rule");
     }
 
@@ -127,11 +126,11 @@ public final class OccurrenceCallParameters {
      * argMapping entry lands on, or the argument of its own name. A routine pins no method, so its
      * fills are the rule's rows as they stand.
      */
-    public static void writeRoutines(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    public static void writeRoutines(DSLContext dsl, String graph) {
         fills(dsl, graph, "ROUTINE", PRODUCERS, "graphitron_occurrence_routine_parameter_rule");
         pairs(dsl, graph, "ROUTINE", PRODUCERS, "graphitron_occurrence_call_parameter_pair_rule", "ROUTINE");
         bindings(dsl, graph, "ROUTINE", PRODUCERS, "graphitron_occurrence_binding_parameter_rule", "ROUTINE");
-        OccurrenceValueSlots.write(dsl, graph, touchedAt, OccurrenceValueSlots.PARAMETER, "ROUTINE");
+        OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.PARAMETER, "ROUTINE");
         defects(dsl, graph, "ROUTINE", PRODUCERS, "graphitron_occurrence_routine_parameter_defect_rule");
     }
 

@@ -17,8 +17,7 @@ SELECT pr.graph_name,
        CAST(NULL AS VARCHAR) AS element_class,
        CAST(NULL AS VARCHAR) AS delivery,
        CAST(NULL AS VARCHAR) AS type_source_name,
-       CAST(NULL AS VARCHAR) AS declared_type,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS declared_type
   FROM graphitron_join_path_step_parameter_pair pr
   JOIN graphitron_join_path_step_parameter_argument sp
     ON sp.graph_name = pr.graph_name AND sp.coordinate = pr.coordinate AND sp.target_type = pr.target_type

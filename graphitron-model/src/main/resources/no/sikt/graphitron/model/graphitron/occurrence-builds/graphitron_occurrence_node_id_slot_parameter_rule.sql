@@ -8,8 +8,7 @@ SELECT cp.graph_name,
        cp.call,
        cp.position,
        cp.landing_coordinate AS coordinate,
-       'PARAMETER' AS kind,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'PARAMETER' AS kind
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
   JOIN graphitron_occurrence_call_method m
@@ -32,8 +31,7 @@ UNION ALL
 -- A root @routine's parameter, a position of the generated method the routine is called through:
 -- its class is the binding type the catalog states, one value and never a collection, and it names
 -- no declared type the code census decomposes.
-SELECT cp.graph_name, cp.coordinate, cp.call, cp.position, cp.landing_coordinate, 'PARAMETER',
-       CAST(?2 AS TIMESTAMP)
+SELECT cp.graph_name, cp.coordinate, cp.call, cp.position, cp.landing_coordinate, 'PARAMETER'
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
   JOIN graphitron_occurrence_producer_routine pr

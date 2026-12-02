@@ -1,4 +1,4 @@
--- Where each parameter of a @condition's call of the kind ?3 takes its value:
+-- Where each parameter of a @condition's call of the kind ?2 takes its value:
 -- graphitron_occurrence_condition_value_slot_rule's query with the select list cut to the parameter's
 -- columns, written once the places are, since it references its place.
 WITH place (graph_name, coordinate, slot, kind, stated_by, call_coordinate, call, position, bound,
@@ -59,10 +59,9 @@ SELECT a.graph_name,
        a.position,
        a.coordinate,
        a.kind,
-       a.stated_by,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       a.stated_by
   FROM arriving a
- WHERE a.graph_name = ?1 AND a.kind = ?3 AND a.stated_by = 'CONDITION'
+ WHERE a.graph_name = ?1 AND a.kind = ?2 AND a.stated_by = 'CONDITION'
    AND (a.component_class IS NOT NULL
     OR EXISTS (SELECT 1 FROM graphitron_type_arrival ar
                 WHERE ar.graph_name = a.graph_name AND ar.type_name = a.type_name

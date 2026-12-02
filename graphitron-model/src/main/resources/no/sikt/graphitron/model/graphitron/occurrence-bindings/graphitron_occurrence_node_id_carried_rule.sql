@@ -10,8 +10,7 @@ SELECT n.graph_name,
        MIN(sc.from_source_name) AS table_source_name,
        MIN(sc.from_schema) AS table_schema,
        MIN(sc.from_table) AS table_name,
-       MIN(sc.from_column) AS column_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       MIN(sc.from_column) AS column_name
   FROM graphitron_occurrence_node_id n
   JOIN graphitron_join_path_step_column sc
     ON sc.graph_name = n.graph_name AND sc.coordinate = n.coordinate AND sc.position = 0

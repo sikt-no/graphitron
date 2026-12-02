@@ -36,9 +36,8 @@ SELECT o.graph_name,
               WHERE gs.graph_name = ?1 AND st.record_class_fqn <> 'org.jooq.Record'
               GROUP BY gs.graph_name, st.record_class_fqn) rc
     ON rc.graph_name = o.graph_name AND rc.record_class_fqn = COALESCE(w.element_class, w.erased_class)
--- The input fields of the depth ?3 under a class only a condition or expression call builds, whose
--- parent row this reading wrote.
- WHERE o.graph_name = ?1 AND o.depth = ?3 AND pr.stated_by = 'CONDITION' AND pr.touched_at = ?2
+-- The input fields of the depth ?2 under a class only a condition or expression call builds.
+ WHERE o.graph_name = ?1 AND o.depth = ?2 AND pr.stated_by = 'CONDITION'
    AND o.kind = 'INPUT_FIELD' AND pr.record_table IS NULL
    AND NOT EXISTS (SELECT 1 FROM code_write_slot w2
                     WHERE w2.source_name = w.source_name AND w2.class_name = w.class_name

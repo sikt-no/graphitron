@@ -2,8 +2,8 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_VALUE_SLOT;
@@ -16,9 +16,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_VALUE_SLOT_P
  * root routine's from the producers stage's rule files, a {@code @condition}'s from occurrence-builds'
  * own, each written by the stage that writes those places. A {@code PARAMETER} of a service's or
  * a root routine's call is written once that kind's fills are, ahead of the defect rule reading it; a
- * {@code MEMBER} once the member bindings of its kind are. Each write ends by sweeping the places of
- * its kind and call this reading did not mark, their subtype rows by the cascade, so a reader after it
- * sees only this reading's verdicts.
+ * {@code MEMBER} once the member bindings of its kind are. Each write stages the place and its subtype,
+ * the kind and the call kind being the slice each prunes, so a reader after it sees only this
+ * reading's verdicts.
  */
 public final class OccurrenceValueSlots {
 
@@ -33,47 +33,57 @@ public final class OccurrenceValueSlots {
     /** The stage whose folder holds the {@code @condition} calls' places' rule files. */
     private static final String BUILDS = "occurrence-builds";
 
-    /** Writes the places of {@code kind} that {@code statedBy}'s calls state, then sweeps the unmarked. */
-    public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt, String kind, String statedBy) {
-        var s = GRAPHITRON_OCCURRENCE_VALUE_SLOT;
+    /** Stages the places of {@code kind} that {@code statedBy}'s calls state. */
+    public static void write(DSLContext dsl, String graph, String kind, String statedBy) {
         if (OccurrenceBuilds.CONDITION.equals(statedBy)) {
-            writeFromFiles(dsl, BUILDS, "condition", kind, graph, touchedAt, kind);
+            stage(dsl, graph, BUILDS, "condition", kind, statedBy, graph, kind);
         } else {
-            writeFromFiles(dsl, PRODUCERS, "producer", kind, graph, touchedAt, kind, statedBy);
+            stage(dsl, graph, PRODUCERS, "producer", kind, statedBy, graph, kind, statedBy);
         }
-        // A subtype row hangs under its slot by kind and owner, so the slot's sweep takes it too.
-        dsl.deleteFrom(s)
-            .where(s.GRAPH_NAME.eq(graph))
-            .and(s.KIND.eq(kind))
-            .and(s.STATED_BY.eq(statedBy))
-            .and(s.TOUCHED_AT.ne(touchedAt))
-            .execute();
     }
 
     /**
      * The places one kind of call states, from {@code stage}'s rule files named for {@code owner}: the
-     * place, then the subtype of its kind. {@code parameters} bind the graph, the mark, the kind and,
-     * for the producers' files, the call kind.
+     * place and the subtype of its kind each filled, then pruned of the kind's and call kind's slice,
+     * the subtype first, then merged, the place first. A place is pruned on its key, kind and call
+     * kind, which its subtype's key holds it to. {@code parameters} bind the graph, the kind and, for
+     * the producers' files, the call kind.
      */
-    private static void writeFromFiles(DSLContext dsl, String stage, String owner, String kind,
-                                       Object... parameters) {
+    private static void stage(DSLContext dsl, String graph, String stage, String owner, String kind,
+                              String statedBy, Object... parameters) {
         String prefix = "graphitron_occurrence_" + owner + "_value_slot";
         var s = GRAPHITRON_OCCURRENCE_VALUE_SLOT;
-        RuleText.write(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT),
-            List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT, s.KIND, s.STATED_BY, s.ELEMENT_CLASS, s.TAKES_MANY,
-                s.ARRIVES_MANY, s.ARRIVAL_KIND, s.TOUCHED_AT),
-            "graphitron", stage, prefix + "_rule", parameters);
+        var slotKey = List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT);
+        var slotIdentity = List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT, s.KIND, s.STATED_BY);
+        var slotColumns = List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT, s.KIND, s.STATED_BY, s.ELEMENT_CLASS,
+            s.TAKES_MANY, s.ARRIVES_MANY, s.ARRIVAL_KIND);
+        RuleText.fill(dsl, s, slotKey, slotColumns, "graphitron", stage, prefix + "_rule", parameters);
         if (PARAMETER.equals(kind)) {
             var p = GRAPHITRON_OCCURRENCE_VALUE_SLOT_PARAMETER;
-            RuleText.write(dsl, p, List.of(p.GRAPH_NAME, p.CALL_COORDINATE, p.CALL, p.POSITION),
-                List.of(p.GRAPH_NAME, p.CALL_COORDINATE, p.CALL, p.POSITION, p.COORDINATE, p.KIND, p.STATED_BY,
-                    p.TOUCHED_AT),
-                "graphitron", stage, prefix + "_parameter_rule", parameters);
+            var key = List.of(p.GRAPH_NAME, p.CALL_COORDINATE, p.CALL, p.POSITION);
+            var columns = List.of(p.GRAPH_NAME, p.CALL_COORDINATE, p.CALL, p.POSITION, p.COORDINATE, p.KIND,
+                p.STATED_BY);
+            RuleText.fill(dsl, p, key, columns, "graphitron", stage, prefix + "_parameter_rule", parameters);
+            RuleText.prune(dsl, p, key, p.STATED_BY.eq(statedBy), graph);
+            pruneAndMerge(dsl, graph, kind, statedBy, slotKey, slotIdentity, slotColumns);
+            RuleText.merge(dsl, p, key, key, columns, graph);
         } else {
             var m = GRAPHITRON_OCCURRENCE_VALUE_SLOT_MEMBER;
-            RuleText.write(dsl, m, List.of(m.GRAPH_NAME, m.COORDINATE, m.BOUND),
-                List.of(m.GRAPH_NAME, m.COORDINATE, m.BOUND, m.KIND, m.STATED_BY, m.TOUCHED_AT),
-                "graphitron", stage, prefix + "_member_rule", parameters);
+            var key = List.of(m.GRAPH_NAME, m.COORDINATE, m.BOUND);
+            var columns = List.of(m.GRAPH_NAME, m.COORDINATE, m.BOUND, m.KIND, m.STATED_BY);
+            RuleText.fill(dsl, m, key, columns, "graphitron", stage, prefix + "_member_rule", parameters);
+            RuleText.prune(dsl, m, key, m.STATED_BY.eq(statedBy), graph);
+            pruneAndMerge(dsl, graph, kind, statedBy, slotKey, slotIdentity, slotColumns);
+            RuleText.merge(dsl, m, key, key, columns, graph);
         }
+    }
+
+    /** Prunes the places of {@code kind} {@code statedBy} states, then merges the staged ones. */
+    private static void pruneAndMerge(DSLContext dsl, String graph, String kind, String statedBy,
+                                      List<? extends Field<?>> key, List<? extends Field<?>> identity,
+                                      List<? extends Field<?>> columns) {
+        var s = GRAPHITRON_OCCURRENCE_VALUE_SLOT;
+        RuleText.prune(dsl, s, identity, s.KIND.eq(kind).and(s.STATED_BY.eq(statedBy)), graph);
+        RuleText.merge(dsl, s, key, identity, columns, graph);
     }
 }

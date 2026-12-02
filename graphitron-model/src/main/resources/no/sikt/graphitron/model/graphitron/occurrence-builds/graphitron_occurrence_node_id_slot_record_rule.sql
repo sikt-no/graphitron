@@ -6,8 +6,7 @@ SELECT o.graph_name,
        o.coordinate,
        bc.class_name,
        bc.coordinate AS parent_coordinate,
-       'RECORD' AS kind,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'RECORD' AS kind
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_occurrence_built_class bc

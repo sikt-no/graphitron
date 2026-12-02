@@ -1,4 +1,4 @@
--- The key columns of each node id decision of this reading: the decided node's, at each position of
+-- The key columns of each node id decision: the decided node's, at each position of
 -- its key; the NODE_ID binding they hang under is derived from them once staged.
 SELECT t.graph_name,
        t.coordinate,
@@ -14,4 +14,4 @@ SELECT t.graph_name,
   FROM graphitron_occurrence_node_id_type t
   JOIN graphitron_node_keycolumn k
     ON k.graph_name = t.graph_name AND k.type_name = t.node_type_name
- WHERE t.graph_name = ?1 AND t.touched_at = ?2
+ WHERE t.graph_name = ?1

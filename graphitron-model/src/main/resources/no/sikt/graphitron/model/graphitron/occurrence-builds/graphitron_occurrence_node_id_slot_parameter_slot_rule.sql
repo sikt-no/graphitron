@@ -13,8 +13,7 @@ SELECT cp.graph_name,
        mp.element_class,
        mp.delivery,
        mp.source_name AS type_source_name,
-       mp.parameter_type AS declared_type,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       mp.parameter_type AS declared_type
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
   JOIN graphitron_occurrence_call_method m
@@ -39,7 +38,7 @@ UNION ALL
 -- no declared type the code census decomposes.
 SELECT cp.graph_name, cp.landing_coordinate, cp.coordinate || ' ' || cp.call || ' ' || cp.position,
        'PARAMETER', COALESCE(a.list_depth, f.list_depth), rp.binding_type, CAST(NULL AS VARCHAR),
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
   JOIN graphitron_occurrence_producer_routine pr

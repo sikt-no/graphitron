@@ -12,8 +12,7 @@ SELECT bm.graph_name,
        w.element_class,
        w.delivery,
        w.source_name AS type_source_name,
-       w.slot_type AS declared_type,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       w.slot_type AS declared_type
   FROM graphitron_occurrence_binding_member bm
   JOIN graphitron_occurrence o ON o.graph_name = bm.graph_name AND o.coordinate = bm.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

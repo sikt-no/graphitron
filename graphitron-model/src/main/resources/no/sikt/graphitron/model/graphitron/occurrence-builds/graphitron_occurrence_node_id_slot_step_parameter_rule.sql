@@ -12,8 +12,7 @@ SELECT pr.graph_name,
        sp.position,
        sp.parameter_position,
        sp.argument_coordinate AS coordinate,
-       'STEP_PARAMETER' AS kind,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'STEP_PARAMETER' AS kind
   FROM graphitron_join_path_step_parameter_pair pr
   JOIN graphitron_join_path_step_parameter_argument sp
     ON sp.graph_name = pr.graph_name AND sp.coordinate = pr.coordinate AND sp.target_type = pr.target_type

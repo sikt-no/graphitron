@@ -9747,7 +9747,6 @@ CREATE TABLE graphitron_occurrence_built_class (
   member_names     VARCHAR   NOT NULL,
   built_at         VARCHAR   NOT NULL,
   constructible    BOOLEAN   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   class_source_ref VARCHAR,
   class_name_ref   VARCHAR,
   record_source_name VARCHAR,
@@ -9784,7 +9783,6 @@ COMMENT ON COLUMN graphitron_occurrence_built_class.record_source_name IS 'the c
 COMMENT ON COLUMN graphitron_occurrence_built_class.record_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_built_class.record_table IS 'the table the class is the generated record of, its fields then writing that table''s columns rather than filling members; null for a bean. Decided here once for every reader';
 COMMENT ON COLUMN graphitron_occurrence_built_class.stated_by IS 'which stage states the row: SERVICE where a service, write or routine call reaches the occurrence with the class, written by occurrence-producers ahead of the depth loop from those calls alone, so a record''s fields find their table there; CONDITION where a condition or expression call does and no SERVICE row states the class, written by occurrence-builds, which holds those calls. A class a service and a condition both take is SERVICE''s, its members named as the service names them';
-COMMENT ON COLUMN graphitron_occurrence_built_class.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 COMMENT ON COLUMN graphitron_occurrence_built_class.class_source_ref IS 'the classpath entry half of the class''s code_class key, nullable so the class''s removal sets the reference null rather than cascading; null where none of the graph''s entries declares the class';
 COMMENT ON COLUMN graphitron_occurrence_built_class.class_name_ref IS 'the name half of the class''s key, equal to class_name while the class stands';
 
@@ -9865,7 +9863,6 @@ CREATE TABLE graphitron_occurrence_node_id_type (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -9886,7 +9883,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_type.node_type_name IS 'the node
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_source_name IS 'the catalog source of the node''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_schema IS 'the node table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_node_id_type.table_name IS 'the node''s own table, graphitron_tabletype''s for the node type';
-COMMENT ON COLUMN graphitron_occurrence_node_id_type.touched_at IS 'the reading that last wrote this row; the binding and key column rules read this reading''s rows alone, and the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_node_id (
   graph_name        VARCHAR   NOT NULL,
@@ -9940,7 +9936,6 @@ CREATE TABLE graphitron_occurrence_node_id_carried (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound, position),
   FOREIGN KEY (graph_name, coordinate, bound, position)
     REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE
@@ -9989,7 +9984,6 @@ CREATE TABLE graphitron_occurrence_foreign_node_id_column (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound, position),
   FOREIGN KEY (graph_name, coordinate, bound)
     REFERENCES graphitron_occurrence_foreign_node_id (graph_name, coordinate, bound) ON DELETE CASCADE,
@@ -10006,8 +10000,6 @@ COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.table_source_name
 COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.table_schema IS 'the parent table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.table_name IS 'the parent''s table';
 COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.column_name IS 'the column the keyColumns element at this position resolves to, spelled as the catalog spells it';
-COMMENT ON COLUMN graphitron_occurrence_foreign_node_id_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
-COMMENT ON COLUMN graphitron_occurrence_node_id_carried.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -10601,7 +10593,6 @@ CREATE TABLE graphitron_occurrence_value_slot (
                   AND (takes_many = arrives_many
                        OR stated_by IN ('SERVICE', 'CONDITION') AND arrival_kind = 'UNTYPED'
                           AND element_class = 'java.lang.Object' AND NOT takes_many)),
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, slot),
   -- What each subtype references, so a subtype row can only hang under a slot of its own kind and
   -- owner, the supertype's sweep taking it with the slot.
@@ -10616,14 +10607,13 @@ COMMENT ON TABLE graphitron_occurrence_value_slot IS 'Where a value that is no n
 COMMENT ON COLUMN graphitron_occurrence_value_slot.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.coordinate IS 'the occurrence whose value arrives';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.slot IS 'the place it lands, spelled from the subtype''s own key: a parameter as its call coordinate, call and position, a member as its MEMBER binding''s bound';
-COMMENT ON COLUMN graphitron_occurrence_value_slot.kind IS 'what kind of place, a call''s PARAMETER or a built class''s MEMBER, pinned so a subtype row hangs only under a slot of its own kind';
+COMMENT ON COLUMN graphitron_occurrence_value_slot.kind IS 'what kind of place, a call''s PARAMETER or a built class''s MEMBER, pinned so a subtype row hangs only under a slot of its own kind; the column identifying the slot''s subtype, and with stated_by the slice each writing stage prunes';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.stated_by IS 'the kind of call whose place it is, SERVICE, ROUTINE or CONDITION, as the member binding states it for a member, which says the stage that writes the row';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.element_class IS 'the class one value lands as: the parameter''s once its containers or array are peeled off';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.takes_many IS 'whether the place takes many of that class, a collection or an array';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.arrives_many IS 'whether the value arrives as many: for a parameter, filled once per call, the occurrence''s path reading through a list; for a member, filled once per instance built, a list of the objects above building each in turn, its own input field being one';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.arrival_kind IS 'which arrival answers the class, as graphitron_type_arrival states it: EXACT, the class itself; UNTYPED, java.lang.Object or java.util.Map taking the value whole, or a service''s or a @condition''s Object taking a component; ANY_NON_JDK, a class outside java. an enum is taken as by its constant or an input object built into; COMPONENT, the class of the generated scalar''s component the pair names. NULL where none does';
 COMMENT ON COLUMN graphitron_occurrence_value_slot.fits IS 'whether the value fits: an arrival answers, and the place takes many exactly where the value arrives as many, or it is a service''s or a @condition''s parameter or member taking one Object, which takes a value whole, a list too. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_occurrence_value_slot.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_value_slot_parameter (
   graph_name      VARCHAR   NOT NULL,
@@ -10634,7 +10624,6 @@ CREATE TABLE graphitron_occurrence_value_slot_parameter (
   kind            VARCHAR   NOT NULL,
   stated_by       VARCHAR   NOT NULL,
   slot            VARCHAR GENERATED ALWAYS AS (call_coordinate || ' ' || call || ' ' || position) NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, call_coordinate, call, position),
   FOREIGN KEY (graph_name, coordinate, slot, kind, stated_by)
     REFERENCES graphitron_occurrence_value_slot (graph_name, coordinate, slot, kind, stated_by) ON DELETE CASCADE,
@@ -10653,7 +10642,6 @@ COMMENT ON COLUMN graphitron_occurrence_value_slot_parameter.coordinate IS 'the 
 COMMENT ON COLUMN graphitron_occurrence_value_slot_parameter.kind IS 'always PARAMETER, pinned so the foreign key holds the row to a slot of that kind';
 COMMENT ON COLUMN graphitron_occurrence_value_slot_parameter.stated_by IS 'the call''s kind, SERVICE, ROUTINE or CONDITION, the supertype''s owner, pinned so the foreign key holds the row to a slot that owner wrote';
 COMMENT ON COLUMN graphitron_occurrence_value_slot_parameter.slot IS 'the slot the supertype states, spelled from the parameter. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_occurrence_value_slot_parameter.touched_at IS 'the reading that last wrote this row';
 
 CREATE TABLE graphitron_occurrence_value_slot_member (
   graph_name VARCHAR   NOT NULL,
@@ -10661,7 +10649,6 @@ CREATE TABLE graphitron_occurrence_value_slot_member (
   bound      VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
   stated_by  VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   FOREIGN KEY (graph_name, coordinate, bound, kind, stated_by)
     REFERENCES graphitron_occurrence_value_slot (graph_name, coordinate, slot, kind, stated_by) ON DELETE CASCADE,
@@ -10676,7 +10663,6 @@ COMMENT ON COLUMN graphitron_occurrence_value_slot_member.coordinate IS 'the inp
 COMMENT ON COLUMN graphitron_occurrence_value_slot_member.bound IS 'the member, as its MEMBER binding''s bound spells it, which is the slot';
 COMMENT ON COLUMN graphitron_occurrence_value_slot_member.kind IS 'always MEMBER, pinned so the foreign key holds the row to a slot of that kind';
 COMMENT ON COLUMN graphitron_occurrence_value_slot_member.stated_by IS 'SERVICE or CONDITION, as the member binding states it, the supertype''s owner, pinned so the foreign key holds the row to a slot that owner wrote';
-COMMENT ON COLUMN graphitron_occurrence_value_slot_member.touched_at IS 'the reading that last wrote this row';
 
 
 
@@ -10731,7 +10717,6 @@ CREATE TABLE graphitron_occurrence_node_id_slot (
                           ELSE erased_class END),
   type_source_name VARCHAR,
   declared_type    VARCHAR,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, slot),
   -- What each subtype references, so a subtype row can only hang under a slot of its own kind.
   UNIQUE (graph_name, coordinate, slot, kind),
@@ -10744,8 +10729,8 @@ CREATE TABLE graphitron_occurrence_node_id_slot (
 COMMENT ON TABLE graphitron_occurrence_node_id_slot IS 'Where a node id at an occurrence lands in Java: one row per node id occurrence and place it lands. For example Query.greetings(userId:), written @nodeId(typeName: "Film") on a @service whose method takes String userId, lands on that parameter, at java.lang.String in the SINGLE shape.';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.coordinate IS 'the occurrence carrying the @nodeId, an argument''s or an input field''s';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot.slot IS 'the place, spelled from its subtype''s own key as graphitron_occurrence_binding.bound is: a parameter''s call occurrence, call and position; a member''s bound; a record''s class';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot.kind IS 'PARAMETER, a call parameter taking the id, whole or one key column an argMapping pair projects; MEMBER, the member of the class its input object is built into that the id fills; RECORD, the jOOQ record its parent input object is built into, whose columns take the key. Each kind''s subtype holds the place';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot.slot IS 'the place, spelled from its subtype''s own key as graphitron_occurrence_binding.bound is: a parameter''s call occurrence, call and position; a step parameter''s step, target type, position and parameter position; a member''s bound; a record''s class';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot.kind IS 'PARAMETER, a call parameter taking the id, whole or one key column an argMapping pair projects; STEP_PARAMETER, a routine step''s parameter a written pair binds from the id; MEMBER, the member of the class its input object is built into that the id fills; RECORD, the jOOQ record its parent input object is built into, whose columns take the key. Each kind''s subtype holds the place; the column identifying the slot''s subtype';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.list_depth IS 'the id''s own list depth, as the field or argument the generator works with states it';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.erased_class IS 'the place''s erased class, the record''s own for RECORD and the catalog''s binding type for a @routine''s parameter; null where the census names no class';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.element_class IS 'a collection place''s element class; null otherwise';
@@ -10754,7 +10739,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot.slot_shape IS 'LIST, SINGLE
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.landing_class IS 'the class one decoded value meets: a list''s element where the place is a java.util.List the list id fills, otherwise its erased class. Generated, so nothing writes it';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.type_source_name IS 'the classpath entry declaring the place, the leading half of its declared type''s key in code_type';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot.declared_type IS 'the place''s type as declared, whose element''s type arguments code_type_element_argument states; null for a @routine''s parameter, which the code census does not read';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote, the subtype rows with them';
 
 -- A call parameter a node id lands on, of every call kind: the ARGUMENT fill landing on the id,
 -- whether the parameter takes it whole or one key column a pair projects out of it, which the fill's
@@ -10767,7 +10751,6 @@ CREATE TABLE graphitron_occurrence_node_id_slot_parameter (
   coordinate      VARCHAR   NOT NULL,
   kind            VARCHAR   NOT NULL,
   slot            VARCHAR GENERATED ALWAYS AS (call_coordinate || ' ' || call || ' ' || position) NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, call_coordinate, call, position),
   FOREIGN KEY (graph_name, coordinate, slot, kind)
     REFERENCES graphitron_occurrence_node_id_slot (graph_name, coordinate, slot, kind) ON DELETE CASCADE,
@@ -10784,7 +10767,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot_parameter.position IS 'the 
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_parameter.coordinate IS 'the node id occurrence the fill lands on';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_parameter.kind IS 'always PARAMETER, pinned so the foreign key holds the row to a slot of that kind';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_parameter.slot IS 'the slot the supertype states, spelled from the parameter. Generated, so nothing writes it';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_parameter.touched_at IS 'the reading that last wrote this row';
 
 -- The routine step parameter a node id lands on, through the written pair that binds it.
 CREATE TABLE graphitron_occurrence_node_id_slot_step_parameter (
@@ -10797,7 +10779,6 @@ CREATE TABLE graphitron_occurrence_node_id_slot_step_parameter (
   kind               VARCHAR   NOT NULL,
   slot               VARCHAR GENERATED ALWAYS AS (step_coordinate || ' ' || target_type || ' ' || position
                                                   || ' ' || parameter_position) NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, step_coordinate, target_type, position, parameter_position),
   FOREIGN KEY (graph_name, coordinate, slot, kind)
     REFERENCES graphitron_occurrence_node_id_slot (graph_name, coordinate, slot, kind) ON DELETE CASCADE,
@@ -10816,7 +10797,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot_step_parameter.parameter_po
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_step_parameter.coordinate IS 'the node id occurrence landing there, the slot''s';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_step_parameter.kind IS 'STEP_PARAMETER, pinned so the foreign key holds the row to a slot of that kind';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_step_parameter.slot IS 'the slot, spelled from the step parameter''s key';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_step_parameter.touched_at IS 'the reading that last wrote this row; swept with its slot';
 
 -- The member of a built class a node id fills, its own MEMBER binding.
 CREATE TABLE graphitron_occurrence_node_id_slot_member (
@@ -10824,7 +10804,6 @@ CREATE TABLE graphitron_occurrence_node_id_slot_member (
   coordinate VARCHAR   NOT NULL,
   bound      VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_node_id_slot (graph_name, coordinate, slot, kind) ON DELETE CASCADE,
@@ -10837,7 +10816,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot_member.graph_name IS 'the o
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_member.coordinate IS 'the node id occurrence';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_member.bound IS 'its MEMBER binding''s bound, class and member, which is the slot';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_member.kind IS 'always MEMBER, pinned so the foreign key holds the row to a slot of that kind';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_member.touched_at IS 'the reading that last wrote this row';
 
 -- The jOOQ record a node id's parent input object is built into, whose columns take its key.
 CREATE TABLE graphitron_occurrence_node_id_slot_record (
@@ -10846,7 +10824,6 @@ CREATE TABLE graphitron_occurrence_node_id_slot_record (
   class_name        VARCHAR   NOT NULL,
   parent_coordinate VARCHAR   NOT NULL,
   kind              VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, class_name),
   FOREIGN KEY (graph_name, coordinate, class_name, kind)
     REFERENCES graphitron_occurrence_node_id_slot (graph_name, coordinate, slot, kind) ON DELETE CASCADE,
@@ -10860,7 +10837,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record.coordinate IS 'the n
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record.class_name IS 'the record class, which is the slot';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record.parent_coordinate IS 'the parent input object''s occurrence, the built class''s own';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record.kind IS 'always RECORD, pinned so the foreign key holds the row to a slot of that kind';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record.touched_at IS 'the reading that last wrote this row';
 
 -- The key column a written argMapping pair projects out of a node id into the parameter it fills:
 -- what the parameter receives of the id where it is not the whole key. A fact of the landing, read
@@ -10873,7 +10849,6 @@ CREATE TABLE graphitron_occurrence_node_id_slot_projection (
   coordinate      VARCHAR   NOT NULL,
   bound           VARCHAR   NOT NULL,
   key_position    INT       NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, call_coordinate, call, position, bound),
   FOREIGN KEY (graph_name, call_coordinate, call, position)
     REFERENCES graphitron_occurrence_node_id_slot_parameter (graph_name, call_coordinate, call, position)
@@ -10889,7 +10864,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.position IS 'the
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.coordinate IS 'the node id occurrence projected out of';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.bound IS 'the node table whose key column it takes, as on graphitron_occurrence_node_id';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.key_position IS 'that column''s position in the node''s key';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_projection.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- The column of a built jOOQ record each key position of a node id lands in: one path step from the
 -- record's table to the node's carries it back, or the record is of the node's own table with no
@@ -10904,7 +10878,6 @@ CREATE TABLE graphitron_occurrence_node_id_slot_record_column (
   column_schema      VARCHAR   NOT NULL,
   column_table       VARCHAR   NOT NULL,
   column_name        VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, class_name, bound, key_position),
   FOREIGN KEY (graph_name, coordinate, class_name)
     REFERENCES graphitron_occurrence_node_id_slot_record (graph_name, coordinate, class_name)
@@ -10924,7 +10897,6 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_source
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_schema IS 'the record table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_table IS 'the record''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_name IS 'the record column the key position lands in';
-COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- How a node id lands at each place it is handed to, per node table, where a shape fits.
 CREATE TABLE graphitron_occurrence_node_id_shape (
@@ -16522,7 +16494,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_node_id_type', 'graph-occurrence-binding', 'graphitron',
    'Which node a node id at an occurrence belongs to at one table, and the rule that decided it: one row per occurrence and node table.',
    'For example Film.id, a node''s own id, is Film at public.film by OWN_ID_FIELD, and Query.films(filmId:), a bare @nodeId, is Film at public.film by TARGET_TABLE_NODE_TYPE.',
-   'The decision every node id rule shares, stored once at the binding''s grain rather than repeated on every key position of graphitron_occurrence_node_id: the key columns are a join of it with graphitron_node_keycolumn and the NODE_ID binding is derived from the staged key columns. Not a subtype of graphitron_occurrence_binding, which is written from it and so cannot be referenced before the decision exists. Written by occurrence-bindings ahead of the binding and the key columns from one rule file, merged on its key and swept by its mark.'),
+   'The decision every node id rule shares, stored once at the binding''s grain rather than repeated on every key position of graphitron_occurrence_node_id: the key columns are a join of it with graphitron_node_keycolumn and the NODE_ID binding is derived from the staged key columns. Not a subtype of graphitron_occurrence_binding, which is written from it and so cannot be referenced before the decision exists. Written by occurrence-bindings ahead of the binding and the key columns from one rule file per deciding rule, staged on its key, no two rules deciding the same occurrence and table.'),
   ('graphitron_occurrence_node_id', 'occurrence-node-id-key', 'graphitron',
    'One key column a node id at an occurrence packs or unpacks: one row per occurrence, node table and key position.',
    'For example Film.id packs film_id at public.film under Film, and Query.filmsByNodeIdArg(ids:), written @nodeId(typeName: "Film"), unpacks into the same column.',
@@ -16530,7 +16502,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_node_id_slot', 'occurrence-node-id-slot', 'graphitron',
    'Where a node id at an occurrence lands in Java: one row per node id occurrence and place it lands.',
    'For example Query.greetings(userId:), written @nodeId(typeName: "Film") on a @service whose method takes String userId, lands on that parameter, at java.lang.String in the SINGLE shape.',
-   'What the decode shape and the decode-into-Java defects judge, stated once rather than each reader climbing to the place: the supertype of the three places an id lands, carrying the class and shape every landing is judged on. Keyed by the place spelled from its subtype''s own key, as graphitron_occurrence_binding.bound is, there being no key the three places share (Alf, 2026-11-12).'),
+   'What the decode shape and the decode-into-Java defects judge, stated once rather than each reader climbing to the place: the supertype of the four places an id lands, carrying the class and shape every landing is judged on. Keyed by the place spelled from its subtype''s own key, as graphitron_occurrence_binding.bound is, there being no key the four places share (Alf, 2026-11-12).'),
   ('graphitron_occurrence_node_id_slot_parameter', 'occurrence-node-id-slot-parameter', 'graphitron',
    'The call parameter a node id lands on: one row per parameter an ARGUMENT fill hands a node id.',
    'For example Query.film(id:) lands on the id parameter of FilmLookupService.lookup, and Query.languagesByPrimitive(ref:) on the languageId parameter its pair projects language_id into.',
@@ -17299,7 +17271,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_node_id_carried', 'occurrence-node-id-key', 'graphitron',
    'The column a node id''s key position is carried back to on the table its path departs: one row per node id occurrence, node table and key position whose one foreign-key step pairs it.',
    'For example Query.customersByKey(key.store:), a Store id under a customer list, carries the store key at position 0 back to the customer table''s own foreign-key column.',
-   'The walk keys a lookup, and filters, on the departing table''s own foreign-key columns for a node id of another table''s node; stated once here, so a reader joins the carried column rather than pairing the path''s step columns with the key columns again, and a key position that does not carry back is a missing row a rule can refuse. Read by graphitron_occurrence_lookup_key''s rule. Written by the occurrence-bindings stage after the node ids, marked and swept.'),
+   'The walk keys a lookup, and filters, on the departing table''s own foreign-key columns for a node id of another table''s node; stated once here, so a reader joins the carried column rather than pairing the path''s step columns with the key columns again, and a key position that does not carry back is a missing row a rule can refuse. Read by graphitron_occurrence_lookup_key''s rule. Written by the occurrence-bindings stage after the node ids, staged.'),
   ('graphitron_occurrence_foreign_node_id', 'graph-occurrence-binding', 'graphitron',
    'One field occurrence that encodes another subgraph''s node id: one row per occurrence and the table its row is read from.',
    'For example Inventory.filmId, written @nodeId(typeId: "F", keyColumns: ["film_id"]) on a type over inventory, encodes under typeId F at public.inventory.',

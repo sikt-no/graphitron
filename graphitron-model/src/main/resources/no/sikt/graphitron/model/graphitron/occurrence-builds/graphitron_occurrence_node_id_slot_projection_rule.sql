@@ -9,8 +9,7 @@ SELECT sp.graph_name,
        sp.position,
        sp.coordinate,
        kc.bound,
-       kc.position AS key_position,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       kc.position AS key_position
   FROM graphitron_occurrence_node_id_slot_parameter sp
   JOIN graphitron_occurrence_call_parameter_pair pp
     ON pp.graph_name = sp.graph_name AND pp.coordinate = sp.call_coordinate AND pp.call = sp.call

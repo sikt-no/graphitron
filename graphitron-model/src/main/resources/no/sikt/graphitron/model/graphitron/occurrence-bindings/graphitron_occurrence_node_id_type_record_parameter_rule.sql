@@ -11,8 +11,7 @@ SELECT DISTINCT o.graph_name,
        nt.node_type_name,
        nt.table_source_name,
        nt.table_schema,
-       nt.table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       nt.table_name
   FROM graphitron_binding_claim cl
   JOIN graphitron_occurrence o
     ON o.graph_name = cl.graph_name AND o.element_coordinate = cl.coordinate

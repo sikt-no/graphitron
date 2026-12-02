@@ -9,8 +9,7 @@ SELECT o.graph_name,
        nt.node_type_name,
        nt.table_source_name,
        nt.table_schema,
-       nt.table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       nt.table_name
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_producer_write w
     ON w.graph_name = o.graph_name AND w.coordinate = o.coordinate

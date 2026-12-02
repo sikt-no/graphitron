@@ -10,8 +10,7 @@ SELECT o.graph_name,
        f.type_name AS node_type_name,
        bt.table_source_name,
        bt.table_schema,
-       bt.table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       bt.table_name
   FROM graphitron_occurrence o
   JOIN graphitron_field f
     ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
