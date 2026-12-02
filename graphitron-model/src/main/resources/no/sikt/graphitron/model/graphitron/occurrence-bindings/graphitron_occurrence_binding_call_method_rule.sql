@@ -1,4 +1,4 @@
--- The method each @condition or @externalField call of the kind ?3 makes, the candidate it pinned:
+-- The method each @condition or @externalField call of the kind ?2 makes, the candidate it pinned:
 -- the stage's own share of graphitron_occurrence_call_method, whose service calls the
 -- occurrence-producers stage writes from a rule file of its own, pinned the same way.
 -- A call with one candidate pins it, filled or not, so a parameter nothing fills is that method's
@@ -10,10 +10,9 @@ SELECT c.graph_name,
        c.method_source_name,
        c.method_class_name,
        c.method_name,
-       c.method_descriptor,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.method_descriptor
   FROM graphitron_occurrence_call_candidate c
- WHERE c.graph_name = ?1 AND c.call_kind = ?3
+ WHERE c.graph_name = ?1 AND c.call_kind = ?2
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_candidate o
                     WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate
                       AND o.call = c.call AND o.method_descriptor <> c.method_descriptor)
@@ -26,10 +25,9 @@ SELECT c.graph_name,
        c.method_source_name,
        c.method_class_name,
        c.method_name,
-       c.method_descriptor,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.method_descriptor
   FROM graphitron_occurrence_call_candidate c
- WHERE c.graph_name = ?1 AND c.call_kind = ?3
+ WHERE c.graph_name = ?1 AND c.call_kind = ?2
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_candidate o
                 WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate
                   AND o.call = c.call AND o.method_descriptor <> c.method_descriptor)

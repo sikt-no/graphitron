@@ -36,7 +36,6 @@ SELECT k.graph_name,
                     AND (b.argument_ordinal, b.facet_ordinal) < (k.argument_ordinal, k.facet_ordinal)) AS INT) AS position,
        k.filter_argument_name,
        k.filter_coordinate,
-       k.facet_type_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       k.facet_type_name
   FROM kept k
  WHERE k.graph_name = ?1

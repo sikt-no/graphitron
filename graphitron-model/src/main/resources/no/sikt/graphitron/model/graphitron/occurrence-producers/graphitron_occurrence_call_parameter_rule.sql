@@ -22,8 +22,7 @@ SELECT f.graph_name,
        rt.table_schema AS record_schema_ref,
        rt.table_name AS record_table_ref,
        mp.extraction,
-       COALESCE(mp.element_class, mp.erased_class, mp.parameter_type) AS value_class,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       COALESCE(mp.element_class, mp.erased_class, mp.parameter_type) AS value_class
   FROM graphitron_occurrence_call_candidate_fill f
   JOIN graphitron_occurrence_call_method m
     ON m.graph_name = f.graph_name AND m.coordinate = f.coordinate AND m.call = f.call

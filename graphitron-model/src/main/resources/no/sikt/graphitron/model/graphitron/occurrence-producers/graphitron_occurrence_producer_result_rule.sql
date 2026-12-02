@@ -76,8 +76,7 @@ SELECT r.graph_name,
        r.table_schema,
        r.table_name,
        oc.source_name AS class_source_ref,
-       oc.class_name AS class_name_ref,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       oc.class_name AS class_name_ref
   FROM (SELECT s.graph_name, s.coordinate, s.shape,
                CASE WHEN s.shape IN ('SCALAR', 'CONNECTION') THEN CAST(NULL AS VARCHAR)
                     WHEN s.kind = 'SERVICE' THEN s.element_class

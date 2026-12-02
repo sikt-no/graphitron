@@ -21,8 +21,7 @@ SELECT c.graph_name,
        c.position,
        c.parameter_name,
        CASE WHEN pr.bound_to = '$session' THEN 'SESSION' ELSE 'SESSION_MEMBER' END AS fill,
-       CASE WHEN pr.bound_to = '$session' THEN pr.bound_to ELSE SUBSTRING(pr.bound_to, 10) END AS fill_value,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       CASE WHEN pr.bound_to = '$session' THEN pr.bound_to ELSE SUBSTRING(pr.bound_to, 10) END AS fill_value
   FROM call_parameter c
   JOIN graphitron_argmapping_pair pr
     ON pr.graph_name = c.graph_name AND pr.coordinate = c.element_coordinate
@@ -41,8 +40,7 @@ SELECT c.graph_name,
        c.position,
        c.parameter_name,
        'ARGUMENT',
-       l.landing_coordinate,
-       CAST(?2 AS TIMESTAMP)
+       l.landing_coordinate
   FROM call_parameter c
   JOIN graphitron_argmapping_landing l
     ON l.graph_name = c.graph_name AND l.coordinate = c.element_coordinate
@@ -61,8 +59,7 @@ SELECT c.graph_name,
        c.position,
        c.parameter_name,
        'CONTEXT_KEY',
-       k.context_key,
-       CAST(?2 AS TIMESTAMP)
+       k.context_key
   FROM call_parameter c
   JOIN graphitron_call_context_key k
     ON k.graph_name = c.graph_name AND k.coordinate = c.element_coordinate

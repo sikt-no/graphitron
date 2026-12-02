@@ -12,8 +12,7 @@ SELECT w.graph_name,
        w.fill,
        w.landing_coordinate,
        w.context_key,
-       w.session_member,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       w.session_member
   FROM graphitron_occurrence_call_parameter_written w
  WHERE w.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_written o
                     WHERE o.graph_name = w.graph_name AND o.coordinate = w.coordinate
@@ -41,8 +40,7 @@ SELECT s.graph_name,
             ELSE 'SOURCE' END,
        CASE WHEN p.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION') THEN a.coordinate END,
        CAST(NULL AS VARCHAR),
-       CAST(NULL AS VARCHAR),
-       CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_candidate s
   JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
   JOIN code_method_parameter p
@@ -88,8 +86,7 @@ SELECT c.graph_name,
        'ARGUMENT',
        c.argument_coordinate,
        CAST(NULL AS VARCHAR),
-       CAST(NULL AS VARCHAR),
-       CAST(?2 AS TIMESTAMP)
+       CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_parameter_candidate c
  WHERE c.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_candidate o
                     WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate

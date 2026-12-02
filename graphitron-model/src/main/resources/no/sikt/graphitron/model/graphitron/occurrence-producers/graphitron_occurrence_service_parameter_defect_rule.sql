@@ -13,8 +13,7 @@ SELECT DISTINCT vp.graph_name,
        cp.call_kind,
        cp.position,
        cp.parameter_name,
-       'PARAMETER_MISMATCH' AS code,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'PARAMETER_MISMATCH' AS code
   FROM graphitron_occurrence_value_slot_parameter vp
   JOIN graphitron_occurrence_value_slot vs
     ON vs.graph_name = vp.graph_name AND vs.coordinate = vp.coordinate AND vs.slot = vp.slot
@@ -34,8 +33,7 @@ SELECT DISTINCT cp.graph_name,
        cp.call_kind,
        cp.position,
        cp.parameter_name,
-       'PARAMETER_MISMATCH',
-       CAST(?2 AS TIMESTAMP)
+       'PARAMETER_MISMATCH'
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence_call_method cm
     ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call
@@ -60,8 +58,7 @@ SELECT DISTINCT w.graph_name,
        ps.call_kind,
        w.position,
        w.parameter_name,
-       'PARAMETER_FILLED_TWICE',
-       CAST(?2 AS TIMESTAMP)
+       'PARAMETER_FILLED_TWICE'
   FROM graphitron_occurrence_call_parameter_written w
   JOIN graphitron_occurrence_call_method ps
     ON ps.graph_name = w.graph_name AND ps.coordinate = w.coordinate AND ps.call = w.call
@@ -81,8 +78,7 @@ SELECT DISTINCT c.graph_name,
        ps.call_kind,
        c.position,
        c.parameter_name,
-       'PARAMETER_AMBIGUOUS',
-       CAST(?2 AS TIMESTAMP)
+       'PARAMETER_AMBIGUOUS'
   FROM graphitron_occurrence_call_parameter_candidate c
   JOIN graphitron_occurrence_call_method ps
     ON ps.graph_name = c.graph_name AND ps.coordinate = c.coordinate AND ps.call = c.call
@@ -103,8 +99,7 @@ SELECT s.graph_name,
        s.call_kind,
        p.position,
        p.parameter_name,
-       CASE WHEN p.parameter_name IS NULL THEN 'PARAMETER_NAMES_MISSING' ELSE 'PARAMETER_UNFILLED' END,
-       CAST(?2 AS TIMESTAMP)
+       CASE WHEN p.parameter_name IS NULL THEN 'PARAMETER_NAMES_MISSING' ELSE 'PARAMETER_UNFILLED' END
   FROM graphitron_occurrence_call_method s
   JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
    AND s.call_kind = 'SERVICE'

@@ -66,8 +66,7 @@ SELECT p.graph_name,
        p.method_descriptor,
        p.position,
        p.parameter_name,
-       a.coordinate AS argument_coordinate,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       a.coordinate AS argument_coordinate
   FROM open_parameter p
   JOIN open_argument a ON a.graph_name = p.graph_name AND a.call_coordinate = p.coordinate
    AND a.call = p.call AND a.method_source_name = p.method_source_name

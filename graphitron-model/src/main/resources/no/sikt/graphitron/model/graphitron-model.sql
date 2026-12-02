@@ -10236,7 +10236,6 @@ CREATE TABLE graphitron_occurrence_producer (
   coordinate VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
   start      VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   -- What each subtype references, so a subtype row can only hang under a producer of its own kind.
   UNIQUE (graph_name, coordinate, kind),
@@ -10251,7 +10250,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer.graph_name IS 'the owning graph
 COMMENT ON COLUMN graphitron_occurrence_producer.coordinate IS 'the producing occurrence, at its nested coordinate, the whole key: a field of a nested type produces once per place it is reached';
 COMMENT ON COLUMN graphitron_occurrence_producer.kind IS 'what it runs, in graphitron_producer''s vocabulary: SELECT, LOOKUP, COUNT, FACETS, a write, ROUTINE or SERVICE';
 COMMENT ON COLUMN graphitron_occurrence_producer.start IS 'ROOT for an occurrence on a root type, which has no source and executes from nothing; CHILD for one that starts its own query from what its parent produced';
-COMMENT ON COLUMN graphitron_occurrence_producer.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -10268,7 +10266,6 @@ CREATE TABLE graphitron_occurrence_call_candidate (
   application_coordinate VARCHAR NOT NULL,
   application_directive  VARCHAR NOT NULL,
   application_ordinal    INT     NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
                method_descriptor),
   FOREIGN KEY (graph_name, coordinate)
@@ -10296,7 +10293,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_candidate.method_descriptor IS 'the
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_coordinate IS 'the element the directive the call came from is written on: the field for a producer''s call, the field, argument or input field for a @condition''s; with the directive and the ordinal, its graphitron_directive_application';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_directive IS 'the directive the call came from, without the at sign';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_ordinal IS 'which application of it, the repeat at that element numbered from zero';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_call_parameter_written (
   graph_name         VARCHAR   NOT NULL,
@@ -10313,7 +10309,6 @@ CREATE TABLE graphitron_occurrence_call_parameter_written (
   landing_coordinate VARCHAR GENERATED ALWAYS AS (CASE WHEN fill = 'ARGUMENT' THEN fill_value END),
   context_key        VARCHAR GENERATED ALWAYS AS (CASE WHEN fill = 'CONTEXT_KEY' THEN fill_value END),
   session_member     VARCHAR GENERATED ALWAYS AS (CASE WHEN fill = 'SESSION_MEMBER' THEN fill_value END),
-  touched_at         TIMESTAMP NOT NULL,
   -- Keyed by what the fill names as well as where, so two fills an author wrote for one parameter
   -- are two rows, which is the defect.
   PRIMARY KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
@@ -10341,7 +10336,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.fill_value IS 'wh
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.landing_coordinate IS 'on ARGUMENT, the argument or input-field occurrence the pair''s path lands on, read off fill_value';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.context_key IS 'on CONTEXT_KEY, the key the request context carries the value under, read off fill_value';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.session_member IS 'on SESSION_MEMBER, the member of the session handle, read off fill_value';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_call_parameter_candidate (
   graph_name          VARCHAR   NOT NULL,
@@ -10354,7 +10348,6 @@ CREATE TABLE graphitron_occurrence_call_parameter_candidate (
   position            INT       NOT NULL,
   parameter_name      VARCHAR,
   argument_coordinate VARCHAR   NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
                method_descriptor, position, argument_coordinate),
   FOREIGN KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
@@ -10377,7 +10370,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.method_descript
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.position IS 'the open parameter''s position';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.parameter_name IS 'the open parameter''s name, what a message names; NULL where the class was compiled without -parameters';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.argument_coordinate IS 'the argument occurrence it could take, one step below the call; completing the key';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_call_candidate_fill (
   graph_name         VARCHAR   NOT NULL,
@@ -10393,7 +10385,6 @@ CREATE TABLE graphitron_occurrence_call_candidate_fill (
   landing_coordinate VARCHAR,
   context_key        VARCHAR,
   session_member     VARCHAR,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
                method_descriptor, position),
   FOREIGN KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
@@ -10423,7 +10414,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.fill IS 'what suppli
 COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.landing_coordinate IS 'on ARGUMENT, the argument or input-field occurrence taken';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.context_key IS 'on CONTEXT_KEY, the key the request context carries the value under';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.session_member IS 'on SESSION_MEMBER, the member of the session handle';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_call (
   graph_name VARCHAR   NOT NULL,
@@ -10433,7 +10423,6 @@ CREATE TABLE graphitron_occurrence_call (
   application_coordinate VARCHAR NOT NULL,
   application_directive  VARCHAR NOT NULL,
   application_ordinal    INT     NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call),
   -- The directive application the call came from, its provenance, so a defect of the call is
   -- reported where it was written and a call an author no longer writes goes with it.
@@ -10459,7 +10448,6 @@ COMMENT ON COLUMN graphitron_occurrence_call.call_kind IS 'SERVICE, a service pr
 COMMENT ON COLUMN graphitron_occurrence_call.application_coordinate IS 'the element the directive the call came from is written on; with the directive and the ordinal, its graphitron_directive_application, where a defect of the call is reported';
 COMMENT ON COLUMN graphitron_occurrence_call.application_directive IS 'the directive the call came from: service, mutation, routine, condition or externalField';
 COMMENT ON COLUMN graphitron_occurrence_call.application_ordinal IS 'which application of it, a field''s first @routine for a root routine''s call';
-COMMENT ON COLUMN graphitron_occurrence_call.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_call_method (
   graph_name         VARCHAR   NOT NULL,
@@ -10470,7 +10458,6 @@ CREATE TABLE graphitron_occurrence_call_method (
   method_class_name  VARCHAR   NOT NULL,
   method_name        VARCHAR   NOT NULL,
   method_descriptor  VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call),
   FOREIGN KEY (graph_name, coordinate, call, call_kind)
     REFERENCES graphitron_occurrence_call (graph_name, coordinate, call, call_kind) ON DELETE CASCADE,
@@ -10486,7 +10473,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_method.method_source_name IS 'the c
 COMMENT ON COLUMN graphitron_occurrence_call_method.method_class_name IS 'the class declaring the method';
 COMMENT ON COLUMN graphitron_occurrence_call_method.method_name IS 'the method';
 COMMENT ON COLUMN graphitron_occurrence_call_method.method_descriptor IS 'the method''s descriptor, which tells overloads apart';
-COMMENT ON COLUMN graphitron_occurrence_call_method.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_producer_service (
   graph_name              VARCHAR   NOT NULL,
@@ -10499,7 +10485,6 @@ CREATE TABLE graphitron_occurrence_producer_service (
   constructor_descriptor  VARCHAR,
   validates               BOOLEAN   NOT NULL,
   owns_transactions       BOOLEAN   NOT NULL,
-  touched_at              TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate, kind)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate, kind) ON DELETE CASCADE,
@@ -10524,7 +10509,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_service.constructor_class_name 
 COMMENT ON COLUMN graphitron_occurrence_producer_service.constructor_descriptor IS 'the constructor''s descriptor';
 COMMENT ON COLUMN graphitron_occurrence_producer_service.validates IS 'whether the service''s outcome claims validation: a member of its outcome''s errors field is an @error with a VALIDATION handler, so the arguments its call builds are validated before the call. Decided once here, so the emitter''s validation pass, the refusal of a validating service where validation is not generated and the advisory on a column it cannot check read one fact';
 COMMENT ON COLUMN graphitron_occurrence_producer_service.owns_transactions IS 'whether the service owns its transactions: the @service the call came from says transactionControl: SERVICE, and false where it says GRAPHITRON or nothing. Decided once here, so the emitter''s service-controlled wrapper and the timing of the field''s @outbox success messages (graphitron_outbox_message.written_in) read one fact';
-COMMENT ON COLUMN graphitron_occurrence_producer_service.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_call_parameter (
   graph_name         VARCHAR   NOT NULL,
@@ -10540,7 +10524,6 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   record_source_name VARCHAR,
   record_schema      VARCHAR,
   record_table       VARCHAR,
-  touched_at         TIMESTAMP NOT NULL,
   record_source_ref  VARCHAR,
   record_schema_ref  VARCHAR,
   record_table_ref   VARCHAR,
@@ -10565,7 +10548,7 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   CHECK ((context_key IS NOT NULL) = (fill = 'CONTEXT_KEY')),
   CHECK ((session_member IS NOT NULL) = (fill = 'SESSION_MEMBER')),
   -- The table whose jOOQ record the parameter takes, through the fill's own copy of its key: the
-  -- sweep removes the fill the reading no longer finds.
+  -- prune removes the fill the reading no longer states.
   FOREIGN KEY (record_source_ref, record_schema_ref, record_table_ref)
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE SET NULL,
   CHECK (record_table IS NULL OR fill = 'ARGUMENT'),
@@ -10600,7 +10583,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_schema_ref IS 'the
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.extraction IS 'how the argument an ARGUMENT fill takes is coerced into the parameter: ENUM_VALUE_OF where the parameter takes a Java enum and the value is handed Enum.valueOf of its bound name, DIRECT otherwise. Stated once, by the rule the fill is written from: from the method parameter the call pinned (code_method_parameter.extraction), or, for a root routine, where the parameter takes one value of a class the graph read that declares enum constants. occurrence-builds'' binding extraction rule and the enum defect read it here. NULL for every other fill, and for a write''s arguments, which no Java parameter receives';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.value_class IS 'the class the argument is coerced into, beside extraction: the method parameter''s element class where it takes many, else its erased class, else its declared type for a primitive, or a routine parameter''s element class. For example a parameter declared List<Mood> has value_class Mood';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_binding_parameter (
   graph_name      VARCHAR   NOT NULL,
@@ -10649,7 +10631,6 @@ CREATE TABLE graphitron_occurrence_call_parameter_pair (
   owner           VARCHAR   NOT NULL,
   target_kind     VARCHAR   NOT NULL,
   target_name     VARCHAR   NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call, position),
   -- The fill it is the provenance of.
   FOREIGN KEY (graph_name, coordinate, call, position)
@@ -10672,7 +10653,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_pair.ordinal IS 'its appl
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_pair.owner IS 'what the mapping is written under in its application';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_pair.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_pair.target_name IS 'the pair''s left side, the parameter it binds';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_pair.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_value_slot (
   graph_name    VARCHAR   NOT NULL,
@@ -10776,7 +10756,6 @@ CREATE TABLE graphitron_occurrence_call_parameter_defect (
   position       INT       NOT NULL,
   parameter_name VARCHAR,
   code           VARCHAR   NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call, position, code),
   -- The call it judges, of whatever kind, so a defect cannot outlive it.
   FOREIGN KEY (graph_name, coordinate, call, call_kind)
@@ -10795,7 +10774,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.call_kind IS 'the 
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.position IS 'the parameter''s position in the call';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.parameter_name IS 'the parameter''s name, what a message names; NULL where the class was compiled without its names';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.code IS 'PARAMETER_UNFILLED, PARAMETER_AMBIGUOUS, PARAMETER_FILLED_TWICE, PARAMETER_NAMES_MISSING, PARAMETER_MISMATCH, ROUTINE_SOURCE_AT_ROOT, ROUTINE_BOUND_INPUT_FILTERED, ROUTINE_ARGUMENT_PATH_UNSUPPORTED or ROUTINE_ENUM_ARRAY_UNSUPPORTED, completing the key';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.touched_at IS 'the reading that last wrote this row; the stage writing its kind sweeps the rows an older reading wrote';
 
 -- Where a @nodeId's decoded value lands in Java, one row per place: a call parameter taking it, the
 -- member of the class its input object is built into, or the jOOQ record its parent is built into.
@@ -11102,7 +11080,6 @@ CREATE TABLE graphitron_occurrence_producer_routine (
   routine_source_name VARCHAR   NOT NULL,
   table_schema        VARCHAR   NOT NULL,
   routine_name        VARCHAR   NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate, kind)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate, kind) ON DELETE CASCADE,
@@ -11117,7 +11094,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_routine.kind IS 'always ROUTINE
 COMMENT ON COLUMN graphitron_occurrence_producer_routine.routine_source_name IS 'the catalog entry the routine was read from; with the schema and the name a sql_routine key';
 COMMENT ON COLUMN graphitron_occurrence_producer_routine.table_schema IS 'the routine''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_routine.routine_name IS 'the routine';
-COMMENT ON COLUMN graphitron_occurrence_producer_routine.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -11154,7 +11130,6 @@ CREATE TABLE graphitron_occurrence_producer_node (
   coordinate          VARCHAR   NOT NULL,
   kind                VARCHAR   NOT NULL,
   argument_coordinate VARCHAR   NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate, kind)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate, kind) ON DELETE CASCADE,
@@ -11167,7 +11142,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_node.graph_name IS 'the owning 
 COMMENT ON COLUMN graphitron_occurrence_producer_node.coordinate IS 'the node fetcher''s occurrence, the whole key: one decoded argument per fetcher';
 COMMENT ON COLUMN graphitron_occurrence_producer_node.kind IS 'always LOOKUP, pinned so the foreign key holds the row to a lookup producer';
 COMMENT ON COLUMN graphitron_occurrence_producer_node.argument_coordinate IS 'the decoded argument''s occurrence, a child of the fetcher''s';
-COMMENT ON COLUMN graphitron_occurrence_producer_node.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_producer_write (
   graph_name        VARCHAR   NOT NULL,
@@ -11178,7 +11152,6 @@ CREATE TABLE graphitron_occurrence_producer_write (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate, kind)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate, kind) ON DELETE CASCADE,
@@ -11198,7 +11171,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_write.hands IS 'ONE or MANY row
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_source_name IS 'the catalog entry of the table it writes; with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_write.table_name IS 'the table it writes';
-COMMENT ON COLUMN graphitron_occurrence_producer_write.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -11873,7 +11845,6 @@ CREATE TABLE graphitron_occurrence_producer_result (
   table_source_name VARCHAR,
   table_schema      VARCHAR,
   table_name        VARCHAR,
-  touched_at        TIMESTAMP NOT NULL,
   class_source_ref  VARCHAR,
   class_name_ref    VARCHAR,
   PRIMARY KEY (graph_name, coordinate),
@@ -11900,7 +11871,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_result.class_name IS 'the class
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_source_name IS 'for records, the catalog entry of the table they are rows of, with the schema and the name a sql_table key; NULL for records of several tables or of none named. Whether they are lifted, re-read by their keys, is graphitron_occurrence_lift''s';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.table_name IS 'that table, where the producer''s children''s source starts';
-COMMENT ON COLUMN graphitron_occurrence_producer_result.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.class_source_ref IS 'the classpath entry half of the class''s code_class key, the first of the graph''s own entries by name where two declare it, so a reader joins the class''s members on their key; nullable so the class''s removal sets the reference null rather than cascading; null where none of the graph''s entries declares the class';
 COMMENT ON COLUMN graphitron_occurrence_producer_result.class_name_ref IS 'the name half of the class''s key, equal to class_name while the class stands';
 
@@ -11936,7 +11906,6 @@ CREATE TABLE graphitron_occurrence_producer_connection (
   connection_type_name VARCHAR   NOT NULL,
   counts               BOOLEAN   NOT NULL,
   faceted              BOOLEAN   NOT NULL,
-  touched_at           TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   -- The producer's result, of which this is the CONNECTION subtype, held to that shape by the
   -- supertype's own key with the shape.
@@ -11954,7 +11923,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_connection.shape IS 'always CON
 COMMENT ON COLUMN graphitron_occurrence_producer_connection.connection_type_name IS 'the connection type the occurrence''s declared field returns, graphitron_field_target''s wrapper, which names the class util.Connections holds for it: the shape the occurrence fills';
 COMMENT ON COLUMN graphitron_occurrence_producer_connection.counts IS 'whether the occurrence fills a count: an occurrence under it is of a field whose fetcher is a COUNT producer, counting the occurrence''s own statement';
 COMMENT ON COLUMN graphitron_occurrence_producer_connection.faceted IS 'whether the occurrence fills facets: an occurrence under it is of a field whose fetcher is a FACETS producer, bucketing the occurrence''s own statement by the facets graphitron_occurrence_producer_facet lists for it';
-COMMENT ON COLUMN graphitron_occurrence_producer_connection.touched_at IS 'the reading that last wrote this row; the stage rewrites the graph''s rows each reading, after the results they subtype';
 
 CREATE TABLE graphitron_occurrence_producer_facet (
   graph_name           VARCHAR   NOT NULL,
@@ -11964,7 +11932,6 @@ CREATE TABLE graphitron_occurrence_producer_facet (
   filter_argument_name VARCHAR   NOT NULL,
   filter_coordinate    VARCHAR   NOT NULL,
   facet_type_name      VARCHAR   NOT NULL,
-  touched_at           TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, facet_name),
   -- One facet per place in the occurrence's facets.
   UNIQUE (graph_name, coordinate, position),
@@ -11986,7 +11953,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_facet.position IS 'the facet''s
 COMMENT ON COLUMN graphitron_occurrence_producer_facet.filter_argument_name IS 'the occurrence''s argument the facet''s filter value rides in, the producer''s own and not part of the shape it fills';
 COMMENT ON COLUMN graphitron_occurrence_producer_facet.filter_coordinate IS 'the input field occurrence the facet''s filter value arrives through, such as Query.films(filter.rating:)';
 COMMENT ON COLUMN graphitron_occurrence_producer_facet.facet_type_name IS 'the input object type declaring the @asFacet field; with facet_name, graphitron_facet_binding''s key, which states the column, the value type and its nullability';
-COMMENT ON COLUMN graphitron_occurrence_producer_facet.touched_at IS 'the reading that last wrote this row; the stage rewrites the graph''s rows each reading, after the connections they hang under';
 
 -- The table an occurrence's rows or value land on, stated ahead of the routes that read it; the
 -- occurrence-bindings stage writes it from graphitron_occurrence_binding_table_rule.
@@ -12042,7 +12008,6 @@ CREATE TABLE graphitron_occurrence_producer_empty (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
   empty      VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_producer_result (graph_name, coordinate) ON DELETE CASCADE,
@@ -12052,7 +12017,6 @@ COMMENT ON TABLE graphitron_occurrence_producer_empty IS 'The empty answer a pro
 COMMENT ON COLUMN graphitron_occurrence_producer_empty.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_producer_empty.coordinate IS 'the service or root lookup producer''s occurrence; with the graph, the grain';
 COMMENT ON COLUMN graphitron_occurrence_producer_empty.empty IS 'the collection it answers empty: LIST, a list of table-bound records or a method returning a List, a Collection or an Iterable; SET, a method returning a Set; RESULT, a method returning a jOOQ Result, built empty over the record''s table';
-COMMENT ON COLUMN graphitron_occurrence_producer_empty.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 
 -- The connection each producer of a graph whose ConnectionKey has a part runs on, a tenant column or an
 -- accepting type's vouched-for fields, and the parts of its key.
@@ -16599,7 +16563,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_connection', 'graph-occurrence', 'graphitron',
    'A producer whose result is a connection, the connection type it builds and whether it fills that type''s count and facets, each produced from this occurrence''s own facts: one row per connection-producing occurrence.',
    'For example Query.films returning FilmsConnection, which declares totalCount, counts and carries no facets, and a nested type''s connection field has a row per place it is reached.',
-   'A connection type''s shape, its class and the positions it fills, is a fact of the type; what fills a connection''s totalCount and facets is a fact of the producing occurrence, since two fields returning one connection type can take different arguments and so run different count and facet queries (Alf, 2026-11-18). So it is stated here, at the finest grain it holds at, and a reader wanting the declared field''s answer collapses the occurrences itself. Read off the occurrences under it whose fields count or bucket facets, rather than off the type''s positions, so the occurrence states what it fills. The CONNECTION subtype of the result, held to that shape by a key with the shape; written by occurrence-producers after the results, which it rewrites each reading because a result''s shape is updated in place.'),
+   'A connection type''s shape, its class and the positions it fills, is a fact of the type; what fills a connection''s totalCount and facets is a fact of the producing occurrence, since two fields returning one connection type can take different arguments and so run different count and facet queries (Alf, 2026-11-18). So it is stated here, at the finest grain it holds at, and a reader wanting the declared field''s answer collapses the occurrences itself. Read off the occurrences under it whose fields count or bucket facets, rather than off the type''s positions, so the occurrence states what it fills. The CONNECTION subtype of the result, held to that shape by a key with the shape; written by occurrence-producers after the results; a result whose shape changed is deleted and stated again, taking its connection row with it.'),
   ('graphitron_occurrence_producer_facet', 'graph-occurrence-facet', 'graphitron',
    'One facet a faceted connection-producing occurrence surfaces from its own filter arguments: one row per such occurrence and facet name.',
    'For example Query.films(filter: FilmFilter) surfaces rating at position 1 through Query.films(filter.rating:), and a second field returning the same connection type with a filter of its own states its own rows.',
@@ -17368,7 +17332,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_empty', 'graph-occurrence', 'graphitron',
    'The empty answer a producer has for a call given nothing: one row per service or root lookup occurrence whose result is a collection the generated code can build empty.',
    'For example Mutation.rateFilms, returning [Film!]! over film, answers an empty list, as Query.filmsByKey, a lookup keyed by its own list of film ids, does, and a service returning a single Film has no row.',
-   'A fact of the producer''s result, stated beside it so a route deciding what a call naming no tenant gets joins a row rather than working the answer out from the field''s wrapping and the method''s return type again. Written by the occurrence-producers stage from its rule file after the results, marked and swept.'),
+   'A fact of the producer''s result, stated beside it so a route deciding what a call naming no tenant gets joins a row rather than working the answer out from the field''s wrapping and the method''s return type again. Written by the occurrence-producers stage from its rule file after the results.'),
   ('graphitron_occurrence_connection', 'graph-occurrence', 'graphitron',
    'The connection one producer of a graph whose ConnectionKey has a part runs on: one row per producer the generated code can say that for.',
    'For example Mutation.rateFilms runs on a connection keyed by the tenant its input''s film ids name, Film.servedBy on the key its parent handed down, and Language.servedBy on the key with an empty tenant part.',

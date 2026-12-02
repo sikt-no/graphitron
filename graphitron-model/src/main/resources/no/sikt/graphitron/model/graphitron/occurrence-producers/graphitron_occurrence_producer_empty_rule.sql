@@ -5,8 +5,7 @@
 -- neither answers empty.
 SELECT r.graph_name,
        r.coordinate,
-       'LIST' AS empty,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'LIST' AS empty
   FROM graphitron_occurrence_producer_result r
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate
@@ -20,8 +19,7 @@ UNION ALL
 SELECT r.graph_name,
        r.coordinate,
        CASE m.result_erased_class WHEN 'java.util.Set' THEN 'SET' WHEN 'org.jooq.Result' THEN 'RESULT'
-            ELSE 'LIST' END,
-       CAST(?2 AS TIMESTAMP)
+            ELSE 'LIST' END
   FROM graphitron_occurrence_producer_result r
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = r.graph_name AND p.coordinate = r.coordinate AND p.kind = 'SERVICE'

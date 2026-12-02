@@ -8,8 +8,7 @@ SELECT o.graph_name,
        CASE WHEN o.parent_coordinate IS NULL
              AND EXISTS (SELECT 1 FROM graphql_root_operation r
                           WHERE r.graph_name = f.graph_name AND r.type_name = f.type_name)
-            THEN 'ROOT' ELSE 'CHILD' END AS start,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+            THEN 'ROOT' ELSE 'CHILD' END AS start
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_producer p

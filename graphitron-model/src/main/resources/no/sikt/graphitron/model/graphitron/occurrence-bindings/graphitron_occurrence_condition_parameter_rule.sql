@@ -299,8 +299,7 @@ SELECT f.graph_name, f.coordinate, f.call, f.call_kind, f.position, f.parameter_
        st.source_name AS record_source_name, st.table_schema AS record_schema, st.table_name AS record_table,
        st.source_name AS record_source_ref, st.table_schema AS record_schema_ref,
        st.table_name AS record_table_ref,
-       mp.extraction, COALESCE(mp.element_class, mp.erased_class, mp.parameter_type) AS value_class,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       mp.extraction, COALESCE(mp.element_class, mp.erased_class, mp.parameter_type) AS value_class
   FROM fill f
   -- The fills of the method the call pinned.
   JOIN graphitron_occurrence_call_method made

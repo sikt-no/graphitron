@@ -240,6 +240,32 @@ public final class RuleText {
     public static int fill(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                            List<? extends Field<?>> columns, String gatherer, String stage, String rule,
                            Object... parameters) {
+        return insert(dsl, open(dsl, target, key, columns), columns, gatherer, stage, rule, parameters);
+    }
+
+    /**
+     * {@link #fill(DSLContext, org.jooq.Table, List, List, String, String, String, Object...)} from
+     * several of {@code stage}'s rules, the stage table emptied once and each rule inserted by a
+     * statement of its own, so H2 plans each alone: a level stated one rule file per rule, as a
+     * claim relation is. {@code parameters} holds each rule's, in {@code rules}' order; no rule
+     * leaves the stage empty.
+     *
+     * @return the rows staged
+     */
+    public static int fill(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                           List<? extends Field<?>> columns, String gatherer, String stage, List<String> rules,
+                           List<Object[]> parameters) {
+        String staged = open(dsl, target, key, columns);
+        int rows = 0;
+        for (int i = 0; i < rules.size(); i++) {
+            rows += insert(dsl, staged, columns, gatherer, stage, rules.get(i), parameters.get(i));
+        }
+        return rows;
+    }
+
+    /** Inserts {@code rule}'s rows into the open stage table {@code staged}, checked as {@link #fill} says. */
+    private static int insert(DSLContext dsl, String staged, List<? extends Field<?>> columns, String gatherer,
+                              String stage, String rule, Object... parameters) {
         String path = gatherer + "/" + stage + "/" + rule;
         String text = templated(filtered(path, of(gatherer, stage, rule)));
         QueryPart[] values = new QueryPart[parameters.length];
@@ -250,7 +276,6 @@ public final class RuleText {
                 && VERIFIED.add(path + " " + names(columns))) {
             verify(dsl, path, text, columns, values);
         }
-        String staged = open(dsl, target, key, columns);
         return dsl.query("insert into " + staged + " (" + quoted(dsl, columns) + ")\n" + text, values).execute();
     }
 

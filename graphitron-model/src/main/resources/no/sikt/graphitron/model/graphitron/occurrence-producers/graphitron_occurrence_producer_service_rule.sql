@@ -32,8 +32,7 @@ SELECT p.graph_name,
                   AND se.source_line = da.source_line AND se.source_column = da.source_column
                 WHERE da.graph_name = c.graph_name AND da.coordinate = c.application_coordinate
                   AND da.directive_name = c.application_directive AND da.ordinal = c.application_ordinal
-                  AND se.transaction_control = 'SERVICE') AS owns_transactions,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+                  AND se.transaction_control = 'SERVICE') AS owns_transactions
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

@@ -19,8 +19,7 @@ SELECT w.graph_name,
        CASE WHEN it.type_kind = 'INPUT_OBJECT' THEN w.table_schema END AS record_schema_ref,
        CASE WHEN it.type_kind = 'INPUT_OBJECT' THEN w.table_name END AS record_table_ref,
        CAST(NULL AS VARCHAR) AS extraction,
-       CAST(NULL AS VARCHAR) AS value_class,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS value_class
   FROM graphitron_occurrence_producer_write w
   JOIN graphitron_occurrence o
     ON o.graph_name = w.graph_name AND o.parent_coordinate = w.coordinate AND o.kind = 'FIELD_ARGUMENT'

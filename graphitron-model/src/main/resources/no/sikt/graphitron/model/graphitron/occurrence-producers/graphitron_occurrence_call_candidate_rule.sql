@@ -14,8 +14,7 @@ SELECT p.graph_name,
        s.method_descriptor,
        d.coordinate AS application_coordinate,
        d.directive_name AS application_directive,
-       d.ordinal AS application_ordinal,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       d.ordinal AS application_ordinal
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

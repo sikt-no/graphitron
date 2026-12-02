@@ -9,8 +9,7 @@ SELECT pr.graph_name,
        'ROUTINE' AS call_kind,
        d.coordinate AS application_coordinate,
        d.directive_name AS application_directive,
-       d.ordinal AS application_ordinal,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       d.ordinal AS application_ordinal
   FROM graphitron_occurrence_producer_routine pr
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = pr.graph_name AND p.coordinate = pr.coordinate AND p.start = 'ROOT'

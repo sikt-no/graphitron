@@ -75,8 +75,7 @@ SELECT f.graph_name,
        f.method_descriptor,
        f.application_coordinate,
        'condition' AS application_directive,
-       f.application_ordinal,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       f.application_ordinal
   FROM offered f
  WHERE f.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM offered g
                     WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate

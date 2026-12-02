@@ -6,8 +6,7 @@
 SELECT p.graph_name,
        p.coordinate,
        p.kind,
-       a.coordinate AS argument_coordinate,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       a.coordinate AS argument_coordinate
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence fo ON fo.graph_name = p.graph_name AND fo.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = fo.graph_name AND f.coordinate = fo.element_coordinate

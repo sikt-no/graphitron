@@ -17,8 +17,7 @@ SELECT k.graph_name,
        CAST(NULL AS VARCHAR) AS record_schema_ref,
        CAST(NULL AS VARCHAR) AS record_table_ref,
        CAST(NULL AS VARCHAR) AS extraction,
-       CAST(NULL AS VARCHAR) AS value_class,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS value_class
   FROM graphitron_occurrence_call_candidate k
   JOIN graphitron_occurrence_call_method made
     ON made.graph_name = k.graph_name AND made.coordinate = k.coordinate AND made.call = k.call

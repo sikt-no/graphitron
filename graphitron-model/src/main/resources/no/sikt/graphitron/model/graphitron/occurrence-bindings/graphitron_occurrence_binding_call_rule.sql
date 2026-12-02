@@ -1,4 +1,4 @@
--- Each @condition or @externalField call of the kind ?3 an occurrence makes, with the application
+-- Each @condition or @externalField call of the kind ?2 an occurrence makes, with the application
 -- it came from, where it pinned a method: the stage's own share of graphitron_occurrence_call, whose
 -- service calls the occurrence-producers stage writes from a rule file of its own, pinned the same
 -- way.
@@ -10,10 +10,9 @@ SELECT c.graph_name,
        c.call_kind,
        c.application_coordinate,
        c.application_directive,
-       c.application_ordinal,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.application_ordinal
   FROM graphitron_occurrence_call_candidate c
- WHERE c.graph_name = ?1 AND c.call_kind = ?3
+ WHERE c.graph_name = ?1 AND c.call_kind = ?2
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_candidate o
                     WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate
                       AND o.call = c.call AND o.method_descriptor <> c.method_descriptor)
@@ -25,10 +24,9 @@ SELECT c.graph_name,
        c.call_kind,
        c.application_coordinate,
        c.application_directive,
-       c.application_ordinal,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.application_ordinal
   FROM graphitron_occurrence_call_candidate c
- WHERE c.graph_name = ?1 AND c.call_kind = ?3
+ WHERE c.graph_name = ?1 AND c.call_kind = ?2
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_candidate o
                 WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate
                   AND o.call = c.call AND o.method_descriptor <> c.method_descriptor)

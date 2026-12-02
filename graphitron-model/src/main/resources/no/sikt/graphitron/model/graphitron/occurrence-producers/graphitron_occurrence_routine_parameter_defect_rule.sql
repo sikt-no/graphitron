@@ -11,8 +11,7 @@ SELECT oc.graph_name,
        oc.call_kind,
        sp.position,
        sp.jooq_name AS parameter_name,
-       'PARAMETER_UNFILLED' AS code,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'PARAMETER_UNFILLED' AS code
   FROM graphitron_occurrence_call oc
   JOIN graphitron_occurrence_producer_routine pr
     ON pr.graph_name = oc.graph_name AND pr.coordinate = oc.coordinate
@@ -38,8 +37,7 @@ SELECT DISTINCT oc.graph_name,
        oc.call_kind,
        sp.position,
        sp.jooq_name,
-       'ROUTINE_SOURCE_AT_ROOT',
-       CAST(?2 AS TIMESTAMP)
+       'ROUTINE_SOURCE_AT_ROOT'
   FROM graphitron_occurrence_call oc
   JOIN graphitron_occurrence_producer_routine pr
     ON pr.graph_name = oc.graph_name AND pr.coordinate = oc.coordinate
@@ -64,8 +62,7 @@ SELECT DISTINCT vp.graph_name,
        cp.call_kind,
        cp.position,
        cp.parameter_name,
-       'PARAMETER_MISMATCH',
-       CAST(?2 AS TIMESTAMP)
+       'PARAMETER_MISMATCH'
   FROM graphitron_occurrence_value_slot_parameter vp
   JOIN graphitron_occurrence_value_slot vs
     ON vs.graph_name = vp.graph_name AND vs.coordinate = vp.coordinate AND vs.slot = vp.slot
@@ -83,8 +80,7 @@ SELECT DISTINCT cp.graph_name,
        cp.call_kind,
        cp.position,
        cp.parameter_name,
-       'ROUTINE_ENUM_ARRAY_UNSUPPORTED',
-       CAST(?2 AS TIMESTAMP)
+       'ROUTINE_ENUM_ARRAY_UNSUPPORTED'
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence_producer_routine pr
     ON pr.graph_name = cp.graph_name AND pr.coordinate = cp.coordinate
@@ -104,8 +100,7 @@ SELECT DISTINCT cp.graph_name,
        cp.call_kind,
        cp.position,
        cp.parameter_name,
-       'ROUTINE_ARGUMENT_PATH_UNSUPPORTED',
-       CAST(?2 AS TIMESTAMP)
+       'ROUTINE_ARGUMENT_PATH_UNSUPPORTED'
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence_producer_routine pr
     ON pr.graph_name = cp.graph_name AND pr.coordinate = cp.coordinate
@@ -126,8 +121,7 @@ SELECT DISTINCT cp.graph_name,
        cp.call_kind,
        cp.position,
        cp.parameter_name,
-       'PARAMETER_MISMATCH',
-       CAST(?2 AS TIMESTAMP)
+       'PARAMETER_MISMATCH'
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence_input_type it
     ON it.graph_name = cp.graph_name AND it.coordinate = cp.landing_coordinate
@@ -142,8 +136,7 @@ SELECT DISTINCT cp.graph_name,
        cp.call_kind,
        cp.position,
        cp.parameter_name,
-       'ROUTINE_BOUND_INPUT_FILTERED',
-       CAST(?2 AS TIMESTAMP)
+       'ROUTINE_BOUND_INPUT_FILTERED'
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence lo ON lo.graph_name = cp.graph_name AND lo.coordinate = cp.landing_coordinate
   JOIN graphitron_directive_application d

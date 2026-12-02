@@ -9,8 +9,7 @@ SELECT s.graph_name,
        s.call_kind,
        p.position,
        p.parameter_name,
-       CASE WHEN p.parameter_name IS NULL THEN 'PARAMETER_NAMES_MISSING' ELSE 'PARAMETER_UNFILLED' END AS code,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       CASE WHEN p.parameter_name IS NULL THEN 'PARAMETER_NAMES_MISSING' ELSE 'PARAMETER_UNFILLED' END AS code
   FROM graphitron_occurrence_call_method s
   JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
    AND s.call_kind = 'CONDITION'
@@ -33,8 +32,7 @@ SELECT DISTINCT cp.graph_name,
        cp.call_kind,
        cp.position,
        cp.parameter_name,
-       'PARAMETER_TYPE_UNSPELLED' AS code,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       'PARAMETER_TYPE_UNSPELLED' AS code
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence_call_method cm
     ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call

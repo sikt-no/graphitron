@@ -21,8 +21,7 @@ SELECT r.graph_name,
                    ON cp.graph_name = cf.graph_name AND cp.type_name = cf.type_name
                   AND cp.field_name = cf.field_name
                 WHERE c.graph_name = r.graph_name AND c.parent_coordinate = r.coordinate
-                  AND cp.kind = 'FACETS') AS faceted,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+                  AND cp.kind = 'FACETS') AS faceted
   FROM graphitron_occurrence_producer_result r
   JOIN graphitron_occurrence o ON o.graph_name = r.graph_name AND o.coordinate = r.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

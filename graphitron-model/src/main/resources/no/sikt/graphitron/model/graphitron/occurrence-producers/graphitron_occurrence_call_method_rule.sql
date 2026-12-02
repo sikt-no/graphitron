@@ -10,8 +10,7 @@ SELECT c.graph_name,
        c.method_source_name,
        c.method_class_name,
        c.method_name,
-       c.method_descriptor,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.method_descriptor
   FROM graphitron_occurrence_call_candidate c
  WHERE c.graph_name = ?1 AND c.call_kind = 'SERVICE'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_candidate o
@@ -26,8 +25,7 @@ SELECT c.graph_name,
        c.method_source_name,
        c.method_class_name,
        c.method_name,
-       c.method_descriptor,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.method_descriptor
   FROM graphitron_occurrence_call_candidate c
  WHERE c.graph_name = ?1 AND c.call_kind = 'SERVICE'
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_candidate o

@@ -13,8 +13,7 @@ SELECT p.graph_name,
             THEN 'MANY' ELSE 'ONE' END AS hands,
        w.table_source_name,
        w.table_schema,
-       w.table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       w.table_name
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

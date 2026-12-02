@@ -27,8 +27,7 @@ SELECT pr.graph_name,
                              ON k.source_name = g.source_name AND k.class_name = g.class_name
                           WHERE g.graph_name = pr.graph_name AND g.class_name = sp.element_class)
             THEN 'ENUM_VALUE_OF' ELSE 'DIRECT' END AS extraction,
-       sp.element_class AS value_class,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       sp.element_class AS value_class
   FROM graphitron_occurrence_producer_routine pr
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = pr.graph_name AND p.coordinate = pr.coordinate AND p.start = 'ROOT'

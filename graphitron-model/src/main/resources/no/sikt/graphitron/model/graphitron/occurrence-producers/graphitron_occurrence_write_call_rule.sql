@@ -8,8 +8,7 @@ SELECT w.graph_name,
        'WRITE' AS call_kind,
        d.coordinate AS application_coordinate,
        d.directive_name AS application_directive,
-       d.ordinal AS application_ordinal,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       d.ordinal AS application_ordinal
   FROM graphitron_occurrence_producer_write w
   JOIN graphitron_occurrence o ON o.graph_name = w.graph_name AND o.coordinate = w.coordinate
   JOIN graphitron_directive_application d
