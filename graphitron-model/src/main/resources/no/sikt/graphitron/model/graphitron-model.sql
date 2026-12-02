@@ -7409,7 +7409,6 @@ CREATE TABLE graphitron_type_arrival (
   arrival_kind  VARCHAR   NOT NULL,
   arrival_class VARCHAR,
   arrival_key   VARCHAR GENERATED ALWAYS AS (COALESCE(arrival_class, '')) NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, arrival_kind, arrival_key),
   -- The type it is for, of the kind it is, by the supertype's own key.
   FOREIGN KEY (graph_name, type_name, type_kind)
@@ -7419,14 +7418,13 @@ CREATE TABLE graphitron_type_arrival (
   -- Any class outside the JDK names none; an exact or untyped arrival names its class.
   CHECK ((arrival_kind = 'ANY_NON_JDK') = (arrival_class IS NULL))
 );
-COMMENT ON TABLE graphitron_type_arrival IS 'One class an input type''s value may be handed to a parameter or a member as: one row per type and class, or per type that may arrive as any class outside the JDK. For example Int arrives as java.lang.Integer, as int and untyped as Object, an enum as java.lang.String and as any non-JDK class, an input object as any non-JDK class or the Map.';
+COMMENT ON TABLE graphitron_type_arrival IS 'One way an input type''s value may be handed to a parameter or a member: one row per type, arrival kind and class, the class absent where the type may arrive as any class outside the JDK. For example Int arrives as java.lang.Integer, as int and untyped as Object, an enum as java.lang.String and as any non-JDK class, an input object as any non-JDK class or the Map.';
 COMMENT ON COLUMN graphitron_type_arrival.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_type_arrival.type_name IS 'the scalar, enum or input object whose values arrive';
 COMMENT ON COLUMN graphitron_type_arrival.type_kind IS 'SCALAR, ENUM or INPUT_OBJECT, pinned so the foreign key holds the row to a type of that kind';
 COMMENT ON COLUMN graphitron_type_arrival.arrival_kind IS 'EXACT, a value arriving as the class arrival_class names; ANY_NON_JDK, a value arriving as any class with a package outside java., which an input object is built into and an enum is taken as by its constant, a class the schema names nowhere; UNTYPED, a declared type taking whatever is delivered, java.lang.Object for any value and java.util.Map for an input object, which takes it but tells no type apart, so a fill pairing by type does not read it';
 COMMENT ON COLUMN graphitron_type_arrival.arrival_class IS 'on EXACT, the class: a scalar''s graphitron_scalar_class, the primitive int, double or boolean an Int, Float or Boolean fills too, or java.lang.String for an enum taken by name; on UNTYPED, java.lang.Object or java.util.Map; NULL on ANY_NON_JDK';
-COMMENT ON COLUMN graphitron_type_arrival.arrival_key IS 'arrival_class, or the empty string where it is NULL, so the key can hold the ANY_NON_JDK row; generated, never written, and never read: a reader asks arrival_kind and arrival_class';
-COMMENT ON COLUMN graphitron_type_arrival.touched_at IS 'when the reading that first derived this row ran, kept while the rule states it; a row the rule no longer states goes before the reading inserts what it adds';
+COMMENT ON COLUMN graphitron_type_arrival.arrival_key IS 'arrival_class, or the empty string where it is NULL, so the key can hold the ANY_NON_JDK row; generated and never written, the stage generating it too, and read only as the key the stage matches on: a reader asks arrival_kind and arrival_class';
 
 -- What an @assertType requires, as a tree keyed by the declaration it is written on: the requirement
 -- holds once per argument or input field, not per occurrence, and the condition beneath it is one
@@ -17795,7 +17793,7 @@ INSERT INTO meta_relation VALUES
    'For example Int arrives as java.lang.Integer, scalar Money @scalarType(scalar: "com.example.Scalars.MONEY") as the input type of the constant''s Coercing, and scalar Path @generatedScalar(kind: SCHEMA_PATH) as java.lang.String.',
    'A subtype of graphitron_type pinned to SCALAR. The built-in classes and the @scalarType resolution were spelled out in three rules, each re-deriving them on every evaluation and none scoping the constant to the graph''s classpath entries; stored here, by the gatherer that holds the document, the catalog of constants and the graph''s sources, the rules join one keyed table. The class graphql-java delivers is the fact: what a parameter of a primitive or another type accepts stays each reader''s rule, so no reader''s leniency becomes the fact. A scalar whose class is unknown, or whose constant two entries coerce differently, has no row. A @generatedScalar is a third source, read as java.lang.String, and the source column says which answered so a reader finding the generated scalars needs no relation of its own.'),
   ('graphitron_type_arrival', 'type-arrival', 'graphitron',
-   'One class an input type''s value may be handed to a parameter or a member as: one row per type and class, or per type that may arrive as any class outside the JDK.',
+   'One way an input type''s value may be handed to a parameter or a member: one row per type, arrival kind and class, the class absent where the type may arrive as any class outside the JDK.',
    'For example Int arrives as java.lang.Integer, as int and untyped as Object, an enum as java.lang.String and as any non-JDK class, an input object as any non-JDK class or the Map.',
    'Whether a value can be handed to a declared type is asked by the rule filling a call''s parameters by type and by the rule refusing a parameter or member that cannot take what fills it. Stated once here, both read one row set and cannot disagree. The class graphql-java delivers stays graphitron_scalar_class''s fact; this states what a declared type may take it as. An input object or an enum taken as a class arrives as a class the schema names nowhere, so that row is a kind, ANY_NON_JDK, rather than a class. Object and the delivered Map take any value without telling types apart, so they are UNTYPED rows a by-type fill does not pair on.'),
   ('graphitron_occurrence_input_type', 'graph-occurrence', 'graphitron',

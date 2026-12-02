@@ -8,7 +8,6 @@ import org.jooq.Table;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.ArrayList;
 import java.util.Arrays;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
@@ -185,7 +184,10 @@ public final class MacroExpansion {
         store(dsl, graphName, GRAPHITRON_SCALAR_CLASS, "graphitron_scalar_class_rule",
             GRAPHITRON_SCALAR_CLASS.GRAPH_NAME, GRAPHITRON_SCALAR_CLASS.TYPE_NAME,
             GRAPHITRON_SCALAR_CLASS.KIND, GRAPHITRON_SCALAR_CLASS.JAVA_CLASS, GRAPHITRON_SCALAR_CLASS.SOURCE);
-        arrivals(dsl, graphName, touchedAt);
+        store(dsl, graphName, GRAPHITRON_TYPE_ARRIVAL, "graphitron_type_arrival_rule",
+            GRAPHITRON_TYPE_ARRIVAL.GRAPH_NAME, GRAPHITRON_TYPE_ARRIVAL.TYPE_NAME,
+            GRAPHITRON_TYPE_ARRIVAL.TYPE_KIND, GRAPHITRON_TYPE_ARRIVAL.ARRIVAL_KIND,
+            GRAPHITRON_TYPE_ARRIVAL.ARRIVAL_CLASS);
         connectionShape(dsl, graphName, touchedAt);
         // Last, the defects judging what was just written.
         EntryDefects.derive(dsl, graphName, touchedAt, EntryDefects.MACRO_EXPANSION);
@@ -206,26 +208,6 @@ public final class MacroExpansion {
         store(dsl, graphName, GRAPHITRON_FIELD_POSITION, "graphitron_field_position_rule",
             GRAPHITRON_FIELD_POSITION.GRAPH_NAME, GRAPHITRON_FIELD_POSITION.TYPE_NAME,
             GRAPHITRON_FIELD_POSITION.FIELD_NAME, GRAPHITRON_FIELD_POSITION.POSITION);
-    }
-
-    /**
-     * The classes each input type's value may be handed to, marked, swept and added by matching every
-     * column the rule states rather than by the key: the key holds a generated copy of the class, which
-     * no writer sets and an upsert cannot match on. Swept before the additions, so a type whose kind
-     * changed leaves no row in the way of its new one.
-     */
-    private static void arrivals(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
-        var t = GRAPHITRON_TYPE_ARRIVAL;
-        // Not upserted: the key holds the class through a generated column, which a merge cannot
-        // name. So the rows the rule no longer states go first, then the rows it states that are not
-        // there; a row the rule still states is left as it is.
-        List<Field<?>> stated = List.of(t.GRAPH_NAME, t.TYPE_NAME, t.TYPE_KIND, t.ARRIVAL_KIND, t.ARRIVAL_CLASS);
-        List<Field<?>> written = new ArrayList<>(stated);
-        written.add(t.TOUCHED_AT);
-        RuleText.sweep(dsl, t, stated, noCondition(), "graphitron", "macro-expansion", "graphitron_type_arrival_rule",
-            graphName, touchedAt);
-        RuleText.add(dsl, t, stated, written, "graphitron", "macro-expansion", "graphitron_type_arrival_rule",
-            graphName, touchedAt);
     }
 
     /**

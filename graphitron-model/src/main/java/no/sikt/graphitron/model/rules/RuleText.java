@@ -49,6 +49,8 @@ public final class RuleText {
     private static final Set<String> VERIFIED = ConcurrentHashMap.newKeySet();
 
     private static final Set<String> FILTERED = ConcurrentHashMap.newKeySet();
+    /** A generated key column's expression, by {@code TABLE.COLUMN}, fixed by the store's DDL. */
+    private static final ConcurrentHashMap<String, String> GENERATED = new ConcurrentHashMap<>();
 
     private RuleText() {}
 
@@ -190,7 +192,8 @@ public final class RuleText {
      * {@link #prune} deletes the target's rows in the graph {@code parameters} binds first, among
      * those {@code only} admits, that the stage lacks by {@code key}, and {@link #merge} merges the
      * stage in. {@code columns} are the target's, which carry no mark, in the rule's select list's
-     * order; {@code parameters} bind {@code ?1} and on as {@link #write} binds them.
+     * order, leaving out a generated key column, which the stage generates as {@link #fill} says;
+     * {@code parameters} bind {@code ?1} and on as {@link #write} binds them.
      *
      * <p>The one-relation case. A supertype with subtypes keyed into it calls the three apart, every
      * level filled first, then pruned leaf to root, then merged root to leaf.
@@ -219,7 +222,9 @@ public final class RuleText {
      * session has none, emptied, and filled from the rule's text. {@code columns} name the stage's
      * columns, typed as the fields given, in the rule's select list's order, and {@code key} its
      * primary key; they may be wider than the target's, a stage table carrying everything the levels
-     * derived from it need. {@code parameters} bind {@code ?1} and on as {@link #write} binds them.
+     * derived from it need. A key column outside {@code columns} is one the target generates, and the
+     * stage table generates it by the same expression, so nothing writes it. {@code parameters} bind
+     * {@code ?1} and on as {@link #write} binds them.
      *
      * <p>The stage table is created {@code LOCAL TEMPORARY}, so no other session sees it, {@code NOT
      * PERSISTENT}, so its rows never reach the store's file, and {@code TRANSACTIONAL}, so creating it
@@ -313,20 +318,60 @@ public final class RuleText {
             DSL.val(graph)).execute();
     }
 
-    /** The stage table for {@code target}, created where the session has none, and emptied. */
+    /**
+     * The stage table for {@code target}, created where the session has none, and emptied. A key
+     * column outside {@code columns} is one the database generates on {@code target}, a nullable
+     * column folded into a key a primary key can hold: the stage generates it by the target's own
+     * expression, so the stage is keyed as the target is and {@link #prune} and {@link #merge} match
+     * on it, while {@link #fill} and the merge's insert name only {@code columns}, never writing it.
+     * Keying the stage on the generating columns instead would put a nullable column in its primary
+     * key.
+     *
+     * @throws IllegalStateException where a key column outside {@code columns} is not generated
+     */
     private static String open(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                                List<? extends Field<?>> columns) {
         String name = STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT);
         String staged = dsl.render(DSL.name(name));
+        var declared = new ArrayList<String>();
+        for (Field<?> c : columns) {
+            declared.add(dsl.render(DSL.name(c.getName())) + " "
+                + c.getDataType().getCastTypeName(dsl.configuration()));
+        }
+        for (Field<?> k : key) {
+            if (!names(columns).contains(k.getName().toUpperCase(Locale.ROOT))) {
+                declared.add(dsl.render(DSL.name(k.getName())) + " "
+                    + k.getDataType().getCastTypeName(dsl.configuration())
+                    + " generated always as (" + generation(dsl, target, k) + ")");
+            }
+        }
         // The key named, since a name the database picks may be one a store relation's key holds.
         dsl.execute("create local temporary table if not exists " + staged + " ("
-            + columns.stream().map(c -> dsl.render(DSL.name(c.getName())) + " "
-                + c.getDataType().getCastTypeName(dsl.configuration()))
-                .collect(Collectors.joining(", "))
+            + String.join(", ", declared)
             + ", constraint " + dsl.render(DSL.name(name + "_PK")) + " primary key (" + quoted(dsl, key) + "))"
             + " not persistent transactional");
         dsl.execute("delete from " + staged);
         return staged;
+    }
+
+    /** {@code column}'s generation expression on {@code target}, as the store's DDL declares it. */
+    private static String generation(DSLContext dsl, org.jooq.Table<?> target, Field<?> column) {
+        String table = target.getName().toUpperCase(Locale.ROOT);
+        String name = column.getName().toUpperCase(Locale.ROOT);
+        return GENERATED.computeIfAbsent(table + "." + name, k -> {
+            String expression = dsl.select(DSL.field(DSL.name("GENERATION_EXPRESSION"), String.class))
+                .from(DSL.table(DSL.name("INFORMATION_SCHEMA", "COLUMNS")))
+                .where(DSL.field(DSL.name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
+                .and(DSL.field(DSL.name("TABLE_NAME"), String.class).eq(table))
+                .and(DSL.field(DSL.name("COLUMN_NAME"), String.class).eq(name))
+                .and(DSL.field(DSL.name("IS_GENERATED"), String.class).eq("ALWAYS"))
+                .fetchOne(0, String.class);
+            if (expression == null) {
+                throw new IllegalStateException(k + " is in the stage's key but not among its columns, and the"
+                    + " database does not generate it");
+            }
+            return expression;
+        });
     }
 
     /**
