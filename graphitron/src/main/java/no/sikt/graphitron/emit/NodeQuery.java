@@ -30,7 +30,7 @@ import static org.jooq.impl.DSL.selectOne;
  * the table's generated class, its field in the schema's {@code Tables} class and that class, null
  * where the schema publishes none; the key columns in key order ({@code graphitron_node_keycolumn});
  * and the tenant position, the place among those key columns of the column
- * {@code graphitron_tenant_column} names for the node's table, null where the table has none. Each node
+ * {@code graphitron_tenant_column} names for the node's table, null where the key leaves it out. Each node
  * is judged through its {@code decode<TypeName>} helper, which {@link NodeIdEncoderQuery} has the
  * encoder emit for every node whose schema publishes a {@code Tables} class.
  */
@@ -46,9 +46,9 @@ public final class NodeQuery {
      * @param tablesClass    the schema's {@code Tables} class, null where the schema publishes none
      * @param keyColumns     the key columns, in key order
      * @param tenantPosition the tenant column's place among {@code keyColumns}, null where none of them is
-     *                       the table's tenant column; since the store refuses a served node whose table has
-     *                       a tenant column its key leaves out, null means the table has none and the node
-     *                       is global
+     *                       the table's tenant column, either because the table has none or because the
+     *                       author keyed the node without it; either way a decoded id names no tenant and
+     *                       the node is read on the connection key with no parts
      */
     public record Node(String typeName, String typeId, String tableClass, String tableField, String tablesClass,
                        List<ColumnRef> keyColumns, Integer tenantPosition) {

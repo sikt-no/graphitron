@@ -347,6 +347,16 @@ among them; a key whose tenant part is empty is a key like any other, and what i
 source's decision, not a fallback graphitron picks. The key is a value, so graphitron knows when a
 child's key differs from its parent's and acquires again only then.
 
+A key that names no tenant (Alf, 2026-12-02). A node or entity key the author wrote without the
+table's tenant column is not refused: "If we don't know the tenant then the ConnectionKey we use to
+ask for a connection does not contain a tenant. It's up to the host what should happen. An entity
+key must cover the columns we need to look up the value. If the tenant column is not part of that
+key then I assume the user knows what she's doing." For nodes, the same answer: "The user has
+provided the node id columns. We populate the ConnectionKey." So `Query.node` decodes such an id and
+reads it on a `ConnectionKey` with no tenant part, and hands no tenant down; the store raises no
+defect for the key. The walk still rejects an entity key alternative that leaves the tenant column
+out; that rejection is the walk's alone and goes when the walk does.
+
 One request rejection (Alf, 2026-11-17). A failed acquisition and a failed voucher check reject the
 request the same way: one generated sealed request rejection, remembered once per request by the carrier
 and thrown in place of the result. A vouched-for value past the limit is not one: it fails only its own

@@ -323,10 +323,10 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void aNodeKeyWithoutTheTenantColumnIsTheStoresAndTheCycleInherits() {
+    void aNodeKeyWithoutTheTenantColumnIsNoRejectionAndTheCycleInherits() {
         // No Query.node and no federation: no dispatch surface enters the cycle, so the binding
-        // root is the only way in. The node key lacking the tenant column is the store's refusal
-        // (NODE_KEY_WITHOUT_TENANT_COLUMN), not the walk's.
+        // root is the only way in. A node key lacking the tenant column is the author's choice and
+        // nobody refuses it.
         var schema = build(filmInventoryCycle("",
             "implements Node @node(keyColumns: [\"inventory_id\"]) ", "\n    id: ID! @nodeId", ""));
 
@@ -2450,9 +2450,9 @@ class TenantBindingClassificationTest {
         """;
 
     @Test
-    void aNodeKeyMissingTheTenantColumnIsTheStoresAndOtherNodeTypesKeepTheirContext() {
-        // The store refuses Inventory's key (NODE_KEY_WITHOUT_TENANT_COLUMN); the walk adds no
-        // text of its own, and one bad key voids no other node's context: Film still routes.
+    void aNodeKeyMissingTheTenantColumnIsNoRejectionAndOtherNodeTypesKeepTheirContext() {
+        // Inventory's key leaves the tenant column out, which is the author's choice: its node id
+        // reads with no tenant, and Film still routes.
         var schema = build(TWO_NODE_TYPES.formatted("\"inventory_id\""));
 
         assertThat(schema.tenantBindings().rejections()).isEmpty();

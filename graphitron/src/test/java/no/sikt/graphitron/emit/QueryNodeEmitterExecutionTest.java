@@ -408,6 +408,17 @@ class QueryNodeEmitterExecutionTest {
     }
 
     @Test
+    void aTenantScopedNodeKeyedWithoutTheTenantColumnIsReadOnTheKeyWithNoParts() throws Throwable {
+        var result = node(tenant, id(tenant, "Inventory", Map.of("inventory_id", 2)));
+        var row = record(result.getData());
+        assertThat(row.get("inventory_id")).isEqualTo(2);
+        assertThat(row.get(QueryNodeFetcherClassGenerator.TYPENAME_COLUMN)).isEqualTo("Inventory");
+        Assertions.<Object>assertThat(tenant.asked()).as("the id names no tenant, so the key carries none")
+            .containsExactly(key(tenant, null));
+        assertThat(result.getLocalContext()).as("no tenant is handed down").isNull();
+    }
+
+    @Test
     void nodesSpanningTenantsBatchPerTypeAndTenant_eachElementCarryingItsOwnTenant() throws Throwable {
         var result = nodes(tenant,
             id(tenant, "Film", Map.of("film_id", 1)),

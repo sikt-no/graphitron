@@ -80,4 +80,9 @@ class NodeQueryTest {
     void aNodeOverATableWithoutTheTenantColumnIsGlobal() {
         assertThat(named(tenanted, "Language").tenantPosition()).isNull();
     }
+
+    @Test
+    void aNodeKeyedWithoutItsTablesTenantColumnHasNoTenantPosition() {
+        assertThat(named(tenanted, "Inventory").tenantPosition()).isNull();
+    }
 }

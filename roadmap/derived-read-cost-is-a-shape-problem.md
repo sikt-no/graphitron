@@ -1891,6 +1891,11 @@ judges each id against `NodeQuery`. Which argument a node fetcher decodes is sta
 has it (Alf, 2026-11-19): `graphitron_occurrence_producer_node`; the fetcher still spells the two
 names and reads the row once it renders from the node query.
 
+A key that leaves its table's tenant column out is the author's choice (Alf, 2026-12-02,
+`runtime-extension-points.adoc`): it is read on a `ConnectionKey` with no tenant, and the store
+refuses neither a node key nor an entity key for it. The walk's own rejection of an entity key
+alternative without the tenant column is walk-only and goes with the walk; no node here carries it.
+
 * **The node lookup's presence is read off the store** `open`. `EmitPlan` adds the `QueryNodeFetcher` row
   when the classifier states a resolvable `NodeType`, and `TypeFetcherGenerator` wires `Query.node` and
   `Query.nodes` from the classifier; both read the store instead, the row existing exactly when a root field
