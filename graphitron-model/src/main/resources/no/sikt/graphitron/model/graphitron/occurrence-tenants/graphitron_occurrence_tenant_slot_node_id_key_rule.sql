@@ -10,8 +10,7 @@ SELECT n.graph_name,
        'NODE_ID_KEY' AS kind,
        n.coordinate,
        n.bound,
-       n.position,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       n.position
   FROM graphitron_occurrence_node_id n
   JOIN graphitron_tenant_column tc
     ON tc.graph_name = n.graph_name AND tc.source_name = n.table_source_name

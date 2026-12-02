@@ -1,5 +1,4 @@
--- Lookup key rule: the rows the occurrence-lookup-keys stage writes into graphitron_occurrence_lookup_key,
--- and against which it sweeps the keys this reading no longer states.
+-- Lookup key rule: the rows the occurrence-lookup-keys stage writes into graphitron_occurrence_lookup_key.
 -- The keys a caller narrows a list by: each @lookupKey argument of the field, or each field of the
 -- input object one takes, that binds a column or a node id of the table the list reads; and an input
 -- field's node id of a node on another table whose every key position its path's one foreign key
@@ -8,8 +7,7 @@
 -- field's ordinal, both stored; a node id's own key columns follow its binding's positions. Stated for every
 -- field occurrence carrying the keys, inline, split or at the root, since where the lookup runs is
 -- the producer's fact and not this one's.
-SELECT graph_name, coordinate, bound, key_coordinate, key_bound, key_kind, argument_ordinal, field_ordinal,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT graph_name, coordinate, bound, key_coordinate, key_bound, key_kind, argument_ordinal, field_ordinal
   FROM (
     -- A scalar or node id argument written @lookupKey, bound at the list's table.
     SELECT t.graph_name, t.coordinate, t.bound, a.ordinal, -1, k.coordinate, b.bound, b.kind

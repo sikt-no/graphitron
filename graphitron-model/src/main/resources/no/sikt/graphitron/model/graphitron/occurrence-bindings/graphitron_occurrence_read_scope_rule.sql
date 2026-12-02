@@ -16,8 +16,7 @@ SELECT p.graph_name,
                                                AND tc.table_schema = bt.table_schema
                                                AND tc.table_name = bt.table_name))
               THEN 'ACROSS'
-            ELSE 'TENANT' END AS scope,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+            ELSE 'TENANT' END AS scope
   FROM graphitron_occurrence_producer p
  WHERE p.graph_name = ?1 AND (p.start = 'ROOT' AND p.kind IN ('SELECT', 'LOOKUP')
    AND EXISTS (SELECT 1 FROM store_graph_tenant_column t WHERE t.graph_name = p.graph_name))

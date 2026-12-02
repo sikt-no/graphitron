@@ -14,7 +14,7 @@ WITH element (graph_name, coordinate, element_coordinate) AS (
                         AND k.directive_name = 'lookupKey')
 )
 -- It carries @condition, whose value would be read through the list as one object.
-SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_CONDITION' AS code, CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_CONDITION' AS code
   FROM element e
  WHERE e.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_directive_application c
                 WHERE c.graph_name = e.graph_name AND c.coordinate = e.element_coordinate
@@ -23,7 +23,7 @@ UNION ALL
 -- It is a node id, whose decoded key a cell of plain values cannot hold.
 -- Under an override on the list or above it the condition owns the list, which is then not
 -- compared as rows; only a @condition inside an element is still refused there.
-SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_NODE_ID', CAST(?2 AS TIMESTAMP)
+SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_NODE_ID'
   FROM element e
  WHERE e.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_list_element ol
                     JOIN graphitron_occurrence_overridden ov
@@ -33,7 +33,7 @@ SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_NODE_ID', CAST(?2 AS TIMESTAMP)
                 WHERE n.graph_name = e.graph_name AND n.coordinate = e.coordinate)
 UNION ALL
 -- It is itself a list, and one cell holds one value.
-SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_NOT_ONE_VALUE', CAST(?2 AS TIMESTAMP)
+SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_NOT_ONE_VALUE'
   FROM element e
  WHERE e.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_list_element ol
                     JOIN graphitron_occurrence_overridden ov
@@ -48,7 +48,7 @@ UNION ALL
 -- pairs it joins on or the condition method it joins by. Compared per type the list's needs reach,
 -- each element field reaching what its parent reaches, so a list under a field over several tables
 -- compares its fields on each table apart. A field under an override is not compared.
-SELECT DISTINCT e.graph_name, e.coordinate, 'LIST_ELEMENT_PATHS_DIFFER', CAST(?2 AS TIMESTAMP)
+SELECT DISTINCT e.graph_name, e.coordinate, 'LIST_ELEMENT_PATHS_DIFFER'
   FROM element e
   JOIN graphitron_occurrence_list_element l1 ON l1.graph_name = e.graph_name AND l1.coordinate = e.coordinate
   JOIN graphitron_occurrence_list_element l2
@@ -130,7 +130,7 @@ UNION ALL
 -- A @condition with a parameter filled from a row input read per element of a list the condition is
 -- not itself read under: the list field's own, or the field's reaching through it. One call has no
 -- single value for it.
-SELECT DISTINCT c.graph_name, c.coordinate, 'LIST_CONDITION_BELOW_LIST', CAST(?2 AS TIMESTAMP)
+SELECT DISTINCT c.graph_name, c.coordinate, 'LIST_CONDITION_BELOW_LIST'
   FROM graphitron_occurrence_condition c
   JOIN graphitron_occurrence_call_parameter p
     ON p.graph_name = c.graph_name AND p.coordinate = c.coordinate AND p.call = c.call

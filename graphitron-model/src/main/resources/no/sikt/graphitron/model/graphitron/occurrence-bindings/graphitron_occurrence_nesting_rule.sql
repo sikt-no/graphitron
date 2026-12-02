@@ -3,8 +3,7 @@
 -- a path is no nesting field.
 SELECT o.graph_name,
        o.coordinate,
-       p.target_type,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       p.target_type
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_field_target ft

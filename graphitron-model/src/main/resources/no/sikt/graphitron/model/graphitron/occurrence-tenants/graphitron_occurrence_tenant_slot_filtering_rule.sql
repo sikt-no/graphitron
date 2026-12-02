@@ -11,8 +11,7 @@
 SELECT s.graph_name,
        s.producer_coordinate,
        s.slot,
-       MIN(d.slot) AS deciding_slot,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       MIN(d.slot) AS deciding_slot
   FROM graphitron_occurrence_tenant_slot s
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = s.graph_name AND p.coordinate = s.producer_coordinate AND p.start = 'ROOT'

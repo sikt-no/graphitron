@@ -1,7 +1,7 @@
 -- Sort key column rule: the rows the occurrence-orderings stage writes into graphitron_order_sort_key_column.
 -- A primary key's column at the key's position.
 SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, cc.source_name AS table_source_name,
-       cc.table_schema, cc.table_name, cc.column_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       cc.table_schema, cc.table_name, cc.column_name
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
     ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
@@ -17,7 +17,7 @@ SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, 
 UNION ALL
 -- The order's index's column at the key's position.
 SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, ic.source_name, ic.table_schema,
-       ic.table_name, ic.column_name, CAST(?2 AS TIMESTAMP)
+       ic.table_name, ic.column_name
   FROM graphitron_order_sort_key k
   JOIN graphitron_order_index oi
     ON oi.graph_name = k.graph_name AND oi.order_kind = k.order_kind AND oi.choice = k.choice AND oi.read_source_name = k.read_source_name
@@ -32,7 +32,7 @@ UNION ALL
 -- the order it keeps, a column of the table the field reads being unable to say which element of the
 -- input a row answers.
 SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, sp.source_name, sp.table_schema,
-       sp.table_name, sp.column_name, CAST(?2 AS TIMESTAMP)
+       sp.table_name, sp.column_name
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
     ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name
@@ -51,7 +51,7 @@ SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, 
 UNION ALL
 -- A path key's column, its name spelled as a column of the table its whole path lands on.
 SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, sp.source_name, sp.table_schema,
-       sp.table_name, sp.column_name, CAST(?2 AS TIMESTAMP)
+       sp.table_name, sp.column_name
   FROM graphitron_order_sort_key k
   JOIN graphitron_order_sort_key_landing l
     ON l.graph_name = k.graph_name AND l.order_kind = k.order_kind AND l.choice = k.choice AND l.read_source_name = k.read_source_name

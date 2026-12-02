@@ -3,7 +3,7 @@
 -- hop to-one and no element carrying a condition. A path short of that lands nowhere, and is refused
 -- by what stops it.
 SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, k.kind, h.to_source_name, h.to_schema,
-       h.to_table, CAST(?2 AS TIMESTAMP) AS touched_at
+       h.to_table
   FROM graphitron_order_sort_key k
   JOIN graphitron_order r
     ON r.graph_name = k.graph_name AND r.order_kind = k.order_kind AND r.choice = k.choice AND r.read_source_name = k.read_source_name

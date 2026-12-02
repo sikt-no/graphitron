@@ -48,7 +48,7 @@ public final class OccurrenceBuilds {
     /**
      * The stage: the conditions' built classes and member bindings and where each of their members' and
      * parameters' values lands, then where each node id lands and the shape it lands in, then how each
-     * binding's value reaches its parameter, each staged or swept, then the defects judging them.
+     * binding's value reaches its parameter, each staged, then the defects judging them.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime readAt) {
         write(dsl, graph, CONDITION);
@@ -58,10 +58,9 @@ public final class OccurrenceBuilds {
         OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.PARAMETER, CONDITION);
         OccurrenceNodeIdSlots.write(dsl, graph);
         OccurrenceNodeIdShapes.write(dsl, graph);
-        OccurrenceBindingExtractions.write(dsl, graph, readAt);
-        OccurrenceBindingExtractions.sweep(dsl, graph, readAt);
+        OccurrenceBindingExtractions.write(dsl, graph);
         // The build defect rule refuses a node id's call parameter by its missing extraction, so the
-        // extraction is written and swept first: a row an older reading left would hide the refusal.
+        // extraction is staged first: a row an older reading left would hide the refusal.
         EntryDefects.derive(dsl, graph, readAt, EntryDefects.BUILDS);
         EntryDefects.derive(dsl, graph, readAt, EntryDefects.MEMBER_FILLS);
         EntryDefects.derive(dsl, graph, readAt, EntryDefects.PARAMETER_BUILDS);

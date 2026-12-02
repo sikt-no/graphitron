@@ -21,8 +21,7 @@ SELECT b.graph_name,
             WHEN sp.delivery = 'MANY' THEN 'LIST_TO_ARRAY'
             WHEN cp.extraction = 'ENUM_VALUE_OF' THEN 'ENUM_CONSTANT'
             ELSE 'AS_SENT' END AS extraction,
-       COALESCE(al.trailing_name, kn.column_name) AS component,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       COALESCE(al.trailing_name, kn.column_name) AS component
   FROM graphitron_occurrence_binding_parameter b
   LEFT JOIN graphitron_occurrence_input_type it
     ON it.graph_name = b.graph_name AND it.coordinate = b.coordinate

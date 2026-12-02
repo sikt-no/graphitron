@@ -2,14 +2,16 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIST_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LIST_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_OPTIONAL;
+import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
 import static org.jooq.impl.DSL.max;
 
 /**
@@ -19,8 +21,8 @@ import static org.jooq.impl.DSL.max;
  * at a time, since an
  * occurrence is read per element of every list its parent is, the depth above's rows. Off the
  * occurrences and the declared elements alone, so it runs before {@link OccurrenceDepths}, whose
- * readers it serves. Each relation is written from its rule file of the stage's folder, the depth
- * binding {@code ?3}.
+ * readers it serves. Each relation is staged from its rule file of the stage's folder, the depth
+ * binding {@code ?2} and being the prune's slice, so the next depth reads the depth above whole.
  */
 public final class OccurrenceLists {
 
@@ -29,47 +31,42 @@ public final class OccurrenceLists {
     /** This stage, whose folder holds its rule files. */
     static final String STAGE = "occurrence-lists";
 
-    /** Writes every depth's rows of {@code graph}, then sweeps what no depth marked. */
-    public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    /**
+     * Stages every depth's rows of {@code graph}; a depth below the deepest has no occurrence, its rows
+     * gone with them by the cascade.
+     */
+    public static void derive(DSLContext dsl, String graph) {
         var o = GRAPHITRON_OCCURRENCE;
         Integer deepest = dsl.select(max(o.DEPTH)).from(o)
             .where(o.GRAPH_NAME.eq(graph))
             .fetchOne(0, Integer.class);
+        if (deepest == null) {
+            return;
+        }
+        var le = GRAPHITRON_OCCURRENCE_LIST_ELEMENT;
+        var oo = GRAPHITRON_OCCURRENCE_OPTIONAL;
+        var as = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
         // An input field sits at depth 1 at the shallowest, under its argument; an argument may be
         // optional at any depth.
-        if (deepest != null) {
-            for (int depth = 0; depth <= deepest; depth++) {
-                if (depth > 0) {
-                    var le = GRAPHITRON_OCCURRENCE_LIST_ELEMENT;
-                    RuleText.write(dsl, le, List.of(le.GRAPH_NAME, le.COORDINATE, le.LIST_COORDINATE),
-                        List.of(le.GRAPH_NAME, le.COORDINATE, le.LIST_COORDINATE, le.TOUCHED_AT),
-                        "graphitron", STAGE, "graphitron_occurrence_list_element_rule", graph, touchedAt, depth);
-                }
-                var oo = GRAPHITRON_OCCURRENCE_OPTIONAL;
-                RuleText.write(dsl, oo, List.of(oo.GRAPH_NAME, oo.COORDINATE),
-                    List.of(oo.GRAPH_NAME, oo.COORDINATE, oo.TOUCHED_AT),
-                    "graphitron", STAGE, "graphitron_occurrence_optional_rule", graph, touchedAt, depth);
-                var as = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
-                RuleText.write(dsl, as, List.of(as.GRAPH_NAME, as.COORDINATE, as.DEPTH),
-                    List.of(as.GRAPH_NAME, as.COORDINATE, as.DEPTH, as.STEP_COORDINATE, as.NAME, as.IS_LIST,
-                        as.NON_NULL, as.TOUCHED_AT),
-                    "graphitron", STAGE, "graphitron_occurrence_argument_step_rule", graph, touchedAt, depth);
+        for (int depth = 0; depth <= deepest; depth++) {
+            if (depth > 0) {
+                var key = List.of(le.GRAPH_NAME, le.COORDINATE, le.LIST_COORDINATE);
+                stage(dsl, graph, le, key, key, depth, "graphitron_occurrence_list_element_rule");
             }
+            var optional = List.of(oo.GRAPH_NAME, oo.COORDINATE);
+            stage(dsl, graph, oo, optional, optional, depth, "graphitron_occurrence_optional_rule");
+            stage(dsl, graph, as, List.of(as.GRAPH_NAME, as.COORDINATE, as.DEPTH),
+                List.of(as.GRAPH_NAME, as.COORDINATE, as.DEPTH, as.STEP_COORDINATE, as.NAME, as.IS_LIST,
+                    as.NON_NULL),
+                depth, "graphitron_occurrence_argument_step_rule");
         }
-        var l = GRAPHITRON_OCCURRENCE_LIST_ELEMENT;
-        dsl.deleteFrom(l)
-            .where(l.GRAPH_NAME.eq(graph))
-            .and(l.TOUCHED_AT.ne(touchedAt))
-            .execute();
-        var st = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
-        dsl.deleteFrom(st)
-            .where(st.GRAPH_NAME.eq(graph))
-            .and(st.TOUCHED_AT.ne(touchedAt))
-            .execute();
-        var op = GRAPHITRON_OCCURRENCE_OPTIONAL;
-        dsl.deleteFrom(op)
-            .where(op.GRAPH_NAME.eq(graph))
-            .and(op.TOUCHED_AT.ne(touchedAt))
-            .execute();
+    }
+
+    /** Stages {@code target}'s rows for the occurrences at {@code depth} from {@code rule}. */
+    private static void stage(DSLContext dsl, String graph, Table<?> target, List<? extends Field<?>> key,
+                              List<? extends Field<?>> columns, int depth, String rule) {
+        RuleText.stage(dsl, target, key, columns,
+            atDepth(target.field("GRAPH_NAME", String.class), target.field("COORDINATE", String.class), depth),
+            "graphitron", STAGE, rule, graph, depth);
     }
 }

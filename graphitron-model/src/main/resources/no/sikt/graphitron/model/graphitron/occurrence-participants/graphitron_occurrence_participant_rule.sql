@@ -9,7 +9,7 @@ SELECT o.graph_name, o.coordinate, m.member_type_name AS participant_type,
        dc.table_source_name AS base_source_name, dc.table_schema AS base_schema, dc.table_name AS base_name, dc.column_name AS discriminator_column,
        -- A value only where the container discriminates: a member of two containers writes one
        -- @discriminator, which means nothing under the one that does not.
-       CASE WHEN dc.container_name IS NOT NULL THEN dv.discriminator_value END AS discriminator_value, CAST(?2 AS TIMESTAMP) AS touched_at
+       CASE WHEN dc.container_name IS NOT NULL THEN dv.discriminator_value END AS discriminator_value
   FROM graphitron_occurrence o
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_field_target ft

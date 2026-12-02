@@ -2,15 +2,14 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE;
 import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * How each child producer's keys are filled from its source: the members of the source's class that
@@ -20,9 +19,8 @@ import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
  * {@code ACCESSOR} fill reads through, a selection's batch key and a service's key parameter alike,
  * each from the stage's rule file of its name.
  *
- * <p>A depth's candidates are staged, so a member this reading no longer states is gone before
- * anything reads the depth. The keys' rows an earlier reading wrote go before they are written, so a
- * one-key path this reading no longer states cannot feed a lift before the sweep reaches it.
+ * <p>Each is staged, so a member, key or accessor this reading no longer states is gone before
+ * anything reads it.
  */
 public final class OccurrenceLifts {
 
@@ -42,31 +40,26 @@ public final class OccurrenceLifts {
             "graphitron", "occurrence-depths", "graphitron_occurrence_producer_lift_candidate_rule", graph, depth);
     }
 
-    /** The keys the producers are filled with, and their members. */
-    public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        // The lift before the member that hangs on it; clearing the lift takes the member with it.
+    /**
+     * The keys the producers are filled with, then their members, the accessor rule reading the lifts:
+     * the lifts staged first, pruned on their key and {@code read}, which an accessor's foreign key
+     * holds a lift to, so a lift no longer read through a member takes its accessor with it.
+     */
+    public static void write(DSLContext dsl, String graph) {
         var l = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
-        clear(dsl, l, graph, null, touchedAt);
-        RuleText.write(dsl, l, List.of(l.GRAPH_NAME, l.COORDINATE),
-            List.of(l.GRAPH_NAME, l.COORDINATE, l.READ, l.ARITY, l.KEY_SOURCE_NAME, l.KEY_SCHEMA, l.KEY_TABLE,
-                l.KEY_CONSTRAINT, l.TOUCHED_AT),
-            "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_rule", graph, touchedAt);
+        var liftKey = List.of(l.GRAPH_NAME, l.COORDINATE);
+        var liftColumns = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ, l.ARITY, l.KEY_SOURCE_NAME, l.KEY_SCHEMA,
+            l.KEY_TABLE, l.KEY_CONSTRAINT);
+        var liftIdentity = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ);
+        RuleText.fill(dsl, l, liftKey, liftColumns,
+            "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_rule", graph);
+        RuleText.prune(dsl, l, liftIdentity, noCondition(), graph);
+        RuleText.merge(dsl, l, liftKey, liftIdentity, liftColumns, graph);
         var a = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
-        clear(dsl, a, graph, null, touchedAt);
-        RuleText.write(dsl, a, List.of(a.GRAPH_NAME, a.COORDINATE),
+        RuleText.stage(dsl, a, List.of(a.GRAPH_NAME, a.COORDINATE),
             List.of(a.GRAPH_NAME, a.COORDINATE, a.READ, a.SLOT_SOURCE_NAME, a.SLOT_CLASS_NAME, a.SLOT_METHOD_NAME,
-                a.SLOT_DESCRIPTOR, a.TOUCHED_AT),
-            "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_accessor_rule", graph,
-            touchedAt);
-    }
-
-    /** Deletes the rows at {@code depth}, or the graph's where it is null, an older reading wrote. */
-    private static void clear(DSLContext dsl, Table<?> target, String graph, Integer depth, LocalDateTime touchedAt) {
-        var targetGraph = target.field("GRAPH_NAME", String.class);
-        dsl.deleteFrom(target)
-            .where(targetGraph.eq(graph))
-            .and(atDepth(targetGraph, target.field("COORDINATE", String.class), depth))
-            .and(target.field("TOUCHED_AT", LocalDateTime.class).ne(touchedAt))
-            .execute();
+                a.SLOT_DESCRIPTOR),
+            noCondition(), "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_accessor_rule",
+            graph);
     }
 }

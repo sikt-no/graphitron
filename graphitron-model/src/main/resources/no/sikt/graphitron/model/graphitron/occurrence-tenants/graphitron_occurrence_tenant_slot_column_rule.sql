@@ -11,8 +11,7 @@ SELECT DISTINCT oc.graph_name,
        oc.coordinate || ' ' || oc.bound || ' column' AS slot,
        'COLUMN' AS kind,
        oc.coordinate,
-       oc.bound,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       oc.bound
   FROM graphitron_occurrence_column oc
   JOIN graphitron_tenant_column tc
     ON tc.graph_name = oc.graph_name AND tc.source_name = oc.table_source_name
@@ -29,7 +28,7 @@ SELECT DISTINCT oc.graph_name,
  WHERE oc.graph_name = ?1
 UNION ALL
 SELECT oc.graph_name, p.coordinate, oc.coordinate || ' ' || oc.bound || ' column', 'COLUMN', oc.coordinate,
-       oc.bound, CAST(?2 AS TIMESTAMP)
+       oc.bound
   FROM graphitron_occurrence_column oc
   JOIN graphitron_tenant_column tc
     ON tc.graph_name = oc.graph_name AND tc.source_name = oc.table_source_name

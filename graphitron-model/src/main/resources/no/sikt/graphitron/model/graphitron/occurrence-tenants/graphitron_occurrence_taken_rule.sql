@@ -7,7 +7,7 @@
 (
 (
 -- A member of the class the occurrence's parent is built into, by the name the class matches on.
-SELECT DISTINCT bm.graph_name, bm.coordinate, 'MEMBER' AS taken_by, CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT DISTINCT bm.graph_name, bm.coordinate, 'MEMBER' AS taken_by
   FROM graphitron_occurrence_binding_member bm
   JOIN graphitron_occurrence o ON o.graph_name = bm.graph_name AND o.coordinate = bm.coordinate
   JOIN graphitron_occurrence_built_class pr
@@ -16,13 +16,13 @@ SELECT DISTINCT bm.graph_name, bm.coordinate, 'MEMBER' AS taken_by, CAST(?2 AS T
 UNION
 (
 -- A call's parameter, a condition's, a service's or a write's.
-SELECT bp.graph_name, bp.coordinate, 'PARAMETER', CAST(?2 AS TIMESTAMP)
+SELECT bp.graph_name, bp.coordinate, 'PARAMETER'
   FROM graphitron_occurrence_binding_parameter bp
  WHERE bp.graph_name = ?1
 UNION
 -- A routine's parameter its argMapping binds, a child routine's step among them, which runs as a
 -- join rather than a call of its own.
-SELECT l.graph_name, l.landing_coordinate, 'PARAMETER', CAST(?2 AS TIMESTAMP)
+SELECT l.graph_name, l.landing_coordinate, 'PARAMETER'
   FROM graphitron_argmapping_landing l
  WHERE l.graph_name = ?1 AND l.directive_name = 'routine'
 )
@@ -31,11 +31,11 @@ UNION
 (
 (
 -- A call's tenant, named by the author or read off a record or a node id.
-SELECT bt.graph_name, bt.coordinate, 'TENANT', CAST(?2 AS TIMESTAMP)
+SELECT bt.graph_name, bt.coordinate, 'TENANT'
   FROM graphitron_occurrence_binding_tenant bt
  WHERE bt.graph_name = ?1
 UNION
-SELECT ts.graph_name, ts.coordinate, 'TENANT', CAST(?2 AS TIMESTAMP)
+SELECT ts.graph_name, ts.coordinate, 'TENANT'
   FROM graphitron_occurrence_tenant_slot ts
  WHERE ts.graph_name = ?1
 )
@@ -43,7 +43,7 @@ UNION
 (
 -- A value bound to the graph's tenant column, which routes the statement to the tenant's database
 -- whether or not a predicate compares it, an overriding condition standing in for that predicate.
-SELECT c.graph_name, c.coordinate, 'TENANT', CAST(?2 AS TIMESTAMP)
+SELECT c.graph_name, c.coordinate, 'TENANT'
   FROM graphitron_occurrence_column c
  WHERE c.graph_name = ?1
    AND EXISTS (SELECT 1 FROM graphitron_tenant_column tc
@@ -52,7 +52,7 @@ SELECT c.graph_name, c.coordinate, 'TENANT', CAST(?2 AS TIMESTAMP)
                   AND tc.column_name = c.column_name)
 UNION
 -- An @outbox message's key.
-SELECT l.graph_name, l.landing_coordinate, 'OUTBOX', CAST(?2 AS TIMESTAMP)
+SELECT l.graph_name, l.landing_coordinate, 'OUTBOX'
   FROM graphitron_argmapping_landing l
  WHERE l.graph_name = ?1 AND l.directive_name = 'outbox'
 )
@@ -62,7 +62,7 @@ UNION
 (
 (
 -- Its own @condition.
-SELECT o.graph_name, o.coordinate, 'CONDITION', CAST(?2 AS TIMESTAMP)
+SELECT o.graph_name, o.coordinate, 'CONDITION'
   FROM graphitron_occurrence o
  WHERE o.graph_name = ?1 AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
    AND EXISTS (SELECT 1 FROM graphitron_directive_application d
@@ -71,7 +71,7 @@ SELECT o.graph_name, o.coordinate, 'CONDITION', CAST(?2 AS TIMESTAMP)
 UNION
 (
 -- A filter term, where no overriding condition stands in for the predicate.
-SELECT ft.graph_name, ft.coordinate, 'COMPARED', CAST(?2 AS TIMESTAMP)
+SELECT ft.graph_name, ft.coordinate, 'COMPARED'
   FROM graphitron_occurrence_filter_term ft
  WHERE ft.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_overridden ov
@@ -80,7 +80,7 @@ UNION
 -- A column or node id a write or a routine compares: an argument or input field under a field
 -- whose statement inserts, updates, deletes or calls a routine, binding a column or a node id, where
 -- no overriding condition stands in for it.
-SELECT o.graph_name, o.coordinate, 'COMPARED', CAST(?2 AS TIMESTAMP)
+SELECT o.graph_name, o.coordinate, 'COMPARED'
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = o.graph_name AND p.coordinate = o.field_coordinate
@@ -99,13 +99,13 @@ UNION
 (
 -- The argument a node fetcher decodes, as graphitron_occurrence_producer_node states it; another
 -- argument of the field is judged as any other.
-SELECT pn.graph_name, pn.argument_coordinate, 'NODE', CAST(?2 AS TIMESTAMP)
+SELECT pn.graph_name, pn.argument_coordinate, 'NODE'
   FROM graphitron_occurrence_producer_node pn
  WHERE pn.graph_name = ?1
 UNION
 -- A @lookupKey, which drives its lookup's join whether or not an overriding condition stands in for
 -- the field's filter.
-SELECT o.graph_name, o.coordinate, 'LOOKUP_KEY', CAST(?2 AS TIMESTAMP)
+SELECT o.graph_name, o.coordinate, 'LOOKUP_KEY'
   FROM graphitron_occurrence o
  WHERE o.graph_name = ?1 AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
    AND EXISTS (SELECT 1 FROM graphitron_directive_application d
@@ -115,7 +115,7 @@ SELECT o.graph_name, o.coordinate, 'LOOKUP_KEY', CAST(?2 AS TIMESTAMP)
 UNION
 (
 -- An @orderBy argument, which graphitron reads itself.
-SELECT o.graph_name, o.coordinate, 'ORDER', CAST(?2 AS TIMESTAMP)
+SELECT o.graph_name, o.coordinate, 'ORDER'
   FROM graphitron_occurrence o
  WHERE o.graph_name = ?1 AND o.kind = 'FIELD_ARGUMENT'
    AND EXISTS (SELECT 1 FROM graphitron_directive_application d
@@ -125,7 +125,7 @@ UNION
 -- A page argument, which graphitron reads itself: a connection's, on a field @asConnection expands or
 -- one returning a connection type its author declared, and a list field's first, which limits the
 -- query graphitron writes; a @service hands back its own list, which nothing limits.
-SELECT o.graph_name, o.coordinate, 'PAGE', CAST(?2 AS TIMESTAMP)
+SELECT o.graph_name, o.coordinate, 'PAGE'
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence po ON po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
   JOIN graphitron_field f ON f.graph_name = po.graph_name AND f.coordinate = po.element_coordinate

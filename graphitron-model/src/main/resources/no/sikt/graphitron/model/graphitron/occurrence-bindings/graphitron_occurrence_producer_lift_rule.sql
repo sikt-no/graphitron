@@ -16,8 +16,7 @@ SELECT p.graph_name,
        et.source_name AS key_source_name,
        et.table_schema AS key_schema,
        et.table_name AS key_table,
-       k.constraint_name AS key_constraint,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       k.constraint_name AS key_constraint
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_producer_lift_candidate c
     ON c.graph_name = p.graph_name AND c.coordinate = p.coordinate
@@ -49,8 +48,7 @@ SELECT p.graph_name,
        st.table_source_name AS key_source_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
-       k.constraint_name AS key_constraint,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       k.constraint_name AS key_constraint
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -93,8 +91,7 @@ SELECT p.graph_name,
        st.table_source_name AS key_source_name,
        st.table_schema AS key_schema,
        st.table_name AS key_table,
-       k.constraint_name AS key_constraint,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       k.constraint_name AS key_constraint
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -156,8 +153,7 @@ SELECT p.graph_name,
        b.table_source_name AS key_source_name,
        b.table_schema AS key_schema,
        b.table_name AS key_table,
-       k.constraint_name AS key_constraint,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       k.constraint_name AS key_constraint
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_occurrence_producer pp
@@ -190,8 +186,7 @@ SELECT p.graph_name,
        COALESCE(dtt.table_source_name, pst.table_source_name, st.table_source_name) AS key_source_name,
        COALESCE(dtt.table_schema, pst.table_schema, st.table_schema) AS key_schema,
        COALESCE(dtt.table_name, pst.table_name, st.table_name) AS key_table,
-       k.constraint_name AS key_constraint,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       k.constraint_name AS key_constraint
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -263,8 +258,7 @@ SELECT p.graph_name,
        COALESCE(t.key_source_name, src.table_source_name) AS key_source_name,
        COALESCE(t.key_schema, src.table_schema) AS key_schema,
        COALESCE(t.key_table, src.table_name) AS key_table,
-       COALESCE(t.key_constraint, pk.constraint_name) AS key_constraint,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       COALESCE(t.key_constraint, pk.constraint_name) AS key_constraint
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

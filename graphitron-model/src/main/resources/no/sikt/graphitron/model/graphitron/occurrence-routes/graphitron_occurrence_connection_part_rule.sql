@@ -117,8 +117,7 @@ SELECT graph_name, coordinate, 'TENANT' AS part, outcome,
        CASE WHEN outcome <> 'ROUTED' THEN CAST(NULL AS VARCHAR)
             WHEN guaranteed = TRUE THEN 'UNREACHABLE'
             WHEN own_argument = TRUE AND has_empty = TRUE THEN 'EMPTY'
-            ELSE 'REFUSE' END AS when_empty,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+            ELSE 'REFUSE' END AS when_empty
   FROM verdict
  WHERE graph_name = ?1 AND outcome IS NOT NULL AND outcome = 'ROUTED'
 UNION ALL
@@ -133,8 +132,7 @@ UNION ALL
 -- row: nothing says which tenant's database to read, which the stage's defect rule refuses.
 SELECT x.graph_name, x.coordinate, 'TENANT', x.outcome,
        CASE WHEN x.outcome <> 'ROUTED' THEN CAST(NULL AS VARCHAR)
-            WHEN x.parent_nullable THEN 'EMPTY' ELSE 'UNREACHABLE' END,
-       CAST(?2 AS TIMESTAMP)
+            WHEN x.parent_nullable THEN 'EMPTY' ELSE 'UNREACHABLE' END
   FROM (SELECT p.graph_name, p.coordinate,
                CASE WHEN tf.parent_column IS NOT NULL THEN 'ROUTED'
                     WHEN pr.table_name IS NOT NULL AND rtc.table_name IS NULL THEN 'UNSCOPED'

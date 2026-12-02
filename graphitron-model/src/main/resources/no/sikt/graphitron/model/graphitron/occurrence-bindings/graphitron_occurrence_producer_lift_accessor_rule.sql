@@ -5,8 +5,7 @@ SELECT c.graph_name,
        c.slot_source_name,
        c.slot_class_name,
        c.slot_method_name,
-       c.slot_descriptor,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       c.slot_descriptor
   FROM graphitron_occurrence_producer_lift_candidate c
   JOIN graphitron_occurrence_producer_lift l
     ON l.graph_name = c.graph_name AND l.coordinate = c.coordinate AND l.read = 'ACCESSOR'

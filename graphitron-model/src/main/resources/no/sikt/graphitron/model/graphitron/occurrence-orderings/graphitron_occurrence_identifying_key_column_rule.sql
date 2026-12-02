@@ -8,7 +8,7 @@
 -- identifies a row is the key's own, sql_constraint.identifies_row.
 SELECT t.graph_name, t.coordinate, t.bound, -2 AS rank, cc.position, 'PRIMARY_KEY' AS key_kind,
        pk.constraint_name AS key_name, cc.source_name AS table_source_name, cc.table_schema, cc.table_name,
-       cc.column_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       cc.column_name
   FROM graphitron_occurrence_binding_table t
   JOIN sql_primary_key pk
     ON pk.source_name = t.table_source_name AND pk.table_schema = t.table_schema
@@ -23,7 +23,7 @@ SELECT t.graph_name, t.coordinate, t.bound, -2 AS rank, cc.position, 'PRIMARY_KE
                     WHERE x.graph_name = t.graph_name AND x.coordinate = t.coordinate AND x.bound <> t.bound)
 UNION ALL
 SELECT t.graph_name, t.coordinate, t.bound, -1, nk.position, 'NODE_KEY', nk.type_name,
-       nk.table_source_name, nk.table_schema, nk.table_name, nk.column_name, CAST(?2 AS TIMESTAMP)
+       nk.table_source_name, nk.table_schema, nk.table_name, nk.column_name
   FROM graphitron_occurrence_binding_table t
   JOIN graphitron_occurrence o ON o.graph_name = t.graph_name AND o.coordinate = t.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -40,7 +40,7 @@ SELECT t.graph_name, t.coordinate, t.bound, -1, nk.position, 'NODE_KEY', nk.type
                     WHERE x.graph_name = t.graph_name AND x.coordinate = t.coordinate AND x.bound <> t.bound)
 UNION ALL
 SELECT t.graph_name, t.coordinate, t.bound, c.key_position, cc.position, 'UNIQUE_KEY', c.constraint_name,
-       cc.source_name, cc.table_schema, cc.table_name, cc.column_name, CAST(?2 AS TIMESTAMP)
+       cc.source_name, cc.table_schema, cc.table_name, cc.column_name
   FROM graphitron_occurrence_binding_table t
   JOIN sql_constraint c
     ON c.source_name = t.table_source_name AND c.table_schema = t.table_schema

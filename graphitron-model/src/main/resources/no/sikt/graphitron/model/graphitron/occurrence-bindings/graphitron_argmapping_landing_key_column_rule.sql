@@ -11,8 +11,7 @@ SELECT l.graph_name,
        l.call_coordinate,
        l.landing_coordinate,
        n.bound,
-       n.position,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       n.position
   FROM graphitron_argmapping_landing l
   JOIN graphitron_occurrence_node_id n
     ON n.graph_name = l.graph_name AND n.coordinate = l.landing_coordinate

@@ -4417,7 +4417,6 @@ CREATE TABLE graphitron_occurrence_list_element (
   graph_name      VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
   list_coordinate VARCHAR   NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, list_coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -4428,7 +4427,6 @@ COMMENT ON TABLE graphitron_occurrence_list_element IS 'An input field read once
 COMMENT ON COLUMN graphitron_occurrence_list_element.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_list_element.coordinate IS 'the input-field occurrence read per element';
 COMMENT ON COLUMN graphitron_occurrence_list_element.list_coordinate IS 'the list occurrence above it, an argument or an input field whose type is a list; with the graph and the coordinate, the grain, so an occurrence under two lists draws two rows';
-COMMENT ON COLUMN graphitron_occurrence_list_element.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 
 CREATE TABLE graphitron_occurrence_argument_step (
   graph_name      VARCHAR   NOT NULL,
@@ -4438,7 +4436,6 @@ CREATE TABLE graphitron_occurrence_argument_step (
   name            VARCHAR   NOT NULL,
   is_list         BOOLEAN   NOT NULL,
   non_null        BOOLEAN   NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, depth),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -4454,12 +4451,10 @@ COMMENT ON COLUMN graphitron_occurrence_argument_step.step_coordinate IS 'the ar
 COMMENT ON COLUMN graphitron_occurrence_argument_step.name IS 'the step''s name, the key a value is read by at this step';
 COMMENT ON COLUMN graphitron_occurrence_argument_step.is_list IS 'whether the step is declared a list, so what lies below it is read once per element';
 COMMENT ON COLUMN graphitron_occurrence_argument_step.non_null IS 'whether the step is declared non-null, so a value is always there at it';
-COMMENT ON COLUMN graphitron_occurrence_argument_step.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 
 CREATE TABLE graphitron_occurrence_optional (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
@@ -4467,12 +4462,10 @@ CREATE TABLE graphitron_occurrence_optional (
 COMMENT ON TABLE graphitron_occurrence_optional IS 'An argument or input-field occurrence a call may be given no value for: one row per such occurrence, where it is nullable, where an argument or input field above it is, or where it is read per element of a list whose elements are. For example Query.films(filter.title:) under a nullable filter draws a row, and Query.film(id:) declared ID! draws none.';
 COMMENT ON COLUMN graphitron_occurrence_optional.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_optional.coordinate IS 'the occurrence; with the graph, the grain';
-COMMENT ON COLUMN graphitron_occurrence_optional.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 
 CREATE TABLE graphitron_occurrence_overridden (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
@@ -4480,7 +4473,6 @@ CREATE TABLE graphitron_occurrence_overridden (
 COMMENT ON TABLE graphitron_occurrence_overridden IS 'An occurrence at or under a @condition written with override: true, whose generated predicates that condition stands in for: one row per occurrence carrying one, and per argument or input-field occurrence under one. For example Query.films(filter:) @condition(..., override: true) on the field draws rows for Query.films, Query.films(filter:) and every input field under filter, and none for a field nested under Query.films.';
 COMMENT ON COLUMN graphitron_occurrence_overridden.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_overridden.coordinate IS 'the occurrence; with the graph, the grain';
-COMMENT ON COLUMN graphitron_occurrence_overridden.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 
 CREATE TABLE graphitron_argmapping_pair (
   graph_name     VARCHAR   NOT NULL,
@@ -9988,7 +9980,6 @@ CREATE TABLE graphitron_argmapping_landing_key_column (
   landing_coordinate VARCHAR   NOT NULL,
   bound              VARCHAR   NOT NULL,
   position           INT       NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name, call_coordinate,
                bound),
   -- The landing it projects, so a projection cannot outlive the path that wrote it.
@@ -10012,7 +10003,6 @@ COMMENT ON COLUMN graphitron_argmapping_landing_key_column.call_coordinate IS 't
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.landing_coordinate IS 'the node id occurrence the path lands on, as the landing names it';
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.bound IS 'the node binding at the landing it reads, completing the key';
 COMMENT ON COLUMN graphitron_argmapping_landing_key_column.position IS 'the key column''s position in that binding''s key';
-COMMENT ON COLUMN graphitron_argmapping_landing_key_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -10091,7 +10081,6 @@ CREATE TABLE graphitron_occurrence_column_conversion (
   coordinate VARCHAR   NOT NULL,
   bound      VARCHAR   NOT NULL,
   conversion VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   -- The binding it converts for, so the conversion goes with the column the argument binds.
   FOREIGN KEY (graph_name, coordinate, bound)
@@ -10103,7 +10092,6 @@ COMMENT ON COLUMN graphitron_occurrence_column_conversion.graph_name IS 'the own
 COMMENT ON COLUMN graphitron_occurrence_column_conversion.coordinate IS 'the argument or input-field occurrence whose value the caller passes';
 COMMENT ON COLUMN graphitron_occurrence_column_conversion.bound IS 'the table it binds a column at, as graphitron_occurrence_column spells it';
 COMMENT ON COLUMN graphitron_occurrence_column_conversion.conversion IS 'how the value becomes the column''s: ENUM_CONSTANT, the constant of the enum value''s name, where the argument is an enum and the column''s Java type no String; CONVERTED, through the column''s own data type, where it is an ID; DIRECT, as sent, otherwise';
-COMMENT ON COLUMN graphitron_occurrence_column_conversion.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -10113,7 +10101,6 @@ CREATE TABLE graphitron_occurrence_nesting (
   graph_name  VARCHAR   NOT NULL,
   coordinate  VARCHAR   NOT NULL,
   target_type VARCHAR   NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -10126,7 +10113,6 @@ COMMENT ON TABLE graphitron_occurrence_nesting IS 'An occurrence that is a nesti
 COMMENT ON COLUMN graphitron_occurrence_nesting.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_nesting.coordinate IS 'the nesting occurrence; with the graph, the key and a reference into graphitron_occurrence';
 COMMENT ON COLUMN graphitron_occurrence_nesting.target_type IS 'the object type it returns, which binds no table; with the coordinate a reference to the empty path meeting its need';
-COMMENT ON COLUMN graphitron_occurrence_nesting.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 CREATE TABLE graphitron_occurrence_producer (
@@ -10913,7 +10899,6 @@ CREATE TABLE graphitron_occurrence_participant (
   base_name            VARCHAR,
   discriminator_column VARCHAR,
   discriminator_value  VARCHAR,
-  touched_at           TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, participant_type),
   -- Two participants one value tells apart would make the value name neither.
   UNIQUE (graph_name, coordinate, discriminator_value),
@@ -10941,7 +10926,6 @@ COMMENT ON COLUMN graphitron_occurrence_participant.base_schema IS 'on DISCRIMIN
 COMMENT ON COLUMN graphitron_occurrence_participant.base_name IS 'on DISCRIMINATOR, the name of the same';
 COMMENT ON COLUMN graphitron_occurrence_participant.discriminator_column IS 'on DISCRIMINATOR, the column @discriminate(on:) names, by its SQL name';
 COMMENT ON COLUMN graphitron_occurrence_participant.discriminator_value IS 'on DISCRIMINATOR, the value the column holds for a row of this participant, as @discriminator(value:) writes it: the database''s own spelling, an enum column''s literal';
-COMMENT ON COLUMN graphitron_occurrence_participant.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 -- Where a type participates, which a reader holding the type asks: whether it is a participant on the
 -- shared table of some read, without reading every participant of the graph per type.
 CREATE INDEX graphitron_occurrence_participant_type_ix
@@ -10981,7 +10965,6 @@ CREATE TABLE graphitron_occurrence_binding_extraction (
   bound      VARCHAR   NOT NULL,
   extraction VARCHAR   NOT NULL,
   component  VARCHAR,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   -- The binding it says the extraction of, so the fact goes with it.
   FOREIGN KEY (graph_name, coordinate, bound)
@@ -10995,7 +10978,6 @@ COMMENT ON COLUMN graphitron_occurrence_binding_extraction.coordinate IS 'the ar
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.bound IS 'the parameter, spelled as graphitron_occurrence_binding_parameter spells it';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.extraction IS 'how the value reaches the parameter: SCALAR_COMPONENT, one component of a generated scalar decoded once per call; NODE_ID_RECORD, a node id decoded into its record, the parameter taking the key column component names, or the record or a tuple of its key whole where component is null, as graphitron_occurrence_node_id_shape states at the slot; BUILT, an input object built into its class; LIST_TO_ARRAY, a list copied into the array a routine parameter takes; ENUM_CONSTANT, an enum value as the Java enum''s constant of its name; AS_SENT, the value as it arrives, which a node id never is: an argument wanting the id as sent declares no @nodeId';
 COMMENT ON COLUMN graphitron_occurrence_binding_extraction.component IS 'the component of the generated scalar the parameter takes, always at SCALAR_COMPONENT; at NODE_ID_RECORD the key column of the decoded record the pair names past the id, null where the record or a tuple of its key is taken whole; null otherwise';
-COMMENT ON COLUMN graphitron_occurrence_binding_extraction.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -11143,7 +11125,6 @@ CREATE TABLE graphitron_occurrence_producer_lift (
   key_schema      VARCHAR   NOT NULL,
   key_table       VARCHAR   NOT NULL,
   key_constraint  VARCHAR,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   -- What the accessor subtype references, so it hangs only under a lift read through a member.
   UNIQUE (graph_name, coordinate, read),
@@ -11166,7 +11147,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_lift.key_source_name IS 'the ca
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.key_schema IS 'the key constraint''s table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.key_table IS 'the table the key constraint is on, whose columns the batch is keyed on';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.key_constraint IS 'the key constraint, its columns in key order in sql_constraint_column; NULL where the key table has no primary key, which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field';
-COMMENT ON COLUMN graphitron_occurrence_producer_lift.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_producer_lift_accessor (
   graph_name       VARCHAR   NOT NULL,
@@ -11176,7 +11156,6 @@ CREATE TABLE graphitron_occurrence_producer_lift_accessor (
   slot_class_name  VARCHAR   NOT NULL,
   slot_method_name VARCHAR   NOT NULL,
   slot_descriptor  VARCHAR   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   -- The lift it details, pinned to the read that takes its keys through a member.
   FOREIGN KEY (graph_name, coordinate, read)
@@ -11193,7 +11172,6 @@ COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_source_name 
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_class_name IS 'the class whose member it is';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_method_name IS 'the member''s method';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.slot_descriptor IS 'the member''s method descriptor';
-COMMENT ON COLUMN graphitron_occurrence_producer_lift_accessor.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -11231,7 +11209,6 @@ CREATE TABLE graphitron_occurrence_projection (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -11243,7 +11220,6 @@ COMMENT ON TABLE graphitron_occurrence_projection IS 'A field occurrence read in
 COMMENT ON COLUMN graphitron_occurrence_projection.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_projection.coordinate IS 'the field occurrence, with the graph the whole key and a reference into graphitron_occurrence: an occurrence is read in one projection at most, the one its chain starts in, through nesting fields alone';
 COMMENT ON COLUMN graphitron_occurrence_projection.type_name IS 'the table-bound type whose projection reads it: the type declaring the top-level field its chain starts at. Stands beside graphitron_occurrence_nesting, which holds the nesting fields alone, and graphitron_occurrence_reader, which says how an occurrence reads and not in whose projection';
-COMMENT ON COLUMN graphitron_occurrence_projection.touched_at IS 'the reading that last wrote this row; each depth''s sweep deletes the rows an older reading wrote at it';
 
 CREATE TABLE graphitron_tabletype_session (
   graph_name VARCHAR   NOT NULL,
@@ -11493,7 +11469,6 @@ CREATE TABLE graphitron_occurrence_tenant_slot (
   guaranteed      BOOLEAN   NOT NULL,
   per_element     BOOLEAN   NOT NULL,
   own_argument    BOOLEAN   NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, producer_coordinate, slot),
   -- What each subtype references, so a subtype row can only hang under a slot of its own kind.
   UNIQUE (graph_name, producer_coordinate, slot, kind),
@@ -11514,7 +11489,6 @@ COMMENT ON COLUMN graphitron_occurrence_tenant_slot.key_position IS 'where the v
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.guaranteed IS 'whether every call holds the value once: its occurrence may not be left out, is no list and is read under none. A fact of the occurrence, read off graphitron_occurrence_optional, graphitron_occurrence_list_element and graphitron_occurrence_input_type, and the same for every slot it is';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.per_element IS 'whether every call holds the value once per element of a list: its occurrence may not be left out and is a list or read under one. FALSE where the occurrence may be left out, as guaranteed is, so a slot neither guaranteed nor per element is an optional one';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot.own_argument IS 'whether every list the value is read through is its own argument, the occurrence itself being no list of an input field''s, so an empty list is the call''s own answer; meaningful where per_element holds';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_tenant_slot_authored (
   graph_name          VARCHAR   NOT NULL,
@@ -11524,7 +11498,6 @@ CREATE TABLE graphitron_occurrence_tenant_slot_authored (
   coordinate      VARCHAR   NOT NULL,
   -- The binding's own spelling, its call being the producer's: a tenant binding is a root service's.
   bound           VARCHAR GENERATED ALWAYS AS (producer_coordinate || ' producer tenant') NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, producer_coordinate, slot),
   FOREIGN KEY (graph_name, producer_coordinate, slot, kind)
     REFERENCES graphitron_occurrence_tenant_slot (graph_name, producer_coordinate, slot, kind)
@@ -11540,7 +11513,6 @@ COMMENT ON COLUMN graphitron_occurrence_tenant_slot_authored.slot IS 'the slot, 
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_authored.kind IS 'AUTHORED, pinned so the foreign key holds it to a slot of that kind';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_authored.coordinate IS 'the bound occurrence; with bound, the tenant binding the slot rests on';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_authored.bound IS 'the binding''s bound, spelled from the call as graphitron_occurrence_binding_tenant spells it';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_authored.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_tenant_slot_column (
   graph_name          VARCHAR   NOT NULL,
@@ -11549,7 +11521,6 @@ CREATE TABLE graphitron_occurrence_tenant_slot_column (
   kind            VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
   bound           VARCHAR   NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, producer_coordinate, slot),
   FOREIGN KEY (graph_name, producer_coordinate, slot, kind)
     REFERENCES graphitron_occurrence_tenant_slot (graph_name, producer_coordinate, slot, kind)
@@ -11565,7 +11536,6 @@ COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.slot IS 'the slot, as
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.kind IS 'COLUMN, pinned so the foreign key holds it to a slot of that kind';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.coordinate IS 'the argument or input-field occurrence; with bound, the column binding the slot rests on';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.bound IS 'the table the binding lands on, the record''s for a service, as graphitron_occurrence_column spells the bound';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_tenant_slot_node_id_key (
   graph_name          VARCHAR   NOT NULL,
@@ -11575,7 +11545,6 @@ CREATE TABLE graphitron_occurrence_tenant_slot_node_id_key (
   coordinate      VARCHAR   NOT NULL,
   bound           VARCHAR   NOT NULL,
   position        INT       NOT NULL,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, producer_coordinate, slot),
   FOREIGN KEY (graph_name, producer_coordinate, slot, kind)
     REFERENCES graphitron_occurrence_tenant_slot (graph_name, producer_coordinate, slot, kind)
@@ -11592,14 +11561,12 @@ COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.kind IS 'NODE_ID
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.coordinate IS 'the node id occurrence; with bound and position, the key column the slot rests on';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.bound IS 'the node''s table, as graphitron_occurrence_node_id spells the bound';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.position IS 'the tenant column''s position in the node''s key';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_tenant_slot_filtering (
   graph_name          VARCHAR   NOT NULL,
   producer_coordinate VARCHAR   NOT NULL,
   slot                VARCHAR   NOT NULL,
   deciding_slot       VARCHAR   NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, producer_coordinate, slot),
   FOREIGN KEY (graph_name, producer_coordinate, slot)
     REFERENCES graphitron_occurrence_tenant_slot (graph_name, producer_coordinate, slot) ON DELETE CASCADE,
@@ -11613,7 +11580,6 @@ COMMENT ON COLUMN graphitron_occurrence_tenant_slot_filtering.graph_name IS 'the
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_filtering.producer_coordinate IS 'the root read whose slot it is';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_filtering.slot IS 'the node id slot that only filters; with the producer, the key';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_filtering.deciding_slot IS 'the required tenant-column slot whose filter compares the same table, the least where several do';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_filtering.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- The occurrence-tenants stage's own defects, off the pairs, the directive applications and the
 -- bindings it has just written.
@@ -11622,7 +11588,6 @@ CREATE TABLE graphitron_occurrence_taken (
   coordinate   VARCHAR   NOT NULL,
   taken_by     VARCHAR   NOT NULL,
   covers_below BOOLEAN GENERATED ALWAYS AS (taken_by IN ('ORDER', 'PAGE')) NOT NULL,
-  touched_at   TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, taken_by),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -11634,7 +11599,6 @@ COMMENT ON COLUMN graphitron_occurrence_taken.graph_name IS 'the owning graph''s
 COMMENT ON COLUMN graphitron_occurrence_taken.coordinate IS 'the argument or input-field occurrence taken';
 COMMENT ON COLUMN graphitron_occurrence_taken.taken_by IS 'what takes it: MEMBER, a member of the class its parent is built into; PARAMETER, a call''s parameter; TENANT, a call''s tenant; OUTBOX, an @outbox message''s key; CONDITION, its own @condition; COMPARED, a column or node id a filter compares, so not under an overriding condition or a @service; LOOKUP_KEY, a @lookupKey, which drives its lookup whatever condition stands in for the filter; ORDER, an @orderBy argument; PAGE, a connection''s page argument; NODE, the id a node fetcher decodes, Query.node''s id or Query.nodes''s ids';
 COMMENT ON COLUMN graphitron_occurrence_taken.covers_below IS 'whether the binder takes everything under the occurrence as well: only one that builds nothing from it, an ordering or a page argument; a parameter or member taking an input object whole builds it, and its fields are judged member by member';
-COMMENT ON COLUMN graphitron_occurrence_taken.touched_at IS 'when the occurrence-tenants stage last wrote the row; rows it no longer writes are swept';
 
 CREATE INDEX graphitron_occurrence_argument_step_step_ix
   ON graphitron_occurrence_argument_step (graph_name, step_coordinate, coordinate);
@@ -11647,7 +11611,6 @@ CREATE TABLE graphitron_occurrence_row_input (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, table_source_name, table_schema, table_name),
   FOREIGN KEY (graph_name, coordinate, table_source_name, table_schema, table_name)
     REFERENCES graphitron_occurrence_source_table (graph_name, coordinate, table_source_name, table_schema, table_name)
@@ -11662,7 +11625,6 @@ COMMENT ON COLUMN graphitron_occurrence_row_input.field_coordinate IS 'the field
 COMMENT ON COLUMN graphitron_occurrence_row_input.table_source_name IS 'the catalog entry of a table the field''s rows are on and the occurrence''s source; with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_row_input.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_row_input.table_name IS 'the table';
-COMMENT ON COLUMN graphitron_occurrence_row_input.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_filter_term (
   graph_name        VARCHAR   NOT NULL,
@@ -11670,7 +11632,6 @@ CREATE TABLE graphitron_occurrence_filter_term (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, table_source_name, table_schema, table_name),
   -- The row input it is, a subtype on the same key.
   FOREIGN KEY (graph_name, coordinate, table_source_name, table_schema, table_name)
@@ -11683,7 +11644,6 @@ COMMENT ON COLUMN graphitron_occurrence_filter_term.coordinate IS 'the argument 
 COMMENT ON COLUMN graphitron_occurrence_filter_term.table_source_name IS 'the catalog entry of the table the filter compares it on, its row input''s; with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_filter_term.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_filter_term.table_name IS 'the table';
-COMMENT ON COLUMN graphitron_occurrence_filter_term.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 -- The defects judging the facts occurrence-bindings and occurrence-builds write, by the stage after them:
 -- a child producer's lift and the key it takes, and the column a field reads or writes.
@@ -11691,7 +11651,6 @@ CREATE TABLE graphitron_occurrence_list_element_defect (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
   code       VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, code),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -11703,7 +11662,6 @@ COMMENT ON TABLE graphitron_occurrence_list_element_defect IS 'A list of input o
 COMMENT ON COLUMN graphitron_occurrence_list_element_defect.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_list_element_defect.coordinate IS 'the occurrence breaking the rule: an element field read per element of the list, or for LIST_CONDITION_BELOW_LIST the occurrence carrying the @condition';
 COMMENT ON COLUMN graphitron_occurrence_list_element_defect.code IS 'the rule it breaks there, LIST_ELEMENT_CONDITION, LIST_ELEMENT_NODE_ID, LIST_ELEMENT_NOT_ONE_VALUE or LIST_CONDITION_BELOW_LIST; with the graph and the coordinate, the grain';
-COMMENT ON COLUMN graphitron_occurrence_list_element_defect.touched_at IS 'when the reading that derived this row ran; swept per graph after the reading upserts';
 
 
 
@@ -11854,7 +11812,6 @@ CREATE TABLE graphitron_occurrence_read_scope (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
   scope      VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
@@ -11864,7 +11821,6 @@ COMMENT ON TABLE graphitron_occurrence_read_scope IS 'The scope of the tables a 
 COMMENT ON COLUMN graphitron_occurrence_read_scope.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_read_scope.coordinate IS 'the root read''s occurrence; with the graph, the grain';
 COMMENT ON COLUMN graphitron_occurrence_read_scope.scope IS 'TENANT, every table the read binds a tenant''s; GLOBAL, none, a read binding no table among them; ACROSS, both, which no one connection serves';
-COMMENT ON COLUMN graphitron_occurrence_read_scope.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -11890,7 +11846,6 @@ CREATE TABLE graphitron_occurrence_connection (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
   outcome    VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   -- What a part references, so a part only hangs under a connection its parts route.
   UNIQUE (graph_name, coordinate, outcome),
@@ -11902,7 +11857,6 @@ COMMENT ON TABLE graphitron_occurrence_connection IS 'The connection one produce
 COMMENT ON COLUMN graphitron_occurrence_connection.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_connection.coordinate IS 'the producer''s occurrence; with the graph, the key';
 COMMENT ON COLUMN graphitron_occurrence_connection.outcome IS 'ROUTED, a root''s connection keyed by the parts beneath it; INHERIT, a child''s run on the whole key its producer chain hands down; UNSCOPED, the key with an empty tenant part: a child whose rows lie in no tenant scope, or a root that reads or writes global data, or needs no tenant and names none or names one only through values that may all be left out';
-COMMENT ON COLUMN graphitron_occurrence_connection.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_connection_part (
   graph_name VARCHAR   NOT NULL,
@@ -11910,7 +11864,6 @@ CREATE TABLE graphitron_occurrence_connection_part (
   part       VARCHAR   NOT NULL,
   outcome    VARCHAR   NOT NULL,
   when_empty VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, part),
   FOREIGN KEY (graph_name, coordinate, outcome)
     REFERENCES graphitron_occurrence_connection (graph_name, coordinate, outcome) ON DELETE CASCADE,
@@ -11924,7 +11877,6 @@ COMMENT ON COLUMN graphitron_occurrence_connection_part.coordinate IS 'the produ
 COMMENT ON COLUMN graphitron_occurrence_connection_part.part IS 'which part of the key: TENANT, the tenant, read at a root from the producer''s call''s rows of graphitron_occurrence_tenant_slot, and under an object off the parent row, from the column graphitron_field_tenant_fan_out names for the producer''s field; with the producer, the key';
 COMMENT ON COLUMN graphitron_occurrence_connection_part.outcome IS 'ROUTED, pinned so the foreign key holds the part to a routed connection';
 COMMENT ON COLUMN graphitron_occurrence_connection_part.when_empty IS 'what a call whose sources name none gets: UNREACHABLE where a source is always there, a parent column that may not be null among them; EMPTY where every source is read per element of its own argument''s list and the producer has an empty answer, which it returns without a connection, or where the parent row''s column may be null, its child then answering empty; REFUSE otherwise, a client error naming the arguments';
-COMMENT ON COLUMN graphitron_occurrence_connection_part.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -11970,7 +11922,6 @@ CREATE TABLE graphitron_occurrence_condition_signature (
   takes_context BOOLEAN   NOT NULL,
   takes_session BOOLEAN   NOT NULL,
   takes_parent_keys BOOLEAN NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound),
   -- The field's table binding: a table the field stops binding has no condition method there.
   FOREIGN KEY (graph_name, coordinate, bound)
@@ -11983,7 +11934,6 @@ COMMENT ON COLUMN graphitron_occurrence_condition_signature.bound IS 'the table 
 COMMENT ON COLUMN graphitron_occurrence_condition_signature.takes_context IS 'whether the method takes the request''s DataFetchingEnvironment, a @condition applied there filling a parameter from a CONTEXT_KEY';
 COMMENT ON COLUMN graphitron_occurrence_condition_signature.takes_session IS 'whether the method takes the statement''s DSLContext, a @condition applied there filling a parameter from the session or one of its members';
 COMMENT ON COLUMN graphitron_occurrence_condition_signature.takes_parent_keys IS 'whether the method takes the keys of the batch its statement is built for, a @condition applied there filling a parameter from $parentKeys: a SOURCE fill';
-COMMENT ON COLUMN graphitron_occurrence_condition_signature.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_filter_condition (
   graph_name        VARCHAR   NOT NULL,
@@ -11993,7 +11943,6 @@ CREATE TABLE graphitron_occurrence_filter_condition (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   bound             VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type),
   -- The need it is, a subtype on the need's key, its row table held to the need's start.
   FOREIGN KEY (graph_name, coordinate, target_type, table_source_name, table_schema, table_name)
@@ -12017,7 +11966,6 @@ COMMENT ON COLUMN graphitron_occurrence_filter_condition.table_source_name IS 't
 COMMENT ON COLUMN graphitron_occurrence_filter_condition.table_schema IS 'the row table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_filter_condition.table_name IS 'the row table, the need''s start';
 COMMENT ON COLUMN graphitron_occurrence_filter_condition.bound IS 'the condition applied, as graphitron_occurrence_condition spells its bound: the table the need lands on, or for a node id no path reaches the node''s table, its call applied to the row table itself';
-COMMENT ON COLUMN graphitron_occurrence_filter_condition.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -12059,7 +12007,6 @@ CREATE TABLE graphitron_field_cross_column (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
   field_name VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   -- The type's own table binding: a type that stops being bound has no own table to step off.
   FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_tabletype (graph_name, type_name) ON DELETE CASCADE
@@ -12068,7 +12015,6 @@ COMMENT ON TABLE graphitron_field_cross_column IS 'A scalar field of a table-bou
 COMMENT ON COLUMN graphitron_field_cross_column.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_field_cross_column.type_name IS 'the table-bound type declaring the field, with the graph a reference to its table binding';
 COMMENT ON COLUMN graphitron_field_cross_column.field_name IS 'the field, completing the key; its step is graphitron_join_path_step_column''s at the field''s coordinate';
-COMMENT ON COLUMN graphitron_field_cross_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -12076,7 +12022,6 @@ CREATE TABLE graphitron_interface_shared_field (
   graph_name     VARCHAR   NOT NULL,
   interface_type VARCHAR   NOT NULL,
   field_name     VARCHAR   NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, interface_type, field_name),
   -- The interface: a type that stops being one has no participants to share a field across.
   FOREIGN KEY (graph_name, interface_type) REFERENCES graphitron_type (graph_name, type_name) ON DELETE CASCADE
@@ -12085,7 +12030,6 @@ COMMENT ON TABLE graphitron_interface_shared_field IS 'A field the participants 
 COMMENT ON COLUMN graphitron_interface_shared_field.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_interface_shared_field.interface_type IS 'the interface its participants answer the field through';
 COMMENT ON COLUMN graphitron_interface_shared_field.field_name IS 'the field name, completing the key: one alias however many participants declare it';
-COMMENT ON COLUMN graphitron_interface_shared_field.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -12106,7 +12050,6 @@ CREATE TABLE graphitron_occurrence_lookup_key (
   key_kind         VARCHAR   NOT NULL,
   argument_ordinal INT       NOT NULL,
   field_ordinal    INT       NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound, key_coordinate),
   -- The key order: no two keys of one list share a place.
   UNIQUE (graph_name, coordinate, bound, argument_ordinal, field_ordinal),
@@ -12128,14 +12071,12 @@ COMMENT ON COLUMN graphitron_occurrence_lookup_key.field_ordinal IS 'within an a
 COMMENT ON COLUMN graphitron_occurrence_lookup_key.key_coordinate IS 'the occurrence whose value the caller passes: the argument written @lookupKey, or a field of the input object it takes. Its binding names the column, graphitron_occurrence_column for COLUMN and graphitron_occurrence_node_id for NODE_ID, so the column is joined and never copied';
 COMMENT ON COLUMN graphitron_occurrence_lookup_key.key_bound IS 'the table the key occurrence''s binding sits at: the list''s own table, or for an input field''s node id of a node on another table that node''s table, whose key graphitron_occurrence_node_id_carried carries back to the list''s table column by column';
 COMMENT ON COLUMN graphitron_occurrence_lookup_key.key_kind IS 'what the key occurrence binds, COLUMN or NODE_ID, carried so the foreign key holds the row to a binding of that kind';
-COMMENT ON COLUMN graphitron_occurrence_lookup_key.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_input_order (
   graph_name          VARCHAR   NOT NULL,
   coordinate          VARCHAR   NOT NULL,
   argument_coordinate VARCHAR   NOT NULL,
   declared_by         VARCHAR   NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   -- The producer owing the order, so the row goes with what it runs.
   FOREIGN KEY (graph_name, coordinate)
@@ -12150,12 +12091,10 @@ COMMENT ON COLUMN graphitron_occurrence_input_order.graph_name IS 'the owning gr
 COMMENT ON COLUMN graphitron_occurrence_input_order.coordinate IS 'the producing occurrence, the whole key: one input order per producer';
 COMMENT ON COLUMN graphitron_occurrence_input_order.argument_coordinate IS 'the list argument occurrence beneath it whose elements the answer follows one item each, for example Mutation.createFilms(in:); for a lookup keyed by several parallel lists, the first in declaration order';
 COMMENT ON COLUMN graphitron_occurrence_input_order.declared_by IS 'what declares the field plural identifying: LOOKUP_KEY, a root lookup whose @lookupKey argument is a list; WRITE_SHAPE, an insert, a delete or a routine on the mutation root whose field returns a list and takes exactly one list argument, scalars beside it not counted';
-COMMENT ON COLUMN graphitron_occurrence_input_order.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_sort_enum (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_type (graph_name, type_name)
     ON DELETE CASCADE
@@ -12163,14 +12102,12 @@ CREATE TABLE graphitron_sort_enum (
 COMMENT ON TABLE graphitron_sort_enum IS 'An enum whose values are orders a client can pick: one row per enum with a value carrying @order or @index. For example FilmSort, whose TITLE value carries @order(fields: [{name: "title"}]).';
 COMMENT ON COLUMN graphitron_sort_enum.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_sort_enum.type_name IS 'the enum, completing the key';
-COMMENT ON COLUMN graphitron_sort_enum.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_order_input (
   graph_name           VARCHAR   NOT NULL,
   type_name            VARCHAR   NOT NULL,
   sort_field_name      VARCHAR   NOT NULL,
   direction_field_name VARCHAR   NOT NULL,
-  touched_at           TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_type (graph_name, type_name)
     ON DELETE CASCADE,
@@ -12181,7 +12118,6 @@ COMMENT ON COLUMN graphitron_order_input.graph_name IS 'the owning graph''s part
 COMMENT ON COLUMN graphitron_order_input.type_name IS 'the input type, taken by at least one argument written @orderBy; the shape is the type''s wherever it is taken; an argument taking it as a list is refused, ORDER_INPUT_LIST';
 COMMENT ON COLUMN graphitron_order_input.sort_field_name IS 'the field typed as the sort enum, whose values carry @order or @index; each value is a choice graphitron_occurrence_order states at every occurrence of an argument taking the type';
 COMMENT ON COLUMN graphitron_order_input.direction_field_name IS 'the other enum field, which picks the direction a choice is read in; the fields are told apart by type, not name';
-COMMENT ON COLUMN graphitron_order_input.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_order (
   graph_name            VARCHAR   NOT NULL,
@@ -12194,13 +12130,12 @@ CREATE TABLE graphitron_order (
   application_ordinal   INT,
   surface               VARCHAR   NOT NULL,
   direction             VARCHAR,
-  touched_at            TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table),
   -- What the index subtype references, so only an INDEX order has one.
   UNIQUE (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface),
   -- The application the order is written in and the table it is read against are what the order is,
   -- not sources it aggregates, so it goes with either; the occurrences it is derived from are
-  -- reclaimed by the stage's sweep instead.
+  -- reclaimed by the stage's prune instead.
   FOREIGN KEY (graph_name, choice, application_directive, application_ordinal)
     REFERENCES graphitron_directive_application (graph_name, coordinate, directive_name, ordinal)
     ON DELETE CASCADE,
@@ -12224,7 +12159,6 @@ COMMENT ON COLUMN graphitron_order.application_directive IS 'the directive the o
 COMMENT ON COLUMN graphitron_order.application_ordinal IS 'the application''s ordinal at the choice''s coordinate, null with the directive';
 COMMENT ON COLUMN graphitron_order.surface IS 'what the order sorts by: PRIMARY_KEY, the table''s primary key, written primaryKey: true or the order nobody wrote; INDEX, a database index''s columns; FIELDS, the elements written';
 COMMENT ON COLUMN graphitron_order.direction IS 'the direction a @defaultOrder application writes for the whole order, which each fields element''s own overrides; null where none is written, on an @order or @index choice, which declares no such argument, and on the PRIMARY_KEY order, each key read ascending';
-COMMENT ON COLUMN graphitron_order.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_order (
   graph_name    VARCHAR   NOT NULL,
@@ -12238,7 +12172,6 @@ CREATE TABLE graphitron_occurrence_order (
   read_source_name       VARCHAR   NOT NULL,
   read_schema            VARCHAR   NOT NULL,
   read_table             VARCHAR   NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound, choice),
   -- The order the occurrence reads, written before it from the same inputs.
   FOREIGN KEY (graph_name, order_kind, order_choice, read_source_name, read_schema, read_table)
@@ -12268,7 +12201,6 @@ COMMENT ON COLUMN graphitron_occurrence_order.order_choice IS 'the name of the o
 COMMENT ON COLUMN graphitron_occurrence_order.read_source_name IS 'the catalog source of the table the order''s names resolve against';
 COMMENT ON COLUMN graphitron_occurrence_order.read_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_order.read_table IS 'the table the order''s names, keys and index resolve against, which with the choice names the graphitron_order this occurrence reads it in: the table the field reads, bound''s, but for a routine behind a plural identifying mutation, graphitron_occurrence_input_order''s WRITE_SHAPE, the routine''s function table, whose result the order keeps';
-COMMENT ON COLUMN graphitron_occurrence_order.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 CREATE TABLE graphitron_order_index (
@@ -12283,7 +12215,6 @@ CREATE TABLE graphitron_order_index (
   index_schema      VARCHAR   NOT NULL,
   index_table       VARCHAR   NOT NULL,
   index_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table),
   FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface)
     REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table, surface) ON DELETE CASCADE,
@@ -12303,7 +12234,6 @@ COMMENT ON COLUMN graphitron_order_index.index_source_name IS 'the catalog sourc
 COMMENT ON COLUMN graphitron_order_index.index_schema IS 'the index''s schema';
 COMMENT ON COLUMN graphitron_order_index.index_table IS 'the index''s table, the one the field reads';
 COMMENT ON COLUMN graphitron_order_index.index_name IS 'the index as the catalog names it, which the application''s spelling meets folded by case';
-COMMENT ON COLUMN graphitron_order_index.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_order_sort_key (
   graph_name VARCHAR   NOT NULL,
@@ -12316,7 +12246,6 @@ CREATE TABLE graphitron_order_sort_key (
   kind       VARCHAR   NOT NULL,
   direction  VARCHAR   NOT NULL,
   collation  VARCHAR,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
   -- What each subtype references, so a subtype row can only hang under a key of its own kind.
   UNIQUE (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind),
@@ -12337,7 +12266,6 @@ COMMENT ON COLUMN graphitron_order_sort_key.position IS 'the key''s place in the
 COMMENT ON COLUMN graphitron_order_sort_key.kind IS 'what the key reads: COLUMN, a column of the table, and PATH, a column read through to-one hops, graphitron_order_sort_key_hop, landing on the table its subtype graphitron_order_sort_key_landing names, each naming its column in graphitron_order_sort_key_column';
 COMMENT ON COLUMN graphitron_order_sort_key.direction IS 'ASC or DESC, resolved: the element''s own direction, else the application''s, else ascending. A runtime choice''s direction field applies on top of it at run time';
 COMMENT ON COLUMN graphitron_order_sort_key.collation IS 'the collation the element names, as written, null where none is; a database-specific name resolving against nothing here';
-COMMENT ON COLUMN graphitron_order_sort_key.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_order_sort_key_hop (
   graph_name             VARCHAR   NOT NULL,
@@ -12360,7 +12288,6 @@ CREATE TABLE graphitron_order_sort_key_hop (
   to_schema              VARCHAR   NOT NULL,
   to_table               VARCHAR   NOT NULL,
   to_one                 BOOLEAN   NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, hop),
   FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position)
     REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position) ON DELETE CASCADE,
@@ -12390,7 +12317,6 @@ COMMENT ON COLUMN graphitron_order_sort_key_hop.to_source_name IS 'the catalog s
 COMMENT ON COLUMN graphitron_order_sort_key_hop.to_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_order_sort_key_hop.to_table IS 'the table the hop lands on';
 COMMENT ON COLUMN graphitron_order_sort_key_hop.to_one IS 'whether one row the hop leaves reaches at most one row, as sql_referential_constraint_reach states the key does ridden the hop''s direction';
-COMMENT ON COLUMN graphitron_order_sort_key_hop.touched_at IS 'the reading that wrote this row; the stage clears the graph''s hops and writes them anew each reading, nothing referencing a hop';
 
 CREATE TABLE graphitron_order_sort_key_landing (
   graph_name     VARCHAR   NOT NULL,
@@ -12404,9 +12330,8 @@ CREATE TABLE graphitron_order_sort_key_landing (
   to_source_name VARCHAR   NOT NULL,
   to_schema      VARCHAR   NOT NULL,
   to_table       VARCHAR   NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
-  -- On the key rather than its last hop, whose rows each reading clears and writes anew.
+  -- On the key rather than its last hop, which the stage deletes and inserts anew where it changed.
   FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
     REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
     ON DELETE CASCADE,
@@ -12426,7 +12351,6 @@ COMMENT ON COLUMN graphitron_order_sort_key_landing.kind IS 'always PATH, pinned
 COMMENT ON COLUMN graphitron_order_sort_key_landing.to_source_name IS 'the catalog source of the table the path lands on';
 COMMENT ON COLUMN graphitron_order_sort_key_landing.to_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_order_sort_key_landing.to_table IS 'the table the path''s last hop lands on, whose columns the element''s name is spelled against';
-COMMENT ON COLUMN graphitron_order_sort_key_landing.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_order_sort_key_column (
   graph_name        VARCHAR   NOT NULL,
@@ -12441,7 +12365,6 @@ CREATE TABLE graphitron_order_sort_key_column (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
   FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
     REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
@@ -12463,7 +12386,6 @@ COMMENT ON COLUMN graphitron_order_sort_key_column.table_source_name IS 'the cat
 COMMENT ON COLUMN graphitron_order_sort_key_column.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_order_sort_key_column.table_name IS 'the table';
 COMMENT ON COLUMN graphitron_order_sort_key_column.column_name IS 'the column, as the catalog spells it: a primary key''s or an index''s own, or the one a written name reaches through sql_column_spelling';
-COMMENT ON COLUMN graphitron_order_sort_key_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_occurrence_identifying_key_column (
   graph_name        VARCHAR   NOT NULL,
@@ -12477,7 +12399,6 @@ CREATE TABLE graphitron_occurrence_identifying_key_column (
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
   column_name       VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound, rank, position),
   FOREIGN KEY (graph_name, coordinate, bound)
     REFERENCES graphitron_occurrence_binding_table (graph_name, coordinate, bound) ON DELETE CASCADE,
@@ -12498,7 +12419,6 @@ COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.table_source_name
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.table_name IS 'the table';
 COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.column_name IS 'the column, as the catalog spells it';
-COMMENT ON COLUMN graphitron_occurrence_identifying_key_column.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE TABLE graphitron_order_completion (
   graph_name       VARCHAR   NOT NULL,
@@ -12510,7 +12430,6 @@ CREATE TABLE graphitron_order_completion (
   position         INT       NOT NULL,
   direction        VARCHAR   NOT NULL,
   column_name      VARCHAR   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position),
   FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
     REFERENCES graphitron_order (graph_name, order_kind, choice, read_source_name, read_schema, read_table)
@@ -12530,7 +12449,6 @@ COMMENT ON COLUMN graphitron_order_completion.read_table IS 'the table the order
 COMMENT ON COLUMN graphitron_order_completion.position IS 'the column''s place in the row key, completing the key; the columns follow every written key in this order, a listed one leaving a gap';
 COMMENT ON COLUMN graphitron_order_completion.direction IS 'the direction of the order''s last written key, so a uniform order stays uniform and a client''s direction reverses these with the rest';
 COMMENT ON COLUMN graphitron_order_completion.column_name IS 'the read table''s column, as the catalog spells it';
-COMMENT ON COLUMN graphitron_order_completion.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 
 
@@ -16666,7 +16584,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_filter_condition', 'occurrence-filter-condition', 'graphitron',
    'A row input''s path need, from a table the field''s rows are on, that lands where the row input''s own @condition is applied: one row per need.',
    'For example a customer filter field with @reference to address and its own @condition is one row on customer, applied at public.address.',
-   'Which condition calls a field''s filter applies for its row inputs, stated once for the condition read and the condition signature rule, rather than each spelling the applied-call predicate. A subtype of graphitron_path_need_table on the need''s key, the condition sibling of graphitron_occurrence_filter_term; it names the need a condition is reached over and stores no join, the steps being the need''s own. Written by occurrence-bindings once the conditions are written and swept.'),
+   'Which condition calls a field''s filter applies for its row inputs, stated once for the condition read and the condition signature rule, rather than each spelling the applied-call predicate. A subtype of graphitron_path_need_table on the need''s key, the condition sibling of graphitron_occurrence_filter_term; it names the need a condition is reached over and stores no join, the steps being the need''s own. Written by occurrence-bindings once the conditions are staged.'),
   ('graphitron_field_cross_column', 'field-cross-column', 'graphitron',
    'A scalar field of a table-bound type read one step off its own table: one row per such field.',
    'For example FilmContent.rating, a column of film reached from content over content_film_id_fkey, while FilmContent.title, a column of content itself, has no row.',
@@ -17115,7 +17033,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_list_element_defect', 'occurrence-list-element-defect', 'graphitron',
    'A list of input objects a filter compares as rows that cannot be compared so, at one occurrence: one row per occurrence and rule it breaks there, an element field that cannot be one cell of its row or a @condition taking a value read per element.',
    'For example Query.filmsByCells(cells.filmId:), a node id read per element of cells, draws a LIST_ELEMENT_NODE_ID row.',
-   'The predicate the list element defects share, which list an occurrence is read through, whether its field filters and whether its argument is a lookup key, stated once at the occurrence and stored, so the defect rule groups its rows to the declaration over one table rather than repeating the joins per code. Written by occurrence-depth-defects before its defect rule, which reads it, and swept by its mark.'),
+   'The predicate the list element defects share, which list an occurrence is read through, whether its field filters and whether its argument is a lookup key, stated once at the occurrence and stored, so the defect rule groups its rows to the declaration over one table rather than repeating the joins per code. Written by occurrence-depth-defects before its defect rule, which reads it, and staged.'),
   ('graphitron_entry_defect_table', 'entry-defect-table', 'graphitron',
    'One table a defect names: one row per defect and candidate table.',
    'For example @table(name: "note") where multischema_a and multischema_b both declare note draws a TABLE_AMBIGUOUS defect with a row for each.',
@@ -17199,15 +17117,15 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_lookup_key', 'occurrence-lookup-key', 'graphitron',
    'One key a caller narrows a list by: one row per field occurrence, table it reads, and argument or input-field occurrence written @lookupKey that binds a column or node id there, in key order.',
    'For example Film.actors(actor_id:) narrows Film.actors at public.actor by actor_id, the field''s first argument.',
-   'An inline list''s multiset filters and orders by the given keys as a root lookup does, so the keys are stated at the occurrence, for root, split and inline lists alike, where the producer says where the lookup runs. The row names the key occurrence and the kind of its binding at the table rather than copying the column, which graphitron_occurrence_column or graphitron_occurrence_node_id hold, so the key and its column cannot disagree. Written by the occurrence-lookup-keys stage after occurrence-bindings, marked and swept. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
+   'An inline list''s multiset filters and orders by the given keys as a root lookup does, so the keys are stated at the occurrence, for root, split and inline lists alike, where the producer says where the lookup runs. The row names the key occurrence and the kind of its binding at the table rather than copying the column, which graphitron_occurrence_column or graphitron_occurrence_node_id hold, so the key and its column cannot disagree. Written by the occurrence-lookup-keys stage after occurrence-bindings, staged. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
   ('graphitron_occurrence_input_order', 'graph-occurrence', 'graphitron',
    'One producer owing its answer in the order of its input, a plural identifying field: one row per producing occurrence answering one item per element of a list argument.',
    'For example Query.filmsByKey(film_id: [Int!] @lookupKey) owes its films in the order of film_id, declared by LOOKUP_KEY, and Mutation.createFilms(in: [FilmInput!]!) in the order of in, by WRITE_SHAPE.',
-   'Output keeping the order of its input is owed only by a plural identifying field (Alf, 2026-11-18), and @lookupKey or, on a mutation, the shape of an insert, a delete or a routine write declares one, so it is stated once here and each kind''s reader decides how to keep it: the order rule reads a routine write''s stated order off the routine''s result, and the depth defects refuse a table-returning routine with none. Written by the occurrence-lookup-keys stage after the lookup keys it reads, marked and swept.'),
+   'Output keeping the order of its input is owed only by a plural identifying field (Alf, 2026-11-18), and @lookupKey or, on a mutation, the shape of an insert, a delete or a routine write declares one, so it is stated once here and each kind''s reader decides how to keep it: the order rule reads a routine write''s stated order off the routine''s result, and the depth defects refuse a table-returning routine with none. Written by the occurrence-lookup-keys stage after the lookup keys it reads, staged.'),
   ('graphitron_order', 'order', 'graphitron',
    'One order read against one table: one row per written @defaultOrder, @order or @index and table its names resolve against, and one per table whose primary key a list with no @defaultOrder falls back to, whichever occurrences read it.',
    'For example FilmSort.TITLE read against public.film is one order however many fields take FilmSort, and Query.films and Query.filmRows with no @defaultOrder both read the one order film_pkey of public.film.',
-   'An order''s keys are a fact about the order resolved against one table, so they are stated once here, and every occurrence reading the order references it rather than restating them. Keyed by its kind and name (Alf, 2026-11-28): a WRITTEN order by the coordinate it is written at, the PRIMARY_KEY order nobody wrote by its constraint, one per table. The anchor of the order family: written by the occurrence-orderings stage before the occurrence orders that reference it, from the same inputs their rule reads, and before the order''s index and keys; marked and swept, its keys and its occurrences going with it by cascade.'),
+   'An order''s keys are a fact about the order resolved against one table, so they are stated once here, and every occurrence reading the order references it rather than restating them. Keyed by its kind and name (Alf, 2026-11-28): a WRITTEN order by the coordinate it is written at, the PRIMARY_KEY order nobody wrote by its constraint, one per table. The anchor of the order family: written by the occurrence-orderings stage before the occurrence orders that reference it, from the same inputs their rule reads, and before the order''s index and keys; staged, a row that changed going with its keys and its occurrences by cascade.'),
   ('graphitron_order_index', 'order', 'graphitron',
    'The database index an order sorts by: one row per INDEX order and table it is read against.',
    'For example Film.actorsByIndex reads public.actor by default in the order of its index idx_actor_last_name.',
@@ -17215,11 +17133,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_order', 'occurrence-order', 'graphitron',
    'One order a table-bound list or connection can be read in: one row per field occurrence, table it reads, and order, the default and each choice its @orderBy argument offers.',
    'For example Query.films reads public.film by default in primary-key order, and with an @orderBy over FilmSort also in each of FilmSort.TITLE and FilmSort.FILM_ID.',
-   'A list''s multiset orders its rows as the walk''s ordering did, so what it orders by is stated at the occurrence, where the table its names resolve against is the binding''s: the default a @defaultOrder writes or the primary key it falls back to, and one choice per value of the sort enum an @orderBy argument offers, so a reader renders the runtime switch off rows, each referencing the graphitron_order it reads. Read off the one ordering decode @defaultOrder and @order share, joined to the application by its position. Written by the occurrence-orderings stage after graphitron_order, marked and swept. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
+   'A list''s multiset orders its rows as the walk''s ordering did, so what it orders by is stated at the occurrence, where the table its names resolve against is the binding''s: the default a @defaultOrder writes or the primary key it falls back to, and one choice per value of the sort enum an @orderBy argument offers, so a reader renders the runtime switch off rows, each referencing the graphitron_order it reads. Read off the one ordering decode @defaultOrder and @order share, joined to the application by its position. Written by the occurrence-orderings stage after graphitron_order, staged. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
   ('graphitron_order_sort_key', 'order-sort-key', 'graphitron',
    'One key an order sorts by: one row per order, table it is read against, and position in it, the supertype of the column a key reads.',
    'For example Query.films ordered by its default sorts by film_id ascending at position 0, a COLUMN key.',
-   'The keys in order with their resolved direction and the collation written, the supertype of what a key reads, as a join path step is of its kinds: a column, or a column read through a path whose steps no relation resolves yet, which has no subtype until one does. Written by the occurrence-orderings stage after the orders, marked and swept; a key whose kind changed takes its subtype with it. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
+   'The keys in order with their resolved direction and the collation written, the supertype of what a key reads, as a join path step is of its kinds: a column, or a column read through a path whose steps no relation resolves yet, which has no subtype until one does. Written by the occurrence-orderings stage after the orders, staged; a key whose kind changed takes its subtype with it. Read by the inline child''s multiset once "A child read inline is emitted from the store" lands, and with it the $project flip; the root fetchers read it when they flip.'),
   ('graphitron_occurrence_identifying_key_column', 'occurrence-identifying-key', 'graphitron',
    'One column of one key identifying a row of the one table a looked-up single child reads: one row per occurrence, table, key and position in the key.',
    'For example Film.language looked up by its keys reads public.language, identified by language_pkey''s language_id.',

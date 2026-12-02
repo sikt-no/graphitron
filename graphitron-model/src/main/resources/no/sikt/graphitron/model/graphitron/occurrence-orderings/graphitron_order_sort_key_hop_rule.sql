@@ -4,7 +4,7 @@
 -- it leaves the table holding the key, against it where it leaves the table the key references, and
 -- reaches one row as sql_referential_constraint_reach states the key does ridden that way. Its rows are
 -- written a hop at a time, the rule reading the hop before from the table it feeds. An element naming a
--- table and no key is no hop here, until its key is inferred at the element. A run states the hop ?3.
+-- table and no key is no hop here, until its key is inferred at the element. A run states the hop ?2.
 SELECT x.graph_name, x.order_kind, x.choice, x.read_source_name, x.read_schema, x.read_table, x.position, x.hop,
        rc.source_name AS constraint_source_name, rc.table_schema AS constraint_schema,
        rc.table_name AS constraint_table, rc.constraint_name,
@@ -13,7 +13,7 @@ SELECT x.graph_name, x.order_kind, x.choice, x.read_source_name, x.read_schema, 
        CASE WHEN x.forward THEN rc.referenced_source_name ELSE rc.source_name END AS to_source_name,
        CASE WHEN x.forward THEN rc.referenced_schema ELSE rc.table_schema END AS to_schema,
        CASE WHEN x.forward THEN rc.referenced_table ELSE rc.table_name END AS to_table,
-       rr.to_one, CAST(?2 AS TIMESTAMP) AS touched_at
+       rr.to_one
   FROM (
     SELECT k.graph_name, k.order_kind, k.choice, k.read_source_name, k.read_schema, k.read_table, k.position, e.position AS hop,
            pek.constraint_source_name, pek.constraint_schema, pek.constraint_table, pek.constraint_name,
@@ -44,7 +44,7 @@ SELECT x.graph_name, x.order_kind, x.choice, x.read_source_name, x.read_schema, 
       LEFT JOIN graphitron_order_sort_key_hop p
         ON p.graph_name = k.graph_name AND p.order_kind = k.order_kind AND p.choice = k.choice AND p.read_source_name = k.read_source_name
    AND p.read_schema = k.read_schema AND p.read_table = k.read_table AND p.position = k.position AND p.hop = e.position - 1
-     WHERE k.graph_name = ?1 AND e.position = ?3 AND k.kind = 'PATH' AND (e.position = 0 OR p.hop IS NOT NULL)
+     WHERE k.graph_name = ?1 AND e.position = ?2 AND k.kind = 'PATH' AND (e.position = 0 OR p.hop IS NOT NULL)
        -- An order reading a function's result, a plural routine write's, which a path leaves; that
        -- refusal is ROUTINE_WRITE_PLURAL_ORDER_NOT_A_COLUMN's, at the field.
        AND NOT EXISTS (SELECT 1 FROM sql_table ft

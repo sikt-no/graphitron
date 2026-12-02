@@ -1,8 +1,7 @@
--- Connection rule: the rows the occurrence-routes stage writes into graphitron_occurrence_connection,
--- and against which it sweeps the routed connections' parts. Its routed rows' parts are
--- graphitron_occurrence_connection_part_rule's, the same query with its rows cut to the routed ones and
--- its select list to the part's columns. A root no route reaches has no row, and the stage's defect
--- rule raises a code at each root the stored connection lacks.
+-- Connection rule: the rows the occurrence-routes stage writes into graphitron_occurrence_connection.
+-- Its routed rows' parts are graphitron_occurrence_connection_part_rule's, the same query with its rows
+-- cut to the routed ones and its select list to the part's columns. A root no route reaches has no row,
+-- and the stage's defect rule raises a code at each root the stored connection lacks.
 -- Each root producer of a graph with a tenant column that a route is stated for, and what decides it:
 -- a service call; a routine write, a ROUTINE producer on the mutation root; and a root read, a SELECT
 -- or LOOKUP. A routine write mints no tenant slot and is handed no connection, so its result's table
@@ -113,7 +112,7 @@ verdict (graph_name, coordinate, outcome, guaranteed, own_argument, has_empty) A
     FROM fact
    WHERE graph_name = ?1
 )
-SELECT graph_name, coordinate, outcome, CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT graph_name, coordinate, outcome
   FROM verdict
  WHERE graph_name = ?1 AND outcome IS NOT NULL
 UNION ALL
@@ -126,7 +125,7 @@ UNION ALL
 -- key handed down; and one answering no table's rows under a table no tenant scopes runs on the key
 -- with an empty tenant part. A child answering a tenant's rows under a table no tenant scopes has no
 -- row: nothing says which tenant's database to read, which the stage's defect rule refuses.
-SELECT x.graph_name, x.coordinate, x.outcome, CAST(?2 AS TIMESTAMP)
+SELECT x.graph_name, x.coordinate, x.outcome
   FROM (SELECT p.graph_name, p.coordinate,
                CASE WHEN tf.parent_column IS NOT NULL THEN 'ROUTED'
                     WHEN pr.table_name IS NOT NULL AND rtc.table_name IS NULL THEN 'UNSCOPED'
@@ -175,7 +174,7 @@ UNION ALL
 -- with no key handed down runs on the request's own connection, the rule for a field outside a vouched
 -- entity's subtree. Roots and _entities have no row: a root runs on the request's connection, and a
 -- vouched key is only ever handed down by _entities.
-SELECT p.graph_name, p.coordinate, 'INHERIT', CAST(?2 AS TIMESTAMP)
+SELECT p.graph_name, p.coordinate, 'INHERIT'
   FROM graphitron_occurrence_producer p
  WHERE p.graph_name = ?1 AND p.start = 'CHILD'
    AND EXISTS (SELECT 1 FROM graphitron_accept_vouched_for av WHERE av.graph_name = p.graph_name)

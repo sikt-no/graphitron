@@ -16,8 +16,7 @@ WITH member_field (graph_name, interface_type, field_name, kind, table_bound, re
 )
 SELECT DISTINCT mf.graph_name,
        mf.interface_type,
-       mf.field_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       mf.field_name
   FROM member_field mf
  WHERE mf.graph_name = ?1 AND ((mf.kind = 'OBJECT' AND NOT mf.table_bound AND (mf.reaches IS NULL OR mf.reaches = mf.base))
     OR (EXISTS (SELECT 1 FROM graphitron_field df

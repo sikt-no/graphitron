@@ -10,7 +10,7 @@
 -- instead, which its reader takes from the catalog.
 -- The primary key.
 SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, rk.position,
-       last.direction, rk.column_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       last.direction, rk.column_name
   FROM graphitron_order r
   JOIN sql_primary_key pk
     ON pk.source_name = r.read_source_name AND pk.table_schema = r.read_schema AND pk.table_name = r.read_table
@@ -50,7 +50,7 @@ SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, 
 UNION ALL
 -- The first unique key none of whose columns admits NULL, where the table has no primary key.
 SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, rk.position,
-       last.direction, rk.column_name, CAST(?2 AS TIMESTAMP)
+       last.direction, rk.column_name
   FROM graphitron_order r
   JOIN sql_constraint uk
     ON uk.source_name = r.read_source_name AND uk.table_schema = r.read_schema AND uk.table_name = r.read_table

@@ -7,7 +7,6 @@ SELECT b.graph_name,
        b.call_coordinate AS producer_coordinate,
        b.coordinate || ' authored' AS slot,
        'AUTHORED' AS kind,
-       b.coordinate,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       b.coordinate
   FROM graphitron_occurrence_binding_tenant b
  WHERE b.graph_name = ?1 AND b.call = 'producer'

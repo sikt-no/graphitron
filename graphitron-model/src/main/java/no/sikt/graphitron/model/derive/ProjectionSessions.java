@@ -20,7 +20,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
  *
  * <p>A step of {@link OccurrenceBindings}, run once {@link OccurrenceConditions}, whose conditions and
  * fills seed it, and {@link OccurrenceProjections}, whose occurrences carry each type's inline calls,
- * have written and swept, so it reads this reading's rows alone; the readers it reads are the
+ * are staged, so it reads this reading's rows alone; the readers it reads are the
  * occurrence-depths stage's.
  */
 public final class ProjectionSessions {

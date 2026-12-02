@@ -167,11 +167,11 @@ public final class GraphitronAssemblyCapture {
         // Which lists each input field is read once per element of, off the occurrences and the
         // declared elements alone; before the depths, whose readers it serves.
         new AnchorStage("occurrence-lists", OccurrenceLists.class,
-            OccurrenceLists::derive),
+            (dsl, graph, readAt) -> OccurrenceLists.derive(dsl, graph)),
         // Which occurrences an override: true @condition at or above them stands in for, off the
         // occurrences and the directive applications alone; before the depths.
         new AnchorStage("occurrence-overrides", OccurrenceOverrides.class,
-            OccurrenceOverrides::derive),
+            (dsl, graph, readAt) -> OccurrenceOverrides.derive(dsl, graph)),
         // Each occurrence's producer, its service call's pin and fills and what it produces, for the
         // whole graph: they read nothing the depths write, and the depths' sources read them.
         new AnchorStage("occurrence-producers", OccurrenceProducers.class,

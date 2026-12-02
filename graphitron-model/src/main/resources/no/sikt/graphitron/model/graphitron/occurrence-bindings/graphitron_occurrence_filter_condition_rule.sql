@@ -20,8 +20,7 @@ SELECT DISTINCT pn.graph_name,
        pn.start_source_name AS table_source_name,
        pn.start_schema AS table_schema,
        pn.start_table AS table_name,
-       cc.bound,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       cc.bound
   FROM graphitron_path_need_table pn
   JOIN graphitron_occurrence_row_input ri
     ON ri.graph_name = pn.graph_name AND ri.coordinate = pn.coordinate

@@ -95,6 +95,5 @@ SELECT p.graph_name,
        p.key_position,
        NOT p.is_optional AND NOT p.under_list AND NOT p.is_list AS guaranteed,
        NOT p.is_optional AND (p.under_list OR p.is_list) AS per_element,
-       NOT p.under_other_list AND NOT p.input_field_list AS own_argument,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       NOT p.under_other_list AND NOT p.input_field_list AS own_argument
   FROM presence p

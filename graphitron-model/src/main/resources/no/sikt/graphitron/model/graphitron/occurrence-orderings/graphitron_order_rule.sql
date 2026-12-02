@@ -12,7 +12,7 @@ SELECT DISTINCT written.graph_name, written.order_kind, written.order_choice AS 
        COALESCE(fn.table_schema, bt.table_schema) AS read_schema,
        COALESCE(fn.table_name, bt.table_name) AS read_table, written.application_directive,
        written.application_ordinal, written.surface,
-       written.direction, CAST(?2 AS TIMESTAMP) AS touched_at
+       written.direction
   FROM (
     SELECT t.graph_name, t.coordinate, t.bound, o.element_coordinate, 'DEFAULT',
            oe.surface, oe.direction,

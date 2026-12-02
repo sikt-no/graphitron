@@ -8,8 +8,7 @@ SELECT oc.graph_name,
        oc.bound,
        CASE WHEN t.kind = 'ENUM' AND c.binding_type <> 'java.lang.String' THEN 'ENUM_CONSTANT'
             WHEN COALESCE(a.named_type, f.named_type) = 'ID' THEN 'CONVERTED'
-            ELSE 'DIRECT' END AS conversion,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+            ELSE 'DIRECT' END AS conversion
   FROM graphitron_occurrence_column oc
   JOIN graphitron_occurrence o
     ON o.graph_name = oc.graph_name AND o.coordinate = oc.coordinate

@@ -3,7 +3,7 @@
 -- whose values carry @order or @index, which the client picks an order by, and the one other enum
 -- field, which the client picks the direction by. A type without exactly one of each states no row.
 SELECT DISTINCT a.graph_name, a.named_type AS type_name, s.field_name AS sort_field_name,
-       d.field_name AS direction_field_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       d.field_name AS direction_field_name
   FROM graphitron_argument a
   JOIN graphitron_field s ON s.graph_name = a.graph_name AND s.type_name = a.named_type
   JOIN graphitron_sort_enum se ON se.graph_name = s.graph_name AND se.type_name = s.named_type

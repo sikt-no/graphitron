@@ -9,7 +9,7 @@
 -- objects, it writes one each; only list arguments are counted, so scalars beside the list, a routine's
 -- customer id say, leave the shape whole. A filter list without @lookupKey on a query field declares
 -- nothing. Each kind's reader decides how it keeps the order.
-SELECT p.graph_name, p.coordinate, k.coordinate AS argument_coordinate, 'LOOKUP_KEY' AS declared_by, CAST(?2 AS TIMESTAMP) AS touched_at
+SELECT p.graph_name, p.coordinate, k.coordinate AS argument_coordinate, 'LOOKUP_KEY' AS declared_by
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence k
     ON k.graph_name = p.graph_name AND k.parent_coordinate = p.coordinate AND k.kind = 'FIELD_ARGUMENT'
@@ -25,7 +25,7 @@ SELECT p.graph_name, p.coordinate, k.coordinate AS argument_coordinate, 'LOOKUP_
                     WHERE lk.graph_name = p.graph_name AND lk.coordinate = p.coordinate
                       AND b.is_list AND b.ordinal < a.ordinal)
 UNION ALL
-SELECT p.graph_name, p.coordinate, k.coordinate, 'WRITE_SHAPE', CAST(?2 AS TIMESTAMP)
+SELECT p.graph_name, p.coordinate, k.coordinate, 'WRITE_SHAPE'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate

@@ -3,8 +3,7 @@
 -- states only that the field is read across it.
 SELECT DISTINCT f.graph_name,
        f.type_name,
-       f.field_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       f.field_name
   FROM graphitron_field f
   JOIN graphitron_tabletype tt ON tt.graph_name = f.graph_name AND tt.type_name = f.type_name
   JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.named_type

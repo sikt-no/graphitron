@@ -235,9 +235,8 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                       AND s.step_coordinate <> s.coordinate)
    -- No ARGUMENT_UNBOUND, COLUMN_UNRESOLVED or MEMBER_UNKNOWN occurrence-tenants stored at the
    -- occurrence or a step above it, at the step's declaration or at the @field written on it, the
-   -- positions those codes are raised at. Only the rows this reading marked, the step's own mark: the
-   -- gatherer sweeps graphitron_entry_defect after its last stage, so an earlier reading's row may
-   -- still stand here.
+   -- positions those codes are raised at. Only the rows this reading marked: the gatherer sweeps
+   -- graphitron_entry_defect after its last stage, so an earlier reading's row may still stand here.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
                      JOIN graphitron_occurrence so ON so.graph_name = s.graph_name AND so.coordinate = s.step_coordinate
                      JOIN graphql_ast_element_entry se
@@ -245,7 +244,7 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                      JOIN graphitron_entry_defect d
                        ON d.graph_name = se.graph_name AND d.source_name = se.source_name
                       AND d.source_line = se.source_line AND d.source_column = se.source_column
-                      AND d.stage = 'occurrence-tenants' AND d.touched_at = s.touched_at
+                      AND d.stage = 'occurrence-tenants' AND d.touched_at = ?2
                       AND d.code IN ('ARGUMENT_UNBOUND', 'COLUMN_UNRESOLVED', 'MEMBER_UNKNOWN')
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
@@ -256,6 +255,6 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
                      JOIN graphitron_entry_defect d
                        ON d.graph_name = da.graph_name AND d.source_name = da.source_name
                       AND d.source_line = da.source_line AND d.source_column = da.source_column
-                      AND d.stage = 'occurrence-tenants' AND d.touched_at = s.touched_at
+                      AND d.stage = 'occurrence-tenants' AND d.touched_at = ?2
                       AND d.code IN ('ARGUMENT_UNBOUND', 'COLUMN_UNRESOLVED', 'MEMBER_UNKNOWN')
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate)

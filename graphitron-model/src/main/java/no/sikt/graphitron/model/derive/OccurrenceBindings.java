@@ -21,7 +21,7 @@ import static org.jooq.impl.DSL.name;
  * parent's row, the vouchers, the {@code @externalField} expressions and their calls, the tables and
  * the {@code @condition}
  * calls applied to them and what each condition method takes, each over the whole graph from its rule
- * file in the stage's folder, the bindings staged a kind at a time and the rest swept; and last which
+ * file in the stage's folder, staged, the bindings a kind at a time; and last which
  * projection reads each field occurrence, a depth at a time, and the table-bound types whose
  * projection reads the session, a pass at a time until one adds nothing.
  *
@@ -36,43 +36,38 @@ public final class OccurrenceBindings {
     private OccurrenceBindings() {}
 
     /**
-     * Writes the stage's relations, the bindings staged as each kind is written, then sweeps what this
-     * reading did not mark.
+     * Writes the stage's relations, each staged as it is written, the bindings a kind at a time; the
+     * session closure and the defects are still marked.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         // The nesting fields first: a producer beneath one is lifted off the row it reads.
-        OccurrenceNestings.write(dsl, graph, touchedAt);
-        OccurrenceLifts.write(dsl, graph, touchedAt);
+        OccurrenceNestings.write(dsl, graph);
+        OccurrenceLifts.write(dsl, graph);
         OccurrenceNodeIds.write(dsl, graph);
         OccurrenceForeignNodeIds.write(dsl, graph);
         OccurrenceNodeIdCarriedColumns.write(dsl, graph);
-        LandingKeyColumns.write(dsl, graph, touchedAt);
+        LandingKeyColumns.write(dsl, graph);
         OccurrenceColumns.write(dsl, graph);
-        OccurrenceColumnConversions.write(dsl, graph, touchedAt);
+        OccurrenceColumnConversions.write(dsl, graph);
         OccurrenceVouchers.write(dsl, graph);
         OccurrenceExpressions.write(dsl, graph);
         OccurrenceTables.write(dsl, graph);
-        OccurrenceFilterTerms.write(dsl, graph, touchedAt);
+        OccurrenceFilterTerms.write(dsl, graph);
         OccurrenceConditions.write(dsl, graph);
-        // The lifts need no sweep: their writer clears what this reading did not mark before it writes.
-        LandingKeyColumns.sweep(dsl, graph, touchedAt);
-        OccurrenceColumnConversions.sweep(dsl, graph, touchedAt);
-        OccurrenceNestings.sweep(dsl, graph, touchedAt);
-        OccurrenceFilterTerms.sweep(dsl, graph, touchedAt);
         // The scope of each root read, off the table bindings this reading alone now holds.
-        OccurrenceReadScopes.derive(dsl, graph, touchedAt);
+        OccurrenceReadScopes.derive(dsl, graph);
         // The conditions a field's filter applies for its row inputs, each over the need it lands
         // by, once the conditions and the row inputs hold this reading's rows alone.
-        OccurrenceFilterConditions.derive(dsl, graph, touchedAt);
+        OccurrenceFilterConditions.derive(dsl, graph);
         // What each condition method takes, once the conditions and their fills hold this reading's
         // rows alone.
-        OccurrenceConditionSignatures.derive(dsl, graph, touchedAt);
+        OccurrenceConditionSignatures.derive(dsl, graph);
         // The participant fields a discriminated read scopes each participant by.
-        ParticipantFields.derive(dsl, graph, touchedAt);
+        ParticipantFields.derive(dsl, graph);
         // Which projection reads each field occurrence, once the nesting fields hold this reading's
         // rows alone; then the types whose projection reads the session, closing over the inline calls
         // of each projection and seeded by the conditions.
-        OccurrenceProjections.derive(dsl, graph, touchedAt);
+        OccurrenceProjections.derive(dsl, graph);
         ProjectionSessions.derive(dsl, graph, touchedAt);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.BINDINGS);
         EntryDefects.derive(dsl, graph, touchedAt, EntryDefects.METHOD_BINDINGS);

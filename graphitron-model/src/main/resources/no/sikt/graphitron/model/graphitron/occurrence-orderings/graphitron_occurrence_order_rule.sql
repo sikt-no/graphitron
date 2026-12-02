@@ -12,7 +12,7 @@ SELECT written.graph_name, written.coordinate, written.bound, written.choice, wr
        written.argument_coordinate, written.order_kind, written.order_choice,
        COALESCE(fn.source_name, bt.table_source_name) AS read_source_name,
        COALESCE(fn.table_schema, bt.table_schema) AS read_schema,
-       COALESCE(fn.table_name, bt.table_name) AS read_table, CAST(?2 AS TIMESTAMP) AS touched_at
+       COALESCE(fn.table_name, bt.table_name) AS read_table
   FROM (
     SELECT t.graph_name, t.coordinate, t.bound, o.element_coordinate, 'DEFAULT',
            oe.surface, oe.direction,

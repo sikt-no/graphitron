@@ -52,8 +52,7 @@ SELECT k.graph_name,
        k.bound,
        MAX(CASE WHEN cp.fill = 'CONTEXT_KEY' THEN 1 ELSE 0 END) = 1 AS takes_context,
        MAX(CASE WHEN cp.fill IN ('SESSION', 'SESSION_MEMBER') THEN 1 ELSE 0 END) = 1 AS takes_session,
-       MAX(CASE WHEN cp.fill = 'SOURCE' THEN 1 ELSE 0 END) = 1 AS takes_parent_keys,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       MAX(CASE WHEN cp.fill = 'SOURCE' THEN 1 ELSE 0 END) = 1 AS takes_parent_keys
   FROM keyed k
   LEFT JOIN applied a ON a.graph_name = k.graph_name AND a.coordinate = k.coordinate AND a.bound = k.bound
   LEFT JOIN graphitron_occurrence_call_parameter cp

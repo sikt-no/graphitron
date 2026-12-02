@@ -8,8 +8,7 @@ SELECT DISTINCT o.graph_name,
        o.field_coordinate,
        st.table_source_name,
        st.table_schema,
-       st.table_name,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       st.table_name
   FROM graphitron_occurrence o
   JOIN graphitron_occurrence_source_table st ON st.graph_name = o.graph_name AND st.coordinate = o.coordinate
   JOIN graphitron_occurrence_binding_table rb

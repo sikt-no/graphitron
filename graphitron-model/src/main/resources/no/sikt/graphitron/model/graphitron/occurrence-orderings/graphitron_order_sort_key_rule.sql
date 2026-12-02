@@ -8,8 +8,7 @@
 -- primaryKey: true there states no key and ORDER_PRIMARY_KEY_MISSING refuses it.
 -- A primary key's columns, in its order.
 SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, cc.position, 'COLUMN' AS kind,
-       COALESCE(r.direction, 'ASC') AS direction, CAST(NULL AS VARCHAR) AS collation,
-       CAST(?2 AS TIMESTAMP) AS touched_at
+       COALESCE(r.direction, 'ASC') AS direction, CAST(NULL AS VARCHAR) AS collation
   FROM graphitron_order r
   JOIN sql_primary_key pk
     ON pk.source_name = r.read_source_name AND pk.table_schema = r.read_schema
@@ -21,7 +20,7 @@ SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, 
 UNION ALL
 -- The order's index's columns, in its order.
 SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, ic.position, 'COLUMN',
-       COALESCE(r.direction, 'ASC'), CAST(NULL AS VARCHAR), CAST(?2 AS TIMESTAMP)
+       COALESCE(r.direction, 'ASC'), CAST(NULL AS VARCHAR)
   FROM graphitron_order r
   JOIN graphitron_order_index oi
     ON oi.graph_name = r.graph_name AND oi.order_kind = r.order_kind AND oi.choice = r.choice AND oi.read_source_name = r.read_source_name
@@ -34,7 +33,7 @@ UNION ALL
 -- The elements written naming a column, each by the shape the decode decided, in its own direction
 -- or the order's.
 SELECT r.graph_name, r.order_kind, r.choice, r.read_source_name, r.read_schema, r.read_table, fe.position, fe.shape,
-       COALESCE(fe.direction, r.direction, 'ASC'), fe.collate, CAST(?2 AS TIMESTAMP)
+       COALESCE(fe.direction, r.direction, 'ASC'), fe.collate
   FROM graphitron_order r
   LEFT JOIN graphitron_directive_application ra
     ON ra.graph_name = r.graph_name AND ra.coordinate = r.choice
