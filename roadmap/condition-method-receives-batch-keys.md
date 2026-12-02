@@ -1,7 +1,7 @@
 ---
 id: R1231
 title: "A condition method on a batched child can receive the batch parent keys"
-status: Spec
+status: Ready
 bucket: feature
 priority: 4
 theme: pagination
@@ -190,3 +190,14 @@ Question 1 holds, and round 1's two findings are resolved as written. When this 
    - One is not this item's to settle, and it is recorded here for Alf and Filip. `service.adoc` says a `@condition` on a `@service` field is silently ignored, which sits uneasily with "a defect is better than a data loss". The manual's collapse-from-probes prose also predates the ruling that no presence is computed from probes.
 
 Ready once the probe sites and the service-producer qualifier are settled as above. Both are bounded; neither reopens the store-signature decision of round 1, which fits the architecture and should stand.
+
+### Round 3: Spec → Ready, sign off (session_01FY5UvuWxpCXsxKFNpedTtk, 2026-12-02)
+
+Question 1 holds. When this lands, an author whose `@splitQuery` field or child connection reaches a grouping view behind a `condition:` hop, or past its first hop, writes `$parentKeys` in that field's `@condition` `argMapping:`. The method then receives the batch parents' primary keys as a `Set` or `List` of `Record1`/`RecordN`/`RowN` or the parent's record, and can restrict the view inside the generated statement. The build refuses the sigil where graphitron builds no batch, where the batch is keyed on another table, and under any other directive. An object holding such a field always resolves to an object. Every symbol, rule file, defect code, doc anchor and R1228 section the plan names exists under that name. The lift rule's comment matches *Scope*'s source/target split. `ConditionEmitter.reasonFor` throws on an unknown fill today. `Presence.tableProbe` declines through `callParams()`, which drops `Sources`. `occurrence-producers` runs before `occurrence-bindings`, and `occurrence-depth-defects` runs after it.
+
+Question 2 holds. The plan widens the `SOURCE` fill rather than adding one, reuses `ParamSource.Sources` and the service key-shape codes, adds a column to the stored condition signature, and moves every batched `GlueCall` onto that one signature. The transitional lookup and the classified probe test each name what dissolves them. The open questions for Alf and Filip (path-step calls, the `SERVICE_` prefix, inference, the rows-visited harness) each have a stated default, so none blocks implementation.
+
+Non-blocking, for the implementer:
+
+- *No lift row.* A source lift is stated only where the source table has a primary key, so a `CHILD SELECT` under a table with none has no lift row. Have `CONDITION_PARENT_KEYS_NOT_PARENT_KEY` read the lift with a left join so it fires there too, rather than leaving a filled-by-nothing parameter to surface as a compile error. `graphitron_occurrence_source_table` can also hold several rows for one occurrence, so compare against the row matching `key_table` rather than a scalar.
+- *An accessor lift on the parent's own table.* The qualifier compares `key_table` with the source table only. *Emission* relies on `KeyLift.Accessor`, the walk's one `Record` arm, being refused. That holds only while a member hands over another table's records. Adding `read = 'COLUMNS'` to the fill's qualifier makes it structural, and the generated code's compile check backstops it either way.

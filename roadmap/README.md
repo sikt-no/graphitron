@@ -38,11 +38,11 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-11-23 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
 | `R1232` | @construct builds a type from the current context through argMapping | Spec | 2026-12-02 | [plan](construct-builds-a-type-from-the-current-context.md) |
-| `R1231` | A condition method on a batched child can receive the batch parent keys | Spec | 2026-12-02 | [plan](condition-method-receives-batch-keys.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
+| `R1231` | A condition method on a batched child can receive the batch parent keys | Ready | 2026-12-02 | [plan](condition-method-receives-batch-keys.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
@@ -635,7 +635,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 
 - `R1230` [**A batched child connection restricts its source to the batch parent keys**](batched-connection-source-restricted-to-parent-keys.md) — In Progress, feature
 - `R1229` [**A connection whose selection asks for no rows runs no page query**](connection-page-query-skipped-when-no-rows-selected.md) — In Progress, feature
-- `R1231` [**A condition method on a batched child can receive the batch parent keys**](condition-method-receives-batch-keys.md) — Spec, feature
+- `R1231` [**A condition method on a batched child can receive the batch parent keys**](condition-method-receives-batch-keys.md) — Ready, feature
 - `R297` [**Collapse the shareable boolean on ConnectionType/EdgeType/PageInfoType; read federation flags off schemaType()**](collapse-connection-shareable-boolean.md) — Backlog, tech-debt
 - `R10` [**Drop the assembled-schema rebuild in favour of per-variant graphql-java forms**](drop-assembled-schema-rebuild.md) — Backlog, cleanup
 - `R208` [**Retire the @asConnection(connectionName:) deprecated argument**](retire-connection-name-override.md) — Backlog, cleanup
