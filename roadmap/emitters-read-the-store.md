@@ -69,6 +69,7 @@ The walk's read path is gone
     ├── An order is one emitted method, called by the root's helper and by a child's query
     │   ├── A root list in its default order calls its order's method (done)
     │   ├── A list's orders are a choice set with its default among them
+    │   │   └── S0 refusals → S1 relations → S3 readers → S4 delete; S2 direction
     │   └── The root's @orderBy helper calls its choices' order methods
     ├── A sort key's table element infers its key at the element (R876)
     └── What an occurrence takes is a binding (R876)
@@ -320,13 +321,28 @@ consider an sql query a private thing and each emitter should have its own").
     * **A root list in its default order calls its order's method** `done`. Each stored order is
       written on its table's `<Table>Orders` unit beside one `Ordered` carrier, and a root list with
       no choice and no page calls it (`be9ff60048`..`fae49fe521`).
-    * **A list's orders are a choice set with its default among them** `open`. The store states
-      them as "The order model" below has it, replacing `graphitron_order` and
-      `graphitron_occurrence_order`.
-    * **The root's `@orderBy` helper calls its choices' order methods** `blocked`, on "A list's
-      orders are a choice set with its default among them". Each choice and the default is one call,
-      with the request's direction; roots with a connection page keep today's helper until the page
-      calls the method too.
+    * **A list's orders are a choice set with its default among them** `blocked`, on its slices
+      below. The store states them as "The order model" below has it, and `graphitron_order`,
+      `graphitron_occurrence_order` and their six children go.
+      * **S0. An order the model cannot state is refused** `open`. A nullable sort field
+        (`ORDER_INPUT_SHAPE`), a default on the sort field, and a `@defaultOrder` beside an
+        argument default value are defects at their written positions, each with a minimal-pair
+        fact document; nothing in the tree draws one.
+      * **S1. The ordering relations are written beside the old** `blocked`, on S0.
+        `graphitron_occurrence_ordering`, `graphitron_occurrence_ordering_choice` and the choice's
+        per-table children, claimed by a fact document and a gate holding that choices of one written
+        source and table state equal keys and completion.
+      * **S2. Every choice follows the request's direction** `open`. The "every key ascends" test
+        goes from the store's and the walk's helpers, and an order method reverses each key's
+        written direction with `NULL`s kept last: a `feat`, with `orderBy.adoc`.
+      * **S3. The readers move to the ordering relations, one at a time** `blocked`, on S1 and S2.
+        `OrderMethodQuery`, then `RootQuery` with the helper below, `ProjectionQuery`,
+        `RoutineWriteQuery` and the ordering defect rules, each censused.
+      * **S4. The old order relations are deleted** `blocked`, on S3.
+    * **The root's `@orderBy` helper calls its choices' order methods** `blocked`, on S1 and S2.
+      It is a dispatch, one call per choice with the request's direction and the default's call when
+      the client gives none; roots with a connection page keep today's helper until the page calls
+      the method too.
   * **A path key joins through the generated path class** `blocked`, on "A table's generated path class is captured". An order method reads a key down
     a path as a correlated scalar subquery over its hops, a probe per sorted row at a root. jOOQ
     renders the same key as a join when it is read off the generated path class
@@ -644,12 +660,12 @@ Designed with Alf and the principles-architect on 2026-12-02.
 3. The client picks a choice and a direction; `DESC` reverses the whole order.
 
 ```
-graphitron_order_choice (graph_name, coordinate, choice)
+graphitron_occurrence_ordering_choice (graph_name, coordinate, choice)
   PRIMARY KEY (graph_name, coordinate, choice)
   FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_occurrence ON DELETE CASCADE
-graphitron_order (graph_name, coordinate, argument_coordinate, default_choice NOT NULL)
+graphitron_occurrence_ordering (graph_name, coordinate, argument_coordinate, default_choice NOT NULL)
   PRIMARY KEY (graph_name, coordinate)
-  FOREIGN KEY (graph_name, coordinate, default_choice) REFERENCES graphitron_order_choice
+  FOREIGN KEY (graph_name, coordinate, default_choice) REFERENCES graphitron_occurrence_ordering_choice
 ```
 
 * `coordinate` is the list field's occurrence: a field takes at most one `@orderBy`, so its choice
