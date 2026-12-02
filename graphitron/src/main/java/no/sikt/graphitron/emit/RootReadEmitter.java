@@ -309,14 +309,17 @@ public final class RootReadEmitter {
         code.addStatement("String before = env.getArgument($S)", "before");
         code.addStatement("$T page = $T.pageRequest(first, last, after, before, $L, orderBy, extraFields, $L)",
             helper.nestedClass("PageRequest"), helper, root.pageSize(), projection);
-        code.add("$T result = dsl\n", RESULT_OF_RECORD).indent()
-            .add(".select(page.selectFields())\n")
-            .add(".from($L)\n", source.from())
-            .add(".where(condition)\n")
-            .add(".orderBy(page.effectiveOrderBy())\n")
-            .add(".seek(page.seekFields())\n")
-            .add(".limit(page.limit())\n")
-            .add(".fetch();\n").unindent();
+        code.add(ConnectionConstruction.fetchPage(helper, connection, RESULT_OF_RECORD, "result",
+            CodeBlock.builder()
+                .add("dsl\n")
+                .add(".select(page.selectFields())\n")
+                .add(".from($L)\n", source.from())
+                .add(".where(condition)\n")
+                .add(".orderBy(page.effectiveOrderBy())\n")
+                .add(".seek(page.seekFields())\n")
+                .add(".limit(page.limit())\n")
+                .add(".fetch()")
+                .build()));
         code.addStatement("$T pageCondition = condition", CONDITION);
         var count = ConnectionConstruction.countOf(CodeBlock.of("new $T($L, pageCondition).count($L)",
             helper.nestedClass("Scoped"), source.from(),

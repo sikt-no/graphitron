@@ -3,6 +3,7 @@ package no.sikt.graphitron.rewrite.generated;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
 import graphql.schema.DataFetchingFieldSelectionSet;
+import graphql.schema.SelectedField;
 import no.sikt.graphitron.generated.facts.connection_producers.Graphitron;
 import no.sikt.graphitron.generated.facts.connection_producers.fetchers.AddressFetchers;
 import no.sikt.graphitron.generated.facts.connection_producers.fetchers.FilmFetchers;
@@ -58,12 +59,22 @@ class ConnectionProducersExecutionTest {
             .dsl();
     }
 
-    /** A selection with no field under it: the page still selects its order columns. */
-    private static DataFetchingFieldSelectionSet nothingSelected() {
+    /**
+     * A selection reading the page through {@code pageInfo} alone, so the producer fetches its page
+     * while selecting no node field: the page still selects its order columns.
+     */
+    private static DataFetchingFieldSelectionSet pageInfoSelected() {
+        var pageInfo = (SelectedField) Proxy.newProxyInstance(
+            SelectedField.class.getClassLoader(), new Class<?>[] {SelectedField.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getName" -> "pageInfo";
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
         return (DataFetchingFieldSelectionSet) Proxy.newProxyInstance(
             DataFetchingFieldSelectionSet.class.getClassLoader(), new Class<?>[] {DataFetchingFieldSelectionSet.class},
             (proxy, method, args) -> switch (method.getName()) {
-                case "getImmediateFields", "getFields" -> List.of();
+                case "getImmediateFields" -> List.of(pageInfo);
+                case "getFields" -> List.of();
                 default -> throw new UnsupportedOperationException(method.getName());
             });
     }
@@ -74,7 +85,7 @@ class ConnectionProducersExecutionTest {
             .graphQLContext(input.getGraphQLContext())
             .dataLoaderRegistry(input.getDataLoaderRegistry())
             .arguments(arguments)
-            .selectionSet(nothingSelected())
+            .selectionSet(pageInfoSelected())
             .build();
     }
 

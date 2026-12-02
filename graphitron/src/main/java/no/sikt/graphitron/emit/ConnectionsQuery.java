@@ -15,6 +15,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_POSITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
@@ -42,12 +43,15 @@ public final class ConnectionsQuery {
 
     /**
      * A connection type: its name, its edge type, the position each of its position-filling fields
-     * fills keyed by the field's name, and its facets type or null.
+     * fills keyed by the field's name, its facets type or null, and its page-free fields: those whose
+     * producer runs on request instead of reading the page the connection's own producer fetched
+     * ({@code graphitron_producer}'s {@code COUNT} and {@code FACETS}, the closures the class holds).
      */
     public record Connection(String typeName, String edgeTypeName, Map<String, String> fieldPositions,
-            String facetsTypeName) {
+            String facetsTypeName, java.util.SortedSet<String> pageFreeFields) {
         public Connection {
             fieldPositions = java.util.Collections.unmodifiableMap(new TreeMap<>(fieldPositions));
+            pageFreeFields = java.util.Collections.unmodifiableSortedSet(new java.util.TreeSet<>(pageFreeFields));
         }
 
         /** The positions the type fills. */
@@ -178,6 +182,7 @@ public final class ConnectionsQuery {
         var e = GRAPHITRON_EDGE;
         var p = GRAPHITRON_FIELD_POSITION;
         var f = GRAPHITRON_FIELD;
+        var pr = GRAPHITRON_PRODUCER;
         var dsl = store.dsl();
         var connections = dsl
             .select(c.TYPE_NAME, c.EDGE_TYPE_NAME,
@@ -188,11 +193,15 @@ public final class ConnectionsQuery {
                     .join(f).on(f.GRAPH_NAME.eq(p.GRAPH_NAME), f.TYPE_NAME.eq(p.TYPE_NAME),
                         f.FIELD_NAME.eq(p.FIELD_NAME))
                     .where(p.GRAPH_NAME.eq(c.GRAPH_NAME), p.TYPE_NAME.eq(c.TYPE_NAME),
-                        p.POSITION.eq("FACETS"))))
+                        p.POSITION.eq("FACETS"))),
+                multiset(select(pr.FIELD_NAME).from(pr)
+                    .where(pr.GRAPH_NAME.eq(c.GRAPH_NAME), pr.TYPE_NAME.eq(c.TYPE_NAME),
+                        pr.KIND.in("COUNT", "FACETS")))
+                    .convertFrom(r -> new java.util.TreeSet<>(r.map(x -> x.value1()))))
             .from(c)
             .where(c.GRAPH_NAME.eq(store.graphName()))
             .orderBy(c.TYPE_NAME)
-            .fetch(r -> new Connection(r.value1(), r.value2(), r.value3(), r.value4()));
+            .fetch(r -> new Connection(r.value1(), r.value2(), r.value3(), r.value4(), r.value5()));
         var edges = dsl
             .select(e.TYPE_NAME,
                 multiset(select(p.FIELD_NAME, p.POSITION).from(p)

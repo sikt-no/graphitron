@@ -69,6 +69,33 @@ public final class ConnectionConstruction {
     }
 
     /**
+     * {@code Connections.<Type>.readsPage(env)}: whether the producer's own field selection reads
+     * the page, on the class the producer builds. The producer's environment is its {@code env}.
+     */
+    public static CodeBlock readsPage(ClassName helper, FieldConnection connection) {
+        return CodeBlock.of("$T.readsPage(env)", classOf(helper, connection));
+    }
+
+    /**
+     * The page fetch, run only where {@link #readsPage} says the selection reads the page: declares
+     * {@code resultType local}, assigns it {@code fetch} (an expression running the page query)
+     * when the page is read, else an empty result off the producer's {@code dsl}. Statements
+     * rather than a ternary, so the query stays a line a debugger stops on. A count or facets
+     * closure reads its own source, so what it answers is the same either way.
+     */
+    public static CodeBlock fetchPage(ClassName helper, FieldConnection connection,
+            com.palantir.javapoet.TypeName resultType, String local, CodeBlock fetch) {
+        return CodeBlock.builder()
+            .addStatement("$T $L", resultType, local)
+            .beginControlFlow("if ($L)", readsPage(helper, connection))
+            .addStatement("$L = $L", local, fetch)
+            .nextControlFlow("else")
+            .addStatement("$L = dsl.newResult()", local)
+            .endControlFlow()
+            .build();
+    }
+
+    /**
      * The count closure: {@code count} runs when the client reads {@code totalCount}, on the
      * context {@link #closureDsl} names for {@link #COUNT_ENV}.
      */

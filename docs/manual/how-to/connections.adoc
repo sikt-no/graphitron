@@ -35,12 +35,13 @@ The deprecated `connectionName:` override coalesces multiple carriers onto one t
 `totalCount: Int` is optional on every connection (synthesised or declared). The reference page documents the field; the operational facts are:
 
 * *Lazy on selection.* graphql-java only invokes the registered `totalCount` resolver when the client selects the field. Queries that ask for `edges`, `nodes`, or `pageInfo` and skip `totalCount` pay zero count cost. This is why `totalCount` is `Int` (nullable), not `Int!`: the resolver can decline to produce a value, and the field's nullability lets the caller observe that.
-* *Issued as a separate `SELECT count(*)`.* The page query and the count query are independent SQL passes. The count uses the same `Table<?>` and `Condition` the page used (the root connection fetcher builds its connection with a count over them), so the count matches the page's predicate; it does not duplicate the page's projection or `seek/limit`.
+* *Issued as a separate `SELECT count(*)`.* The page query and the count query are independent SQL passes, each run only when the selection reads it. The count uses the same `Table<?>` and `Condition` the page used (the root connection fetcher builds its connection with a count over them), so the count matches the page's predicate; it does not duplicate the page's projection or `seek/limit`.
+* *No page query when nothing reads rows.* A selection whose every field on the connection is `totalCount`, `facets` or `__typename` runs the count (and the facet aggregates) without the page query. Selecting `edges`, `nodes`, `pageInfo` or a field an author added to a declared connection type reads the page, so the page query runs. `first: 0` is not what decides it: the page query fetches one row past the page to answer `pageInfo { hasNextPage }`, so `first: 0` with `pageInfo` still fetches one row per parent. The page arguments are checked either way, so a negative `first` is refused on a count-only selection too.
 * *One grouped count per batch on nested connections.* A connection nested under a list of parents, such as `Film.actorsConnection` under `filmById`, or a connection over a union nested under a list, is fetched for all parents in one batched page statement. Selecting `totalCount` there adds one more statement for the batch, `count(*)` grouped by parent, however many parents the batch holds; each parent reports its own count, independent of `first` and the cursor.
 
 * *Each field counts its own result set.* The type gives the shape; what fills `totalCount`, and `facets` where the connection has them, is the field's own count and facet queries, over its own arguments. Two fields sharing one connection type through `connectionName:` share the class, not the numbers: each counts, and buckets its facets, under the filter its own arguments build. They must still surface the same facets, which xref:../reference/directives/asFacet.adoc#constraints[`@asFacet` constraints] states.
 
-The performance consequence: keep `totalCount` available in the schema for clients that need it, but do not assume it costs nothing per query. A client that always asks for `totalCount` doubles the round trip count; for high-RPS reads, prefer not selecting it.
+The performance consequence: keep `totalCount` available in the schema for clients that need it, but do not assume it costs nothing per query. A client that asks for `totalCount` beside the rows adds a statement to every request; for high-RPS reads, prefer not selecting it. A client that asks for the count alone pays only the count.
 
 == Page size: the default and the maximum
 
@@ -91,7 +92,7 @@ Backward pagination reuses the same encoding; the rewrite reverses each `SortFie
 
 == Child connections
 
-A connection under a non-root type, made one by `@asConnection` or by returning a hand-written connection type, is always fetched in a query of its own, batched across parents through a `DataLoader`. The batch query carries a `ROW_NUMBER() OVER (PARTITION BY parentInput.idx ORDER BY ...)` envelope so each parent's connection page is the leading N+1 rows of its partition: each parent pages its own rows. xref:../reference/directives/splitQuery.adoc[`@splitQuery`] is inferred there, so it is not written; writing it draws the `SPLIT_QUERY_REDUNDANT` warning.
+A connection under a non-root type, made one by `@asConnection` or by returning a hand-written connection type, is always fetched in a query of its own, batched across parents through a `DataLoader`, when the selection reads its rows. The batch query carries a `ROW_NUMBER() OVER (PARTITION BY parentInput.idx ORDER BY ...)` envelope so each parent's connection page is the leading N+1 rows of its partition: each parent pages its own rows. xref:../reference/directives/splitQuery.adoc[`@splitQuery`] is inferred there, so it is not written; writing it draws the `SPLIT_QUERY_REDUNDANT` warning.
 
 [source,graphql]
 ----

@@ -4454,8 +4454,8 @@ class GraphQLQueryTest {
             "{ filmById(film_id: [\"1\", \"2\", \"3\", \"4\", \"5\"]) { filmId "
                 + "actorsConnection(first: 1) { totalCount } } }");
         assertThat(QUERY_COUNT.get())
-            .as("the root, one batched page statement and one grouped count, as for two films")
-            .isEqualTo(3);
+            .as("the root and one grouped count, as for two films; nothing reads the page, so no page statement")
+            .isEqualTo(2);
         List<Map<String, Object>> films = (List<Map<String, Object>>) data.get("filmById");
         var byId = films.stream().collect(java.util.stream.Collectors.toMap(
             f -> (Integer) f.get("filmId"),
@@ -4521,6 +4521,141 @@ class GraphQLQueryTest {
         assertThat(result.getErrors()).isNotEmpty();
         assertThat(result.getErrors().get(0).getMessage())
             .isEqualTo("first must not be negative (was: -1)");
+    }
+
+    // ===== A connection whose selection reads no rows runs no page query =====
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void splitQueryConnection_countOnly_runsNoPageStatement() {
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute(
+            "{ filmById(film_id: [\"1\", \"2\"]) { filmId actorsConnection(first: 1) { totalCount } } }");
+        assertThat(QUERY_COUNT.get()).as("the root and the grouped count").isEqualTo(2);
+        var films = (List<Map<String, Object>>) data.get("filmById");
+        assertThat(films).extracting(f -> ((Map<String, Object>) f.get("actorsConnection")).get("totalCount"))
+            .containsExactlyInAnyOrder(2, 2);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void splitQueryConnection_pageInfoAlone_stillRunsThePageStatement() {
+        // pageInfo reads the page: hasNextPage is answered from the over-fetched row, which is
+        // why first: 0 is not the trigger either. Film 1 has two actors, film 4 one.
+        for (var first : List.of(1, 0)) {
+            QUERY_COUNT.set(0);
+            Map<String, Object> data = execute("{ filmById(film_id: [\"1\", \"4\"]) { filmId "
+                + "actorsConnection(first: " + first + ") { pageInfo { hasNextPage } } } }");
+            assertThat(QUERY_COUNT.get()).as("the root and the batched page, first: " + first).isEqualTo(2);
+            var byId = ((List<Map<String, Object>>) data.get("filmById")).stream()
+                .collect(java.util.stream.Collectors.toMap(f -> (Integer) f.get("filmId"),
+                    f -> ((Map<String, Object>) ((Map<String, Object>) f.get("actorsConnection"))
+                        .get("pageInfo")).get("hasNextPage")));
+            assertThat(byId).as("first: " + first)
+                .containsEntry(1, true)
+                .containsEntry(4, first == 0);
+        }
+    }
+
+    @Test
+    void splitQueryConnection_negativeFirst_countOnly_surfacesTheSameClientError() {
+        // The page request runs before the guard, so its argument checks hold on a selection
+        // that reads no page.
+        var result = executeRaw(
+            "{ filmById(film_id: [\"1\"]) { actorsConnection(first: -1) { totalCount } } }");
+        assertThat(result.getErrors()).isNotEmpty();
+        assertThat(result.getErrors().get(0).getMessage())
+            .isEqualTo("first must not be negative (was: -1)");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void splitQueryConnection_aliasesWithDifferentSelections_neverShareABatch() {
+        // Two aliased occurrences batch apart, each on its own selection: a reads only its count
+        // and b only its rows, so one page statement (b) and one grouped count (a) run.
+        // Seed: film 1 -> {1, 2}, film 2 -> {1, 3}.
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("{ filmById(film_id: [\"1\", \"2\"]) { filmId "
+            + "a: actorsConnection(first: 0) { totalCount } "
+            + "b: actorsConnection(first: 2) { edges { node { actorId } } } } }");
+        assertThat(QUERY_COUNT.get()).as("the root, b's page and a's grouped count").isEqualTo(3);
+        var byId = ((List<Map<String, Object>>) data.get("filmById")).stream()
+            .collect(java.util.stream.Collectors.toMap(f -> (Integer) f.get("filmId"), f -> f));
+        for (var film : List.of(1, 2)) {
+            var a = (Map<String, Object>) byId.get(film).get("a");
+            assertThat(a.get("totalCount")).as("film " + film).isEqualTo(2);
+        }
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) byId.get(1).get("b")).get("edges"))
+            .extracting(e -> ((Map<String, Object>) e.get("node")).get("actorId")).containsExactly(1, 2);
+        assertThat((List<Map<String, Object>>) ((Map<String, Object>) byId.get(2).get("b")).get("edges"))
+            .extracting(e -> ((Map<String, Object>) e.get("node")).get("actorId")).containsExactly(1, 3);
+    }
+
+    @Test
+    void rootConnection_countOnly_runsOnlyTheCount() {
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("{ filmsOrderedConnection(rating: PG) { totalCount } }");
+        assertThat(QUERY_COUNT.get()).as("the count alone").isEqualTo(1);
+        assertThat(data).extractingByKey("filmsOrderedConnection", as(MAP))
+            .containsEntry("totalCount", 2);
+    }
+
+    @Test
+    void facetedRootConnection_countOrFacetsOnly_runsNoPageStatement() {
+        // A faceted root renders through the launcher's connection body, the other root body.
+        QUERY_COUNT.set(0);
+        execute("{ filmsFaceted { totalCount } }");
+        assertThat(QUERY_COUNT.get()).as("the count alone").isEqualTo(1);
+
+        var facets = "facets { rating { value count } }";
+        QUERY_COUNT.set(0);
+        execute("{ filmsFaceted { " + facets + " } }");
+        int facetsOnly = QUERY_COUNT.get();
+        QUERY_COUNT.set(0);
+        execute("{ filmsFaceted { " + facets + " nodes { title } } }");
+        assertThat(facetsOnly).as("the facets alone run one statement fewer than beside the rows")
+            .isEqualTo(QUERY_COUNT.get() - 1);
+    }
+
+    @Test
+    void discriminatedRootConnection_countOnly_runsOnlyTheCount() {
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("{ allPartiesConnection(first: 2) { totalCount } }");
+        assertThat(QUERY_COUNT.get()).as("the count alone").isEqualTo(1);
+        assertThat(data).extractingByKey("allPartiesConnection", as(MAP))
+            .containsEntry("totalCount", 3);
+    }
+
+    @Test
+    void polymorphicRootConnection_countOnly_runsOnlyTheCount() {
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute("{ searchConnection(first: 1) { totalCount } }");
+        assertThat(QUERY_COUNT.get()).as("the count alone").isEqualTo(1);
+        assertThat(data).extractingByKey("searchConnection", as(MAP))
+            .extractingByKey("totalCount", as(INTEGER)).isGreaterThanOrEqualTo(8);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void polymorphicChildConnection_countOnly_runsNoPageStatement() {
+        var query = """
+            { customerById(customer_id: ["2"], store_id: "1") {
+                address { addressId occupantsConnection { totalCount %s } }
+            } }
+            """;
+        QUERY_COUNT.set(0);
+        Map<String, Object> data = execute(query.formatted(""));
+        int countOnly = QUERY_COUNT.get();
+        assertThat(countOnly).as("the parent read and the grouped count; no stage-1 keys, no participant rows")
+            .isEqualTo(2);
+        QUERY_COUNT.set(0);
+        execute(query.formatted("nodes { __typename }"));
+        assertThat(QUERY_COUNT.get())
+            .as("beside the rows: stage 1's keys and one statement per participant type, Customer and Staff")
+            .isEqualTo(countOnly + 3);
+        var address = (Map<String, Object>) ((List<Map<String, Object>>) data.get("customerById"))
+            .get(0).get("address");
+        assertThat(((Map<String, Object>) address.get("occupantsConnection")).get("totalCount")).isEqualTo(3);
     }
 
     // ===== Batched reads (plain and lookup-keyed) under NestingField =====

@@ -222,7 +222,24 @@ class RootReadEmitterConnectionTest {
         context.getField("dsl").set(null, TestDatabase.dsl());
         var graphQlContext = GraphQLContext.newContext().of(context, context.getConstructor().newInstance()).build();
         return DataFetchingEnvironmentImpl.newDataFetchingEnvironment().arguments(arguments)
-            .graphQLContext(graphQlContext).build();
+            .graphQLContext(graphQlContext).selectionSet(pageInfoSelected()).build();
+    }
+
+    /** A selection reading the page through {@code pageInfo}, so the producer fetches it. */
+    private static graphql.schema.DataFetchingFieldSelectionSet pageInfoSelected() {
+        var pageInfo = (graphql.schema.SelectedField) java.lang.reflect.Proxy.newProxyInstance(
+            graphql.schema.SelectedField.class.getClassLoader(), new Class<?>[] {graphql.schema.SelectedField.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getName" -> "pageInfo";
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+        return (graphql.schema.DataFetchingFieldSelectionSet) java.lang.reflect.Proxy.newProxyInstance(
+            graphql.schema.DataFetchingFieldSelectionSet.class.getClassLoader(),
+            new Class<?>[] {graphql.schema.DataFetchingFieldSelectionSet.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getImmediateFields" -> List.of(pageInfo);
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
     }
 
     private static Object page(String body, Map<String, Object> arguments) throws Exception {

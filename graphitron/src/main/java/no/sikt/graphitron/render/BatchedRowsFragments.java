@@ -510,16 +510,16 @@ public final class BatchedRowsFragments {
         inner.unindent();
         body.add(inner.build());
 
+        var helper = className(conn.helper());
         var outer = CodeBlock.builder();
-        outer.add("$T<$T> flat = dsl\n", RESULT, RECORD);
-        outer.indent();
+        outer.add("dsl\n");
         outer.add(".select()\n");
         outer.add(".from(ranked)\n");
         outer.add(".where(ranked.field($S, $T.class).le($T.val(page.limit())))\n",
             RN_COLUMN, Integer.class, DSL);
-        outer.add(".fetch();\n");
-        outer.unindent();
-        body.add(outer.build());
+        outer.add(".fetch()");
+        body.add(ConnectionConstruction.fetchPage(helper, built, ParameterizedTypeName.get(RESULT, RECORD),
+            "flat", outer.build()));
 
         var count = CodeBlock.builder();
         count.add("$T<?> countSource = dsl\n", TABLE);
@@ -531,7 +531,6 @@ public final class BatchedRowsFragments {
         count.unindent();
         body.add(count.build());
 
-        var helper = className(conn.helper());
         var countOf = ConnectionConstruction.countOf(CodeBlock.of("pageCount.count($L)",
             ConnectionConstruction.closureDsl(helper,
                 carrierDsl == no.sikt.graphitron.command.CarrierDsl.ROUTED, ConnectionConstruction.COUNT_ENV)));

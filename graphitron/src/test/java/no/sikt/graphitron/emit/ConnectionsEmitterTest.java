@@ -82,6 +82,7 @@ class ConnectionsEmitterTest {
     private static List<String> members(Class<?> type) {
         return Arrays.stream(type.getDeclaredMethods())
             .filter(m -> java.lang.reflect.Modifier.isPublic(m.getModifiers()))
+            .filter(m -> !java.lang.reflect.Modifier.isStatic(m.getModifiers()))
             .map(Method::getName).sorted().toList();
     }
 
@@ -94,6 +95,9 @@ class ConnectionsEmitterTest {
         var actors = shapes.connections().stream().filter(c -> c.typeName().equals("ActorsConnection"))
             .findFirst().orElseThrow();
         assertThat(actors.positions()).contains("EDGES", "PAGE_INFO").doesNotContain("TOTAL_COUNT");
+        assertThat(films.pageFreeFields()).as("the count runs on request, reading no page")
+            .containsExactly("totalCount");
+        assertThat(actors.pageFreeFields()).as("every field of a type with no count reads the page").isEmpty();
         var edge = shapes.edges().stream().filter(e -> e.typeName().equals("FilmsEdge"))
             .findFirst().orElseThrow();
         assertThat(edge.positions()).contains("NODE", "CURSOR");
@@ -207,7 +211,8 @@ class ConnectionsEmitterTest {
         var shapes = new ConnectionsQuery.Shapes(
             List.of(new ConnectionsQuery.Connection("BooksConnection", "BooksEdge", java.util.Map.of(
                 "edges", "EDGES", "nodes", "NODES", "pageInfo", "PAGE_INFO", "totalCount", "TOTAL_COUNT",
-                "facets", "FACETS"), "BooksConnectionFacets")),
+                "facets", "FACETS"), "BooksConnectionFacets",
+                new java.util.TreeSet<>(List.of("totalCount", "facets")))),
             List.of(new ConnectionsQuery.Edge("BooksEdge", java.util.Map.of("node", "NODE", "cursor", "CURSOR"))));
         var units = new HashMap<String, TypeSpec>();
         var runtime = new ConnectionsEmitter.Runtime(

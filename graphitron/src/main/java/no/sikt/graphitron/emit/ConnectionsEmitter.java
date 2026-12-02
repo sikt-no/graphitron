@@ -22,7 +22,9 @@ import java.util.List;
  * request the producer supplies, run only when read. Its edges are built from the elements and the
  * cursor function, and its page info from the first and last element. An edge holds its element and
  * the cursor function it was handed, since one edge type serves every connection that pages through
- * it. Elements are jOOQ {@code Record}s, as every producer holds them.
+ * it. Elements are jOOQ {@code Record}s, as every producer holds them. A connection class also says
+ * whether a selection on it reads its page at all ({@code readsPage}), so a producer whose client
+ * asked only for the count or the facets fetches no page.
  *
  * <p>The class also registers every connection and edge field to its member, keyed by the field's
  * own name and served by the member of the position it fills, through one {@code register} method
@@ -44,6 +46,7 @@ public final class ConnectionsEmitter {
     private static final TypeName CURSOR = ParameterizedTypeName.get(FUNCTION, RECORD, ClassName.get(String.class));
     private static final ClassName CODE_REGISTRY = ClassName.get("graphql.schema", "GraphQLCodeRegistry", "Builder");
     private static final ClassName FIELD_COORDINATES = ClassName.get("graphql.schema", "FieldCoordinates");
+    private static final ClassName SELECTED_FIELD = ClassName.get("graphql.schema", "SelectedField");
 
     private ConnectionsEmitter() {}
 
@@ -158,6 +161,40 @@ public final class ConnectionsEmitter {
         return type.build();
     }
 
+    /**
+     * {@code readsPage(env)}: whether the selection {@code env} carries on this connection reads the
+     * page, which is when it selects anything but the type's page-free fields
+     * ({@link ConnectionsQuery.Connection#pageFreeFields}) or {@code __typename}. A producer reads it
+     * to skip fetching a page nothing reads. The selection is graphql-java's merged one, so fragments
+     * are seen through; a type with no page-free field always reads its page.
+     */
+    private static MethodSpec readsPage(ConnectionsQuery.Connection connection) {
+        var method = MethodSpec.methodBuilder("readsPage")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(TypeName.BOOLEAN)
+            .addParameter(ENV, "env");
+        if (connection.pageFreeFields().isEmpty()) {
+            return method
+                .addJavadoc("Whether the selection on this connection reads its page: always, as no field of it"
+                    + " runs without the page.\n")
+                .addStatement("return true")
+                .build();
+        }
+        var pageFree = new java.util.ArrayList<>(connection.pageFreeFields());
+        pageFree.add("__typename");
+        return method
+            .addJavadoc("Whether the selection on this connection reads its page: when it selects anything but $L.\n",
+                String.join(", ", pageFree.stream().map(f -> "{@code " + f + "}").toList()))
+            .beginControlFlow("for ($T field : env.getSelectionSet().getImmediateFields())", SELECTED_FIELD)
+            .beginControlFlow("if ($L)", CodeBlock.join(pageFree.stream()
+                .map(f -> CodeBlock.of("!$S.equals(field.getName())", f)).toList(), " && "))
+            .addStatement("return true")
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return false")
+            .build();
+    }
+
     private static TypeSpec connection(ConnectionsQuery.Connection connection, String util, Runtime runtime) {
         var positions = connection.positions();
         var edgeClass = ClassName.get(util, CLASS_NAME, connection.edgeTypeName());
@@ -198,6 +235,8 @@ public final class ConnectionsEmitter {
             constructor.addParameter(facets, "facetsOf").addStatement("this.facetsOf = facetsOf");
         }
         type.addMethod(constructor.build());
+
+        type.addMethod(readsPage(connection));
 
         if (positions.contains("EDGES")) {
             type.addMethod(MethodSpec.methodBuilder("edges")

@@ -472,7 +472,8 @@ class RoutineFieldExecutionTest {
     @Test
     void childRoutineConnectionPagesEachActorInOneBatchStatement() {
         // Each actor pages its own films, JOAN's page empty and counting 0: the root read and one
-        // batch statement for every actor's page, and one more for totalCount.
+        // batch statement for every actor's page. A selection of totalCount alone reads no page,
+        // so it runs the root read and the grouped count instead.
         STATEMENTS.set(0);
         var actors = actorsOf(execute("""
             { allActors { firstName
@@ -492,7 +493,7 @@ class RoutineFieldExecutionTest {
         var counted = actorsOf(execute("""
             { allActors { firstName filmsConnection(minLength: 50, first: 1) { totalCount } } }
             """));
-        assertThat(STATEMENTS.get()).as("and one count statement with totalCount").isEqualTo(3);
+        assertThat(STATEMENTS.get()).as("the root read and one count statement, no page statement").isEqualTo(2);
         assertThat(totalCount(counted, "PENELOPE", "filmsConnection")).isEqualTo(2);
         assertThat(totalCount(counted, "NICK", "filmsConnection")).isEqualTo(2);
         assertThat(totalCount(counted, "ED", "filmsConnection")).isEqualTo(1);

@@ -355,16 +355,17 @@ public final class RootLauncherRenderer {
             "$T page = $T.pageRequest(first, last, after, before, $L, orderBy, extraFields, $L)",
             helperClass.nestedClass("PageRequest"), helperClass, connection.defaultPageSize(),
             ProjectionCall.fromLauncher(className(projection), aliasLocal, row));
-        code.add("$T result = dsl\n", RESULT_OF_RECORD)
-            .indent()
-            .add(".select(page.selectFields())\n")
-            .add(".from($L)\n", fromLocal)
-            .add(".where(condition)\n")
-            .add(".orderBy(page.effectiveOrderBy())\n")
-            .add(".seek(page.seekFields())\n")
-            .add(".limit(page.limit())\n")
-            .add(".fetch();\n")
-            .unindent();
+        code.add(ConnectionConstruction.fetchPage(helperClass, built, RESULT_OF_RECORD, "result",
+            CodeBlock.builder()
+                .add("dsl\n")
+                .add(".select(page.selectFields())\n")
+                .add(".from($L)\n", fromLocal)
+                .add(".where(condition)\n")
+                .add(".orderBy(page.effectiveOrderBy())\n")
+                .add(".seek(page.seekFields())\n")
+                .add(".limit(page.limit())\n")
+                .add(".fetch()")
+                .build()));
         CodeBlock facetsOf = null;
         if (built.faceted()) {
             code.add(facetBindings(connection, fromLocal, aliasLocal));
@@ -421,14 +422,15 @@ public final class RootLauncherRenderer {
             ARRAY_LIST, DiscriminatedTableFragments.FIELDS_LOCAL);
         code.add(DiscriminatedTableFragments.joinedStep(disc, tableLocal,
             CodeBlock.of("page.selectFields()")));
-        code.add("$T result = step\n", RESULT_OF_RECORD)
-            .indent()
-            .add(".where(condition)\n")
-            .add(".orderBy(page.effectiveOrderBy())\n")
-            .add(".seek(page.seekFields())\n")
-            .add(".limit(page.limit())\n")
-            .add(".fetch();\n")
-            .unindent();
+        code.add(ConnectionConstruction.fetchPage(helperClass, built, RESULT_OF_RECORD, "result",
+            CodeBlock.builder()
+                .add("step\n")
+                .add(".where(condition)\n")
+                .add(".orderBy(page.effectiveOrderBy())\n")
+                .add(".seek(page.seekFields())\n")
+                .add(".limit(page.limit())\n")
+                .add(".fetch()")
+                .build()));
         // No facets: a faceted connection over an interface element is the store's
         // FACETED_CONNECTION_UNSUPPORTED, so none reaches here.
         code.addStatement("$T pageCondition = condition", CONDITION);

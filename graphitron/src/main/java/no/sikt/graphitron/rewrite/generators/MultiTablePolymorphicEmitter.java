@@ -853,7 +853,8 @@ public final class MultiTablePolymorphicEmitter {
         // Stage 1: UNION ALL of branches as derived table; outer SELECT applies .orderBy/.seek/.limit.
         builder.addCode(buildStage1ConnectionBlock(participants, branchWhere,
             parentTypeName, fieldName, outputPackage,
-            ordering.map(PolymorphicOrdering::slots).orElse(List.of()), pkArity));
+            ordering.map(PolymorphicOrdering::slots).orElse(List.of()), pkArity,
+            connectionHelperClass, connection));
 
         // Stage 1.5: group stage-1 rows by __typename into (idx, pks) bindings. Reads all
         // {@code __pk0__..__pkN__} columns per row so the per-typename helper has the full PK
@@ -930,7 +931,8 @@ public final class MultiTablePolymorphicEmitter {
             List<ParticipantRef.TableBound> participants,
             BranchWhere filterWhere,
             String parentTypeName, String fieldName, String outputPackage,
-            List<PolymorphicOrdering.Slot> slots, int pkArity) {
+            List<PolymorphicOrdering.Slot> slots, int pkArity, ClassName connectionHelperClass,
+            no.sikt.graphitron.emit.ConnectionsQuery.FieldConnection connection) {
         var b = CodeBlock.builder();
 
         for (var participant : participants) {
@@ -966,18 +968,23 @@ public final class MultiTablePolymorphicEmitter {
         b.add("    .asTable($S);\n", CONNECTION_PAGES_ALIAS);
 
         var resultBound = ParameterizedTypeName.get(RESULT, WildcardTypeName.subtypeOf(RECORD));
-        b.add("$T stage1 = dsl\n", resultBound);
-        b.add("    .select(\n");
-        b.add("        $T.field($T.name($S), $T.class)", DSL, DSL, TYPENAME_COLUMN, ClassName.get(String.class));
+        var fetch = CodeBlock.builder();
+        fetch.add("dsl\n");
+        fetch.add(".select(\n");
+        fetch.add("    $T.field($T.name($S), $T.class)", DSL, DSL, TYPENAME_COLUMN, ClassName.get(String.class));
         for (int s = 0; s < pkArity; s++) {
-            b.add(",\n        $L", keyLocal(s));
+            fetch.add(",\n    $L", keyLocal(s));
         }
-        b.add(")\n");
-        b.add("    .from($L)\n", CONNECTION_PAGES_LOCAL);
-        b.add("    .orderBy(page.effectiveOrderBy())\n");
-        b.add("    .seek(page.seekFields())\n");
-        b.add("    .limit(page.limit())\n");
-        b.add("    .fetch();\n");
+        fetch.add(")\n");
+        fetch.add(".from($L)\n", CONNECTION_PAGES_LOCAL);
+        fetch.add(".orderBy(page.effectiveOrderBy())\n");
+        fetch.add(".seek(page.seekFields())\n");
+        fetch.add(".limit(page.limit())\n");
+        fetch.add(".fetch()");
+        // Nothing selected reads the page: stage 1 stays empty, so byType does too and no
+        // per-typename statement runs.
+        b.add(no.sikt.graphitron.emit.ConnectionConstruction.fetchPage(connectionHelperClass, connection,
+            resultBound, "stage1", fetch.build()));
         return b.build();
     }
 
@@ -1553,6 +1560,8 @@ public final class MultiTablePolymorphicEmitter {
      *     .where(ranked.field("__rn__", Integer.class).le(DSL.val(page.limit())))
      *     .fetch();
      * }</pre>
+     * The {@code stage1} fetch runs only where the selection reads the page; a selection of the
+     * count alone leaves it empty, so only the grouped count runs.
      *
      * <p>Stage-2 dispatch (per typename) writes typed Records to {@code result[outerIdx]}; a
      * parallel {@code int[] parentIdxByOuter} populated from each stage-1 row's {@code __idx__}
@@ -1682,13 +1691,18 @@ public final class MultiTablePolymorphicEmitter {
         b.add("    .asTable($S);\n", "ranked");
 
         // Outer SELECT: filter rn <= page.limit() — per-partition limit.
+        // Nothing selected reads the page: stage 1 stays empty, so every parent's bucket does too
+        // and its connection reads only its count slot.
         TypeName resultBound = ParameterizedTypeName.get(RESULT, WildcardTypeName.subtypeOf(RECORD));
-        b.add("$T stage1 = dsl\n", resultBound);
-        b.add("    .select()\n");
-        b.add("    .from(ranked)\n");
-        b.add("    .where(ranked.field($S, $T.class).le($T.val(page.limit())))\n",
-            RN_COLUMN, integerClass, DSL);
-        b.add("    .fetch();\n");
+        b.add(no.sikt.graphitron.emit.ConnectionConstruction.fetchPage(connectionHelperClass, connection,
+            resultBound, "stage1", CodeBlock.builder()
+                .add("dsl\n")
+                .add(".select()\n")
+                .add(".from(ranked)\n")
+                .add(".where(ranked.field($S, $T.class).le($T.val(page.limit())))\n",
+                    RN_COLUMN, integerClass, DSL)
+                .add(".fetch()")
+                .build()));
 
         // Bucketize: group by typename, populate parentIdxByOuter parallel array.
         b.addStatement("Object[] result = new Object[stage1.size()]");
