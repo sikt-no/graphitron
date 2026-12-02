@@ -55,8 +55,8 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R555` | Deprecate @externalField: fold the computed-field shape into @service | Ready | 2026-08-06 <sub>created 2026-07-28</sub> | [plan](deprecate-externalfield-fold-into-service.md) |
 | `R467` | Upgrade graphql-java 25.0 -> 26.0 | Ready | 2026-08-08 <sub>created 2026-07-10</sub> | [plan](upgrade-graphql-java-26.md) |
 | `R1224` | @outbox on a transactionControl: SERVICE field writes its success messages in every transaction the service commits | In Progress | 2026-12-02 <sub>created 2026-12-01</sub> | [plan](outbox-per-service-transaction.md) |
-| `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-01 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
-| `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-11-14 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
+| `R1131` | A clean build runs in under five minutes <sub>blocked by: [tests-read-shared-fact-stores](tests-read-shared-fact-stores.md)</sub> | In Progress | 2026-12-02 <sub>created 2026-10-30</sub> | [plan](clean-build-under-five-minutes.md) |
+| `R1160` | Every schema a test captures is a fact document, and the test strategy is rebuilt on them | In Progress | 2026-12-02 <sub>created 2026-11-06</sub> | [plan](tests-read-shared-fact-stores.md) |
 | `R1113` | @outbox: emit a transactional outbox message in the mutation field transaction | In Review | 2026-11-19 <sub>created 2026-10-27</sub> | [plan](transactional-outbox-directive.md) |
 | `R534` | An explicit null for a NOT NULL column survives a later plain value in a service's jOOQ record | In Review | 2026-11-23 <sub>created 2026-07-25</sub> | [plan](record-key-decode-null-write-erasure.md) |
 | `R1169` | Connection pagination on a routine-backed child field | In Review | 2026-11-26 <sub>created 2026-11-11</sub> | [plan](routine-child-connection.md) |

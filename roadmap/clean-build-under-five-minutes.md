@@ -7,7 +7,7 @@ priority: 5
 theme: tooling
 depends-on: [tests-read-shared-fact-stores]
 created: 2026-10-30
-last-updated: 2026-12-01
+last-updated: 2026-12-02
 ---
 
 # A clean build runs in under five minutes
@@ -1289,6 +1289,39 @@ and set aside; do not try ordering again.
 - *Why it stops here.* Pinning the siblings to cores (`taskset`) or a temporary dependency could
   still win on this machine, but both tune one laptop's shape, which CI's four vCPUs and other
   developers' machines do not share. The gain left in that window is cutting work, which is A3.
+
+**B8. Tests in modules of their own, so a module's dependents do not wait for its tests.** Tried
+2026-12-02 as a spike, `spike/b8-model-runner`, not landed.
+- *Why.* The build is one chain. A recorded `mvn clean install -Plocal-db -T 1C` at `4c292e2b`, on a
+  4-core sandbox with 15 GB, took 36:12: graphitron-model 859 s (its tests 804 s), graphitron 905 s
+  (`generate-test-schemas` 415 s, tests 409 s), the plugin 166 s and sakila-example 218 s, back to
+  back. Maven starts a module once everything upstream has finished its lifecycle, tests included,
+  though nothing downstream needs those tests to have run. The machine ran at 2.84 of 4 cores
+  through the model's tests, about 2.1 in their last six minutes, and 23% of the build's
+  core-seconds were idle. `generate-test-schemas` took 415 s because LSP's, MCP's and roadmap-tool's
+  tests start with it; it took 76 s alone in B7.
+- *The mechanism.* A runner module, `graphitron-model-tests`, packaging `pom`, whose surefire runs
+  graphitron-model's own `target/test-classes` and `target/classes` in graphitron-model's directory
+  (`testClassesDirectory`, `classesDirectory`, `classpathDependencyExcludes`, `workingDirectory`),
+  graphitron-model first among its dependencies and then the model's test and provided ones in its
+  order. graphitron-model compiles its tests and packages its test-jar but skips running them, so no
+  source moves and the test-jars keep their content. A design pass weighed it against compiling the
+  tests twice from a shared source root and against moving the test classes; those notes are not
+  kept here. A smoke run passed PersistentStoreTest's 12 cases in the runner.
+- *Result.* graphitron started at 79 s instead of 883 s. At 202 s the kernel's OOM killer took the
+  runner's fork (exit 137, 4.6 GB resident), used memory having reached 14.6 GB of 15 with the
+  model's fork, graphitron's `generate-test-schemas` JVM, LSP's and MCP's forks and Maven running at
+  once. LSP's and MCP's forks and the `generate-test-schemas` and docs-index JVMs set no heap, so each
+  may take a quarter of the machine. CI's runners have 16 GB; the workstation has 32.
+- *What it would take.* A memory budget first, a measured heap for every JVM the reactor starts;
+  then the runner priced in interleaved pairs on the workstation and once on 4 CPUs and 16 GB, with
+  its surefire counts and coverage checked against today's. graphitron's runner after that, with
+  `generate-test-schemas` and its test compile still on the plugin's chain, since the plugin and
+  sakila-example take graphitron's test-jar.
+- *Alf's and Filip's, before it lands.* A3 publishes the warmed population with the model's test-jar,
+  which needs graphitron behind the model's tests, the edge the runner removes, so one of the two is
+  withdrawn. Whether `install` may install graphitron-model before its tests have passed. And the
+  heap ceiling: two 4 GB forks overlap for the first time, a 6 GB one more so.
 
 ### Track C: smaller statements (R876)
 
