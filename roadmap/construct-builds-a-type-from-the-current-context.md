@@ -1,7 +1,7 @@
 ---
 id: R1232
 title: "@construct builds a type from the current context through argMapping"
-status: Spec
+status: Ready
 bucket: feature
 priority: 4
 theme: nodeid
@@ -104,3 +104,7 @@ The goal is viable and worth having: a field can hand out a federation stub buil
    - the manual: a reference page for `@construct`, and the changes to `nodeId.adoc` and `federation-keys.adoc`.
 
    The `@node(..., resolvable: false)` shorthand can stay open, provided the plan says it is not part of this item's delivery.
+
+### Round 2 (session_01WkW2JG8TFpbDUgR8knUv7w, 2026-12-02): signed off
+
+The four findings are answered. Finding 1: Alf's ruling makes the bare name a lookup in the directive's default context, which is `$source` for `@construct`, so the example stands. Finding 2: the narrowed refusal and the per-site constructed key column binding are stated. Finding 3: the plan states the per-site rule and that the value type comes from the `$source` column. Finding 4: the plan now names the capture, emission, refusals, tests and docs, and the shorthand is out of scope. Every symbol the plan names exists on trunk: the `NAME`/`TENANT` check on `graphitron_ast_argmapping_pair_entry.target_kind`, `graphitron_occurrence_foreign_node_id_column`, `ProjectionEmitter`, and `NodeIdEncoderQuery`'s foreign helpers.
