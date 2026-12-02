@@ -39,6 +39,8 @@
           unaffected by this property.
         -->
         <exec.args>generate ${project.basedir}/../roadmap</exec.args>
+        <!-- The tests' heap, sized from a recorded build. The root's surefire argLine reads it. -->
+        <graphitron.test.heap>512m</graphitron.test.heap>
     </properties>
 
     <dependencies>
@@ -230,10 +232,11 @@
                         </configuration>
                     </execution>
                     <execution>
-                        <!-- Fail the build if a test fork or an exec of java states no heap, a
-                             profile's argLine included: such a JVM may grow to a quarter of the
-                             machine, so what it takes would depend on where it runs. Rules and
-                             rationale: HeapPinCheck. -->
+                        <!-- Fail the build if a JVM it starts could take the machine's default heap:
+                             every argLine states an -Xmx, the root's reads each module's
+                             graphitron.test.heap and gives it no default, so a fork whose module
+                             states none does not start, and every exec of java leads with its own.
+                             Rules and rationale: HeapPinCheck. -->
                         <id>check-heap-pins</id>
                         <phase>verify</phase>
                         <goals><goal>java</goal></goals>
@@ -258,14 +261,6 @@
                         </configuration>
                     </execution>
                 </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
-                    <argLine>@{argLine} -Xmx512m</argLine>
-                </configuration>
             </plugin>
         </plugins>
     </build>

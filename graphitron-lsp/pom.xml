@@ -17,6 +17,14 @@
     <properties>
         <version.lsp4j>0.24.0</version.lsp4j>
         <version.jtreesitter>0.26.0</version.jtreesitter>
+        <!--
+          The tests' heap, sized from a recorded build, and the flag their fork needs: jtreesitter
+          calls SymbolLookup.libraryLookup, a restricted FFM API. Without the flag JDK 25 only
+          warns, but a future release will block the call, so the access is declared up front.
+          The root's surefire argLine reads both.
+        -->
+        <graphitron.test.heap>2g</graphitron.test.heap>
+        <graphitron.test.jvmArgs>--enable-native-access=ALL-UNNAMED</graphitron.test.jvmArgs>
     </properties>
 
     <dependencies>
@@ -162,14 +170,6 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!--
-                      jtreesitter calls SymbolLookup.libraryLookup, a restricted FFM API.
-                      Without this flag JDK 25 only warns, but a future release will block
-                      the call; declare the access up-front. @{argLine} leads so the JaCoCo
-                      agent flags from -Pcoverage survive this override.
-                    -->
-                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
-                    <argLine>@{argLine} -Xmx2g --enable-native-access=ALL-UNNAMED</argLine>
                     <!-- The most stores one test JVM may open; FactStores refuses the boot past it,
                          and StoreBootCountTest says what the boots are. -->
                     <systemPropertyVariables combine.children="append">

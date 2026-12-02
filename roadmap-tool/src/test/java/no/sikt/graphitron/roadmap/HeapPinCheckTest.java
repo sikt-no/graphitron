@@ -2,193 +2,202 @@ package no.sikt.graphitron.roadmap;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Pins the heap-pin contract: a test fork or an exec of java with no -Xmx where the JVM reads it
- * fails, the pinned shapes pass, a module whose surefire is skipped or that has no tests owes no
- * default pin, a pin only a profile states does not count while a profile argLine without one
- * fails, and commented-out XML never counts.
+ * Pins the heap-pin rules, each with a shape that passes and one that fails: every argLine states
+ * a heap; the root's takes it from the module's property, last, and gives it no default; a
+ * {@code combine.self} configuration writes its own argLine; every module's parent is the root;
+ * every exec of java leads each argument list with its heap, and no profile configures exec.
  */
 class HeapPinCheckTest {
 
+    private static final String ROOT_ARG_LINE = "<argLine>@{argLine} ${graphitron.test.jvmArgs} -Xmx${graphitron.test.heap}</argLine>";
+
     @Test
-    void testsWithPinnedSurefire_pass() {
-        assertThat(HeapPinCheck.checkPom("m", surefire("<argLine>@{argLine} -Xmx2g --enable-native-access=ALL-UNNAMED</argLine>"), true))
+    void theRootAsItStands_passes() {
+        assertThat(HeapPinCheck.checkRoot(root(ROOT_ARG_LINE, ROOT_ARG_LINE, ""))).isEmpty();
+    }
+
+    @Test
+    void aRootDefaultForTheHeap_fails_inAProfileToo() {
+        String defaulted = root(ROOT_ARG_LINE, ROOT_ARG_LINE, "<profiles><profile><id>leaf-coverage</id>"
+            + "<properties><graphitron.test.heap>1g</graphitron.test.heap></properties></profile></profiles>");
+
+        assertThat(HeapPinCheck.checkRoot(defaulted)).singleElement().asString().contains("defines graphitron.test.heap");
+    }
+
+    @Test
+    void aRootArgLineWithALiteralHeap_fails() {
+        assertThat(HeapPinCheck.checkRoot(root("<argLine>@{argLine} -Xmx1g</argLine>", ROOT_ARG_LINE, "")))
+            .singleElement().asString().contains("-Xmx1g");
+    }
+
+    @Test
+    void aRootArgLineWhoseLastHeapIsNotTheProperty_fails() {
+        String late = "<argLine>@{argLine} -Xmx${graphitron.test.heap} -Xmx1g</argLine>";
+
+        assertThat(HeapPinCheck.checkRoot(root(late, ROOT_ARG_LINE, ""))).hasSize(1);
+    }
+
+    @Test
+    void aRootDefaultTestExecutionArgLine_isJudgedAsTheRootsOwn() {
+        String pom = "<project><artifactId>parent</artifactId><build><pluginManagement><plugins>"
+            + "<plugin><artifactId>maven-surefire-plugin</artifactId><configuration>" + ROOT_ARG_LINE + "</configuration>"
+            + "<executions><execution><id>default-test</id><configuration>"
+            + "<argLine>@{argLine} -XX:+HeapDumpOnOutOfMemoryError</argLine></configuration></execution></executions></plugin>"
+            + "<plugin><artifactId>maven-failsafe-plugin</artifactId><configuration>" + ROOT_ARG_LINE + "</configuration></plugin>"
+            + "</plugins></pluginManagement></build></project>";
+
+        assertThat(HeapPinCheck.checkRoot(pom)).singleElement().asString().contains("states no -Xmx");
+    }
+
+    @Test
+    void aRootWithoutTheFailsafeArgLine_fails() {
+        assertThat(HeapPinCheck.checkRoot(root(ROOT_ARG_LINE, "", "")))
+            .singleElement().asString().contains("maven-failsafe-plugin");
+    }
+
+    @Test
+    void theArgLinePropertyTheCoverageAgentFills_isNotAnArgLineElement() {
+        String pom = root(ROOT_ARG_LINE, ROOT_ARG_LINE, "").replace("<project>", "<project><properties><argLine/></properties>");
+
+        assertThat(HeapPinCheck.checkRoot(pom)).isEmpty();
+    }
+
+    @Test
+    void aModuleStatingItsHeapAsTheProperty_passes() {
+        assertThat(HeapPinCheck.checkModule("m", module("<properties><graphitron.test.heap>2g</graphitron.test.heap></properties>"), "parent"))
             .isEmpty();
     }
 
     @Test
-    void testsWithoutSurefireBlock_failNamingModule() {
-        assertThat(HeapPinCheck.checkPom("graphitron-lsp", "<project></project>", true))
-            .singleElement().asString().contains("graphitron-lsp").contains("-Xmx");
+    void aModuleArgLineWithoutAHeap_fails_whereverItSits() {
+        String inAProfile = "<profiles><profile><id>local-db</id><build><plugins><plugin>"
+            + "<artifactId>maven-surefire-plugin</artifactId><configuration>"
+            + "<argLine combine.self=\"override\">@{argLine} -Dx=y</argLine>"
+            + "</configuration></plugin></plugins></build></profile></profiles>";
+
+        assertThat(HeapPinCheck.checkModule("graphitron-lsp", module(inAProfile), "parent"))
+            .singleElement().asString().contains("graphitron-lsp").contains("-Dx=y");
     }
 
     @Test
-    void argLineWithoutXmx_fails() {
-        assertThat(HeapPinCheck.checkPom("m", surefire("<argLine>@{argLine} --enable-native-access=ALL-UNNAMED</argLine>"), true))
-            .hasSize(1);
+    void aModuleArgLineWithAHeap_passes_andACommentedOutOneIsNotRead() {
+        String pom = module(surefire("<!-- <argLine>@{argLine}</argLine> --><argLine>@{argLine} -Xmx3g</argLine>"));
+
+        assertThat(HeapPinCheck.checkModule("m", pom, "parent")).isEmpty();
     }
 
     @Test
-    void noTests_oweNoDefaultPin() {
-        assertThat(HeapPinCheck.checkPom("m", "<project></project>", false)).isEmpty();
+    void anEmptyArgLine_fails() {
+        assertThat(HeapPinCheck.checkModule("m", module(surefire("<argLine/>")), "parent"))
+            .singleElement().asString().contains("empty <argLine/>");
     }
 
     @Test
-    void skippedSurefire_owesNoDefaultPin() {
-        assertThat(HeapPinCheck.checkPom("m", surefire("<skipTests>true</skipTests>"), true)).isEmpty();
+    void aCombineSelfConfiguration_writesItsOwnArgLine() {
+        String bare = "<build><plugins><plugin><artifactId>maven-failsafe-plugin</artifactId><executions><execution>"
+            + "<id>it</id><goals><goal>integration-test</goal></goals><configuration combine.self=\"override\">%s"
+            + "</configuration></execution></executions></plugin></plugins></build>";
+
+        assertThat(HeapPinCheck.checkModule("m", module(bare.formatted("")), "parent"))
+            .singleElement().asString().contains("combine.self");
+        assertThat(HeapPinCheck.checkModule("m", module(bare.formatted("<argLine>@{argLine} -Xmx1g</argLine>")), "parent"))
+            .isEmpty();
     }
 
     @Test
-    void commentedOutPin_doesNotCount() {
-        assertThat(HeapPinCheck.checkPom("m", surefire("<!-- <argLine>-Xmx1g</argLine> -->"), true)).hasSize(1);
+    void aModuleWhoseParentIsNotTheRoot_fails() {
+        String pom = "<project><parent><artifactId>somewhere-else</artifactId></parent><artifactId>m</artifactId></project>";
+
+        assertThat(HeapPinCheck.checkModule("m", pom, "parent")).singleElement().asString().contains("somewhere-else");
+        assertThat(HeapPinCheck.checkModule("m", "<project><artifactId>m</artifactId></project>", "parent")).hasSize(1);
     }
 
     @Test
-    void testGoalExecutionWithoutXmx_fails_evenWithoutTestSources() {
-        // A module that runs another module's compiled tests: no src/test/java of its own.
-        String pom = "<project><packaging>pom</packaging><build><plugins><plugin>"
-            + "<artifactId>maven-surefire-plugin</artifactId><executions><execution><id>runner</id>"
-            + "<goals><goal>test</goal></goals><configuration>"
-            + "<testClassesDirectory>../x/target/test-classes</testClassesDirectory>"
-            + "<argLine>@{argLine}</argLine></configuration></execution></executions>"
-            + "</plugin></plugins></build></project>";
-
-        assertThat(HeapPinCheck.checkPom("x-tests", pom, false))
-            .singleElement().asString().contains("runner");
+    void anExecOfJavaLeadingWithItsHeap_passes() {
+        assertThat(HeapPinCheck.checkModule("m", module(exec("${java.home}/bin/java",
+            "<arguments><argument>-Xmx1g</argument><argument>-classpath</argument><classpath/></arguments>")), "parent"))
+            .isEmpty();
     }
 
     @Test
-    void defaultTestExecution_configuresTheDefaultFork() {
-        String plugin = "<project><build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId>"
-            + "<configuration><argLine>@{argLine} -Xmx2g</argLine></configuration>"
-            + "<executions><execution><id>default-test</id><configuration>%s</configuration></execution>"
-            + "</executions></plugin></plugins></build></project>";
+    void anExecOfJavaWhoseHeapIsNotFirst_fails() {
+        String pom = module(exec("${java.home}/bin/java",
+            "<arguments><argument>-classpath</argument><classpath/><argument>-Xmx1g</argument><argument>Main</argument></arguments>"));
 
-        assertThat(HeapPinCheck.checkPom("m", plugin.formatted("<argLine>@{argLine}</argLine>"), true)).hasSize(1);
-        assertThat(HeapPinCheck.checkPom("m", plugin.formatted("<argLine>@{argLine} -Xmx1g</argLine>"), true)).isEmpty();
-        assertThat(HeapPinCheck.checkPom("m", plugin.formatted("<skip>true</skip>"), true)).isEmpty();
-    }
-
-    @Test
-    void pinOnlyInAProfile_doesNotCount() {
-        String pom = "<project><profiles><profile><id>local-db</id><build><plugins><plugin>"
-            + "<artifactId>maven-surefire-plugin</artifactId>"
-            + "<configuration><argLine>@{argLine} -Xmx2g</argLine></configuration>"
-            + "</plugin></plugins></build></profile></profiles></project>";
-
-        assertThat(HeapPinCheck.checkPom("m", pom, true)).hasSize(1);
-    }
-
-    @Test
-    void profileArgLineWithoutXmx_fails() {
-        String pom = "<project><build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId>"
-            + "<configuration><argLine>@{argLine} -Xmx4g</argLine></configuration></plugin></plugins></build>"
-            + "<profiles><profile><id>local-db</id><build><plugins><plugin>"
-            + "<artifactId>maven-surefire-plugin</artifactId>"
-            + "<configuration><argLine>@{argLine} -Dsome.flag=true</argLine></configuration>"
-            + "</plugin></plugins></build></profile></profiles></project>";
-
-        assertThat(HeapPinCheck.checkPom("m", pom, true))
-            .singleElement().asString().contains("local-db");
-    }
-
-    @Test
-    void profileSettingOnlyProperties_passes() {
-        String pom = "<project><build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId>"
-            + "<configuration><argLine>@{argLine} -Xmx2g</argLine></configuration></plugin></plugins></build>"
-            + "<profiles><profile><id>local-db</id><build><plugins><plugin>"
-            + "<artifactId>maven-surefire-plugin</artifactId><configuration><systemPropertyVariables>"
-            + "<test.db.url>x</test.db.url></systemPropertyVariables></configuration>"
-            + "</plugin></plugins></build></profile></profiles></project>";
-
-        assertThat(HeapPinCheck.checkPom("m", pom, true)).isEmpty();
-    }
-
-    @Test
-    void failsafeWithoutXmx_fails() {
-        String pom = "<project><build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId>"
-            + "<configuration><argLine>@{argLine} -Xmx2g</argLine></configuration></plugin>"
-            + "<plugin><artifactId>maven-failsafe-plugin</artifactId><executions><execution><id>it</id>"
-            + "<goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>"
-            + "</plugin></plugins></build></project>";
-
-        assertThat(HeapPinCheck.checkPom("m", pom, true))
-            .singleElement().asString().contains("failsafe");
-    }
-
-    @Test
-    void execJavaWithoutXmx_failsNamingExecution() {
-        assertThat(HeapPinCheck.checkPom("graphitron", exec("${java.home}/bin/java", "<argument>-classpath</argument><argument>x</argument>"), false))
+        assertThat(HeapPinCheck.checkModule("graphitron", pom, "parent"))
             .singleElement().asString().contains("graphitron").contains("generate-test-schemas");
     }
 
     @Test
-    void execJavaWithXmx_passes() {
-        assertThat(HeapPinCheck.checkPom("m", exec("${java.home}/bin/java", "<argument>-Xmx1g</argument><argument>-classpath</argument>"), false))
+    void everyArgumentListAnExecCanReceive_leadsWithTheHeap() {
+        String both = exec("${java.home}/bin/java", "<arguments><argument>-Xmx1g</argument></arguments>"
+            + "<commandlineArgs>-classpath %classpath Main</commandlineArgs>");
+
+        assertThat(HeapPinCheck.checkModule("m", module(both), "parent")).hasSize(1);
+        assertThat(HeapPinCheck.checkModule("m", module(exec("java", "<commandlineArgs>-Xmx1g -cp x Main</commandlineArgs>")), "parent"))
             .isEmpty();
     }
 
     @Test
-    void execOfBareJava_isJava() {
-        assertThat(HeapPinCheck.checkPom("m", exec("java", "<argument>-classpath</argument>"), false)).hasSize(1);
+    void anExecutableNamedThroughAProperty_mayBeJava() {
+        assertThat(HeapPinCheck.checkModule("m", module(exec("${graphitron.java}", "<arguments><argument>-cp</argument></arguments>")), "parent"))
+            .hasSize(1);
+        assertThat(HeapPinCheck.checkModule("m", module(exec(null, "<arguments><argument>-cp</argument></arguments>")), "parent"))
+            .singleElement().asString().contains("${exec.executable}");
+        assertThat(HeapPinCheck.namesAnotherProgram("${java.home}${file.separator}bin${file.separator}java")).isFalse();
     }
 
     @Test
-    void xmxAfterTheMainClass_isTheProgramsAndDoesNotCount() {
-        assertThat(HeapPinCheck.checkPom("m", exec("java", "<argument>-classpath</argument><argument>cp</argument>"
-            + "<argument>no.example.Main</argument><argument>-Xmx1g</argument>"), false)).hasSize(1);
-        assertThat(HeapPinCheck.xmxBeforeMain(List.of("-Dx=y", "-Xmx1g", "-cp", "cp", "Main"))).isTrue();
+    void anExecOfAnotherProgram_owesNoHeap_andNeitherDoesExecJava() {
+        assertThat(HeapPinCheck.checkModule("m", module(exec("bash", "<arguments><argument>x.sh</argument></arguments>")), "parent"))
+            .isEmpty();
+        String inProcess = exec(null, "<commandlineArgs>verify roadmap</commandlineArgs>").replace("<goal>exec</goal>", "<goal>java</goal>");
+        assertThat(HeapPinCheck.checkModule("m", module(inProcess), "parent")).isEmpty();
+        String unbound = exec(null, "<commandlineArgs>${exec.args}</commandlineArgs>").replace("<goals><goal>exec</goal></goals>", "");
+        assertThat(HeapPinCheck.checkModule("m", module(unbound), "parent")).isEmpty();
     }
 
     @Test
-    void execConfiguredAtPluginLevel_isJudged() {
-        String pom = "<project><build><plugins><plugin><artifactId>exec-maven-plugin</artifactId>"
-            + "<configuration><executable>${java.home}/bin/java</executable>"
-            + "<arguments><argument>-classpath</argument></arguments></configuration>"
-            + "<executions><execution><id>x</id><phase>generate-sources</phase><goals><goal>exec</goal></goals>"
-            + "</execution></executions></plugin></plugins></build></project>";
-
-        assertThat(HeapPinCheck.checkPom("m", pom, false)).singleElement().asString().contains("x");
-    }
-
-    @Test
-    void profileGivingAJavaExecutionArgumentsWithoutXmx_fails() {
-        String pom = "<project>" + body(exec("${java.home}/bin/java", "<argument>-Xmx1g</argument><argument>-classpath</argument>"))
-            + "<profiles><profile><id>p</id><build><plugins><plugin><artifactId>exec-maven-plugin</artifactId>"
+    void execInAProfile_fails() {
+        String pom = module("<profiles><profile><id>p</id><build><plugins><plugin><artifactId>exec-maven-plugin</artifactId>"
             + "<executions><execution><id>generate-test-schemas</id><configuration><arguments>"
-            + "<argument>-classpath</argument></arguments></configuration></execution></executions>"
-            + "</plugin></plugins></build></profile></profiles></project>";
+            + "<argument>-Xmx1g</argument></arguments></configuration></execution></executions>"
+            + "</plugin></plugins></build></profile></profiles>");
 
-        assertThat(HeapPinCheck.checkPom("m", pom, false)).singleElement().asString().contains("profile p");
+        assertThat(HeapPinCheck.checkModule("m", pom, "parent")).singleElement().asString().contains("profile p");
     }
 
     @Test
-    void execOfAnotherProgram_owesNoPin() {
-        assertThat(HeapPinCheck.checkPom("m", exec("bash", ""), false)).isEmpty();
+    void theRootsArtifactId_isItsOwnNotItsParents() {
+        assertThat(HeapPinCheck.artifactId("<project><parent><artifactId>up</artifactId></parent><artifactId>me</artifactId></project>"))
+            .isEqualTo("me");
+    }
+
+    /** A root pom whose pluginManagement configures surefire and failsafe with the given argLines. */
+    private static String root(String surefireArgLine, String failsafeArgLine, String tail) {
+        return "<project><artifactId>parent</artifactId><build><pluginManagement><plugins>"
+            + "<plugin><artifactId>maven-surefire-plugin</artifactId><configuration>" + surefireArgLine + "</configuration></plugin>"
+            + "<plugin><artifactId>maven-failsafe-plugin</artifactId><configuration>" + failsafeArgLine + "</configuration></plugin>"
+            + "</plugins></pluginManagement></build>" + tail + "</project>";
+    }
+
+    /** A module pom under the root named {@code parent}. */
+    private static String module(String body) {
+        return "<project><parent><artifactId>parent</artifactId></parent><artifactId>m</artifactId>" + body + "</project>";
     }
 
     private static String surefire(String configuration) {
-        return "<project><build><plugins><plugin>"
-            + "<artifactId>maven-surefire-plugin</artifactId>"
-            + "<configuration>" + configuration + "</configuration>"
-            + "</plugin></plugins></build></project>";
+        return "<build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId>"
+            + "<configuration>" + configuration + "</configuration></plugin></plugins></build>";
     }
 
-    private static String exec(String executable, String arguments) {
-        return "<project><build><plugins><plugin>"
-            + "<artifactId>exec-maven-plugin</artifactId><executions><execution>"
-            + "<id>generate-test-schemas</id><configuration>"
-            + "<executable>" + executable + "</executable>"
-            + "<arguments>" + arguments + "</arguments>"
-            + "</configuration></execution></executions></plugin></plugins></build></project>";
-    }
-
-    /** The {@code <build>} of a pom {@link #exec} wrote. */
-    private static String body(String pom) {
-        return pom.substring("<project>".length(), pom.length() - "</project>".length());
+    private static String exec(String executable, String configuration) {
+        return "<build><plugins><plugin><artifactId>exec-maven-plugin</artifactId><executions><execution>"
+            + "<id>generate-test-schemas</id><phase>generate-test-sources</phase><goals><goal>exec</goal></goals><configuration>"
+            + (executable == null ? "" : "<executable>" + executable + "</executable>")
+            + configuration + "</configuration></execution></executions></plugin></plugins></build>";
     }
 }

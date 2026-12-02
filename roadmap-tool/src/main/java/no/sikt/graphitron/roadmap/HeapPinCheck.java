@@ -4,59 +4,76 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Fails the build when a JVM the reactor starts for its tests, or launches through {@code exec},
- * sets no heap. Without one the JVM may take a quarter of the machine, so its footprint depends on
- * the machine it runs on: several such JVMs at once under {@code -T 1C} exhaust a runner a
- * workstation never strains, and the run that fails is CI's. testing.adoc's build commands list
- * the heap every pinned JVM has, and why Maven's own JVM, the invoker's builds and the JVMs a test
- * starts itself keep the default.
+ * Keeps every JVM the reactor starts for its tests, and every {@code exec} of {@code java}, on a
+ * heap its pom states. Without one a JVM may grow to a quarter of the machine, so its footprint
+ * depends on the machine it runs on: several such JVMs at once under {@code -T 1C} exhaust a
+ * runner a workstation never strains, and the run that fails is CI's. testing.adoc's build
+ * commands say why Maven's own JVM, the invoker's builds and the JVMs a test starts itself keep
+ * the default.
  *
- * <p>What owes a pin, read off the pom with comments stripped:
+ * <p>The rule for test forks has two halves. The structural one is the root pom's surefire and
+ * failsafe {@code <argLine>}, which takes its heap from {@value #HEAP_PROPERTY} and which nothing
+ * gives a default, so a fork whose module states no heap does not start. This check is the other
+ * half, and it keeps the first one whole. Each of its rules judges every candidate, every
+ * {@code <argLine>} and every argument list, rather than the one Maven would pick, so no merge
+ * order, profile or duplicate declaration can matter to it:
  * <ul>
- *   <li>A surefire fork: the default execution where the module has {@code src/test/java} and its
- *       surefire is not skipped, and any surefire execution bound to the {@code test} goal, as a
- *       module that runs another module's compiled tests binds one. The {@code <argLine>} that
- *       fork takes, the execution's own or else the plugin's, carries an {@code -Xmx}; the default
- *       fork's execution is {@code default-test}, where a pom declares it.</li>
- *   <li>A failsafe fork, from any failsafe execution, the same way.</li>
- *   <li>An {@code exec} execution whose executable, its own or else the plugin's, is {@code java}:
- *       an {@code -Xmx} among the arguments ahead of the classpath, the jar or the main class,
- *       where the JVM reads it rather than the program.</li>
+ *   <li>Every {@code <argLine>} element in a reactor pom, in any form and profiles included,
+ *       carries an {@code -Xmx}, since one written anywhere replaces the root's for the forks it
+ *       reaches. The {@code argLine} property the coverage profile fills is not one.</li>
+ *   <li>The root pom defines {@value #HEAP_PROPERTY} nowhere, its profiles included, and every
+ *       {@code <argLine>} it writes takes its heap from that property, last, since the JVM takes
+ *       the last {@code -Xmx} it is given. Its surefire and failsafe both carry one.</li>
+ *   <li>A surefire or failsafe {@code <configuration>} marked {@code combine.self} writes an
+ *       {@code <argLine>} of its own: it drops the inherited one, and a fork with none at all
+ *       takes the machine's default.</li>
+ *   <li>Every reactor module's parent is the root, so every fork inherits its argLine.</li>
+ *   <li>Every {@code exec} execution whose executable is {@code java}, or is not a literal name
+ *       of another program, starts each argument list it can receive with {@code -Xmx}: its own
+ *       and its plugin's {@code <arguments>} and {@code <commandlineArgs>}. The first argument,
+ *       stricter than java, which reads options up to the main class, so the heap has one place.
+ *       No profile configures exec-maven-plugin, since a profile's execution joins the main
+ *       build's by its id without restating the goal or the executable.</li>
  * </ul>
- * The main build is judged with its profiles removed, so a pin only a profile states does not
- * count. A profile is judged on its own: an {@code <argLine>} it sets replaces the main build's
- * while it is active, so it carries its own {@code -Xmx}, and so do the arguments it gives an
- * {@code exec} execution of {@code java}. The root pom is walked too, since every module inherits
- * the executions its build binds.
  */
 final class HeapPinCheck {
 
+    /** The property each module states its test forks' heap in, and the root's argLine reads. */
+    static final String HEAP_PROPERTY = "graphitron.test.heap";
+
+    private static final String ROOT_HEAP = "-Xmx${" + HEAP_PROPERTY + "}";
+
     private static final Pattern XML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
+    private static final Pattern PROPERTIES = Pattern.compile("<properties>.*?</properties>", Pattern.DOTALL);
     private static final Pattern PROFILES = Pattern.compile("<profiles>.*?</profiles>", Pattern.DOTALL);
     private static final Pattern PROFILE = Pattern.compile("<profile>(.*?)</profile>", Pattern.DOTALL);
+    private static final Pattern PARENT = Pattern.compile("<parent>(.*?)</parent>", Pattern.DOTALL);
     /** One {@code <plugin>} block. The pom schema does not nest them, so non-greedy is exact. */
     private static final Pattern PLUGIN_BLOCK = Pattern.compile("<plugin>(.*?)</plugin>", Pattern.DOTALL);
     private static final Pattern EXECUTIONS = Pattern.compile("<executions>.*?</executions>", Pattern.DOTALL);
     /** One {@code <execution>} block of a plugin; executions do not nest. */
     private static final Pattern EXECUTION_BLOCK = Pattern.compile("<execution>(.*?)</execution>", Pattern.DOTALL);
-    private static final Pattern ARG_LINE = Pattern.compile("<argLine>\\s*(.*?)\\s*</argLine>", Pattern.DOTALL);
-    private static final Pattern ARGUMENTS = Pattern.compile("<arguments>(.*?)</arguments>", Pattern.DOTALL);
-    private static final Pattern ARGUMENT = Pattern.compile("<argument>\\s*(.*?)\\s*</argument>", Pattern.DOTALL);
-    private static final Pattern COMMANDLINE_ARGS = Pattern.compile("<commandlineArgs>\\s*(.*?)\\s*</commandlineArgs>", Pattern.DOTALL);
+    /** An {@code <argLine>} with content, attributes allowed. */
+    private static final Pattern ARG_LINE = Pattern.compile("<argLine\\b[^>]*(?<!/)>(.*?)</argLine>", Pattern.DOTALL);
+    /** An {@code <argLine/>}, which states an empty argLine. */
+    private static final Pattern EMPTY_ARG_LINE = Pattern.compile("<argLine\\b[^>]*/>");
+    private static final Pattern COMBINE_SELF_CONFIGURATION =
+        Pattern.compile("<configuration\\b[^>]*\\bcombine\\.self\\b[^>]*>(.*?)</configuration>", Pattern.DOTALL);
+    private static final Pattern HEAP = Pattern.compile("(?:^|\\s)(-Xmx\\S+)");
+    private static final Pattern HEAP_PROPERTY_ELEMENT = Pattern.compile("<" + Pattern.quote(HEAP_PROPERTY) + "\\b");
+    private static final Pattern GOAL = Pattern.compile("<goal>\\s*(.*?)\\s*</goal>", Pattern.DOTALL);
     private static final Pattern EXECUTABLE = Pattern.compile("<executable>\\s*(.*?)\\s*</executable>", Pattern.DOTALL);
+    private static final Pattern ARGUMENTS = Pattern.compile("<arguments>(.*?)</arguments>", Pattern.DOTALL);
+    /** The first element of an {@code <arguments>} list: an {@code <argument>}, or a {@code <classpath/>} and the like. */
+    private static final Pattern FIRST_ELEMENT = Pattern.compile("\\s*<(\\w+)\\b[^>]*?(?:/>|>\\s*(.*?)\\s*</\\1>)", Pattern.DOTALL);
+    private static final Pattern COMMANDLINE_ARGS = Pattern.compile("<commandlineArgs>(.*?)</commandlineArgs>", Pattern.DOTALL);
     private static final Pattern ID = Pattern.compile("<id>\\s*(.*?)\\s*</id>", Pattern.DOTALL);
-    private static final Pattern TEST_GOAL = Pattern.compile("<goal>\\s*test\\s*</goal>");
-    private static final Pattern SKIPPED = Pattern.compile("<(skipTests|skip)>\\s*true\\s*</\\1>");
-    private static final Pattern XMX = Pattern.compile("(^|\\s)-Xmx\\S+");
-    /** The arguments after which java reads no more options of its own. */
-    private static final Set<String> CLASSPATH_OR_MAIN = Set.of("-classpath", "-cp", "--class-path", "-jar", "--module", "-m");
+    private static final Pattern ARTIFACT_ID = Pattern.compile("<artifactId>\\s*(.*?)\\s*</artifactId>", Pattern.DOTALL);
 
     private HeapPinCheck() {}
 
@@ -72,193 +89,203 @@ final class HeapPinCheck {
             throw new BuildFailure("reactor pom.xml not found");
         }
         String rootXml = Files.readString(rootPom);
-        // The root pom joins the walk: an execution its build binds is inherited by every module.
-        List<String> problems = new ArrayList<>(checkPom("(root pom)", rootXml, false));
+        List<String> problems = new ArrayList<>(checkRoot(rootXml));
+        String rootArtifactId = artifactId(rootXml);
         for (String module : ModuleEnumerationCheck.declaredModules(rootXml)) {
             Path pom = root.resolve(module).resolve("pom.xml");
             if (!Files.isRegularFile(pom)) {
                 problems.add(module + ": declared in the reactor but has no pom.xml");
                 continue;
             }
-            boolean hasTestSources = Files.isDirectory(root.resolve(module).resolve("src/test/java"));
-            problems.addAll(checkPom(module, Files.readString(pom), hasTestSources));
+            problems.addAll(checkModule(module, Files.readString(pom), rootArtifactId));
         }
         if (problems.isEmpty()) {
-            System.out.println("check-heap-pins: every test fork and every exec java the reactor"
-                + " starts states its heap.");
+            System.out.println("check-heap-pins: every test fork takes its module's heap, and every exec of java"
+                + " states its own.");
             return 0;
         }
-        System.err.println("check-heap-pins: " + problems.size() + " JVM(s) with no heap. Size each"
-            + " from a recorded build and state it in the module's pom (testing.adoc, build commands).");
+        System.err.println("check-heap-pins: " + problems.size() + " way(s) for a JVM to start with no heap of its"
+            + " own. A module states its tests' heap as " + HEAP_PROPERTY + ", sized from a recorded build"
+            + " (testing.adoc, build commands).");
         for (String p : problems) {
             System.err.println("  " + p);
         }
-        throw new BuildFailure("a JVM the build starts sets no heap");
+        throw new BuildFailure("a JVM the build starts could take the machine's default heap");
     }
 
-    /** One pom's problems; {@code hasTestSources} is whether the module has a src/test/java. */
-    static List<String> checkPom(String module, String pomXml, boolean hasTestSources) {
+    /** The root pom's problems: those of any pom, and the root argLine's own rule. */
+    static List<String> checkRoot(String pomXml) {
         String text = XML_COMMENT.matcher(pomXml).replaceAll("");
-        List<String> problems = new ArrayList<>();
-        Set<String> javaExecutions = new HashSet<>();
-        checkMainBuild(module, PROFILES.matcher(text).replaceAll(""), hasTestSources, problems, javaExecutions);
-        Matcher profile = PROFILE.matcher(text);
-        while (profile.find()) {
-            checkProfile(module, profile.group(1), javaExecutions, problems);
+        List<String> problems = checkAnyPom("(root pom)", text);
+        if (HEAP_PROPERTY_ELEMENT.matcher(text).find()) {
+            problems.add("(root pom): defines " + HEAP_PROPERTY + ". A default there starts every fork whose module"
+                + " states no heap on it instead of refusing the fork, so the property is each module's alone");
+        }
+        Matcher argLine = ARG_LINE.matcher(PROPERTIES.matcher(text).replaceAll(""));
+        while (argLine.find()) {
+            List<String> heaps = heaps(argLine.group(1));
+            if (!heaps.isEmpty() && !heaps.getLast().equals(ROOT_HEAP)) {
+                problems.add("(root pom): the <argLine> " + argLine.group(1).strip() + " ends its heap with "
+                    + heaps.getLast() + ", not " + ROOT_HEAP + ". An argLine the root writes reaches every module"
+                    + " that writes none, so it takes the heap each module states");
+            }
+        }
+        String build = PROFILES.matcher(text).replaceAll("");
+        for (String plugin : List.of("maven-surefire-plugin", "maven-failsafe-plugin")) {
+            boolean configured = false;
+            Matcher block = PLUGIN_BLOCK.matcher(build);
+            while (block.find()) {
+                configured |= isPlugin(block.group(1), plugin)
+                    && ARG_LINE.matcher(EXECUTIONS.matcher(block.group(1)).replaceAll("")).find();
+            }
+            if (!configured) {
+                problems.add("(root pom): its " + plugin + " sets no <argLine>, so a fork whose module states no heap"
+                    + " starts on the machine's default instead of refusing to start");
+            }
         }
         return problems;
     }
 
-    private static void checkMainBuild(String module, String build, boolean hasTestSources,
-                                       List<String> problems, Set<String> javaExecutions) {
-        boolean defaultForkPinned = false;
-        boolean surefireSkipped = false;
-        Matcher plugin = PLUGIN_BLOCK.matcher(build);
-        while (plugin.find()) {
-            String block = plugin.group(1);
-            String pluginLevel = EXECUTIONS.matcher(block).replaceAll("");
-            if (isPlugin(block, "maven-surefire-plugin")) {
-                String defaultTest = null;
-                Matcher execution = EXECUTION_BLOCK.matcher(block);
-                while (execution.find()) {
-                    String body = execution.group(1);
-                    if (id(body).equals("default-test")) {
-                        defaultTest = body;
-                    } else if (TEST_GOAL.matcher(body).find() && !forkPinned(body, pluginLevel)) {
-                        problems.add(module + ": the surefire execution " + id(body)
-                            + " runs tests with no -Xmx in the <argLine> its fork takes");
-                    }
-                }
-                // A default-test execution configures the default fork, over the plugin's configuration.
-                defaultForkPinned |= defaultTest != null ? forkPinned(defaultTest, pluginLevel) : pinned(argLine(pluginLevel));
-                surefireSkipped |= SKIPPED.matcher(pluginLevel).find()
-                    || defaultTest != null && SKIPPED.matcher(defaultTest).find();
-            }
-            if (isPlugin(block, "maven-failsafe-plugin")) {
-                forEachExecution(block, execution -> {
-                    if (!forkPinned(execution, pluginLevel)) {
-                        problems.add(module + ": the failsafe execution " + id(execution)
-                            + " forks with no -Xmx in the <argLine> it takes");
-                    }
-                });
-            }
-            if (isPlugin(block, "exec-maven-plugin")) {
-                forEachExecution(block, execution -> {
-                    String executable = first(EXECUTABLE, execution, first(EXECUTABLE, pluginLevel, null));
-                    if (!isJava(executable)) {
-                        return;
-                    }
-                    javaExecutions.add(id(execution));
-                    if (!execPinned(execution, pluginLevel)) {
-                        problems.add(module + ": the exec execution " + id(execution)
-                            + " launches java with no -Xmx ahead of its classpath or main class");
-                    }
-                });
+    /** A module pom's problems: those of any pom, and that its parent is the root. */
+    static List<String> checkModule(String module, String pomXml, String rootArtifactId) {
+        String text = XML_COMMENT.matcher(pomXml).replaceAll("");
+        List<String> problems = checkAnyPom(module, text);
+        String parent = first(ARTIFACT_ID, first(PARENT, text, ""), null);
+        if (!rootArtifactId.equals(parent)) {
+            problems.add(module + ": its parent is " + (parent == null ? "none" : parent) + ", not the reactor root "
+                + rootArtifactId + ", so its forks do not inherit the root's argLine and the heap it requires");
+        }
+        return problems;
+    }
+
+    /** The rules every pom answers to, on its text with comments stripped. */
+    private static List<String> checkAnyPom(String name, String text) {
+        List<String> problems = new ArrayList<>();
+        String elements = PROPERTIES.matcher(text).replaceAll("");
+        Matcher argLine = ARG_LINE.matcher(elements);
+        while (argLine.find()) {
+            if (heaps(argLine.group(1)).isEmpty()) {
+                problems.add(name + ": the <argLine> " + argLine.group(1).strip() + " states no -Xmx, and it replaces"
+                    + " the root's for every fork it reaches");
             }
         }
-        if (hasTestSources && !surefireSkipped && !defaultForkPinned) {
-            problems.add(module + ": has tests, and the surefire <argLine> its fork takes states no -Xmx,"
-                + " so the fork may take a quarter of the machine");
+        if (EMPTY_ARG_LINE.matcher(elements).find()) {
+            problems.add(name + ": an empty <argLine/> replaces the root's argLine and its heap with nothing");
+        }
+        Matcher plugin = PLUGIN_BLOCK.matcher(text);
+        while (plugin.find()) {
+            String block = plugin.group(1);
+            if (isPlugin(block, "maven-surefire-plugin") || isPlugin(block, "maven-failsafe-plugin")) {
+                Matcher override = COMBINE_SELF_CONFIGURATION.matcher(block);
+                while (override.find()) {
+                    if (!ARG_LINE.matcher(override.group(1)).find()) {
+                        problems.add(name + ": a combine.self <configuration> drops the root's argLine and writes"
+                            + " none of its own, so its forks take the machine's default heap");
+                    }
+                }
+            }
+        }
+        Matcher profile = PROFILE.matcher(text);
+        while (profile.find()) {
+            Matcher block = PLUGIN_BLOCK.matcher(profile.group(1));
+            while (block.find()) {
+                if (isPlugin(block.group(1), "exec-maven-plugin")) {
+                    problems.add(name + ": profile " + first(ID, profile.group(1), "(no id)") + " configures"
+                        + " exec-maven-plugin. Its executions join the main build's by id, without restating"
+                        + " the goal or the executable, so configure exec in the main build");
+                }
+            }
+        }
+        Matcher block = PLUGIN_BLOCK.matcher(PROFILES.matcher(text).replaceAll(""));
+        while (block.find()) {
+            if (isPlugin(block.group(1), "exec-maven-plugin")) {
+                checkExec(name, block.group(1), problems);
+            }
+        }
+        return problems;
+    }
+
+    /** One exec-maven-plugin block of a main build. */
+    private static void checkExec(String name, String block, List<String> problems) {
+        String pluginLevel = EXECUTIONS.matcher(block).replaceAll("");
+        Matcher execution = EXECUTION_BLOCK.matcher(block);
+        while (execution.find()) {
+            String body = execution.group(1);
+            // exec:java runs in Maven's own JVM, and an execution naming no goal is bound to nothing.
+            if (!goals(body).contains("exec")) {
+                continue;
+            }
+            String executable = first(EXECUTABLE, body, first(EXECUTABLE, pluginLevel, null));
+            if (namesAnotherProgram(executable)) {
+                continue;
+            }
+            String scope = body + "\n" + pluginLevel;
+            int lists = 0;
+            boolean leads = true;
+            Matcher arguments = ARGUMENTS.matcher(scope);
+            while (arguments.find()) {
+                lists++;
+                leads &= argumentsLeadWithHeap(arguments.group(1));
+            }
+            Matcher commandline = COMMANDLINE_ARGS.matcher(scope);
+            while (commandline.find()) {
+                lists++;
+                leads &= startsWithHeap(commandline.group(1).strip().split("\\s+")[0]);
+            }
+            if (lists == 0 || !leads) {
+                problems.add(name + ": the exec execution " + first(ID, body, "(no id)") + " launches "
+                    + (executable == null ? "${exec.executable}" : executable) + " with an argument list that"
+                    + " does not start with -Xmx");
+            }
         }
     }
 
-    private static void checkProfile(String module, String profile, Set<String> javaExecutions,
-                                     List<String> problems) {
-        String profileId = first(ID, profile, "(no id)");
-        Matcher plugin = PLUGIN_BLOCK.matcher(profile);
-        while (plugin.find()) {
-            String block = plugin.group(1);
-            String pluginLevel = EXECUTIONS.matcher(block).replaceAll("");
-            if (isPlugin(block, "maven-surefire-plugin") || isPlugin(block, "maven-failsafe-plugin")) {
-                Matcher line = ARG_LINE.matcher(block);
-                while (line.find()) {
-                    if (!pinned(line.group(1))) {
-                        problems.add(module + ": profile " + profileId + " sets an <argLine> with no -Xmx,"
-                            + " which replaces the main build's pin while the profile is active");
-                    }
-                }
-            }
-            if (isPlugin(block, "exec-maven-plugin")) {
-                forEachExecution(block, execution -> {
-                    String executable = first(EXECUTABLE, execution, first(EXECUTABLE, pluginLevel, null));
-                    boolean java = executable != null ? isJava(executable) : javaExecutions.contains(id(execution));
-                    boolean setsArguments = ARGUMENTS.matcher(execution).find() || ARGUMENTS.matcher(pluginLevel).find()
-                        || COMMANDLINE_ARGS.matcher(execution).find() || COMMANDLINE_ARGS.matcher(pluginLevel).find();
-                    if (java && setsArguments && !execPinned(execution, pluginLevel)) {
-                        problems.add(module + ": profile " + profileId + " gives the exec execution " + id(execution)
-                            + " arguments with no -Xmx ahead of its classpath or main class");
-                    }
-                });
-            }
+    /** Whether an exec executable is literally another program; a property may name java, so it is not. */
+    static boolean namesAnotherProgram(String executable) {
+        if (executable == null) {
+            return false;
         }
+        int cut = Math.max(Math.max(executable.lastIndexOf('/'), executable.lastIndexOf('\\')), executable.lastIndexOf('}'));
+        String program = executable.substring(cut + 1).strip();
+        return !program.isEmpty() && !program.equals("java") && !program.equals("java.exe");
+    }
+
+    private static boolean argumentsLeadWithHeap(String arguments) {
+        Matcher first = FIRST_ELEMENT.matcher(arguments);
+        return first.lookingAt() && first.group(1).equals("argument") && startsWithHeap(first.group(2));
+    }
+
+    private static boolean startsWithHeap(String argument) {
+        return argument != null && argument.startsWith("-Xmx") && argument.length() > "-Xmx".length();
+    }
+
+    /** The -Xmx tokens of an argLine, in order. */
+    private static List<String> heaps(String argLine) {
+        List<String> heaps = new ArrayList<>();
+        Matcher heap = HEAP.matcher(argLine);
+        while (heap.find()) {
+            heaps.add(heap.group(1));
+        }
+        return heaps;
+    }
+
+    private static List<String> goals(String execution) {
+        List<String> goals = new ArrayList<>();
+        Matcher goal = GOAL.matcher(execution);
+        while (goal.find()) {
+            goals.add(goal.group(1));
+        }
+        return goals;
     }
 
     private static boolean isPlugin(String block, String artifactId) {
         return block.contains("<artifactId>" + artifactId + "</artifactId>");
     }
 
-    private static void forEachExecution(String block, java.util.function.Consumer<String> body) {
-        Matcher execution = EXECUTION_BLOCK.matcher(block);
-        while (execution.find()) {
-            body.accept(execution.group(1));
-        }
-    }
-
-    /** Whether the fork an execution starts takes an argLine with an -Xmx: its own, else the plugin's. */
-    private static boolean forkPinned(String execution, String pluginLevel) {
-        String own = argLine(execution);
-        return pinned(own != null ? own : argLine(pluginLevel));
-    }
-
-    /** Whether an exec execution of java passes an -Xmx where java reads it: its own arguments, else the plugin's. */
-    private static boolean execPinned(String execution, String pluginLevel) {
-        Matcher own = ARGUMENTS.matcher(execution);
-        Matcher plugins = ARGUMENTS.matcher(pluginLevel);
-        String arguments = own.find() ? own.group(1) : plugins.find() ? plugins.group(1) : null;
-        if (arguments != null) {
-            List<String> list = new ArrayList<>();
-            Matcher argument = ARGUMENT.matcher(arguments);
-            while (argument.find()) {
-                list.add(argument.group(1));
-            }
-            return xmxBeforeMain(list);
-        }
-        String commandline = first(COMMANDLINE_ARGS, execution, first(COMMANDLINE_ARGS, pluginLevel, null));
-        return commandline != null && xmxBeforeMain(List.of(commandline.split("\\s+")));
-    }
-
-    /** An -Xmx among the options java reads itself, ahead of the classpath, the jar or the main class. */
-    static boolean xmxBeforeMain(List<String> arguments) {
-        for (String argument : arguments) {
-            if (argument.startsWith("-Xmx")) {
-                return true;
-            }
-            if (CLASSPATH_OR_MAIN.contains(argument) || !argument.startsWith("-")) {
-                return false;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isJava(String executable) {
-        if (executable == null) {
-            return false;
-        }
-        String last = executable.substring(Math.max(executable.lastIndexOf('/'), executable.lastIndexOf('\\')) + 1);
-        return last.equals("java") || last.equals("java.exe");
-    }
-
-    private static String argLine(String text) {
-        Matcher line = ARG_LINE.matcher(text);
-        return line.find() ? line.group(1) : null;
-    }
-
-    private static boolean pinned(String argLine) {
-        return argLine != null && XMX.matcher(argLine).find();
-    }
-
-    private static String id(String execution) {
-        return first(ID, execution, "(no id)");
+    /** A pom's own artifactId, the one outside its {@code <parent>}. */
+    static String artifactId(String pomXml) {
+        String text = XML_COMMENT.matcher(pomXml).replaceAll("");
+        return first(ARTIFACT_ID, PARENT.matcher(text).replaceFirst(""), "");
     }
 
     private static String first(Pattern pattern, String text, String otherwise) {

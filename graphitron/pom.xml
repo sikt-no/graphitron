@@ -17,6 +17,9 @@
 
     <properties>
         <generated.test.schemas>${project.build.directory}/generated-test-sources/graphitron</generated.test.schemas>
+        <!-- The tests' heap, the one CI's forks get, so a local build judges what CI does and a
+             growth fails here first, as graphitron-model's does. The root's surefire argLine reads it. -->
+        <graphitron.test.heap>4g</graphitron.test.heap>
     </properties>
 
     <dependencies>
@@ -285,7 +288,8 @@
                             <workingDirectory>${project.basedir}</workingDirectory>
                             <classpathScope>test</classpathScope>
                             <arguments>
-                                <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
+                                <!-- The JVM's heap, sized from a recorded build, first so java reads it
+                                     (testing.adoc, build commands; check-heap-pins keeps it first). -->
                                 <argument>-Xmx1536m</argument>
                                 <!-- This phase runs before process-test-resources, so on a clean build
                                      target/test-classes holds no logback-test.xml yet and Logback falls
@@ -327,9 +331,6 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- A pinned heap, the one CI's forks get, so a local build judges what CI does
-                         and a growth fails here first, as graphitron-model's does. -->
-                    <argLine>@{argLine} -Xmx4g</argLine>
                     <systemPropertyVariables>
                         <!-- This suite's readers replay statements a small cache evicts, so the fact
                              population keeps a long-lived store's room here; graphitron-model's keeps

@@ -31,6 +31,12 @@
           this build state, unlike the rest, lives outside target/.
         -->
         <graphitron.docsIndex.cacheDir></graphitron.docsIndex.cacheDir>
+        <!--
+          The tests' heap, sized from a recorded build, and the native access their fork declares,
+          as graphitron-lsp's does. The root's surefire argLine reads both.
+        -->
+        <graphitron.test.heap>2g</graphitron.test.heap>
+        <graphitron.test.jvmArgs>--enable-native-access=ALL-UNNAMED</graphitron.test.jvmArgs>
     </properties>
 
     <!--
@@ -221,8 +227,6 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
-                    <argLine>@{argLine} -Xmx2g --enable-native-access=ALL-UNNAMED</argLine>
                     <!-- The most stores one test JVM may open; FactStores refuses the boot past it. -->
                     <systemPropertyVariables combine.children="append">
                         <graphitron.test.bootBudget>300</graphitron.test.bootBudget>
@@ -265,6 +269,8 @@
                             <executable>${java.home}/bin/java</executable>
                             <classpathScope>compile</classpathScope>
                             <arguments>
+                                <!-- The JVM's heap, sized from a cold recorded run, first so java reads it
+                                     (testing.adoc, build commands; check-heap-pins keeps it first). -->
                                 <argument>-Xmx256m</argument>
                                 <argument>--enable-native-access=ALL-UNNAMED</argument>
                                 <argument>-classpath</argument>

@@ -23,6 +23,8 @@
              fixture catalog, so a coverage figure for it would measure nothing and would add a
              row of it to the published coverage page. -->
         <jacoco.skip>true</jacoco.skip>
+        <!-- The tests' heap, sized from a recorded build. The root's surefire argLine reads it. -->
+        <graphitron.test.heap>256m</graphitron.test.heap>
     </properties>
 
     <profiles>
@@ -323,14 +325,6 @@
                         </goals>
                     </execution>
                 </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
-                    <argLine>@{argLine} -Xmx256m</argLine>
-                </configuration>
             </plugin>
         </plugins>
     </build>

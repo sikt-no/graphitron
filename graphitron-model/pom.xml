@@ -26,6 +26,17 @@
             resource is the single source and this tree is derived from it on every build.
         -->
         <model.generated.sources>${project.build.directory}/generated-sources/jooq</model.generated.sources>
+        <!--
+            The tests' heap and the fact population's store count, set together because one pays
+            for the other. The shared population (FactGraphs) keeps every store open for the whole
+            fork and the population-wide checks warm all of them. 6 GB rather than graphitron's 4
+            buys it a second store a catalog, so the warm captures two documents at once; each
+            store carries a statement cache of its own, which 4 GB has no room for. The root's
+            surefire argLine reads the heap, and the surefire configuration below hands the count
+            to the fork.
+        -->
+        <graphitron.test.heap>6g</graphitron.test.heap>
+        <graphitron.populationShards>2</graphitron.populationShards>
     </properties>
 
     <dependencies>
@@ -330,23 +341,14 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- A pinned heap, not the JVM's share of the machine's memory, and the one CI's
-                         forks get, so a local build judges what CI does and a growth fails here first.
-                         The shared fact population (FactGraphs) keeps every store open for the whole
-                         fork and the population-wide checks warm all of them; without a pin the build
-                         would pass or fail on the machine it ran on. 6 GB rather than graphitron's 4
-                         buys the population a second store a catalog, set below, so the warm captures
-                         two documents at once; each store carries a statement cache of its own, which
-                         4 GB has no room for. See testing.adoc's build commands. -->
-                    <argLine>@{argLine} -Xmx6g</argLine>
                     <!-- The most stores one test JVM may open; FactStores refuses the boot past it.
                          Raised from 250 to 300 when fixtures read the emitted schema off a store of
                          their own, one per distinct fixture schema; raise it only after a recount
                          says the new boots are ones the module means to pay for. -->
                     <systemPropertyVariables combine.children="append">
                         <graphitron.test.bootBudget>300</graphitron.test.bootBudget>
-                        <!-- Two population stores a catalog, which the 6 GB above pays for. -->
-                        <graphitron.populationShards>2</graphitron.populationShards>
+                        <!-- The store count, set with the heap in the properties above. -->
+                        <graphitron.populationShards>${graphitron.populationShards}</graphitron.populationShards>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

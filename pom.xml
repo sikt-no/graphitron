@@ -107,6 +107,10 @@
              profile's prepare-agent overwrites this property at initialize; default builds get
              an empty expansion. -->
         <argLine/>
+        <!-- The flags a module's test forks need besides their heap, such as graphitron-lsp's native
+             access; empty unless the module sets it. The heap itself, graphitron.test.heap, has no
+             default here on purpose: the surefire and failsafe argLine below says why. -->
+        <graphitron.test.jvmArgs/>
         <!-- The report mojo's outputDirectory has no property binding of its own (unlike
              jacoco.destFile / jacoco.dataFile), so without this indirection a
              -Djacoco.outputDirectory on the per-tier report recipe is silently ignored and the
@@ -331,6 +335,16 @@
                     <version>3.6.0</version>
                     <configuration>
                         <useModulePath>false</useModulePath>
+                        <!-- Every test fork's heap is its module's to state, as graphitron.test.heap,
+                             sized from a recorded build, so a local build judges what CI does and a
+                             fork never takes a share of whichever machine it runs on (testing.adoc,
+                             build commands). Nothing defines the property here, so a fork whose module
+                             states none does not start: its output reads "Invalid maximum heap size:
+                             -Xmx${graphitron.test.heap}". A default would silence that, and with it
+                             every module that forgot. The heap comes last, since the JVM takes the
+                             last -Xmx it is given; @{argLine} leads, for the coverage agent.
+                             check-heap-pins (roadmap-tool) keeps every argLine in this shape. -->
+                        <argLine>@{argLine} ${graphitron.test.jvmArgs} -Xmx${graphitron.test.heap}</argLine>
                         <!-- Capture each test class's stdout/stderr (Logback ConsoleAppender output,
                              stack traces) into target/surefire-reports/<TestClass>-output.txt instead
                              of the reactor console. Keeps a passing run quiet; the full output stays on
@@ -369,6 +383,8 @@
                     <artifactId>maven-failsafe-plugin</artifactId>
                     <version>3.6.0</version>
                     <configuration>
+                        <!-- The heap as surefire's above: the module states it, or the fork does not start. -->
+                        <argLine>@{argLine} ${graphitron.test.jvmArgs} -Xmx${graphitron.test.heap}</argLine>
                         <redirectTestOutputToFile>true</redirectTestOutputToFile>
                     </configuration>
                 </plugin>

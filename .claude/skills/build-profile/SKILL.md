@@ -69,9 +69,12 @@ each surefire fork and any process the build execs write one file apiece; `%p` k
 Tell them apart by `jdk.JVMInformation.javaArguments`.
 
 Do not set `MAVEN_OPTS` as well, or the Maven JVM records twice. And do not reach for `-DargLine`:
-the LSP, MCP and plugin modules hard-set their `<argLine>`, so surefire ignores `-DargLine` there,
+the root pom hard-sets every fork's `<argLine>`, so surefire ignores `-DargLine` in every module,
 and `@{argLine}` is late-evaluated against *project* properties, which a `-D` user property does not
-reach. Checked on those three modules.
+reach. Checked on LSP, MCP and the plugin, when each still set its own. Under `mvnd` the forks and
+what the build execs still pick `JDK_JAVA_OPTIONS` up, since mvnd hands each build the client's
+environment, but Maven's own JVM does not: mvnd 1.0.6 starts its daemon with a `JDK_JAVA_OPTIONS`
+of its own. Record with plain `mvn` when the Maven JVM's file, the one with the Maven events, matters.
 
 ## Reading it
 

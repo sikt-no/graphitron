@@ -29,6 +29,8 @@
         <brotli4j.version>1.24.0</brotli4j.version>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
         <quarkus.platform.group-id>io.quarkus</quarkus.platform.group-id>
+        <!-- The tests' heap, sized from a recorded build. The root's surefire argLine reads it. -->
+        <graphitron.test.heap>2g</graphitron.test.heap>
     </properties>
 
     <dependencyManagement>
@@ -665,14 +667,6 @@
                         </configuration>
                     </execution>
                 </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <!-- A pinned heap, sized from a measured build; testing.adoc's build commands list each JVM's. -->
-                    <argLine>@{argLine} -Xmx2g</argLine>
-                </configuration>
             </plugin>
         </plugins>
     </build>
