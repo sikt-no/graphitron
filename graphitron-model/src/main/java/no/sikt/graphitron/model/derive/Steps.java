@@ -6,6 +6,7 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
 import org.jooq.Result;
+import org.jooq.Select;
 import org.jooq.Table;
 
 import java.time.LocalDateTime;
@@ -76,7 +77,6 @@ import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.selectOne;
-import static org.jooq.impl.DSL.val;
 import static org.jooq.impl.DSL.when;
 
 /**
@@ -85,11 +85,12 @@ import static org.jooq.impl.DSL.when;
  * joins, to a {@code WRITTEN} or {@code INHERITED} {@code graphitron_path} with its
  * {@code graphitron_join_path} and {@code graphitron_join_path_claimed} where the walk reaches the
  * need's target, or to a {@code graphitron_join_path_stop} where an element allows no move or
- * several; and the one step of every {@code INFERRED} path {@link Paths} wrote. Marked and swept.
+ * several; and the one step of every {@code INFERRED} path {@link Paths} wrote. Staged a depth at a
+ * time.
  *
  * <p>Which claim a need follows is the stage's claimed rule file's, and what one element allows from
  * a table its step rule file's. A depth at a time, and within it a position at a time, one statement
- * with the graph, the depth, the position and the instant bound joins the two, from each need's start
+ * with the graph, the depth and the position bound joins the two, from each need's start
  * at position 0 and from the step it took at the position before after that; the moves each need finds are counted here. Exactly one is the step, none or several the stop, a stopped need keeping
  * the steps it took. A move that no element writes, the step after a path ending on a routine, is
  * taken where it is the only one and otherwise leaves the path where it stands.
@@ -108,7 +109,12 @@ import static org.jooq.impl.DSL.when;
  *
  * <p>The last step of the assembly's per-depth loop: reads the claims {@link PathClaims} writes
  * before the loop, and the needs {@link PathNeeds} and the paths {@link Paths} write for the same
- * depth; the next depth's sources and needs read the join paths it writes. {@link #sweep} runs after the last depth.
+ * depth; the next depth's sources and needs read the join paths it writes. Each level is staged,
+ * pruned of the depth's rows the stage lacks and merged before the next level reads it: the steps
+ * and how each joins first, a position's steps merged as the walk takes them so the next position
+ * departs from them; then the column pairs, which the to-one and column key rule files read; then
+ * the methods and the parameters; and last the written and inherited paths, this stage's slice of
+ * the path by their origin.
  */
 public final class Steps {
 
@@ -162,6 +168,44 @@ public final class Steps {
     /** A routine step, kept for its parameters. */
     private record RoutineStep(WrittenStep step, Tbl routine) {}
 
+    /** What one depth's walk and inferred paths took, each level's rows in its columns' order. */
+    private record Taken(List<Object[]> steps, List<Object[]> keys, List<Object[]> inferredKeys,
+                         List<Object[]> primaryKeys, List<Object[]> matchedKeys, List<Object[]> calls,
+                         List<Object[]> stops) {
+        Taken() {
+            this(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
+                new ArrayList<>(), new ArrayList<>());
+        }
+    }
+
+    /** The step's columns, in the order its rows hold them, and its key. */
+    private static final List<Field<?>> STEP_COLUMNS = List.of(GRAPHITRON_JOIN_PATH_STEP.GRAPH_NAME,
+        GRAPHITRON_JOIN_PATH_STEP.COORDINATE, GRAPHITRON_JOIN_PATH_STEP.TARGET_TYPE,
+        GRAPHITRON_JOIN_PATH_STEP.POSITION, GRAPHITRON_JOIN_PATH_STEP.FROM_SOURCE_NAME,
+        GRAPHITRON_JOIN_PATH_STEP.FROM_SCHEMA, GRAPHITRON_JOIN_PATH_STEP.FROM_TABLE,
+        GRAPHITRON_JOIN_PATH_STEP.TO_SOURCE_NAME, GRAPHITRON_JOIN_PATH_STEP.TO_SCHEMA,
+        GRAPHITRON_JOIN_PATH_STEP.TO_TABLE, GRAPHITRON_JOIN_PATH_STEP.ELEMENT_PLACE,
+        GRAPHITRON_JOIN_PATH_STEP.AS_NAME, GRAPHITRON_JOIN_PATH_STEP.FROM_SOURCE_REF,
+        GRAPHITRON_JOIN_PATH_STEP.FROM_SCHEMA_REF, GRAPHITRON_JOIN_PATH_STEP.FROM_TABLE_REF,
+        GRAPHITRON_JOIN_PATH_STEP.TO_SOURCE_REF, GRAPHITRON_JOIN_PATH_STEP.TO_SCHEMA_REF,
+        GRAPHITRON_JOIN_PATH_STEP.TO_TABLE_REF);
+    private static final List<Field<?>> STEP_KEY = stepKey(GRAPHITRON_JOIN_PATH_STEP);
+
+    /** The column pair's columns, in the order its fill selects them, and its key. */
+    private static final List<Field<?>> COLUMN_COLUMNS = List.of(GRAPHITRON_JOIN_PATH_STEP_COLUMN.GRAPH_NAME,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.COORDINATE, GRAPHITRON_JOIN_PATH_STEP_COLUMN.TARGET_TYPE,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.POSITION, GRAPHITRON_JOIN_PATH_STEP_COLUMN.ORDINAL,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.FROM_SOURCE_NAME, GRAPHITRON_JOIN_PATH_STEP_COLUMN.FROM_SCHEMA,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.FROM_TABLE, GRAPHITRON_JOIN_PATH_STEP_COLUMN.FROM_COLUMN,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.TO_SOURCE_NAME, GRAPHITRON_JOIN_PATH_STEP_COLUMN.TO_SCHEMA,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.TO_TABLE, GRAPHITRON_JOIN_PATH_STEP_COLUMN.TO_COLUMN,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.FROM_SOURCE_REF, GRAPHITRON_JOIN_PATH_STEP_COLUMN.FROM_SCHEMA_REF,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.FROM_TABLE_REF, GRAPHITRON_JOIN_PATH_STEP_COLUMN.FROM_COLUMN_REF,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.TO_SOURCE_REF, GRAPHITRON_JOIN_PATH_STEP_COLUMN.TO_SCHEMA_REF,
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.TO_TABLE_REF, GRAPHITRON_JOIN_PATH_STEP_COLUMN.TO_COLUMN_REF);
+    private static final List<Field<?>> COLUMN_KEY = with(stepKey(GRAPHITRON_JOIN_PATH_STEP_COLUMN),
+        GRAPHITRON_JOIN_PATH_STEP_COLUMN.ORDINAL);
+
     /** Where one need's walk stands. */
     private static final class Walk {
         final NeedKey need;
@@ -188,34 +232,35 @@ public final class Steps {
 
     /**
      * Walks the claimed needs of the occurrences at {@code depth} and steps their inferred paths,
-     * writing what the walks come to and their defects.
+     * staging what the walks come to and writing their defects.
      */
     public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
         var walks = claimed(dsl, graph, depth);
         var defects = new LinkedHashMap<DefectKey, String>();
         var written = new ArrayList<WrittenStep>();
         var routines = new ArrayList<RoutineStep>();
+        var taken = new Taken();
         for (int position = 0; ; position++) {
             if (position == POSITION_LIMIT) {
                 throw new IllegalStateException("graphitron_join_path_step did not end for " + graph
                     + " in " + POSITION_LIMIT + " positions");
             }
-            var rows = position(dsl, graph, depth, touchedAt, position);
+            var rows = position(dsl, graph, depth, position);
             if (rows.isEmpty()) {
                 break;
             }
-            take(dsl, graph, touchedAt, position, rows, walks, defects, written, routines);
+            take(dsl, graph, position, rows, walks, defects, written, routines, taken);
         }
-        inferred(dsl, graph, depth, touchedAt);
-        columns(dsl, graph, depth, touchedAt);
-        // The pairs this reading did not mark go before a step's reach is read off its pairs, so an
-        // edited step is judged by the columns it joins on now; the depth's sweep finds none left.
-        sweepColumns(dsl, graph, depth, touchedAt);
-        toOne(dsl, graph, depth, touchedAt);
-        columnKey(dsl, graph, depth, touchedAt);
-        methods(dsl, graph, touchedAt, written, defects);
-        parameters(dsl, graph, touchedAt, routines, defects);
-        paths(dsl, graph, touchedAt, walks.values(), defects);
+        inferred(dsl, graph, depth, taken);
+        steps(dsl, graph, depth, taken);
+        // The pairs are staged before a step's reach is read off its pairs, so an edited step is
+        // judged by the columns it joins on now.
+        columns(dsl, graph, depth);
+        toOne(dsl, graph, depth);
+        columnKey(dsl, graph, depth);
+        methods(dsl, graph, depth, touchedAt, written, defects);
+        parameters(dsl, graph, depth, routines, defects);
+        paths(dsl, graph, depth, walks.values(), defects);
         wildcardArrivals(dsl, graph, defects);
         if (depth == 0) {
             unresolvedRootRoutines(dsl, graph, defects);
@@ -258,6 +303,12 @@ public final class Steps {
             .where(o.GRAPH_NAME.eq(graph), o.COORDINATE.eq(coordinate), o.DEPTH.eq(depth)));
     }
 
+    /** Whether the occurrence a row of {@code table} hangs off sits at {@code depth}: a prune's slice. */
+    private static Condition atDepth(Table<?> table, int depth) {
+        return OccurrenceProducers.atDepth(table.field("GRAPH_NAME", String.class),
+            table.field("COORDINATE", String.class), depth);
+    }
+
     /**
      * Every claimed need of an occurrence at {@code depth}, with where it starts and lands and the
      * claim it follows.
@@ -284,32 +335,26 @@ public final class Steps {
      * {@code depth} stands: its start at position 0, and the step it took at the position before
      * after that.
      */
-    private static Result<Record> position(DSLContext dsl, String graph, int depth,
-                                           LocalDateTime touchedAt, int position) {
-        return dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_step_rule", graph, touchedAt,
-            depth, position)).fetch();
+    private static Result<Record> position(DSLContext dsl, String graph, int depth, int position) {
+        return dsl.selectFrom(RuleText.table("graphitron", STAGE, "graphitron_join_path_step_rule", graph, depth,
+            position)).fetch();
     }
 
     /**
-     * Counts each need's moves at {@code position} and writes what they come to: the one move as a
-     * step and its subtype, or a stop with its defect at the element.
+     * Counts each need's moves at {@code position} and keeps what they come to in {@code taken}: the
+     * one move as a step and its subtype, or a stop with its defect at the element. The position's
+     * steps are merged at once, so the step rule's next position departs from them; a step the walk no
+     * longer takes goes when the depth's steps are staged whole.
      */
-    private static void take(DSLContext dsl, String graph, LocalDateTime touchedAt, int position,
-                             Result<Record> rows, Map<NeedKey, Walk> walks,
-                             Map<DefectKey, String> defects, List<WrittenStep> written,
-                             List<RoutineStep> routines) {
+    private static void take(DSLContext dsl, String graph, int position, Result<Record> rows,
+                             Map<NeedKey, Walk> walks, Map<DefectKey, String> defects,
+                             List<WrittenStep> written, List<RoutineStep> routines, Taken taken) {
         var byNeed = new LinkedHashMap<NeedKey, List<Record>>();
         for (var row : rows) {
             byNeed.computeIfAbsent(new NeedKey(row.get("NEED_COORDINATE", String.class),
                 row.get("NEED_TARGET_TYPE", String.class)), k -> new ArrayList<>()).add(row);
         }
         var steps = new ArrayList<Object[]>();
-        var keys = new ArrayList<Object[]>();
-        var inferredKeys = new ArrayList<Object[]>();
-        var primaryKeys = new ArrayList<Object[]>();
-        var matchedKeys = new ArrayList<Object[]>();
-        var calls = new ArrayList<Object[]>();
-        var stops = new ArrayList<Object[]>();
         for (var entry : byNeed.entrySet()) {
             var walk = walks.get(entry.getKey());
             if (walk == null || walk.stopped) {
@@ -349,8 +394,8 @@ public final class Steps {
                     continue;
                 }
                 walk.stopped = true;
-                stops.add(new Object[] {graph, need.coordinate(), need.targetType(), position, place,
-                    moves.size(), touchedAt});
+                taken.stops().add(new Object[] {graph, need.coordinate(), need.targetType(), position, place,
+                    moves.size()});
                 String code = moves.size() > 1 ? ROUTE_AMBIGUOUS
                     : Boolean.TRUE.equals(element.get("RESOLVED", Boolean.class))
                         ? NO_ROUTE_FROM_DEPARTURE : ELEMENT_UNRESOLVED;
@@ -363,24 +408,23 @@ public final class Steps {
             String asName = element == null ? null : element.get("AS_NAME", String.class);
             steps.add(new Object[] {graph, need.coordinate(), need.targetType(), position,
                 from.source(), from.schema(), from.name(), to.source(), to.schema(), to.name(), place,
-                asName, touchedAt, from.source(), from.schema(), from.name(), to.source(), to.schema(),
-                to.name()});
+                asName, from.source(), from.schema(), from.name(), to.source(), to.schema(), to.name()});
             Object[] stepKey = {graph, need.coordinate(), need.targetType(), position};
             switch (move.kind()) {
                 case "KEY", "INFERRED_KEY" -> {
                     var c = move.constraintTable();
-                    var target = move.kind().equals("KEY") ? keys : inferredKeys;
+                    var target = move.kind().equals("KEY") ? taken.keys() : taken.inferredKeys();
                     target.add(concat(stepKey, c.source(), c.schema(), c.name(), move.constraintName(),
-                        touchedAt, c.source(), c.schema(), c.name(), move.constraintName()));
+                        c.source(), c.schema(), c.name(), move.constraintName()));
                 }
-                case "PRIMARY_KEY" -> primaryKeys.add(concat(stepKey, from.source(), from.schema(),
-                    from.name(), touchedAt, from.source(), from.schema(), from.name()));
-                case "MATCHED_KEY" -> matchedKeys.add(concat(stepKey, to.source(), to.schema(),
-                    to.name(), touchedAt, to.source(), to.schema(), to.name()));
+                case "PRIMARY_KEY" -> taken.primaryKeys().add(concat(stepKey, from.source(), from.schema(),
+                    from.name(), from.source(), from.schema(), from.name()));
+                case "MATCHED_KEY" -> taken.matchedKeys().add(concat(stepKey, to.source(), to.schema(),
+                    to.name(), to.source(), to.schema(), to.name()));
                 case "ROUTINE" -> {
                     var routine = move.routine();
-                    calls.add(concat(stepKey, routine.source(), routine.schema(), routine.name(),
-                        touchedAt, routine.source(), routine.schema(), routine.name()));
+                    taken.calls().add(concat(stepKey, routine.source(), routine.schema(), routine.name(),
+                        routine.source(), routine.schema(), routine.name()));
                 }
                 default -> { }
             }
@@ -394,247 +438,206 @@ public final class Steps {
             walk.at = to;
             walk.lastElement = pos;
         }
-        var s = GRAPHITRON_JOIN_PATH_STEP;
-        upsert(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION),
-            List.of(s.FROM_SOURCE_NAME, s.FROM_SCHEMA, s.FROM_TABLE, s.TO_SOURCE_NAME, s.TO_SCHEMA,
-                s.TO_TABLE, s.ELEMENT_PLACE, s.AS_NAME, s.TOUCHED_AT, s.FROM_SOURCE_REF,
-                s.FROM_SCHEMA_REF, s.FROM_TABLE_REF, s.TO_SOURCE_REF, s.TO_SCHEMA_REF, s.TO_TABLE_REF),
-            steps);
-        var k = GRAPHITRON_JOIN_PATH_STEP_KEY;
-        upsert(dsl, k, List.of(k.GRAPH_NAME, k.COORDINATE, k.TARGET_TYPE, k.POSITION),
-            List.of(k.CONSTRAINT_SOURCE_NAME, k.CONSTRAINT_SCHEMA, k.CONSTRAINT_TABLE, k.CONSTRAINT_NAME,
-                k.TOUCHED_AT, k.CONSTRAINT_SOURCE_REF, k.CONSTRAINT_SCHEMA_REF, k.CONSTRAINT_TABLE_REF,
-                k.CONSTRAINT_NAME_REF),
-            keys);
-        var ik = GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
-        upsert(dsl, ik, List.of(ik.GRAPH_NAME, ik.COORDINATE, ik.TARGET_TYPE, ik.POSITION),
-            List.of(ik.CONSTRAINT_SOURCE_NAME, ik.CONSTRAINT_SCHEMA, ik.CONSTRAINT_TABLE,
-                ik.CONSTRAINT_NAME, ik.TOUCHED_AT, ik.CONSTRAINT_SOURCE_REF, ik.CONSTRAINT_SCHEMA_REF,
-                ik.CONSTRAINT_TABLE_REF, ik.CONSTRAINT_NAME_REF),
-            inferredKeys);
-        var pk = GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
-        upsert(dsl, pk, List.of(pk.GRAPH_NAME, pk.COORDINATE, pk.TARGET_TYPE, pk.POSITION),
-            List.of(pk.TABLE_SOURCE_NAME, pk.TABLE_SCHEMA, pk.TABLE_NAME, pk.TOUCHED_AT,
-                pk.TABLE_SOURCE_REF, pk.TABLE_SCHEMA_REF, pk.TABLE_NAME_REF),
-            primaryKeys);
-        var mk = GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY;
-        upsert(dsl, mk, List.of(mk.GRAPH_NAME, mk.COORDINATE, mk.TARGET_TYPE, mk.POSITION),
-            List.of(mk.TABLE_SOURCE_NAME, mk.TABLE_SCHEMA, mk.TABLE_NAME, mk.TOUCHED_AT,
-                mk.TABLE_SOURCE_REF, mk.TABLE_SCHEMA_REF, mk.TABLE_NAME_REF),
-            matchedKeys);
-        var rt = GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
-        upsert(dsl, rt, List.of(rt.GRAPH_NAME, rt.COORDINATE, rt.TARGET_TYPE, rt.POSITION),
-            List.of(rt.ROUTINE_SOURCE_NAME, rt.TABLE_SCHEMA, rt.ROUTINE_NAME, rt.TOUCHED_AT,
-                rt.ROUTINE_SOURCE_REF, rt.ROUTINE_SCHEMA_REF, rt.ROUTINE_NAME_REF),
-            calls);
-        var st = GRAPHITRON_JOIN_PATH_STOP;
-        upsert(dsl, st, List.of(st.GRAPH_NAME, st.COORDINATE, st.TARGET_TYPE),
-            List.of(st.POSITION, st.ELEMENT_PLACE, st.MOVES, st.TOUCHED_AT), stops);
+        taken.steps().addAll(steps);
+        fill(dsl, GRAPHITRON_JOIN_PATH_STEP, STEP_KEY, STEP_COLUMNS, steps);
+        RuleText.merge(dsl, GRAPHITRON_JOIN_PATH_STEP, STEP_KEY, STEP_KEY, STEP_COLUMNS, graph);
     }
 
     /**
-     * The one step of each {@code INFERRED} path this reading's {@link Paths} wrote for an occurrence
-     * at {@code depth}: from the need's start to its landing over the one foreign key between them,
+     * The one step of each {@code INFERRED} path {@link Paths} stated for an occurrence at
+     * {@code depth}: from the need's start to its landing over the one foreign key between them,
      * a table's one self-referencing key included, or, from a routine's derived table, by the
      * landing's primary key matched by name.
      */
-    private static void inferred(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+    private static void inferred(DSLContext dsl, String graph, int depth, Taken taken) {
         var p = GRAPHITRON_PATH.as("p");
         var j = GRAPHITRON_JOIN_PATH.as("j");
         var n = GRAPHITRON_PATH_NEED_TABLE.as("n");
-        Condition inferredHere = p.GRAPH_NAME.eq(graph).and(p.TOUCHED_AT.eq(touchedAt))
-            .and(p.ORIGIN.eq("INFERRED")).and(atDepth(p.GRAPH_NAME, p.COORDINATE, depth));
+        Condition inferredHere = p.GRAPH_NAME.eq(graph).and(p.ORIGIN.eq("INFERRED"))
+            .and(atDepth(p.GRAPH_NAME, p.COORDINATE, depth));
         var s = GRAPHITRON_JOIN_PATH_STEP;
-        dsl.insertInto(s)
-            .columns(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION, s.FROM_SOURCE_NAME,
-                s.FROM_SCHEMA, s.FROM_TABLE, s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE, s.ELEMENT_PLACE,
-                s.AS_NAME, s.TOUCHED_AT, s.FROM_SOURCE_REF, s.FROM_SCHEMA_REF, s.FROM_TABLE_REF,
-                s.TO_SOURCE_REF, s.TO_SCHEMA_REF, s.TO_TABLE_REF)
-            .select(dsl.select(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, inline(0),
-                    n.START_SOURCE_NAME, n.START_SCHEMA, n.START_TABLE, j.TARGET_SOURCE_NAME,
-                    j.TARGET_SCHEMA, j.TARGET_TABLE, castNull(s.ELEMENT_PLACE), castNull(s.AS_NAME),
-                    val(touchedAt, s.TOUCHED_AT), n.START_SOURCE_NAME, n.START_SCHEMA, n.START_TABLE,
-                    j.TARGET_SOURCE_NAME, j.TARGET_SCHEMA, j.TARGET_TABLE)
-                .from(p)
-                .join(j).on(j.GRAPH_NAME.eq(p.GRAPH_NAME), j.COORDINATE.eq(p.COORDINATE),
-                    j.TARGET_TYPE.eq(p.TARGET_TYPE))
-                .join(n).on(n.GRAPH_NAME.eq(p.GRAPH_NAME), n.COORDINATE.eq(p.COORDINATE),
-                    n.TARGET_TYPE.eq(p.TARGET_TYPE))
-                .where(inferredHere))
-            .onConflict(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION)
-            .doUpdate()
-            .set(s.FROM_SOURCE_NAME, excluded(s.FROM_SOURCE_NAME))
-            .set(s.FROM_SCHEMA, excluded(s.FROM_SCHEMA))
-            .set(s.FROM_TABLE, excluded(s.FROM_TABLE))
-            .set(s.TO_SOURCE_NAME, excluded(s.TO_SOURCE_NAME))
-            .set(s.TO_SCHEMA, excluded(s.TO_SCHEMA))
-            .set(s.TO_TABLE, excluded(s.TO_TABLE))
-            .set(s.ELEMENT_PLACE, excluded(s.ELEMENT_PLACE))
-            .set(s.AS_NAME, excluded(s.AS_NAME))
-            .set(s.TOUCHED_AT, excluded(s.TOUCHED_AT))
-            .set(s.FROM_SOURCE_REF, excluded(s.FROM_SOURCE_REF))
-            .set(s.FROM_SCHEMA_REF, excluded(s.FROM_SCHEMA_REF))
-            .set(s.FROM_TABLE_REF, excluded(s.FROM_TABLE_REF))
-            .set(s.TO_SOURCE_REF, excluded(s.TO_SOURCE_REF))
-            .set(s.TO_SCHEMA_REF, excluded(s.TO_SCHEMA_REF))
-            .set(s.TO_TABLE_REF, excluded(s.TO_TABLE_REF))
-            .execute();
+        Collections.addAll(taken.steps(), dsl.select(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, inline(0),
+                n.START_SOURCE_NAME, n.START_SCHEMA, n.START_TABLE, j.TARGET_SOURCE_NAME, j.TARGET_SCHEMA,
+                j.TARGET_TABLE, castNull(s.ELEMENT_PLACE), castNull(s.AS_NAME), n.START_SOURCE_NAME,
+                n.START_SCHEMA, n.START_TABLE, j.TARGET_SOURCE_NAME, j.TARGET_SCHEMA, j.TARGET_TABLE)
+            .from(p)
+            .join(j).on(j.GRAPH_NAME.eq(p.GRAPH_NAME), j.COORDINATE.eq(p.COORDINATE),
+                j.TARGET_TYPE.eq(p.TARGET_TYPE))
+            .join(n).on(n.GRAPH_NAME.eq(p.GRAPH_NAME), n.COORDINATE.eq(p.COORDINATE),
+                n.TARGET_TYPE.eq(p.TARGET_TYPE))
+            .where(inferredHere)
+            .fetchArrays());
 
         // The one foreign key between two tables, in whichever direction it is declared. A
         // self-referencing key meets both sides once; its columns orient by cardinality.
         var rc = SQL_REFERENTIAL_CONSTRAINT.as("rc");
-        var ik = GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
-        dsl.insertInto(ik)
-            .columns(ik.GRAPH_NAME, ik.COORDINATE, ik.TARGET_TYPE, ik.POSITION,
-                ik.CONSTRAINT_SOURCE_NAME, ik.CONSTRAINT_SCHEMA, ik.CONSTRAINT_TABLE, ik.CONSTRAINT_NAME,
-                ik.TOUCHED_AT, ik.CONSTRAINT_SOURCE_REF, ik.CONSTRAINT_SCHEMA_REF,
-                ik.CONSTRAINT_TABLE_REF, ik.CONSTRAINT_NAME_REF)
-            .select(dsl.select(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, inline(0), rc.SOURCE_NAME,
-                    rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.CONSTRAINT_NAME, val(touchedAt, ik.TOUCHED_AT),
-                    rc.SOURCE_NAME, rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.CONSTRAINT_NAME)
-                .from(p)
-                .join(j).on(j.GRAPH_NAME.eq(p.GRAPH_NAME), j.COORDINATE.eq(p.COORDINATE),
-                    j.TARGET_TYPE.eq(p.TARGET_TYPE))
-                .join(n).on(n.GRAPH_NAME.eq(p.GRAPH_NAME), n.COORDINATE.eq(p.COORDINATE),
-                    n.TARGET_TYPE.eq(p.TARGET_TYPE))
-                .join(rc).on(rc.SOURCE_NAME.eq(n.START_SOURCE_NAME).and(rc.TABLE_SCHEMA.eq(n.START_SCHEMA))
-                        .and(rc.TABLE_NAME.eq(n.START_TABLE))
-                        .and(rc.REFERENCED_SOURCE_NAME.eq(j.TARGET_SOURCE_NAME))
-                        .and(rc.REFERENCED_SCHEMA.eq(j.TARGET_SCHEMA))
-                        .and(rc.REFERENCED_TABLE.eq(j.TARGET_TABLE))
-                    .or(rc.SOURCE_NAME.eq(j.TARGET_SOURCE_NAME)
-                        .and(rc.TABLE_SCHEMA.eq(j.TARGET_SCHEMA))
-                        .and(rc.TABLE_NAME.eq(j.TARGET_TABLE))
-                        .and(rc.REFERENCED_SOURCE_NAME.eq(n.START_SOURCE_NAME))
-                        .and(rc.REFERENCED_SCHEMA.eq(n.START_SCHEMA))
-                        .and(rc.REFERENCED_TABLE.eq(n.START_TABLE))))
-                .where(inferredHere))
-            .onConflict(ik.GRAPH_NAME, ik.COORDINATE, ik.TARGET_TYPE, ik.POSITION)
-            .doUpdate()
-            .set(ik.CONSTRAINT_SOURCE_NAME, excluded(ik.CONSTRAINT_SOURCE_NAME))
-            .set(ik.CONSTRAINT_SCHEMA, excluded(ik.CONSTRAINT_SCHEMA))
-            .set(ik.CONSTRAINT_TABLE, excluded(ik.CONSTRAINT_TABLE))
-            .set(ik.CONSTRAINT_NAME, excluded(ik.CONSTRAINT_NAME))
-            .set(ik.TOUCHED_AT, excluded(ik.TOUCHED_AT))
-            .set(ik.CONSTRAINT_SOURCE_REF, excluded(ik.CONSTRAINT_SOURCE_REF))
-            .set(ik.CONSTRAINT_SCHEMA_REF, excluded(ik.CONSTRAINT_SCHEMA_REF))
-            .set(ik.CONSTRAINT_TABLE_REF, excluded(ik.CONSTRAINT_TABLE_REF))
-            .set(ik.CONSTRAINT_NAME_REF, excluded(ik.CONSTRAINT_NAME_REF))
-            .execute();
+        Collections.addAll(taken.inferredKeys(), dsl.select(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, inline(0),
+                rc.SOURCE_NAME, rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.CONSTRAINT_NAME, rc.SOURCE_NAME,
+                rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.CONSTRAINT_NAME)
+            .from(p)
+            .join(j).on(j.GRAPH_NAME.eq(p.GRAPH_NAME), j.COORDINATE.eq(p.COORDINATE),
+                j.TARGET_TYPE.eq(p.TARGET_TYPE))
+            .join(n).on(n.GRAPH_NAME.eq(p.GRAPH_NAME), n.COORDINATE.eq(p.COORDINATE),
+                n.TARGET_TYPE.eq(p.TARGET_TYPE))
+            .join(rc).on(rc.SOURCE_NAME.eq(n.START_SOURCE_NAME).and(rc.TABLE_SCHEMA.eq(n.START_SCHEMA))
+                    .and(rc.TABLE_NAME.eq(n.START_TABLE))
+                    .and(rc.REFERENCED_SOURCE_NAME.eq(j.TARGET_SOURCE_NAME))
+                    .and(rc.REFERENCED_SCHEMA.eq(j.TARGET_SCHEMA))
+                    .and(rc.REFERENCED_TABLE.eq(j.TARGET_TABLE))
+                .or(rc.SOURCE_NAME.eq(j.TARGET_SOURCE_NAME)
+                    .and(rc.TABLE_SCHEMA.eq(j.TARGET_SCHEMA))
+                    .and(rc.TABLE_NAME.eq(j.TARGET_TABLE))
+                    .and(rc.REFERENCED_SOURCE_NAME.eq(n.START_SOURCE_NAME))
+                    .and(rc.REFERENCED_SCHEMA.eq(n.START_SCHEMA))
+                    .and(rc.REFERENCED_TABLE.eq(n.START_TABLE))))
+            .where(inferredHere)
+            .fetchArrays());
 
         // From a routine's derived table, which has no foreign key: the landing's primary key.
         var fn = SQL_TABLE.as("fn");
         var lk = SQL_PRIMARY_KEY.as("lk");
-        var mk = GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY;
-        dsl.insertInto(mk)
-            .columns(mk.GRAPH_NAME, mk.COORDINATE, mk.TARGET_TYPE, mk.POSITION, mk.TABLE_SOURCE_NAME,
-                mk.TABLE_SCHEMA, mk.TABLE_NAME, mk.TOUCHED_AT, mk.TABLE_SOURCE_REF, mk.TABLE_SCHEMA_REF,
-                mk.TABLE_NAME_REF)
-            .select(dsl.select(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, inline(0),
-                    j.TARGET_SOURCE_NAME, j.TARGET_SCHEMA, j.TARGET_TABLE, val(touchedAt, mk.TOUCHED_AT),
-                    lk.SOURCE_NAME, lk.TABLE_SCHEMA, lk.TABLE_NAME)
-                .from(p)
-                .join(j).on(j.GRAPH_NAME.eq(p.GRAPH_NAME), j.COORDINATE.eq(p.COORDINATE),
-                    j.TARGET_TYPE.eq(p.TARGET_TYPE))
-                .join(n).on(n.GRAPH_NAME.eq(p.GRAPH_NAME), n.COORDINATE.eq(p.COORDINATE),
-                    n.TARGET_TYPE.eq(p.TARGET_TYPE))
-                .join(fn).on(fn.SOURCE_NAME.eq(n.START_SOURCE_NAME), fn.TABLE_SCHEMA.eq(n.START_SCHEMA),
-                    fn.TABLE_NAME.eq(n.START_TABLE), fn.TABLE_TYPE.eq("FUNCTION"))
-                .leftJoin(lk).on(lk.SOURCE_NAME.eq(j.TARGET_SOURCE_NAME),
-                    lk.TABLE_SCHEMA.eq(j.TARGET_SCHEMA), lk.TABLE_NAME.eq(j.TARGET_TABLE))
-                .where(inferredHere))
-            .onConflict(mk.GRAPH_NAME, mk.COORDINATE, mk.TARGET_TYPE, mk.POSITION)
-            .doUpdate()
-            .set(mk.TABLE_SOURCE_NAME, excluded(mk.TABLE_SOURCE_NAME))
-            .set(mk.TABLE_SCHEMA, excluded(mk.TABLE_SCHEMA))
-            .set(mk.TABLE_NAME, excluded(mk.TABLE_NAME))
-            .set(mk.TOUCHED_AT, excluded(mk.TOUCHED_AT))
-            .set(mk.TABLE_SOURCE_REF, excluded(mk.TABLE_SOURCE_REF))
-            .set(mk.TABLE_SCHEMA_REF, excluded(mk.TABLE_SCHEMA_REF))
-            .set(mk.TABLE_NAME_REF, excluded(mk.TABLE_NAME_REF))
-            .execute();
+        Collections.addAll(taken.matchedKeys(), dsl.select(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, inline(0),
+                j.TARGET_SOURCE_NAME, j.TARGET_SCHEMA, j.TARGET_TABLE, lk.SOURCE_NAME, lk.TABLE_SCHEMA,
+                lk.TABLE_NAME)
+            .from(p)
+            .join(j).on(j.GRAPH_NAME.eq(p.GRAPH_NAME), j.COORDINATE.eq(p.COORDINATE),
+                j.TARGET_TYPE.eq(p.TARGET_TYPE))
+            .join(n).on(n.GRAPH_NAME.eq(p.GRAPH_NAME), n.COORDINATE.eq(p.COORDINATE),
+                n.TARGET_TYPE.eq(p.TARGET_TYPE))
+            .join(fn).on(fn.SOURCE_NAME.eq(n.START_SOURCE_NAME), fn.TABLE_SCHEMA.eq(n.START_SCHEMA),
+                fn.TABLE_NAME.eq(n.START_TABLE), fn.TABLE_TYPE.eq("FUNCTION"))
+            .leftJoin(lk).on(lk.SOURCE_NAME.eq(j.TARGET_SOURCE_NAME),
+                lk.TABLE_SCHEMA.eq(j.TARGET_SCHEMA), lk.TABLE_NAME.eq(j.TARGET_TABLE))
+            .where(inferredHere)
+            .fetchArrays());
     }
 
     /**
-     * The column pairs each step this reading took for an occurrence at {@code depth} joins on: a
-     * foreign key's own columns paired with those it references, oriented the way the step rode it,
-     * a key from a table to itself departing the declaring row where the field reads one row; a
-     * primary key's columns each paired with itself; and a derived table's columns matched by name
-     * to the landing's primary key.
+     * Stages the depth's steps, the walk's and the inferred, how each joins, and the needs whose walk
+     * stopped: every level filled, pruned of the depth's rows its stage lacks leaf to root, and merged
+     * root to leaf. A step pruned takes what was settled for it after the walk with it.
      */
-    private static void columns(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        keyColumns(dsl, graph, depth, touchedAt, GRAPHITRON_JOIN_PATH_STEP_KEY);
-        keyColumns(dsl, graph, depth, touchedAt, GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY);
+    private static void steps(DSLContext dsl, String graph, int depth, Taken taken) {
+        var k = GRAPHITRON_JOIN_PATH_STEP_KEY;
+        var kColumns = with(stepKey(k), k.CONSTRAINT_SOURCE_NAME, k.CONSTRAINT_SCHEMA, k.CONSTRAINT_TABLE,
+            k.CONSTRAINT_NAME, k.CONSTRAINT_SOURCE_REF, k.CONSTRAINT_SCHEMA_REF, k.CONSTRAINT_TABLE_REF,
+            k.CONSTRAINT_NAME_REF);
+        var ik = GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
+        var ikColumns = with(stepKey(ik), ik.CONSTRAINT_SOURCE_NAME, ik.CONSTRAINT_SCHEMA, ik.CONSTRAINT_TABLE,
+            ik.CONSTRAINT_NAME, ik.CONSTRAINT_SOURCE_REF, ik.CONSTRAINT_SCHEMA_REF, ik.CONSTRAINT_TABLE_REF,
+            ik.CONSTRAINT_NAME_REF);
+        var pk = GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
+        var pkColumns = with(stepKey(pk), pk.TABLE_SOURCE_NAME, pk.TABLE_SCHEMA, pk.TABLE_NAME,
+            pk.TABLE_SOURCE_REF, pk.TABLE_SCHEMA_REF, pk.TABLE_NAME_REF);
+        var mk = GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY;
+        var mkColumns = with(stepKey(mk), mk.TABLE_SOURCE_NAME, mk.TABLE_SCHEMA, mk.TABLE_NAME,
+            mk.TABLE_SOURCE_REF, mk.TABLE_SCHEMA_REF, mk.TABLE_NAME_REF);
+        var rt = GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
+        var rtColumns = with(stepKey(rt), rt.ROUTINE_SOURCE_NAME, rt.TABLE_SCHEMA, rt.ROUTINE_NAME,
+            rt.ROUTINE_SOURCE_REF, rt.ROUTINE_SCHEMA_REF, rt.ROUTINE_NAME_REF);
+        var st = GRAPHITRON_JOIN_PATH_STOP;
+        List<Field<?>> stKey = List.of(st.GRAPH_NAME, st.COORDINATE, st.TARGET_TYPE);
+        var stColumns = with(stKey, st.POSITION, st.ELEMENT_PLACE, st.MOVES);
+        var s = GRAPHITRON_JOIN_PATH_STEP;
 
+        fill(dsl, k, stepKey(k), kColumns, taken.keys());
+        fill(dsl, ik, stepKey(ik), ikColumns, taken.inferredKeys());
+        fill(dsl, pk, stepKey(pk), pkColumns, taken.primaryKeys());
+        fill(dsl, mk, stepKey(mk), mkColumns, taken.matchedKeys());
+        fill(dsl, rt, stepKey(rt), rtColumns, taken.calls());
+        fill(dsl, s, STEP_KEY, STEP_COLUMNS, taken.steps());
+        fill(dsl, st, stKey, stColumns, taken.stops());
+        for (Table<?> t : List.of(k, ik, pk, mk, rt, s)) {
+            RuleText.prune(dsl, t, stepKey(t), atDepth(t, depth), graph);
+        }
+        RuleText.prune(dsl, st, stKey, atDepth(st, depth), graph);
+        RuleText.merge(dsl, s, STEP_KEY, STEP_KEY, STEP_COLUMNS, graph);
+        RuleText.merge(dsl, k, stepKey(k), stepKey(k), kColumns, graph);
+        RuleText.merge(dsl, ik, stepKey(ik), stepKey(ik), ikColumns, graph);
+        RuleText.merge(dsl, pk, stepKey(pk), stepKey(pk), pkColumns, graph);
+        RuleText.merge(dsl, mk, stepKey(mk), stepKey(mk), mkColumns, graph);
+        RuleText.merge(dsl, rt, stepKey(rt), stepKey(rt), rtColumns, graph);
+        RuleText.merge(dsl, st, stKey, stKey, stColumns, graph);
+    }
+
+    /**
+     * The column pairs each step of an occurrence at {@code depth} joins on, staged, pruned and merged
+     * once the depth's steps are: a foreign key's own columns paired with those it references, oriented
+     * the way the step rode it, a key from a table to itself departing the declaring row where the field
+     * reads one row; a primary key's columns each paired with itself; and a derived table's columns
+     * matched by name to the landing's primary key.
+     */
+    private static void columns(DSLContext dsl, String graph, int depth) {
         var s = GRAPHITRON_JOIN_PATH_STEP.as("s");
         var pk = GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY.as("pk");
         var spk = SQL_PRIMARY_KEY.as("spk");
         var kc = SQL_CONSTRAINT_COLUMN.as("kc");
-        writeColumns(dsl, dsl.select(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION,
-                    kc.POSITION, s.FROM_SOURCE_NAME, s.FROM_SCHEMA, s.FROM_TABLE, kc.COLUMN_NAME,
-                    s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE, kc.COLUMN_NAME)
-                .from(s)
-                .join(pk).on(pk.GRAPH_NAME.eq(s.GRAPH_NAME), pk.COORDINATE.eq(s.COORDINATE),
-                    pk.TARGET_TYPE.eq(s.TARGET_TYPE), pk.POSITION.eq(s.POSITION),
-                    pk.TOUCHED_AT.eq(touchedAt))
-                .join(spk).on(spk.SOURCE_NAME.eq(pk.TABLE_SOURCE_NAME), spk.TABLE_SCHEMA.eq(pk.TABLE_SCHEMA),
-                    spk.TABLE_NAME.eq(pk.TABLE_NAME))
-                .join(kc).on(kc.SOURCE_NAME.eq(spk.SOURCE_NAME), kc.TABLE_SCHEMA.eq(spk.TABLE_SCHEMA),
-                    kc.TABLE_NAME.eq(spk.TABLE_NAME), kc.CONSTRAINT_NAME.eq(spk.CONSTRAINT_NAME))
-                .where(s.GRAPH_NAME.eq(graph), s.TOUCHED_AT.eq(touchedAt))
-                .and(atDepth(s.GRAPH_NAME, s.COORDINATE, depth)),
-            touchedAt);
+        var primaryKeys = dsl.select(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION,
+                kc.POSITION, s.FROM_SOURCE_NAME, s.FROM_SCHEMA, s.FROM_TABLE, kc.COLUMN_NAME,
+                s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE, kc.COLUMN_NAME)
+            .from(s)
+            .join(pk).on(pk.GRAPH_NAME.eq(s.GRAPH_NAME), pk.COORDINATE.eq(s.COORDINATE),
+                pk.TARGET_TYPE.eq(s.TARGET_TYPE), pk.POSITION.eq(s.POSITION))
+            .join(spk).on(spk.SOURCE_NAME.eq(pk.TABLE_SOURCE_NAME), spk.TABLE_SCHEMA.eq(pk.TABLE_SCHEMA),
+                spk.TABLE_NAME.eq(pk.TABLE_NAME))
+            .join(kc).on(kc.SOURCE_NAME.eq(spk.SOURCE_NAME), kc.TABLE_SCHEMA.eq(spk.TABLE_SCHEMA),
+                kc.TABLE_NAME.eq(spk.TABLE_NAME), kc.CONSTRAINT_NAME.eq(spk.CONSTRAINT_NAME))
+            .where(s.GRAPH_NAME.eq(graph))
+            .and(atDepth(s.GRAPH_NAME, s.COORDINATE, depth));
 
         var mk = GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY.as("mk");
         var nm = SQL_NAME_MATCHED_KEY_COLUMN.as("nm");
-        writeColumns(dsl, dsl.select(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION,
-                    nm.POSITION, s.FROM_SOURCE_NAME, s.FROM_SCHEMA, s.FROM_TABLE, nm.COLUMN_NAME,
-                    s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE, nm.TO_COLUMN)
-                .from(s)
-                .join(mk).on(mk.GRAPH_NAME.eq(s.GRAPH_NAME), mk.COORDINATE.eq(s.COORDINATE),
-                    mk.TARGET_TYPE.eq(s.TARGET_TYPE), mk.POSITION.eq(s.POSITION),
-                    mk.TOUCHED_AT.eq(touchedAt))
-                .join(nm).on(nm.SOURCE_NAME.eq(s.FROM_SOURCE_NAME), nm.TABLE_SCHEMA.eq(s.FROM_SCHEMA),
-                    nm.TABLE_NAME.eq(s.FROM_TABLE), nm.TO_SOURCE_NAME.eq(mk.TABLE_SOURCE_NAME),
-                    nm.TO_SCHEMA.eq(mk.TABLE_SCHEMA), nm.TO_TABLE.eq(mk.TABLE_NAME))
-                .where(s.GRAPH_NAME.eq(graph), s.TOUCHED_AT.eq(touchedAt))
-                .and(atDepth(s.GRAPH_NAME, s.COORDINATE, depth)),
-            touchedAt);
-    }
+        var matchedKeys = dsl.select(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION,
+                nm.POSITION, s.FROM_SOURCE_NAME, s.FROM_SCHEMA, s.FROM_TABLE, nm.COLUMN_NAME,
+                s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE, nm.TO_COLUMN)
+            .from(s)
+            .join(mk).on(mk.GRAPH_NAME.eq(s.GRAPH_NAME), mk.COORDINATE.eq(s.COORDINATE),
+                mk.TARGET_TYPE.eq(s.TARGET_TYPE), mk.POSITION.eq(s.POSITION))
+            .join(nm).on(nm.SOURCE_NAME.eq(s.FROM_SOURCE_NAME), nm.TABLE_SCHEMA.eq(s.FROM_SCHEMA),
+                nm.TABLE_NAME.eq(s.FROM_TABLE), nm.TO_SOURCE_NAME.eq(mk.TABLE_SOURCE_NAME),
+                nm.TO_SCHEMA.eq(mk.TABLE_SCHEMA), nm.TO_TABLE.eq(mk.TABLE_NAME))
+            .where(s.GRAPH_NAME.eq(graph))
+            .and(atDepth(s.GRAPH_NAME, s.COORDINATE, depth));
 
-    /** The column pairs of the occurrences at {@code depth} this reading did not mark. */
-    private static void sweepColumns(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+        fillColumns(dsl, unionAll(keyColumns(dsl, graph, depth, GRAPHITRON_JOIN_PATH_STEP_KEY),
+            keyColumns(dsl, graph, depth, GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY), primaryKeys, matchedKeys));
         var c = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
-        dsl.deleteFrom(c)
-            .where(c.GRAPH_NAME.eq(graph), c.TOUCHED_AT.ne(touchedAt))
-            .and(OccurrenceProducers.atDepth(c.GRAPH_NAME, c.COORDINATE, depth))
-            .execute();
+        RuleText.prune(dsl, c, COLUMN_KEY, atDepth(c, depth), graph);
+        RuleText.merge(dsl, c, COLUMN_KEY, COLUMN_KEY, COLUMN_COLUMNS, graph);
+    }
+
+    /** The selects' rows as one, each select naming the same columns in the same order. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Select<?> unionAll(Select<?>... selects) {
+        Select union = selects[0];
+        for (int i = 1; i < selects.length; i++) {
+            union = union.unionAll((Select) selects[i]);
+        }
+        return union;
     }
 
     /**
-     * Whether each step this reading took for an occurrence at {@code depth} reaches one row of the
-     * table it arrives at, off the stage's to-one rule file: a row per step its column pairs were just
-     * written for, none for a step joining by none.
+     * Whether each step of an occurrence at {@code depth} reaches one row of the table it arrives at,
+     * off the stage's to-one rule file: a row per step its column pairs were just staged for, none
+     * for a step joining by none.
      */
-    private static void toOne(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+    private static void toOne(DSLContext dsl, String graph, int depth) {
         var t = GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
-        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.TARGET_TYPE, t.POSITION),
-            List.of(t.GRAPH_NAME, t.COORDINATE, t.TARGET_TYPE, t.POSITION, t.TO_ONE, t.TOUCHED_AT),
-            "graphitron", STAGE, "graphitron_join_path_step_to_one_rule", graph, touchedAt, depth);
+        RuleText.stage(dsl, t, stepKey(t), with(stepKey(t), t.TO_ONE), atDepth(t, depth),
+            "graphitron", STAGE, "graphitron_join_path_step_to_one_rule", graph, depth);
     }
 
     /**
-     * The primary or unique key each step this reading took for an occurrence at {@code depth} matches
-     * its rows through, off the stage's column key rule file: a row per step whose columns on one of
-     * its tables are exactly a key of it.
+     * The primary or unique key each step of an occurrence at {@code depth} matches its rows through,
+     * off the stage's column key rule file: a row per step whose columns on one of its tables are
+     * exactly a key of it.
      */
-    private static void columnKey(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+    private static void columnKey(DSLContext dsl, String graph, int depth) {
         var k = GRAPHITRON_JOIN_PATH_STEP_COLUMN_KEY;
-        RuleText.write(dsl, k, List.of(k.GRAPH_NAME, k.COORDINATE, k.TARGET_TYPE, k.POSITION),
-            List.of(k.GRAPH_NAME, k.COORDINATE, k.TARGET_TYPE, k.POSITION, k.KEY_SOURCE_NAME, k.KEY_SCHEMA,
-                k.KEY_TABLE, k.KEY_CONSTRAINT, k.TOUCHED_AT, k.KEY_SOURCE_REF, k.KEY_SCHEMA_REF, k.KEY_TABLE_REF,
-                k.KEY_CONSTRAINT_REF),
-            "graphitron", STAGE, "graphitron_join_path_step_column_key_rule", graph, touchedAt, depth);
+        RuleText.stage(dsl, k, stepKey(k),
+            with(stepKey(k), k.KEY_SOURCE_NAME, k.KEY_SCHEMA, k.KEY_TABLE, k.KEY_CONSTRAINT, k.KEY_SOURCE_REF,
+                k.KEY_SCHEMA_REF, k.KEY_TABLE_REF, k.KEY_CONSTRAINT_REF),
+            atDepth(k, depth), "graphitron", STAGE, "graphitron_join_path_step_column_key_rule", graph, depth);
     }
 
     /**
@@ -642,8 +645,7 @@ public final class Steps {
      * {@code keyTable}, for the occurrences at {@code depth}.
      */
     @SuppressWarnings("unchecked")
-    private static void keyColumns(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt,
-                                   Table<?> keyTable) {
+    private static Select<?> keyColumns(DSLContext dsl, String graph, int depth, Table<?> keyTable) {
         var s = GRAPHITRON_JOIN_PATH_STEP.as("s");
         var k = keyTable.as("k");
         var fc = SQL_CONSTRAINT_COLUMN.as("fc");
@@ -672,44 +674,41 @@ public final class Steps {
                 .and(condition(a.IS_LIST).not().or(at.KIND.in("SCALAR", "ENUM"))));
         Condition onFrom = selfReferencing.not().and(departsDeclaring)
             .or(selfReferencing.and(singleValued));
-        writeColumns(dsl, dsl.select(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION,
-                    fc.POSITION, s.FROM_SOURCE_NAME, s.FROM_SCHEMA, s.FROM_TABLE,
-                    when(onFrom, fc.COLUMN_NAME).otherwise(pc.COLUMN_NAME),
-                    s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE,
-                    when(onFrom, pc.COLUMN_NAME).otherwise(fc.COLUMN_NAME))
-                .from(s)
-                .join(k).on(((Field<String>) k.field("GRAPH_NAME")).eq(s.GRAPH_NAME),
-                    ((Field<String>) k.field("COORDINATE")).eq(s.COORDINATE),
-                    ((Field<String>) k.field("TARGET_TYPE")).eq(s.TARGET_TYPE),
-                    ((Field<Integer>) k.field("POSITION")).eq(s.POSITION),
-                    ((Field<LocalDateTime>) k.field("TOUCHED_AT")).eq(touchedAt))
-                .join(fc).on(fc.SOURCE_NAME.eq(kSource), fc.TABLE_SCHEMA.eq(kSchema),
-                    fc.TABLE_NAME.eq(kTable), fc.CONSTRAINT_NAME.eq(kName))
-                .join(rcc).on(rcc.SOURCE_NAME.eq(fc.SOURCE_NAME), rcc.TABLE_SCHEMA.eq(fc.TABLE_SCHEMA),
-                    rcc.TABLE_NAME.eq(fc.TABLE_NAME), rcc.CONSTRAINT_NAME.eq(fc.CONSTRAINT_NAME),
-                    rcc.POSITION.eq(fc.POSITION))
-                .join(pc).on(pc.SOURCE_NAME.eq(rcc.REFERENCED_SOURCE_NAME),
-                    pc.TABLE_SCHEMA.eq(rcc.REFERENCED_SCHEMA), pc.TABLE_NAME.eq(rcc.REFERENCED_TABLE),
-                    pc.CONSTRAINT_NAME.eq(rcc.REFERENCED_CONSTRAINT_NAME),
-                    pc.POSITION.eq(rcc.REFERENCED_POSITION))
-                .join(o).on(o.GRAPH_NAME.eq(s.GRAPH_NAME), o.COORDINATE.eq(s.COORDINATE),
-                    o.DEPTH.eq(depth))
-                .leftJoin(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
-                .leftJoin(nv).on(nv.GRAPH_NAME.eq(f.GRAPH_NAME), nv.TYPE_NAME.eq(f.TYPE_NAME),
-                    nv.FIELD_NAME.eq(f.FIELD_NAME))
-                .leftJoin(nt).on(nt.GRAPH_NAME.eq(f.GRAPH_NAME), nt.TYPE_NAME.eq(f.NAMED_TYPE))
-                .leftJoin(a).on(a.GRAPH_NAME.eq(o.GRAPH_NAME), a.COORDINATE.eq(o.ELEMENT_COORDINATE))
-                .leftJoin(at).on(at.GRAPH_NAME.eq(a.GRAPH_NAME), at.TYPE_NAME.eq(a.NAMED_TYPE))
-                .where(s.GRAPH_NAME.eq(graph), s.TOUCHED_AT.eq(touchedAt)),
-            touchedAt);
+        return dsl.select(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION,
+                fc.POSITION, s.FROM_SOURCE_NAME, s.FROM_SCHEMA, s.FROM_TABLE,
+                when(onFrom, fc.COLUMN_NAME).otherwise(pc.COLUMN_NAME),
+                s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE,
+                when(onFrom, pc.COLUMN_NAME).otherwise(fc.COLUMN_NAME))
+            .from(s)
+            .join(k).on(((Field<String>) k.field("GRAPH_NAME")).eq(s.GRAPH_NAME),
+                ((Field<String>) k.field("COORDINATE")).eq(s.COORDINATE),
+                ((Field<String>) k.field("TARGET_TYPE")).eq(s.TARGET_TYPE),
+                ((Field<Integer>) k.field("POSITION")).eq(s.POSITION))
+            .join(fc).on(fc.SOURCE_NAME.eq(kSource), fc.TABLE_SCHEMA.eq(kSchema),
+                fc.TABLE_NAME.eq(kTable), fc.CONSTRAINT_NAME.eq(kName))
+            .join(rcc).on(rcc.SOURCE_NAME.eq(fc.SOURCE_NAME), rcc.TABLE_SCHEMA.eq(fc.TABLE_SCHEMA),
+                rcc.TABLE_NAME.eq(fc.TABLE_NAME), rcc.CONSTRAINT_NAME.eq(fc.CONSTRAINT_NAME),
+                rcc.POSITION.eq(fc.POSITION))
+            .join(pc).on(pc.SOURCE_NAME.eq(rcc.REFERENCED_SOURCE_NAME),
+                pc.TABLE_SCHEMA.eq(rcc.REFERENCED_SCHEMA), pc.TABLE_NAME.eq(rcc.REFERENCED_TABLE),
+                pc.CONSTRAINT_NAME.eq(rcc.REFERENCED_CONSTRAINT_NAME),
+                pc.POSITION.eq(rcc.REFERENCED_POSITION))
+            .join(o).on(o.GRAPH_NAME.eq(s.GRAPH_NAME), o.COORDINATE.eq(s.COORDINATE),
+                o.DEPTH.eq(depth))
+            .leftJoin(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .leftJoin(nv).on(nv.GRAPH_NAME.eq(f.GRAPH_NAME), nv.TYPE_NAME.eq(f.TYPE_NAME),
+                nv.FIELD_NAME.eq(f.FIELD_NAME))
+            .leftJoin(nt).on(nt.GRAPH_NAME.eq(f.GRAPH_NAME), nt.TYPE_NAME.eq(f.NAMED_TYPE))
+            .leftJoin(a).on(a.GRAPH_NAME.eq(o.GRAPH_NAME), a.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .leftJoin(at).on(at.GRAPH_NAME.eq(a.GRAPH_NAME), at.TYPE_NAME.eq(a.NAMED_TYPE))
+            .where(s.GRAPH_NAME.eq(graph));
     }
 
     /**
-     * Upserts column pairs from {@code pairs}, whose columns are the step's key, the ordinal, and the
+     * Stages column pairs from {@code pairs}, whose columns are the step's key, the ordinal, and the
      * from and to table and column, each column referenced where it stands.
      */
-    private static void writeColumns(DSLContext dsl, org.jooq.Select<?> pairs, LocalDateTime touchedAt) {
-        var c = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
+    private static void fillColumns(DSLContext dsl, Select<?> pairs) {
         var p = pairs.asTable("p", "GRAPH_NAME", "COORDINATE", "TARGET_TYPE", "POSITION", "ORDINAL",
             "FROM_SOURCE_NAME", "FROM_SCHEMA", "FROM_TABLE", "FROM_COLUMN", "TO_SOURCE_NAME",
             "TO_SCHEMA", "TO_TABLE", "TO_COLUMN");
@@ -724,41 +723,16 @@ public final class Steps {
         @SuppressWarnings("unchecked") Field<String> toSchema = (Field<String>) f[10];
         @SuppressWarnings("unchecked") Field<String> toTable = (Field<String>) f[11];
         @SuppressWarnings("unchecked") Field<String> toColumn = (Field<String>) f[12];
-        dsl.insertInto(c)
-            .columns(List.<Field<?>>of(c.GRAPH_NAME, c.COORDINATE, c.TARGET_TYPE, c.POSITION, c.ORDINAL,
-                c.FROM_SOURCE_NAME, c.FROM_SCHEMA, c.FROM_TABLE, c.FROM_COLUMN, c.TO_SOURCE_NAME,
-                c.TO_SCHEMA, c.TO_TABLE, c.TO_COLUMN, c.TOUCHED_AT, c.FROM_SOURCE_REF, c.FROM_SCHEMA_REF,
-                c.FROM_TABLE_REF, c.FROM_COLUMN_REF, c.TO_SOURCE_REF, c.TO_SCHEMA_REF, c.TO_TABLE_REF,
-                c.TO_COLUMN_REF))
-            .select(dsl.select(f[0], f[1], f[2], f[3], f[4], fromSource, fromSchema, fromTable,
-                    fromColumn, toSource, toSchema, toTable, toColumn, val(touchedAt, c.TOUCHED_AT),
+        RuleText.fill(dsl, GRAPHITRON_JOIN_PATH_STEP_COLUMN, COLUMN_KEY, COLUMN_COLUMNS,
+            dsl.select(f[0], f[1], f[2], f[3], f[4], fromSource, fromSchema, fromTable,
+                    fromColumn, toSource, toSchema, toTable, toColumn,
                     fcol.SOURCE_NAME, fcol.TABLE_SCHEMA, fcol.TABLE_NAME, fcol.COLUMN_NAME,
                     tcol.SOURCE_NAME, tcol.TABLE_SCHEMA, tcol.TABLE_NAME, tcol.COLUMN_NAME)
                 .from(p)
                 .leftJoin(fcol).on(fcol.SOURCE_NAME.eq(fromSource), fcol.TABLE_SCHEMA.eq(fromSchema),
                     fcol.TABLE_NAME.eq(fromTable), fcol.COLUMN_NAME.eq(fromColumn))
                 .leftJoin(tcol).on(tcol.SOURCE_NAME.eq(toSource), tcol.TABLE_SCHEMA.eq(toSchema),
-                    tcol.TABLE_NAME.eq(toTable), tcol.COLUMN_NAME.eq(toColumn)))
-            .onConflict(c.GRAPH_NAME, c.COORDINATE, c.TARGET_TYPE, c.POSITION, c.ORDINAL)
-            .doUpdate()
-            .set(c.FROM_SOURCE_NAME, excluded(c.FROM_SOURCE_NAME))
-            .set(c.FROM_SCHEMA, excluded(c.FROM_SCHEMA))
-            .set(c.FROM_TABLE, excluded(c.FROM_TABLE))
-            .set(c.FROM_COLUMN, excluded(c.FROM_COLUMN))
-            .set(c.TO_SOURCE_NAME, excluded(c.TO_SOURCE_NAME))
-            .set(c.TO_SCHEMA, excluded(c.TO_SCHEMA))
-            .set(c.TO_TABLE, excluded(c.TO_TABLE))
-            .set(c.TO_COLUMN, excluded(c.TO_COLUMN))
-            .set(c.TOUCHED_AT, excluded(c.TOUCHED_AT))
-            .set(c.FROM_SOURCE_REF, excluded(c.FROM_SOURCE_REF))
-            .set(c.FROM_SCHEMA_REF, excluded(c.FROM_SCHEMA_REF))
-            .set(c.FROM_TABLE_REF, excluded(c.FROM_TABLE_REF))
-            .set(c.FROM_COLUMN_REF, excluded(c.FROM_COLUMN_REF))
-            .set(c.TO_SOURCE_REF, excluded(c.TO_SOURCE_REF))
-            .set(c.TO_SCHEMA_REF, excluded(c.TO_SCHEMA_REF))
-            .set(c.TO_TABLE_REF, excluded(c.TO_TABLE_REF))
-            .set(c.TO_COLUMN_REF, excluded(c.TO_COLUMN_REF))
-            .execute();
+                    tcol.TABLE_NAME.eq(toTable), tcol.COLUMN_NAME.eq(toColumn)));
     }
 
     /** One declaration a condition step could call, with how exactly it takes each end. */
@@ -775,9 +749,10 @@ public final class Steps {
      * the candidate exact at every end any candidate is exact at. A step none takes is
      * {@code CONDITION_NO_OVERLOAD_FOR_PAIR} at its element, naming each pair and every declaration
      * the element names; candidates exact at the two ends apart with none exact at both are
-     * {@code CONDITION_OVERLOAD_TIE}, naming the competing declarations.
+     * {@code CONDITION_OVERLOAD_TIE}, naming the competing declarations. The methods are staged and
+     * pruned of the depth's rows the stage lacks.
      */
-    private static void methods(DSLContext dsl, String graph,
+    private static void methods(DSLContext dsl, String graph, int depth,
             LocalDateTime touchedAt, List<WrittenStep> written, Map<DefectKey, String> defects) {
         var pm = GRAPHITRON_PATH_ELEMENT_METHOD;
         var named = new LinkedHashMap<Pos, List<Object[]>>();
@@ -819,7 +794,7 @@ public final class Steps {
                     for (var step : entry.getValue()) {
                         rows.add(new Object[] {graph, step.need().coordinate(), step.need().targetType(),
                             step.position(), c.source(), c.className(), c.method(), c.descriptor(),
-                            touchedAt, c.source(), c.className(), c.method(), c.descriptor()});
+                            c.source(), c.className(), c.method(), c.descriptor()});
                     }
                 }
             }
@@ -829,11 +804,13 @@ public final class Steps {
         tied.forEach((pos, details) -> defects.put(new DefectKey(pos, OVERLOAD_TIE),
             String.join("; ", withMarked(dsl, graph, touchedAt, pos, OVERLOAD_TIE, details))));
         var m = GRAPHITRON_JOIN_PATH_STEP_METHOD;
-        upsert(dsl, m, List.of(m.GRAPH_NAME, m.COORDINATE, m.TARGET_TYPE, m.POSITION,
-                m.METHOD_SOURCE_NAME, m.METHOD_CLASS_NAME, m.METHOD_NAME, m.METHOD_DESCRIPTOR),
-            List.of(m.TOUCHED_AT, m.METHOD_SOURCE_REF, m.METHOD_CLASS_REF, m.METHOD_NAME_REF,
-                m.METHOD_DESCRIPTOR_REF),
-            rows);
+        var key = with(stepKey(m), m.METHOD_SOURCE_NAME, m.METHOD_CLASS_NAME, m.METHOD_NAME,
+            m.METHOD_DESCRIPTOR);
+        var columns = with(key, m.METHOD_SOURCE_REF, m.METHOD_CLASS_REF, m.METHOD_NAME_REF,
+            m.METHOD_DESCRIPTOR_REF);
+        fill(dsl, m, key, columns, rows);
+        RuleText.prune(dsl, m, key, atDepth(m, depth), graph);
+        RuleText.merge(dsl, m, key, key, columns, graph);
     }
 
     /**
@@ -908,9 +885,10 @@ public final class Steps {
      * input field its entry lands on, or its own name where no entry names it. A parameter binding
      * neither is {@code PARAMETER_UNFILLED} at the {@code @routine}, naming the first such parameter;
      * one binding both binds nothing, and one whose entry lands nowhere is the entry's defect and binds
-     * nothing either.
+     * nothing either. The parameters and their subtypes are staged, pruned of the depth's rows the
+     * stages lack leaf to root, a parameter whose kind changed with them, and merged root to leaf.
      */
-    private static void parameters(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void parameters(DSLContext dsl, String graph, int depth,
                                    List<RoutineStep> routines, Map<DefectKey, String> defects) {
         var rows = new ArrayList<Object[]>();
         var columns = new ArrayList<Object[]>();
@@ -943,57 +921,52 @@ public final class Steps {
                     continue;
                 }
                 rows.add(new Object[] {graph, step.need().coordinate(), step.need().targetType(),
-                    step.position(), p.position(), p.name(), column ? "COLUMN" : "ARGUMENT", touchedAt});
+                    step.position(), p.position(), p.name(), column ? "COLUMN" : "ARGUMENT"});
                 if (column) {
                     var t = p.column();
                     columns.add(new Object[] {graph, step.need().coordinate(), step.need().targetType(),
                         step.position(), p.position(), "COLUMN", t.source(), t.schema(), t.name(),
-                        p.columnName(), touchedAt, t.source(), t.schema(), t.name(), p.columnName()});
+                        p.columnName(), t.source(), t.schema(), t.name(), p.columnName()});
                 } else {
                     arguments.add(new Object[] {graph, step.need().coordinate(), step.need().targetType(),
-                        step.position(), p.position(), "ARGUMENT", occurrence, touchedAt});
+                        step.position(), p.position(), "ARGUMENT", occurrence});
                 }
                 if (landing != null) {
                     pairs.add(new Object[] {graph, step.need().coordinate(), step.need().targetType(),
                         step.position(), p.position(), landing.pairCoordinate(), "routine", p.ordinal(),
-                        landing.owner(), landing.targetKind(), p.name(), touchedAt});
+                        landing.owner(), landing.targetKind(), p.name()});
                 }
             }
         }
-        // A parameter whose kind changed since the last reading leaves its old subtype row first, so
-        // the supertype's kind can move under the foreign key that pins it.
-        var pc = GRAPHITRON_JOIN_PATH_STEP_PARAMETER_COLUMN;
-        var pa = GRAPHITRON_JOIN_PATH_STEP_PARAMETER_ARGUMENT;
-        for (var a : arguments) {
-            dsl.deleteFrom(pc).where(pc.GRAPH_NAME.eq((String) a[0]), pc.COORDINATE.eq((String) a[1]),
-                pc.TARGET_TYPE.eq((String) a[2]), pc.POSITION.eq((Integer) a[3]),
-                pc.PARAMETER_POSITION.eq((Integer) a[4])).execute();
-        }
-        for (var c : columns) {
-            dsl.deleteFrom(pa).where(pa.GRAPH_NAME.eq((String) c[0]), pa.COORDINATE.eq((String) c[1]),
-                pa.TARGET_TYPE.eq((String) c[2]), pa.POSITION.eq((Integer) c[3]),
-                pa.PARAMETER_POSITION.eq((Integer) c[4])).execute();
-        }
         var pp = GRAPHITRON_JOIN_PATH_STEP_PARAMETER;
-        upsert(dsl, pp, List.of(pp.GRAPH_NAME, pp.COORDINATE, pp.TARGET_TYPE, pp.POSITION,
-                pp.PARAMETER_POSITION),
-            List.of(pp.PARAMETER_NAME, pp.KIND, pp.TOUCHED_AT),
-            rows);
-        upsert(dsl, pc, List.of(pc.GRAPH_NAME, pc.COORDINATE, pc.TARGET_TYPE, pc.POSITION,
-                pc.PARAMETER_POSITION),
-            List.of(pc.KIND, pc.FROM_SOURCE_NAME, pc.FROM_SCHEMA, pc.FROM_TABLE, pc.FROM_COLUMN, pc.TOUCHED_AT,
-                pc.FROM_SOURCE_REF, pc.FROM_SCHEMA_REF, pc.FROM_TABLE_REF, pc.FROM_COLUMN_REF),
-            columns);
-        upsert(dsl, pa, List.of(pa.GRAPH_NAME, pa.COORDINATE, pa.TARGET_TYPE, pa.POSITION,
-                pa.PARAMETER_POSITION),
-            List.of(pa.KIND, pa.ARGUMENT_COORDINATE, pa.TOUCHED_AT),
-            arguments);
+        var ppKey = with(stepKey(pp), pp.PARAMETER_POSITION);
+        var ppIdentity = with(ppKey, pp.KIND);
+        var ppColumns = with(ppKey, pp.PARAMETER_NAME, pp.KIND);
+        var pc = GRAPHITRON_JOIN_PATH_STEP_PARAMETER_COLUMN;
+        var pcKey = with(stepKey(pc), pc.PARAMETER_POSITION);
+        var pcColumns = with(pcKey, pc.KIND, pc.FROM_SOURCE_NAME, pc.FROM_SCHEMA, pc.FROM_TABLE, pc.FROM_COLUMN,
+            pc.FROM_SOURCE_REF, pc.FROM_SCHEMA_REF, pc.FROM_TABLE_REF, pc.FROM_COLUMN_REF);
+        var pa = GRAPHITRON_JOIN_PATH_STEP_PARAMETER_ARGUMENT;
+        var paKey = with(stepKey(pa), pa.PARAMETER_POSITION);
+        var paColumns = with(paKey, pa.KIND, pa.ARGUMENT_COORDINATE);
         var pr = GRAPHITRON_JOIN_PATH_STEP_PARAMETER_PAIR;
-        upsert(dsl, pr, List.of(pr.GRAPH_NAME, pr.COORDINATE, pr.TARGET_TYPE, pr.POSITION,
-                pr.PARAMETER_POSITION),
-            List.of(pr.PAIR_COORDINATE, pr.DIRECTIVE_NAME, pr.ORDINAL, pr.OWNER, pr.TARGET_KIND,
-                pr.TARGET_NAME, pr.TOUCHED_AT),
-            pairs);
+        var prKey = with(stepKey(pr), pr.PARAMETER_POSITION);
+        var prColumns = with(prKey, pr.PAIR_COORDINATE, pr.DIRECTIVE_NAME, pr.ORDINAL, pr.OWNER, pr.TARGET_KIND,
+            pr.TARGET_NAME);
+        fill(dsl, pc, pcKey, pcColumns, columns);
+        fill(dsl, pa, paKey, paColumns, arguments);
+        fill(dsl, pr, prKey, prColumns, pairs);
+        fill(dsl, pp, ppKey, ppColumns, rows);
+        RuleText.prune(dsl, pr, prKey, atDepth(pr, depth), graph);
+        RuleText.prune(dsl, pc, pcKey, atDepth(pc, depth), graph);
+        RuleText.prune(dsl, pa, paKey, atDepth(pa, depth), graph);
+        // A parameter whose kind changed is deleted with its old subtype row and inserted again, the
+        // kind being what the subtype's foreign key pins.
+        RuleText.prune(dsl, pp, ppIdentity, atDepth(pp, depth), graph);
+        RuleText.merge(dsl, pp, ppKey, ppIdentity, ppColumns, graph);
+        RuleText.merge(dsl, pc, pcKey, pcKey, pcColumns, graph);
+        RuleText.merge(dsl, pa, paKey, paKey, paColumns, graph);
+        RuleText.merge(dsl, pr, prKey, prKey, prColumns, graph);
     }
 
     /** Where one written {@code @routine} entry lands, and the pair it is, by the pair's own key. */
@@ -1064,11 +1037,13 @@ public final class Steps {
     /**
      * The path of each need whose walk took every written step without stopping and ended on its
      * target, any table where the target has none, with the claim it followed; a walk ending off its
-     * target is {@code NO_ROUTE_TO_TARGET} at the element of its last step.
+     * target is {@code NO_ROUTE_TO_TARGET} at the element of its last step. The claimed rows and the
+     * join paths are staged, the paths derived from the staged join paths, and the three pruned of
+     * this stage's slice of the depth, the written and inherited paths, leaf to root and merged root
+     * to leaf.
      */
-    private static void paths(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void paths(DSLContext dsl, String graph, int depth,
                               java.util.Collection<Walk> walks, Map<DefectKey, String> defects) {
-        var paths = new ArrayList<Object[]>();
         var joins = new ArrayList<Object[]>();
         var claims = new ArrayList<Object[]>();
         for (var walk : walks) {
@@ -1083,26 +1058,22 @@ public final class Steps {
                 continue;
             }
             var need = walk.need;
-            paths.add(new Object[] {graph, need.coordinate(), need.targetType(), JOIN, walk.origin,
-                touchedAt});
             joins.add(new Object[] {graph, need.coordinate(), need.targetType(), JOIN, end.source(),
-                end.schema(), end.name(), touchedAt, end.source(), end.schema(), end.name()});
+                end.schema(), end.name(), end.source(), end.schema(), end.name(), walk.origin});
             claims.add(new Object[] {graph, need.coordinate(), need.targetType(), walk.claimCoordinate,
-                walk.claimTarget, touchedAt, graph, walk.claimCoordinate, walk.claimTarget});
+                walk.claimTarget, graph, walk.claimCoordinate, walk.claimTarget});
         }
-        var p = GRAPHITRON_PATH;
-        upsert(dsl, p, List.of(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE),
-            List.of(p.KIND, p.ORIGIN, p.TOUCHED_AT), paths);
-        var j = GRAPHITRON_JOIN_PATH;
-        upsert(dsl, j, List.of(j.GRAPH_NAME, j.COORDINATE, j.TARGET_TYPE),
-            List.of(j.KIND, j.TARGET_SOURCE_NAME, j.TARGET_SCHEMA, j.TARGET_TABLE, j.TOUCHED_AT,
-                j.TARGET_SOURCE_REF, j.TARGET_SCHEMA_REF, j.TARGET_TABLE_REF),
-            joins);
         var c = GRAPHITRON_JOIN_PATH_CLAIMED;
-        upsert(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.TARGET_TYPE),
-            List.of(c.CLAIM_COORDINATE, c.CLAIM_TARGET_TYPE, c.TOUCHED_AT, c.CLAIM_GRAPH_REF,
-                c.CLAIM_COORDINATE_REF, c.CLAIM_TARGET_TYPE_REF),
-            claims);
+        List<Field<?>> key = List.of(c.GRAPH_NAME, c.COORDINATE, c.TARGET_TYPE);
+        var columns = with(key, c.CLAIM_COORDINATE, c.CLAIM_TARGET_TYPE, c.CLAIM_GRAPH_REF,
+            c.CLAIM_COORDINATE_REF, c.CLAIM_TARGET_TYPE_REF);
+        fill(dsl, c, key, columns, claims);
+        fill(dsl, GRAPHITRON_JOIN_PATH, Paths.JOIN_KEY, Paths.JOIN_STAGED, joins);
+        Paths.fillJoinPaths(dsl);
+        RuleText.prune(dsl, c, key, atDepth(c, depth), graph);
+        Paths.pruneJoinPaths(dsl, graph, depth, List.of("WRITTEN", "INHERITED"));
+        Paths.mergeJoinPaths(dsl, graph);
+        RuleText.merge(dsl, c, key, key, columns, graph);
     }
 
     /** Why a condition alone taking any table as its second parameter moves nowhere. */
@@ -1159,35 +1130,6 @@ public final class Steps {
     }
 
     /**
-     * What no depth of this reading marked: the step family children first, then the written and
-     * inherited paths, whose join paths and claimed rows go with them; the inferred and empty paths
-     * are {@link Paths}'s to sweep.
-     */
-    public static void sweep(DSLContext dsl, String graph, Integer depth, LocalDateTime touchedAt) {
-        for (Table<?> t : List.of(GRAPHITRON_JOIN_PATH_STEP_PARAMETER_PAIR,
-                GRAPHITRON_JOIN_PATH_STEP_PARAMETER_COLUMN, GRAPHITRON_JOIN_PATH_STEP_PARAMETER_ARGUMENT,
-                GRAPHITRON_JOIN_PATH_STEP_PARAMETER, GRAPHITRON_JOIN_PATH_STEP_COLUMN,
-                GRAPHITRON_JOIN_PATH_STEP_KEY, GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY,
-                GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY, GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY,
-                GRAPHITRON_JOIN_PATH_STEP_METHOD, GRAPHITRON_JOIN_PATH_STEP_ROUTINE,
-                GRAPHITRON_JOIN_PATH_STEP_TO_ONE, GRAPHITRON_JOIN_PATH_STEP_COLUMN_KEY, GRAPHITRON_JOIN_PATH_STEP,
-                GRAPHITRON_JOIN_PATH_STOP,
-                GRAPHITRON_JOIN_PATH_CLAIMED)) {
-            dsl.deleteFrom(t).where(field(t, "GRAPH_NAME", String.class).eq(graph))
-                .and(field(t, "TOUCHED_AT", LocalDateTime.class).ne(touchedAt))
-                .and(OccurrenceProducers.atDepth(field(t, "GRAPH_NAME", String.class),
-                    field(t, "COORDINATE", String.class), depth))
-                .execute();
-        }
-        dsl.deleteFrom(GRAPHITRON_PATH)
-            .where(GRAPHITRON_PATH.GRAPH_NAME.eq(graph))
-            .and(GRAPHITRON_PATH.ORIGIN.in("WRITTEN", "INHERITED"))
-            .and(GRAPHITRON_PATH.TOUCHED_AT.ne(touchedAt))
-            .and(OccurrenceProducers.atDepth(GRAPHITRON_PATH.GRAPH_NAME, GRAPHITRON_PATH.COORDINATE, depth))
-            .execute();
-    }
-
-    /**
      * Upserts {@code rows} into {@code table} through one statement bound once per row, each row
      * holding the key columns' values and then the others'.
      */
@@ -1210,8 +1152,31 @@ public final class Steps {
         dsl.batch(query, rows.toArray(new Object[0][])).execute();
     }
 
-    private static <T> Field<T> field(Table<?> t, String column, Class<T> type) {
-        return t.field(column, type);
+    /**
+     * Stages {@code rows}, each holding {@code columns}' values in their order, one row per
+     * {@code key}, the last given, as an upsert of them in order would leave it.
+     */
+    private static void fill(DSLContext dsl, Table<?> table, List<? extends Field<?>> key,
+                             List<? extends Field<?>> columns, List<Object[]> rows) {
+        var byKey = new LinkedHashMap<List<Object>, Object[]>();
+        for (var row : rows) {
+            var k = new ArrayList<Object>(key.size());
+            for (var f : key) {
+                k.add(row[columns.indexOf(f)]);
+            }
+            byKey.put(k, row);
+        }
+        RuleText.fill(dsl, table, key, columns, new ArrayList<>(byKey.values()));
+    }
+
+    /** The key a subtype of the step shares with it, read off {@code table} by name. */
+    private static List<Field<?>> stepKey(Table<?> table) {
+        return List.of(table.field("GRAPH_NAME"), table.field("COORDINATE"), table.field("TARGET_TYPE"),
+            table.field("POSITION"));
+    }
+
+    private static List<Field<?>> with(List<Field<?>> head, Field<?>... tail) {
+        return Stream.concat(head.stream(), Stream.of(tail)).toList();
     }
 
     private static Tbl tbl(Record row, String source, String schema, String name) {

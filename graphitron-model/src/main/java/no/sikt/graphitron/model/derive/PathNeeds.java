@@ -228,8 +228,8 @@ public final class PathNeeds {
     /**
      * Adds to the needs of the occurrences at {@code depth} the table and node each reaches, from the
      * stage's reached rule file: the join path's table, else the landing, and the target where it is a
-     * node, else the one node over that table. Runs once the depth's paths and steps are written and
-     * swept, so it reads only the join paths this reading stated. A merge on the need's key, never a
+     * node, else the one node over that table. Runs once the depth's paths and steps are staged, so it
+     * reads only the join paths this reading stated. A merge on the need's key, never a
      * stage: the columns are no part of what the depth stages.
      */
     public static void writeReached(DSLContext dsl, String graph, int depth) {

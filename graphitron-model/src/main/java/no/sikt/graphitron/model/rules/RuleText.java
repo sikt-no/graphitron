@@ -10,11 +10,13 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * A stage's rule as SQL text, which is the stage's own implementation and not model: a file
@@ -290,6 +292,24 @@ public final class RuleText {
                            List<? extends Field<?>> columns, org.jooq.Select<?> rows) {
         String staged = open(dsl, target, key, columns);
         return dsl.query("insert into " + staged + " (" + quoted(dsl, columns) + ")\n{0}", rows).execute();
+    }
+
+    /**
+     * {@link #fill(DSLContext, org.jooq.Table, List, List, String, String, String, Object...)} from
+     * {@code rows} a stage computed in Java, each holding {@code columns}' values in their order: one
+     * insert bound once per row.
+     *
+     * @return the rows staged
+     */
+    public static int fill(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                           List<? extends Field<?>> columns, List<Object[]> rows) {
+        open(dsl, target, key, columns);
+        if (rows.isEmpty()) {
+            return 0;
+        }
+        var insert = dsl.insertInto(staged(target)).columns(columns)
+            .values(Collections.nCopies(columns.size(), null));
+        return IntStream.of(dsl.batch(insert, rows.toArray(new Object[0][])).execute()).sum();
     }
 
     /**

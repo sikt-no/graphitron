@@ -1,8 +1,7 @@
--- The moves one written element of each claim allows at the position ?4, from where each need of an
--- occurrence at the depth ?3 that this reading stated stands: its start at position 0, the step it
--- took at the position before after that, each with the claim it follows. A move departs that table,
--- or any table where it names none; the element's own row, with no destination, is what a stop
--- reports.
+-- The moves one written element of each claim allows at the position ?3, from where each need of an
+-- occurrence at the depth ?2 stands: its start at position 0, the step it took at the position before
+-- after that, each with the claim it follows. A move departs that table, or any table where it names
+-- none; the element's own row, with no destination, is what a stop reports.
 -- An output field's needs, each with the field it is an occurrence of.
 WITH need (graph_name, coordinate, target_type, element_coordinate, type_name, field_name) AS (
   SELECT n.graph_name, n.coordinate, n.target_type, f.coordinate, f.type_name, f.field_name
@@ -11,7 +10,7 @@ WITH need (graph_name, coordinate, target_type, element_coordinate, type_name, f
       ON o.graph_name = n.graph_name AND o.coordinate = n.coordinate AND o.kind = 'FIELD'
     JOIN graphitron_field f
       ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-   WHERE n.graph_name = ?1 AND o.depth = ?3
+   WHERE n.graph_name = ?1 AND o.depth = ?2
 ),
 -- An argument's or input field's needs, each with the element it is an occurrence of.
 slot_need (graph_name, coordinate, target_type, element_coordinate) AS (
@@ -20,7 +19,7 @@ slot_need (graph_name, coordinate, target_type, element_coordinate) AS (
     JOIN graphitron_occurrence o
       ON o.graph_name = n.graph_name AND o.coordinate = n.coordinate
      AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
-   WHERE n.graph_name = ?1 AND o.depth = ?3
+   WHERE n.graph_name = ?1 AND o.depth = ?2
 ),
 -- Each claim an interface's same-named field makes for a need of an implementation: its
 -- @referenceFor naming the need's type first, else its field claim where that walks to the type,
@@ -55,7 +54,7 @@ inherited (graph_name, coordinate, target_type, interface_name, claim_coordinate
                         AND own.element_coordinate = n.element_coordinate
                         AND (own.claim_kind <> 'REFERENCE_FOR' OR own.target_type = n.target_type))
 ),
--- The claim each need follows, one row per need of an occurrence at the depth ?3 that a claim covers
+-- The claim each need follows, one row per need of an occurrence at the depth ?2 that a claim covers
 -- and walks to.
 claimed (graph_name, coordinate, target_type, claim_coordinate, claim_target_type, origin) AS (
   -- The field's own @referenceFor naming the need's type.
@@ -116,16 +115,16 @@ claimed (graph_name, coordinate, target_type, claim_coordinate, claim_target_typ
                       WHERE rf.graph_name = s.graph_name AND rf.element_coordinate = s.element_coordinate
                         AND rf.claim_kind = 'REFERENCE_FOR' AND rf.target_type = s.target_type)
 ),
--- Where each need stands before the position ?4: its start at position 0, and the step it took at the
+-- Where each need stands before the position ?3: its start at position 0, and the step it took at the
 -- position before after that.
 departure (graph_name, coordinate, target_type, source_name, table_schema, table_name) AS (
   SELECT n.graph_name, n.coordinate, n.target_type, n.start_source_name, n.start_schema, n.start_table
     FROM graphitron_path_need_table n
-   WHERE n.graph_name = ?1 AND 0 = ?4
+   WHERE n.graph_name = ?1 AND 0 = ?3
   UNION ALL
   SELECT s.graph_name, s.coordinate, s.target_type, s.to_source_name, s.to_schema, s.to_table
     FROM graphitron_join_path_step s
-   WHERE s.graph_name = ?1 AND s.touched_at = ?2 AND s.position + 1 = ?4
+   WHERE s.graph_name = ?1 AND s.position + 1 = ?3
 ),
 -- Each claim on a field or an input field: where it was written, which of its places the path starts at, a
 -- root field's leading @routine being its producer's call and so no step, whether the field reads
@@ -387,7 +386,7 @@ SELECT d.coordinate AS need_coordinate, d.target_type AS need_target_type, r.gra
     ON cr.graph_name = d.graph_name AND cr.coordinate = d.coordinate AND cr.target_type = d.target_type
   JOIN move r
     ON r.graph_name = cr.graph_name AND r.claim_coordinate = cr.claim_coordinate
-   AND r.claim_target_type = cr.claim_target_type AND r.position = ?4
+   AND r.claim_target_type = cr.claim_target_type AND r.position = ?3
    AND (r.from_table IS NULL
         OR r.from_source_name = d.source_name AND r.from_schema = d.table_schema
            AND r.from_table = d.table_name)

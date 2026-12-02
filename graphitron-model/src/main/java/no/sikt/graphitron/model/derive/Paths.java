@@ -1,13 +1,15 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.tables.GraphitronOccurrence;
 import no.sikt.graphitron.model.tables.GraphitronPathNeedTable;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Select;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
+import java.util.List;
+import java.util.stream.Stream;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_BINDING_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
@@ -27,11 +29,12 @@ import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE_REFERENCE;
+import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
+import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectDistinct;
@@ -42,7 +45,7 @@ import static org.jooq.impl.DSL.when;
 /**
  * The capture-cadence writer of the paths nothing written covers: a {@code graphitron_path} of kind
  * {@code JOIN} with its {@code graphitron_join_path}, for every need no claim covers that is met
- * without one, marked and swept.
+ * without one, staged a depth at a time.
  *
  * <p>A need is covered by a claim at its own element, a {@code @referenceFor} naming its target type
  * or the element's other claim, or, for a field, by one at the same-named field of an interface its
@@ -70,8 +73,11 @@ import static org.jooq.impl.DSL.when;
  * self-referencing keys. An argument or input field never infers a self-referencing key.
  *
  * <p>A step of the assembly's per-depth loop: reads the claims {@link PathClaims} writes before the
- * loop and the needs {@link PathNeeds} writes for the same depth, a depth at a time; {@link #sweep}
- * runs after the last depth.
+ * loop and the needs {@link PathNeeds} writes for the same depth, a depth at a time. The path is
+ * split between three owners by its kind and origin: this stage's {@code JOIN} paths of origin
+ * {@code EMPTY} and {@code INFERRED}, {@link Steps}' of origin {@code WRITTEN} and {@code INHERITED},
+ * and {@link AccessorPaths}' of kind {@code ACCESSOR}; each prunes only its own slice of the depth.
+ * A path is staged from its staged subtype, whose stage carries the origin besides.
  */
 public final class Paths {
 
@@ -81,25 +87,32 @@ public final class Paths {
     private static final String EMPTY = "EMPTY";
     private static final String INFERRED = "INFERRED";
 
-    /** States the uncovered paths of the needs of the occurrences at {@code depth}. */
-    public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
-        write(dsl, graph, candidates(graph, depth).asTable("c"), touchedAt);
-    }
+    /** The path's columns, its key, and the key with the kind, which a path cannot change in place. */
+    static final List<Field<?>> PATH_COLUMNS = List.of(GRAPHITRON_PATH.GRAPH_NAME, GRAPHITRON_PATH.COORDINATE,
+        GRAPHITRON_PATH.TARGET_TYPE, GRAPHITRON_PATH.KIND, GRAPHITRON_PATH.ORIGIN);
+    static final List<Field<?>> PATH_KEY = List.of(GRAPHITRON_PATH.GRAPH_NAME, GRAPHITRON_PATH.COORDINATE,
+        GRAPHITRON_PATH.TARGET_TYPE);
+    static final List<Field<?>> PATH_IDENTITY = List.of(GRAPHITRON_PATH.GRAPH_NAME, GRAPHITRON_PATH.COORDINATE,
+        GRAPHITRON_PATH.TARGET_TYPE, GRAPHITRON_PATH.KIND);
 
-    /** Deletes the paths of this stage's origins no depth of this reading marked. */
-    public static void sweep(DSLContext dsl, String graph, Integer depth, LocalDateTime touchedAt) {
-        // Only the origins written here: a written or inherited path is the steps' to sweep, and its
-        // join path goes with it.
-        dsl.deleteFrom(GRAPHITRON_PATH)
-            .where(GRAPHITRON_PATH.GRAPH_NAME.eq(graph))
-            .and(GRAPHITRON_PATH.ORIGIN.in(EMPTY, INFERRED))
-            .and(GRAPHITRON_PATH.TOUCHED_AT.ne(touchedAt))
-            .and(OccurrenceProducers.atDepth(GRAPHITRON_PATH.GRAPH_NAME, GRAPHITRON_PATH.COORDINATE, depth))
-            .execute();
-    }
+    /** The join path's columns and key, and its stage's columns, which carry the path's origin last. */
+    static final List<Field<?>> JOIN_COLUMNS = List.of(GRAPHITRON_JOIN_PATH.GRAPH_NAME,
+        GRAPHITRON_JOIN_PATH.COORDINATE, GRAPHITRON_JOIN_PATH.TARGET_TYPE, GRAPHITRON_JOIN_PATH.KIND,
+        GRAPHITRON_JOIN_PATH.TARGET_SOURCE_NAME, GRAPHITRON_JOIN_PATH.TARGET_SCHEMA,
+        GRAPHITRON_JOIN_PATH.TARGET_TABLE, GRAPHITRON_JOIN_PATH.TARGET_SOURCE_REF,
+        GRAPHITRON_JOIN_PATH.TARGET_SCHEMA_REF, GRAPHITRON_JOIN_PATH.TARGET_TABLE_REF);
+    static final List<Field<?>> JOIN_KEY = List.of(GRAPHITRON_JOIN_PATH.GRAPH_NAME,
+        GRAPHITRON_JOIN_PATH.COORDINATE, GRAPHITRON_JOIN_PATH.TARGET_TYPE);
+    static final List<Field<?>> JOIN_STAGED = Stream.concat(JOIN_COLUMNS.stream(),
+        Stream.of(GRAPHITRON_PATH.ORIGIN)).toList();
 
-    /** Upserts the paths and their join paths, the supertype before the subtype that references it. */
-    private static void write(DSLContext dsl, String graph, Table<?> c, LocalDateTime touchedAt) {
+    /**
+     * States the uncovered paths of the needs of the occurrences at {@code depth}: the join paths
+     * staged, the paths derived from them, the two pruned of this stage's slice of the depth, leaf to
+     * root, and merged root to leaf.
+     */
+    public static void writeDepth(DSLContext dsl, String graph, int depth) {
+        var c = candidates(graph, depth).asTable("c");
         var cGraph = c.field("graph_name", String.class);
         var cCoordinate = c.field("coordinate", String.class);
         var cTarget = c.field("target_type", String.class);
@@ -108,41 +121,50 @@ public final class Paths {
         var cSchema = c.field("target_schema", String.class);
         var cTable = c.field("target_table", String.class);
 
-        var p = GRAPHITRON_PATH;
-        dsl.insertInto(p)
-            .columns(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, p.KIND, p.ORIGIN, p.TOUCHED_AT)
-            .select(selectDistinct(cGraph, cCoordinate, cTarget, inline(JOIN), cOrigin,
-                    val(touchedAt, p.TOUCHED_AT))
-                .from(c))
-            .onConflict(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE)
-            .doUpdate()
-            .set(p.KIND, excluded(p.KIND))
-            .set(p.ORIGIN, excluded(p.ORIGIN))
-            .set(p.TOUCHED_AT, excluded(p.TOUCHED_AT))
-            .execute();
-
-        var j = GRAPHITRON_JOIN_PATH;
         var st = SQL_TABLE;
-        dsl.insertInto(j)
-            .columns(j.GRAPH_NAME, j.COORDINATE, j.TARGET_TYPE, j.KIND, j.TARGET_SOURCE_NAME,
-                j.TARGET_SCHEMA, j.TARGET_TABLE, j.TOUCHED_AT, j.TARGET_SOURCE_REF,
-                j.TARGET_SCHEMA_REF, j.TARGET_TABLE_REF)
-            .select(selectDistinct(cGraph, cCoordinate, cTarget, inline(JOIN), cSource, cSchema,
-                    cTable, val(touchedAt, j.TOUCHED_AT), st.SOURCE_NAME, st.TABLE_SCHEMA,
-                    st.TABLE_NAME)
+        RuleText.fill(dsl, GRAPHITRON_JOIN_PATH, JOIN_KEY, JOIN_STAGED,
+            selectDistinct(cGraph, cCoordinate, cTarget, inline(JOIN), cSource, cSchema, cTable,
+                    st.SOURCE_NAME, st.TABLE_SCHEMA, st.TABLE_NAME, cOrigin)
                 .from(c)
                 .leftJoin(st).on(st.SOURCE_NAME.eq(cSource), st.TABLE_SCHEMA.eq(cSchema),
-                    st.TABLE_NAME.eq(cTable)))
-            .onConflict(j.GRAPH_NAME, j.COORDINATE, j.TARGET_TYPE)
-            .doUpdate()
-            .set(j.TARGET_SOURCE_NAME, excluded(j.TARGET_SOURCE_NAME))
-            .set(j.TARGET_SCHEMA, excluded(j.TARGET_SCHEMA))
-            .set(j.TARGET_TABLE, excluded(j.TARGET_TABLE))
-            .set(j.TOUCHED_AT, excluded(j.TOUCHED_AT))
-            .set(j.TARGET_SOURCE_REF, excluded(j.TARGET_SOURCE_REF))
-            .set(j.TARGET_SCHEMA_REF, excluded(j.TARGET_SCHEMA_REF))
-            .set(j.TARGET_TABLE_REF, excluded(j.TARGET_TABLE_REF))
-            .execute();
+                    st.TABLE_NAME.eq(cTable)));
+        fillJoinPaths(dsl);
+        pruneJoinPaths(dsl, graph, depth, List.of(EMPTY, INFERRED));
+        mergeJoinPaths(dsl, graph);
+    }
+
+    /** Stages the paths of kind {@code JOIN} from the staged join paths, which carry each one's origin. */
+    static void fillJoinPaths(DSLContext dsl) {
+        var p = GRAPHITRON_PATH;
+        RuleText.fill(dsl, p, PATH_KEY, PATH_COLUMNS, select(at("j", p.GRAPH_NAME),
+                at("j", p.COORDINATE), at("j", p.TARGET_TYPE), at("j", p.KIND), at("j", p.ORIGIN))
+            .from(RuleText.staged(GRAPHITRON_JOIN_PATH).as("j")));
+    }
+
+    /**
+     * Prunes the join paths, then the paths, of the occurrences at {@code depth} whose origin is one
+     * of {@code origins} that their stages lack: the slice of the path its caller owns.
+     */
+    static void pruneJoinPaths(DSLContext dsl, String graph, int depth, List<String> origins) {
+        var j = GRAPHITRON_JOIN_PATH;
+        var jp = GRAPHITRON_PATH.as("jp");
+        RuleText.prune(dsl, j, JOIN_KEY, atDepth(j.GRAPH_NAME, j.COORDINATE, depth)
+            .and(exists(selectOne().from(jp).where(jp.GRAPH_NAME.eq(j.GRAPH_NAME), jp.COORDINATE.eq(j.COORDINATE),
+                jp.TARGET_TYPE.eq(j.TARGET_TYPE), jp.ORIGIN.in(origins)))), graph);
+        var p = GRAPHITRON_PATH;
+        RuleText.prune(dsl, p, PATH_IDENTITY, atDepth(p.GRAPH_NAME, p.COORDINATE, depth)
+            .and(p.KIND.eq(JOIN)).and(p.ORIGIN.in(origins)), graph);
+    }
+
+    /** Merges the staged paths, then the staged join paths, an origin updating in place. */
+    static void mergeJoinPaths(DSLContext dsl, String graph) {
+        RuleText.merge(dsl, GRAPHITRON_PATH, PATH_KEY, PATH_IDENTITY, PATH_COLUMNS, graph);
+        RuleText.merge(dsl, GRAPHITRON_JOIN_PATH, JOIN_KEY, JOIN_KEY, JOIN_COLUMNS, graph);
+    }
+
+    /** {@code column} of the stage table under {@code alias}, typed as the target's. */
+    static <T> Field<T> at(String alias, Field<T> column) {
+        return field(name(alias, column.getName()), column.getDataType());
     }
 
     /**

@@ -1,8 +1,8 @@
 -- Column key rule: the rows the occurrence-depths stage writes into graphitron_join_path_step_column_key.
 -- The primary or unique key whose columns are exactly a column step's columns on one of the two tables
--- it joins, for each step this reading took for an occurrence at the depth ?3: the target's where the
--- step's columns there are a key, else the source's; of a primary and a unique key on the same
--- columns the primary key, and of two unique keys the one first by name.
+-- it joins, for each step of an occurrence at the depth ?2: the target's where the step's columns
+-- there are a key, else the source's; of a primary and a unique key on the same columns the primary
+-- key, and of two unique keys the one first by name.
 WITH candidate AS (
   SELECT s.graph_name, s.coordinate, s.target_type, s.position,
          k.source_name AS key_source_name, k.table_schema AS key_schema, k.table_name AS key_table,
@@ -12,13 +12,13 @@ WITH candidate AS (
          CASE WHEN k.constraint_type = 'PRIMARY KEY' THEN 0 ELSE 1 END AS key_rank
     FROM graphitron_join_path_step s
     JOIN graphitron_occurrence d
-      ON d.graph_name = s.graph_name AND d.coordinate = s.coordinate AND d.depth = ?3
+      ON d.graph_name = s.graph_name AND d.coordinate = s.coordinate AND d.depth = ?2
     JOIN sql_constraint k
       ON k.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
      AND ((k.source_name = s.to_source_name AND k.table_schema = s.to_schema AND k.table_name = s.to_table)
           OR (k.source_name = s.from_source_name AND k.table_schema = s.from_schema
               AND k.table_name = s.from_table))
-   WHERE s.graph_name = ?1 AND s.touched_at = ?2
+   WHERE s.graph_name = ?1
      AND EXISTS (SELECT 1 FROM graphitron_join_path_step_column sc
                   WHERE sc.graph_name = s.graph_name AND sc.coordinate = s.coordinate
                     AND sc.target_type = s.target_type AND sc.position = s.position)
@@ -46,7 +46,6 @@ WITH candidate AS (
 )
 SELECT c.graph_name, c.coordinate, c.target_type, c.position,
        c.key_source_name, c.key_schema, c.key_table, c.key_constraint,
-       CAST(?2 AS TIMESTAMP) AS touched_at,
        c.key_source_name AS key_source_ref, c.key_schema AS key_schema_ref, c.key_table AS key_table_ref,
        c.key_constraint AS key_constraint_ref
   FROM candidate c

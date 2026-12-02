@@ -8484,7 +8484,7 @@ COMMENT ON COLUMN graphitron_path_need_table.landing_schema_ref IS 'the schema h
 COMMENT ON COLUMN graphitron_path_need_table.landing_table_ref IS 'the name half of the landing table''s key, equal to landing_table while the table stands';
 COMMENT ON COLUMN graphitron_path_need_table.reached_source_name IS 'the catalog partition of the table the need reaches, null with reached_table';
 COMMENT ON COLUMN graphitron_path_need_table.reached_schema IS 'the SQL schema of the table the need reaches, null with reached_table';
-COMMENT ON COLUMN graphitron_path_need_table.reached_table IS 'the table the need reaches: the one its join path reaches, else the one it lands on where no join path meets it, and null where neither says. Written by the occurrence-depths stage once the depth''s paths and steps are written and swept, so Film.languageName, landing on no table, reaches language by its written path';
+COMMENT ON COLUMN graphitron_path_need_table.reached_table IS 'the table the need reaches: the one its join path reaches, else the one it lands on where no join path meets it, and null where neither says. Written by the occurrence-depths stage once the depth''s paths and steps are staged, so Film.languageName, landing on no table, reaches language by its written path';
 COMMENT ON COLUMN graphitron_path_need_table.reached_node_type_name IS 'the node the need reaches: its target type where that is a node, else the one node over reached_table, and null where neither is. Stated where no table is reached too, the target type alone deciding there, so a node id rule comparing the nodes a slot''s needs reach reads one column';
 
 CREATE TABLE graphitron_path_need_object (
@@ -8522,7 +8522,6 @@ CREATE TABLE graphitron_path (
   target_type VARCHAR   NOT NULL,
   kind        VARCHAR   NOT NULL,
   origin      VARCHAR   NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type),
   -- What each subtype references, so a subtype row can only hang under a path of its own kind.
   UNIQUE (graph_name, coordinate, target_type, kind),
@@ -8537,7 +8536,6 @@ COMMENT ON COLUMN graphitron_path.coordinate IS 'the occurrence whose need the p
 COMMENT ON COLUMN graphitron_path.target_type IS 'the type the need reaches; with the two columns before it, the need''s key, so a path is one-to-one with the need it meets and goes with it';
 COMMENT ON COLUMN graphitron_path.kind IS 'JOIN, joins from a table source, graphitron_join_path; or ACCESSOR, accessor calls from an object source, graphitron_accessor_path. Carried into each subtype''s key so a subtype of the other kind cannot be written';
 COMMENT ON COLUMN graphitron_path.origin IS 'where the path came from: WRITTEN at the claim of the element the occurrence is of; INHERITED from an interface''s field, one row per implementation; INFERRED, a path whose steps ride inferred keys; or EMPTY, ending where it starts, its own origin so an empty path is never read as a failed inference';
-COMMENT ON COLUMN graphitron_path.touched_at IS 'when the reading that last stated this path ran: the mark the sweep reads';
 
 CREATE TABLE graphitron_join_path (
   graph_name         VARCHAR   NOT NULL,
@@ -8547,7 +8545,6 @@ CREATE TABLE graphitron_join_path (
   target_source_name VARCHAR   NOT NULL,
   target_schema      VARCHAR   NOT NULL,
   target_table       VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   target_source_ref  VARCHAR,
   target_schema_ref  VARCHAR,
   target_table_ref   VARCHAR,
@@ -8555,7 +8552,7 @@ CREATE TABLE graphitron_join_path (
   FOREIGN KEY (graph_name, coordinate, target_type, kind)
     REFERENCES graphitron_path (graph_name, coordinate, target_type, kind) ON DELETE CASCADE,
   -- The table reached, through the row's own copy of its key: a key to what an anchor was built from
-  -- does not cascade, and the sweep removes the row the reading no longer finds.
+  -- does not cascade, and the prune removes the row the reading no longer states.
   FOREIGN KEY (target_source_ref, target_schema_ref, target_table_ref)
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE SET NULL,
   CHECK (target_source_ref IS NULL OR target_source_ref = target_source_name),
@@ -8571,7 +8568,6 @@ COMMENT ON COLUMN graphitron_join_path.kind IS 'always JOIN, pinned so the forei
 COMMENT ON COLUMN graphitron_join_path.target_source_name IS 'the catalog partition of the table the path reaches';
 COMMENT ON COLUMN graphitron_join_path.target_schema IS 'the SQL schema of the table the path reaches';
 COMMENT ON COLUMN graphitron_join_path.target_table IS 'the table the path reaches, never null: its last step''s destination, or its start where it is empty';
-COMMENT ON COLUMN graphitron_join_path.touched_at IS 'when the reading that last stated this path ran: the mark the sweep reads';
 COMMENT ON COLUMN graphitron_join_path.target_source_ref IS 'the catalog half of the reached table''s sql_table key, nullable so the table''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path.target_schema_ref IS 'the schema half of the reached table''s key, equal to target_schema while the table stands';
 COMMENT ON COLUMN graphitron_join_path.target_table_ref IS 'the name half of the reached table''s key, equal to target_table while the table stands';
@@ -8582,7 +8578,6 @@ CREATE TABLE graphitron_join_path_claimed (
   target_type           VARCHAR   NOT NULL,
   claim_coordinate      VARCHAR   NOT NULL,
   claim_target_type     VARCHAR   NOT NULL,
-  touched_at            TIMESTAMP NOT NULL,
   claim_graph_ref       VARCHAR,
   claim_coordinate_ref  VARCHAR,
   claim_target_type_ref VARCHAR,
@@ -8590,7 +8585,7 @@ CREATE TABLE graphitron_join_path_claimed (
   FOREIGN KEY (graph_name, coordinate, target_type)
     REFERENCES graphitron_join_path (graph_name, coordinate, target_type) ON DELETE CASCADE,
   -- The claim, through the row's own copy of its key: a swept claim sets the reference null, and the
-  -- sweep removes the row the reading no longer finds.
+  -- prune removes the row the reading no longer states.
   FOREIGN KEY (claim_graph_ref, claim_coordinate_ref, claim_target_type_ref)
     REFERENCES graphitron_join_path_claim (graph_name, element_coordinate, target_type)
     ON DELETE SET NULL,
@@ -8604,7 +8599,6 @@ COMMENT ON COLUMN graphitron_join_path_claimed.coordinate IS 'the occurrence who
 COMMENT ON COLUMN graphitron_join_path_claimed.target_type IS 'the type the need reaches; with the two columns before it, the join path''s key';
 COMMENT ON COLUMN graphitron_join_path_claimed.claim_coordinate IS 'the declared element of the claim the path follows, which may lie in another file';
 COMMENT ON COLUMN graphitron_join_path_claimed.claim_target_type IS 'the target type of the claim the path follows; with claim_coordinate, graphitron_join_path_claim''s key';
-COMMENT ON COLUMN graphitron_join_path_claimed.touched_at IS 'when the reading that last stated this path ran: the mark the sweep reads';
 COMMENT ON COLUMN graphitron_join_path_claimed.claim_graph_ref IS 'the graph half of the claim''s key, nullable so the claim''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_claimed.claim_coordinate_ref IS 'the element half of the claim''s key, equal to claim_coordinate while the claim stands';
 COMMENT ON COLUMN graphitron_join_path_claimed.claim_target_type_ref IS 'the type half of the claim''s key, equal to claim_target_type while the claim stands';
@@ -8615,7 +8609,6 @@ CREATE TABLE graphitron_accessor_path (
   target_type             VARCHAR   NOT NULL,
   kind                    VARCHAR   NOT NULL,
   target_class_name       VARCHAR   NOT NULL,
-  touched_at              TIMESTAMP NOT NULL,
   target_class_source_ref VARCHAR,
   target_class_name_ref   VARCHAR,
   PRIMARY KEY (graph_name, coordinate, target_type),
@@ -8634,7 +8627,6 @@ COMMENT ON COLUMN graphitron_accessor_path.coordinate IS 'the occurrence whose n
 COMMENT ON COLUMN graphitron_accessor_path.target_type IS 'the type the need reaches; with the two columns before it, the path''s key';
 COMMENT ON COLUMN graphitron_accessor_path.kind IS 'always ACCESSOR, pinned so the foreign key holds the row to a path of kind ACCESSOR';
 COMMENT ON COLUMN graphitron_accessor_path.target_class_name IS 'the class the path reaches, its last accessor''s result, or its start where it is empty';
-COMMENT ON COLUMN graphitron_accessor_path.touched_at IS 'when the reading that last stated this path ran: the mark the sweep reads';
 COMMENT ON COLUMN graphitron_accessor_path.target_class_source_ref IS 'the classpath entry half of the class''s code_class key, nullable so the class''s removal sets the reference null rather than cascading; null where none of the graph''s entries declares the class';
 COMMENT ON COLUMN graphitron_accessor_path.target_class_name_ref IS 'the name half of the class''s key, equal to target_class_name while the class stands';
 
@@ -8647,7 +8639,6 @@ CREATE TABLE graphitron_accessor_path_step (
   slot_class_name  VARCHAR   NOT NULL,
   slot_method_name VARCHAR   NOT NULL,
   slot_descriptor  VARCHAR   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type, position),
   FOREIGN KEY (graph_name, coordinate, target_type)
     REFERENCES graphitron_accessor_path (graph_name, coordinate, target_type) ON DELETE CASCADE,
@@ -8664,7 +8655,6 @@ COMMENT ON COLUMN graphitron_accessor_path_step.slot_source_name IS 'the classpa
 COMMENT ON COLUMN graphitron_accessor_path_step.slot_class_name IS 'the class the member is read on';
 COMMENT ON COLUMN graphitron_accessor_path_step.slot_method_name IS 'the method that reads the member';
 COMMENT ON COLUMN graphitron_accessor_path_step.slot_descriptor IS 'the method''s descriptor; with the three before it, the code_read_slot row';
-COMMENT ON COLUMN graphitron_accessor_path_step.touched_at IS 'when the reading that last stated this step ran; a step a reading no longer takes goes with its path or by the sweep';
 
 CREATE TABLE graphitron_join_path_step (
   graph_name       VARCHAR   NOT NULL,
@@ -8679,7 +8669,6 @@ CREATE TABLE graphitron_join_path_step (
   to_table         VARCHAR   NOT NULL,
   element_place    INT,
   as_name          VARCHAR,
-  touched_at       TIMESTAMP NOT NULL,
   from_source_ref  VARCHAR,
   from_schema_ref  VARCHAR,
   from_table_ref   VARCHAR,
@@ -8692,7 +8681,7 @@ CREATE TABLE graphitron_join_path_step (
   FOREIGN KEY (graph_name, coordinate, target_type)
     REFERENCES graphitron_path_need (graph_name, coordinate, target_type) ON DELETE CASCADE,
   -- The two tables, each through the step's own copy of its key: a key to what an anchor was built
-  -- from does not cascade, and the sweep removes the step the reading no longer takes.
+  -- from does not cascade, and the prune removes the step the reading no longer takes.
   FOREIGN KEY (from_source_ref, from_schema_ref, from_table_ref)
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE SET NULL,
   FOREIGN KEY (to_source_ref, to_schema_ref, to_table_ref)
@@ -8719,7 +8708,6 @@ COMMENT ON COLUMN graphitron_join_path_step.to_schema IS 'the SQL schema of the 
 COMMENT ON COLUMN graphitron_join_path_step.to_table IS 'the table the step reaches, where the next step leaves from';
 COMMENT ON COLUMN graphitron_join_path_step.element_place IS 'the place of the element the step resolved in the written list of the claim its path follows, as graphitron_ast_path_entry numbers it; NULL for an inferred step and for the step a @routine takes to its @table';
 COMMENT ON COLUMN graphitron_join_path_step.as_name IS 'the as: name the element carries, which an argument or input field names to start on this step; NULL where none is written';
-COMMENT ON COLUMN graphitron_join_path_step.touched_at IS 'when the reading that last took this step ran: the mark the sweep reads, so a step a reading no longer takes goes with its children';
 COMMENT ON COLUMN graphitron_join_path_step.from_source_ref IS 'the catalog half of the departed table''s sql_table key, nullable so the table''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_step.from_schema_ref IS 'the schema half of the departed table''s key, equal to from_schema while the table stands';
 COMMENT ON COLUMN graphitron_join_path_step.from_table_ref IS 'the name half of the departed table''s key, equal to from_table while the table stands';
@@ -8741,7 +8729,6 @@ CREATE TABLE graphitron_join_path_step_column (
   to_schema        VARCHAR   NOT NULL,
   to_table         VARCHAR   NOT NULL,
   to_column        VARCHAR   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   from_source_ref  VARCHAR,
   from_schema_ref  VARCHAR,
   from_table_ref   VARCHAR,
@@ -8783,7 +8770,6 @@ COMMENT ON COLUMN graphitron_join_path_step_column.to_source_name IS 'the catalo
 COMMENT ON COLUMN graphitron_join_path_step_column.to_schema IS 'the SQL schema of the step''s to_table';
 COMMENT ON COLUMN graphitron_join_path_step_column.to_table IS 'the step''s to_table';
 COMMENT ON COLUMN graphitron_join_path_step_column.to_column IS 'the column on the side the step reaches, equal to from_column in the join';
-COMMENT ON COLUMN graphitron_join_path_step_column.touched_at IS 'when the reading that last took the step ran, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_column.from_source_ref IS 'the catalog half of the departing column''s sql_column key, nullable so the column''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_step_column.from_schema_ref IS 'the schema half of the departing column''s key, equal to from_schema while the column stands';
 COMMENT ON COLUMN graphitron_join_path_step_column.from_table_ref IS 'the table half of the departing column''s key, equal to from_table while the column stands';
@@ -8802,7 +8788,6 @@ CREATE TABLE graphitron_join_path_step_key (
   constraint_schema      VARCHAR   NOT NULL,
   constraint_table       VARCHAR   NOT NULL,
   constraint_name        VARCHAR   NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   constraint_source_ref  VARCHAR,
   constraint_schema_ref  VARCHAR,
   constraint_table_ref   VARCHAR,
@@ -8830,7 +8815,6 @@ COMMENT ON COLUMN graphitron_join_path_step_key.constraint_source_name IS 'the c
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_schema IS 'the SQL schema of the table holding the key';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_table IS 'the table holding the key, the referencing side, whichever way the step rode it';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_name IS 'the key''s SQL name, with the three columns before it sql_referential_constraint''s key';
-COMMENT ON COLUMN graphitron_join_path_step_key.touched_at IS 'when the reading that last took the step ran, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_source_ref IS 'the catalog half of the key''s sql_referential_constraint key, nullable so the key''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_schema_ref IS 'the schema half of that key, equal to constraint_schema while the key stands';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_table_ref IS 'the table half of that key, equal to constraint_table while the key stands';
@@ -8845,7 +8829,6 @@ CREATE TABLE graphitron_join_path_step_inferred_key (
   constraint_schema      VARCHAR   NOT NULL,
   constraint_table       VARCHAR   NOT NULL,
   constraint_name        VARCHAR   NOT NULL,
-  touched_at             TIMESTAMP NOT NULL,
   constraint_source_ref  VARCHAR,
   constraint_schema_ref  VARCHAR,
   constraint_table_ref   VARCHAR,
@@ -8873,7 +8856,6 @@ COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_source_name 
 COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_schema IS 'the SQL schema of the table holding the key';
 COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_table IS 'the table holding the key, the referencing side, whichever way the step rode it';
 COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_name IS 'the key''s SQL name, with the three columns before it sql_referential_constraint''s key';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.touched_at IS 'when the reading that last took the step ran, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_source_ref IS 'the catalog half of the key''s sql_referential_constraint key, nullable so the key''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_schema_ref IS 'the schema half of that key, equal to constraint_schema while the key stands';
 COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_table_ref IS 'the table half of that key, equal to constraint_table while the key stands';
@@ -8887,7 +8869,6 @@ CREATE TABLE graphitron_join_path_step_primary_key (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   table_source_ref  VARCHAR,
   table_schema_ref  VARCHAR,
   table_name_ref    VARCHAR,
@@ -8910,7 +8891,6 @@ COMMENT ON COLUMN graphitron_join_path_step_primary_key.position IS 'the step''s
 COMMENT ON COLUMN graphitron_join_path_step_primary_key.table_source_name IS 'the catalog partition of the table whose primary key the step rode';
 COMMENT ON COLUMN graphitron_join_path_step_primary_key.table_schema IS 'the SQL schema of that table';
 COMMENT ON COLUMN graphitron_join_path_step_primary_key.table_name IS 'the table whose primary key the step rode, with the two columns before it sql_primary_key''s key';
-COMMENT ON COLUMN graphitron_join_path_step_primary_key.touched_at IS 'when the reading that last took the step ran, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_primary_key.table_source_ref IS 'the catalog half of the primary key''s sql_primary_key key, nullable so the key''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_step_primary_key.table_schema_ref IS 'the schema half of that key, equal to table_schema while the key stands';
 COMMENT ON COLUMN graphitron_join_path_step_primary_key.table_name_ref IS 'the table half of that key, equal to table_name while the key stands';
@@ -8923,7 +8903,6 @@ CREATE TABLE graphitron_join_path_step_matched_key (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   table_source_ref  VARCHAR,
   table_schema_ref  VARCHAR,
   table_name_ref    VARCHAR,
@@ -8946,7 +8925,6 @@ COMMENT ON COLUMN graphitron_join_path_step_matched_key.position IS 'the step''s
 COMMENT ON COLUMN graphitron_join_path_step_matched_key.table_source_name IS 'the catalog partition of the table the step reaches, whose primary key it rode';
 COMMENT ON COLUMN graphitron_join_path_step_matched_key.table_schema IS 'the SQL schema of that table';
 COMMENT ON COLUMN graphitron_join_path_step_matched_key.table_name IS 'the table the step reaches, with the two columns before it sql_primary_key''s key; each of its primary-key columns is matched by name to a column of the derived table, the pairs being graphitron_join_path_step_column''s';
-COMMENT ON COLUMN graphitron_join_path_step_matched_key.touched_at IS 'when the reading that last took the step ran, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_matched_key.table_source_ref IS 'the catalog half of the primary key''s sql_primary_key key, nullable so the key''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_step_matched_key.table_schema_ref IS 'the schema half of that key, equal to table_schema while the key stands';
 COMMENT ON COLUMN graphitron_join_path_step_matched_key.table_name_ref IS 'the table half of that key, equal to table_name while the key stands';
@@ -8957,7 +8935,6 @@ CREATE TABLE graphitron_join_path_step_to_one (
   target_type VARCHAR   NOT NULL,
   position    INT       NOT NULL,
   to_one      BOOLEAN   NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type, position),
   FOREIGN KEY (graph_name, coordinate, target_type, position)
     REFERENCES graphitron_join_path_step (graph_name, coordinate, target_type, position)
@@ -8969,7 +8946,6 @@ COMMENT ON COLUMN graphitron_join_path_step_to_one.coordinate IS 'the occurrence
 COMMENT ON COLUMN graphitron_join_path_step_to_one.target_type IS 'the need''s target type, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_to_one.position IS 'the step''s position; with the columns before it, the step';
 COMMENT ON COLUMN graphitron_join_path_step_to_one.to_one IS 'TRUE where a row the step leaves meets at most one row of its to_table: for a step riding a foreign key, written or inferred, sql_referential_constraint_reach''s answer for that key ridden the way the step rode it; for a step joining a table-valued function''s result to a table by name-matched columns, TRUE arriving at the table, whose whole primary key they match, and FALSE arriving at the function''s result';
-COMMENT ON COLUMN graphitron_join_path_step_to_one.touched_at IS 'when the reading that last took the step ran, as on the step';
 
 CREATE TABLE graphitron_join_path_step_column_key (
   graph_name         VARCHAR   NOT NULL,
@@ -8980,7 +8956,6 @@ CREATE TABLE graphitron_join_path_step_column_key (
   key_schema         VARCHAR   NOT NULL,
   key_table          VARCHAR   NOT NULL,
   key_constraint     VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   key_source_ref     VARCHAR,
   key_schema_ref     VARCHAR,
   key_table_ref      VARCHAR,
@@ -9006,7 +8981,6 @@ COMMENT ON COLUMN graphitron_join_path_step_column_key.key_source_name IS 'the c
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_table IS 'the table holding the key';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_constraint IS 'the primary or unique key whose columns are exactly the step''s on that table: the arrival''s where both tables have one, a primary key before a unique key on the same columns, and of two unique keys the first by name';
-COMMENT ON COLUMN graphitron_join_path_step_column_key.touched_at IS 'when the reading that last took the step ran, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_source_ref IS 'key_source_name while the key stands in the catalog, NULL once it is gone';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_schema_ref IS 'key_schema while the key stands in the catalog, NULL once it is gone';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_table_ref IS 'key_table while the key stands in the catalog, NULL once it is gone';
@@ -9021,7 +8995,6 @@ CREATE TABLE graphitron_join_path_step_method (
   method_class_name  VARCHAR   NOT NULL,
   method_name        VARCHAR   NOT NULL,
   method_descriptor  VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   method_source_ref     VARCHAR,
   method_class_ref      VARCHAR,
   method_name_ref       VARCHAR,
@@ -9050,7 +9023,6 @@ COMMENT ON COLUMN graphitron_join_path_step_method.method_source_name IS 'the cl
 COMMENT ON COLUMN graphitron_join_path_step_method.method_class_name IS 'the class declaring the method';
 COMMENT ON COLUMN graphitron_join_path_step_method.method_name IS 'the method';
 COMMENT ON COLUMN graphitron_join_path_step_method.method_descriptor IS 'the method''s descriptor; with the three columns before it, code_condition_method''s key';
-COMMENT ON COLUMN graphitron_join_path_step_method.touched_at IS 'when the reading that last took the step ran, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_method.method_source_ref IS 'the classpath entry half of the method''s code_condition_method key, nullable so the method''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_step_method.method_class_ref IS 'the class half of that key, equal to method_class_name while the method stands';
 COMMENT ON COLUMN graphitron_join_path_step_method.method_name_ref IS 'the name half of that key, equal to method_name while the method stands';
@@ -9064,7 +9036,6 @@ CREATE TABLE graphitron_join_path_step_routine (
   routine_source_name VARCHAR   NOT NULL,
   table_schema        VARCHAR   NOT NULL,
   routine_name        VARCHAR   NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   routine_source_ref  VARCHAR,
   routine_schema_ref  VARCHAR,
   routine_name_ref    VARCHAR,
@@ -9087,7 +9058,6 @@ COMMENT ON COLUMN graphitron_join_path_step_routine.position IS 'the step''s pos
 COMMENT ON COLUMN graphitron_join_path_step_routine.routine_source_name IS 'the routine''s catalog partition';
 COMMENT ON COLUMN graphitron_join_path_step_routine.table_schema IS 'the routine''s SQL schema';
 COMMENT ON COLUMN graphitron_join_path_step_routine.routine_name IS 'the routine''s SQL name, with the two columns before it sql_routine''s key; its result is the table the step lands on';
-COMMENT ON COLUMN graphitron_join_path_step_routine.touched_at IS 'when the reading that last took the step ran, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_routine.routine_source_ref IS 'the catalog half of the routine''s sql_routine key, nullable so the routine''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_step_routine.routine_schema_ref IS 'the schema half of that key, equal to table_schema while the routine stands';
 COMMENT ON COLUMN graphitron_join_path_step_routine.routine_name_ref IS 'the name half of that key, equal to routine_name while the routine stands';
@@ -9100,7 +9070,6 @@ CREATE TABLE graphitron_join_path_step_parameter (
   parameter_position INT       NOT NULL,
   parameter_name     VARCHAR   NOT NULL,
   kind               VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type, position, parameter_position),
   -- What each subtype references, so a subtype row can only hang under a parameter of its own kind.
   UNIQUE (graph_name, coordinate, target_type, position, parameter_position, kind),
@@ -9119,7 +9088,6 @@ COMMENT ON COLUMN graphitron_join_path_step_parameter.position IS 'the routine s
 COMMENT ON COLUMN graphitron_join_path_step_parameter.parameter_position IS 'the parameter''s position in the routine''s call, as sql_routine_parameter numbers it';
 COMMENT ON COLUMN graphitron_join_path_step_parameter.parameter_name IS 'the parameter''s name in the generated call, the name a mapping writes';
 COMMENT ON COLUMN graphitron_join_path_step_parameter.kind IS 'COLUMN where a column of the table the step departs binds it, graphitron_join_path_step_parameter_column, or ARGUMENT where an argument or input field does, graphitron_join_path_step_parameter_argument';
-COMMENT ON COLUMN graphitron_join_path_step_parameter.touched_at IS 'when the reading that last took the step ran, as on the step';
 
 CREATE TABLE graphitron_join_path_step_parameter_column (
   graph_name         VARCHAR   NOT NULL,
@@ -9132,7 +9100,6 @@ CREATE TABLE graphitron_join_path_step_parameter_column (
   from_schema        VARCHAR   NOT NULL,
   from_table         VARCHAR   NOT NULL,
   from_column        VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   from_source_ref    VARCHAR,
   from_schema_ref    VARCHAR,
   from_table_ref     VARCHAR,
@@ -9161,7 +9128,6 @@ COMMENT ON COLUMN graphitron_join_path_step_parameter_column.from_source_name IS
 COMMENT ON COLUMN graphitron_join_path_step_parameter_column.from_schema IS 'that table''s SQL schema';
 COMMENT ON COLUMN graphitron_join_path_step_parameter_column.from_table IS 'the table the step departs';
 COMMENT ON COLUMN graphitron_join_path_step_parameter_column.from_column IS 'the column, so the call is made once per row of that table';
-COMMENT ON COLUMN graphitron_join_path_step_parameter_column.touched_at IS 'the reading that last wrote this row; swept with the step family';
 COMMENT ON COLUMN graphitron_join_path_step_parameter_column.from_source_ref IS 'the catalog half of the column''s sql_column key, nullable so the column''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_join_path_step_parameter_column.from_schema_ref IS 'the schema half of that key, equal to from_schema while the column stands';
 COMMENT ON COLUMN graphitron_join_path_step_parameter_column.from_table_ref IS 'the table half of that key, equal to from_table while the column stands';
@@ -9175,7 +9141,6 @@ CREATE TABLE graphitron_join_path_step_parameter_argument (
   parameter_position  INT       NOT NULL,
   kind                VARCHAR   NOT NULL,
   argument_coordinate VARCHAR   NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type, position, parameter_position),
   FOREIGN KEY (graph_name, coordinate, target_type, position, parameter_position, kind)
     REFERENCES graphitron_join_path_step_parameter (graph_name, coordinate, target_type, position, parameter_position, kind)
@@ -9193,7 +9158,6 @@ COMMENT ON COLUMN graphitron_join_path_step_parameter_argument.position IS 'the 
 COMMENT ON COLUMN graphitron_join_path_step_parameter_argument.parameter_position IS 'the parameter''s position in the routine''s call; with the four columns before it, the step parameter';
 COMMENT ON COLUMN graphitron_join_path_step_parameter_argument.kind IS 'ARGUMENT, pinned so the foreign key holds the row to a step parameter of that kind';
 COMMENT ON COLUMN graphitron_join_path_step_parameter_argument.argument_coordinate IS 'the argument or input-field occurrence under the field occurrence it reads: the one its argMapping entry lands on, or the argument of the parameter''s own name where nothing was written for it';
-COMMENT ON COLUMN graphitron_join_path_step_parameter_argument.touched_at IS 'the reading that last wrote this row; swept with the step family';
 
 -- The written argMapping pair a routine step's argument parameter takes its value through, as a call
 -- fill's is graphitron_occurrence_call_parameter_pair: the step parameter, the pair and the pair's
@@ -9210,7 +9174,6 @@ CREATE TABLE graphitron_join_path_step_parameter_pair (
   owner              VARCHAR   NOT NULL,
   target_kind        VARCHAR   NOT NULL,
   target_name        VARCHAR   NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type, position, parameter_position),
   -- The step parameter it is the provenance of, by the parameter's own key.
   FOREIGN KEY (graph_name, coordinate, target_type, position, parameter_position)
@@ -9235,7 +9198,6 @@ COMMENT ON COLUMN graphitron_join_path_step_parameter_pair.ordinal IS 'the @rout
 COMMENT ON COLUMN graphitron_join_path_step_parameter_pair.owner IS 'the mapping''s owner within the application, as the pair states it';
 COMMENT ON COLUMN graphitron_join_path_step_parameter_pair.target_kind IS 'how the pair names the parameter, as the pair states it';
 COMMENT ON COLUMN graphitron_join_path_step_parameter_pair.target_name IS 'the parameter the pair names';
-COMMENT ON COLUMN graphitron_join_path_step_parameter_pair.touched_at IS 'the reading that last wrote this row; swept with the step parameter';
 
 CREATE TABLE graphitron_join_path_stop (
   graph_name    VARCHAR   NOT NULL,
@@ -9244,7 +9206,6 @@ CREATE TABLE graphitron_join_path_stop (
   position      INT       NOT NULL,
   element_place INT,
   moves         INT       NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, target_type),
   FOREIGN KEY (graph_name, coordinate, target_type)
     REFERENCES graphitron_path_need (graph_name, coordinate, target_type) ON DELETE CASCADE,
@@ -9259,7 +9220,6 @@ COMMENT ON COLUMN graphitron_join_path_stop.target_type IS 'the type the need re
 COMMENT ON COLUMN graphitron_join_path_stop.position IS 'the position at which the path could not take its next step: the first position with no row in graphitron_join_path_step for this need, the steps before it being the ones taken';
 COMMENT ON COLUMN graphitron_join_path_stop.element_place IS 'the place of the written element there in the list of the claim the path follows, as graphitron_ast_path_entry numbers it, which is where a defect about the stop is reported; NULL where no element was written, as for an inferred step';
 COMMENT ON COLUMN graphitron_join_path_stop.moves IS 'how many moves were found from where the path stood: none, where nothing leads on, or several, where more than one way does; never one, one being a step';
-COMMENT ON COLUMN graphitron_join_path_stop.touched_at IS 'when the reading that last stopped here ran: the mark the sweep reads';
 
 
 CREATE TABLE code_delivery_container (
@@ -16702,7 +16662,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_path_need_table', 'path-need', 'graphitron',
    'One type an occurrence with a table source must reach: one row per occurrence and target type, with the source table it starts on and the table it lands on.',
    'For example Query.search(languageId:), an argument of a field returning a union of Film and Language, needs Film from film and Language from language, and Film.languageName, a scalar that writes a path, needs String from film with its landing not yet known.',
-   'What an occurrence must reach is decided by its target types, each expanded to its members with a table, before any path is looked for, so a need no path meets is a defect at its claim rather than a row a reader fails to find. Keyed by the occurrence''s nested coordinate and the target type, as a claim by its element and target type, so a fork is a target of its own. Only an occurrence with a table source has needs, its start one of its source table rows, and an argument or input field copies its parent''s. The start, the target type and the landing are referenced through copies of their keys their removal sets null, so the prune, not a cascade, removes a need the reading no longer states. The table and node a need reaches are attributes the same stage adds once the depth''s paths are written and swept, the join path''s table where one meets the need and the landing where none does, so the node id rules read one row rather than each joining the join path and the nodes again.'),
+   'What an occurrence must reach is decided by its target types, each expanded to its members with a table, before any path is looked for, so a need no path meets is a defect at its claim rather than a row a reader fails to find. Keyed by the occurrence''s nested coordinate and the target type, as a claim by its element and target type, so a fork is a target of its own. Only an occurrence with a table source has needs, its start one of its source table rows, and an argument or input field copies its parent''s. The start, the target type and the landing are referenced through copies of their keys their removal sets null, so the prune, not a cascade, removes a need the reading no longer states. The table and node a need reaches are attributes the same stage adds once the depth''s paths are staged, the join path''s table where one meets the need and the landing where none does, so the node id rules read one row rather than each joining the join path and the nodes again.'),
   ('graphitron_path', 'path-need', 'graphitron',
    'How one need is met: one row per need a path meets, with its kind and where it came from.',
    'For example Staff.homeAddress, inherited from Person.homeAddress, meets its need for Address by a JOIN path of origin INHERITED, and Film.title by an EMPTY one ending where it starts.',
@@ -16718,7 +16678,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_join_path', 'path-need', 'graphitron',
    'The table a join path reaches: one row per path of kind JOIN.',
    'For example Customer.address reaches address, and Film.title, an empty path, reaches film, where it starts.',
-   'The table side of a path: what a join path reaches, never null, its start where it is empty. The table is referenced through a copy of its key its removal sets null, so the sweep, not a cascade, removes a path the reading no longer finds.'),
+   'The table side of a path: what a join path reaches, never null, its start where it is empty. The table is referenced through a copy of its key its removal sets null, so the prune, not a cascade, removes a path the reading no longer states.'),
   ('graphitron_join_path_claimed', 'path-need', 'graphitron',
    'The claim a written or inherited join path follows: one row per join path of origin WRITTEN or INHERITED, the origin being the supertype''s and so out of reach of a check here.',
    'For example Staff.homeAddress, inherited from Person.homeAddress, follows the claim (Person.homeAddress, Address), which lies in another file.',
@@ -16726,7 +16686,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_accessor_path', 'path-need', 'graphitron',
    'The class an accessor path reaches: one row per path of kind ACCESSOR.',
    'For example Query.filmBlurbHolder.blurb, read off a FilmBlurbHolder, reaches FilmBlurb by its blurb() accessor.',
-   'The object side of a path: what an accessor path reaches, written by field names and @field(name:). Declared beside the join path so the supertype''s kind has both its subtypes; its steps come when value objects are bound.'),
+   'The object side of a path: what an accessor path reaches, written by field names and @field(name:). Declared beside the join path so the supertype''s kind has both its subtypes; its member calls are graphitron_accessor_path_step''s.'),
   ('graphitron_path_need_object', 'path-need', 'graphitron',
    'One type an occurrence with an object source must reach: one row per occurrence and target type, with the class it starts on.',
    'For example Query.filmBlurbHolder.blurb, read off the FilmBlurbHolder its parent''s service hands back, needs FilmBlurb from FilmBlurbHolder.',

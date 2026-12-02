@@ -1,10 +1,11 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Select;
 
-import java.time.LocalDateTime;
+import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
@@ -16,9 +17,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_OBJECT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
+import static no.sikt.graphitron.model.derive.OccurrenceProducers.atDepth;
+import static no.sikt.graphitron.model.derive.Paths.at;
 import static org.jooq.impl.DSL.castNull;
 import static org.jooq.impl.DSL.coalesce;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
@@ -27,7 +29,6 @@ import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectCount;
 import static org.jooq.impl.DSL.selectDistinct;
 import static org.jooq.impl.DSL.selectOne;
-import static org.jooq.impl.DSL.val;
 
 /**
  * The writer of the accessor paths: how each need that starts on an object is met, by the members it
@@ -39,8 +40,10 @@ import static org.jooq.impl.DSL.val;
  * path calls it, origin {@code INFERRED}, reaching the class it delivers. Or it finds none and the
  * field's type is backed by the start class, and the object passes through, origin {@code EMPTY},
  * reaching its start. A producer taking its keys through a member, its one candidate in
- * {@link OccurrenceLifts}, lifts onto a table there and its need has no accessor path. Marked here and swept by {@link Paths}, whose
- * sweep takes every inferred and empty path a reading did not mark, the subtypes going with them.
+ * {@link OccurrenceLifts}, lifts onto a table there and its need has no accessor path. Staged a
+ * depth at a time, the steps and the accessor path filled, the path of kind {@code ACCESSOR} derived
+ * from the staged accessor path, whose stage carries its origin besides, the three pruned of the
+ * depth's rows of that kind leaf to root and merged root to leaf.
  */
 public final class AccessorPaths {
 
@@ -50,8 +53,30 @@ public final class AccessorPaths {
     private static final String INFERRED = "INFERRED";
     private static final String EMPTY = "EMPTY";
 
+    /** The accessor path's columns and key, and its stage's columns, which carry the path's origin last. */
+    private static final List<Field<?>> ACCESSOR_COLUMNS = List.of(GRAPHITRON_ACCESSOR_PATH.GRAPH_NAME,
+        GRAPHITRON_ACCESSOR_PATH.COORDINATE, GRAPHITRON_ACCESSOR_PATH.TARGET_TYPE, GRAPHITRON_ACCESSOR_PATH.KIND,
+        GRAPHITRON_ACCESSOR_PATH.TARGET_CLASS_NAME, GRAPHITRON_ACCESSOR_PATH.TARGET_CLASS_SOURCE_REF,
+        GRAPHITRON_ACCESSOR_PATH.TARGET_CLASS_NAME_REF);
+    private static final List<Field<?>> ACCESSOR_KEY = List.of(GRAPHITRON_ACCESSOR_PATH.GRAPH_NAME,
+        GRAPHITRON_ACCESSOR_PATH.COORDINATE, GRAPHITRON_ACCESSOR_PATH.TARGET_TYPE);
+    private static final List<Field<?>> ACCESSOR_STAGED = List.of(GRAPHITRON_ACCESSOR_PATH.GRAPH_NAME,
+        GRAPHITRON_ACCESSOR_PATH.COORDINATE, GRAPHITRON_ACCESSOR_PATH.TARGET_TYPE, GRAPHITRON_ACCESSOR_PATH.KIND,
+        GRAPHITRON_ACCESSOR_PATH.TARGET_CLASS_NAME, GRAPHITRON_ACCESSOR_PATH.TARGET_CLASS_SOURCE_REF,
+        GRAPHITRON_ACCESSOR_PATH.TARGET_CLASS_NAME_REF, GRAPHITRON_PATH.ORIGIN);
+
+    /** The step's columns and key. */
+    private static final List<Field<?>> STEP_COLUMNS = List.of(GRAPHITRON_ACCESSOR_PATH_STEP.GRAPH_NAME,
+        GRAPHITRON_ACCESSOR_PATH_STEP.COORDINATE, GRAPHITRON_ACCESSOR_PATH_STEP.TARGET_TYPE,
+        GRAPHITRON_ACCESSOR_PATH_STEP.POSITION, GRAPHITRON_ACCESSOR_PATH_STEP.SLOT_SOURCE_NAME,
+        GRAPHITRON_ACCESSOR_PATH_STEP.SLOT_CLASS_NAME, GRAPHITRON_ACCESSOR_PATH_STEP.SLOT_METHOD_NAME,
+        GRAPHITRON_ACCESSOR_PATH_STEP.SLOT_DESCRIPTOR);
+    private static final List<Field<?>> STEP_KEY = List.of(GRAPHITRON_ACCESSOR_PATH_STEP.GRAPH_NAME,
+        GRAPHITRON_ACCESSOR_PATH_STEP.COORDINATE, GRAPHITRON_ACCESSOR_PATH_STEP.TARGET_TYPE,
+        GRAPHITRON_ACCESSOR_PATH_STEP.POSITION);
+
     /** States the accessor paths meeting the object needs of the occurrences at {@code depth}. */
-    public static void writeDepth(DSLContext dsl, String graph, int depth, LocalDateTime touchedAt) {
+    public static void writeDepth(DSLContext dsl, String graph, int depth) {
         var c = member(graph, depth).unionAll(passesThrough(graph, depth))
             .asTable("c");
         Field<String> cGraph = c.field("graph_name", String.class);
@@ -60,62 +85,35 @@ public final class AccessorPaths {
         Field<String> cOrigin = c.field("origin", String.class);
         Field<String> cClass = c.field("target_class", String.class);
 
-        var p = GRAPHITRON_PATH;
-        dsl.insertInto(p)
-            .columns(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, p.KIND, p.ORIGIN, p.TOUCHED_AT)
-            .select(selectDistinct(cGraph, cCoordinate, cTarget, inline(ACCESSOR), cOrigin,
-                    val(touchedAt, p.TOUCHED_AT))
-                .from(c))
-            .onConflict(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE)
-            .doUpdate()
-            .set(p.KIND, excluded(p.KIND))
-            .set(p.ORIGIN, excluded(p.ORIGIN))
-            .set(p.TOUCHED_AT, excluded(p.TOUCHED_AT))
-            .execute();
+        // A path that passes through calls nothing, so a step it took before goes by the prune.
+        var s = GRAPHITRON_ACCESSOR_PATH_STEP;
+        RuleText.fill(dsl, s, STEP_KEY, STEP_COLUMNS, selectDistinct(cGraph, cCoordinate, cTarget, inline(0),
+                c.field("slot_source_name", String.class), c.field("slot_class_name", String.class),
+                c.field("slot_method_name", String.class), c.field("slot_descriptor", String.class))
+            .from(c)
+            .where(cOrigin.eq(INFERRED)));
 
         // The class reached is referenced in the graph's own classpath entries, the first by name
         // where two entries declare it.
         var a = GRAPHITRON_ACCESSOR_PATH;
         var cc = CODE_GRAPH_CLASS.as("cc");
-        dsl.insertInto(a)
-            .columns(a.GRAPH_NAME, a.COORDINATE, a.TARGET_TYPE, a.KIND, a.TARGET_CLASS_NAME,
-                a.TOUCHED_AT, a.TARGET_CLASS_SOURCE_REF, a.TARGET_CLASS_NAME_REF)
-            .select(selectDistinct(cGraph, cCoordinate, cTarget, inline(ACCESSOR), cClass,
-                    val(touchedAt, a.TOUCHED_AT), cc.SOURCE_NAME, cc.CLASS_NAME)
-                .from(c)
-                .leftJoin(cc).on(cc.GRAPH_NAME.eq(cGraph), cc.CLASS_NAME.eq(cClass)))
-            .onConflict(a.GRAPH_NAME, a.COORDINATE, a.TARGET_TYPE)
-            .doUpdate()
-            .set(a.TARGET_CLASS_NAME, excluded(a.TARGET_CLASS_NAME))
-            .set(a.TOUCHED_AT, excluded(a.TOUCHED_AT))
-            .set(a.TARGET_CLASS_SOURCE_REF, excluded(a.TARGET_CLASS_SOURCE_REF))
-            .set(a.TARGET_CLASS_NAME_REF, excluded(a.TARGET_CLASS_NAME_REF))
-            .execute();
+        RuleText.fill(dsl, a, ACCESSOR_KEY, ACCESSOR_STAGED, selectDistinct(cGraph, cCoordinate, cTarget,
+                inline(ACCESSOR), cClass, cc.SOURCE_NAME, cc.CLASS_NAME, cOrigin)
+            .from(c)
+            .leftJoin(cc).on(cc.GRAPH_NAME.eq(cGraph), cc.CLASS_NAME.eq(cClass)));
 
-        var s = GRAPHITRON_ACCESSOR_PATH_STEP;
-        dsl.insertInto(s)
-            .columns(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION, s.SLOT_SOURCE_NAME,
-                s.SLOT_CLASS_NAME, s.SLOT_METHOD_NAME, s.SLOT_DESCRIPTOR, s.TOUCHED_AT)
-            .select(selectDistinct(cGraph, cCoordinate, cTarget, inline(0),
-                    c.field("slot_source_name", String.class), c.field("slot_class_name", String.class),
-                    c.field("slot_method_name", String.class), c.field("slot_descriptor", String.class),
-                    val(touchedAt, s.TOUCHED_AT))
-                .from(c)
-                .where(cOrigin.eq(INFERRED)))
-            .onConflict(s.GRAPH_NAME, s.COORDINATE, s.TARGET_TYPE, s.POSITION)
-            .doUpdate()
-            .set(s.SLOT_SOURCE_NAME, excluded(s.SLOT_SOURCE_NAME))
-            .set(s.SLOT_CLASS_NAME, excluded(s.SLOT_CLASS_NAME))
-            .set(s.SLOT_METHOD_NAME, excluded(s.SLOT_METHOD_NAME))
-            .set(s.SLOT_DESCRIPTOR, excluded(s.SLOT_DESCRIPTOR))
-            .set(s.TOUCHED_AT, excluded(s.TOUCHED_AT))
-            .execute();
-        // A step this reading no longer takes, its path having passed through instead.
-        dsl.deleteFrom(s).where(s.GRAPH_NAME.eq(graph)).and(s.TOUCHED_AT.ne(touchedAt))
-            .and(exists(selectOne().from(a).where(a.GRAPH_NAME.eq(s.GRAPH_NAME),
-                a.COORDINATE.eq(s.COORDINATE), a.TARGET_TYPE.eq(s.TARGET_TYPE),
-                a.TOUCHED_AT.eq(touchedAt))))
-            .execute();
+        var p = GRAPHITRON_PATH;
+        RuleText.fill(dsl, p, Paths.PATH_KEY, Paths.PATH_COLUMNS, select(at("a", p.GRAPH_NAME),
+                at("a", p.COORDINATE), at("a", p.TARGET_TYPE), at("a", p.KIND), at("a", p.ORIGIN))
+            .from(RuleText.staged(a).as("a")));
+
+        RuleText.prune(dsl, s, STEP_KEY, atDepth(s.GRAPH_NAME, s.COORDINATE, depth), graph);
+        RuleText.prune(dsl, a, ACCESSOR_KEY, atDepth(a.GRAPH_NAME, a.COORDINATE, depth), graph);
+        RuleText.prune(dsl, p, Paths.PATH_IDENTITY, atDepth(p.GRAPH_NAME, p.COORDINATE, depth)
+            .and(p.KIND.eq(ACCESSOR)), graph);
+        RuleText.merge(dsl, p, Paths.PATH_KEY, Paths.PATH_IDENTITY, Paths.PATH_COLUMNS, graph);
+        RuleText.merge(dsl, a, ACCESSOR_KEY, ACCESSOR_KEY, ACCESSOR_COLUMNS, graph);
+        RuleText.merge(dsl, s, STEP_KEY, STEP_KEY, STEP_COLUMNS, graph);
     }
 
     /** The one member the field's bound name finds on the start class. */
