@@ -1900,6 +1900,14 @@ alternative without the tenant column is walk-only and goes with the walk; no no
   when the classifier states a resolvable `NodeType`, and `TypeFetcherGenerator` wires `Query.node` and
   `Query.nodes` from the classifier; both read the store instead, the row existing exactly when a root field
   is a node fetcher (`graphitron_occurrence_producer_node`), its targets already `NodeQuery`'s.
+  Where to start: `EmitPlan` gates `QUERY_NODE_FETCHER` on any classified `NodeType` with
+  `resolvable()`; `FetcherEdgeCommands` adds the node fetcher target for `QueryNodeField` and
+  `QueryNodesField`; `TypeFetcherGenerator` matches those two classifier variants and already asks
+  `LauncherRelation.nodeFetcherFor` first, falling back to the walk's field name. The store-side gate
+  is a presence read of `graphitron_occurrence_producer_node` for the graph, beside the
+  `EmitPlan.entityTypes(store)` gate the entity dispatch took; the walk fallbacks then have no case and
+  go. Pin it in a test where a resolvable node exists and no root field is a node fetcher: no
+  `QueryNodeFetcher` is emitted. Architect take-up first.
 * **Each direction is pinned** `open`. `Query.node` over a node with no `@key`,
   federated and not, and in a multi-tenant build; _entities over a node whose minted key is its only
   alternative; a stub keyed by its id, resolved by _entities and not by `Query.node`.
