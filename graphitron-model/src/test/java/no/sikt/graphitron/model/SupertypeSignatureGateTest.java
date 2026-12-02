@@ -311,12 +311,19 @@ class SupertypeSignatureGateTest {
         // same column because a detail is one thing at either grain; folding them would put a
         // nullable position beside a discriminator saying which grain a row is.
         Set.of("graphitron_argmapping_pair_defect", "graphitron_entry_defect"),
-        // Three closures stepped a depth at a time, sharing only the depth each row was reached at:
-        // the types the schema reaches, the types a session projects, and the classes backing a type.
-        // Each closes over its own relation from its own seeds, and the depth is how its stage slices
-        // each step's prune, so a supertype would fold three unrelated closures into one by the one
-        // column that says how far a row is from its own seed.
-        Set.of("graphitron_tabletype_session", "graphitron_type_backing", "graphitron_type_schema_reach"));
+        // Four closures stepped a depth at a time, sharing only the depth each row was reached at:
+        // the types the schema reaches, the types a session projects, the classes backing a type, and
+        // the results a type holds. Each closes over its own relation from its own seeds, and the depth
+        // is how its stage slices each step's prune, so a supertype would fold four unrelated closures
+        // into one by the one column that says how far a row is from its own seed.
+        Set.of("graphitron_result", "graphitron_tabletype_session", "graphitron_type_backing",
+            "graphitron_type_schema_reach"),
+        // The two row levels of the results, each with the depth its own row was reached at and the
+        // ROW its foreign key pins. Their supertype is written, graphitron_result, and holds the
+        // least of its subtypes' depths, which is another fact than either level's, so it does not
+        // carry theirs: a type reached nearer through one table still hands a second table on from
+        // the depth that table is reached at.
+        Set.of("graphitron_result_pivot", "graphitron_result_table"));
 
     /**
      * Every view that reconstructs a set by unioning its members and naming its payload, as
@@ -340,6 +347,9 @@ class SupertypeSignatureGateTest {
         // The key a step rode, written or inferred, read to ask its reach: the sibling pair above,
         // kept apart by decision, so the rule reads both rather than a supertype nobody owes.
         "graphitron_join_path_step_to_one_rule|graphitron_join_path_step_inferred_key,graphitron_join_path_step_key",
+        // A result step reads the last depth's rows with what each hands on: a table's row its table, a
+        // pivot's row its field, columns the supertype graphitron_result does not hold.
+        "graphitron_result_step_rule|graphitron_result_pivot,graphitron_result_table",
         // The same pair read to ask whether a detail-table participant's joining step rides one key the
         // catalog generates a constant for, as RootQuery's joined read asks it.
         "graphitron_occurrence_participant_detail_entry_defect_rule|graphitron_join_path_step_inferred_key,graphitron_join_path_step_key",

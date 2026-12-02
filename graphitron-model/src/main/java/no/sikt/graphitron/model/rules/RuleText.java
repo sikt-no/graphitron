@@ -224,7 +224,8 @@ public final class RuleText {
      * session has none, emptied, and filled from the rule's text. {@code columns} name the stage's
      * columns, typed as the fields given, in the rule's select list's order, and {@code key} its
      * primary key; they may be wider than the target's, a stage table carrying everything the levels
-     * derived from it need. A key column outside {@code columns} is one the target generates, and the
+     * derived from it need. An empty {@code key} gives the stage none: a hierarchy's wide stage, whose
+     * rows hold nullable columns of several levels and which only the levels derived from it read. A key column outside {@code columns} is one the target generates, and the
      * stage table generates it by the same expression, so nothing writes it. {@code parameters} bind
      * {@code ?1} and on as {@link #write} binds them.
      *
@@ -393,8 +394,9 @@ public final class RuleText {
         // The key named, since a name the database picks may be one a store relation's key holds.
         dsl.execute("create local temporary table if not exists " + staged + " ("
             + String.join(", ", declared)
-            + ", constraint " + dsl.render(DSL.name(name + "_PK")) + " primary key (" + quoted(dsl, key) + "))"
-            + " not persistent transactional");
+            + (key.isEmpty() ? "" : ", constraint " + dsl.render(DSL.name(name + "_PK"))
+                + " primary key (" + quoted(dsl, key) + ")")
+            + ") not persistent transactional");
         dsl.execute("delete from " + staged);
         return staged;
     }

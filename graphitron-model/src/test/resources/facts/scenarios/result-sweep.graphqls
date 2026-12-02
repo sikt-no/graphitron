@@ -1,21 +1,26 @@
-# result-sweep, read in steps: each @withFacts writes the files of one reading, the clock
-# moving between readings, and the claims after it check what that reading left.
+# result-sweep, read in steps: each @withFacts writes the files of one reading, the clock moving
+# between readings, and the claims after it check what that reading left. A result's depth is the
+# fewest steps it is from a seed, each level of the results keeping its own: a row whose distance
+# changes takes its new depth, and a cycle of readers no producer seeds any more holds nothing,
+# though each of its types hands the other its row.
 
 extend schema @withFacts(docs: [
   {path: "layouts/anchor"},
   {path: "shapes/result-sweep/a-t0", as: "result-sweep.a"}])
 
 extend schema @assertContains(relation: "graphitron_result", rows: """
-  type_name,   shape, touched_at
-  Film,        ROW,   1000000000
-  FilmDetails, ROW,   1000000000
-  FilmMore,    ROW,   1000000000
+  type_name,  shape, depth
+  Film,       ROW,   0
+  Language,   ROW,   0
+  ResultNote, ROW,   1
   """)
 
 extend schema @assertContains(relation: "graphitron_result_table", rows: """
-  type_name,   table_name, touched_at
-  Film,        film,       1000000000
-  FilmDetails, film,       1000000000
+  type_name,  table_name, depth
+  Film,       film,       0
+  Language,   language,   0
+  ResultNote, film,       1
+  ResultNote, language,   1
   """)
 
 extend schema @tick(ms: 60000)
@@ -24,22 +29,35 @@ extend schema @withFacts(docs: [
   {path: "shapes/result-sweep/a-t60", as: "result-sweep.a"}])
 
 extend schema @assertContains(relation: "graphitron_result", rows: """
-  type_name, shape, touched_at
-  Film,      ROW,   1000000060
+  type_name,  shape, depth
+  Film,       ROW,   0
+  Language,   ROW,   1
+  ResultNote, ROW,   1
   """)
 
 extend schema @assertContains(relation: "graphitron_result_table", rows: """
-  type_name, table_name, touched_at
-  Film,      film,       1000000060
+  type_name,  table_name, depth
+  Film,       film,       0
+  Language,   language,   1
+  ResultNote, film,       1
+  ResultNote, language,   2
   """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/result-sweep/a-t120", as: "result-sweep.a"}])
 
 extend schema @assertAbsent(relation: "graphitron_result", rows: """
   type_name
-  FilmDetails
-  FilmMore
+  Film
+  Language
+  ResultNote
   """)
 
 extend schema @assertAbsent(relation: "graphitron_result_table", rows: """
   type_name
-  FilmDetails
+  Film
+  Language
+  ResultNote
   """)

@@ -7896,7 +7896,7 @@ CREATE TABLE graphitron_result (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
   shape      VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
+  depth      INT       NOT NULL,
   PRIMARY KEY (graph_name, type_name, shape),
   FOREIGN KEY (graph_name, type_name)
     REFERENCES graphitron_type (graph_name, type_name) ON DELETE CASCADE,
@@ -7906,7 +7906,7 @@ COMMENT ON TABLE graphitron_result IS 'A type holds a result of this shape: one 
 COMMENT ON COLUMN graphitron_result.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_result.type_name IS 'the object type holding the result';
 COMMENT ON COLUMN graphitron_result.shape IS 'ROW, a row of a statement graphitron runs, which a field''s read is projected into; or OBJECT, a value handed over, which a field reads through an accessor. Who built the value, the author''s class or graphitron''s carrier, is the producer''s fact and not the shape''s, and how an accessor reads it, the Record API for a jOOQ record or a getter, is graphitron_result_class''s. A table''s own record a service hands back is an OBJECT: nothing selected it, and a field moving from it back into the tables refetches';
-COMMENT ON COLUMN graphitron_result.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
+COMMENT ON COLUMN graphitron_result.depth IS 'the fewest steps the result is from a seed, a producer''s result or a federation entity''s row, 0 for a seed: a reader handing on what its parent holds is one step, taken from an OBJECT here or from a row of graphitron_result_table or graphitron_result_pivot. The least depth among the rows of its subtypes, where it has any. Not part of the key, a result being reached once';
 
 CREATE TABLE graphitron_result_table (
   graph_name        VARCHAR   NOT NULL,
@@ -7915,7 +7915,7 @@ CREATE TABLE graphitron_result_table (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
+  depth             INT       NOT NULL,
   PRIMARY KEY (graph_name, type_name, table_source_name, table_schema, table_name),
   FOREIGN KEY (graph_name, type_name, shape)
     REFERENCES graphitron_result (graph_name, type_name, shape) ON DELETE CASCADE,
@@ -7930,7 +7930,7 @@ COMMENT ON COLUMN graphitron_result_table.shape IS 'always ROW, pinned so the fo
 COMMENT ON COLUMN graphitron_result_table.table_source_name IS 'the catalog the table is read from; with the schema and the name, an sql_table key';
 COMMENT ON COLUMN graphitron_result_table.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_result_table.table_name IS 'the table whose row it is: the type''s own binding, or, for a type with none, the table of the row it is nested in';
-COMMENT ON COLUMN graphitron_result_table.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
+COMMENT ON COLUMN graphitron_result_table.depth IS 'the fewest steps the row of this table is from a seed, 0 for a seed: a reader handing on a row of this table is one step. Not part of the key, a type''s row of one table being reached once';
 
 CREATE TABLE graphitron_result_pivot (
   graph_name       VARCHAR   NOT NULL,
@@ -7938,7 +7938,7 @@ CREATE TABLE graphitron_result_pivot (
   shape            VARCHAR   NOT NULL,
   pivot_type_name  VARCHAR   NOT NULL,
   pivot_field_name VARCHAR   NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
+  depth            INT       NOT NULL,
   PRIMARY KEY (graph_name, type_name, pivot_type_name, pivot_field_name),
   FOREIGN KEY (graph_name, type_name, shape)
     REFERENCES graphitron_result (graph_name, type_name, shape) ON DELETE CASCADE,
@@ -7952,14 +7952,13 @@ COMMENT ON COLUMN graphitron_result_pivot.type_name IS 'the type holding the row
 COMMENT ON COLUMN graphitron_result_pivot.shape IS 'always ROW, pinned so the foreign key holds the type to a row result';
 COMMENT ON COLUMN graphitron_result_pivot.pivot_type_name IS 'the type declaring the @pivot field';
 COMMENT ON COLUMN graphitron_result_pivot.pivot_field_name IS 'the @pivot field whose aggregate makes the row; each slot reads one of its columns';
-COMMENT ON COLUMN graphitron_result_pivot.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
+COMMENT ON COLUMN graphitron_result_pivot.depth IS 'the fewest steps the pivot''s row is from a seed: a reader handing on the row is one step. Not part of the key, a type''s row of one pivot field being reached once';
 
 CREATE TABLE graphitron_result_class (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
   shape      VARCHAR   NOT NULL,
   class_name VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, class_name),
   FOREIGN KEY (graph_name, type_name, shape)
     REFERENCES graphitron_result (graph_name, type_name, shape) ON DELETE CASCADE,
@@ -7970,7 +7969,6 @@ COMMENT ON COLUMN graphitron_result_class.graph_name IS 'the owning graph''s par
 COMMENT ON COLUMN graphitron_result_class.type_name IS 'the type holding the object';
 COMMENT ON COLUMN graphitron_result_class.shape IS 'always OBJECT, pinned so the foreign key holds the type to an object result';
 COMMENT ON COLUMN graphitron_result_class.class_name IS 'the class, as graphitron_type_backing names it from what a producer returns or a member delivers';
-COMMENT ON COLUMN graphitron_result_class.touched_at IS 'the reading that last wrote this row; the sweep deletes the rows an older reading wrote';
 
 CREATE INDEX graphql_ast_field_definition_entry_coordinate_ix
   ON graphql_ast_field_definition_entry (graph_name, type_name, name);
@@ -17621,7 +17619,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_result', 'type-result', 'graphitron',
    'A type holds a result of this shape: one row per type and shape.',
    'For example Film @table(name: "film") holds a ROW, a directiveless type nested under one of its fields holds a ROW of film too, and the connection a paginated field returns holds an OBJECT its edges, nodes and page info read.',
-   'The closure every fetcher stands on: a result flows down from the producer that made it, through the readers that hand it on, to every type it reaches, and its shape is how a field of the type is fetched. Filled in the graphitron anchor by merging graphitron_result''s rule until a round adds nothing; stored, as the rule restates itself from these rows each round.'),
+   'The closure every fetcher stands on: a result flows down from the producer that made it, through the readers that hand it on, to every type it reaches, and its shape is how a field of the type is fetched. Filled in the graphitron anchor a depth at a time, each level of the hierarchy at its own depth: the start rule states the producers'' results and the federation entities'' rows at depth 0, and each step of the step rule hands on what the rows at the depth above hold, staging at each level what that level does not already hold at that depth or less. Stored, as each step reads the depth above from these rows.'),
   ('graphitron_result_table', 'result-table', 'graphitron',
    'A ROW a type holds is a row of this table: one row per type and table.',
    'For example a type nested under Film.details holds film''s rows, and a type nested under two tables'' fields holds both.',
@@ -17637,7 +17635,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_type_schema_reach', 'expanded-type', 'graphitron',
    'A type the schema leads to from an entrance: one row per object, interface or union type an operation root or a resolvable federation entity is, or a field of a reached type returns, itself or as a union''s or interface''s member or the container of a reached member.',
    'For example under schema { query: Api } with Api.allFilms: [Film!]!, Api and Film are reached, and Query, which no field returns, is not.',
-   'Whether anything reaches a field is a fact of the schema, decided before the results flow (Alf, 2026-11-19): a field on a type nothing leads to has no producer and no fetcher. Stated once at type grain, so the producers the fetchers stage and the result rule read one table rather than each restating the reach, and the result rounds gate on a stored fact rather than on their own progress. Filled in the graphitron anchor a depth at a time, each step of graphitron_type_schema_reach''s rule stepping from the types at the depth above and staging what is not already reached at that depth or less.'),
+   'Whether anything reaches a field is a fact of the schema, decided before the results flow (Alf, 2026-11-19): a field on a type nothing leads to has no producer and no fetcher. Stated once at type grain, so the producers the fetchers stage and the result rule read one table rather than each restating the reach, and the result steps gate on a stored fact rather than on their own progress. Filled in the graphitron anchor a depth at a time, each step of graphitron_type_schema_reach''s rule stepping from the types at the depth above and staging what is not already reached at that depth or less.'),
   ('graphitron_reader', 'graph-field', 'graphitron',
    'A field whose fetcher reads from the result its parent holds, and how: one row per field.',
    'For example Film.title reads a COLUMN of film''s row, and a connection''s edges reads its page through an ACCESSOR.',

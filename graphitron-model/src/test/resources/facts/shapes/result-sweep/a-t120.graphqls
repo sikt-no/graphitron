@@ -1,0 +1,17 @@
+# The third reading drops Query.films too. The cycle between Film and Language is still written, and
+# each still hands the other its row, but no producer seeds it, so neither holds a result, and nor
+# does ResultNote beneath them.
+
+type Film @table(name: "film") {
+  title: String
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  note: ResultNote
+}
+
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @reference(path: [{key: "film_language_id_fkey"}])
+  note: ResultNote
+}
+
+type ResultNote { lastUpdate: String @field(name: "last_update") }

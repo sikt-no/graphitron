@@ -1,14 +1,22 @@
-# The second reading drops the field that nested FilmDetails. Film's row is still reached and is
-# marked again under the new instant, the same row a reference into it holds across both readings;
-# FilmDetails is reached by nothing, and the sweep takes its result and the table it carried. So is
-# FilmMore beneath it: the previous reading's FilmDetails is no parent, so nothing hands FilmMore on.
+# The second reading drops Query.languages, so Language is reached through Film alone, one step from
+# Film's row rather than a seed. ResultNote's row of film is still one step away, and its row of
+# language now two, Language being one step further than it was: each level keeps the depth of its
+# own row, and the result the type holds the nearest of them.
+
+extend type Query {
+  films: [Film!]!
+}
 
 type Film @table(name: "film") {
   title: String
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  note: ResultNote
 }
 
-type FilmDetails { summary: String, more: FilmMore }
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @reference(path: [{key: "film_language_id_fkey"}])
+  note: ResultNote
+}
 
-type FilmMore { note: String }
-
-extend type Query { films: [Film!]! }
+type ResultNote { lastUpdate: String @field(name: "last_update") }

@@ -5,7 +5,6 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERRORS_FIELD;
@@ -52,7 +51,7 @@ public final class Fetchers {
     private static final String PRODUCER = "PRODUCER";
     private static final String READER = "READER";
 
-    public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    public static void derive(DSLContext dsl, String graph) {
         // The types the schema reaches, a fact of the types the result rule and the producers read,
         // so it comes before anything they gate.
         TypeSchemaReach.derive(dsl, graph);
@@ -75,7 +74,7 @@ public final class Fetchers {
         stage(dsl, GRAPHITRON_PRODUCER_OUTCOME, "graphitron_producer_outcome_rule", graph);
 
         // The results the producers make, flowing down through the fields that read them.
-        Results.derive(dsl, graph, touchedAt);
+        Results.derive(dsl, graph);
 
         readers(dsl, graph);
 

@@ -1,7 +1,7 @@
 -- The type reach rule's entrances, at depth 0: an operation root, or an entity a federation router
 -- enters by its key through _entities, whether or not any field returns it: a table-bound type
 -- carrying a @key whose resolvable is not false, the author's or one graphitron mints for a node or an
--- accepting type, the same entities graphitron_result_rule hands a row. An authored @key seeds in a
+-- accepting type, the same entities graphitron_result_start_rule hands a row. An authored @key seeds in a
 -- graph with no federation @link too, where no router enters it: that keeps a fetcher nothing calls,
 -- which is accepted rather than read off the link. A field nothing reaches is one nothing in the
 -- schema leads to (Alf, 2026-11-19); graphitron_type_schema_reach_step_rule steps from these.

@@ -159,7 +159,7 @@ public final class GraphitronAssemblyCapture {
             (dsl, graph, readAt) -> TypeBackings.derive(dsl, graph)),
         // Each output field's fetcher, off the targets, bindings and backings above.
         new AnchorStage("fetchers", Fetchers.class,
-            Fetchers::derive),
+            (dsl, graph, readAt) -> Fetchers.derive(dsl, graph)),
         // The types each polymorphic occurrence's rows may be and how a row is told apart as each, off
         // the occurrences, the table types and the discriminator directives;
         // before the depths, whose table bindings read them.

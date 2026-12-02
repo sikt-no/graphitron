@@ -1,13 +1,22 @@
-# The results read in steps, over one file. The first reading reaches film's row and the rows nested
-# two deep under it, and marks each with its own instant.
+# The first reading: Query reaches Film and Language each by a field of its own, so each holds its
+# table's row at depth 0, and each of the two reaches the other, a cycle. ResultNote is nested under
+# both, a row of film and a row of language, each one step from its seed.
+
+extend type Query {
+  films: [Film!]!
+  languages: [Language!]!
+}
 
 type Film @table(name: "film") {
   title: String
-  details: FilmDetails
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  note: ResultNote
 }
 
-type FilmDetails { summary: String, more: FilmMore }
+type Language @table(name: "language") {
+  name: String
+  films: [Film!]! @reference(path: [{key: "film_language_id_fkey"}])
+  note: ResultNote
+}
 
-type FilmMore { note: String }
-
-extend type Query { films: [Film!]! }
+type ResultNote { lastUpdate: String @field(name: "last_update") }
