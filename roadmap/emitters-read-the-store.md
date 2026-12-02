@@ -154,11 +154,17 @@ consider an sql query a private thing and each emitter should have its own").
 * **A table's generated path class is captured** `open`. The consumer's `GeneratorStrategy` names each
   table's path class and its path methods, so they are captured rather than spelled from a formula;
   which family holds them is open for Alf and Filip.
-* **Whether the entity dispatch and the node fetcher are emitted is stated once** `open`. The plan, the
-  schema class and the facade each decide it from the walk today; one stated fact, which each reads.
-* **A read across a tenant's tables and global ones is decided in the store** `open`. Whether such a read
-  is routed, read on one connection or refused is open; the multi-tenant example's `filmHoldings` is the
-  case, held back as `TENANTED` until it is stated.
+* **Whether the entity dispatch and the node fetcher are emitted is stated once** `open`. The entity
+  dispatch is decided once from the store already (`graphitron_entity_key`, read by `EmitPlan`), and the
+  facade decides neither. Left: the node fetcher is decided from the walk twice, by `NodeType.resolvable()`
+  in `EmitPlan` and in `GraphitronSchemaClassGenerator`; both read `graphitron_node_served_by_id` instead,
+  which `NodeQuery` reads already.
+* **A read across a tenant's tables and global ones is decided in the store** `open`. A root read
+  across a tenant's tables and global ones is refused by the store already (`TENANT_READ_ACROSS_SCOPES`),
+  so `RootQuery`'s `ACROSS` arm no longer arises. What is open is a root over several tables of one
+  tenant: the multi-tenant example's `filmHoldings`, a union of `Film` and `Inventory`, is held back as
+  `TENANTED` by `RootQuery`'s multi-table check. Whether such a read is routed by tenant, read on one
+  connection or refused is the fork.
 * **What a callee needs beside its subject is stated on its subject's relation** `open`. Whether a
   projection unit, a condition or a body takes the session, the request's context or a table is a
   fact beside its subject, as `takes_session` and `takes_context` are on a condition: so
@@ -269,7 +275,8 @@ consider an sql query a private thing and each emitter should have its own").
     unit with `.limit(1)` under its result key; the flip of the readers replaces it with a plain
     correlated row, which a single child's identifying lookup keys or its to-one path make exact. A
     nullable one is read the same way, null exactly where its read finds no row (Alf, 2026-11-15).
-  * **A projection's SQL names read like the schema** `open`, off the critical path. The generated
+  * **A projection's SQL names read like the schema** `blocked`, on "The projection units are rendered
+    from the store", with whose readers' flip it lands; off the critical path. The generated
     SQL is to be easy to read; a hashed name is hostile to that (Alf, 2026-11-13). Today an aliased
     term is named `__rk_`, an owner, and the response keys from its row's owner down to it, so a deep
     selection under long client aliases passes Postgres's 63 bytes and is truncated, two such names
@@ -284,7 +291,10 @@ consider an sql query a private thing and each emitter should have its own").
     inline list's multiset declares extend its row's own alias by each step's position, so a list
     nested in its own type never shadows its correlation; they lengthen with depth and are named
     here too.
-  * **An inline list is emitted from the store in its stated or chosen order** `open`. The walk
+  * **An inline list is emitted from the store in its stated or chosen order** `done`, but for its
+    subtract, which waits on the flip: `ProjectionEmitter.multiset` renders the correlated multiset in its
+    default order or a run-time switch over the choices, in the client's direction. The text below is the
+    plan it landed by. The walk
     resolves an `@orderBy` argument on a list read inside its parent's statement and cannot lower it
     onto the multiset: `LauncherCommands.requireResolvedOrderingsAreLowered` throws a generator bug
     for it, so the store states the choices and refuses the shape with the deferral
@@ -494,7 +504,10 @@ consider an sql query a private thing and each emitter should have its own").
     `FACET_SURFACED_NOWHERE` (Alf, 2026-11-18); the deferral goes with this node. Open from the former R606: where derived types
     live, and the derived stratum's provenance; first-occurrence-wins dedup of a duplicate facet
     name stays the walk's refusal, the store counting a facet reached before dedup.
-  * **The runtime connection vocabulary goes** `open`.
+  * **The runtime connection vocabulary goes** `blocked`, on the walk's launchers retiring:
+    `ResultShape.Connection` is read by `RootLauncherRenderer`, `BatchedRowsFragments` and
+    `LauncherCommands`. `RESULT_EXPRESSION` is no connection vocabulary but an unwritten binding kind,
+    alive only in a check constraint and `code-generation-triggers.adoc`, and can go now.
     `RESULT_EXPRESSION` and `ResultShape.Connection` go, with the retirement sweep, as does the
     store answer's carriage on `LauncherRelation` and `TypeFetcherEmissionContext` where the
     producer renderers read the store rather than `LauncherCommand` rows. The facets records and the
@@ -568,11 +581,12 @@ generated Java or SQL as text.
 * **The store, the generator and the emitters agree on what a service call can be** `open`. The
   emitters handle four shapes that the store refuses or the generator refuses with no defect stored:
   a node id decoded into a service parameter (any but the node's own record a defect, that one the
-  generator's refusal), three node ids filling one member, a checked exception no `@error` handler
-  covers, and a service under a table taking no source. Each becomes a located defect or a supported
-  shape, its emitter path following. The tests read documents already: `NodeIdFillEmitterTest` and
-  `NodeIdBuildEmitterTest` `scenarios/node-id-decode-record`, `CallEmitterTest`
-  `scenarios/service-call-shapes`, and the service census is part of `EmissionCensusTest`.
+  generator's refusal), three node ids filling one member, and a service under a table taking no
+  source. Each becomes a located defect or a supported shape, its emitter path following. A checked
+  exception no `@error` handler covers is the defect `CHECKED_EXCEPTION_UNHANDLED` already. The tests
+  read documents already: `NodeIdFillEmitterTest` and `NodeIdBuildEmitterTest`
+  `scenarios/node-id-decode-record`, `CallEmitterTest` `scenarios/service-call-shapes`. The services
+  have no census yet.
 * **No emitter reads a leaf** `blocked`, on "`TypeFetcherGenerator` reads the store, one family of field at a time". `CommandSeamRatchetTest` counts no leaf `instanceof`, case pattern or `plan`
   reference left in the generator.
 * **An `@outbox` on a `@routine` mutation emits from the store** `open`, off the critical path.
@@ -616,7 +630,9 @@ the store is not, each emitter's query being its own.
   emitted schema and the store, once the facts below exist. Whether the entity dispatch and the node
   fetcher are emitted, decided from the walk by the plan, the schema class and the facade alike, is
   read from that stated fact; the dispatch itself renders from `EntityKeyQuery`.
-  * **An enum value's ordering is read from the store** `open`. The generator reads an enum value's
+  * **An enum value's ordering is read from the store** `blocked`, on the choice set's slices, which
+    take it: the walk's `OrderByResolver` is its only reader of `@order` and `@index` off the schema, and
+    S3 moves the readers off it. The generator reads an enum value's
     `@order` and `@index` off the schema; `graphitron_ast_order_entry`,
     `graphitron_ast_order_field_entry` and `graphitron_ast_index_entry` are the store's only typed copy.
   * **A voucher field's fetcher is a method of its type's Fetchers class** `open`. The store's
@@ -663,7 +679,8 @@ the store is not, each emitter's query being its own.
   `fetch` with the encoder mapped over every returned row is the shape. When it lands,
   `scenarios/write-hands` gains this delete and pins `matches = MANY` handing `MANY`, which no
   generating scenario states today.
-* **A write payload's union carrier generates, and its document is a scenario again** `open`.
+* **A write payload's union carrier generates, and its document is a scenario again** `blocked`, on
+  "`TypeFetcherGenerator` reads the store, one family of field at a time", its DML write family.
   `undecided/write-payload-member.graphqls` states the sources the store gives a field of a root
   write's payload typed as a union of tables, each member reached from the written rows; the
   generator refuses that carrier today ("not a recognized DML payload data-field shape"), so the
