@@ -19,7 +19,7 @@ SELECT DISTINCT o.graph_name,
   JOIN graphitron_occurrence_source_table st
     ON st.graph_name = o.graph_name AND st.coordinate = o.coordinate
   JOIN graphitron_code_reference r
-    ON r.graph_name = o.graph_name AND r.coordinate = o.element_coordinate
+    ON r.graph_name = ?1 AND r.coordinate = o.element_coordinate
    AND r.directive_name = 'externalField' AND r.kind = 'ROOT'
   JOIN code_external_field_method m
     ON m.source_name = r.method_source_name AND m.class_name = r.method_class_name

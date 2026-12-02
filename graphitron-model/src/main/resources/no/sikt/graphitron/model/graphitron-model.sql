@@ -7124,10 +7124,6 @@ CREATE TABLE graphitron_code_reference (
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphitron_ast_code_reference_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
-  -- The method, through the row's own copy of its key, where the classpath answers with exactly one;
-  -- a method leaving the classpath sets the copy null and the written reference stays.
-  FOREIGN KEY (method_source_name, method_class_name, method_name, method_descriptor)
-    REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE SET NULL,
   CHECK ((method_source_name IS NULL) = (method_descriptor IS NULL)),
   CHECK ((method_class_name IS NULL) = (method_descriptor IS NULL)),
   CHECK ((method_name IS NULL) = (method_descriptor IS NULL)),
@@ -7159,6 +7155,16 @@ COMMENT ON COLUMN graphitron_code_reference.touched_at IS 'when the reading that
 CREATE INDEX graphitron_code_reference_field_ix
   ON graphitron_code_reference (graph_name, type_name, field_name, directive_name);
 COMMENT ON INDEX graphitron_code_reference_field_ix IS 'A reader holding a field asks for the reference a directive on it wrote, and the primary key, which leads with the coordinate of the element the application is on, serves none of that. graphitron_producer_service''s rule asks it of every service producer and graphitron_outbox_key''s rule of a field whose message reads $result, each for the @service reference.';
+CREATE INDEX graphitron_code_reference_graph_method_ix
+  ON graphitron_code_reference (method_source_name, method_class_name, method_name, method_descriptor, graph_name);
+COMMENT ON INDEX graphitron_code_reference_graph_method_ix IS 'Serves the expression candidates, which read a graph''s references resolving to a given method.';
+-- Declared after its index: H2 gives the key an index of exactly its own columns as well, and the
+-- planner keeps the first of two indexes that cost the same, so declared first, this one serves a graph's read.
+-- The method, through the row's own copy of its key, where the classpath answers with exactly one;
+-- a method leaving the classpath sets the copy null and the written reference stays.
+ALTER TABLE graphitron_code_reference ADD FOREIGN KEY
+  (method_source_name, method_class_name, method_name, method_descriptor)
+  REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE SET NULL;
 
 CREATE TABLE graphitron_call_parameter_table (
   graph_name        VARCHAR   NOT NULL,
@@ -7201,8 +7207,9 @@ CREATE INDEX graphitron_call_parameter_table_method_ix
   ON graphitron_call_parameter_table (source_name, class_name, method_name, descriptor, graph_name);
 COMMENT ON INDEX graphitron_call_parameter_table_method_ix IS 'A reader holding a method asks for its parameters'' fits, and the engine otherwise takes the foreign key index on the graph alone over the primary key, reading every fit of the graph: the service arm of the occurrence-depth-defects stage''s keys and lift rule asks it of every service under a parent.';
 CREATE INDEX graphitron_call_parameter_table_graph_table_ix ON graphitron_call_parameter_table (table_source_name, table_schema, table_name, graph_name);
-COMMENT ON INDEX graphitron_call_parameter_table_graph_table_ix IS 'Serves the condition and expression candidates, which read a graph''s parameters that take a given table''s records, and the table foreign key declared after it, which takes it in place of an index of its own.';
--- After its index, which the key then takes as its own, so no index without the graph is left for a graph's read to prefer.
+COMMENT ON INDEX graphitron_call_parameter_table_graph_table_ix IS 'Serves the condition and expression candidates, which read a graph''s parameters that take a given table''s records.';
+-- Declared after its index: H2 gives the key an index of exactly its own columns as well, and the
+-- planner keeps the first of two indexes that cost the same, so declared first, this one serves a graph's read.
 ALTER TABLE graphitron_call_parameter_table ADD FOREIGN KEY (table_source_name, table_schema, table_name)
   REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE;
 
@@ -9909,8 +9916,9 @@ COMMENT ON COLUMN graphitron_occurrence_binding_member.record_schema_ref IS 'the
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.touched_at IS 'the reading that last wrote this row; the sweep deletes the MEMBER bindings an older reading wrote, this row with them';
 CREATE INDEX graphitron_occurrence_binding_member_graph_slot_ix ON graphitron_occurrence_binding_member (slot_source_name, class_name, slot_method_name, slot_descriptor, slot_position, graph_name);
-COMMENT ON INDEX graphitron_occurrence_binding_member_graph_slot_ix IS 'Serves MEMBER_UNFILLED, which asks whether one graph binds a given record component, and the slot foreign key declared after it, which takes it in place of an index of its own.';
--- After its index, which the key then takes as its own, so no index without the graph is left for a graph's read to prefer.
+COMMENT ON INDEX graphitron_occurrence_binding_member_graph_slot_ix IS 'Serves MEMBER_UNFILLED, which asks whether one graph binds a given record component.';
+-- Declared after its index: H2 gives the key an index of exactly its own columns as well, and the
+-- planner keeps the first of two indexes that cost the same, so declared first, this one serves a graph's read.
 ALTER TABLE graphitron_occurrence_binding_member ADD FOREIGN KEY
   (slot_source_name, class_name, slot_method_name, slot_descriptor, slot_position)
   REFERENCES code_write_slot (source_name, class_name, method_name, descriptor, position) ON DELETE CASCADE;
@@ -10007,9 +10015,7 @@ CREATE TABLE graphitron_occurrence_node_id_carried (
   touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, bound, position),
   FOREIGN KEY (graph_name, coordinate, bound, position)
-    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE,
-  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
-    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
+    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE
 );
 COMMENT ON TABLE graphitron_occurrence_node_id_carried IS 'The column a node id''s key position is carried back to on the table its path departs: one row per node id occurrence, node table and key position whose one foreign-key step pairs it. For example Query.customersByKey(key.store:), a Store id under a customer list, carries the store key at position 0 back to the customer table''s own foreign-key column.';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.graph_name IS 'the owning graph''s partition';
@@ -10020,6 +10026,13 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_carried.table_source_name IS 'th
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.table_schema IS 'the departing table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.table_name IS 'the table the path departs, whose foreign key reaches the node''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id_carried.column_name IS 'the departing table''s column the foreign key pairs with the key column at this position';
+CREATE INDEX graphitron_occurrence_node_id_carried_graph_column_ix
+  ON graphitron_occurrence_node_id_carried (table_source_name, table_schema, table_name, column_name, graph_name);
+COMMENT ON INDEX graphitron_occurrence_node_id_carried_graph_column_ix IS 'Serves the read-order entry defect rule, which asks whether a graph carries a node id back to a given column.';
+-- Declared after its index: H2 gives the key an index of exactly its own columns as well, and the
+-- planner keeps the first of two indexes that cost the same, so declared first, this one serves a graph's read.
+ALTER TABLE graphitron_occurrence_node_id_carried ADD FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+  REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE;
 
 CREATE TABLE graphitron_occurrence_foreign_node_id (
   graph_name VARCHAR   NOT NULL,
