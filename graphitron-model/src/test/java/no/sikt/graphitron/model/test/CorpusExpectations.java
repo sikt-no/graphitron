@@ -377,7 +377,7 @@ public final class CorpusExpectations {
         }
         allColumns.addAll(columns);
 
-        Table<Record> produced = produced(relation, where);
+        Table<Record> produced = produced(relation, where, partitioned ? graphs : Set.of());
         var instants = timestampColumns(dsl, relation);
         List<Field<String>> producedFields = allColumns.stream()
             .map(column -> instants.contains(column.toUpperCase(java.util.Locale.ROOT))
@@ -442,7 +442,7 @@ public final class CorpusExpectations {
         if (block.rows().isEmpty() || (block.mode() != Mode.EQUALS && block.mode() != Mode.CONTAINS)) {
             return java.util.Optional.empty();
         }
-        var produced = produced(block.relation(), block.where());
+        var produced = produced(block.relation(), block.where(), Set.of(block.graph()));
         List<String> allColumns = new ArrayList<>();
         allColumns.add(GRAPH_COLUMN);
         allColumns.addAll(block.columns());
@@ -506,11 +506,23 @@ public final class CorpusExpectations {
      * the comparison correlates with.
      */
     private static Table<Record> produced(String relation, String where) {
-        if (where == null) {
+        return produced(relation, where, Set.of());
+    }
+
+    /**
+     * The rows of {@code relation} a claim ranges over: those its {@code where} keeps, within
+     * {@code graphs} where it names any. The graphs are compared as stored, so the relation's
+     * graph-led key finds the claim's rows; the match a caller applies reads every column as text
+     * and narrows nothing by itself, so without them each expected row scanned every graph the
+     * store holds.
+     */
+    private static Table<Record> produced(String relation, String where, Set<String> graphs) {
+        if (where == null && graphs.isEmpty()) {
             return DSL.table(id(relation)).as("PRODUCED");
         }
+        var condition = graphs.isEmpty() ? DSL.noCondition() : DSL.field(id(GRAPH_COLUMN), String.class).in(graphs);
         return DSL.select(DSL.asterisk()).from(DSL.table(id(relation)))
-            .where(DSL.condition(where))
+            .where(where == null ? condition : condition.and(DSL.condition(where)))
             .asTable("PRODUCED");
     }
 
