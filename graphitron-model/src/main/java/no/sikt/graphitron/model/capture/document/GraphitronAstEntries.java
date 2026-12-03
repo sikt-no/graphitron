@@ -13,20 +13,12 @@ import graphql.language.StringValue;
 import graphql.language.Value;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import no.sikt.graphitron.model.grammar.ConstantReferenceGrammar;
-import org.jooq.Condition;
-import org.jooq.DSLContext;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 import static graphql.language.AstPrinter.printAstCompact;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_TABLE_ENTRY;
-import static org.jooq.impl.DSL.not;
-import static org.jooq.impl.DSL.or;
 
 /**
  * Writes what a graphitron directive application meant, beside the row saying it was applied.
@@ -59,38 +51,37 @@ public final class GraphitronAstEntries {
     private GraphitronAstEntries() {}
 
     /**
-     * Makes {@code source}'s decoded rows under {@code graph} be what {@code document}'s
-     * applications now say.
+     * Stages the decoded rows under {@code graph} that {@code document}'s applications now say, for
+     * {@link GraphitronEntryStage#write} to make the store's once every opened document is staged.
      *
      * <p>Runs after the AST entries of the same reading, the rows here hanging off theirs by key.
      */
-    public static void write(DSLContext dsl, String graph, String source,
-                             TypeDefinitionRegistry document, LocalDateTime touchedAt) {
+    static void write(GraphitronEntryStage stage, String graph, TypeDefinitionRegistry document) {
         var onTypes = admitted(GraphQLAstEntries.locatedOnTypes(document));
         var onFields = admitted(GraphQLAstEntries.locatedOnFields(document));
         var onInputValues = admitted(GraphQLAstEntries.locatedOnInputValues(document));
         var onEnumValues = admitted(GraphQLAstEntries.locatedOnEnumValues(document));
         var onSchemas = admitted(GraphQLAstEntries.locatedOnSchemas(document));
-        GraphitronTypeEntries.write(dsl, graph, source, onTypes, touchedAt);
-        GraphitronVoucherEntries.write(dsl, graph, source, onTypes, touchedAt);
-        GraphitronFieldEntries.write(dsl, graph, source, onFields, touchedAt);
-        GraphitronInputValueEntries.write(dsl, graph, source, onInputValues, touchedAt);
-        GraphitronEnumValueEntries.write(dsl, graph, source, onEnumValues, touchedAt);
+        GraphitronTypeEntries.write(stage, graph, onTypes);
+        GraphitronVoucherEntries.write(stage, graph, onTypes);
+        GraphitronFieldEntries.write(stage, graph, onFields);
+        GraphitronInputValueEntries.write(stage, graph, onInputValues);
+        GraphitronEnumValueEntries.write(stage, graph, onEnumValues);
         // The ordering vocabulary, one decode whether a field falls back to it or an enum value
         // offers it to an argument.
         var orders = new ArrayList<Directive>(applied(onFields, "defaultOrder"));
         orders.addAll(applied(onEnumValues, "order"));
-        GraphitronOrderEntries.write(dsl, graph, source, orders, touchedAt);
-        GraphitronSchemaEntries.write(dsl, graph, source, onSchemas, touchedAt);
+        GraphitronOrderEntries.write(stage, graph, orders);
+        GraphitronSchemaEntries.write(stage, graph, onSchemas);
         // The writers that are not a site's: a code reference, an argMapping, a path, a @field's name
         // and a @nodeId's type are each the same fact wherever they are written, so they are read off
         // every application at once.
         var everywhere = new ArrayList<GraphQLAstEntries.Nested<Directive>>();
         List.of(onTypes, onFields, onInputValues, onEnumValues, onSchemas).forEach(everywhere::addAll);
-        GraphitronCodeReferenceEntries.write(dsl, graph, source, everywhere, touchedAt);
-        GraphitronBindingEntries.write(dsl, graph, source, everywhere, touchedAt);
-        GraphitronReferencePathEntries.write(dsl, graph, source, everywhere, touchedAt);
-        GraphitronArgMappingEntries.write(dsl, graph, source, everywhere, touchedAt);
+        GraphitronCodeReferenceEntries.write(stage, graph, everywhere);
+        GraphitronBindingEntries.write(stage, graph, everywhere);
+        GraphitronReferencePathEntries.write(stage, graph, everywhere);
+        GraphitronArgMappingEntries.write(stage, graph, everywhere);
     }
 
     /**
@@ -120,68 +111,6 @@ public final class GraphitronAstEntries {
         }
         return kept;
     }
-
-    /**
-     * Deletes {@code graph}'s rows of {@code source} that this reading did not touch, across the
-     * relations one site writer owns.
-     *
-     * <p>Listed by the caller rather than found by prefix: a relation a writer gained and did not
-     * list would keep its stale rows silently. An application the author moved or deleted is swept
-     * by the cascade from the directive row it hung on; what is left for this sweep is the
-     * application whose position another directive now occupies.
-     */
-    static void sweep(DSLContext dsl, String graph, String source, LocalDateTime touchedAt,
-                      List<Table<?>> tables) {
-        // Table.field(Field) is a lookup by name returning the loop's own typed column, so one
-        // relation's three name them on all of them.
-        var named = GRAPHITRON_AST_TABLE_ENTRY;
-        for (Table<?> table : tables) {
-            dsl.deleteFrom(table)
-                .where(table.field(named.GRAPH_NAME).eq(graph))
-                .and(table.field(named.SOURCE_NAME).eq(source))
-                .and(table.field(named.TOUCHED_AT).ne(touchedAt))
-                .execute();
-        }
-    }
-
-    /**
-     * Deletes {@code graph}'s rows of {@code source} in {@code table} that an incoming element
-     * displaces: one at the index of the same application, written somewhere else. Such a row is
-     * stale, the sweep would take it at the end, but an index is unique within its application, so
-     * it has to go before the element now at its index can be written; an upsert matching on that
-     * key would otherwise update the stale row in place and never write the new one. Rewriting a
-     * path from {@code {table: X}} to {@code [{table: X}, ...]} moves its first element one column
-     * on, onto the same application and index. The rows keyed under a displaced element are its
-     * own decodes, which the same writer writes again, and go with it by cascade.
-     *
-     * <p>For a relation keyed by an element's position and unique on its application's position
-     * and the element's index, as {@code graphitron_ast_reference_element_entry} is.
-     */
-    static void clearDisplaced(DSLContext dsl, Table<?> table, String graph, String source,
-                               List<Listed> incoming) {
-        var named = GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY;
-        var displaced = new ArrayList<Condition>();
-        for (Listed element : incoming) {
-            displaced.add(table.field(named.APPLICATION_LINE)
-                .eq(GraphQLAstEntries.sourceLine(element.application()))
-                .and(table.field(named.APPLICATION_COLUMN)
-                    .eq(GraphQLAstEntries.sourceColumn(element.application())))
-                .and(table.field(named.POSITION).eq(element.position()))
-                .and(not(table.field(named.SOURCE_LINE).eq(GraphQLAstEntries.sourceLine(element.node()))
-                    .and(table.field(named.SOURCE_COLUMN)
-                        .eq(GraphQLAstEntries.sourceColumn(element.node()))))));
-        }
-        for (int from = 0; from < displaced.size(); from += DISPLACED_PER_STATEMENT) {
-            dsl.deleteFrom(table)
-                .where(table.field(named.GRAPH_NAME).eq(graph))
-                .and(table.field(named.SOURCE_NAME).eq(source))
-                .and(or(displaced.subList(from, Math.min(from + DISPLACED_PER_STATEMENT, displaced.size()))))
-                .execute();
-        }
-    }
-
-    /** How many elements one delete names, so a large document is not one statement. */
-    private static final int DISPLACED_PER_STATEMENT = 200;
 
     // ------------------------------------------------------------------- reading an application
 

@@ -6,7 +6,7 @@
 # they were written, carrying their application and place as a key of their own, have to give way
 # to each other in one reading over a store that holds the first reading's rows: the new entry
 # collides with the old one on both keys. A capture that throws fails the document; a row left
-# behind, or not marked by the second reading, fails the claims after it.
+# behind fails the claims after it.
 #
 # Place.city carries the @reference path, its elements' places and the foreign keys they name being
 # what moves; Place's table changes at the second reading only so the hop written in front reaches
@@ -20,8 +20,8 @@ extend schema @withFacts(docs: [
 
 # One element, at 9:32.
 extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
-  place, element_line, element_column, touched_at
-  0,     9,            32,             1000000000
+  place, element_line, element_column
+  0,     9,            32
   """)
 
 extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
@@ -31,8 +31,8 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
 
 # One handler, at 14:30.
 extend schema @expectEquals(relation: "graphitron_ast_error_handler_entry", rows: """
-  source_line, source_column, position, handler,  touched_at
-  14,          30,            0,        DATABASE, 1000000000
+  source_line, source_column, position, handler
+  14,          30,            0,        DATABASE
   """)
 
 extend schema @expectEquals(relation: "graphitron_error_handler_source", rows: """
@@ -47,9 +47,9 @@ extend schema @withFacts(docs: [
 
 # The hop written in front is first, at 9:32 where the old hop was; the old hop is second, at 9:67.
 extend schema @expectEquals(relation: "graphitron_ast_path_entry", rows: """
-  place, element_line, element_column, touched_at
-  0,     9,            32,             1000000060
-  1,     9,            67,             1000000060
+  place, element_line, element_column
+  0,     9,            32
+  1,     9,            67
   """)
 
 # The key named at 9:32 is the new hop's; the old hop's key moved with it.
@@ -61,9 +61,9 @@ extend schema @expectEquals(relation: "graphitron_path_element_key", rows: """
 
 # The GENERIC handler is first, at 14:30 where the DATABASE one was; the DATABASE one is second.
 extend schema @expectEquals(relation: "graphitron_ast_error_handler_entry", rows: """
-  source_line, source_column, position, handler,  touched_at
-  14,          30,            0,        GENERIC,  1000000060
-  14,          133,           1,        DATABASE, 1000000060
+  source_line, source_column, position, handler
+  14,          30,            0,        GENERIC
+  14,          133,           1,        DATABASE
   """)
 
 extend schema @expectEquals(relation: "graphitron_error_handler_source", rows: """

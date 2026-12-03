@@ -30,8 +30,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * that this scan would have to recognise.
  *
  * <p>A floor on the writers, because a scan that reached nothing would otherwise pass, and it is
- * held over {@link BindBatch#execute} rather than over the file count: what must not quietly
- * disappear is the population of relations written through the bind batch.
+ * held over the writes that carry no rows in their statement rather than over the file count: the
+ * bind batch, and a stage's fill, which binds Java rows one at a time or stages a rule's own select.
+ * What must not quietly disappear is the population of relations written one of those two ways.
  */
 class WritesBindPerRowTest {
 
@@ -40,8 +41,8 @@ class WritesBindPerRowTest {
     /** The write that must not appear. */
     private static final String MULTI_ROW = ".valuesOfRows(";
 
-    /** The write that must. */
-    private static final String PER_ROW = "BindBatch.execute";
+    /** The writes that must, the bind batch's and a stage's fill. */
+    private static final List<String> PER_ROW = List.of("BindBatch.execute", "RuleText.fill(");
 
     /** A walk that reached nothing would otherwise pass, so the population has a floor. */
     private static final int MIN_SITES = 60;
@@ -57,20 +58,22 @@ class WritesBindPerRowTest {
             for (int at = text.indexOf(MULTI_ROW); at >= 0; at = text.indexOf(MULTI_ROW, at + 1)) {
                 multiRow.add(source.getFileName() + ":" + lineOf(text, at));
             }
-            for (int at = text.indexOf(PER_ROW); at >= 0; at = text.indexOf(PER_ROW, at + 1)) {
-                sites++;
+            for (String perRow : PER_ROW) {
+                for (int at = text.indexOf(perRow); at >= 0; at = text.indexOf(perRow, at + 1)) {
+                    sites++;
+                }
             }
         }
 
         assertThat(sites)
-            .as("fewer bind batches than this module has writers; did the scan reach the sources?")
+            .as("fewer per-row writes than this module has writers; did the scan reach the sources?")
             .isGreaterThanOrEqualTo(MIN_SITES);
         assertThat(multiRow)
             .as("multi-row writes. A statement carrying its rows is quadratic in H2's parser and "
                 + "takes the heap with it on a large consumer schema, and bounding the rows per "
-                + "statement only makes the cost linear in the bound. Build the statement against "
-                + "one row of markers and give the rows to " + PER_ROW + "(dsl, rows, markers -> "
-                + "...) instead")
+                + "statement only makes the cost linear in the bound. Stage the rows with RuleText.fill, "
+                + "or build the statement against one row of markers and give the rows to "
+                + "BindBatch.execute(dsl, rows, markers -> ...) instead")
             .isEmpty();
     }
 

@@ -3,12 +3,8 @@ package no.sikt.graphitron.model.capture.document;
 import graphql.language.Directive;
 import graphql.language.NullValue;
 import graphql.language.ObjectValue;
-import no.sikt.graphitron.model.sink.BindBatch;
-import org.jooq.DSLContext;
 import org.jooq.Rows;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ORDER_ENTRY;
@@ -20,7 +16,6 @@ import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.str
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.stringOf;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.token;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.tokenOf;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -40,26 +35,20 @@ final class GraphitronOrderEntries {
     private GraphitronOrderEntries() {}
 
     /**
-     * Makes {@code source}'s ordering rows under {@code graph} be what {@code applications}, the
+     * Stages the ordering rows under {@code graph} that {@code applications}, the
      * {@code @order} and {@code @defaultOrder} applications of the document, now say.
      */
-    static void write(DSLContext dsl, String graph, String source, List<Directive> applications,
-                      LocalDateTime touchedAt) {
-        orders(dsl, graph, touchedAt, applications);
-        orderFields(dsl, graph, source, touchedAt, applications);
-        GraphitronAstEntries.sweep(dsl, graph, source, touchedAt, TABLES_TO_SWEEP);
+    static void write(GraphitronEntryStage stage, String graph, List<Directive> applications) {
+        orders(stage, graph, applications);
+        orderFields(stage, graph, applications);
     }
-
-    /** What the sweep deletes from, elements first, on the terms {@link GraphitronAstEntries#sweep} states. */
-    private static final List<Table<?>> TABLES_TO_SWEEP = List.of(
-        GRAPHITRON_AST_ORDER_FIELD_ENTRY, GRAPHITRON_AST_ORDER_ENTRY);
 
     /**
      * A row for every application and not only for those that wrote an argument, because the field
      * list is the child relation: an application that took that surface has its own columns null and
      * still has to be here for its elements to hang off.
      */
-    private static void orders(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void orders(GraphitronEntryStage stage, String graph,
                                List<Directive> applications) {
         var t = GRAPHITRON_AST_ORDER_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -67,21 +56,12 @@ final class GraphitronOrderEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "index"), t.INDEX_REF),
             application -> val(bool(application, "primaryKey"), t.PRIMARY_KEY),
             application -> val(token(application, "direction"), t.DIRECTION),
             application -> val(fieldsWritten(application), t.FIELDS_WRITTEN)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.INDEX_REF, t.PRIMARY_KEY, t.DIRECTION, t.FIELDS_WRITTEN)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.INDEX_REF, excluded(t.INDEX_REF))
-                .set(t.PRIMARY_KEY, excluded(t.PRIMARY_KEY))
-                .set(t.DIRECTION, excluded(t.DIRECTION))
-                .set(t.FIELDS_WRITTEN, excluded(t.FIELDS_WRITTEN)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.INDEX_REF,
+            t.PRIMARY_KEY, t.DIRECTION, t.FIELDS_WRITTEN), rows);
     }
 
     private static boolean fieldsWritten(Directive application) {
@@ -90,23 +70,21 @@ final class GraphitronOrderEntries {
     }
 
     /**
-     * One row per object element of an application's field list, at its index. An element moved to
-     * another index of the same application would meet the unique key on the index first, so the
-     * displaced rows go before the write, as {@link GraphitronAstEntries#clearDisplaced} states.
+     * One row per object element of an application's field list, at its index. The index is unique
+     * within its application, so an element moved to another index is pruned and written again
+     * rather than updated, as {@link GraphitronEntryStage} prunes such a relation.
      */
-    private static void orderFields(DSLContext dsl, String graph, String source, LocalDateTime touchedAt,
+    private static void orderFields(GraphitronEntryStage stage, String graph,
                                     List<Directive> applications) {
         var t = GRAPHITRON_AST_ORDER_FIELD_ENTRY;
         var elements = listedIn(applications, "fields").stream()
             .filter(listed -> listed.node() instanceof ObjectValue)
             .toList();
-        GraphitronAstEntries.clearDisplaced(dsl, t, graph, source, elements);
         var rows = elements.stream().collect(Rows.toRowList(
             element -> val(graph, t.GRAPH_NAME),
             element -> GraphQLAstEntries.sourceName(element.node()),
             element -> GraphQLAstEntries.sourceLine(element.node()),
             element -> GraphQLAstEntries.sourceColumn(element.node()),
-            element -> val(touchedAt, t.TOUCHED_AT),
             element -> GraphQLAstEntries.sourceLine(element.application()),
             element -> GraphQLAstEntries.sourceColumn(element.application()),
             element -> val(element.position(), t.POSITION),
@@ -114,21 +92,8 @@ final class GraphitronOrderEntries {
             element -> val(stringOf(inside(object(element), "collate")), t.COLLATE),
             element -> val(tokenOf(inside(object(element), "direction")), t.DIRECTION),
             element -> val(shape(object(element)), t.SHAPE)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.APPLICATION_LINE, t.APPLICATION_COLUMN, t.POSITION, t.NAME_REF,
-                    t.COLLATE, t.DIRECTION, t.SHAPE)
-                .values(markers)
-                .onConflict(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN)
-                .doUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.APPLICATION_LINE, excluded(t.APPLICATION_LINE))
-                .set(t.APPLICATION_COLUMN, excluded(t.APPLICATION_COLUMN))
-                .set(t.POSITION, excluded(t.POSITION))
-                .set(t.NAME_REF, excluded(t.NAME_REF))
-                .set(t.COLLATE, excluded(t.COLLATE))
-                .set(t.DIRECTION, excluded(t.DIRECTION))
-                .set(t.SHAPE, excluded(t.SHAPE)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.APPLICATION_LINE,
+            t.APPLICATION_COLUMN, t.POSITION, t.NAME_REF, t.COLLATE, t.DIRECTION, t.SHAPE), rows);
     }
 
     private static ObjectValue object(GraphitronAstEntries.Listed element) {

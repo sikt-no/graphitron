@@ -5,18 +5,14 @@ import graphql.language.Node;
 import graphql.language.ObjectValue;
 import graphql.language.StringValue;
 import graphql.language.Value;
-import no.sikt.graphitron.model.sink.BindBatch;
-import org.jooq.DSLContext;
 import org.jooq.Rows;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_CODE_REFERENCE_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.inside;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -49,12 +45,10 @@ final class GraphitronCodeReferenceEntries {
                            Integer argumentIndex, Integer pathIndex) {}
 
     /**
-     * Makes {@code source}'s rows under {@code graph} be the references {@code applications}
-     * write, then sweeps what this reading did not touch.
+     * Stages {@code graph}'s rows for the references {@code applications} write.
      */
-    static void write(DSLContext dsl, String graph, String source,
-                      List<GraphQLAstEntries.Nested<Directive>> applications,
-                      LocalDateTime touchedAt) {
+    static void write(GraphitronEntryStage stage, String graph,
+                      List<GraphQLAstEntries.Nested<Directive>> applications) {
         var written = new ArrayList<Written>();
         for (var nested : applications) {
             Directive application = nested.node();
@@ -76,25 +70,13 @@ final class GraphitronCodeReferenceEntries {
             reference -> GraphQLAstEntries.sourceName(reference.node()),
             reference -> GraphQLAstEntries.sourceLine(reference.node()),
             reference -> GraphQLAstEntries.sourceColumn(reference.node()),
-            reference -> val(touchedAt, t.TOUCHED_AT),
             reference -> val(reference.className(), t.CLASS_NAME),
             reference -> val(reference.method(), t.METHOD),
             reference -> val(reference.argument(), t.ARGUMENT_NAME),
             reference -> val(reference.argumentIndex(), t.ARGUMENT_INDEX),
             reference -> val(reference.pathIndex(), t.PATH_INDEX)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.CLASS_NAME, t.METHOD, t.ARGUMENT_NAME, t.ARGUMENT_INDEX,
-                    t.PATH_INDEX)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.CLASS_NAME, excluded(t.CLASS_NAME))
-                .set(t.METHOD, excluded(t.METHOD))
-                .set(t.ARGUMENT_NAME, excluded(t.ARGUMENT_NAME))
-                .set(t.ARGUMENT_INDEX, excluded(t.ARGUMENT_INDEX))
-                .set(t.PATH_INDEX, excluded(t.PATH_INDEX)));
-        GraphitronAstEntries.sweep(dsl, graph, source, touchedAt, List.of(t));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CLASS_NAME,
+            t.METHOD, t.ARGUMENT_NAME, t.ARGUMENT_INDEX, t.PATH_INDEX), rows);
     }
 
     private static String stringOf(Value<?> value) {

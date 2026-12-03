@@ -31,12 +31,18 @@ class UpsertKeyGateTest {
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    /** Upserts known to match on either key when this gate landed, each with why it stands. */
-    private static final Map<String, String> KNOWN = Map.of(
-        "GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY", "keyed by the element's position and unique by the "
-            + "application's and the ordinal, neither derived from the other; decided per table",
-        "GRAPHITRON_AST_ERROR_HANDLER_ENTRY", "keyed by the element's position and unique by the "
-            + "application's and the ordinal, neither derived from the other; decided per table");
+    /**
+     * Upserts known to match on either key, each with why it stands. None does: the two that did,
+     * the reference element and error handler entries, are staged and merged on their primary key.
+     */
+    private static final Map<String, String> KNOWN = Map.of();
+
+    /**
+     * A floor on the upserts read, because a scan that matched nothing would pass. Few remain, a
+     * staged relation being merged on its whole key by a statement of another shape; what is left
+     * is the store's own bookkeeping and the relations still written by an upsert.
+     */
+    private static final int MIN_UPSERTS = 3;
 
     private static final Pattern MERGE = Pattern.compile(
         "(?is)^merge into \"?PUBLIC\"?\\.\"?(\\w+)\"?.*?\\)\\s+\"?t\"?\\s+on\\s+(.*?)\\s+when\\s+(?:not\\s+)?matched");
@@ -56,7 +62,7 @@ class UpsertKeyGateTest {
             }
         }
 
-        assertThat(merges).as("the captures' upserts, read off what they ran").hasSizeGreaterThan(20);
+        assertThat(merges).as("the captures' upserts, read off what they ran").hasSizeGreaterThanOrEqualTo(MIN_UPSERTS);
         assertThat(either)
             .as("an upsert matching on either key scans every graph's rows: name its conflict key "
                 + "with onConflict")

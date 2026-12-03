@@ -11,11 +11,11 @@ import no.sikt.graphitron.model.derive.Vouchers;
 import no.sikt.graphitron.model.derive.NodeTables;
 import no.sikt.graphitron.model.derive.Nodes;
 import no.sikt.graphitron.model.derive.TableTypes;
-import graphql.schema.idl.TypeDefinitionRegistry;
 import no.sikt.graphitron.model.run.GraphIdentity;
 import org.jooq.DSLContext;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -54,9 +54,8 @@ public final class GraphitronAstCapture {
      * Makes {@code graph}'s {@code graphitron_ast_} rows and graphitron's own anchors be what the
      * documents now say.
      *
-     * <p>The instant is the caller's, and it is the same instant the transcription above ran on:
-     * one reading writes both the transcription and its decode, and a sweep that could not tell them apart would take the
-     * decode of an application the reading had just rewritten.
+     * <p>The instant is the caller's, and the anchors are written under it; the decode carries none,
+     * a row being written only where what the documents say of it changed.
      */
     public static void capture(DSLContext dsl, GraphIdentity graph,
                                List<GraphQLSourceCapture.SourceDocument> documents,
@@ -72,42 +71,44 @@ public final class GraphitronAstCapture {
     private static void gather(DSLContext dsl, GraphIdentity graph,
                                List<GraphQLSourceCapture.SourceDocument> documents,
                                LocalDateTime readAt) {
-        captureEntries(dsl, graph, documents, readAt);
+        captureEntries(dsl, graph, documents);
         anchor(dsl, graph, readAt);
     }
 
     /**
-     * The per-document decode alone, each document's rows swept against this reading as it goes.
+     * The decode alone, of every document the reading opened, staged and then made the store's at
+     * once.
      *
      * <p>Exhaustive over what the reading found, because every arm is a thing to do rather than
-     * three and a skip. A document that states a registry has its scope rewritten from it. A
-     * document that states nothing, having failed to parse or left the corpus, has its scope
-     * emptied, and an empty registry is how it is said: the writer walks no declarations, marks
-     * nothing, and the sweep it already ends in takes the rows the document used to justify.
-     * A document that states what the scope already holds is left alone, sweeping a scope this
-     * reading did not mark being the one way to delete rows that are still true.
+     * three and a skip. A document that states a registry has its rows staged from it. A document
+     * that states nothing, having failed to parse or left the corpus, is opened with nothing staged,
+     * which is how its rows are said to be gone: the prune takes every row of the opened documents
+     * nothing staged. A document that states what the scope already holds is not opened, so its rows
+     * are outside the slice and stand.
      *
      * <p>Separate from {@link #anchor} for the incumbent walk, whose pass runs the two with its own
      * work between them.
      */
     public static void captureEntries(DSLContext dsl, GraphIdentity graph,
-                                      List<GraphQLSourceCapture.SourceDocument> documents,
-                                      LocalDateTime readAt) {
+                                      List<GraphQLSourceCapture.SourceDocument> documents) {
+        var stage = new GraphitronEntryStage();
+        var opened = new HashSet<String>();
         for (var document : documents) {
             switch (document) {
-                case GraphQLSourceCapture.SourceDocument.Changed changed ->
-                    GraphitronAstEntries.write(dsl, graph.name(), changed.sourceName(),
-                        changed.registry(), readAt);
-                case GraphQLSourceCapture.SourceDocument.Specification specification ->
-                    GraphitronAstEntries.write(dsl, graph.name(), specification.sourceName(),
-                        specification.registry(), readAt);
+                case GraphQLSourceCapture.SourceDocument.Changed changed -> {
+                    GraphitronAstEntries.write(stage, graph.name(), changed.registry());
+                    opened.add(changed.sourceName());
+                }
+                case GraphQLSourceCapture.SourceDocument.Specification specification -> {
+                    GraphitronAstEntries.write(stage, graph.name(), specification.registry());
+                    opened.add(specification.sourceName());
+                }
                 case GraphQLSourceCapture.SourceDocument.Unchanged _,
                      GraphQLSourceCapture.SourceDocument.UnchangedSpecification _ -> { }
-                case GraphQLSourceCapture.SourceDocument.Dropped _ ->
-                    GraphitronAstEntries.write(dsl, graph.name(), document.sourceName(),
-                        new TypeDefinitionRegistry(), readAt);
+                case GraphQLSourceCapture.SourceDocument.Dropped _ -> opened.add(document.sourceName());
             }
         }
+        stage.write(dsl, graph.name(), opened);
     }
 
     /**

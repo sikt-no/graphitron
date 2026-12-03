@@ -1,19 +1,14 @@
 package no.sikt.graphitron.model.capture.document;
 
 import graphql.language.Directive;
-import no.sikt.graphitron.model.sink.BindBatch;
-import org.jooq.DSLContext;
 import org.jooq.Rows;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_INDEX_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.applied;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.wrote;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -39,24 +34,15 @@ final class GraphitronEnumValueEntries {
     private GraphitronEnumValueEntries() {}
 
     /**
-     * Makes {@code source}'s enum-value rows under {@code graph} be what {@code document}'s
+     * Stages the enum-value rows under {@code graph} that {@code document}'s
      * applications now say.
      */
-    static void write(DSLContext dsl, String graph, String source,
-                      List<GraphQLAstEntries.Nested<Directive>> applications, LocalDateTime touchedAt) {
-        indexes(dsl, graph, touchedAt, wrote(applied(applications, "index"), "name"));
-
-        GraphitronAstEntries.sweep(dsl, graph, source, touchedAt, TABLES_TO_SWEEP);
+    static void write(GraphitronEntryStage stage, String graph,
+                      List<GraphQLAstEntries.Nested<Directive>> applications) {
+        indexes(stage, graph, wrote(applied(applications, "index"), "name"));
     }
 
-    /**
-     * What the sweep deletes from, and the only thing that reads it. Listed rather than found by
-     * prefix, on the terms {@link GraphitronAstEntries#sweep} states: a relation this writer gained
-     * and did not list would keep its stale rows silently.
-     */
-    private static final List<Table<?>> TABLES_TO_SWEEP = List.of(GRAPHITRON_AST_INDEX_ENTRY);
-
-    private static void indexes(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void indexes(GraphitronEntryStage stage, String graph,
                                 List<Directive> applications) {
         var t = GRAPHITRON_AST_INDEX_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -64,15 +50,8 @@ final class GraphitronEnumValueEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "name"), t.INDEX_REF)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.INDEX_REF)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.INDEX_REF, excluded(t.INDEX_REF)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.INDEX_REF), rows);
     }
 
 }

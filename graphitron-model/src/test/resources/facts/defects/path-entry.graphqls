@@ -11,9 +11,9 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
     SELECT graph_name, source_name, source_line, source_column
       FROM graphql_ast_field_definition_entry WHERE type_name = 'Customer' AND name = 'city')
   """, rows: """
-  place, element_column, touched_at
-  0,     34,             1000000000
-  1,     69,             1000000000
+  place, element_column
+  0,     34
+  1,     69
   """)
 
 # The @referenceFor application on people naming Staff anchors its own path, at its at sign, and is
@@ -30,8 +30,8 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
        AND f.source_line = e.parent_line AND f.source_column = e.parent_column
      WHERE r.participant_type_ref = 'Staff' AND f.name = 'people')
   """, rows: """
-  place, element_column, touched_at
-  0,     58,             1000000000
+  place, element_column
+  0,     58
   """)
 
 # The argument anchors its @reference's elements.
@@ -41,9 +41,9 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
       FROM graphql_ast_field_argument_entry
      WHERE type_name = 'Store' AND field_name = 'customers' AND name = 'cityId')
   """, rows: """
-  place, element_column, touched_at
-  0,     35,             1000000000
-  1,     70,             1000000000
+  place, element_column
+  0,     35
+  1,     70
   """)
 
 # The input field anchors its @reference's element.
@@ -52,8 +52,8 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
     SELECT graph_name, source_name, source_line, source_column
       FROM graphql_ast_input_field_entry WHERE type_name = 'CustomerFilter' AND name = 'addressId')
   """, rows: """
-  place, element_column, touched_at
-  0,     36,             1000000000
+  place, element_column
+  0,     36
   """)
 
 # One anchor per declared element and type reached, at the position its elements are keyed under:
@@ -92,11 +92,11 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
     SELECT graph_name, source_name, source_line, source_column
       FROM graphql_ast_field_definition_entry WHERE type_name = 'Customer' AND name = 'city')
   """, rows: """
-  place, element_column, touched_at
-  0,     34,             1000000060
+  place, element_column
+  0,     34
   """)
 
-# The @referenceFor application on people naming Staff, unchanged and marked again.
+# The @referenceFor application on people naming Staff, unchanged and kept.
 extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
   (graph_name, source_name, anchor_line, anchor_column) IN (
     SELECT r.graph_name, r.source_name, r.source_line, r.source_column
@@ -109,11 +109,11 @@ extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
        AND f.source_line = e.parent_line AND f.source_column = e.parent_column
      WHERE r.participant_type_ref = 'Staff' AND f.name = 'people')
   """, rows: """
-  place, element_column, touched_at
-  0,     58,             1000000060
+  place, element_column
+  0,     58
   """)
 
-# The argument wrote no path at this reading, so its rows are swept.
+# The argument wrote no path at this reading, so its rows are pruned.
 extend schema @assertEmpty(relation: "graphitron_ast_path_entry", where: """
   (graph_name, source_name, anchor_line, anchor_column) IN (
     SELECT graph_name, source_name, source_line, source_column
@@ -121,14 +121,14 @@ extend schema @assertEmpty(relation: "graphitron_ast_path_entry", where: """
      WHERE type_name = 'Store' AND field_name = 'customers' AND name = 'cityId')
   """)
 
-# The input field's row, marked again.
+# The input field's row, kept.
 extend schema @expectEquals(relation: "graphitron_ast_path_entry", where: """
   (graph_name, source_name, anchor_line, anchor_column) IN (
     SELECT graph_name, source_name, source_line, source_column
       FROM graphql_ast_input_field_entry WHERE type_name = 'CustomerFilter' AND name = 'addressId')
   """, rows: """
-  place, element_column, touched_at
-  0,     36,             1000000060
+  place, element_column
+  0,     36
   """)
 
 # The claims still written stand at the positions the edit moved them to; the argument's is gone,

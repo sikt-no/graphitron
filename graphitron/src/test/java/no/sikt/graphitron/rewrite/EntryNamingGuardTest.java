@@ -46,12 +46,11 @@ class EntryNamingGuardTest {
     private static final Pattern RELATION = Pattern.compile("\\bGRAPHITRON_[A-Z0-9_]+\\b");
 
     /**
-     * The decode: the facade and one writer per site. The facade names one relation and writes
-     * none, using its columns to name the same three on every relation a sweep is handed; it is in
-     * the set because a name is what this guard reads and the facade spells one.
+     * The decode: the stage that writes every entry relation, and one writer per site. The facade
+     * between them names no relation, so it is not read: a region naming none says nothing here.
      */
     private static final List<Path> SITE_WRITERS = List.of(
-        decodeWriter("GraphitronAstEntries.java"), decodeWriter("GraphitronTypeEntries.java"),
+        decodeWriter("GraphitronEntryStage.java"), decodeWriter("GraphitronTypeEntries.java"),
         decodeWriter("GraphitronFieldEntries.java"),
         decodeWriter("GraphitronInputValueEntries.java"),
         decodeWriter("GraphitronEnumValueEntries.java"),

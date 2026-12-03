@@ -10,9 +10,9 @@ extend schema @expectEquals(relation: "graphitron_ast_field_path_entry", where: 
     SELECT graph_name, source_name, source_line, source_column
       FROM graphql_ast_field_definition_entry WHERE type_name = 'Query' AND name = 'hopped')
   """, rows: """
-  position, element_column, touched_at
-  0,        26,             1000000000
-  1,        23,             1000000000
+  position, element_column
+  0,        26
+  1,        23
   """)
 
 extend schema @tick(ms: 60000)
@@ -25,6 +25,6 @@ extend schema @expectEquals(relation: "graphitron_ast_field_path_entry", where: 
     SELECT graph_name, source_name, source_line, source_column
       FROM graphql_ast_field_definition_entry WHERE type_name = 'Query' AND name = 'hopped')
   """, rows: """
-  position, element_column, touched_at
-  0,        23,             1000000060
+  position, element_column
+  0,        23
   """)

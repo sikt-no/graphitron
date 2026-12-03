@@ -3,13 +3,8 @@ package no.sikt.graphitron.model.capture.document;
 import graphql.language.Directive;
 import no.sikt.graphitron.model.grammar.FieldSetGrammar;
 import no.sikt.graphitron.model.grammar.QualifiedNameGrammar;
-import no.sikt.graphitron.model.sink.BindBatch;
-import org.jooq.DSLContext;
 import org.jooq.Rows;
-import org.jooq.Table;
 
-
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_CONNECTION_ENTRY;
@@ -26,7 +21,6 @@ import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.nam
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.token;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.wrote;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -60,34 +54,22 @@ final class GraphitronFieldEntries {
     private GraphitronFieldEntries() {}
 
     /**
-     * Makes {@code source}'s field-site rows under {@code graph} be what {@code document}'s
+     * Stages the field-site rows under {@code graph} that {@code document}'s
      * applications now say.
      */
-    static void write(DSLContext dsl, String graph, String source,
-                      List<GraphQLAstEntries.Nested<Directive>> applications, LocalDateTime touchedAt) {
-        conditions(dsl, graph, touchedAt, naming(applied(applications, "condition"), "condition"));
-        connections(dsl, graph, touchedAt, applied(applications, "asConnection"));
-        mutations(dsl, graph, touchedAt, token(applied(applications, "mutation"), "typeName"));
-        services(dsl, graph, touchedAt, applied(applications, "service"));
+    static void write(GraphitronEntryStage stage, String graph,
+                      List<GraphQLAstEntries.Nested<Directive>> applications) {
+        conditions(stage, graph, naming(applied(applications, "condition"), "condition"));
+        connections(stage, graph, applied(applications, "asConnection"));
+        mutations(stage, graph, token(applied(applications, "mutation"), "typeName"));
+        services(stage, graph, applied(applications, "service"));
 
         var routineApplications = wrote(applied(applications, "routine"), "name");
-        routines(dsl, graph, touchedAt, routineApplications);
-        outboxes(dsl, graph, touchedAt, applied(applications, "outbox"));
-        GraphitronAstEntries.sweep(dsl, graph, source, touchedAt, TABLES_TO_SWEEP);
+        routines(stage, graph, routineApplications);
+        outboxes(stage, graph, applied(applications, "outbox"));
     }
 
-    /**
-     * What the sweep deletes from, and the only thing that reads it. Listed rather than found by
-     * prefix: a relation added above and not here would keep its stale rows silently.
-     */
-    private static final List<Table<?>> TABLES_TO_SWEEP = List.of(
-        GRAPHITRON_AST_FIELD_CONDITION_ENTRY,
-        GRAPHITRON_AST_CONNECTION_ENTRY,
-        GRAPHITRON_AST_MUTATION_ENTRY,
-        GRAPHITRON_AST_SERVICE_ENTRY,
-        GRAPHITRON_AST_ROUTINE_ENTRY, GRAPHITRON_AST_OUTBOX_ENTRY);
-
-    private static void conditions(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void conditions(GraphitronEntryStage stage, String graph,
                                    List<Directive> applications) {
         var t = GRAPHITRON_AST_FIELD_CONDITION_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -95,24 +77,15 @@ final class GraphitronFieldEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(inside(application, "condition", "className"), t.CLASS_NAME),
             application -> val(inside(application, "condition", "method"), t.METHOD),
             application -> val(inside(application, "condition", "argMapping"), t.ARGMAPPING),
             application -> val(bool(application, "override"), t.OVERRIDE)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.CLASS_NAME, t.METHOD, t.ARGMAPPING, t.OVERRIDE)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.CLASS_NAME, excluded(t.CLASS_NAME))
-                .set(t.METHOD, excluded(t.METHOD))
-                .set(t.ARGMAPPING, excluded(t.ARGMAPPING))
-                .set(t.OVERRIDE, excluded(t.OVERRIDE)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CLASS_NAME,
+            t.METHOD, t.ARGMAPPING, t.OVERRIDE), rows);
     }
 
-    private static void connections(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void connections(GraphitronEntryStage stage, String graph,
                                     List<Directive> applications) {
         var t = GRAPHITRON_AST_CONNECTION_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -120,20 +93,13 @@ final class GraphitronFieldEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(integer(application, "defaultFirstValue"), t.DEFAULT_FIRST_VALUE),
             application -> val(string(application, "connectionName"), t.CONNECTION_NAME)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.DEFAULT_FIRST_VALUE, t.CONNECTION_NAME)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.DEFAULT_FIRST_VALUE, excluded(t.DEFAULT_FIRST_VALUE))
-                .set(t.CONNECTION_NAME, excluded(t.CONNECTION_NAME)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
+            t.DEFAULT_FIRST_VALUE, t.CONNECTION_NAME), rows);
     }
 
-    private static void mutations(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void mutations(GraphitronEntryStage stage, String graph,
                                   List<Directive> applications) {
         var t = GRAPHITRON_AST_MUTATION_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -141,7 +107,6 @@ final class GraphitronFieldEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(token(application, "typeName"), t.OPERATION),
             application -> val(bool(application, "multiRow"), t.MULTI_ROW),
             application -> val(bool(application, "failOnMissing"), t.FAIL_ON_MISSING),
@@ -150,22 +115,12 @@ final class GraphitronFieldEntries {
                 t.TABLE_REF_NAMESPACE_PART),
             application -> val(QualifiedNameGrammar.namePart(string(application, "table")),
                 t.TABLE_REF_NAME_PART)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.OPERATION, t.MULTI_ROW, t.FAIL_ON_MISSING, t.TABLE_REF,
-                    t.TABLE_REF_NAMESPACE_PART, t.TABLE_REF_NAME_PART)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.OPERATION, excluded(t.OPERATION))
-                .set(t.MULTI_ROW, excluded(t.MULTI_ROW))
-                .set(t.FAIL_ON_MISSING, excluded(t.FAIL_ON_MISSING))
-                .set(t.TABLE_REF, excluded(t.TABLE_REF))
-                .set(t.TABLE_REF_NAMESPACE_PART, excluded(t.TABLE_REF_NAMESPACE_PART))
-                .set(t.TABLE_REF_NAME_PART, excluded(t.TABLE_REF_NAME_PART)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.OPERATION,
+            t.MULTI_ROW, t.FAIL_ON_MISSING, t.TABLE_REF, t.TABLE_REF_NAMESPACE_PART, t.TABLE_REF_NAME_PART),
+            rows);
     }
 
-    private static void services(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void services(GraphitronEntryStage stage, String graph,
                                  List<Directive> applications) {
         var t = GRAPHITRON_AST_SERVICE_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -173,18 +128,12 @@ final class GraphitronFieldEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(token(application, "transactionControl"), t.TRANSACTION_CONTROL)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.TRANSACTION_CONTROL)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.TRANSACTION_CONTROL, excluded(t.TRANSACTION_CONTROL)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
+            t.TRANSACTION_CONTROL), rows);
     }
 
-    private static void routines(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void routines(GraphitronEntryStage stage, String graph,
                                  List<Directive> applications) {
         var t = GRAPHITRON_AST_ROUTINE_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -192,27 +141,17 @@ final class GraphitronFieldEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "name"), t.ROUTINE_REF),
             application -> val(QualifiedNameGrammar.namespacePart(string(application, "name")),
                 t.ROUTINE_REF_NAMESPACE_PART),
             application -> val(QualifiedNameGrammar.namePart(string(application, "name")),
                 t.ROUTINE_REF_NAME_PART),
             application -> val(string(application, "argMapping"), t.ARGMAPPING)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.ROUTINE_REF, t.ROUTINE_REF_NAMESPACE_PART, t.ROUTINE_REF_NAME_PART,
-                    t.ARGMAPPING)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.ROUTINE_REF, excluded(t.ROUTINE_REF))
-                .set(t.ROUTINE_REF_NAMESPACE_PART, excluded(t.ROUTINE_REF_NAMESPACE_PART))
-                .set(t.ROUTINE_REF_NAME_PART, excluded(t.ROUTINE_REF_NAME_PART))
-                .set(t.ARGMAPPING, excluded(t.ARGMAPPING)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.ROUTINE_REF,
+            t.ROUTINE_REF_NAMESPACE_PART, t.ROUTINE_REF_NAME_PART, t.ARGMAPPING), rows);
     }
 
-    private static void outboxes(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void outboxes(GraphitronEntryStage stage, String graph,
                                  List<Directive> applications) {
         var t = GRAPHITRON_AST_OUTBOX_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -220,19 +159,11 @@ final class GraphitronFieldEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "event"), t.EVENT_REF),
             application -> val(string(application, "argMapping"), t.ARGMAPPING),
             application -> val(token(application, "on"), t.OUTCOME_REF)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.EVENT_REF, t.ARGMAPPING, t.OUTCOME_REF)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.EVENT_REF, excluded(t.EVENT_REF))
-                .set(t.ARGMAPPING, excluded(t.ARGMAPPING))
-                .set(t.OUTCOME_REF, excluded(t.OUTCOME_REF)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.EVENT_REF,
+            t.ARGMAPPING, t.OUTCOME_REF), rows);
     }
 
 }

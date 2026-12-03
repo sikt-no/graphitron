@@ -6,12 +6,8 @@ import graphql.language.InputValueDefinition;
 import graphql.language.Node;
 import graphql.language.ObjectValue;
 import no.sikt.graphitron.model.grammar.QualifiedNameGrammar;
-import no.sikt.graphitron.model.sink.BindBatch;
-import org.jooq.DSLContext;
 import org.jooq.Rows;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,8 +31,6 @@ import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.ste
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.tabled;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.wrote;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.row;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -64,16 +58,12 @@ final class GraphitronReferencePathEntries {
 
     private GraphitronReferencePathEntries() {}
 
-    /**
-     * Makes {@code source}'s path rows under {@code graph} be what {@code applications} write, then
-     * sweeps what this reading did not touch.
-     */
-    static void write(DSLContext dsl, String graph, String source,
-                      List<GraphQLAstEntries.Nested<Directive>> applications,
-                      LocalDateTime touchedAt) {
+    /** Stages {@code graph}'s path rows as {@code applications} write them. */
+    static void write(GraphitronEntryStage stage, String graph,
+                      List<GraphQLAstEntries.Nested<Directive>> applications) {
         var carryingPaths = new ArrayList<Directive>(applied(applications, "reference"));
         carryingPaths.addAll(applied(applications, "referenceFor"));
-        references(dsl, graph, touchedAt, carryingPaths);
+        references(stage, graph, carryingPaths);
         var sorted = new ArrayList<Directive>(applied(applications, "order"));
         sorted.addAll(applied(applications, "defaultOrder"));
         var sortFields = listedIn(sorted, "fields").stream()
@@ -83,53 +73,30 @@ final class GraphitronReferencePathEntries {
             .toList();
         var elements = new ArrayList<>(listedIn(carryingPaths, "path"));
         elements.addAll(listedUnder(sortFields, "path"));
-        GraphitronAstEntries.clearDisplaced(dsl, GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY, graph, source,
-            elements);
-        elements(dsl, graph, touchedAt, elements);
+        elements(stage, graph, elements);
         var referenceFor = wrote(applied(applications, "referenceFor"), "type");
         var steps = new ArrayList<>(steps(carryingPaths));
         steps.addAll(stepsUnder(sortFields, "path"));
-        tableSteps(dsl, graph, touchedAt, tabled(steps));
-        keySteps(dsl, graph, touchedAt, keyed(steps));
-        conditionSteps(dsl, graph, touchedAt, conditioned(steps));
-        referencesFor(dsl, graph, touchedAt, referenceFor);
-        fieldPaths(dsl, graph, source, touchedAt, composed(applications));
-        paths(dsl, graph, source, touchedAt, anchored(applications));
-        GraphitronAstEntries.sweep(dsl, graph, source, touchedAt, TABLES_TO_SWEEP);
+        tableSteps(stage, graph, tabled(steps));
+        keySteps(stage, graph, keyed(steps));
+        conditionSteps(stage, graph, conditioned(steps));
+        referencesFor(stage, graph, referenceFor);
+        fieldPaths(stage, graph, composed(applications));
+        paths(stage, graph, anchored(applications));
     }
 
-    /**
-     * What the sweep deletes from, and the only thing that reads it. Listed rather than found by
-     * prefix: a relation added above and not here would keep its stale rows silently.
-     */
-    private static final List<Table<?>> TABLES_TO_SWEEP = List.of(
-        GRAPHITRON_AST_PATH_ENTRY,
-        GRAPHITRON_AST_FIELD_PATH_ENTRY,
-        GRAPHITRON_AST_REFERENCE_TABLE_STEP_ENTRY,
-        GRAPHITRON_AST_REFERENCE_KEY_STEP_ENTRY,
-        GRAPHITRON_AST_REFERENCE_CONDITION_STEP_ENTRY,
-        GRAPHITRON_AST_REFERENCE_FOR_ENTRY,
-        GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY,
-        GRAPHITRON_AST_REFERENCE_ENTRY);
-
-    private static void references(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void references(GraphitronEntryStage stage, String graph,
                                    List<Directive> applications) {
         var t = GRAPHITRON_AST_REFERENCE_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
             application -> val(graph, t.GRAPH_NAME),
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
-            application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+            application -> GraphQLAstEntries.sourceColumn(application)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN), rows);
     }
 
-    private static void elements(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void elements(GraphitronEntryStage stage, String graph,
                                  List<GraphitronAstEntries.Listed> elements) {
         var t = GRAPHITRON_AST_REFERENCE_ELEMENT_ENTRY;
         var rows = elements.stream().collect(Rows.toRowList(
@@ -137,22 +104,14 @@ final class GraphitronReferencePathEntries {
             element -> GraphQLAstEntries.sourceName(element.node()),
             element -> GraphQLAstEntries.sourceLine(element.node()),
             element -> GraphQLAstEntries.sourceColumn(element.node()),
-            element -> val(touchedAt, t.TOUCHED_AT),
             element -> GraphQLAstEntries.sourceLine(element.application()),
             element -> GraphQLAstEntries.sourceColumn(element.application()),
             element -> val(element.position(), t.POSITION)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.APPLICATION_LINE, t.APPLICATION_COLUMN, t.POSITION)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.APPLICATION_LINE, excluded(t.APPLICATION_LINE))
-                .set(t.APPLICATION_COLUMN, excluded(t.APPLICATION_COLUMN))
-                .set(t.POSITION, excluded(t.POSITION)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.APPLICATION_LINE,
+            t.APPLICATION_COLUMN, t.POSITION), rows);
     }
 
-    private static void tableSteps(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void tableSteps(GraphitronEntryStage stage, String graph,
                                    List<GraphitronAstEntries.Step> steps) {
         var t = GRAPHITRON_AST_REFERENCE_TABLE_STEP_ENTRY;
         var rows = steps.stream().collect(Rows.toRowList(
@@ -160,22 +119,14 @@ final class GraphitronReferencePathEntries {
             step -> GraphQLAstEntries.sourceName(step.node()),
             step -> GraphQLAstEntries.sourceLine(step.node()),
             step -> GraphQLAstEntries.sourceColumn(step.node()),
-            step -> val(touchedAt, t.TOUCHED_AT),
             step -> val(step.tableRef(), t.TABLE_REF),
             step -> val(QualifiedNameGrammar.namespacePart(step.tableRef()), t.TABLE_REF_NAMESPACE_PART),
             step -> val(QualifiedNameGrammar.namePart(step.tableRef()), t.TABLE_REF_NAME_PART)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.TABLE_REF, t.TABLE_REF_NAMESPACE_PART, t.TABLE_REF_NAME_PART)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.TABLE_REF, excluded(t.TABLE_REF))
-                .set(t.TABLE_REF_NAMESPACE_PART, excluded(t.TABLE_REF_NAMESPACE_PART))
-                .set(t.TABLE_REF_NAME_PART, excluded(t.TABLE_REF_NAME_PART)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TABLE_REF,
+            t.TABLE_REF_NAMESPACE_PART, t.TABLE_REF_NAME_PART), rows);
     }
 
-    private static void keySteps(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void keySteps(GraphitronEntryStage stage, String graph,
                                  List<GraphitronAstEntries.Step> steps) {
         var t = GRAPHITRON_AST_REFERENCE_KEY_STEP_ENTRY;
         var rows = steps.stream().collect(Rows.toRowList(
@@ -183,22 +134,14 @@ final class GraphitronReferencePathEntries {
             step -> GraphQLAstEntries.sourceName(step.node()),
             step -> GraphQLAstEntries.sourceLine(step.node()),
             step -> GraphQLAstEntries.sourceColumn(step.node()),
-            step -> val(touchedAt, t.TOUCHED_AT),
             step -> val(step.keyRef(), t.KEY_REF),
             step -> val(QualifiedNameGrammar.namespacePart(step.keyRef()), t.KEY_REF_NAMESPACE_PART),
             step -> val(QualifiedNameGrammar.namePart(step.keyRef()), t.KEY_REF_NAME_PART)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.KEY_REF, t.KEY_REF_NAMESPACE_PART, t.KEY_REF_NAME_PART)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.KEY_REF, excluded(t.KEY_REF))
-                .set(t.KEY_REF_NAMESPACE_PART, excluded(t.KEY_REF_NAMESPACE_PART))
-                .set(t.KEY_REF_NAME_PART, excluded(t.KEY_REF_NAME_PART)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.KEY_REF,
+            t.KEY_REF_NAMESPACE_PART, t.KEY_REF_NAME_PART), rows);
     }
 
-    private static void conditionSteps(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void conditionSteps(GraphitronEntryStage stage, String graph,
                                        List<GraphitronAstEntries.Step> steps) {
         var t = GRAPHITRON_AST_REFERENCE_CONDITION_STEP_ENTRY;
         var rows = steps.stream().collect(Rows.toRowList(
@@ -206,22 +149,14 @@ final class GraphitronReferencePathEntries {
             step -> GraphQLAstEntries.sourceName(step.node()),
             step -> GraphQLAstEntries.sourceLine(step.node()),
             step -> GraphQLAstEntries.sourceColumn(step.node()),
-            step -> val(touchedAt, t.TOUCHED_AT),
             step -> val(step.className(), t.CLASS_NAME),
             step -> val(step.method(), t.METHOD),
             step -> val(step.argMapping(), t.ARGMAPPING)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.CLASS_NAME, t.METHOD, t.ARGMAPPING)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.CLASS_NAME, excluded(t.CLASS_NAME))
-                .set(t.METHOD, excluded(t.METHOD))
-                .set(t.ARGMAPPING, excluded(t.ARGMAPPING)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CLASS_NAME,
+            t.METHOD, t.ARGMAPPING), rows);
     }
 
-    private static void referencesFor(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void referencesFor(GraphitronEntryStage stage, String graph,
                                       List<Directive> applications) {
         var t = GRAPHITRON_AST_REFERENCE_FOR_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -229,15 +164,9 @@ final class GraphitronReferencePathEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "type"), t.PARTICIPANT_TYPE_REF)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.PARTICIPANT_TYPE_REF)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.PARTICIPANT_TYPE_REF, excluded(t.PARTICIPANT_TYPE_REF)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
+            t.PARTICIPANT_TYPE_REF), rows);
     }
 
     /** One element of one field's path: the field declaration, its place, and what was written there. */
@@ -275,24 +204,13 @@ final class GraphitronReferencePathEntries {
     }
 
     /**
-     * Each element sits at one place in one field's path, so a path whose order changed is rewritten
-     * whole: the rows that no longer say what is written go first, so the upsert, matching the
-     * primary key alone, never meets an element still held at another place.
+     * Each element sits at one place in one field's path, so an element moved to another place is a
+     * row deleted and another written rather than one updated: the element is unique here as well as
+     * the place, so the stage prunes on every column.
      */
-    private static void fieldPaths(DSLContext dsl, String graph, String source, LocalDateTime touchedAt,
+    private static void fieldPaths(GraphitronEntryStage stage, String graph,
                                    List<PathElement> elements) {
         var t = GRAPHITRON_AST_FIELD_PATH_ENTRY;
-        var written = elements.stream()
-            .map(element -> row(element.field().getSourceLocation().getLine(),
-                element.field().getSourceLocation().getColumn(), element.position(),
-                element.element().getSourceLocation().getLine(),
-                element.element().getSourceLocation().getColumn()))
-            .toList();
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph), t.SOURCE_NAME.eq(source))
-            .and(row(t.FIELD_LINE, t.FIELD_COLUMN, t.POSITION, t.ELEMENT_LINE, t.ELEMENT_COLUMN)
-                .notIn(written))
-            .execute();
         var rows = elements.stream().collect(Rows.toRowList(
             element -> val(graph, t.GRAPH_NAME),
             element -> GraphQLAstEntries.sourceName(element.field()),
@@ -300,17 +218,9 @@ final class GraphitronReferencePathEntries {
             element -> GraphQLAstEntries.sourceColumn(element.field()),
             element -> val(element.position(), t.POSITION),
             element -> GraphQLAstEntries.sourceLine(element.element()),
-            element -> GraphQLAstEntries.sourceColumn(element.element()),
-            element -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.FIELD_LINE, t.FIELD_COLUMN,
-                    t.POSITION, t.ELEMENT_LINE, t.ELEMENT_COLUMN, t.TOUCHED_AT)
-                .values(markers)
-                .onConflict(t.GRAPH_NAME, t.SOURCE_NAME, t.FIELD_LINE, t.FIELD_COLUMN, t.POSITION)
-                .doUpdate()
-                .set(t.ELEMENT_LINE, excluded(t.ELEMENT_LINE))
-                .set(t.ELEMENT_COLUMN, excluded(t.ELEMENT_COLUMN))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+            element -> GraphQLAstEntries.sourceColumn(element.element())));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.FIELD_LINE, t.FIELD_COLUMN, t.POSITION,
+            t.ELEMENT_LINE, t.ELEMENT_COLUMN), rows);
     }
 
     /** One element of one written path: the node anchoring it, its place, and what was written there. */
@@ -360,24 +270,12 @@ final class GraphitronReferencePathEntries {
     }
 
     /**
-     * Each element sits at one place under one anchor, so a path whose order changed is rewritten
-     * whole, on {@link #fieldPaths}'s terms: the rows that no longer say what is written go first.
-     * No {@code as:} name is written yet, the directive declaring none.
+     * Each element sits at one place under one anchor, on {@link #fieldPaths}'s terms. No {@code as:}
+     * name is written yet, the directive declaring none.
      */
-    private static void paths(DSLContext dsl, String graph, String source, LocalDateTime touchedAt,
+    private static void paths(GraphitronEntryStage stage, String graph,
                               List<AnchoredElement> elements) {
         var t = GRAPHITRON_AST_PATH_ENTRY;
-        var written = elements.stream()
-            .map(element -> row(element.anchor().getSourceLocation().getLine(),
-                element.anchor().getSourceLocation().getColumn(), element.place(),
-                element.element().getSourceLocation().getLine(),
-                element.element().getSourceLocation().getColumn()))
-            .toList();
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph), t.SOURCE_NAME.eq(source))
-            .and(row(t.ANCHOR_LINE, t.ANCHOR_COLUMN, t.PLACE, t.ELEMENT_LINE, t.ELEMENT_COLUMN)
-                .notIn(written))
-            .execute();
         var rows = elements.stream().collect(Rows.toRowList(
             element -> val(graph, t.GRAPH_NAME),
             element -> GraphQLAstEntries.sourceName(element.anchor()),
@@ -385,16 +283,8 @@ final class GraphitronReferencePathEntries {
             element -> GraphQLAstEntries.sourceColumn(element.anchor()),
             element -> val(element.place(), t.PLACE),
             element -> GraphQLAstEntries.sourceLine(element.element()),
-            element -> GraphQLAstEntries.sourceColumn(element.element()),
-            element -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.ANCHOR_LINE, t.ANCHOR_COLUMN,
-                    t.PLACE, t.ELEMENT_LINE, t.ELEMENT_COLUMN, t.TOUCHED_AT)
-                .values(markers)
-                .onConflict(t.GRAPH_NAME, t.SOURCE_NAME, t.ANCHOR_LINE, t.ANCHOR_COLUMN, t.PLACE)
-                .doUpdate()
-                .set(t.ELEMENT_LINE, excluded(t.ELEMENT_LINE))
-                .set(t.ELEMENT_COLUMN, excluded(t.ELEMENT_COLUMN))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+            element -> GraphQLAstEntries.sourceColumn(element.element())));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.ANCHOR_LINE, t.ANCHOR_COLUMN, t.PLACE,
+            t.ELEMENT_LINE, t.ELEMENT_COLUMN), rows);
     }
 }

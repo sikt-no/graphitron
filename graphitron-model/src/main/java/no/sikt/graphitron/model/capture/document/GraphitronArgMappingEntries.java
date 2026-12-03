@@ -4,17 +4,13 @@ import graphql.language.Directive;
 import graphql.language.StringValue;
 import no.sikt.graphitron.model.grammar.ArgMappingSigil;
 import no.sikt.graphitron.model.selection.GraphQLSelectionParseException;
-import no.sikt.graphitron.model.sink.BindBatch;
-import org.jooq.DSLContext;
 import org.jooq.Rows;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_UNPARSED_ENTRY;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -48,12 +44,10 @@ final class GraphitronArgMappingEntries {
     private record Unparsed(StringValue mapping, String message) {}
 
     /**
-     * Makes {@code source}'s rows under {@code graph} be the mappings {@code applications} write,
-     * then sweeps what this reading did not touch.
+     * Stages {@code graph}'s rows for the mappings {@code applications} write.
      */
-    static void write(DSLContext dsl, String graph, String source,
-                      List<GraphQLAstEntries.Nested<Directive>> applications,
-                      LocalDateTime touchedAt) {
+    static void write(GraphitronEntryStage stage, String graph,
+                      List<GraphQLAstEntries.Nested<Directive>> applications) {
         var pairs = new ArrayList<Pair>();
         var unparsed = new ArrayList<Unparsed>();
         for (var nested : applications) {
@@ -81,41 +75,22 @@ final class GraphitronArgMappingEntries {
             pair -> GraphQLAstEntries.sourceLine(pair.mapping()),
             pair -> GraphQLAstEntries.sourceColumn(pair.mapping()),
             pair -> val(pair.position(), t.POSITION),
-            pair -> val(touchedAt, t.TOUCHED_AT),
             pair -> val(pair.entry().tenant() ? "TENANT" : "NAME", t.TARGET_KIND),
             pair -> val(pair.entry().tenant() ? "tenant" : pair.entry().parameter(), t.TARGET_NAME),
             pair -> val(pair.entry().boundTo(), t.BOUND_TO),
             pair -> val(pair.trail().argument(), t.ARGUMENT_NAME),
             pair -> val(pair.trail().argumentIndex(), t.ARGUMENT_INDEX),
             pair -> val(pair.trail().pathIndex(), t.PATH_INDEX)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.POSITION, t.TOUCHED_AT, t.TARGET_KIND, t.TARGET_NAME, t.BOUND_TO, t.ARGUMENT_NAME,
-                    t.ARGUMENT_INDEX, t.PATH_INDEX)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.TARGET_KIND, excluded(t.TARGET_KIND))
-                .set(t.TARGET_NAME, excluded(t.TARGET_NAME))
-                .set(t.BOUND_TO, excluded(t.BOUND_TO))
-                .set(t.ARGUMENT_NAME, excluded(t.ARGUMENT_NAME))
-                .set(t.ARGUMENT_INDEX, excluded(t.ARGUMENT_INDEX))
-                .set(t.PATH_INDEX, excluded(t.PATH_INDEX)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.POSITION,
+            t.TARGET_KIND, t.TARGET_NAME, t.BOUND_TO, t.ARGUMENT_NAME, t.ARGUMENT_INDEX, t.PATH_INDEX), rows);
         var u = GRAPHITRON_AST_ARGMAPPING_UNPARSED_ENTRY;
         var unparsedRows = unparsed.stream().collect(Rows.toRowList(
             entry -> val(graph, u.GRAPH_NAME),
             entry -> GraphQLAstEntries.sourceName(entry.mapping()),
             entry -> GraphQLAstEntries.sourceLine(entry.mapping()),
             entry -> GraphQLAstEntries.sourceColumn(entry.mapping()),
-            entry -> val(entry.message(), u.MESSAGE),
-            entry -> val(touchedAt, u.TOUCHED_AT)));
-        BindBatch.execute(dsl, unparsedRows, markers ->
-            dsl.insertInto(u, u.GRAPH_NAME, u.SOURCE_NAME, u.SOURCE_LINE, u.SOURCE_COLUMN, u.MESSAGE,
-                    u.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(u.MESSAGE, excluded(u.MESSAGE))
-                .set(u.TOUCHED_AT, excluded(u.TOUCHED_AT)));
-        GraphitronAstEntries.sweep(dsl, graph, source, touchedAt, List.of(t, u));
+            entry -> val(entry.message(), u.MESSAGE)));
+        stage.add(u, List.of(u.GRAPH_NAME, u.SOURCE_NAME, u.SOURCE_LINE, u.SOURCE_COLUMN, u.MESSAGE),
+            unparsedRows);
     }
 }

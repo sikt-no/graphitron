@@ -3,12 +3,8 @@ package no.sikt.graphitron.model.capture.document;
 import graphql.language.Directive;
 import graphql.language.Node;
 import no.sikt.graphitron.model.schema.federation.FederationSpec;
-import no.sikt.graphitron.model.sink.BindBatch;
-import org.jooq.DSLContext;
 import org.jooq.Rows;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,7 +19,6 @@ import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.str
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.wrote;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.stringOf;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.writtenIn;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -54,34 +49,23 @@ final class GraphitronSchemaEntries {
     private GraphitronSchemaEntries() {}
 
     /**
-     * Makes {@code source}'s schema-site rows under {@code graph} be what {@code document}'s
+     * Stages the schema-site rows under {@code graph} that {@code document}'s
      * applications now say.
      */
-    static void write(DSLContext dsl, String graph, String source,
-                      List<GraphQLAstEntries.Nested<Directive>> applications, LocalDateTime touchedAt) {
+    static void write(GraphitronEntryStage stage, String graph,
+                      List<GraphQLAstEntries.Nested<Directive>> applications) {
         var links = applied(applications, "link");
-        links(dsl, graph, touchedAt, links);
-        federationLinks(dsl, graph, touchedAt, links);
-        linkImports(dsl, graph, touchedAt, links);
-        composeDirectives(dsl, graph, touchedAt, applications);
-        GraphitronAstEntries.sweep(dsl, graph, source, touchedAt, TABLES_TO_SWEEP);
+        links(stage, graph, links);
+        federationLinks(stage, graph, links);
+        linkImports(stage, graph, links);
+        composeDirectives(stage, graph, applications);
     }
-
-    /**
-     * What the sweep deletes from, and the only thing that reads it. Listed rather than found by
-     * prefix, on the terms {@link GraphitronAstEntries#sweep} states: a relation this writer gained
-     * and did not list would keep its stale rows silently.
-     */
-    private static final List<Table<?>> TABLES_TO_SWEEP =
-        List.of(GRAPHITRON_AST_LINK_IMPORT_ENTRY, GRAPHITRON_AST_FEDERATION_LINK_ENTRY,
-            GRAPHITRON_AST_LINK_ENTRY,
-            GRAPHITRON_AST_COMPOSE_DIRECTIVE_ENTRY);
 
     /**
      * A row for every application and not only for those that wrote a URL, because the import list
      * is the child relation and its elements need the parent to hang off.
      */
-    private static void links(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void links(GraphitronEntryStage stage, String graph,
                               List<Directive> applications) {
         var t = GRAPHITRON_AST_LINK_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -89,15 +73,8 @@ final class GraphitronSchemaEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "url"), t.URL)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.URL)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.URL, excluded(t.URL)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.URL), rows);
     }
 
     /**
@@ -105,7 +82,7 @@ final class GraphitronSchemaEntries {
      * the url names after the specification's prefix. Decoded here, where the prefix is a constant,
      * so no reader filters urls.
      */
-    private static void federationLinks(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void federationLinks(GraphitronEntryStage stage, String graph,
                                         List<Directive> applications) {
         var t = GRAPHITRON_AST_FEDERATION_LINK_ENTRY;
         var federation = applications.stream()
@@ -117,19 +94,12 @@ final class GraphitronSchemaEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "url").substring(FederationSpec.SPEC_PREFIX.length()),
                 t.VERSION)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.VERSION)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.VERSION, excluded(t.VERSION)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.VERSION), rows);
     }
 
-    private static void linkImports(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void linkImports(GraphitronEntryStage stage, String graph,
                                     List<Directive> applications) {
         var t = GRAPHITRON_AST_LINK_IMPORT_ENTRY;
         var rows = importsOf(applications).stream().collect(Rows.toRowList(
@@ -137,17 +107,10 @@ final class GraphitronSchemaEntries {
             entry -> GraphQLAstEntries.sourceName(entry.node()),
             entry -> GraphQLAstEntries.sourceLine(entry.node()),
             entry -> GraphQLAstEntries.sourceColumn(entry.node()),
-            entry -> val(touchedAt, t.TOUCHED_AT),
             entry -> val(entry.name(), t.NAME),
             entry -> val(entry.alias(), t.ALIAS)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.NAME, t.ALIAS)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.NAME, excluded(t.NAME))
-                .set(t.ALIAS, excluded(t.ALIAS)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.NAME, t.ALIAS),
+            rows);
     }
 
     /**
@@ -162,7 +125,7 @@ final class GraphitronSchemaEntries {
      * the argument is required, so an application without it asks for nothing a row could hold, and
      * the applied-directive row already says it was applied.
      */
-    private static void composeDirectives(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void composeDirectives(GraphitronEntryStage stage, String graph,
                                           List<GraphQLAstEntries.Nested<Directive>> applications) {
         var t = GRAPHITRON_AST_COMPOSE_DIRECTIVE_ENTRY;
         var composed = new ArrayList<Directive>();
@@ -174,15 +137,9 @@ final class GraphitronSchemaEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "name"), t.DIRECTIVE_NAME)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.DIRECTIVE_NAME)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.DIRECTIVE_NAME, excluded(t.DIRECTIVE_NAME)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.DIRECTIVE_NAME),
+            rows);
     }
 
     /** One import, whichever of the two spellings the author reached for. */

@@ -1,12 +1,8 @@
 package no.sikt.graphitron.model.capture.document;
 
 import graphql.language.Directive;
-import no.sikt.graphitron.model.sink.BindBatch;
-import org.jooq.DSLContext;
 import org.jooq.Rows;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_INPUT_VALUE_CONDITION_ENTRY;
@@ -16,7 +12,6 @@ import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.boo
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.inside;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.naming;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -49,26 +44,17 @@ final class GraphitronInputValueEntries {
     private GraphitronInputValueEntries() {}
 
     /**
-     * Makes {@code source}'s input-value rows under {@code graph} be what {@code document}'s
+     * Stages the input-value rows under {@code graph} that {@code document}'s
      * applications now say.
      */
-    static void write(DSLContext dsl, String graph, String source,
-                      List<GraphQLAstEntries.Nested<Directive>> applications, LocalDateTime touchedAt) {
-        conditions(dsl, graph, touchedAt, naming(applied(applications, "condition"), "condition"));
+    static void write(GraphitronEntryStage stage, String graph,
+                      List<GraphQLAstEntries.Nested<Directive>> applications) {
+        conditions(stage, graph, naming(applied(applications, "condition"), "condition"));
 
-        deprecations(dsl, graph, touchedAt, applied(applications, "deprecated"));
-        GraphitronAstEntries.sweep(dsl, graph, source, touchedAt, TABLES_TO_SWEEP);
+        deprecations(stage, graph, applied(applications, "deprecated"));
     }
 
-    /**
-     * What the sweep deletes from, and the only thing that reads it. Listed rather than found by
-     * prefix: a relation added above and not here would keep its stale rows silently.
-     */
-    private static final List<Table<?>> TABLES_TO_SWEEP = List.of(
-        GRAPHITRON_AST_INPUT_VALUE_CONDITION_ENTRY,
-        GRAPHITRON_AST_INPUT_VALUE_DEPRECATED_ENTRY);
-
-    private static void conditions(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void conditions(GraphitronEntryStage stage, String graph,
                                    List<Directive> applications) {
         var t = GRAPHITRON_AST_INPUT_VALUE_CONDITION_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -76,21 +62,12 @@ final class GraphitronInputValueEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(inside(application, "condition", "className"), t.CLASS_NAME),
             application -> val(inside(application, "condition", "method"), t.METHOD),
             application -> val(inside(application, "condition", "argMapping"), t.ARGMAPPING),
             application -> val(bool(application, "override"), t.OVERRIDE)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.CLASS_NAME, t.METHOD, t.ARGMAPPING, t.OVERRIDE)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.CLASS_NAME, excluded(t.CLASS_NAME))
-                .set(t.METHOD, excluded(t.METHOD))
-                .set(t.ARGMAPPING, excluded(t.ARGMAPPING))
-                .set(t.OVERRIDE, excluded(t.OVERRIDE)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.CLASS_NAME,
+            t.METHOD, t.ARGMAPPING, t.OVERRIDE), rows);
     }
 
     // ------------------------------------------- one step, as many rows as the author made claims
@@ -118,7 +95,7 @@ final class GraphitronInputValueEntries {
      * the application sits under is the anchor's question, and an input field's own deprecation is
      * a fact a reader wants at its own coordinate anyway.
      */
-    private static void deprecations(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void deprecations(GraphitronEntryStage stage, String graph,
                                      List<Directive> applications) {
         var t = GRAPHITRON_AST_INPUT_VALUE_DEPRECATED_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -126,14 +103,7 @@ final class GraphitronInputValueEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "reason"), t.REASON)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.REASON)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.REASON, excluded(t.REASON)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.REASON), rows);
     }
 }

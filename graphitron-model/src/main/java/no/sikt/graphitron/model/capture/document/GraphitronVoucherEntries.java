@@ -2,12 +2,8 @@ package no.sikt.graphitron.model.capture.document;
 
 import graphql.language.Directive;
 import no.sikt.graphitron.model.grammar.FieldSetGrammar;
-import no.sikt.graphitron.model.sink.BindBatch;
-import org.jooq.DSLContext;
 import org.jooq.Rows;
-import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_ENTRY;
@@ -17,7 +13,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ISSUE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ISSUE_VOUCHED_FOR_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.applied;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -35,30 +30,21 @@ final class GraphitronVoucherEntries {
     private GraphitronVoucherEntries() {}
 
     /**
-     * Makes {@code source}'s voucher-marker rows under {@code graph} be what {@code document}'s
+     * Stages the voucher-marker rows under {@code graph} that {@code document}'s
      * type-site applications now say.
      */
-    static void write(DSLContext dsl, String graph, String source,
-                      List<GraphQLAstEntries.Nested<Directive>> applications, LocalDateTime touchedAt) {
+    static void write(GraphitronEntryStage stage, String graph,
+                      List<GraphQLAstEntries.Nested<Directive>> applications) {
         var issueApplications = applied(applications, "issue");
-        issues(dsl, graph, touchedAt, issueApplications);
-        issueVouchesFor(dsl, graph, touchedAt, issueApplications);
+        issues(stage, graph, issueApplications);
+        issueVouchesFor(stage, graph, issueApplications);
         var acceptApplications = applied(applications, "accept");
-        accepts(dsl, graph, touchedAt, acceptApplications);
-        acceptVouchesFor(dsl, graph, touchedAt, acceptApplications);
-        acceptKeys(dsl, graph, touchedAt, acceptApplications);
-        GraphitronAstEntries.sweep(dsl, graph, source, touchedAt, TABLES_TO_SWEEP);
+        accepts(stage, graph, acceptApplications);
+        acceptVouchesFor(stage, graph, acceptApplications);
+        acceptKeys(stage, graph, acceptApplications);
     }
 
-    /** What the sweep deletes from, and the only thing that reads it. */
-    private static final List<Table<?>> TABLES_TO_SWEEP = List.of(
-        GRAPHITRON_AST_ISSUE_ENTRY,
-        GRAPHITRON_AST_ISSUE_VOUCHED_FOR_ENTRY,
-        GRAPHITRON_AST_ACCEPT_ENTRY,
-        GRAPHITRON_AST_ACCEPT_VOUCHED_FOR_ENTRY,
-        GRAPHITRON_AST_ACCEPT_KEY_ENTRY);
-
-    private static void issues(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void issues(GraphitronEntryStage stage, String graph,
                                List<Directive> applications) {
         var t = GRAPHITRON_AST_ISSUE_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -66,19 +52,11 @@ final class GraphitronVoucherEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "scope"), t.SCOPE),
             application -> val(string(application, "ttl"), t.TTL),
             application -> val(string(application, "vouchesFor"), t.VOUCHES_FOR)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.SCOPE, t.TTL, t.VOUCHES_FOR)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.SCOPE, excluded(t.SCOPE))
-                .set(t.TTL, excluded(t.TTL))
-                .set(t.VOUCHES_FOR, excluded(t.VOUCHES_FOR)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.SCOPE, t.TTL,
+            t.VOUCHES_FOR), rows);
     }
 
     /**
@@ -108,7 +86,7 @@ final class GraphitronVoucherEntries {
         return claims;
     }
 
-    private static void issueVouchesFor(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void issueVouchesFor(GraphitronEntryStage stage, String graph,
                                     List<Directive> applications) {
         var t = GRAPHITRON_AST_ISSUE_VOUCHED_FOR_ENTRY;
         var rows = claims(applications).stream().collect(Rows.toRowList(
@@ -117,20 +95,13 @@ final class GraphitronVoucherEntries {
             claim -> GraphQLAstEntries.sourceLine(claim.application()),
             claim -> GraphQLAstEntries.sourceColumn(claim.application()),
             claim -> val(claim.position(), t.POSITION),
-            claim -> val(touchedAt, t.TOUCHED_AT),
             claim -> val(claim.segments().getFirst(), t.FIELD_NAME),
             claim -> val(claim.segments().size() > 1, t.NESTED)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.POSITION, t.TOUCHED_AT, t.FIELD_NAME, t.NESTED)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.FIELD_NAME, excluded(t.FIELD_NAME))
-                .set(t.NESTED, excluded(t.NESTED)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.POSITION,
+            t.FIELD_NAME, t.NESTED), rows);
     }
 
-    private static void accepts(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void accepts(GraphitronEntryStage stage, String graph,
                                 List<Directive> applications) {
         var t = GRAPHITRON_AST_ACCEPT_ENTRY;
         var rows = applications.stream().collect(Rows.toRowList(
@@ -138,22 +109,14 @@ final class GraphitronVoucherEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(touchedAt, t.TOUCHED_AT),
             application -> val(string(application, "scope"), t.SCOPE),
             application -> val(string(application, "key"), t.KEY_FIELDS),
             application -> val(string(application, "vouchesFor"), t.VOUCHES_FOR)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.TOUCHED_AT, t.SCOPE, t.KEY_FIELDS, t.VOUCHES_FOR)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.SCOPE, excluded(t.SCOPE))
-                .set(t.KEY_FIELDS, excluded(t.KEY_FIELDS))
-                .set(t.VOUCHES_FOR, excluded(t.VOUCHES_FOR)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.SCOPE,
+            t.KEY_FIELDS, t.VOUCHES_FOR), rows);
     }
 
-    private static void acceptVouchesFor(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void acceptVouchesFor(GraphitronEntryStage stage, String graph,
                                      List<Directive> applications) {
         var t = GRAPHITRON_AST_ACCEPT_VOUCHED_FOR_ENTRY;
         var rows = claims(applications).stream().collect(Rows.toRowList(
@@ -162,20 +125,13 @@ final class GraphitronVoucherEntries {
             claim -> GraphQLAstEntries.sourceLine(claim.application()),
             claim -> GraphQLAstEntries.sourceColumn(claim.application()),
             claim -> val(claim.position(), t.POSITION),
-            claim -> val(touchedAt, t.TOUCHED_AT),
             claim -> val(claim.segments().getFirst(), t.FIELD_NAME),
             claim -> val(claim.segments().size() > 1, t.NESTED)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.POSITION, t.TOUCHED_AT, t.FIELD_NAME, t.NESTED)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.FIELD_NAME, excluded(t.FIELD_NAME))
-                .set(t.NESTED, excluded(t.NESTED)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.POSITION,
+            t.FIELD_NAME, t.NESTED), rows);
     }
 
-    private static void acceptKeys(DSLContext dsl, String graph, LocalDateTime touchedAt,
+    private static void acceptKeys(GraphitronEntryStage stage, String graph,
                                    List<Directive> applications) {
         var t = GRAPHITRON_AST_ACCEPT_KEY_ENTRY;
         var rows = selections(applications, "key").stream().collect(Rows.toRowList(
@@ -184,16 +140,9 @@ final class GraphitronVoucherEntries {
             key -> GraphQLAstEntries.sourceLine(key.application()),
             key -> GraphQLAstEntries.sourceColumn(key.application()),
             key -> val(key.position(), t.POSITION),
-            key -> val(touchedAt, t.TOUCHED_AT),
             key -> val(key.segments().getFirst(), t.FIELD_NAME),
             key -> val(key.segments().size() > 1, t.NESTED)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                    t.POSITION, t.TOUCHED_AT, t.FIELD_NAME, t.NESTED)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                .set(t.FIELD_NAME, excluded(t.FIELD_NAME))
-                .set(t.NESTED, excluded(t.NESTED)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.POSITION,
+            t.FIELD_NAME, t.NESTED), rows);
     }
 }

@@ -1880,7 +1880,6 @@ CREATE TABLE graphitron_ast_table_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   table_ref     VARCHAR NOT NULL,
   table_ref_namespace_part VARCHAR,
   table_ref_name_part      VARCHAR NOT NULL,
@@ -1897,7 +1896,6 @@ COMMENT ON COLUMN graphitron_ast_table_entry.graph_name IS 'the owning graph''s 
 COMMENT ON COLUMN graphitron_ast_table_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_table_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_table_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_table_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_table_entry.table_ref IS 'the name argument exactly as written. A bare @table writes no row: the author is asking for the table name to be deduced from the type''s own, which is a thing they said and which the absence of a row here is what records';
 COMMENT ON COLUMN graphitron_ast_table_entry.table_ref_namespace_part IS 'the schema half of the written name, or NULL where none was written; split by QualifiedNameGrammar, which only cuts the string';
 COMMENT ON COLUMN graphitron_ast_table_entry.table_ref_name_part IS 'the table half of the same';
@@ -1909,7 +1907,6 @@ CREATE TABLE graphitron_ast_scalar_type_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   scalar_ref    VARCHAR NOT NULL,
   scalar_ref_class_part VARCHAR,
   scalar_ref_field_part VARCHAR,
@@ -1924,7 +1921,6 @@ COMMENT ON COLUMN graphitron_ast_scalar_type_entry.graph_name IS 'the owning gra
 COMMENT ON COLUMN graphitron_ast_scalar_type_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_scalar_type_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_scalar_type_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_scalar_type_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_scalar_type_entry.scalar_ref IS 'the scalar argument exactly as written. Required by the definition, so an application omitting it asserts nothing and writes no row; the applied-directive row says it was applied and the argument''s own value says what was written instead';
 COMMENT ON COLUMN graphitron_ast_scalar_type_entry.scalar_ref_class_part IS 'the class half of the written constant, or NULL where the string does not split; ConstantReferenceGrammar only cuts it';
 COMMENT ON COLUMN graphitron_ast_scalar_type_entry.scalar_ref_field_part IS 'the field half of the same';
@@ -1934,7 +1930,6 @@ CREATE TABLE graphitron_ast_generated_scalar_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   kind          VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -1948,7 +1943,6 @@ COMMENT ON COLUMN graphitron_ast_generated_scalar_entry.graph_name IS 'the ownin
 COMMENT ON COLUMN graphitron_ast_generated_scalar_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_generated_scalar_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_generated_scalar_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_generated_scalar_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_generated_scalar_entry.kind IS 'the kind argument, the GeneratedScalarKind token as written. Required by the definition and an enum, so only an application the definition admits is decoded and the CHECK names the same closed list; a new kind is a new enum value, a new token here and its rows in graphitron_generated_scalar_component';
 
 CREATE TABLE graphitron_ast_enum_entry (
@@ -1956,7 +1950,6 @@ CREATE TABLE graphitron_ast_enum_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   class_name    VARCHAR NOT NULL,
   method        VARCHAR,
   argmapping    VARCHAR,
@@ -1971,7 +1964,6 @@ COMMENT ON COLUMN graphitron_ast_enum_entry.graph_name IS 'the owning graph''s p
 COMMENT ON COLUMN graphitron_ast_enum_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_enum_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_enum_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_enum_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_enum_entry.class_name IS 'the className field of the reference, as written. The identity of the fact this row states, so an application naming no class writes no row rather than a row nothing identifies';
 COMMENT ON COLUMN graphitron_ast_enum_entry.method IS 'the method field of the reference, as written, or NULL where none was';
 COMMENT ON COLUMN graphitron_ast_enum_entry.argmapping IS 'the argMapping field of the reference, as written, or NULL where none was. Kept as the one string the author typed; what its segments name is a question for the argument-mapping derivation';
@@ -1981,7 +1973,6 @@ CREATE TABLE graphitron_ast_error_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
@@ -1993,14 +1984,12 @@ COMMENT ON COLUMN graphitron_ast_error_entry.graph_name IS 'the owning graph''s 
 COMMENT ON COLUMN graphitron_ast_error_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_error_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_error_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry';
-COMMENT ON COLUMN graphitron_ast_error_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; an application the author moved is swept with the directive row it hangs on';
 
 CREATE TABLE graphitron_ast_error_handler_entry (
   graph_name         VARCHAR NOT NULL,
   source_name        VARCHAR NOT NULL,
   source_line        INT     NOT NULL,
   source_column      INT     NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   application_line   INT     NOT NULL,
   application_column INT     NOT NULL,
   position           INT     NOT NULL,
@@ -2022,7 +2011,6 @@ COMMENT ON COLUMN graphitron_ast_error_handler_entry.graph_name IS 'the owning g
 COMMENT ON COLUMN graphitron_ast_error_handler_entry.source_name IS 'the file the element was written in, which is the application''s file too';
 COMMENT ON COLUMN graphitron_ast_error_handler_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_error_handler_entry.source_column IS 'source column of the same. The four columns are the element''s own key in graphql_ast_value_entry';
-COMMENT ON COLUMN graphitron_ast_error_handler_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; a handler whose application went is swept with the application row it hangs on';
 COMMENT ON COLUMN graphitron_ast_error_handler_entry.application_line IS 'source line of the @error application holding the list, the parent key into graphitron_ast_error_entry together with the column beside it';
 COMMENT ON COLUMN graphitron_ast_error_handler_entry.application_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_ast_error_handler_entry.position IS 'the index the element was written at in its list, from 0. A list written as one object rather than a list is a list of that one object, at 0';
@@ -2033,7 +2021,6 @@ CREATE TABLE graphitron_ast_error_generic_handler_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   class_name    VARCHAR,
   matches       VARCHAR,
   description   VARCHAR,
@@ -2048,7 +2035,6 @@ COMMENT ON COLUMN graphitron_ast_error_generic_handler_entry.graph_name IS 'the 
 COMMENT ON COLUMN graphitron_ast_error_generic_handler_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_error_generic_handler_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_error_generic_handler_entry.source_column IS 'source column of the same. The four columns are the key of graphitron_ast_error_handler_entry, which names the element''s row of graphql_ast_value_entry and the application holding it, so this relation carries what the kind reads and nothing the supertype does';
-COMMENT ON COLUMN graphitron_ast_error_generic_handler_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; a handler whose whole application went is swept with the supertype row it hangs on';
 COMMENT ON COLUMN graphitron_ast_error_generic_handler_entry.class_name IS 'the exception class this handler matches on, as written, or NULL where none was. A GENERIC handler naming no class is still a row, so its other fields are not lost; that it names none is a detection''s business';
 COMMENT ON COLUMN graphitron_ast_error_generic_handler_entry.matches IS 'a substring the exception message must contain, as written, or NULL where the handler takes every exception of the class';
 COMMENT ON COLUMN graphitron_ast_error_generic_handler_entry.description IS 'the client-facing message this handler returns, as written, or NULL where the exception''s own message is used';
@@ -2058,7 +2044,6 @@ CREATE TABLE graphitron_ast_error_database_handler_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   code          VARCHAR,
   sql_state     VARCHAR,
   matches       VARCHAR,
@@ -2074,7 +2059,6 @@ COMMENT ON COLUMN graphitron_ast_error_database_handler_entry.graph_name IS 'the
 COMMENT ON COLUMN graphitron_ast_error_database_handler_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_error_database_handler_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_error_database_handler_entry.source_column IS 'source column of the same. The four columns are the key of graphitron_ast_error_handler_entry, which names the element''s row of graphql_ast_value_entry and the application holding it, so this relation carries what the kind reads and nothing the supertype does';
-COMMENT ON COLUMN graphitron_ast_error_database_handler_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; a handler whose whole application went is swept with the supertype row it hangs on';
 COMMENT ON COLUMN graphitron_ast_error_database_handler_entry.code IS 'the vendor error code this handler matches on, as written, or NULL where none was';
 COMMENT ON COLUMN graphitron_ast_error_database_handler_entry.sql_state IS 'the SQL state this handler matches on, as written, or NULL where none was';
 COMMENT ON COLUMN graphitron_ast_error_database_handler_entry.matches IS 'a substring the exception message must contain, as written, or NULL where the handler takes every database failure its code or state names';
@@ -2098,7 +2082,6 @@ CREATE TABLE graphitron_ast_binding_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   name_ref      VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2111,7 +2094,6 @@ COMMENT ON COLUMN graphitron_ast_binding_entry.graph_name IS 'the owning graph''
 COMMENT ON COLUMN graphitron_ast_binding_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_binding_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_binding_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_binding_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_binding_entry.name_ref IS 'the name argument exactly as written. The definition requires it, so an application that omits it is malformed rather than meaning anything, and it writes no row here at all: the applied-directive row says the directive was applied and the argument''s own value says what was written instead';
 
 CREATE TABLE graphitron_ast_node_id_entry (
@@ -2119,7 +2101,6 @@ CREATE TABLE graphitron_ast_node_id_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   node_type_ref VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2132,7 +2113,6 @@ COMMENT ON COLUMN graphitron_ast_node_id_entry.graph_name IS 'the owning graph''
 COMMENT ON COLUMN graphitron_ast_node_id_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_node_id_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_node_id_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_node_id_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_node_id_entry.node_type_ref IS 'the typeName argument as written, or NULL on a bare @nodeId. The row is what says the directive was applied and the NULL is what says the author left the type to be inferred, which is a resolution over other relations and none of this one''s';
 
 CREATE TABLE graphitron_ast_field_condition_entry (
@@ -2140,7 +2120,6 @@ CREATE TABLE graphitron_ast_field_condition_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   class_name    VARCHAR NOT NULL,
   method        VARCHAR,
   argmapping    VARCHAR,
@@ -2156,7 +2135,6 @@ COMMENT ON COLUMN graphitron_ast_field_condition_entry.graph_name IS 'the owning
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_field_condition_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.class_name IS 'the className field of the reference, as written';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.method IS 'the method field of the same, as written, or NULL where none was';
 COMMENT ON COLUMN graphitron_ast_field_condition_entry.argmapping IS 'the argMapping field of the same, kept as the one string the author typed. What its segments name is a question for the argument-mapping derivation, which is where the grammar that cuts it lives';
@@ -2171,7 +2149,6 @@ CREATE TABLE graphitron_ast_reference_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
@@ -2183,14 +2160,12 @@ COMMENT ON COLUMN graphitron_ast_reference_entry.graph_name IS 'the owning graph
 COMMENT ON COLUMN graphitron_ast_reference_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_reference_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_reference_entry.source_column IS 'source column of the same. The four columns are the applied directive''s own key, so which directive and which site this application is are one join away rather than columns here';
-COMMENT ON COLUMN graphitron_ast_reference_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; an application the author removed is swept with the directive row it hangs on, and its elements with it';
 
 CREATE TABLE graphitron_ast_reference_element_entry (
   graph_name         VARCHAR NOT NULL,
   source_name        VARCHAR NOT NULL,
   source_line        INT     NOT NULL,
   source_column      INT     NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   application_line   INT     NOT NULL,
   application_column INT     NOT NULL,
   position           INT     NOT NULL,
@@ -2213,7 +2188,6 @@ COMMENT ON COLUMN graphitron_ast_reference_element_entry.graph_name IS 'the owni
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.source_name IS 'the file the element was written in, which is the application''s file too';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.source_line IS 'source line of the element, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.source_column IS 'source column of the same. The four columns are the element''s own key in graphql_ast_value_entry';
-COMMENT ON COLUMN graphitron_ast_reference_element_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; an element whose application went is swept with it';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.application_line IS 'source line of the value the path was written in, a @reference or @referenceFor application, keyed in graphitron_ast_reference_entry, or a fields element of an ordering, keyed in graphitron_ast_order_field_entry; the file is the element''s own';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.application_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_ast_reference_element_entry.position IS 'the index the element was written at in its path, from 0. A path written as one object rather than a list is a list of that one object, at 0';
@@ -2223,7 +2197,6 @@ CREATE TABLE graphitron_ast_reference_table_step_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   table_ref                VARCHAR NOT NULL,
   table_ref_namespace_part VARCHAR,
   table_ref_name_part      VARCHAR NOT NULL,
@@ -2240,7 +2213,6 @@ COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.graph_name IS 'the o
 COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.source_column IS 'source column of the same. The four columns are the element''s key in graphitron_ast_reference_element_entry, which holds the application it was written in and the index it was written at';
-COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; an element whose whole application went is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.table_ref IS 'the table field of the element as written. NOT NULL because a row exists exactly where the author named a table, which is what this relation says';
 COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.table_ref_namespace_part IS 'the schema half of the written name, or NULL where none was written; split by QualifiedNameGrammar, which only cuts the string';
 COMMENT ON COLUMN graphitron_ast_reference_table_step_entry.table_ref_name_part IS 'the table half of the same, total because the grammar always yields one where a name was written';
@@ -2252,7 +2224,6 @@ CREATE TABLE graphitron_ast_reference_key_step_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   key_ref                  VARCHAR NOT NULL,
   key_ref_namespace_part   VARCHAR,
   key_ref_name_part        VARCHAR NOT NULL,
@@ -2269,7 +2240,6 @@ COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.graph_name IS 'the own
 COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.source_column IS 'source column of the same. The four columns are the element''s key in graphitron_ast_reference_element_entry, which holds the application it was written in and the index it was written at';
-COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; an element whose whole application went is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.key_ref IS 'the key field of the element as written, naming a foreign-key constraint. NOT NULL because a row exists exactly where the author named one';
 COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.key_ref_namespace_part IS 'the schema half of the written name, which scopes the lookup to constraints held in that schema; NULL where none was written';
 COMMENT ON COLUMN graphitron_ast_reference_key_step_entry.key_ref_name_part IS 'the constraint half of the same, total because the grammar always yields one where a name was written';
@@ -2281,7 +2251,6 @@ CREATE TABLE graphitron_ast_reference_condition_step_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   class_name               VARCHAR,
   method                   VARCHAR,
   argmapping               VARCHAR,
@@ -2296,7 +2265,6 @@ COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.graph_name IS 't
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.source_column IS 'source column of the same. The four columns are the element''s key in graphitron_ast_reference_element_entry, which holds the application it was written in and the index it was written at';
-COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; an element whose whole application went is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.class_name IS 'the className of the element''s condition reference, as written, or null where the author wrote a condition naming none: a row exists exactly where a condition object was written, and the reference''s className is optional in the vocabulary, so a condition with no class is a detection''s to state rather than a condition lost. This is the one arm of an element that reaches the classpath rather than the catalog';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.method IS 'the method of the same, as written, or NULL where none was';
 COMMENT ON COLUMN graphitron_ast_reference_condition_step_entry.argmapping IS 'the argMapping of the same, kept as the one string the author typed; what its segments name is a question for the argument-mapping derivation';
@@ -2306,7 +2274,6 @@ CREATE TABLE graphitron_ast_reference_for_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   participant_type_ref VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2319,7 +2286,6 @@ COMMENT ON COLUMN graphitron_ast_reference_for_entry.graph_name IS 'the owning g
 COMMENT ON COLUMN graphitron_ast_reference_for_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_reference_for_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_reference_for_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row adds the participant to exactly one row of graphitron_ast_reference_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_reference_for_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_reference_for_entry.participant_type_ref IS 'the type argument exactly as written, naming the participant this path applies to. Nullable although the definition marks it required, because a document that omits it still applied the directive. Two applications naming one participant are two rows here and the conflict is a detection over them, this relation refusing nothing';
 
 CREATE TABLE graphitron_ast_field_path_entry (
@@ -2330,7 +2296,6 @@ CREATE TABLE graphitron_ast_field_path_entry (
   position       INT     NOT NULL,
   element_line   INT     NOT NULL,
   element_column INT     NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, field_line, field_column, position),
   -- Each element sits at one place in one field's path. A reader standing on an element asks for
   -- the one after it by where the element was written, which this serves.
@@ -2352,7 +2317,6 @@ COMMENT ON COLUMN graphitron_ast_field_path_entry.field_column IS 'the field dec
 COMMENT ON COLUMN graphitron_ast_field_path_entry.position IS 'the element''s place in the field''s path, numbered from zero across its @routine and @reference applications in the order they were written, each @reference application''s elements in their own order. Capture composes it, reading every directive on the field together, where a reader would have to rank the applications back into order; a @referenceFor path is a participant''s and no element of this one';
 COMMENT ON COLUMN graphitron_ast_field_path_entry.element_line IS 'the element''s source line: a @routine application''s own, or a path element''s value node''s';
 COMMENT ON COLUMN graphitron_ast_field_path_entry.element_column IS 'the element''s source column; with the line, the written position every decode of the element is keyed by, graphitron_ast_routine_entry''s for a routine and graphitron_ast_reference_element_entry''s and its steps'' for a path element';
-COMMENT ON COLUMN graphitron_ast_field_path_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant';
 
 CREATE TABLE graphitron_ast_path_entry (
   graph_name     VARCHAR NOT NULL,
@@ -2363,7 +2327,6 @@ CREATE TABLE graphitron_ast_path_entry (
   element_line   INT     NOT NULL,
   element_column INT     NOT NULL,
   as_name        VARCHAR,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, anchor_line, anchor_column, place),
   -- Each element sits at one place under one anchor; a reader standing on an element finds its
   -- anchor and its place by where the element was written.
@@ -2387,7 +2350,6 @@ COMMENT ON COLUMN graphitron_ast_path_entry.place IS 'the element''s place in it
 COMMENT ON COLUMN graphitron_ast_path_entry.element_line IS 'the element''s source line: a @routine application''s own, or a path element''s value node''s';
 COMMENT ON COLUMN graphitron_ast_path_entry.element_column IS 'the element''s source column; with the line, the written position every decode of the element is keyed by, within this file';
 COMMENT ON COLUMN graphitron_ast_path_entry.as_name IS 'the name the element''s as: argument gives it, which an argument or input field starting on this step names; NULL where none is written';
-COMMENT ON COLUMN graphitron_ast_path_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant';
 
 CREATE TABLE graphitron_ast_argmapping_pair_entry (
   graph_name    VARCHAR NOT NULL,
@@ -2395,7 +2357,6 @@ CREATE TABLE graphitron_ast_argmapping_pair_entry (
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
   position      INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   target_kind   VARCHAR NOT NULL,
   target_name   VARCHAR NOT NULL,
   bound_to      VARCHAR NOT NULL,
@@ -2424,7 +2385,6 @@ COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.source_name IS 'the file 
 COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.source_line IS 'source line of the string the mapping was written as, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.source_column IS 'source column of the same. The four columns are that string''s key in graphql_ast_value_entry, which holds it verbatim, so the directive or reference it was written in is a join from here and the raw text is not repeated';
 COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.position IS 'the entry''s 0-based position in the mapping as written, completing the key; the order an author wrote the entries in';
-COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; a mapping whose string went is swept with it';
 COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.target_kind IS 'what the entry''s left side is: NAME, a name the mapping''s site gives its meaning, a parameter at a call or a key at @outbox; TENANT, the sigil $tenant, which names the value whose tenant the call runs on and fills nothing, its name then tenant';
 COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.target_name IS 'the entry''s left side, as written: for a NAME a Java parameter at a code reference, a routine parameter at @routine, a payload key at @outbox';
 COMMENT ON COLUMN graphitron_ast_argmapping_pair_entry.root_name IS 'the first segment of what the entry binds to, which at a site rooted on a field is the argument the value enters through. Generated, so nothing writes it and nothing can';
@@ -2442,7 +2402,6 @@ CREATE TABLE graphitron_ast_argmapping_unparsed_entry (
   source_line   INT       NOT NULL,
   source_column INT       NOT NULL,
   message       VARCHAR   NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   -- The string the mapping was written as, which the transcription already holds verbatim.
@@ -2456,14 +2415,12 @@ COMMENT ON COLUMN graphitron_ast_argmapping_unparsed_entry.source_name IS 'the f
 COMMENT ON COLUMN graphitron_ast_argmapping_unparsed_entry.source_line IS 'source line of the string the mapping was written as, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_argmapping_unparsed_entry.source_column IS 'source column of the same; the four columns are that string''s key in graphql_ast_value_entry, which holds it verbatim';
 COMMENT ON COLUMN graphitron_ast_argmapping_unparsed_entry.message IS 'what the parse said of the string, naming the token it stopped at';
-COMMENT ON COLUMN graphitron_ast_argmapping_unparsed_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; a mapping whose string went or now parses is swept';
 
 CREATE TABLE graphitron_ast_code_reference_entry (
   graph_name    VARCHAR NOT NULL,
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   class_name    VARCHAR NOT NULL,
   method        VARCHAR,
   argument_name  VARCHAR NOT NULL,
@@ -2482,7 +2439,6 @@ COMMENT ON COLUMN graphitron_ast_code_reference_entry.graph_name IS 'the owning 
 COMMENT ON COLUMN graphitron_ast_code_reference_entry.source_name IS 'the file the reference was written in';
 COMMENT ON COLUMN graphitron_ast_code_reference_entry.source_line IS 'source line of the node the reference was written as, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_code_reference_entry.source_column IS 'source column of the same. The four columns are a graphql_ast_entry key: the ExternalCodeReference object value wherever one is written, so which directive and which argument wrote the reference are joins from here rather than columns';
-COMMENT ON COLUMN graphitron_ast_code_reference_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant; a reference whose node went is swept with that node';
 COMMENT ON COLUMN graphitron_ast_code_reference_entry.class_name IS 'the class the reference names, as written. NOT NULL because a reference naming no class asserts nothing this relation can hold, and writes no row';
 COMMENT ON COLUMN graphitron_ast_code_reference_entry.method IS 'the method the reference names, as written, or NULL where it names none. A default a site applies to an omitted method is a resolution and is not applied here';
 COMMENT ON COLUMN graphitron_ast_code_reference_entry.argument_name IS 'the application''s argument the reference is written under: service, condition, reference, enumReference, record, path, fields or routes. With the two indices, the names that tell the references of one application apart, read off the vocabulary walk rather than climbed back to from the position';
@@ -2601,7 +2557,6 @@ CREATE TABLE graphitron_ast_connection_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   default_first_value INT,
   connection_name     VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
@@ -2615,7 +2570,6 @@ COMMENT ON COLUMN graphitron_ast_connection_entry.graph_name IS 'the owning grap
 COMMENT ON COLUMN graphitron_ast_connection_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_connection_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_connection_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_connection_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_connection_entry.default_first_value IS 'the defaultFirstValue argument as written, or NULL where the author wrote none. The definition''s own default of 100 is not supplied here: it stands in graphql_directive_argument.default_value_sdl, and filling it in would lose the difference between a default taken and a value written. A bare @asConnection is therefore a row of two nulls, which is what says the directive was applied with nothing said';
 COMMENT ON COLUMN graphitron_ast_connection_entry.connection_name IS 'the connectionName argument as written, or NULL where the author wrote none. The argument is deprecated and the deprecation is the directive definition''s to state; a transcription records the value and says nothing about whether it should have been written';
 
@@ -2624,7 +2578,6 @@ CREATE TABLE graphitron_ast_mutation_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   operation     VARCHAR NOT NULL,
   multi_row     BOOLEAN,
   fail_on_missing BOOLEAN,
@@ -2644,7 +2597,6 @@ COMMENT ON COLUMN graphitron_ast_mutation_entry.graph_name IS 'the owning graph'
 COMMENT ON COLUMN graphitron_ast_mutation_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_mutation_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_mutation_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_mutation_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_mutation_entry.operation IS 'the typeName argument as the author spelled it, an enum token being kept as its own text and never checked against the vocabulary the definition declares. Nothing upstream has validated it, so a CHECK here would turn a typo into a constraint violation; membership is a detection';
 COMMENT ON COLUMN graphitron_ast_mutation_entry.multi_row IS 'the multiRow argument as written, or NULL where the author wrote none; the definition''s own default of false stands in graphql_directive_argument.default_value_sdl rather than being filled in here';
 COMMENT ON COLUMN graphitron_ast_mutation_entry.fail_on_missing IS 'the failOnMissing argument as written, or NULL where the author wrote none; the definition''s own default of false stands in graphql_directive_argument.default_value_sdl rather than being filled in here';
@@ -2659,7 +2611,6 @@ CREATE TABLE graphitron_ast_service_entry (
   source_name         VARCHAR NOT NULL,
   source_line         INT     NOT NULL,
   source_column       INT     NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   transaction_control VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2672,7 +2623,6 @@ COMMENT ON COLUMN graphitron_ast_service_entry.graph_name IS 'the owning graph''
 COMMENT ON COLUMN graphitron_ast_service_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_service_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_service_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry';
-COMMENT ON COLUMN graphitron_ast_service_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place';
 COMMENT ON COLUMN graphitron_ast_service_entry.transaction_control IS 'the transactionControl argument as the author spelled it, an enum token kept as its own text, or NULL where the author wrote none; the definition''s own default of GRAPHITRON stands in graphql_directive_argument.default_value_sdl rather than being filled in here';
 
 CREATE TABLE graphitron_ast_routine_entry (
@@ -2680,7 +2630,6 @@ CREATE TABLE graphitron_ast_routine_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   routine_ref   VARCHAR NOT NULL,
   routine_ref_namespace_part VARCHAR,
   routine_ref_name_part      VARCHAR,
@@ -2698,7 +2647,6 @@ COMMENT ON COLUMN graphitron_ast_routine_entry.graph_name IS 'the owning graph''
 COMMENT ON COLUMN graphitron_ast_routine_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_routine_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_routine_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry, and the ordinal the anchors give a repeated @routine is not a column here: the position the application was written at is what tells two of them apart';
-COMMENT ON COLUMN graphitron_ast_routine_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref IS 'the name argument exactly as written, optionally schema-qualified. Nullable although the definition marks it required, because a document that omits it still applied the directive';
 COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_namespace_part IS 'the schema half of the written name, or NULL where none was written; split by QualifiedNameGrammar, which only cuts the string';
 COMMENT ON COLUMN graphitron_ast_routine_entry.routine_ref_name_part IS 'the routine half of the same';
@@ -2711,7 +2659,6 @@ CREATE TABLE graphitron_ast_outbox_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   event_ref     VARCHAR,
   argmapping    VARCHAR,
   outcome_ref   VARCHAR,
@@ -2726,7 +2673,6 @@ COMMENT ON COLUMN graphitron_ast_outbox_entry.graph_name IS 'the owning graph''s
 COMMENT ON COLUMN graphitron_ast_outbox_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry, and the ordinal the anchor gives a repeated @outbox is not a column here: the position the application was written at is what tells two of them apart';
-COMMENT ON COLUMN graphitron_ast_outbox_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.event_ref IS 'the event argument exactly as written, or NULL where the author left it out; what an omitted event defaults to is the anchor''s resolution, not a value to keep here';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.argmapping IS 'the argMapping argument, kept as the one string the author typed; what its entries name is a question for the derivation over the argument-mapping pairs';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.outcome_ref IS 'the on argument exactly as written, SUCCESS or ERROR, or NULL where the author left it out; what an omitted outcome defaults to is the message rule''s resolution, not a value to keep here';
@@ -2736,7 +2682,6 @@ CREATE TABLE graphitron_ast_issue_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   scope         VARCHAR,
   ttl           VARCHAR,
   vouches_for   VARCHAR,
@@ -2751,7 +2696,6 @@ COMMENT ON COLUMN graphitron_ast_issue_entry.graph_name IS 'the owning graph''s 
 COMMENT ON COLUMN graphitron_ast_issue_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_issue_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_issue_entry.source_column IS 'source column of the same; the four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry';
-COMMENT ON COLUMN graphitron_ast_issue_entry.touched_at IS 'when the reading that produced this row ran; the reading finishes by deleting its file''s rows carrying an older instant';
 COMMENT ON COLUMN graphitron_ast_issue_entry.scope IS 'the scope argument as written, or NULL where it is missing';
 COMMENT ON COLUMN graphitron_ast_issue_entry.ttl IS 'the ttl argument as written, an ISO-8601 duration, or NULL where it is missing; parsing it is the voucher stage''s';
 COMMENT ON COLUMN graphitron_ast_issue_entry.vouches_for IS 'the vouchesFor argument, the field set as written, or NULL where it is missing; which fields it names is decided by the voucher stage';
@@ -2762,7 +2706,6 @@ CREATE TABLE graphitron_ast_issue_vouched_for_entry (
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
   position      INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   field_name    VARCHAR NOT NULL,
   nested        BOOLEAN NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
@@ -2778,7 +2721,6 @@ COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.source_name IS 'the @is
 COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.source_line IS 'the @issue''s line';
 COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.source_column IS 'the @issue''s column';
 COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.position IS 'the selection''s place in the field set as written, numbered from zero';
-COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.touched_at IS 'when the reading that produced this row ran';
 COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.field_name IS 'the selection''s first segment, the field it names on the issuing type';
 COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.nested IS 'whether the selection goes on into a nested selection, which a vouched-for field cannot';
 
@@ -2787,7 +2729,6 @@ CREATE TABLE graphitron_ast_accept_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   scope         VARCHAR,
   key_fields    VARCHAR,
   vouches_for   VARCHAR,
@@ -2802,7 +2743,6 @@ COMMENT ON COLUMN graphitron_ast_accept_entry.graph_name IS 'the owning graph''s
 COMMENT ON COLUMN graphitron_ast_accept_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_accept_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_accept_entry.source_column IS 'source column of the same; the four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry';
-COMMENT ON COLUMN graphitron_ast_accept_entry.touched_at IS 'when the reading that produced this row ran; the reading finishes by deleting its file''s rows carrying an older instant';
 COMMENT ON COLUMN graphitron_ast_accept_entry.scope IS 'the scope argument as written, or NULL where it is missing';
 COMMENT ON COLUMN graphitron_ast_accept_entry.key_fields IS 'the key argument, the field set of the authored @key the vouchers decode to, as written, or NULL where the author left it out; which key it names is decided by the entity key stage';
 COMMENT ON COLUMN graphitron_ast_accept_entry.vouches_for IS 'the vouchesFor argument, the field set as written, or NULL where it is missing; which fields it names is decided by the voucher stage';
@@ -2813,7 +2753,6 @@ CREATE TABLE graphitron_ast_accept_vouched_for_entry (
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
   position      INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   field_name    VARCHAR NOT NULL,
   nested        BOOLEAN NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
@@ -2829,7 +2768,6 @@ COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.source_name IS 'the @a
 COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.source_line IS 'the @accept''s line';
 COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.source_column IS 'the @accept''s column';
 COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.position IS 'the selection''s place in the field set as written, numbered from zero';
-COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.touched_at IS 'when the reading that produced this row ran';
 COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.field_name IS 'the selection''s first segment, the field it names on the accepting type';
 COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.nested IS 'whether the selection goes on into a nested selection, which a vouched-for field cannot';
 
@@ -2839,7 +2777,6 @@ CREATE TABLE graphitron_ast_accept_key_entry (
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
   position      INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   field_name    VARCHAR NOT NULL,
   nested        BOOLEAN NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
@@ -2855,7 +2792,6 @@ COMMENT ON COLUMN graphitron_ast_accept_key_entry.source_name IS 'the @accept''s
 COMMENT ON COLUMN graphitron_ast_accept_key_entry.source_line IS 'the @accept''s line';
 COMMENT ON COLUMN graphitron_ast_accept_key_entry.source_column IS 'the @accept''s column';
 COMMENT ON COLUMN graphitron_ast_accept_key_entry.position IS 'the selection''s place in the field set as written, numbered from zero';
-COMMENT ON COLUMN graphitron_ast_accept_key_entry.touched_at IS 'when the reading that produced this row ran';
 COMMENT ON COLUMN graphitron_ast_accept_key_entry.field_name IS 'the selection''s first segment, the field it names on the accepting type';
 COMMENT ON COLUMN graphitron_ast_accept_key_entry.nested IS 'whether the selection goes on into a nested selection, which the voucher''s lookup part, top-level scalars, cannot fill';
 
@@ -2871,7 +2807,6 @@ CREATE TABLE graphitron_ast_input_value_condition_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   class_name    VARCHAR NOT NULL,
   method        VARCHAR,
   argmapping    VARCHAR,
@@ -2887,7 +2822,6 @@ COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.graph_name IS 'the 
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.class_name IS 'the className field of the condition reference, as written. The class the anchor joins the classpath census on, so an application naming none writes no row rather than a row nothing can be resolved from';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.method IS 'the method field of the same, as written, or NULL where none was';
 COMMENT ON COLUMN graphitron_ast_input_value_condition_entry.argmapping IS 'the argMapping field of the same, as written, or NULL where none was. Kept as the one string the author typed; what its segments name is a question for the argument-mapping derivation';
@@ -2898,7 +2832,6 @@ CREATE TABLE graphitron_ast_input_value_deprecated_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   reason        VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2911,7 +2844,6 @@ COMMENT ON COLUMN graphitron_ast_input_value_deprecated_entry.graph_name IS 'the
 COMMENT ON COLUMN graphitron_ast_input_value_deprecated_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_input_value_deprecated_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_input_value_deprecated_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_input_value_deprecated_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_input_value_deprecated_entry.reason IS 'the reason argument decoded to the string the author wrote, or NULL where they wrote none or wrote something that is not a string. The decode is the whole reason this relation exists beside the applied-argument row: that row carries the rendered literal, quotes included, and a consumer wanting the text would have to re-read SDL to get it';
 
 CREATE TABLE graphitron_ast_index_entry (
@@ -2919,7 +2851,6 @@ CREATE TABLE graphitron_ast_index_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   index_ref     VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -2932,7 +2863,6 @@ COMMENT ON COLUMN graphitron_ast_index_entry.graph_name IS 'the owning graph''s 
 COMMENT ON COLUMN graphitron_ast_index_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_index_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_index_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_index_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_index_entry.index_ref IS 'the name argument decoded to the string the author wrote. NOT NULL because it is the only argument the directive has, so an application without it would give a row carrying its key and nothing else, which is what the applied-directive row already says';
 
 CREATE TABLE graphitron_ast_order_entry (
@@ -2940,7 +2870,6 @@ CREATE TABLE graphitron_ast_order_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   index_ref     VARCHAR,
   primary_key   BOOLEAN,
   direction     VARCHAR,
@@ -2967,7 +2896,6 @@ COMMENT ON COLUMN graphitron_ast_order_entry.graph_name IS 'the owning graph''s 
 COMMENT ON COLUMN graphitron_ast_order_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_order_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_order_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_order_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_order_entry.index_ref IS 'the index argument decoded to the string the author wrote, or NULL where they wrote none or wrote something that is not a string';
 COMMENT ON COLUMN graphitron_ast_order_entry.direction IS 'the direction argument @defaultOrder admits, as the enum token the author wrote, or NULL where they wrote none and on every @order row, which declares no such argument. The fallback each element''s own direction overrides';
 COMMENT ON COLUMN graphitron_ast_order_entry.fields_written IS 'whether the application writes a fields list, null or absent being none; with index_ref and primary_key the third of the surfaces the two generated columns are read off';
@@ -2980,7 +2908,6 @@ CREATE TABLE graphitron_ast_order_field_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   application_line   INT     NOT NULL,
   application_column INT     NOT NULL,
   position           INT     NOT NULL,
@@ -3005,7 +2932,6 @@ COMMENT ON COLUMN graphitron_ast_order_field_entry.graph_name IS 'the owning gra
 COMMENT ON COLUMN graphitron_ast_order_field_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_order_field_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_order_field_entry.source_column IS 'source column of the same. The four columns are the element''s own key in graphql_ast_value_entry; the application it was written in and its index there are the columns below, so neither is a walk up the value tree';
-COMMENT ON COLUMN graphitron_ast_order_field_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_order_field_entry.application_line IS 'source line of the application the element was written in, a reference into graphitron_ast_order_entry with the file and the column beside it, so the element''s application is a column rather than a walk up the value tree';
 COMMENT ON COLUMN graphitron_ast_order_field_entry.application_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_ast_order_field_entry.position IS 'the element''s index in the fields list, numbered from zero, a lone object written without brackets being the list of that one at 0; unique within the application, which is the order the keys sort by';
@@ -3019,7 +2945,6 @@ CREATE TABLE graphitron_ast_link_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   url           VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -3032,7 +2957,6 @@ COMMENT ON COLUMN graphitron_ast_link_entry.graph_name IS 'the owning graph''s p
 COMMENT ON COLUMN graphitron_ast_link_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_link_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_link_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_link_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_link_entry.url IS 'the url argument decoded to the string the author wrote, or NULL where they wrote none or wrote something that is not a string. Nothing here reads the specification it names, and no version is parsed out of it';
 
 CREATE TABLE graphitron_ast_federation_link_entry (
@@ -3040,7 +2964,6 @@ CREATE TABLE graphitron_ast_federation_link_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   version       VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -3053,7 +2976,6 @@ COMMENT ON COLUMN graphitron_ast_federation_link_entry.graph_name IS 'the owning
 COMMENT ON COLUMN graphitron_ast_federation_link_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_federation_link_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_federation_link_entry.source_column IS 'source column of the same. The four key columns are the link entry''s, so this row decodes exactly one application graphitron_ast_link_entry holds';
-COMMENT ON COLUMN graphitron_ast_federation_link_entry.touched_at IS 'when the reading that produced this row ran, swept with the schema site''s other entries';
 COMMENT ON COLUMN graphitron_ast_federation_link_entry.version IS 'what the url names after the federation specification''s prefix, as written, for example v2.10. Not parsed further, nothing reading a version yet';
 
 CREATE TABLE graphitron_ast_link_import_entry (
@@ -3061,7 +2983,6 @@ CREATE TABLE graphitron_ast_link_import_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   name          VARCHAR NOT NULL,
   alias         VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
@@ -3075,7 +2996,6 @@ COMMENT ON COLUMN graphitron_ast_link_import_entry.graph_name IS 'the owning gra
 COMMENT ON COLUMN graphitron_ast_link_import_entry.source_name IS 'the file the element was written in';
 COMMENT ON COLUMN graphitron_ast_link_import_entry.source_line IS 'source line of the element this row decodes, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_link_import_entry.source_column IS 'source column of the same. The four columns are the element''s own key in graphql_ast_value_entry, so the list it sits in, the index it was written at and the application holding it are one join away rather than columns here';
-COMMENT ON COLUMN graphitron_ast_link_import_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_link_import_entry.name IS 'the name the element imports, taken from the element itself where it was written as a bare string and from its name field where it was written as an object. NOT NULL because it is the element''s whole identity: an element that named nothing imports nothing, and the applied-directive row already says the @link was applied';
 COMMENT ON COLUMN graphitron_ast_link_import_entry.alias IS 'the local name the element binds the import to, from an object element''s as field, NULL on a bare string and on an object that wrote none. NULL is the fact that the import keeps its own name rather than a default filled in here';
 
@@ -3084,7 +3004,6 @@ CREATE TABLE graphitron_ast_compose_directive_entry (
   source_name    VARCHAR NOT NULL,
   source_line    INT     NOT NULL,
   source_column  INT     NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   directive_name VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -3097,7 +3016,6 @@ COMMENT ON COLUMN graphitron_ast_compose_directive_entry.graph_name IS 'the owni
 COMMENT ON COLUMN graphitron_ast_compose_directive_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_compose_directive_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_compose_directive_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_compose_directive_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_compose_directive_entry.directive_name IS 'the name argument decoded to the string the author wrote, with its leading at sign, which is how federation asks for a directive by name. NOT NULL because it is the application''s whole payload: an application that wrote no string name asks for nothing, and the applied-directive row already says the directive was applied';
 
 CREATE TABLE graphitron_ast_node_entry (
@@ -3105,7 +3023,6 @@ CREATE TABLE graphitron_ast_node_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   type_id       VARCHAR,
   resolvable    BOOLEAN,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
@@ -3119,7 +3036,6 @@ COMMENT ON COLUMN graphitron_ast_node_entry.graph_name IS 'the owning graph''s p
 COMMENT ON COLUMN graphitron_ast_node_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_node_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_node_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_node_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_node_entry.type_id IS 'the typeId argument decoded to the string the author wrote, or NULL where they wrote none or wrote something that is not a string. NULL is the fact that the author left it out, which the directive documents as meaning the type''s own name; substituting the name here would lose which of the two they wrote';
 COMMENT ON COLUMN graphitron_ast_node_entry.resolvable IS 'the resolvable argument as the author wrote it, or NULL where they wrote none or wrote something that is not a Boolean. NULL is the directive''s default, true, which graphitron_node reads it as; false is a stub of an entity another subgraph owns, a node for its id that this subgraph does not fetch by it';
 
@@ -3128,7 +3044,6 @@ CREATE TABLE graphitron_ast_node_keycolumn_entry (
   source_name        VARCHAR NOT NULL,
   source_line        INT     NOT NULL,
   source_column      INT     NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   application_line   INT     NOT NULL,
   application_column INT     NOT NULL,
   position           INT     NOT NULL,
@@ -3149,7 +3064,6 @@ COMMENT ON COLUMN graphitron_ast_node_keycolumn_entry.graph_name IS 'the owning 
 COMMENT ON COLUMN graphitron_ast_node_keycolumn_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_node_keycolumn_entry.source_line IS 'source line the element was written at, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_node_keycolumn_entry.source_column IS 'source column of the same. The four key columns are the element''s own position, so this row is the decode of exactly one row of graphql_ast_value_entry';
-COMMENT ON COLUMN graphitron_ast_node_keycolumn_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_node_keycolumn_entry.application_line IS 'source line of the @node application holding the list, the parent key into graphitron_ast_node_entry together with the column beside it';
 COMMENT ON COLUMN graphitron_ast_node_keycolumn_entry.application_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_ast_node_keycolumn_entry.position IS 'the index the element was written at in its list, from 0, which is the place the column takes inside an id. A list written as one string rather than a list is a list of that one string, at 0';
@@ -3160,7 +3074,6 @@ CREATE TABLE graphitron_ast_node_legacykeycolumn_entry (
   source_name        VARCHAR NOT NULL,
   source_line        INT     NOT NULL,
   source_column      INT     NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   application_line   INT     NOT NULL,
   application_column INT     NOT NULL,
   position           INT     NOT NULL,
@@ -3181,7 +3094,6 @@ COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.graph_name IS 'the o
 COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.source_line IS 'source line the element was written at, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.source_column IS 'source column of the same. The four key columns are the element''s own position, so this row is the decode of exactly one row of graphql_ast_value_entry';
-COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.application_line IS 'source line of the @node application holding the list, the parent key into graphitron_ast_node_entry together with the column beside it';
 COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.application_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_ast_node_legacykeycolumn_entry.position IS 'the index the element was written at in its list, from 0, which is the place the column takes inside an id. A list written as one string rather than a list is a list of that one string, at 0';
@@ -3192,7 +3104,6 @@ CREATE TABLE graphitron_ast_foreign_node_id_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   type_id       VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -3205,7 +3116,6 @@ COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.graph_name IS 'the owning
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry';
-COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_entry.type_id IS 'the typeId argument as written. An application writes a row here exactly when it writes typeId:, and its key columns are the child relation graphitron_ast_foreign_node_id_keycolumn_entry';
 
 CREATE TABLE graphitron_ast_foreign_node_id_keycolumn_entry (
@@ -3213,7 +3123,6 @@ CREATE TABLE graphitron_ast_foreign_node_id_keycolumn_entry (
   source_name        VARCHAR NOT NULL,
   source_line        INT     NOT NULL,
   source_column      INT     NOT NULL,
-  touched_at         TIMESTAMP NOT NULL,
   application_line   INT     NOT NULL,
   application_column INT     NOT NULL,
   position           INT     NOT NULL,
@@ -3234,7 +3143,6 @@ COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.graph_name IS '
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.source_line IS 'source line the element was written at, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.source_column IS 'source column of the same. The four key columns are the element''s own position, so this row is the decode of exactly one row of graphql_ast_value_entry, and a column the element names that the parent''s table lacks is reported where it was written';
-COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.application_line IS 'source line of the @nodeId application holding the list, the parent key into graphitron_ast_foreign_node_id_entry together with the column beside it';
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.application_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_ast_foreign_node_id_keycolumn_entry.position IS 'the index the element was written at in its list, from 0, which is the place the column takes inside the id. A list written as one string rather than a list is a list of that one string, at 0';
@@ -3245,7 +3153,6 @@ CREATE TABLE graphitron_ast_discriminate_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   on_column     VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -3258,7 +3165,6 @@ COMMENT ON COLUMN graphitron_ast_discriminate_entry.graph_name IS 'the owning gr
 COMMENT ON COLUMN graphitron_ast_discriminate_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_discriminate_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_discriminate_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_discriminate_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_discriminate_entry.on_column IS 'the on argument decoded to the string the author wrote. NOT NULL because the definition requires the argument, so an application without it is refused before a decode sees it. Whether the database has a column of that name is a question for a resolution and not for this row';
 
 CREATE TABLE graphitron_ast_discriminator_entry (
@@ -3266,7 +3172,6 @@ CREATE TABLE graphitron_ast_discriminator_entry (
   source_name         VARCHAR NOT NULL,
   source_line         INT     NOT NULL,
   source_column       INT     NOT NULL,
-  touched_at          TIMESTAMP NOT NULL,
   discriminator_value VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -3279,7 +3184,6 @@ COMMENT ON COLUMN graphitron_ast_discriminator_entry.graph_name IS 'the owning g
 COMMENT ON COLUMN graphitron_ast_discriminator_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_discriminator_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_discriminator_entry.source_column IS 'source column of the same. The four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_discriminator_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_discriminator_entry.discriminator_value IS 'the value argument decoded to the string the author wrote. NOT NULL because the definition requires the argument, so an application without it is refused before a decode sees it. Always a string here whatever the column''s SQL type, the comparison being the resolution''s to make';
 
 CREATE TABLE graphitron_ast_federation_key_entry (
@@ -3287,7 +3191,6 @@ CREATE TABLE graphitron_ast_federation_key_entry (
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   fields_sdl    VARCHAR NOT NULL,
   resolvable    BOOLEAN,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
@@ -3301,7 +3204,6 @@ COMMENT ON COLUMN graphitron_ast_federation_key_entry.graph_name IS 'the owning 
 COMMENT ON COLUMN graphitron_ast_federation_key_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_federation_key_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_federation_key_entry.source_column IS 'source column of the same, so this row is the decode of exactly one row of graphql_ast_directive_application_entry and neither carries what the other holds';
-COMMENT ON COLUMN graphitron_ast_federation_key_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_federation_key_entry.fields_sdl IS 'the fields argument as the author typed it, kept whole beside the selections it parsed into. The parse is a reading and this is what was read, so a reader wanting to re-emit the directive takes this column and a reader wanting its structure takes the rows below';
 COMMENT ON COLUMN graphitron_ast_federation_key_entry.resolvable IS 'the resolvable argument decoded to the boolean the author wrote, or NULL where they wrote none. NULL rather than true, the directive''s declared default being a generator constant and not a fact about the document';
 
@@ -3311,7 +3213,6 @@ CREATE TABLE graphitron_ast_federation_key_selection_entry (
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
   position      INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
@@ -3323,7 +3224,6 @@ COMMENT ON COLUMN graphitron_ast_federation_key_selection_entry.graph_name IS 't
 COMMENT ON COLUMN graphitron_ast_federation_key_selection_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_federation_key_selection_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_federation_key_selection_entry.source_column IS 'source column of the same, so the four together name the application whose field set was parsed';
-COMMENT ON COLUMN graphitron_ast_federation_key_selection_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_federation_key_selection_entry.position IS 'the index of this selection in the field set, counting leaves in written order. The grammar yields a list and a relation holds a set, so the order is a column; a decoded element that is a node the author wrote needs none, being identified by the position it was written at';
 
 CREATE TABLE graphitron_ast_federation_key_segment_entry (
@@ -3333,7 +3233,6 @@ CREATE TABLE graphitron_ast_federation_key_segment_entry (
   source_column INT     NOT NULL,
   position         INT     NOT NULL,
   segment_position INT     NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   segment_name     VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, position, segment_position),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -3347,7 +3246,6 @@ COMMENT ON COLUMN graphitron_ast_federation_key_segment_entry.graph_name IS 'the
 COMMENT ON COLUMN graphitron_ast_federation_key_segment_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_federation_key_segment_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphitron_ast_federation_key_segment_entry.source_column IS 'source column of the same, so the four together name the application whose field set was parsed';
-COMMENT ON COLUMN graphitron_ast_federation_key_segment_entry.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting its file''s rows carrying an older instant, which are the applications the author removed or renamed in place; an application the author moved is swept with the directive row it hangs on';
 COMMENT ON COLUMN graphitron_ast_federation_key_segment_entry.position IS 'which selection of the parse this segment belongs to';
 COMMENT ON COLUMN graphitron_ast_federation_key_segment_entry.segment_position IS 'the depth of this segment within that selection, zero being the outermost. Nesting survives the parse as segments rather than being rendered back into a dotted name a reader would take apart again';
 COMMENT ON COLUMN graphitron_ast_federation_key_segment_entry.segment_name IS 'the field this segment names, as the grammar cut it. Whether the type declares such a field is a question for a resolution and not for this row';
