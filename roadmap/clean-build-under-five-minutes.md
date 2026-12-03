@@ -1261,6 +1261,26 @@ parallelises a module's tests is priced against that before it is tried.
       each recapture afresh, until the set shrinks or its readers stop keeping what they run. The
       forks' heaps were pinned against caches of 1,024 and not recorded again at 4,096: a green
       build rules out running out of heap, not more collection.
+42. **What an open store keeps, after the views and the staging.** Measured 2026-12-03 at
+    `fb8172b7`, `PopulationHeapProbe` forked at `-Xmx4g`, the defaults as they stand: a population
+    cache of 4,096 and two stores a catalog. The question was whether taking out about 230 rule
+    views and staging every relation lowered what step 21 found.
+    - One booted store, no graph: 56 views where step 21 counted 334, and 19 MB live where step 21
+      found 60.
+    - All 495 documents in 15 stores: 1,177 MB live, about 78 MB a store, against step 21's 1,557
+      MB for 445 documents in 18 stores at a cache of 64, about 87 a store. Less the fixed 19 MB a
+      store, a document costs about 1.8 MB, and about 1.1 MB once the statement cache's group is set
+      aside too, which is near step 21's 1 MB at a cache where statements held under a fifth.
+    - By owner: `jdk-and-arrays` 632 MB, `h2-statements` 340, `h2-other` 105, `h2-mvstore` 62,
+      `graphql-java` 35, `jooq` 1, `graphitron` under 1. Top classes: `byte[]` 286 MB, H2's
+      `KeywordToken` 142 and `IdentifierToken` 89, `Object[]` 68, `Value[]` 52, `String` 51. The
+      4,096 cache is now the largest H2 cost, about 23 MB a store, two thirds of it parse tokens.
+    - vmstat si/so: 1,384/1,283 over the bare run, 50,009/1,278 over the population's. The machine
+      paged in through the second, so its warm time is not a measurement; the live heap after
+      collection is.
+    - So yes: the views were most of a store's fixed cost, and with them gone the population holds a
+      quarter less at sixty-four times the cache. What a store keeps now is mostly what its
+      statement cache keeps and what its documents add.
 
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
