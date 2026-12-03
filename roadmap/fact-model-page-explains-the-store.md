@@ -1,13 +1,13 @@
 ---
 id: R1235
 title: "The fact-model page explains the store, and what is not explanation moves to the page that owns it"
-status: Backlog
+status: Spec
 bucket: cleanup
 priority: 4
 theme: docs
 depends-on: []
 created: 2026-12-02
-last-updated: 2026-12-02
+last-updated: 2026-12-03
 ---
 
 # The fact-model page explains the store, and what is not explanation moves to the page that owns it
@@ -51,3 +51,41 @@ Every relation is staged, `code_graph_class` included, and `graphql_ast_touched_
 - "Where it pinches": "Nothing enforces the sweep", and the decode's clear set and its guard, both now gone. Restate it about the prune: whether a gate checks every stored relation is pruned is open.
 
 `CLAUDE.md`, "Adding a relation to the fact store": a stored relation owes "a mark and a sweep, which is what makes deletion work". It becomes a prune of its own slice.
+
+## Plan
+
+Four commits, one per distinct change, each on trunk only after one full verification build covers it (the instruction files and the Java and SQL comments are outside the roadmap-only scope).
+
+### 1. The cause: the instructions say where a ruling goes
+
+- `CLAUDE.md`, "Development Workflow": the sentence that has a ruling enter the owning page "the day it is given" becomes: a design ruling changes what the page under `docs/architecture/` that owns its subject explains, in that page's own voice, with no quote, name or date, as a `docs` commit by whoever heard it; who decided and when goes in that commit's message; a rule an author meets goes to `docs/manual/reference/`. A page on trunk states what is current, an open point is written as open, and a proposal lives in a roadmap item; that is how a reader tells settled from proposed, not by a date.
+- `CLAUDE.md`, "Adding a relation to the fact store": "a mark and a sweep" becomes a prune of the owner's own slice, the root `ON DELETE CASCADE` collects from.
+- `.claude/agents/principles-architect.md`: l.12 cites "the page and section that state the principle or rule" instead of a ruling (keeping "say it is unwritten, an open question for Alf and Filip"); l.70's owed "mark and sweep" becomes the prune; l.85 and l.114 lose nothing but the word ruling where a principle is meant.
+- `.claude/skills/delegate-to-subagents/SKILL.md` l.46: a brief may still quote the user's rulings as binding, being transient like a commit; the line gains that whatever the agent writes into `docs/` or a comment states the rule in the page's voice, never the quote.
+- `docs/architecture/principles/development-principles.adoc` § "Documentation names only live tests/code" gains the rule as a principle (docs explain in their own voice, history lives in commits, author rules in the manual reference), with commit 4's check as its enforcer line. The page's 3,500-word budget (`DocSizeBudgetTest`) holds, so the addition displaces text there.
+
+### 2. The prune: one write mechanism, stated once
+
+`modeling-discipline.adoc` § "What a stored relation owes" owns the single statement: an owner stages its rule's rows, prunes its own slice of what the stage lacks leaf to root (the slice including any kind column; the root is what the cascade collects from), and merges new or changed rows root to leaf, citing `RuleText` by `{@link}`-checked name. The two relations still marked, `graphql_ast_touched_coordinate` and `code_graph_class`, are named as exceptions so the page does not contradict the DDL; if C's dissolve of the first has landed when this is written, only the second. Every other passage points there and keeps only what is its own: the per-graph, per-source and per-document slices on `fact-model.adoc`, a defect's slice being its stage on `defects-as-facts.adoc`. Rewritten: the passages the section above lists, plus `fact-model.adoc` l.23 and l.203, `modeling-discipline.adoc` l.49 (a DDL sample with a `touched_at` the DDL no longer has), and the `meta_stage_write_kind` rationale and `meta_stage_write` grain rows in `graphitron-model.sql`. `IdempotentWriter`'s orphan sweep of generated files is another mechanism and stays.
+
+### 3. The clean: every attribution, each page as its kind asks
+
+Census on trunk `ddf142a6f3`, by `\b(Alf|Filip)\b`: 221 in 23 `docs/` pages (202 dated); in main sources 53 lines over 15 `.sql` files (35 in `graphitron-model.sql`, among them `COMMENT ON` strings and `meta_*` rationale and grain rows that render into the published schema reference), 9 lines over 8 Java files, and the defect guidance fragment `ROOT_OPERATION_TYPE_TABLE_BOUND.adoc`, which renders into the diagnostics reference; in test sources 28 lines over 20 files.
+
+- Explanation pages keep principles and examples, a reference states the rule, a how-to the steps. A passage that only restates a ruling folds into the reasoning around it or goes. A chronicle (a ruling, then the ruling it replaced) keeps only the current rule.
+- Status the date carried is kept in words: `fact-model.adoc:25`'s "One case is settled" beside "not yet settled"; `defects-as-facts.adoc:202`'s "Three rulings narrow that rule" becomes three conditions of the rule; `code-generation-triggers.adoc:353`'s supersession becomes the current rule.
+- `fact-model.adoc`: the per-section enforcer line stays, terse, as the page's own preamble requires; the enforcer essays go (l.94, l.119-125). H2 measurements go, their history in the commits. Single-feature cases (l.464-521 and the `@orderBy` paragraph) move: author-facing ones to the directive pages under `docs/manual/reference/` (node, federation, orderBy), contributor-facing ones to the `COMMENT ON` of the relation carrying the fact.
+- Main-source comments, Java and SQL alike, and `COMMENT ON` and `meta_*` strings state the fact or name the live symbol. Test-source comments are cleaned too; test string literals (`@DisplayName`, assertion descriptions) stay as provenance, as the roadmap-reference guard treats them. The `undecided` ceiling's javadoc (`testing.adoc:167`) states the emitter gap and the node, the ruling in the commit.
+- The manual goes without trace of who decided. Nothing an author cut is restored.
+
+### 4. The gate
+
+A roadmap-tool check `check-dated-attributions`, beside `check-transient-citations` and run at the same phase, failing on `\b(Alf|Filip)\b` followed within one clause by a date (`20\d\d-\d\d`), or preceded by "ruled by", or followed by a colon and a quotation, in: `.adoc` files under `docs/` and under main resources (defect guidance); comment regions of main and test Java; `--` comments and string literals of main `.sql` files. Exempt: `roadmap/` and commit messages (the history), the defect guidance review mark by its exact `// reviewed:` prefix (a data format, `DefectGuidance`), and role statements with no date ("Alf and Filip decide"). Its own tests pin a hit per habitat and each exemption. It lands after the clean, on a tree it passes.
+
+### Not in scope
+
+A generated enforcer roster and a word budget for `fact-model.adoc` are both open questions, left to Alf and Filip rather than created here.
+
+## Retired vocabulary
+
+`mark and sweep`, `marks and sweeps`, `marked and swept`, `swept like any other`, `sweeps its own rows`, said of a staged relation's deletion. Not bare "sweep": the generated-file orphan sweep and other senses stay.
