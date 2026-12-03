@@ -236,21 +236,14 @@ consider an sql query a private thing and each emitter should have its own").
   with no shared-alias names; those cases stay with the walk's emitters until the units are designed.
   Dropping the threaded `rkPath` changes the result-key aliases the walk's field readers read, so the
   unit keeps today's alias formula or those readers flip in the same pass.
-  * **A nesting occurrence's absence is stated and projected** `open`. When a nesting field is
-    absent is settled (Alf, 2026-12-02) and stated in `code-generation-triggers.adoc`, which R1232
-    reads too: a nesting field is absent by its column-mapped fields, a column field when its column
-    is null and a keyed reference when any column of its first step's key is; with non-null
-    column-mapped fields the object is absent when any of them is, otherwise when all are; nothing
-    else takes part, a type with none is never absent, the selection plays no part, and an absent
-    object is null whatever the field's nullability. The projection decides it, not the fetcher. Add: two relations derived in anchoring, keyed per
-    occurrence since a `@construct` fills a type's columns differently at each parent, one giving a
-    nesting occurrence's mode (any or all of its members absent; no row, never absent) and one the
-    parent-row columns whose null makes each member absent, from `graphitron_occurrence_column`,
-    the first step of `graphitron_join_path_step_column` and `graphitron_field.non_null`; and
-    `ProjectionEmitter` projecting one boolean per nesting occurrence over them. Measure: the
-    projection census gains the nesting occurrences it states. Nothing flips here.
-  * **A nesting type and the units that nest it are emitted from the store, censused** `blocked`,
-    on "A nesting occurrence's absence is stated and projected". A nesting type's fetchers read the
+  * **A nesting occurrence's absence is stated and projected** `done`. The rule is stated in
+    `code-generation-triggers.adoc`; `graphitron_occurrence_nesting_absence` gives a nesting
+    occurrence's mode and `graphitron_occurrence_absence_column` the parent-row columns whose null
+    makes a member absent, and `ProjectionEmitter` projects one flag per nesting occurrence,
+    censused (`7eda4ced12`, `1eb8ddd140`). A node id member lands with R1232, which lifts the
+    refusal of a foreign `@nodeId` on a type bound to no table.
+  * **A nesting type and the units that nest it are emitted from the store, censused** `open`.
+    A nesting type's fetchers read the
     row as the unit writes it, so they flip together with the unit of every parent that reaches
     the type, and not before: a census per nesting type gives its reason while any reaching unit
     is still the walk's. The store's nesting fetcher returns null where the absence flag is set and
@@ -380,11 +373,11 @@ consider an sql query a private thing and each emitter should have its own").
     * **A list's orders are a choice set with its default among them** `blocked`, on its slices
       below. The store states them as "The order model" below has it, and `graphitron_order`,
       `graphitron_occurrence_order` and their six children go.
-      * **S0. An order the model cannot state is refused** `open`. A nullable sort field
-        (`ORDER_INPUT_SHAPE`), a default on the sort field, and a `@defaultOrder` beside an
-        argument default value are defects at their written positions, each with a minimal-pair
-        fact document; nothing in the tree draws one.
-      * **S1. The ordering relations are written beside the old** `blocked`, on S0.
+      * **S0. An order the model cannot state is refused** `done`. A nullable sort field
+        (`ORDER_INPUT_SHAPE`), a default on the sort field (`ORDER_SORT_FIELD_DEFAULT`) and a
+        `@defaultOrder` beside an argument default value (`ORDER_DEFAULTS_DISAGREE`) are defects at
+        their written positions (`ac81ab02ec`).
+      * **S1. The ordering relations are written beside the old** `open`.
         `graphitron_occurrence_ordering`, `graphitron_occurrence_ordering_choice` and the choice's
         per-table children, claimed by a fact document and a gate holding that choices of one written
         source and table state equal keys and completion.
