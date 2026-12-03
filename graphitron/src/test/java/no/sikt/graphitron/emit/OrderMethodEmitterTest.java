@@ -25,9 +25,11 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import javax.lang.model.element.Modifier;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.OptionalInt;
 
@@ -37,11 +39,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * {@link OrderMethodEmitter}'s {@code <Table>Orders} units and {@link OrderedEmitter}'s carrier, emitted
  * from the store's orders, compiled as a consumer compiles them and run against PostgreSQL. Each order's
- * method orders a select over its table and seeks with jOOQ's typed {@code seek} past a cursor the
- * connection helper wrote, and the rows that come back are checked against the same order written out
- * by hand: walked forward a page at a time and back again, with no cursor, in the request's direction,
- * down a path, collated, over a column the database writes in a cursor, over two tables of one name in
- * two schemas through units of their own, and refused for a cursor of another order's arity. Read over the {@code scenarios/order-methods} fact document.
+ * carrier pages a select over its table as a connection's page does, through the connection helper's
+ * page request, its own {@code page} and its cursor fields, and the rows that come back are checked
+ * against the same order written out by hand: walked forward a page at a time and back again, with no
+ * cursor, in the request's direction, across a key's {@code NULL} rows, down a path beside selected
+ * columns of its names, collated, over a column the database writes in a cursor, over two tables of one
+ * name in two schemas through units of their own, from a cursor written before the page read its
+ * carrier, and refused for a cursor of another order's arity. Read over the {@code scenarios/order-methods} fact document.
  */
 @ExecutionTier
 class OrderMethodEmitterTest {
@@ -57,6 +61,7 @@ class OrderMethodEmitterTest {
     private static Method films;
     private static Method sortValues;
     private static Method events;
+    private static Method besideNamesakes;
 
     @BeforeAll
     static void emit() throws Exception {
@@ -94,6 +99,8 @@ class OrderMethodEmitterTest {
         films = cls.getMethod("films", DSLContext.class, String.class, String.class, String.class, boolean.class, int.class);
         sortValues = cls.getMethod("sortValues", DSLContext.class, String.class, String.class, boolean.class, int.class);
         events = cls.getMethod("events", DSLContext.class, String.class, int.class);
+        besideNamesakes = cls.getMethod("filmsBesideNamesakes", DSLContext.class, String.class, boolean.class,
+            int.class);
     }
 
     @AfterAll
@@ -102,15 +109,16 @@ class OrderMethodEmitterTest {
     }
 
     /**
-     * The calls a fetcher makes, written as a consumer would: the order's method, reversed for a backward
-     * page, the cursor decoded into fields of the order's own types, and jOOQ's typed seek. A page is the
-     * ids it read, in the order's direction, and the cursors of its first and last rows.
+     * The calls a connection's page makes, written as a consumer would: the page the connection helper
+     * requests over the order's sort fields, its cursor fields and the selection, and the order's own
+     * {@code page}, which reverses it for a backward page, decodes the cursor into fields of the order's
+     * own types and seeks with jOOQ's typed seek. A page is the ids it read, in the order's direction,
+     * and the cursors of its first and last rows, written as the connection writes them.
      */
     private static final String PROBES = """
         package ordermethods;
 
         import java.util.ArrayList;
-        import java.util.Collections;
         import java.util.List;
         import org.jooq.DSLContext;
         import org.jooq.Field;
@@ -129,92 +137,72 @@ class OrderMethodEmitterTest {
 
             public static Object[] films(DSLContext dsl, String order, String dir, String cursor, boolean backward,
                                          int size) {
+                return page(dsl, FILM, FILM.FILM_ID, filmOrder(order, dir), List.of(), cursor, backward, size);
+            }
+
+            /**
+             * A page by the original language's name beside two selected columns, one named as the key's leaf
+             * column and one named as jOOQ names the key's value, a scalar subquery.
+             */
+            public static Object[] filmsBesideNamesakes(DSLContext dsl, String cursor, boolean backward, int size) {
+                var order = FilmOrders.filmSort$ORIGINAL_LANGUAGE(FILM);
+                String valueName = order.s1().$field().getName();
+                List<Field<?>> also = List.of(FILM.TITLE.as("name"), FILM.DESCRIPTION.as(valueName));
+                return page(dsl, FILM, FILM.FILM_ID, order, also, cursor, backward, size);
+            }
+
+            private static Ordered.Page filmOrder(String order, String dir) {
                 return switch (order) {
-                    case "primaryKey" -> page1(dsl, FILM, FILM.FILM_ID, FilmOrders.primaryKey(FILM), cursor, backward, size);
-                    case "TITLE" -> page2(dsl, FILM, FILM.FILM_ID, dir == null ? FilmOrders.filmSort$TITLE(FILM)
-                        : FilmOrders.filmSort$TITLE(FILM, SortOrder.valueOf(dir)), cursor, backward, size);
-                    case "LENGTH_DESC" -> page2(dsl, FILM, FILM.FILM_ID, dir == null ? FilmOrders.filmSort$LENGTH_DESC(FILM)
-                        : FilmOrders.filmSort$LENGTH_DESC(FILM, SortOrder.valueOf(dir)), cursor, backward, size);
-                    case "ORIGINAL_LANGUAGE" -> page2(dsl, FILM, FILM.FILM_ID, dir == null
-                        ? FilmOrders.filmSort$ORIGINAL_LANGUAGE(FILM)
-                        : FilmOrders.filmSort$ORIGINAL_LANGUAGE(FILM, SortOrder.valueOf(dir)), cursor, backward, size);
-                    case "TITLE_C" -> page2(dsl, FILM, FILM.FILM_ID, FilmOrders.filmSort$TITLE_C(FILM), cursor, backward,
-                        size);
-                    case "filmsByRate" -> page3(dsl, FILM, FILM.FILM_ID, FilmOrders.query$filmsByRate(FILM), cursor,
-                        backward, size);
+                    case "primaryKey" -> FilmOrders.primaryKey(FILM);
+                    case "TITLE" -> dir == null ? FilmOrders.filmSort$TITLE(FILM)
+                        : FilmOrders.filmSort$TITLE(FILM, SortOrder.valueOf(dir));
+                    case "LENGTH_DESC" -> dir == null ? FilmOrders.filmSort$LENGTH_DESC(FILM)
+                        : FilmOrders.filmSort$LENGTH_DESC(FILM, SortOrder.valueOf(dir));
+                    case "ORIGINAL_LANGUAGE" -> dir == null ? FilmOrders.filmSort$ORIGINAL_LANGUAGE(FILM)
+                        : FilmOrders.filmSort$ORIGINAL_LANGUAGE(FILM, SortOrder.valueOf(dir));
+                    case "TITLE_C" -> FilmOrders.filmSort$TITLE_C(FILM);
+                    case "filmsByRate" -> FilmOrders.query$filmsByRate(FILM);
                     default -> throw new IllegalArgumentException(order);
                 };
             }
 
             public static Object[] sortValues(DSLContext dsl, String order, String cursor, boolean backward, int size) {
                 var t = CURSOR_SORT_VALUE;
-                return switch (order) {
-                    case "NUMBERS" -> page2(dsl, t, t.ROW_ID, CursorSortValueOrders.sortValueSort$NUMBERS(t), cursor,
-                        backward, size);
-                    case "AT_TIME" -> page2(dsl, t, t.ROW_ID, CursorSortValueOrders.sortValueSort$AT_TIME(t), cursor,
-                        backward, size);
+                Ordered.Page sorted = switch (order) {
+                    case "NUMBERS" -> CursorSortValueOrders.sortValueSort$NUMBERS(t);
+                    case "AT_TIME" -> CursorSortValueOrders.sortValueSort$AT_TIME(t);
                     default -> throw new IllegalArgumentException(order);
                 };
+                return page(dsl, t, t.ROW_ID, sorted, List.of(), cursor, backward, size);
             }
 
             public static Object[] events(DSLContext dsl, String schema, int size) {
                 var b = no.sikt.graphitron.rewrite.test.jooq.multischema_b.Tables.EVENT;
                 return switch (schema) {
-                    case "multischema_a" -> page1(dsl, EVENT, EVENT.EVENT_ID,
-                        ordermethods.orders.multischema_a.EventOrders.primaryKey(EVENT), null, false, size);
-                    case "multischema_b" -> page1(dsl, b, b.EVENT_ID,
-                        ordermethods.orders.multischema_b.EventOrders.primaryKey(b), null, false, size);
+                    case "multischema_a" -> page(dsl, EVENT, EVENT.EVENT_ID,
+                        ordermethods.orders.multischema_a.EventOrders.primaryKey(EVENT), List.of(), null, false, size);
+                    case "multischema_b" -> page(dsl, b, b.EVENT_ID,
+                        ordermethods.orders.multischema_b.EventOrders.primaryKey(b), List.of(), null, false, size);
                     default -> throw new IllegalArgumentException(schema);
                 };
             }
 
-            static <T1> Object[] page1(DSLContext dsl, Table<?> table, Field<Integer> id, Ordered.Of1<T1> order,
-                                       String cursor, boolean backward, int size) {
-                var seek = backward ? order.reversed() : order;
-                var after = seek.after(cursor);
-                List<Field<?>> columns = List.of(order.s1().$field());
-                var rows = dsl.select(fields(id, columns)).from(table)
-                    .orderBy(seek.s1()).seek(after.field1()).limit(size).fetch();
-                return page(rows, id, columns, backward);
-            }
-
-            static <T1, T2> Object[] page2(DSLContext dsl, Table<?> table, Field<Integer> id, Ordered.Of2<T1, T2> order,
-                                           String cursor, boolean backward, int size) {
-                var seek = backward ? order.reversed() : order;
-                var after = seek.after(cursor);
-                List<Field<?>> columns = List.of(order.s1().$field(), order.s2().$field());
-                var rows = dsl.select(fields(id, columns)).from(table)
-                    .orderBy(seek.s1(), seek.s2()).seek(after.field1(), after.field2()).limit(size).fetch();
-                return page(rows, id, columns, backward);
-            }
-
-            static <T1, T2, T3> Object[] page3(DSLContext dsl, Table<?> table, Field<Integer> id,
-                                               Ordered.Of3<T1, T2, T3> order, String cursor, boolean backward, int size) {
-                var seek = backward ? order.reversed() : order;
-                var after = seek.after(cursor);
-                List<Field<?>> columns = List.of(order.s1().$field(), order.s2().$field(), order.s3().$field());
-                var rows = dsl.select(fields(id, columns)).from(table)
-                    .orderBy(seek.s1(), seek.s2(), seek.s3()).seek(after.field1(), after.field2(), after.field3())
-                    .limit(size).fetch();
-                return page(rows, id, columns, backward);
-            }
-
-            private static List<Field<?>> fields(Field<Integer> id, List<Field<?>> columns) {
-                var out = new ArrayList<Field<?>>();
-                out.add(id);
-                out.addAll(columns);
-                out.addAll(ConnectionHelper.cursorTexts(columns, columns));
-                return out;
-            }
-
-            private static Object[] page(List<? extends Record> rows, Field<Integer> id, List<Field<?>> columns,
-                                         boolean backward) {
-                var read = new ArrayList<Record>(rows);
-                if (backward) Collections.reverse(read);
+            static Object[] page(DSLContext dsl, Table<?> table, Field<Integer> id, Ordered.Page order,
+                                 List<Field<?>> also, String cursor, boolean backward, int size) {
+                var selection = new ArrayList<Field<?>>();
+                selection.add(id);
+                selection.addAll(also);
+                var page = ConnectionHelper.pageRequest(backward ? null : size, backward ? size : null,
+                    backward ? null : cursor, backward ? cursor : null, size, order.sortFields(), order.cursorFields(),
+                    selection);
+                List<Record> rows = order.page(dsl.select(page.selectFields()).from(table), page.backward(),
+                    page.backward() ? page.before() : page.after()).limit(page.limit()).fetch();
+                var read = ConnectionHelper.trim(rows, page.pageSize(), page.backward());
                 var ids = new ArrayList<Integer>();
                 for (var row : read) ids.add(row.get(id));
-                String first = read.isEmpty() ? null : ConnectionHelper.encodeCursor(read.get(0), columns);
-                String last = read.isEmpty() ? null : ConnectionHelper.encodeCursor(read.get(read.size() - 1), columns);
+                var cursorOf = ConnectionHelper.cursorOf(page.extraFields());
+                String first = read.isEmpty() ? null : cursorOf.apply(read.get(0));
+                String last = read.isEmpty() ? null : cursorOf.apply(read.get(read.size() - 1));
                 return new Object[] {ids, first, last};
             }
         }
@@ -249,28 +237,74 @@ class OrderMethodEmitterTest {
         return page(films, order, dir, cursor, backward, 2);
     }
 
-    /** Every film, two to a page from no cursor to the last, each page after the one before's last row. */
-    private static List<Integer> walk(String order, String dir) throws Exception {
+    /** More pages than any walk over the fixture's rows reads, so a walk that does not end fails. */
+    private static final int MAX_PAGES = 20;
+
+    /** A page of two rows of one order, after a cursor or, backward, before it. */
+    @FunctionalInterface
+    private interface Pager {
+        Page read(String cursor, boolean backward) throws Exception;
+    }
+
+    private static Pager film(String order, String dir) {
+        return (cursor, backward) -> film(order, dir, cursor, backward);
+    }
+
+    /** Every row, two to a page from no cursor to the last, each page after the one before's last row. */
+    private static List<Integer> walk(Pager pager) throws Exception {
         var out = new ArrayList<Integer>();
         String cursor = null;
-        while (true) {
-            var page = film(order, dir, cursor, false);
+        for (int pages = 0; pages < MAX_PAGES; pages++) {
+            var page = pager.read(cursor, false);
             out.addAll(page.ids());
             if (page.ids().size() < 2) return out;
             cursor = page.last();
         }
+        throw new AssertionError("a forward walk read " + MAX_PAGES + " pages without ending: " + out);
     }
 
-    /** Every film, two to a page from the last backward, each page before the one after's first row. */
-    private static List<Integer> walkBack(String order, String dir, String fromLast) throws Exception {
+    private static List<Integer> walk(String order, String dir) throws Exception {
+        return walk(film(order, dir));
+    }
+
+    /** Every row before {@code fromLast}, two to a page backward, each page before the one after's first row. */
+    private static List<Integer> walkBack(Pager pager, String fromLast) throws Exception {
         var out = new ArrayList<Integer>();
         String cursor = fromLast;
-        while (true) {
-            var page = film(order, dir, cursor, true);
+        for (int pages = 0; pages < MAX_PAGES; pages++) {
+            var page = pager.read(cursor, true);
             out.addAll(0, page.ids());
             if (page.ids().size() < 2) return out;
             cursor = page.first();
         }
+        throw new AssertionError("a backward walk read " + MAX_PAGES + " pages without ending: " + out);
+    }
+
+    /** The cursor of the last row, read off the last page a forward walk reaches. */
+    private static String lastCursor(Pager pager) throws Exception {
+        String last = null;
+        String cursor = null;
+        for (int pages = 0; pages < MAX_PAGES; pages++, cursor = last) {
+            var page = pager.read(cursor, false);
+            if (page.ids().isEmpty()) return last;
+            last = page.last();
+        }
+        throw new AssertionError("a forward walk read " + MAX_PAGES + " pages without reaching an empty one");
+    }
+
+    /** A walk backward from the last row reads every row before it, in the forward walk's order. */
+    private static void walksBackAsForward(Pager pager) throws Exception {
+        var forward = walk(pager);
+        assertThat(walkBack(pager, lastCursor(pager))).isEqualTo(forward.subList(0, forward.size() - 1));
+    }
+
+    /**
+     * A cursor as the connection helper has always written it, and as the root's page wrote it before
+     * the page read its order's carrier: a JSON array of the order's values, a string as a JSON string,
+     * a {@code NULL} as {@code null}, a number bare, in URL-safe Base64 without padding.
+     */
+    private static String writtenTheOldWay(String json) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(json.getBytes(StandardCharsets.UTF_8));
     }
 
     private static List<Integer> films(SortField<?>... order) {
@@ -294,14 +328,64 @@ class OrderMethodEmitterTest {
 
     @Test
     void aWalkBackwardFromTheLastRowReadsTheRowsBeforeItInTheSameOrder() throws Exception {
-        var forward = walk("TITLE", null);
-        String last = null;
-        for (String cursor = null; ; cursor = last) {
-            var page = film("TITLE", null, cursor, false);
-            if (page.ids().isEmpty()) break;
-            last = page.last();
-        }
-        assertThat(walkBack("TITLE", null, last)).isEqualTo(forward.subList(0, forward.size() - 1));
+        walksBackAsForward(film("TITLE", null));
+        walksBackAsForward(film("filmsByRate", null));
+        walksBackAsForward(film("TITLE_C", null));
+    }
+
+    /**
+     * Film 4 has no original language, so its key is {@code NULL}, last in either direction: a walk
+     * forward crosses from the named languages onto it, and a walk back from it crosses off it.
+     */
+    @Test
+    void aKeyThatMayBeNullIsWalkedAcrossItsNullRowsBothWaysWithThemLastInEitherDirection() throws Exception {
+        assertThat(walk("ORIGINAL_LANGUAGE", null)).isEqualTo(List.of(5, 2, 3, 1, 4));
+        assertThat(walk("ORIGINAL_LANGUAGE", "DESC")).isEqualTo(List.of(1, 3, 2, 5, 4));
+        walksBackAsForward(film("ORIGINAL_LANGUAGE", null));
+        walksBackAsForward(film("ORIGINAL_LANGUAGE", "DESC"));
+        walksBackAsForward(film("ORIGINAL_LANGUAGE", "ASC"));
+    }
+
+    @Test
+    void aKeyWrittenDescendingIsWalkedBackUnderEitherRequestedDirection() throws Exception {
+        walksBackAsForward(film("LENGTH_DESC", "ASC"));
+        walksBackAsForward(film("LENGTH_DESC", "DESC"));
+    }
+
+    /**
+     * The page selects the title under the name of the key's leaf column and the description under the
+     * name jOOQ gives the key's value, a scalar subquery; the key's cursor value is still its own, so the
+     * walk keeps the key's order both ways.
+     */
+    @Test
+    void aKeyDownAPathKeepsItsCursorValueBesideSelectedColumnsOfItsNames() throws Exception {
+        Pager beside = (cursor, backward) -> page(besideNamesakes, cursor, backward, 2);
+        assertThat(walk(beside)).isEqualTo(walk("ORIGINAL_LANGUAGE", null)).isEqualTo(List.of(5, 2, 3, 1, 4));
+        walksBackAsForward(beside);
+    }
+
+    /**
+     * A cursor written before the page read its order's carrier, spelled out by hand, reads the page the
+     * same cursor always read, and the carrier writes the very same cursor for the row: a column's value,
+     * a collated column's, a value down a path, its {@code NULL}, and a {@code char(20)}'s padded text.
+     */
+    @Test
+    void aCursorWrittenTheOldWayPagesToTheSamePlaceAndIsTheOneWrittenNow() throws Exception {
+        var academy = writtenTheOldWay("[\"ACADEMY DINOSAUR\",1]");
+        assertThat(film("TITLE", null, academy, false).ids()).containsExactly(2, 3);
+        assertThat(film("TITLE_C", null, academy, false).ids()).containsExactly(2, 3);
+        assertThat(film("TITLE", null, null, false).first()).isEqualTo(academy);
+        assertThat(film("TITLE_C", null, null, false).first()).isEqualTo(academy);
+        assertThat(film("primaryKey", null, writtenTheOldWay("[3]"), false).ids()).containsExactly(4, 5);
+
+        var noLanguage = writtenTheOldWay("[null,4]");
+        assertThat(film("ORIGINAL_LANGUAGE", null, noLanguage, true).ids()).containsExactly(3, 1);
+        assertThat(film("ORIGINAL_LANGUAGE", null, film("ORIGINAL_LANGUAGE", null, null, false).last(), false).last())
+            .isEqualTo(writtenTheOldWay("[\"Japanese            \",1]"));
+        assertThat(film("ORIGINAL_LANGUAGE", null, writtenTheOldWay("[\"Japanese            \",1]"), false).ids())
+            .containsExactly(4);
+        assertThat(film("ORIGINAL_LANGUAGE", null, writtenTheOldWay("[\"Japanese            \",1]"), false).first())
+            .isEqualTo(noLanguage);
     }
 
     @Test
@@ -347,14 +431,9 @@ class OrderMethodEmitterTest {
     void aKeyTheDatabaseWritesInTheCursorIsSoughtByTheDatabase() throws Exception {
         var t = Tables.CURSOR_SORT_VALUE;
         for (var order : List.of("NUMBERS", "AT_TIME")) {
-            var walked = new ArrayList<Integer>();
-            String cursor = null;
-            while (true) {
-                var page = page(sortValues, order, cursor, false, 2);
-                walked.addAll(page.ids());
-                if (page.ids().size() < 2) break;
-                cursor = page.last();
-            }
+            Pager pager = (cursor, backward) -> page(sortValues, order, cursor, backward, 2);
+            var walked = walk(pager);
+            walksBackAsForward(pager);
             var column = "NUMBERS".equals(order) ? t.NUMBERS : t.AT_TIME;
             var expected = TestDatabase.dsl().select(t.ROW_ID).from(t).orderBy(column.asc(), t.ROW_ID.asc())
                 .fetch(t.ROW_ID);
@@ -366,6 +445,15 @@ class OrderMethodEmitterTest {
     void twoTablesOfOneNameInTwoSchemasAreEachReadThroughTheirOwnSchemasUnit() throws Exception {
         assertThat(page(events, "multischema_a", 10).ids()).containsExactly(10);
         assertThat(page(events, "multischema_b", 10).ids()).containsExactly(20);
+    }
+
+    /**
+     * The carrier selects a position its cursor reads under the connection helper's own positional
+     * alias, which it restates rather than imports: one scheme, spelled twice.
+     */
+    @Test
+    void theCarriersCursorAliasIsTheConnectionHelpersPositionalAlias() {
+        assertThat(OrderedEmitter.CURSOR_ALIAS_PREFIX).isEqualTo(ConnectionHelperClassGenerator.CURSOR_TEXT_PREFIX);
     }
 
     @Test

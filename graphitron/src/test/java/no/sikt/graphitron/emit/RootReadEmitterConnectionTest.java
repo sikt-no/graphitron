@@ -41,8 +41,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * {@link RootReadEmitter}'s connection bodies, emitted from the store's facts, compiled as a consumer
  * compiles them and run against PostgreSQL: a page in the root's own order, the next one read after the
- * first's last cursor without repeating a row, a page in the order the request's {@code @orderBy}
- * argument chooses, a page ordered by a key read down a path, and the count, on the request's connection
+ * first's last cursor without repeating a row, the last page and the one before it read backward, a
+ * page in the order the request's {@code @orderBy} argument chooses, a page ordered by a key read down
+ * a path, walked both ways across the row its key is {@code NULL} for, and the count, on the request's connection
  * where the store states the root none. The count on a root's own connection is the multi-tenant
  * example's, read by {@code TenantDivinedRoutingExecutionTest} over a routed root. The projection unit
  * and the selection scaffold are stubbed, so the page itself is what is checked. Read over the
@@ -123,7 +124,8 @@ class RootReadEmitterConnectionTest {
     @BeforeAll
     static void emit() throws Exception {
         var read = FACTS.read("scenarios/root-connection", graph -> new Read(RootQuery.read(graph.handle()),
-            ConnectionsQuery.read(graph.handle()), ConnectionsQuery.byField(graph.handle())));
+            ConnectionsQuery.read(graph.handle()), ConnectionsQuery.byField(graph.handle()),
+            OrderMethodQuery.read(graph.handle())));
         var host = TypeSpec.classBuilder("Bodies").addModifiers(Modifier.PUBLIC);
         for (var field : List.of("filmsPage", "filmsPicked", "filmsByOriginalLanguage")) {
             var root = (RootQuery.Emitted) read.roots().get("Query." + field);
@@ -138,6 +140,10 @@ class RootReadEmitterConnectionTest {
         units.add(JavaFile.builder(PACKAGE, projectionStub()).build());
         units.add(JavaFile.builder(PACKAGE, selectionStub()).build());
         units.add(JavaFile.builder(PACKAGE + ".schema", contextStub()).build());
+        // The orders units the bodies in their default order call, and the carrier those return.
+        units.addAll(OrderMethodEmitter.render(read.orders(), PACKAGE, PACKAGE + ".util"));
+        int arity = read.orders().stream().mapToInt(OrderMethodEmitter::arity).max().orElseThrow();
+        units.add(JavaFile.builder(PACKAGE + ".util", OrderedEmitter.render(arity, NAMES.connectionHelper())).build());
         var runtime = new ConnectionsEmitter.Runtime(
             ClassName.get(PACKAGE + ".util", PageInfoClassGenerator.CLASS_NAME),
             ClassName.get(PACKAGE + ".util", "Facets"),
@@ -175,7 +181,7 @@ class RootReadEmitterConnectionTest {
     }
 
     private record Read(Map<String, RootQuery.Result> roots, ConnectionsQuery.Shapes shapes,
-                        ConnectionsQuery.FieldConnections byField) {}
+                        ConnectionsQuery.FieldConnections byField, List<OrderMethodQuery.Order> orders) {}
 
     @AfterAll
     static void close() {
@@ -267,6 +273,14 @@ class RootReadEmitterConnectionTest {
         return (String) invoke(invoke(connection, "pageInfo"), "endCursor");
     }
 
+    private static String startCursor(Object connection) throws Exception {
+        return (String) invoke(invoke(connection, "pageInfo"), "startCursor");
+    }
+
+    private static Object pageInfo(Object connection, String flag) throws Exception {
+        return invoke(invoke(connection, "pageInfo"), flag);
+    }
+
     private static List<Integer> expected(org.jooq.SortField<?>... order) {
         return TestDatabase.dsl().select(Tables.FILM.FILM_ID).from(Tables.FILM).orderBy(order).limit(6)
             .fetch(Tables.FILM.FILM_ID);
@@ -305,6 +319,56 @@ class RootReadEmitterConnectionTest {
             .orderBy(Tables.LANGUAGE.NAME.asc().nullsLast(), Tables.FILM.TITLE.asc()).limit(4)
             .fetch(Tables.FILM.FILM_ID);
         assertThat(walked).isEqualTo(expected);
+    }
+
+    /**
+     * The last page in the root's own order, then the one before it, read before the last page's first
+     * cursor; a page read backward has a next page only where the request names an {@code after}.
+     */
+    @Test
+    void aPageReadBackwardIsTheLastRowsInTheRootsOwnOrderAndTheOneBeforeItFollowsOn() throws Exception {
+        var all = expected(Tables.FILM.TITLE.asc());
+        var last = page("filmsPage", Map.of("last", 2));
+        assertThat(ids(last)).isEqualTo(all.subList(all.size() - 2, all.size()));
+        assertThat(pageInfo(last, "hasPreviousPage")).isEqualTo(true);
+        assertThat(pageInfo(last, "hasNextPage")).isEqualTo(false);
+        var before = page("filmsPage", Map.of("last", 2, "before", startCursor(last)));
+        assertThat(ids(before)).isEqualTo(all.subList(all.size() - 4, all.size() - 2));
+        assertThat(pageInfo(before, "hasPreviousPage")).isEqualTo(true);
+    }
+
+    /**
+     * Sakila's films by their original language's name, a key that is {@code NULL} for film 4, which
+     * has none and sorts last: walked forward two at a time onto the {@code NULL} row, and backward from
+     * it, each page before the one after's first cursor, the rows in the forward order both ways.
+     */
+    @Test
+    void aPageOverAKeyThatMayBeNullWalksAcrossItsNullRowBothWays() throws Exception {
+        var forward = new ArrayList<Integer>();
+        String after = null;
+        for (int pages = 0; ; pages++) {
+            assertThat(pages).as("pages walked forward").isLessThan(10);
+            var arguments = new HashMap<String, Object>(Map.of("first", 2));
+            if (after != null) arguments.put("after", after);
+            var connection = page("filmsByOriginalLanguage", arguments);
+            forward.addAll(ids(connection));
+            if (!(Boolean) pageInfo(connection, "hasNextPage")) break;
+            after = endCursor(connection);
+        }
+        assertThat(forward).containsExactly(5, 2, 3, 1, 4);
+
+        var backward = new ArrayList<Integer>();
+        String before = null;
+        for (int pages = 0; ; pages++) {
+            assertThat(pages).as("pages walked backward").isLessThan(10);
+            var arguments = new HashMap<String, Object>(Map.of("last", 2));
+            if (before != null) arguments.put("before", before);
+            var connection = page("filmsByOriginalLanguage", arguments);
+            backward.addAll(0, ids(connection));
+            if (!(Boolean) pageInfo(connection, "hasPreviousPage")) break;
+            before = startCursor(connection);
+        }
+        assertThat(backward).isEqualTo(forward);
     }
 
     @Test

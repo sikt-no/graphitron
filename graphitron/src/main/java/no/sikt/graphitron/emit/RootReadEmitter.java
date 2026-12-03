@@ -109,12 +109,13 @@ public final class RootReadEmitter {
 
     /**
      * Whether {@code root}'s body orders its rows by calling its default order's method on the order's
-     * {@code <Table>Orders} unit ({@link OrderMethodEmitter}): a list this emitter renders, read in its
-     * fixed default order, with no {@code @orderBy} choice and no connection page.
+     * {@code <Table>Orders} unit ({@link OrderMethodEmitter}): a list or a connection's page this emitter
+     * renders, read in its fixed default order, with no {@code @orderBy} choice. A page orders, seeks
+     * and writes its cursors through the {@link OrderedEmitter} carrier the method returns.
      */
     public static boolean callsOrderMethod(Emitted root) {
         return renders(root) && root.list() && root.keys().isEmpty() && root.choice() == null
-            && root.pageSize() == null && !root.order().isEmpty();
+            && !root.order().isEmpty();
     }
 
     /**
@@ -240,10 +241,11 @@ public final class RootReadEmitter {
     }
 
     /**
-     * The {@code orderBy} local, and for a page the {@code extraFields} its cursor reads: the order the
-     * request's argument chooses, or the default, from the root's {@code @orderBy} helper, else the root's
-     * own order: for a list the sort fields its order's method returns, for a page each key in turn, each
-     * derived key numbered among the order's derived keys as the helper numbers them.
+     * The order a list or a page is read in. Where the request's argument chooses it, or the default, the
+     * root's {@code @orderBy} helper's: the {@code orderBy} local, and for a page the {@code extraFields}
+     * its cursor reads. Else the carrier its default order's method returns, the {@code ordered} local,
+     * and for a list the {@code orderBy} local of its sort fields; a page orders, seeks and reads its
+     * cursor through the carrier itself.
      */
     private static CodeBlock order(Emitted root, Names names, String table, boolean page) {
         var code = CodeBlock.builder();
@@ -256,32 +258,28 @@ public final class RootReadEmitter {
             code.addStatement("$T orderBy = ordering.sortFields()", SORT_FIELD_LIST);
             return code.addStatement("$T extraFields = ordering.columns()", FIELD_LIST).build();
         }
-        if (!page) {
-            return defaultOrder(root, names, table);
-        }
-        code.addStatement("$T orderBy = $T.of($L)", SORT_FIELD_LIST, LIST, sortParts(root.order(), table));
-        var columns = new ArrayList<CodeBlock>();
-        int ordinal = 0;
-        for (var key : root.order()) {
-            columns.add(OrderKeys.cursorColumn(key, table, key.derived() == null ? -1 : ordinal++));
-        }
-        code.addStatement("$T extraFields = $T.of($L)", FIELD_LIST, LIST, CodeBlock.join(columns, ", "));
-        return code.build();
-    }
-
-    /**
-     * The {@code orderBy} local of a list read in its default order: the sort fields its order's method
-     * returns over {@code table}, each of the order's keys and then its completion.
-     */
-    private static CodeBlock defaultOrder(Emitted root, Names names, String table) {
-        var order = root.defaultOrder();
-        if (order == null) {
-            throw new IllegalStateException("Graphitron generator bug (root read): the store states " + root.coordinate()
-                + " a list read in an order of " + root.order().size() + " keys and no default order it is read in");
+        code.add(defaultOrder(root, names, table));
+        if (page) {
+            return code.build();
         }
         var fields = new ArrayList<CodeBlock>();
         for (int i = 1; i <= root.order().size(); i++) {
             fields.add(CodeBlock.of("ordered.s$L()", i));
+        }
+        return code.addStatement("$T orderBy = $T.of($L)", SORT_FIELD_LIST, LIST, CodeBlock.join(fields, ", "))
+            .build();
+    }
+
+    /**
+     * The {@code ordered} local of a list or page read in its default order: the carrier its order's
+     * method returns over {@code table}, each of the order's keys and then its completion.
+     */
+    private static CodeBlock defaultOrder(Emitted root, Names names, String table) {
+        var order = root.defaultOrder();
+        if (order == null || root.order().isEmpty()) {
+            throw new IllegalStateException("Graphitron generator bug (root read): the store states " + root.coordinate()
+                + " a read in an order of " + root.order().size() + " keys and " + (order == null ? "no" : "a")
+                + " default order it is read in; a read in its default order states both");
         }
         var carrier = OrderMethodEmitter.returnType(names.outputPackage() + ".util",
             root.order().stream().map(Key::column).toList());
@@ -289,15 +287,15 @@ public final class RootReadEmitter {
             .addStatement("$T ordered = $T.$L($L)", carrier,
                 OrderMethodEmitter.className(names.outputPackage(), order.table()),
                 OrderMethodEmitter.methodName(order.kind(), order.choice()), table)
-            .addStatement("$T orderBy = $T.of($L)", SORT_FIELD_LIST, LIST, CodeBlock.join(fields, ", "))
             .build();
     }
 
     /**
      * A connection's page: the four page arguments, the page the helper requests over the order and the
-     * projection, the seek over it, and the store's connection class built over the page, its count
-     * reading the same source and condition the page ran under on the root's own connection where the
-     * store states one, else on the request's.
+     * projection, the seek over it, the order's carrier ordering and seeking where the page reads its
+     * default order and the helper's where the request's argument chooses it, and the store's
+     * connection class built over the page, its count reading the same source and condition the page
+     * ran under on the root's own connection where the store states one, else on the request's.
      */
     private static CodeBlock connectionPage(Emitted root, Names names, ConnectionsQuery.FieldConnection connection,
             Source source, CodeBlock projection) {
@@ -307,19 +305,22 @@ public final class RootReadEmitter {
         code.addStatement("Integer last = env.getArgument($S)", "last");
         code.addStatement("String after = env.getArgument($S)", "after");
         code.addStatement("String before = env.getArgument($S)", "before");
-        code.addStatement("$T page = $T.pageRequest(first, last, after, before, $L, orderBy, extraFields, $L)",
-            helper.nestedClass("PageRequest"), helper, root.pageSize(), projection);
+        boolean chosen = root.choice() != null;
+        code.addStatement("$T page = $T.pageRequest(first, last, after, before, $L, $L, $L, $L)",
+            helper.nestedClass("PageRequest"), helper, root.pageSize(),
+            chosen ? "orderBy" : "ordered." + OrderedEmitter.SORT_FIELDS + "()",
+            chosen ? "extraFields" : "ordered.cursorFields()", projection);
+        var select = CodeBlock.builder()
+            .add("dsl\n")
+            .add(".select(page.selectFields())\n")
+            .add(".from($L)\n", source.from())
+            .add(".where(condition)");
+        var fetch = chosen
+            ? select.add("\n.orderBy(page.effectiveOrderBy())\n").add(".seek(page.seekFields())\n")
+            : CodeBlock.builder().add("ordered.page($L,\n", select.build())
+                .add("    page.backward(), page.backward() ? page.before() : page.after())\n");
         code.add(ConnectionConstruction.fetchPage(helper, connection, RESULT_OF_RECORD, "result",
-            CodeBlock.builder()
-                .add("dsl\n")
-                .add(".select(page.selectFields())\n")
-                .add(".from($L)\n", source.from())
-                .add(".where(condition)\n")
-                .add(".orderBy(page.effectiveOrderBy())\n")
-                .add(".seek(page.seekFields())\n")
-                .add(".limit(page.limit())\n")
-                .add(".fetch()")
-                .build()));
+            fetch.add(".limit(page.limit())\n").add(".fetch()").build()));
         code.addStatement("$T pageCondition = condition", CONDITION);
         var count = ConnectionConstruction.countOf(CodeBlock.of("new $T($L, pageCondition).count($L)",
             helper.nestedClass("Scoped"), source.from(),
@@ -653,10 +654,5 @@ public final class RootReadEmitter {
             call.add(", dsl");
         }
         return call.add(")").build();
-    }
-
-    /** Each key's sort term over {@code table}, in the order's sequence, as {@link OrderKeys} renders it. */
-    private static CodeBlock sortParts(List<Key> keys, String table) {
-        return keys.stream().map(key -> OrderKeys.sortTerm(key, table, null)).collect(CodeBlock.joining(", "));
     }
 }

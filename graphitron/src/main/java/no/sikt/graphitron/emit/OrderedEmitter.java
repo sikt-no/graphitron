@@ -10,6 +10,8 @@ import com.palantir.javapoet.TypeSpec;
 import com.palantir.javapoet.TypeVariableName;
 import com.palantir.javapoet.WildcardTypeName;
 
+import no.sikt.graphitron.render.ColumnValuesRef;
+
 import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
 import java.util.stream.IntStream;
@@ -28,6 +30,26 @@ import java.util.stream.IntStream;
  *
  * <p>A caller that only orders, a list read inline among them, takes the terms as one list instead,
  * {@code orderBy(order.sortFields())}, and so does not name the carrier's arity.
+ *
+ * <p>Every carrier is an {@code Ordered.Page}, which a connection's page reads without naming the
+ * order's keys or arity: {@code page(select, backward, cursor)} is the three steps above, reversed for a
+ * backward page, and {@code cursorFields()} are the values its cursor is written from, each position's
+ * sort field under the connection helper's positional cursor alias ({@link #CURSOR_ALIAS_PREFIX} and
+ * the position), so a key keeps its own value beside a selected column of the same name, a key read
+ * down a path, which jOOQ names after its subquery, among them. A position whose element the database writes stays unaliased: the connection
+ * helper selects its text under that same positional alias in its place.
+ *
+ * <pre>{@code
+ * var order = FilmOrders.filmSort$TITLE(film);
+ * var page = ConnectionHelper.pageRequest(first, last, after, before, 10, order.sortFields(),
+ *     order.cursorFields(), projection);
+ * order.page(dsl.select(page.selectFields()).from(film).where(condition), page.backward(),
+ *     page.backward() ? page.before() : page.after()).limit(page.limit()).fetch();
+ * }</pre>
+ *
+ * <p>The cursor is written from, decoded against and sought on the same sort field, so the three
+ * agree. A collated key's field is the collated value, whose text is the column's own, so its cursor
+ * is the one written from the column alone.
  *
  * <p>{@code reversed()} flips each term's direction and its stated null placement, keeping its type, so a
  * backward page is the exact reverse of the forward one. {@code after(cursor)} decodes the cursor with
@@ -51,12 +73,30 @@ public final class OrderedEmitter {
      */
     public static final String SORT_FIELDS = "sortFields";
 
+    /** The interface every carrier implements, which a connection's page reads. */
+    public static final String PAGE = "Page";
+
+    /**
+     * The prefix of the positional alias a cursor position is selected under, the position following
+     * it: the connection helper's own, under which it selects a database-written position's text and
+     * reads each position back, restated here rather than imported across tiers.
+     */
+    public static final String CURSOR_ALIAS_PREFIX = "__cursor_";
+
     private static final ClassName SORT_FIELD = ClassName.get("org.jooq", "SortField");
     private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
     private static final ClassName SORT_ORDER = ClassName.get("org.jooq", "SortOrder");
     private static final ClassName NULL_ORDERING = ClassName.get("org.jooq.impl", "QOM", "NullOrdering");
     private static final ClassName DSL = ClassName.get("org.jooq.impl", "DSL");
     private static final ClassName LIST = ClassName.get("java.util", "List");
+    private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
+    private static final ClassName SELECT_ORDER_BY_STEP = ClassName.get("org.jooq", "SelectOrderByStep");
+    private static final ClassName SELECT_SEEK_LIMIT_STEP = ClassName.get("org.jooq", "SelectSeekLimitStep");
+    private static final TypeName FIELD_WILDCARD =
+        ParameterizedTypeName.get(FIELD, WildcardTypeName.subtypeOf(Object.class));
+    private static final TypeName SORT_FIELD_LIST = ParameterizedTypeName.get(LIST,
+        ParameterizedTypeName.get(SORT_FIELD, WildcardTypeName.subtypeOf(Object.class)));
+    private static final TypeName FIELD_LIST = ParameterizedTypeName.get(LIST, FIELD_WILDCARD);
 
     private OrderedEmitter() {}
 
@@ -73,11 +113,13 @@ public final class OrderedEmitter {
         }
         var cls = TypeSpec.classBuilder(CLASS_NAME)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
+            .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build())
+            .addType(pageInterface());
         for (int arity = 1; arity <= maxArity; arity++) {
             cls.addType(carrier(arity, connectionHelper));
         }
-        return cls.addMethod(reverse()).addMethod(narrow()).build();
+        var columnValues = ColumnValuesRef.inUtilPackage(connectionHelper.packageName());
+        return cls.addMethod(reverse()).addMethod(narrow()).addMethod(cursorField(columnValues)).build();
     }
 
     private static TypeSpec carrier(int arity, ClassName connectionHelper) {
@@ -85,11 +127,15 @@ public final class OrderedEmitter {
         var self = ParameterizedTypeName.get(ClassName.get("", "Of" + arity), types.toArray(TypeName[]::new));
         var cls = TypeSpec.classBuilder("Of" + arity)
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
-            .addTypeVariables(types);
+            .addTypeVariables(types)
+            .addSuperinterface(ClassName.get("", PAGE));
         var constructor = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC);
         var reversed = new ArrayList<CodeBlock>();
         var fields = new ArrayList<CodeBlock>();
         var narrowed = new ArrayList<CodeBlock>();
+        var cursorFields = new ArrayList<CodeBlock>();
+        var seekTerms = new ArrayList<CodeBlock>();
+        var seekValues = new ArrayList<CodeBlock>();
         for (int i = 1; i <= arity; i++) {
             var term = ParameterizedTypeName.get(SORT_FIELD, types.get(i - 1));
             cls.addField(term, "s" + i, Modifier.PRIVATE, Modifier.FINAL);
@@ -102,10 +148,14 @@ public final class OrderedEmitter {
             reversed.add(CodeBlock.of("reverse(s$L)", i));
             fields.add(CodeBlock.of("s$L.$$field()", i));
             narrowed.add(CodeBlock.of("narrow(decoded[$L], s$L)", i - 1, i));
+            cursorFields.add(CodeBlock.of("cursorField(s$L.$$field(), $L)", i, i - 1));
+            seekTerms.add(CodeBlock.of("order.s$L", i));
+            seekValues.add(CodeBlock.of("from.field$L()", i));
         }
         cls.addMethod(constructor.build());
         var terms = IntStream.rangeClosed(1, arity).mapToObj(i -> CodeBlock.of("s$L", i)).toList();
         cls.addMethod(MethodSpec.methodBuilder(SORT_FIELDS)
+            .addAnnotation(Override.class)
             .addModifiers(Modifier.PUBLIC)
             .returns(ParameterizedTypeName.get(LIST,
                 ParameterizedTypeName.get(SORT_FIELD, WildcardTypeName.subtypeOf(Object.class))))
@@ -126,7 +176,75 @@ public final class OrderedEmitter {
                 CodeBlock.join(fields, ", "))
             .addStatement("return $T.row($L)", DSL, CodeBlock.join(narrowed, ", "))
             .build());
+        cls.addMethod(MethodSpec.methodBuilder("cursorFields")
+            .addAnnotation(Override.class)
+            .addModifiers(Modifier.PUBLIC)
+            .returns(FIELD_LIST)
+            .addStatement("return $T.of($L)", LIST, CodeBlock.join(cursorFields, ", "))
+            .build());
+        var r = TypeVariableName.get("R", RECORD);
+        cls.addMethod(MethodSpec.methodBuilder("page")
+            .addAnnotation(Override.class)
+            .addModifiers(Modifier.PUBLIC)
+            .addTypeVariable(r)
+            .returns(ParameterizedTypeName.get(SELECT_SEEK_LIMIT_STEP, r))
+            .addParameter(ParameterizedTypeName.get(SELECT_ORDER_BY_STEP, r), "select")
+            .addParameter(boolean.class, "backward")
+            .addParameter(String.class, "cursor")
+            .addStatement("$T order = backward ? reversed() : this", self)
+            .addStatement("$T from = order.after(cursor)", row)
+            .addStatement("return select.orderBy($L).seek($L)", CodeBlock.join(seekTerms, ", "),
+                CodeBlock.join(seekValues, ", "))
+            .build());
         return cls.build();
+    }
+
+    /**
+     * {@code Ordered.Page}: what a connection's page reads of an order, whatever its keys and arity.
+     */
+    private static TypeSpec pageInterface() {
+        var r = TypeVariableName.get("R", RECORD);
+        return TypeSpec.interfaceBuilder(PAGE)
+            .addModifiers(Modifier.PUBLIC)
+            .addMethod(MethodSpec.methodBuilder(SORT_FIELDS)
+                .addJavadoc("The sort fields in order, the written keys' and then the completion's.\n")
+                .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
+                .returns(SORT_FIELD_LIST)
+                .build())
+            .addMethod(MethodSpec.methodBuilder("cursorFields")
+                .addJavadoc("The values a row's cursor is written from, one per sort field in order, each under its\n"
+                    + "position's cursor alias where Java writes its element.\n")
+                .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
+                .returns(FIELD_LIST)
+                .build())
+            .addMethod(MethodSpec.methodBuilder("page")
+                .addJavadoc("{@code select} ordered by this order, reversed when {@code backward}, and sought past\n"
+                    + "{@code cursor}, a cursor of this order's arity; none seeks nothing and a malformed one is the\n"
+                    + "client error the connection helper's {@code decodeCursor} throws.\n")
+                .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
+                .addTypeVariable(r)
+                .returns(ParameterizedTypeName.get(SELECT_SEEK_LIMIT_STEP, r))
+                .addParameter(ParameterizedTypeName.get(SELECT_ORDER_BY_STEP, r), "select")
+                .addParameter(boolean.class, "backward")
+                .addParameter(String.class, "cursor")
+                .build())
+            .build();
+    }
+
+    /**
+     * {@code cursorField(Field<?>, int)}: a sort field as the cursor reads it at {@code position}, under
+     * the position's alias where Java writes its element, and bare where the database does, the
+     * connection helper then selecting its text under that alias in its place.
+     */
+    private static MethodSpec cursorField(ClassName columnValues) {
+        return MethodSpec.methodBuilder("cursorField")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(FIELD_WILDCARD)
+            .addParameter(FIELD_WILDCARD, "field")
+            .addParameter(int.class, "position")
+            .addStatement("return $T.writtenByDatabase(field.getDataType()) ? field : field.as($S + position)",
+                columnValues, CURSOR_ALIAS_PREFIX)
+            .build();
     }
 
     /**

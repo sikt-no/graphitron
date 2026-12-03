@@ -8,6 +8,7 @@ import no.sikt.graphitron.generated.facts.connection_producers.Graphitron;
 import no.sikt.graphitron.generated.facts.connection_producers.fetchers.AddressFetchers;
 import no.sikt.graphitron.generated.facts.connection_producers.fetchers.FilmFetchers;
 import no.sikt.graphitron.generated.facts.connection_producers.fetchers.QueryFetchers;
+import no.sikt.graphitron.generated.facts.connection_producers.orders.public_.FilmOrders;
 import no.sikt.graphitron.generated.facts.connection_producers.util.ConnectionHelper;
 import no.sikt.graphitron.generated.facts.connection_producers.util.Connections;
 import no.sikt.graphitron.rewrite.test.db.TestDatabase;
@@ -61,7 +62,7 @@ class ConnectionProducersExecutionTest {
 
     /**
      * A selection reading the page through {@code pageInfo} alone, so the producer fetches its page
-     * while selecting no node field: the page still selects its order columns.
+     * while selecting no node field: the page still selects its order's cursor fields.
      */
     private static DataFetchingFieldSelectionSet pageInfoSelected() {
         var pageInfo = (SelectedField) Proxy.newProxyInstance(
@@ -89,6 +90,14 @@ class ConnectionProducersExecutionTest {
             .build();
     }
 
+    /**
+     * A node's film key: the root reads its default order, the film key alone, through the order's
+     * carrier, so the node carries the key under the carrier's cursor field.
+     */
+    private static Integer filmKeyOf(Record node) {
+        return (Integer) node.get(FilmOrders.query$films(FILM).cursorFields().get(0));
+    }
+
     private static int keyOf(String cursor, Field<Integer> column) {
         Field<?>[] seek = ConnectionHelper.decodeCursor(cursor, List.of(column));
         return (Integer) ((Param<?>) seek[0]).getValue();
@@ -109,8 +118,8 @@ class ConnectionProducersExecutionTest {
         var edges = page.edges();
         assertThat(edges).hasSize(2);
         assertThat(edges.stream().map(e -> keyOf(e.cursor(), FILM.FILM_ID)).toList()).containsExactly(1, 2);
-        assertThat(edges.stream().map(e -> e.node().get("film_id", Integer.class)).toList()).containsExactly(1, 2);
-        assertThat(page.nodes()).extracting(r -> r.get("film_id", Integer.class)).containsExactly(1, 2);
+        assertThat(edges.stream().map(e -> filmKeyOf(e.node())).toList()).containsExactly(1, 2);
+        assertThat(page.nodes()).extracting(ConnectionProducersExecutionTest::filmKeyOf).containsExactly(1, 2);
         var info = page.pageInfo();
         assertThat(info.hasNextPage()).isTrue();
         assertThat(info.hasPreviousPage()).isFalse();
@@ -124,7 +133,7 @@ class ConnectionProducersExecutionTest {
         // The next page, after the last cursor: film 3 alone, with a page behind it.
         arguments.put("after", info.endCursor());
         Connections.FilmsConnection next = QueryFetchers.rowsFilms(dsl, env(dsl, arguments));
-        assertThat(next.nodes()).extracting(r -> r.get("film_id", Integer.class)).containsExactly(3);
+        assertThat(next.nodes()).extracting(ConnectionProducersExecutionTest::filmKeyOf).containsExactly(3);
         assertThat(next.pageInfo().hasNextPage()).isFalse();
         assertThat(next.pageInfo().hasPreviousPage()).isTrue();
     }

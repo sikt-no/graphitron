@@ -273,7 +273,8 @@ public final class PlanCompileGraph {
         /**
          * The units the store's orders are written as, read off the store as their writer reads them:
          * each table's orders unit, which returns its sort fields in the {@code Ordered} carriers, and
-         * the carriers, which decode a cursor through the connection helper.
+         * the carriers, which decode a cursor through the connection helper and ask the column values
+         * which party writes a cursor position.
          */
         private void addOrderUnits() {
             var orders = no.sikt.graphitron.emit.OrderMethodQuery.read(store);
@@ -284,6 +285,7 @@ public final class PlanCompileGraph {
             var ordered = units.ordered();
             graph.addNode(ordered);
             precise(ordered, require(GlobalUnitKind.CONNECTION_HELPER));
+            precise(ordered, require(GlobalUnitKind.COLUMN_VALUES));
             for (var order : orders) {
                 var unit = units.orders(order.table());
                 graph.addNode(unit);
@@ -701,8 +703,8 @@ public final class PlanCompileGraph {
          * The roots the store reads whole, which launch through no row: the parent's fetchers class
          * calls its type's projection unit, its condition's glue unit, the {@code OrderByResult} carrier
          * where a choice orders it, for a connection the helper and the connection classes, and for a
-         * lookup whose keys carry a node id the encoder that decodes it, and for a list in its default order
-         * the orders unit holding that order's method and the carrier it returns. A lookup's key rows coerce
+         * lookup whose keys carry a node id the encoder that decodes it, and for a list or a connection's
+         * page in its default order the orders unit holding that order's method and the carrier it returns. A lookup's key rows coerce
          * through {@code ColumnValues} and refuse an id with the client exception, both frozen
          * scaffolds every fetchers class already reaches.
          */
@@ -728,7 +730,7 @@ public final class PlanCompileGraph {
                     precise(owner, require(GlobalUnitKind.CONNECTION_HELPER));
                     refOf(GlobalUnitKind.CONNECTIONS).ifPresent(c -> precise(owner, c));
                 }
-                // A list in its default order calls the order's method and orders by the carrier it returns.
+                // A list or a page in its default order calls the order's method and orders by the carrier it returns.
                 if (no.sikt.graphitron.emit.RootReadEmitter.callsOrderMethod(root)) {
                     precise(owner, units.orders(root.defaultOrder().table()));
                     precise(owner, units.ordered());

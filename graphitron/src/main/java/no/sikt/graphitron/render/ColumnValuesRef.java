@@ -21,6 +21,11 @@ public final class ColumnValuesRef {
         return ClassName.get(outputPackage + ".util", SIMPLE_NAME);
     }
 
+    /** The column-values class beside the other util classes of {@code utilPackage}. */
+    public static ClassName inUtilPackage(String utilPackage) {
+        return ClassName.get(utilPackage, SIMPLE_NAME);
+    }
+
     /**
      * {@code ColumnValues.fromWire(<dataType>, <value>)}: {@code value} as a value of the column whose
      * {@code DataType} is {@code dataType}, {@code null} where the coercion answers none or the value is

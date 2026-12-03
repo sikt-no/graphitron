@@ -558,8 +558,8 @@ class EmissionCensusTest {
 
     /**
      * The order methods the store's orders are written as, each {@code <schema>.<Table>Orders#<method>}
-     * by the names its writer and its callers share, and the root reads that call one: a list the store
-     * states whole, read in its default order with no {@code @orderBy} choice and no connection page.
+     * by the names its writer and its callers share, and the root reads that call one: a list or a
+     * connection's page the store states whole, read in its default order with no {@code @orderBy} choice.
      */
     @Test
     void theCensusOfTheExampleSchemasOrders() {
@@ -721,10 +721,11 @@ class EmissionCensusTest {
                 "public_.XlatCompChildOrders#primaryKey", "public_.XlatCompParentOrders#primaryKey",
                 "public_.XlatParentOrders#primaryKey");
             soft.assertThat(calling).as("the root reads that call their default order's method").containsExactly(
-                "Query.actorsByFilmFilter primaryKey", "Query.actorsByFilmIds primaryKey",
-                "Query.addressesByCountryName primaryKey", "Query.addressesByCustomerIds primaryKey",
-                "Query.addressesByCustomerIdsInferred primaryKey", "Query.allActors primaryKey",
-                "Query.allFanOwners primaryKey", "Query.allIndividuals primaryKey",
+                "Query.actorsByFilmFilter primaryKey",
+                "Query.actorsByFilmFilterConnection query$actorsByFilmFilterConnection",
+                "Query.actorsByFilmIds primaryKey", "Query.addressesByCountryName primaryKey",
+                "Query.addressesByCustomerIds primaryKey", "Query.addressesByCustomerIdsInferred primaryKey",
+                "Query.allActors primaryKey", "Query.allFanOwners primaryKey", "Query.allIndividuals primaryKey",
                 "Query.citiesByCountryFilter primaryKey", "Query.citiesByCountryName primaryKey",
                 "Query.converterCampusTermByNodeId primaryKey",
                 "Query.converterCampusTerms query$converterCampusTerms",
@@ -732,6 +733,7 @@ class EmissionCensusTest {
                 "Query.converterCampusesByOrgCode query$converterCampusesByOrgCode",
                 "Query.converterCampusesByOrgCodes query$converterCampusesByOrgCodes",
                 "Query.converterIdChangeByNodeId primaryKey", "Query.converterIdChanges query$converterIdChanges",
+                "Query.converterIdChangesConnection query$converterIdChangesConnection",
                 "Query.converterOrgs query$converterOrgs", "Query.customers primaryKey",
                 "Query.customersByAddressDistrict primaryKey", "Query.customersByAddressDistrictActive primaryKey",
                 "Query.customersByAddresses primaryKey", "Query.customersByCityFilter primaryKey",
@@ -751,14 +753,21 @@ class EmissionCensusTest {
                 "Query.filmsByNodeIdArgWithTitleFilter primaryKey", "Query.filmsByNullableNodeIds primaryKey",
                 "Query.filmsByOneOf primaryKey", "Query.filmsByOptionalLanguage query$filmsByOptionalLanguage",
                 "Query.filmsByOptionalLanguages primaryKey",
+                "Query.filmsByOriginalLanguage query$filmsByOriginalLanguage",
                 "Query.filmsByOriginalLanguageDescList query$filmsByOriginalLanguageDescList",
+                "Query.filmsByOriginalLanguageId query$filmsByOriginalLanguageId",
                 "Query.filmsByOriginalLanguageList query$filmsByOriginalLanguageList",
                 "Query.filmsByOriginalLanguages primaryKey", "Query.filmsByPlainInput primaryKey",
-                "Query.filmsByRentalRateBounds primaryKey", "Query.filmsByRentalRateRange primaryKey",
-                "Query.filmsByRentalRateRangeDefaulted primaryKey", "Query.filmsByRentalRateRangeExplicit primaryKey",
-                "Query.filmsBySameTableNodeId primaryKey", "Query.filmsBySearchBean query$filmsBySearchBean",
-                "Query.filmsByTitleBean query$filmsByTitleBean", "Query.filmsByTitleBeans query$filmsByTitleBeans",
-                "Query.filmsByTitlePrefix query$filmsByTitlePrefix", "Query.filmsNestedInput primaryKey",
+                "Query.filmsByRateDescTitleAsc query$filmsByRateDescTitleAsc",
+                "Query.filmsByRentalRate query$filmsByRentalRate", "Query.filmsByRentalRateBounds primaryKey",
+                "Query.filmsByRentalRateRange primaryKey", "Query.filmsByRentalRateRangeDefaulted primaryKey",
+                "Query.filmsByRentalRateRangeExplicit primaryKey", "Query.filmsBySameTableNodeId primaryKey",
+                "Query.filmsBySearchBean query$filmsBySearchBean", "Query.filmsByTitleBean query$filmsByTitleBean",
+                "Query.filmsByTitleBeans query$filmsByTitleBeans",
+                "Query.filmsByTitlePrefix query$filmsByTitlePrefix", "Query.filmsConnection query$filmsConnection",
+                "Query.filmsConnectionByOptionalIds query$filmsConnectionByOptionalIds",
+                "Query.filmsConnectionByRequiredIds query$filmsConnectionByRequiredIds",
+                "Query.filmsConnectionDesc query$filmsConnectionDesc", "Query.filmsNestedInput primaryKey",
                 "Query.filmsOfLanguageIds query$filmsOfLanguageIds",
                 "Query.filmsOfLanguageIdsFilter query$filmsOfLanguageIdsFilter",
                 "Query.filmsOfLanguageIdsWithOriginal query$filmsOfLanguageIdsWithOriginal",
@@ -771,15 +780,17 @@ class EmissionCensusTest {
                 "Query.hostLabelRows primaryKey", "Query.inventoryItemsByIds primaryKey",
                 "Query.levelIntervals query$levelIntervals", "Query.namedCitiesByCountryName primaryKey",
                 "Query.pivotHosts primaryKey", "Query.presenceHosts primaryKey",
-                "Query.projectNotesByPlainFilter primaryKey", "Query.projectNotesByProject primaryKey",
-                "Query.projects primaryKey", "Query.recentComedyFilmsForActor primaryKey",
-                "Query.recentFilmsForActor primaryKey", "Query.recentFilmsForActorInferred primaryKey",
-                "Query.rentalsByInventoryItem primaryKey", "Query.roleHolders query$roleHolders",
-                "Query.secureNotes query$secureNotes", "Query.sessionStores query$sessionStores",
-                "Query.splitFilterParents query$splitFilterParents",
+                "Query.projectNotesByPlainFilter primaryKey", "Query.projectNotesByPlainFilterConnection primaryKey",
+                "Query.projectNotesByProject primaryKey", "Query.projects primaryKey",
+                "Query.recentComedyFilmsForActor primaryKey", "Query.recentFilmsForActor primaryKey",
+                "Query.recentFilmsForActorInferred primaryKey", "Query.rentalsByInventoryItem primaryKey",
+                "Query.roleHolders query$roleHolders", "Query.secureNotes query$secureNotes",
+                "Query.sessionStores query$sessionStores", "Query.splitFilterParents query$splitFilterParents",
                 "Query.splitFilterParentsByTargetLabel primaryKey", "Query.splitParents query$splitParents",
-                "Query.studyLevels query$studyLevels", "Query.tilganger query$tilganger",
-                "Query.tilgangerAdmin query$tilgangerAdmin",
+                "Query.stores query$stores", "Query.studyLevels query$studyLevels",
+                "Query.tilganger query$tilganger", "Query.tilgangerAdmin query$tilgangerAdmin",
+                "Query.validityPeriodsByValidTo query$validityPeriodsByValidTo",
+                "Query.validityPeriodsByValidToDesc query$validityPeriodsByValidToDesc",
                 "Query.validityPeriodsByValidToDescList query$validityPeriodsByValidToDescList",
                 "Query.xlatChildByParentId primaryKey", "Query.xlatChildrenByFilter primaryKey",
                 "Query.xlatChildrenByParentIds primaryKey", "Query.xlatCompChildrenByParentIds primaryKey");
