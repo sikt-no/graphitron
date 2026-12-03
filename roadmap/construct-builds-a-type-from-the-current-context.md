@@ -1,7 +1,7 @@
 ---
 id: R1232
 title: "@construct builds a type from the current context through argMapping"
-status: Spec
+status: Ready
 bucket: feature
 priority: 4
 theme: nodeid
@@ -191,3 +191,13 @@ The goal is viable and worth having: a field can hand out a federation stub buil
 ### Round 2 (session_01WkW2JG8TFpbDUgR8knUv7w, 2026-12-02): signed off
 
 The four findings are answered. Finding 1: Alf's ruling makes the bare name a lookup in the directive's default context, which is `$source` for `@construct`, so the example stands. Finding 2: the narrowed refusal and the per-site constructed key column binding are stated. Finding 3: the plan states the per-site rule and that the value type comes from the `$source` column. Finding 4: the plan now names the capture, emission, refusals, tests and docs, and the shorthand is out of scope. Every symbol the plan names exists on trunk: the `NAME`/`TENANT` check on `graphitron_ast_argmapping_pair_entry.target_kind`, `graphitron_occurrence_foreign_node_id_column`, `ProjectionEmitter`, and `NodeIdEncoderQuery`'s foreign helpers.
+
+### Round 3 (session_01WkW2JGodTf9HW9JxiJyTNW, 2026-12-03): signed off
+
+Question 1: what changes for a consumer is clear. A field returning a table-less object, typically a federation stub, takes `@construct(argMapping: "slot: column")` and is filled from the parent row's columns, so one stub type serves several parents whose columns are named differently, it answers `null` where the filling key is null, and Opptak's one-column view and its foreign keys can go. The outcome can be reached. The store half rests on relations and stages already on trunk (R1228's absence relations, `binding-claims` running before `occurrences`, `argmapping-pairs` at capture), and generating code waits on R1228, which is In Progress, behind deferrals a stored refusal enforces.
+
+Question 2: the plan extends shapes the tree already has. A construct field is a nesting occurrence as the nesting rule derives it, with no claim. The existing per-occurrence bindings are the fill. One per-element relation replaces two inline spellings, and one per-occurrence relation carries the construct translation. Conflicts are one more contender arm beside the routine path element's. I would hand it to an implementer as written.
+
+Non-blocking:
+- No unique constraint on `graphitron_occurrence (graph_name, coordinate, element_coordinate)` exists yet. The construct-slot foreign key needs one added, which is cheap since the primary key's columns are a subset.
+- `occurrence-producers/graphitron_occurrence_routine_parameter_rule.sql` does not read `$source` (it binds root parameters only). The optional `@routine` conversion touches `Steps.java` and the defect rule's `LIKE '$source.%'`, not this file.
