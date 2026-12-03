@@ -243,19 +243,24 @@ consider an sql query a private thing and each emitter should have its own").
     censused (`7eda4ced12`, `1eb8ddd140`). A node id member lands with R1232, which lifts the
     refusal of a foreign `@nodeId` on a type bound to no table.
   * **A nesting type and the units that nest it are emitted from the store, censused** `open`.
-    A nesting type's fetchers read the
-    row as the unit writes it, so they flip together with the unit of every parent that reaches
-    the type, and not before: a census per nesting type gives its reason while any reaching unit
-    is still the walk's. The store's nesting fetcher returns null where the absence flag is set and
-    reads each column-mapped field by its slot, so R1232's `@construct` rides this flip. A
-    strangler: the walk keeps every nesting type a reaching unit holds back, so "every nesting
-    type" waits on the units this node does not reach. Subtract, per flipped type, the walk's
-    `nestingBody` and its `presenceCheck`, `NestedUnit` and `CallWrap.Splice`; once the census is
-    empty, `Presence`'s probe and computed leaves, `PresenceProbes`, `probeOf` and
-    `compareNestedFieldsShape`. The behaviour change is pinned anew where the walk's rule is
-    pinned today (`NestingNullContractExecutionTest`, `NestingFieldPipelineTest`, `PresenceTest`),
-    and the manual's `map-types-to-tables.adoc` § "When a single object resolves to `null`",
-    `externalField.adoc` and `migrating-from-legacy.adoc` change with the first flip.
+    A nesting type's fetchers read the row as the unit writes it, so they flip together with the
+    unit of every parent that reaches the type, and not before. `ProjectionFlip` decides the flip
+    set once and every reader takes it from the plan: a type flips when its unit is emitted, takes no
+    statement connection, calls only flipped units and is reached only by store roots and flipped
+    units. Landed: `NamedCity` and its `CityNames`, the first production unit from the store, with
+    the store's nesting fetcher returning null where the absence flag is set and a census of every
+    nesting type by reason (`4f5dafd318`, `f796731a1e`). Left, each a census reason closing:
+    `UNIT_NOT_EMITTED` as the reaching units' own refusals close; `UNIT_NOT_FLIPPED`, `PresenceHost`,
+    which flips with the single children of "A child read inline is emitted from the store"; and
+    `INNER_NESTING`, whose flag is keyed per occurrence while an inner nesting field's fetcher is
+    one per definition, open for Alf and Filip. Before a flip that changes an answer, the verdict
+    checks that the walk's readers inside a flipped unit read each column as the store projects it.
+    Column fields read by slot are R1232's. Subtract, once the census is empty, `nestingBody`,
+    `NestedUnit`, `CallWrap.Splice`, `compareNestedFieldsShape` and the `<Anchor><Nesting>` minting;
+    `presenceCheck`, `Presence`'s probes and `PresenceProbes` serve the single child too and go with
+    it. The first flip that changes an answer re-pins `TableChildNullContractExecutionTest` and
+    changes `map-types-to-tables.adoc` § "When a single object resolves to `null`",
+    `externalField.adoc`, `migrating-from-legacy.adoc` and `splitQuery.adoc`.
   * **A projection unit is emitted from the store, censused** `open`. A `ProjectionQuery` and a
     `ProjectionEmitter`, additive and uncalled, render a type's unit from `graphitron_occurrence_column`,
     `graphitron_occurrence_node_id`, each occurrence's path and, for a scalar down a path, its join
