@@ -101,7 +101,7 @@ class GraphitronFieldAnchorsTest {
         ModelCapture.writeGraph(dsl, graph, readAt);
         var reading = GraphQLSourceCapture.capture(dsl, graph, config, readAt);
         var documents = reading.documents();
-        GraphQLAstCapture.capture(dsl, graph, documents, readAt);
+        GraphQLAstCapture.capture(dsl, graph, documents);
         GraphitronAstCapture.capture(dsl, graph, documents, readAt);
     }
 

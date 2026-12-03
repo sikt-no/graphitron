@@ -605,7 +605,7 @@ class GraphQLSchemaProblemsTest {
         var reading = GraphQLSourceCapture.capture(dsl, graph, config, readAt);
         SchemaLoader.throwIfUnparsed(reading.failures());
         var documents = reading.documents();
-        GraphQLAstCapture.capture(dsl, graph, documents, readAt);
+        GraphQLAstCapture.capture(dsl, graph, documents);
         FederationCapture.capture(dsl, graphName, readAt);
         GraphitronAstCapture.capture(dsl, graph, documents, readAt);
         GraphQLAssemblyCapture.capture(dsl, graph, reading, readAt);

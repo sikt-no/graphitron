@@ -153,7 +153,10 @@ class UnservedJoinPlanTest {
                 }
             })));
         var at = LocalDateTime.now();
-        GraphQLAstCapture.anchor(recording, GRAPH);
+        // Every coordinate the graph's entries name, as the reading that first wrote them touched.
+        var e = no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
+        GraphQLAstCapture.anchor(recording, GRAPH, dsl.selectDistinct(e.COORDINATE).from(e)
+            .where(e.GRAPH_NAME.eq(GRAPH)).fetch(e.COORDINATE));
         MacroExpansion.derive(recording, GRAPH, at);
         MacroExpansion.directives(recording, GRAPH, at);
         ArgMappingCandidates.derive(recording, GRAPH);

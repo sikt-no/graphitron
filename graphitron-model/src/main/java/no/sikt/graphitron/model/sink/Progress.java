@@ -26,7 +26,7 @@ import static org.jooq.impl.DSL.when;
  * records, through {@link #failed}, which gatherer was running and why it stopped, in
  * {@code store_graph_capture_failure}, and the capture's next start deletes that row, which is its
  * sweep. The instants are the wall clock's, the reading's own staying on
- * {@code store_graph.last_captured} and on every row it marks.
+ * {@code store_graph.last_captured}.
  *
  * <p>A run for no graph records nothing: the classpath families are store-global, and a reading
  * claimed for no graph is no graph's capture to report on.

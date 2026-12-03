@@ -251,7 +251,7 @@ class GraphitronEntryStageTest {
             readAt);
         SchemaLoader.throwIfUnparsed(reading.failures());
         var documents = reading.documents();
-        GraphQLAstCapture.capture(dsl, graph, documents, readAt);
+        GraphQLAstCapture.capture(dsl, graph, documents);
         GraphitronAstCapture.capture(dsl, graph, documents, readAt);
         GraphQLSourceCapture.vouch(dsl, graphName, documents);
         GraphQLSourceCapture.reclaim(dsl, documents);

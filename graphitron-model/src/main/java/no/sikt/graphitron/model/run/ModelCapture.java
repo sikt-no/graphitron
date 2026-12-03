@@ -71,7 +71,6 @@ public final class ModelCapture {
                                          List<ClasspathEntry> classpath, ClassLoader loader,
                                          LocalDateTime readAt, StageProgress progress,
                                          Observation observation) {
-        refuseReusedInstant(dsl, graph.name(), readAt);
         // The schema is parsed before any gatherer writes, so a document that will not parse ends
         // the reading with the store still at the last complete one: only the parse problems are
         // written, and no capture is begun for a reader to find unfinished.
@@ -99,7 +98,7 @@ public final class ModelCapture {
 
             var reading = GraphQLSourceCapture.capture(dsl, graph, readAt, parsed);
             var documents = reading.documents();
-            GraphQLAstCapture.capture(dsl, graph, documents, readAt);
+            GraphQLAstCapture.capture(dsl, graph, documents);
             FederationCapture.capture(dsl, graph.name(), readAt);
 
             GraphitronAstCapture.capture(dsl, graph, documents, readAt);
@@ -222,29 +221,6 @@ public final class ModelCapture {
             Progress.failed(dsl, graph, running == null ? Progress.CAPTURE : running, failure);
         } catch (RuntimeException | Error recording) {
             failure.addSuppressed(recording);
-        }
-    }
-
-    /**
-     * Refuses a reading of {@code graph} dated no later than its last. A relation that still deletes
-     * the rows an earlier reading stamped, as {@code graphql_ast_touched_coordinate} does, would take
-     * a reading sharing its last one's instant for that reading and keep the rows it no longer
-     * states, and an earlier one would mark rows a later reading already holds as older than they
-     * are. The instant is the caller's to choose, and a caller choosing one twice is a bug in that
-     * caller.
-     *
-     * <p>The last reading is {@code store_graph.last_captured}. A reading refused at the parse
-     * leaves it where it was and writes only its problems, which carry no instant: the next reading
-     * restates them by key, so its instant has nothing of the refused one's to meet.
-     */
-    private static void refuseReusedInstant(DSLContext dsl, String graph, LocalDateTime readAt) {
-        var t = STORE_GRAPH;
-        var last = dsl.select(t.LAST_CAPTURED).from(t).where(t.GRAPH_NAME.eq(graph))
-            .fetchOne(t.LAST_CAPTURED);
-        if (last != null && !readAt.isAfter(last)) {
-            throw new IllegalStateException("Graphitron generator bug (capture): graph " + graph
-                + " is read at " + readAt + ", no later than its last reading at " + last
-                + "; a relation sweeping by a reading's instant needs each reading to take one after the last");
         }
     }
 

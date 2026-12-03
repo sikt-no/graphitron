@@ -31,7 +31,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -100,7 +99,7 @@ class GraphQLAnchorTest {
                   PG
                 }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
 
             declared(dsl)
                 .contains(
@@ -136,7 +135,7 @@ class GraphQLAnchorTest {
                 enum Rating { G @mark(note: "e") }
                 schema @mark(note: "s") { query: Film }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
 
             assertThat(dsl.select(GRAPHQL_DIRECTIVE_APPLICATION.COORDINATE,
                         GRAPHQL_DIRECTIVE_APPLICATION.DIRECTIVE_NAME,
@@ -301,7 +300,7 @@ class GraphQLAnchorTest {
                 directive @other(note: String) on OBJECT
                 type Film @mark(note: "first") { title: String }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
             assertThat(dsl.fetchCount(GRAPHQL_DIRECTIVE_APPLICATION_ARG,
                     GRAPHQL_DIRECTIVE_APPLICATION_ARG.GRAPH_NAME.eq(graph),
                     GRAPHQL_DIRECTIVE_APPLICATION_ARG.COORDINATE.eq("Film")))
@@ -312,7 +311,7 @@ class GraphQLAnchorTest {
                 directive @other(note: String) on OBJECT
                 type Film @other(note: "second") { title: String }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
 
             assertThat(dsl.select(GRAPHQL_DIRECTIVE_APPLICATION.DIRECTIVE_NAME)
                     .from(GRAPHQL_DIRECTIVE_APPLICATION)
@@ -347,7 +346,7 @@ class GraphQLAnchorTest {
                 """);
             var extension = write(directory, "extension.graphqls",
                 "extend type Film @mark(note: \"second\")");
-            read(dsl, LocalDateTime.now(), base, extension);
+            read(dsl, base, extension);
 
             assertThat(dsl.select(GRAPHQL_DIRECTIVE_APPLICATION.ORDINAL,
                         GRAPHQL_DIRECTIVE_APPLICATION.SOURCE_NAME)
@@ -368,7 +367,7 @@ class GraphQLAnchorTest {
             seedGraph(dsl, graph);
             var first = write(directory, "first.graphqls", "type Film { title: String }");
             var second = write(directory, "second.graphqls", "type Film { rated: String }");
-            read(dsl, LocalDateTime.now(), first, second);
+            read(dsl, first, second);
 
             assertThat(coordinates(dsl)).filteredOn("Film"::equals).hasSize(1);
             declared(dsl).contains(tuple("Film.title", "FIELD"), tuple("Film.rated", "FIELD"));
@@ -381,11 +380,11 @@ class GraphQLAnchorTest {
         withSeededStore(dsl -> {
             seedGraph(dsl, graph);
             var file = write(directory, "schema.graphqls", "type Film { title: String rated: String }");
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
             declared(dsl).contains(tuple("Film.rated", "FIELD"));
 
             write(directory, "schema.graphqls", "type Film { title: String }");
-            read(dsl, LocalDateTime.now().plusSeconds(1), file);
+            read(dsl, file);
 
             declared(dsl)
                 .contains(tuple("Film", "NAMED_TYPE"), tuple("Film.title", "FIELD"))
@@ -409,7 +408,7 @@ class GraphQLAnchorTest {
                   G
                 }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
 
             assertThat(dsl.select(GRAPHQL_TYPE_ELEMENT.TYPE_NAME, GRAPHQL_TYPE_ELEMENT.COORDINATE)
                     .from(GRAPHQL_TYPE_ELEMENT)
@@ -457,11 +456,11 @@ class GraphQLAnchorTest {
                   name: String
                 }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
             assertThat(coordinates(dsl)).contains("Film", "Film.rated", "Film.rated(prefix:)");
 
             write(directory, "schema.graphqls", "type Actor { name: String }");
-            read(dsl, LocalDateTime.now().plusSeconds(1), file);
+            read(dsl, file);
 
             // The whole chain goes, and the sweep order is what lets it: an argument row referencing
             // a field row referencing a type row, deleted innermost first rather than refused.
@@ -500,7 +499,7 @@ class GraphQLAnchorTest {
                   PG
                 }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
 
             assertThat(dsl.select(GRAPHQL_TYPE.TYPE_NAME, GRAPHQL_TYPE.KIND, GRAPHQL_TYPE.DESCRIPTION)
                     .from(GRAPHQL_TYPE)
@@ -565,7 +564,7 @@ class GraphQLAnchorTest {
                 """);
             touch(extension, "2020-01-01T00:00:00");
             touch(base, "2030-01-01T00:00:00");
-            read(dsl, LocalDateTime.now(), extension, base);
+            read(dsl, extension, base);
 
             assertThat(dsl.select(GRAPHQL_FIELD.FIELD_NAME, GRAPHQL_FIELD.ORDINAL)
                     .from(GRAPHQL_FIELD)
@@ -603,7 +602,7 @@ class GraphQLAnchorTest {
                 union Searchable = Film | Actor
                 type Actor { id: ID! }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
 
             // The union's container is the declaring type; the interface's container is the
             // interface and the member is whoever implements it.
@@ -635,7 +634,7 @@ class GraphQLAnchorTest {
                     on OBJECT | INTERFACE
                 type Film { title: String }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
 
             assertThat(dsl.select(GRAPHQL_DIRECTIVE.REPEATABLE, GRAPHQL_DIRECTIVE.DESCRIPTION)
                     .from(GRAPHQL_DIRECTIVE)
@@ -673,7 +672,7 @@ class GraphQLAnchorTest {
                 type Query { ignored: String }
                 type Mutation { save: String }
                 """);
-            read(dsl, LocalDateTime.now(), file);
+            read(dsl, file);
 
             // QUERY is spelled and points at Root, not at the type named Query. MUTATION is not
             // spelled, and the schema definition is written, so the schema has no mutation root:
@@ -703,22 +702,21 @@ class GraphQLAnchorTest {
                 input FilmFilter { title: String }
                 enum Rating { G }
                 """);
-            var first = LocalDateTime.now();
-            read(dsl, first, file);
+            read(dsl, file);
             var afterFirst = census(dsl);
 
             // A second reading of an unchanged corpus, which is where a prune that is wrong on the
             // second pass shows it: rows deleted, duplicated, or written again. The first pass
             // cannot fail that way, having nothing to prune.
             var writes = new RelationWrites("GRAPHQL_");
-            read(writes.counting(dsl), first.plusSeconds(1), file);
+            read(writes.counting(dsl), file);
 
             assertThat(census(dsl))
                 .as("the same corpus derives the same rows however often it is read")
                 .isEqualTo(afterFirst);
-            assertThat(writes.take().keySet())
-                .as("relations the second reading wrote rows of, its touched coordinates aside")
-                .allMatch(written -> written.endsWith(" GRAPHQL_AST_TOUCHED_COORDINATE"));
+            assertThat(writes.take())
+                .as("rows the second reading wrote, of any graphql_ relation")
+                .isEmpty();
         });
     }
 
@@ -765,14 +763,15 @@ class GraphQLAnchorTest {
      * Reads every file as its own document, then derives the anchors once, which is the cadence
      * {@link GraphQLAstCapture} runs them at.
      */
-    private void read(DSLContext dsl, LocalDateTime touchedAt, Path... files) {
+    private void read(DSLContext dsl, Path... files) {
         seedSource(dsl, SchemaLoader.DIRECTIVES_SOURCE_NAME, "SCHEMA_FILE");
         Arrays.stream(files).forEach(file -> seedSource(dsl, file.toString(), "SCHEMA_FILE"));
+        var touched = new java.util.TreeSet<String>();
         SchemaLoader.parsePerSource(Arrays.stream(files).map(SchemaSource::file).toList())
             .perSource()
             .forEach(document ->
-                GraphQLAstEntries.write(dsl, graph, document.sourceName(), document.registry(), touchedAt));
-        GraphQLAstCapture.anchor(dsl, graph);
+                touched.addAll(GraphQLAstEntries.write(dsl, graph, document.sourceName(), document.registry())));
+        GraphQLAstCapture.anchor(dsl, graph, touched);
     }
 
     /** Sets a file's modification time, which is what the merge order sorts sources by. */

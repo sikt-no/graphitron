@@ -27,7 +27,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TOUCHED_COORDINATE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD;
@@ -246,9 +245,6 @@ class DocumentStateCaptureTest {
                 .isEmpty();
             assertThat(positions(dsl, directory, "widget.graphqls"))
                 .as("and every one of them stands").isEqualTo(widget);
-            assertThat(touched(dsl))
-                .as("the document was opened, so the anchors' scope is its coordinates")
-                .contains("Widget", "Widget.name");
         });
     }
 
@@ -362,7 +358,7 @@ class DocumentStateCaptureTest {
         var reading = GraphQLSourceCapture.capture(dsl, graph, corpus(baseDir, pattern), readAt);
         SchemaLoader.throwIfUnparsed(reading.failures());
         var documents = reading.documents();
-        GraphQLAstCapture.capture(dsl, graph, documents, readAt);
+        GraphQLAstCapture.capture(dsl, graph, documents);
         GraphitronAstCapture.capture(dsl, graph, documents, readAt);
         GraphQLSourceCapture.vouch(dsl, graphName, documents);
         GraphQLSourceCapture.reclaim(dsl, documents);
@@ -382,21 +378,9 @@ class DocumentStateCaptureTest {
 
     // --------------------------------------------------------------------------- what it wrote
 
-    /**
-     * The rows a reading wrote into the {@code graphql_} relations, by statement and relation, its
-     * touched coordinates aside: those are the scope the reading re-derives, rewritten whenever a
-     * document is opened.
-     */
+    /** The rows a reading wrote into the {@code graphql_} relations, by statement and relation. */
     private static Map<String, Long> rewritten(RelationWrites writes) {
-        var taken = new java.util.TreeMap<>(writes.take());
-        taken.keySet().removeIf(statement -> statement.endsWith(" GRAPHQL_AST_TOUCHED_COORDINATE"));
-        return taken;
-    }
-
-    /** The coordinates the latest reading of the case's graph touched. */
-    private static List<String> touched(DSLContext dsl) {
-        var t = GRAPHQL_AST_TOUCHED_COORDINATE;
-        return dsl.select(t.COORDINATE).from(t).where(t.GRAPH_NAME.eq(graph)).fetch(t.COORDINATE);
+        return writes.take();
     }
 
     private static int positions(DSLContext dsl, Path directory, String file) {

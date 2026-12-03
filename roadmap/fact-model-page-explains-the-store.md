@@ -38,7 +38,7 @@ Each page is rewritten as its Diátaxis kind asks: an explanation keeps principl
 
 ### One write mechanism: the sweep passages
 
-Once the final staging batch lands, every relation is staged except `graphql_ast_touched_coordinate` and `code_graph_class`. Each owner stages its rule's rows, prunes its own slice of the rows the stage lacks (leaf to root, with `ON DELETE CASCADE` collecting what hung off them), and merges only new or changed rows (root to leaf). Deletion is the prune; there is no mark and no sweep. These passages still describe sweeping and are rewritten in the same pass as the de-quoting (section names as of the final staging batch):
+Every relation is staged, `code_graph_class` included, and `graphql_ast_touched_coordinate` is dissolved, the anchors' scope handed over within the reading. Each owner stages its rule's rows, prunes its own slice of the rows the stage lacks (leaf to root, with `ON DELETE CASCADE` collecting what hung off them), and merges only new or changed rows (root to leaf). Deletion is the prune; there is no mark and no sweep. These passages still describe sweeping and are rewritten in the same pass as the de-quoting (section names as of the final staging batch):
 
 `fact-model.adoc`:
 - "Ownership: the second axis, and why intent_ dissolves": a gatherer "sweeps its own rows from a list it holds itself"; a kind-split relation's stages "writing and sweeping only its own kind", "a stage never sweeps a row of another's kind", the argument-binding case "writes and sweeps". Each owner prunes its own slice; the kind is part of the slice.

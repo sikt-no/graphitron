@@ -153,7 +153,7 @@ class AstEntryIndexTest {
         var readAt = LocalDateTime.now();
         var reading = GraphQLSourceCapture.capture(dsl, graph, corpus(baseDir), readAt);
         var documents = reading.documents();
-        GraphQLAstCapture.capture(dsl, graph, documents, readAt);
+        GraphQLAstCapture.capture(dsl, graph, documents);
         GraphitronAstCapture.capture(dsl, graph, documents, readAt);
     }
 

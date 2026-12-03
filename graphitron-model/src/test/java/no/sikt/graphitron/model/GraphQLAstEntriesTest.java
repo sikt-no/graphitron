@@ -36,7 +36,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -872,13 +871,11 @@ class GraphQLAstEntriesTest {
      * The bundled directive vocabulary is a document like any other and is read alongside them.
      */
     private void read(DSLContext dsl, Path... files) {
-        // A distinct instant per reading, which is what the sweep tells readings apart by.
-        LocalDateTime touchedAt = LocalDateTime.now();
         seedSource(dsl, SchemaLoader.DIRECTIVES_SOURCE_NAME, "SCHEMA_FILE");
         Arrays.stream(files).forEach(file -> seedSource(dsl, file.toString(), "SCHEMA_FILE"));
         SchemaLoader.parsePerSource(Arrays.stream(files).map(SchemaSource::file).toList())
             .perSource()
-            .forEach(document -> GraphQLAstEntries.write(dsl, graph, document.sourceName(), document.registry(), touchedAt));
+            .forEach(document -> GraphQLAstEntries.write(dsl, graph, document.sourceName(), document.registry()));
     }
 
     private static Path write(Path directory, String name, String sdl) {

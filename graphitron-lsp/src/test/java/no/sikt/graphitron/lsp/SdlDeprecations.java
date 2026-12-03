@@ -74,7 +74,7 @@ final class SdlDeprecations {
             var readAt = LocalDateTime.now();
             var reading = GraphQLSourceCapture.capture(store.dsl(), graph, config, readAt);
             var documents = reading.documents();
-            GraphQLAstCapture.capture(store.dsl(), graph, documents, readAt);
+            GraphQLAstCapture.capture(store.dsl(), graph, documents);
             GraphitronAstCapture.capture(store.dsl(), graph, documents, readAt);
             GraphQLAssemblyCapture.capture(store.dsl(), graph, reading, readAt);
             var dsl = store.dsl();

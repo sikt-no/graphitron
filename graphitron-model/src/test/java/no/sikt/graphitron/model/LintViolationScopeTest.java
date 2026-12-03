@@ -98,7 +98,7 @@ class LintViolationScopeTest {
         var readAt = LocalDateTime.now();
         var reading = GraphQLSourceCapture.capture(dsl, identity, config, readAt);
         var documents = reading.documents();
-        GraphQLAstCapture.capture(dsl, identity, documents, readAt);
+        GraphQLAstCapture.capture(dsl, identity, documents);
         GraphitronAstCapture.capture(dsl, identity, documents, readAt);
         GraphQLAssemblyCapture.capture(dsl, identity, reading, readAt);
     }

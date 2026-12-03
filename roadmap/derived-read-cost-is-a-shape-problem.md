@@ -1540,12 +1540,6 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       `graphitron_type` rows, and `arrival_kind` identifies three subtypes.
     * **Six `store_graph_*` relations have no owner declared** `open`, which every stored relation
       owes in `meta_relation`; declared in their batch.
-    * **`graphql_ast_touched_coordinate` holds a reading's worklist** `open`, not a fact about the
-      corpus.
-    * **The capture families stage per source** `open`. The jOOQ (`sql_*`, 23 marked), `code_*`
-      (21), GraphQL AST, store and federation families and the 51 `graphitron_ast_*_entry`
-      relations are keyed by source, not graph; `RuleText` gains a slice naming no graph once,
-      before their batches.
     * **A stage that leaves the roster keeps its defects** `open`. Each stage prunes only its own
       defects, so a stage no longer run leaves its last rows; the gatherer-wide sweep used to clear
       them.

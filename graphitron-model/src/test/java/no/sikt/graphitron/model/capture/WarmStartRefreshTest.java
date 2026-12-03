@@ -438,35 +438,6 @@ class WarmStartRefreshTest {
     }
 
     /**
-     * A reading dated no later than its graph's last is refused. Every relation sweeps what a
-     * reading did not mark by its instant, so a second reading at the first's instant took the
-     * first's rows for its own: a source the second no longer read kept its applications beside the
-     * new ones, and a stage meeting both refused the merge, or, where nothing met them, they stayed.
-     */
-    @Test
-    @DisplayName("a reading dated no later than its graph's last is refused")
-    void aReadingReusingTheLastInstantIsRefused(@TempDir Path tmp) {
-        var readAt = LocalDateTime.now().minusMinutes(1).withNano(0);
-        try (var store = GraphitronModelStore.openAt(tmp.resolve("store"))) {
-            ModelCapture.capture(store.dsl(), graph(tmp), SubjectConfig.none(), List.of(), null, readAt);
-
-            assertThatThrownBy(() -> ModelCapture.capture(store.dsl(), graph(tmp), SubjectConfig.none(),
-                    List.of(), null, readAt))
-                .as("the same instant again")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("no later than its last reading");
-            assertThatThrownBy(() -> ModelCapture.capture(store.dsl(), graph(tmp), SubjectConfig.none(),
-                    List.of(), null, readAt.minusSeconds(1)))
-                .as("an earlier one")
-                .isInstanceOf(IllegalStateException.class);
-            assertThatCode(() -> ModelCapture.capture(store.dsl(), graph(tmp), SubjectConfig.none(),
-                    List.of(), null, readAt.plusSeconds(1)))
-                .as("a later one reads as ever")
-                .doesNotThrowAnyException();
-        }
-    }
-
-    /**
      * The retention decision and the stamp it is next compared against come from one reading.
      *
      * <p>The pair is the subject, not either half. A pass that re-walked an entry but kept the old
@@ -685,9 +656,7 @@ class WarmStartRefreshTest {
      * nothing of their own and are left out, and so are
      * {@code store_graph_write}, {@code store_graph_write_stage} and {@code store_graph_read}, which record the work each run did
      * rather than anything it read, a capture at a time: they grow by every capture, and a warm run
-     * doing less is the point of a warm start. {@code graphql_ast_touched_coordinate} is left out
-     * on the same terms: it holds what the latest reading rewrote, which a warm reading of
-     * unchanged documents leaves empty.
+     * doing less is the point of a warm start.
      */
     private static Map<String, Integer> census(DSLContext dsl, String graphName) {
         var counts = new LinkedHashMap<String, Integer>();
@@ -697,8 +666,7 @@ class WarmStartRefreshTest {
                     && table.getOptions().type() != TableOptions.TableType.VIEW
                     && !table.equals(Public.PUBLIC.STORE_GRAPH_WRITE)
                     && !table.equals(Public.PUBLIC.STORE_GRAPH_WRITE_STAGE)
-                    && !table.equals(Public.PUBLIC.STORE_GRAPH_READ)
-                    && !table.equals(Public.PUBLIC.GRAPHQL_AST_TOUCHED_COORDINATE)) {
+                    && !table.equals(Public.PUBLIC.STORE_GRAPH_READ)) {
                 counts.put(table.getName(), dsl.fetchCount(table, graph.eq(graphName)));
             }
         }

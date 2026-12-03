@@ -49,13 +49,14 @@ import org.jooq.Select;
 import org.jooq.SelectFieldOrAsterisk;
 import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Function;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -65,7 +66,6 @@ import no.sikt.graphitron.model.vocabulary.EntryKind;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_APPLIED_ARGUMENT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TOUCHED_COORDINATE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_DEFINITION_ENTRY;
@@ -308,11 +308,13 @@ public final class GraphQLAstEntries {
 
     /**
      * Makes {@code source}'s rows under {@code graph} be exactly what {@code document} wrote: the
-     * one-document case of {@link #write(DSLContext, String, Map, LocalDateTime)}.
+     * one-document case of {@link #write(DSLContext, String, Map)}.
+     *
+     * @return the coordinates it touched, as the map form returns them
      */
-    public static void write(DSLContext dsl, String graph, String source,
-                             TypeDefinitionRegistry document, LocalDateTime readAt) {
-        write(dsl, graph, Map.of(source, document), readAt);
+    public static Set<String> write(DSLContext dsl, String graph, String source,
+                                    TypeDefinitionRegistry document) {
+        return write(dsl, graph, Map.of(source, document));
     }
 
     /**
@@ -322,18 +324,16 @@ public final class GraphQLAstEntries {
      * <p>The files are the map's keys rather than read off the nodes: a document whose every
      * declaration was deleted still has rows to delete and no nodes left to say which file it was.
      *
-     * <p>Every coordinate the files named before the write and after it is left in
-     * {@code graphql_ast_touched_coordinate}, under {@code readAt}: before, because the write deletes
-     * what a file no longer names, and after, for what it names now. That is the scope the anchors
-     * re-derive.
+     * @return every coordinate the files named before the write and after it: before, because the
+     *         write deletes what a file no longer names, and after, for what it names now. That is
+     *         the scope the anchors re-derive.
      */
-    public static void write(DSLContext dsl, String graph, Map<String, TypeDefinitionRegistry> documents,
-                             LocalDateTime readAt) {
+    public static Set<String> write(DSLContext dsl, String graph, Map<String, TypeDefinitionRegistry> documents) {
         if (documents.isEmpty()) {
-            return;
+            return Set.of();
         }
         var sources = documents.keySet();
-        touch(dsl, graph, sources, readAt);
+        var touched = touch(dsl, graph, sources);
         var rows = new Transcript();
         documents.values().forEach(document -> transcribe(rows, graph, document));
         for (Level level : LEVELS) {
@@ -356,7 +356,8 @@ public final class GraphQLAstEntries {
                 RuleText.merge(dsl, level.target(), KEY, KEY, level.merged(), graph);
             }
         }
-        touch(dsl, graph, sources, readAt);
+        touched.addAll(touch(dsl, graph, sources));
+        return touched;
     }
 
     /** Merges {@code target}'s stage a {@code round} at a time, from 0 to the stage's highest. */
@@ -450,21 +451,17 @@ public final class GraphQLAstEntries {
         values(rows, graph, document);
     }
 
-    /** Marks every coordinate {@code source} names now as touched by this reading. */
-    static void touch(DSLContext dsl, String graph, String source, LocalDateTime readAt) {
-        touch(dsl, graph, List.of(source), readAt);
+    /** Every coordinate {@code source} names now, which this reading touched by moving it. */
+    static Set<String> touch(DSLContext dsl, String graph, String source) {
+        return touch(dsl, graph, List.of(source));
     }
 
-    private static void touch(DSLContext dsl, String graph, Collection<String> sources, LocalDateTime readAt) {
+    private static Set<String> touch(DSLContext dsl, String graph, Collection<String> sources) {
         var e = GRAPHQL_AST_ELEMENT_ENTRY;
-        var t = GRAPHQL_AST_TOUCHED_COORDINATE;
-        dsl.insertInto(t, t.GRAPH_NAME, t.COORDINATE, t.TOUCHED_AT)
-            .select(org.jooq.impl.DSL.selectDistinct(e.GRAPH_NAME, e.COORDINATE, val(readAt, t.TOUCHED_AT))
-                .from(e)
-                .where(e.GRAPH_NAME.eq(graph))
-                .and(e.SOURCE_NAME.in(sources)))
-            .onConflictDoNothing()
-            .execute();
+        return new TreeSet<>(dsl.selectDistinct(e.COORDINATE).from(e)
+            .where(e.GRAPH_NAME.eq(graph))
+            .and(e.SOURCE_NAME.in(sources))
+            .fetch(e.COORDINATE));
     }
 
     /**

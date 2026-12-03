@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.capture.document;
 
+import no.sikt.graphitron.model.sink.BindBatch;
 import no.sikt.graphitron.model.sink.Progress;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import no.sikt.graphitron.model.run.GraphIdentity;
@@ -8,15 +9,19 @@ import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
+import org.jooq.Rows;
 import org.jooq.Select;
 import org.jooq.Table;
 import org.jooq.impl.DSL;
 import org.jooq.impl.SQLDataType;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
@@ -36,7 +41,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_INPUT_FIELD_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_OPERATION_TYPE_DEFINITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_SCHEMA_DEFINITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TOUCHED_COORDINATE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_UNION_MEMBER_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_ARGUMENT;
@@ -137,17 +141,13 @@ public final class GraphQLAstCapture {
      * Makes {@code graph}'s {@code graphql_ast_} rows and its {@code graphql_} anchors be what the
      * documents now say.
      *
-     * <p>The instant is the caller's, and dates the coordinates this reading touched, which is the
-     * scope the anchors re-derive.
-     *
      * <p>The graph's own anchor row is the caller's too. Every row written here holds a foreign key
      * into it, and a registry row several gatherers need is not one gatherer's to mint.
      */
     public static void capture(DSLContext dsl, GraphIdentity graph,
-                               List<GraphQLSourceCapture.SourceDocument> documents,
-                               LocalDateTime readAt) {
+                               List<GraphQLSourceCapture.SourceDocument> documents) {
         Progress.started(dsl, graph.name(), GATHERER);
-        dsl.transaction(tx -> gather(tx.dsl(), graph, documents, readAt));
+        dsl.transaction(tx -> gather(tx.dsl(), graph, documents));
         Progress.completed(dsl, graph.name(), GATHERER);
     }
 
@@ -155,10 +155,8 @@ public final class GraphQLAstCapture {
     private static final String GATHERER = "graphql-ast";
 
     private static void gather(DSLContext dsl, GraphIdentity graph,
-                               List<GraphQLSourceCapture.SourceDocument> documents,
-                               LocalDateTime readAt) {
-        captureEntries(dsl, graph, documents, readAt);
-        anchor(dsl, graph.name());
+                               List<GraphQLSourceCapture.SourceDocument> documents) {
+        anchor(dsl, graph.name(), captureEntries(dsl, graph, documents));
     }
 
     /**
@@ -175,18 +173,14 @@ public final class GraphQLAstCapture {
      * itself. What this half writes meets nothing that pass produces, the entry relations being keyed
      * by written position and the walk writing no row of it.
      *
-     * <p>Every document it rewrites also leaves the coordinates it named before and after the
-     * rewrite in {@code graphql_ast_touched_coordinate}, whose rows start each reading empty for
-     * the graph: what a reading that rewrote nothing touched is nothing.
+     * @return the coordinates the documents it rewrote named before and after the rewrite, and those
+     *         an unchanged document that moved names: what the anchors re-derive, and nothing where
+     *         the reading rewrote nothing. The coordinates are this reading's alone and are handed
+     *         straight to {@link #anchor}, never stored.
      */
-    public static void captureEntries(DSLContext dsl, GraphIdentity graph,
-                                      List<GraphQLSourceCapture.SourceDocument> documents,
-                                      LocalDateTime readAt) {
-        var touched = GRAPHQL_AST_TOUCHED_COORDINATE;
-        dsl.deleteFrom(touched)
-            .where(touched.GRAPH_NAME.eq(graph.name()))
-            .and(touched.TOUCHED_AT.ne(readAt))
-            .execute();
+    public static Set<String> captureEntries(DSLContext dsl, GraphIdentity graph,
+                                             List<GraphQLSourceCapture.SourceDocument> documents) {
+        var touched = new TreeSet<String>();
         var rewritten = new LinkedHashMap<String, TypeDefinitionRegistry>();
         for (var document : documents) {
             switch (document) {
@@ -197,14 +191,15 @@ public final class GraphQLAstCapture {
                 // Its bytes stand, so its entries do too, but its place in the merge order moved,
                 // which can change which declaration of a name it shares wins.
                 case GraphQLSourceCapture.SourceDocument.Unchanged unchanged when unchanged.moved() ->
-                    GraphQLAstEntries.touch(dsl, graph.name(), unchanged.sourceName(), readAt);
+                    touched.addAll(GraphQLAstEntries.touch(dsl, graph.name(), unchanged.sourceName()));
                 case GraphQLSourceCapture.SourceDocument.Unchanged _,
                      GraphQLSourceCapture.SourceDocument.UnchangedSpecification _ -> { }
                 case GraphQLSourceCapture.SourceDocument.Dropped _ ->
                     rewritten.put(document.sourceName(), new TypeDefinitionRegistry());
             }
         }
-        GraphQLAstEntries.write(dsl, graph.name(), rewritten, readAt);
+        touched.addAll(GraphQLAstEntries.write(dsl, graph.name(), rewritten));
+        return touched;
     }
 
     /**
@@ -221,12 +216,20 @@ public final class GraphQLAstCapture {
      * prune below deletes, and a scope read after that would no longer reach the rows hanging off
      * it.
      */
-    public static void anchor(DSLContext dsl, String graph) {
-        if (!dsl.fetchExists(GRAPHQL_AST_TOUCHED_COORDINATE,
-                GRAPHQL_AST_TOUCHED_COORDINATE.GRAPH_NAME.eq(graph))) {
+    public static void anchor(DSLContext dsl, String graph, Collection<String> touched) {
+        if (touched.isEmpty()) {
             return;
         }
-        RuleText.fill(dsl, SCOPE, SCOPE_COLUMNS, SCOPE_COLUMNS, scope(graph));
+        // The touched coordinates first, then what they put in scope, which reads them: the two
+        // fills one table, the second fetched before it is written so it never reads its own rows.
+        RuleText.fill(dsl, SCOPE, SCOPE_COLUMNS, SCOPE_COLUMNS,
+            touched.stream().map(coordinate -> new Object[] {COORDINATE_SCOPE, coordinate}).toList());
+        var scoped = scope(graph);
+        var reached = dsl.fetch(scoped).map(r -> new Object[] {r.get(0), r.get(1)});
+        var rows = reached.stream().collect(Rows.toRowList(
+            r -> val((String) r[0], SCOPE_KIND), r -> val((String) r[1], SCOPE_NAME)));
+        BindBatch.execute(dsl, rows, markers ->
+            dsl.insertInto(RuleText.staged(SCOPE)).columns(SCOPE_COLUMNS).values(markers));
         for (Anchor anchor : ANCHORS) {
             RuleText.fill(dsl, anchor.target(), anchor.key(), anchor.columns(), anchor.rows().apply(graph));
         }
@@ -254,6 +257,7 @@ public final class GraphQLAstCapture {
     private static final Field<String> SCOPE_KIND = field(name("SCOPE_KIND"), SQLDataType.VARCHAR);
     private static final Field<String> SCOPE_NAME = field(name("SCOPE_NAME"), SQLDataType.VARCHAR);
     private static final List<Field<?>> SCOPE_COLUMNS = List.of(SCOPE_KIND, SCOPE_NAME);
+    private static final String COORDINATE_SCOPE = "COORDINATE";
     private static final String TYPE_SCOPE = "TYPE";
     private static final String DIRECTIVE_SCOPE = "DIRECTIVE";
     private static final String INTERFACE_SCOPE = "INTERFACE";
@@ -276,25 +280,25 @@ public final class GraphQLAstCapture {
         var dd = GRAPHQL_AST_DIRECTIVE_DEFINITION_ENTRY;
         var ef = GRAPHQL_AST_ELEMENT_ENTRY;
         var types = DSL.select(te.TYPE_NAME).from(te)
-            .where(te.GRAPH_NAME.eq(graph)).and(touched(graph, te.COORDINATE))
+            .where(te.GRAPH_NAME.eq(graph)).and(touched(te.COORDINATE))
             .union(DSL.select(td.NAME).from(td)
                 .join(ef).on(ef.GRAPH_NAME.eq(td.GRAPH_NAME), ef.SOURCE_NAME.eq(td.SOURCE_NAME),
                     ef.SOURCE_LINE.eq(td.SOURCE_LINE), ef.SOURCE_COLUMN.eq(td.SOURCE_COLUMN))
-                .where(td.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)));
+                .where(td.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE)));
         var ie = GRAPHQL_AST_IMPLEMENTS_ENTRY;
         var ia = GRAPHQL_IMPLEMENTS_INTERFACE;
         return DSL.select(inline(TYPE_SCOPE), te.TYPE_NAME).from(te)
-            .where(te.GRAPH_NAME.eq(graph)).and(touched(graph, te.COORDINATE))
+            .where(te.GRAPH_NAME.eq(graph)).and(touched(te.COORDINATE))
             .union(DSL.select(inline(TYPE_SCOPE), td.NAME).from(td)
                 .join(ef).on(ef.GRAPH_NAME.eq(td.GRAPH_NAME), ef.SOURCE_NAME.eq(td.SOURCE_NAME),
                     ef.SOURCE_LINE.eq(td.SOURCE_LINE), ef.SOURCE_COLUMN.eq(td.SOURCE_COLUMN))
-                .where(td.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)))
+                .where(td.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE)))
             .union(DSL.select(inline(DIRECTIVE_SCOPE), de.DIRECTIVE_NAME).from(de)
-                .where(de.GRAPH_NAME.eq(graph)).and(touched(graph, de.COORDINATE)))
+                .where(de.GRAPH_NAME.eq(graph)).and(touched(de.COORDINATE)))
             .union(DSL.select(inline(DIRECTIVE_SCOPE), dd.NAME).from(dd)
                 .join(ef).on(ef.GRAPH_NAME.eq(dd.GRAPH_NAME), ef.SOURCE_NAME.eq(dd.SOURCE_NAME),
                     ef.SOURCE_LINE.eq(dd.SOURCE_LINE), ef.SOURCE_COLUMN.eq(dd.SOURCE_COLUMN))
-                .where(dd.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)))
+                .where(dd.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE)))
             .union(DSL.select(inline(INTERFACE_SCOPE), ie.INTERFACE_NAME).from(ie)
                 .where(ie.GRAPH_NAME.eq(graph)).and(ie.TYPE_NAME.in(types)))
             .union(DSL.select(inline(INTERFACE_SCOPE), ia.INTERFACE_NAME).from(ia)
@@ -352,7 +356,7 @@ public final class GraphQLAstCapture {
                 n.SOURCE_LINE.eq(d.SOURCE_LINE), n.SOURCE_COLUMN.eq(d.SOURCE_COLUMN))
             // Before the rank, which is per coordinate, so a touched coordinate keeps every
             // candidate it has.
-            .where(d.GRAPH_NAME.eq(graph)).and(touched(graph, d.COORDINATE))
+            .where(d.GRAPH_NAME.eq(graph)).and(touched(d.COORDINATE))
             .asTable("candidates");
         var ranked = DSL
             .select(candidates.field(COORDINATE), candidates.field(ELEMENT_KIND),
@@ -388,12 +392,12 @@ public final class GraphQLAstCapture {
             .from(f).join(ef).on(ef.GRAPH_NAME.eq(f.GRAPH_NAME),
                 ef.SOURCE_NAME.eq(f.SOURCE_NAME), ef.SOURCE_LINE.eq(f.SOURCE_LINE),
                 ef.SOURCE_COLUMN.eq(f.SOURCE_COLUMN))
-            .where(f.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE))
+            .where(f.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE))
             .union(DSL.select(val(graph, t.GRAPH_NAME), i.TYPE_NAME, i.NAME)
                 .from(i).join(ef).on(ef.GRAPH_NAME.eq(i.GRAPH_NAME),
                     ef.SOURCE_NAME.eq(i.SOURCE_NAME), ef.SOURCE_LINE.eq(i.SOURCE_LINE),
                     ef.SOURCE_COLUMN.eq(i.SOURCE_COLUMN))
-                .where(i.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)));
+                .where(i.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE)));
     }
 
     /** A named type under its own name, which is the coordinate spelled as the key already is. */
@@ -405,7 +409,7 @@ public final class GraphQLAstCapture {
             .from(d).join(ef).on(ef.GRAPH_NAME.eq(d.GRAPH_NAME),
                 ef.SOURCE_NAME.eq(d.SOURCE_NAME), ef.SOURCE_LINE.eq(d.SOURCE_LINE),
                 ef.SOURCE_COLUMN.eq(d.SOURCE_COLUMN))
-            .where(d.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
+            .where(d.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE));
     }
 
     /** An enum value under its type and its own name. */
@@ -417,7 +421,7 @@ public final class GraphQLAstCapture {
             .from(e).join(ef).on(ef.GRAPH_NAME.eq(e.GRAPH_NAME),
                 ef.SOURCE_NAME.eq(e.SOURCE_NAME), ef.SOURCE_LINE.eq(e.SOURCE_LINE),
                 ef.SOURCE_COLUMN.eq(e.SOURCE_COLUMN))
-            .where(e.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
+            .where(e.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE));
     }
 
     /**
@@ -433,7 +437,7 @@ public final class GraphQLAstCapture {
             .from(d).join(ef).on(ef.GRAPH_NAME.eq(d.GRAPH_NAME),
                 ef.SOURCE_NAME.eq(d.SOURCE_NAME), ef.SOURCE_LINE.eq(d.SOURCE_LINE),
                 ef.SOURCE_COLUMN.eq(d.SOURCE_COLUMN))
-            .where(d.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
+            .where(d.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE));
     }
 
     /**
@@ -452,7 +456,7 @@ public final class GraphQLAstCapture {
             .join(ef).on(ef.GRAPH_NAME.eq(a.GRAPH_NAME),
                 ef.SOURCE_NAME.eq(a.SOURCE_NAME), ef.SOURCE_LINE.eq(a.SOURCE_LINE),
                 ef.SOURCE_COLUMN.eq(a.SOURCE_COLUMN))
-            .where(a.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
+            .where(a.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE));
     }
 
     /** A field argument under the three names that reach it. */
@@ -464,7 +468,7 @@ public final class GraphQLAstCapture {
             .from(a).join(ef).on(ef.GRAPH_NAME.eq(a.GRAPH_NAME),
                 ef.SOURCE_NAME.eq(a.SOURCE_NAME), ef.SOURCE_LINE.eq(a.SOURCE_LINE),
                 ef.SOURCE_COLUMN.eq(a.SOURCE_COLUMN))
-            .where(a.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
+            .where(a.GRAPH_NAME.eq(graph)).and(touched(ef.COORDINATE));
     }
 
     /**
@@ -1054,7 +1058,7 @@ public final class GraphQLAstCapture {
                 at("m", m.SOURCE_LINE).eq(e.DECLARATION_LINE),
                 at("m", m.SOURCE_COLUMN).eq(e.DECLARATION_COLUMN))
             .join(s).on(s.SOURCE_NAME.eq(a.SOURCE_NAME))
-            .where(a.GRAPH_NAME.eq(graph)).and(touched(graph, e.COORDINATE))
+            .where(a.GRAPH_NAME.eq(graph)).and(touched(e.COORDINATE))
             .asTable("candidates");
         var ranked = DSL
             .select(candidates.asterisk(),
@@ -1302,14 +1306,12 @@ public final class GraphQLAstCapture {
             GraphQLAstCapture::directiveApplicationArguments));
 
     /**
-     * Whether {@code coordinate} is one this reading touched. The element relations, the
-     * applications and their arguments are keyed at a coordinate, so a touched coordinate
-     * re-derives its own rows.
+     * Whether {@code coordinate} is one this reading touched, as the scope holds it. The element
+     * relations, the applications and their arguments are keyed at a coordinate, so a touched
+     * coordinate re-derives its own rows.
      */
-    private static Condition touched(String graph, Field<String> coordinate) {
-        var c = GRAPHQL_AST_TOUCHED_COORDINATE.as("scope_touched");
-        return exists(selectOne().from(c)
-            .where(c.GRAPH_NAME.eq(graph)).and(c.COORDINATE.eq(coordinate)));
+    private static Condition touched(Field<String> coordinate) {
+        return inScope(COORDINATE_SCOPE, coordinate);
     }
 
     /** Whether {@code name} is in this reading's scope as a {@code kind}, as {@link #scope} settled it. */
@@ -1345,7 +1347,7 @@ public final class GraphQLAstCapture {
             return interfaceInScope(column(table, "INTERFACE_NAME"));
         }
         if (table.field("COORDINATE") != null) {
-            return touched(graph, column(table, "COORDINATE"));
+            return touched(column(table, "COORDINATE"));
         }
         if (table.field("UNION_NAME") != null) {
             return typeInScope(column(table, "UNION_NAME"));

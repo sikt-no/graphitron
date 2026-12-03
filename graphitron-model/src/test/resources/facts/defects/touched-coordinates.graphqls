@@ -1,40 +1,17 @@
 # touched-coordinates, read in steps: each @withFacts writes the files of one reading, the clock
-# moving between readings, and the claims after it check what that reading left.
+# moving between readings, and the claims after it check what that reading left. The second reading
+# rewrites film.graphqls alone, and the anchors re-derive the coordinates it named before and after,
+# with what they reach.
 
 extend schema @withFacts(docs: [
   {path: "layouts/anchor"},
   {path: "shapes/touched-coordinates/actor-t0", as: "touched-coordinates.actor"},
   {path: "shapes/touched-coordinates/film-t0", as: "touched-coordinates.film"}])
 
-extend schema @assertContains(relation: "graphql_ast_touched_coordinate", rows: """
-  coordinate
-  Actor
-  Actor.name
-  Query.actors
-  """)
-
-extend schema @assertContains(relation: "graphql_ast_touched_coordinate", rows: """
-  coordinate
-  Film
-  Film.title
-  Film.year
-  """)
-
 extend schema @tick(ms: 60000)
 
 extend schema @withFacts(docs: [
   {path: "shapes/touched-coordinates/film-t60", as: "touched-coordinates.film"}])
-
-extend schema @expectEquals(relation: "graphql_ast_touched_coordinate", rows: """
-  coordinate
-  Film
-  Film.id
-  Film.name
-  Film.title
-  Film.year
-  Query
-  Query.films
-  """)
 
 # The anchors re-derive only what that reaches, and a re-derivation that restates a row as it
 # stands writes nothing, so the rows carry no mark to tell them apart; every kind of anchor the
