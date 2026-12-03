@@ -20,10 +20,12 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_LOOKUP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
@@ -169,6 +171,27 @@ public final class ProjectionQuery {
     }
 
     /**
+     * When a nesting occurrence is absent, as the store states it: {@code ANY} where it is absent
+     * when any of its non-null column-mapped fields is, {@code ALL} where only when all of them are;
+     * and the parent-row columns whose null makes each of its column-mapped fields absent, by the
+     * field's occurrence, any of a field's columns null making it so. A nesting field of its own is
+     * column-mapped where its own arm states an absence.
+     */
+    public record Absence(String mode, Map<String, List<Column>> columns) {
+        public Absence {
+            Objects.requireNonNull(mode, "mode");
+            var copied = new LinkedHashMap<String, List<Column>>();
+            columns.forEach((coordinate, of) -> copied.put(coordinate, List.copyOf(of)));
+            columns = java.util.Collections.unmodifiableMap(copied);
+        }
+
+        /** Whether any one of the fields taking part being absent makes the object so, rather than all of them. */
+        public boolean any() {
+            return "ANY".equals(mode);
+        }
+    }
+
+    /**
      * One occurrence of the unit: its coordinate, the field's name at each step from the unit's
      * type down to it, whether the field is non-null and how many lists wrap it, the columns it
      * binds, the key columns its node id packs in key order, the origin of each path that meets
@@ -178,14 +201,14 @@ public final class ProjectionQuery {
      * in order, the type owning the name a projection writes for it where that is not shared
      * (an interface a discriminated participant's field is declared by, else the participant), what
      * it states about reading it as a list, null where it states no order, what it states about
-     * reading it as a single child, and the occurrences nested beneath it in the order their fields
-     * are declared.
+     * reading it as a single child, the occurrences nested beneath it in the order their fields
+     * are declared, and, for a nesting field that can be absent, when it is, null where it never is.
      */
     public record Arm(String coordinate, List<String> chain, boolean nonNull, int listDepth,
                       List<Column> columns, List<Column> nodeKeys, List<String> pathOrigins, String side,
                       String producerKind, String reads, String targetType, boolean targetTable,
                       boolean pivot, boolean nesting, List<Step> steps, String aliasOwner, List<Column> liftColumns,
-                      ListRead list, SingleRead single, List<Arm> nested) {
+                      ListRead list, SingleRead single, List<Arm> nested, Absence absence) {
         public Arm {
             Objects.requireNonNull(coordinate, "coordinate");
             chain = List.copyOf(chain);
@@ -303,6 +326,7 @@ public final class ProjectionQuery {
 
         var lists = lists(store);
         var singles = singles(store);
+        var absences = absences(store);
 
         // A chain starts at an occurrence with no parent; the type declaring its field is the unit
         // it belongs to.
@@ -319,14 +343,15 @@ public final class ProjectionQuery {
         for (var entry : tables.entrySet()) {
             String type = entry.getKey();
             units.put(type, new Unit(type, entry.getValue(), tableKeys.get(type),
-                arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, singles)));
+                arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, singles, absences)));
         }
         return units;
     }
 
     /** The arms of {@code facts}, siblings in declaration order, each with its nested arms beneath. */
     private static List<Arm> arms(List<Fact> facts, List<String> above, Map<String, List<Fact>> children,
-                                  Map<String, ListRead> lists, Map<String, SingleRead> singles) {
+                                  Map<String, ListRead> lists, Map<String, SingleRead> singles,
+                                  Map<String, Absence> absences) {
         return facts.stream()
             .sorted(Comparator.comparingInt(Fact::ordinal).thenComparing(Fact::coordinate))
             .map(fact -> {
@@ -337,7 +362,9 @@ public final class ProjectionQuery {
                     fact.targetType(), fact.targetTable(), fact.pivot(), fact.nesting(), fact.steps(), fact.aliasOwner(),
                     fact.liftColumns(), lists.get(fact.coordinate()),
                     singles.getOrDefault(fact.coordinate(), NOT_NARROWED),
-                    arms(children.getOrDefault(fact.coordinate(), List.of()), chain, children, lists, singles));
+                    arms(children.getOrDefault(fact.coordinate(), List.of()), chain, children, lists, singles,
+                        absences),
+                    absences.get(fact.coordinate()));
             })
             .toList();
     }
@@ -452,6 +479,37 @@ public final class ProjectionQuery {
                 choice, narrowed.contains(coordinate)));
         });
         return lists;
+    }
+
+    /**
+     * Each nesting occurrence that can be absent, by its coordinate: its mode, and the parent-row
+     * columns of each of its fields that has any, in the columns' catalog order.
+     */
+    private static Map<String, Absence> absences(StoreHandle store) {
+        var ac = GRAPHITRON_OCCURRENCE_ABSENCE_COLUMN;
+        var c = SQL_COLUMN;
+        var columns = new LinkedHashMap<String, Map<String, List<Column>>>();
+        store.dsl()
+            .select(ac.NESTING_COORDINATE, ac.COORDINATE, ac.TABLE_SOURCE_NAME, ac.TABLE_SCHEMA, ac.TABLE_NAME,
+                c.COLUMN_NAME, c.JOOQ_NAME)
+            .from(ac)
+            .join(c).on(c.SOURCE_NAME.eq(ac.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(ac.TABLE_SCHEMA),
+                c.TABLE_NAME.eq(ac.TABLE_NAME), c.COLUMN_NAME.eq(ac.COLUMN_NAME))
+            .where(ac.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(ac.NESTING_COORDINATE, ac.COORDINATE, c.ORDINAL)
+            .forEach(row -> columns.computeIfAbsent(row.value1(), x -> new LinkedHashMap<>())
+                .computeIfAbsent(row.value2(), x -> new ArrayList<>())
+                .add(column(row.value3(), row.value4(), row.value5(), row.value6(), row.value7())));
+        var na = GRAPHITRON_OCCURRENCE_NESTING_ABSENCE;
+        var absences = new LinkedHashMap<String, Absence>();
+        store.dsl()
+            .select(na.COORDINATE, na.MODE)
+            .from(na)
+            .where(na.GRAPH_NAME.eq(store.graphName()))
+            .orderBy(na.COORDINATE)
+            .forEach(row -> absences.put(row.value1(),
+                new Absence(row.value2(), columns.getOrDefault(row.value1(), Map.of()))));
+        return absences;
     }
 
     /** A single child nothing looks up or narrows. */

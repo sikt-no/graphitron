@@ -217,14 +217,18 @@ class ProjectionEmitterExecutionTest {
     @Test
     @DisplayName("a field selected under two response keys projects its column once")
     void aliasedTwice() throws Exception {
+        // Film.facts's absence is projected whatever the selection, so it stands beside the title.
         var fields = fields(grouped(field("title"), aliased("again", "title")));
-        assertThat(fields).containsExactly(FILM.TITLE);
+        assertThat(fields).hasSize(2).startsWith(FILM.TITLE);
+        assertThat(fields.get(1).getName()).isEqualTo("__absent_Film$facts");
     }
 
     @Test
     @DisplayName("a selection projecting no column still selects one, the row-present sentinel")
     void nothingSelected() throws Exception {
-        var fields = fields(grouped(field("__typename")));
+        // Category, whose unit has no nesting occurrence whose absence it projects whatever is selected.
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectCategory.invoke(null, grouped(field("__typename")), Tables.CATEGORY, null);
         assertThat(fields).hasSize(1);
         assertThat(fields.get(0).getName()).isEqualTo("__row_present__");
     }

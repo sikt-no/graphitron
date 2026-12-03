@@ -351,6 +351,49 @@ class EmissionCensusTest {
     }
 
     /**
+     * Which of the example's nesting occurrences the store states the absence of, by mode, and which
+     * it states none for and so are never absent, over every table-bound type's unit, emitted or not:
+     * the facts the nesting fetchers read once they flip.
+     */
+    @Test
+    void theCensusOfTheExampleSchemasNestingAbsences() {
+        var census = new TreeMap<String, List<String>>();
+        for (var unit : projections.values()) {
+            nestingAbsences(unit.arms(), census);
+        }
+        census.values().forEach(java.util.Collections::sort);
+        assertThat(census)
+            // A non-null column-mapped field: FilmDetails's title, the non-null keyed lists of FilmInfo,
+            // FilmInlineBundle and PresenceHoldings.
+            .containsEntry("ANY", List.of("Film.filmDetails", "Film.info", "Film.inlineBundle",
+                "PresenceHost.holdings", "PresenceHost.holdingsSplit"))
+            // Only nullable ones, columns, keyed references and scalars down a keyed path, an
+            // @externalField beside them taking no part, as in HostLabelsMixed.
+            .containsEntry("ALL", List.of("Customer.location", "FanAlpha.alphaPlacement",
+                "FanBeta.betaPlacement", "Film.blurb", "Film.detailsForMethod", "Film.info.meta",
+                "Film.original", "Film.projected", "Film.projected.inner", "Film.sameRowNested",
+                "Film.spoken", "Film.summary", "PivotNestingHost.labels", "PivotNestingHost.labelsMixed",
+                "PivotNestingHost.labelsRequired", "PivotNestingHost.origin", "PivotNestingHost.texts",
+                "PresenceHost.detailRefs", "Store.location"))
+            // No column-mapped field: @service fields, a reference joined by a condition alone, and
+            // @externalField fields only.
+            .containsEntry("NEVER", List.of("Actor.categoryCounts", "NamedCity.names",
+                "PivotNestingHost.labelsComputed"))
+            .containsOnlyKeys("ANY", "ALL", "NEVER");
+    }
+
+    /** Each nesting arm among {@code arms} and beneath them, under its mode, or NEVER where it states none. */
+    private static void nestingAbsences(List<ProjectionQuery.Arm> arms, Map<String, List<String>> census) {
+        for (var arm : arms) {
+            if (arm.nesting()) {
+                census.computeIfAbsent(arm.absence() == null ? "NEVER" : arm.absence().mode(), k -> new ArrayList<>())
+                    .add(arm.coordinate());
+                nestingAbsences(arm.nested(), census);
+            }
+        }
+    }
+
+    /**
      * Which of the example's root reads the store states whole, so their fetchers are read off it,
      * and why each of the rest stays the walk's, by the stored fact that holds it back.
      */

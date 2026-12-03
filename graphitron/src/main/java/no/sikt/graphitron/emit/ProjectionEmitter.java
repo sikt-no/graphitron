@@ -3,6 +3,7 @@ package no.sikt.graphitron.emit;
 import no.sikt.graphitron.render.TableAliasFragments;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import com.palantir.javapoet.FieldSpec;
 import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
@@ -29,6 +30,11 @@ import java.util.Objects;
  * node id by its key columns in key order, the encode being its reader's. A list read inline is a
  * multiset over the rows its path reaches, projected by the listed type's own unit, so it is
  * emitted only where that unit is.
+ *
+ * <p>Each nesting occurrence the store states can be absent projects one boolean, whatever the
+ * selection, under an alias the unit's class declares once as a constant: whether the object is
+ * absent on the row, the parent-row columns its column-mapped fields read being null as its mode
+ * says, any of its non-null ones or all of them.
  *
  * <p>Every reason is a fact not yet stated or a shape not yet rendered, and each closes as its node
  * lands; at the flip each that remains becomes a stored defect of basis {@code UNSUPPORTED}, and
@@ -110,6 +116,23 @@ public final class ProjectionEmitter {
     /** The alias a unit projecting nothing selects, so its statement stays one column wide. */
     private static final String ROW_PRESENT = "__row_present__";
 
+    /** What the name a nesting occurrence's absence is projected under starts with. */
+    static final String ABSENCE_PREFIX = "__absent_";
+
+    /**
+     * The name the absence of the nesting occurrence {@code chain} reaches in {@code type}'s unit is
+     * projected under: the prefix, the type and its delimiter, and the field names down to it, each
+     * apart by the path delimiter.
+     */
+    static String absenceAlias(String type, List<String> chain) {
+        return ABSENCE_PREFIX + type + "$" + String.join(PATH_DELIMITER, chain);
+    }
+
+    /** The constant a unit's class declares {@link #absenceAlias} under, for the nesting occurrence {@code chain} reaches. */
+    static String absenceConstant(List<String> chain) {
+        return "ABSENT$" + String.join("$", chain);
+    }
+
     /** What a nesting level's result key is followed by in the names written beneath it. */
     static final String PATH_DELIMITER = "/";
 
@@ -165,22 +188,69 @@ public final class ProjectionEmitter {
         var table = ClassName.bestGuess(unit.table().tableClassName());
         var type = TypeSpec.classBuilder(unit.type())
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
-            .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build())
-            .addMethod(MethodSpec.methodBuilder("$project")
-                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                .returns(ParameterizedTypeName.get(LIST, fieldWildcard()))
-                .addParameter(groupedType(), "grouped")
-                .addParameter(table, "table")
-                .addParameter(ENV, "env")
-                .addStatement("$T<$T> fields = new $T<>()", SET, fieldWildcard(), LINKED_HASH_SET)
-                .addStatement("$L(fields, grouped, table, env, $S)", levelName(List.of()), "")
-                .beginControlFlow("if (fields.isEmpty())")
-                .addStatement("fields.add($T.inline(1).as($S))", DSL, ROW_PRESENT)
-                .endControlFlow()
-                .addStatement("return new $T<>(fields)", ARRAY_LIST)
+            .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
+        var project = MethodSpec.methodBuilder("$project")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(ParameterizedTypeName.get(LIST, fieldWildcard()))
+            .addParameter(groupedType(), "grouped")
+            .addParameter(table, "table")
+            .addParameter(ENV, "env")
+            .addStatement("$T<$T> fields = new $T<>()", SET, fieldWildcard(), LINKED_HASH_SET)
+            .addStatement("$L(fields, grouped, table, env, $S)", levelName(List.of()), "");
+        // Each nesting occurrence's absence, whatever the selection: the fetcher reads it off the row.
+        for (var nesting : absentNestings(unit.arms())) {
+            String constant = absenceConstant(nesting.chain());
+            type.addField(FieldSpec.builder(String.class, constant, Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+                .initializer("$S", absenceAlias(unit.type(), nesting.chain()))
                 .build());
+            project.addStatement("fields.add($T.field($L).as($L))", DSL, absence(nesting), constant);
+        }
+        type.addMethod(project
+            .beginControlFlow("if (fields.isEmpty())")
+            .addStatement("fields.add($T.inline(1).as($S))", DSL, ROW_PRESENT)
+            .endControlFlow()
+            .addStatement("return new $T<>(fields)", ARRAY_LIST)
+            .build());
         levels(type, List.of(), unit.arms(), table, occurrences, unit.key(), callable, outputPackage);
         return type.build();
+    }
+
+    /** The nesting arms among {@code arms} and beneath them that can be absent, each before those it nests. */
+    private static List<ProjectionQuery.Arm> absentNestings(List<ProjectionQuery.Arm> arms) {
+        var found = new ArrayList<ProjectionQuery.Arm>();
+        for (var arm : arms) {
+            if (nesting(arm)) {
+                if (arm.absence() != null) found.add(arm);
+                found.addAll(absentNestings(arm.nested()));
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Whether the nesting occurrence {@code arm} is absent on the row, as one condition: each field
+     * taking part absent where any of its parent-row columns is null, or, a nesting field of its own,
+     * by its own absence; joined by {@code or} where any of the object's non-null ones being absent
+     * makes it so, by {@code and} where all of them must be.
+     */
+    private static CodeBlock absence(ProjectionQuery.Arm arm) {
+        var absence = arm.absence();
+        var members = new ArrayList<CodeBlock>();
+        for (var field : arm.nested()) {
+            if (absence.any() && !field.nonNull()) continue;
+            var columns = absence.columns().get(field.coordinate());
+            if (columns != null) {
+                var nulls = columns.stream().map(c -> CodeBlock.of("table.$L.isNull()", c.javaName())).toList();
+                members.add(nulls.size() == 1 ? nulls.get(0) : CodeBlock.of("$T.or($L)", DSL, CodeBlock.join(nulls, ", ")));
+            } else if (nesting(field) && field.absence() != null) {
+                members.add(absence(field));
+            }
+        }
+        if (members.isEmpty()) {
+            throw new IllegalStateException("The store states " + arm.coordinate() + " can be absent, "
+                + absence.mode() + ", but none of its fields takes part");
+        }
+        return CodeBlock.of("$T.$L($L)", DSL, absence.any() ? "or" : "and", CodeBlock.join(members, ", "));
     }
 
     /** Each arm beneath {@code arms} not yet rendered, with its reason, in the arms' order. */
