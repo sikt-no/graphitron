@@ -1,16 +1,22 @@
 package no.sikt.graphitron.emit;
 
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.TypeSpec;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingFieldSelectionSet;
 import graphql.schema.SelectedField;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.generators.schema.GraphitronClientExceptionClassGenerator;
+import no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator;
+import no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator;
+import no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator;
 import no.sikt.graphitron.rewrite.generators.util.SelectionOccurrencesClassGenerator;
 import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
 import no.sikt.graphitron.rewrite.test.db.TestDatabase;
 import no.sikt.graphitron.rewrite.test.jooq.public_.Tables;
 import no.sikt.graphitron.rewrite.test.tier.ExecutionTier;
+import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
 import org.junit.jupiter.api.AfterAll;
@@ -19,12 +25,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import javax.lang.model.element.Modifier;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -56,8 +64,10 @@ class ProjectionEmitterExecutionTest {
 
     @BeforeAll
     static void emit() throws Exception {
-        units = FACTS.read("scenarios/projection-unit", graph -> ProjectionQuery.read(graph.handle()));
-        harness = compile(PACKAGE, ProjectionEmitter.emitAll(units, PACKAGE), "Film", "Category", "City", "AddressRow");
+        var scenario = read("scenarios/projection-unit");
+        units = scenario.units();
+        harness = compile(PACKAGE, ProjectionEmitter.emitAll(units, PACKAGE), scenario.orders(), "Film", "Category",
+            "City", "AddressRow");
         project = harness.load(PACKAGE + ".types.Film").getMethod("$project", Map.class, FILM.getClass(),
             DataFetchingEnvironment.class);
         projectCategory = harness.load(PACKAGE + ".types.Category").getMethod("$project", Map.class,
@@ -68,22 +78,55 @@ class ProjectionEmitterExecutionTest {
         // A choice on an inline list and a lookup on a single child are refused until the store's
         // units replace the generated ones, so their schemas are defect documents', read and emitted
         // beside the scenario's.
-        choosingHarness = compile(CHOOSING, ProjectionEmitter.emitAll(
-            FACTS.read("defects/inline-list-choice", graph -> ProjectionQuery.read(graph.handle())), CHOOSING),
+        var choosing = read("defects/inline-list-choice");
+        choosingHarness = compile(CHOOSING, ProjectionEmitter.emitAll(choosing.units(), CHOOSING), choosing.orders(),
             "Film", "Category");
         projectChoosingCategory = choosingHarness.load(CHOOSING + ".types.Category").getMethod("$project", Map.class,
             Tables.CATEGORY.getClass(), DataFetchingEnvironment.class);
-        lookingHarness = compile(LOOKING, ProjectionEmitter.emitAll(
-            FACTS.read("defects/lookup-key-refusals", graph -> ProjectionQuery.read(graph.handle())), LOOKING),
+        var looking = read("defects/lookup-key-refusals");
+        lookingHarness = compile(LOOKING, ProjectionEmitter.emitAll(looking.units(), LOOKING), looking.orders(),
             "City", "AddressRow");
         projectLookingAddress = lookingHarness.load(LOOKING + ".types.AddressRow").getMethod("$project", Map.class,
             Tables.ADDRESS.getClass(), DataFetchingEnvironment.class);
     }
 
-    /** The emitted units of {@code types} compiled into {@code pkg} beside the selection adapters they read. */
+    /** A fact document's units, and the orders whose methods an inline list calls. */
+    private record Read(Map<String, ProjectionQuery.Unit> units, List<OrderMethodQuery.Order> orders) {}
+
+    private static Read read(String document) {
+        return FACTS.read(document, graph -> new Read(ProjectionQuery.read(graph.handle()),
+            OrderMethodQuery.read(graph.handle())));
+    }
+
+    /**
+     * The emitted units of {@code types} compiled into {@code pkg} beside the selection adapters they
+     * read, and the order methods an inline list orders by with the carriers they return.
+     */
     private static EmittedCodeHarness compile(String pkg, Map<String, ProjectionEmitter.Result> emitted,
-                                              String... types) {
+                                              List<OrderMethodQuery.Order> orders, String... types) {
         var compiled = new HashMap<String, TypeSpec>();
+        String util = pkg + ".util";
+        for (var unit : OrderMethodEmitter.units(orders, pkg, util)) {
+            compiled.put(unit.name().canonicalName(), unit.spec());
+        }
+        int arity = orders.stream().mapToInt(OrderMethodEmitter::arity).max().orElse(1);
+        compiled.put(util + "." + OrderedEmitter.CLASS_NAME,
+            OrderedEmitter.render(arity, ClassName.get(util, ConnectionHelperClassGenerator.CLASS_NAME)));
+        for (var spec : ConnectionHelperClassGenerator.generate(pkg, false, OptionalInt.empty())) {
+            compiled.put(util + "." + spec.name(), spec);
+        }
+        for (var spec : PageInfoClassGenerator.generate()) {
+            compiled.put(util + "." + spec.name(), spec);
+        }
+        for (var spec : OrderByResultClassGenerator.generate()) {
+            compiled.put(util + "." + spec.name(), spec);
+        }
+        compiled.put(pkg + ".schema.GraphitronContext", TypeSpec.classBuilder("GraphitronContext")
+            .addModifiers(Modifier.PUBLIC)
+            .addMethod(MethodSpec.methodBuilder("getDslContext").addModifiers(Modifier.PUBLIC)
+                .returns(DSLContext.class).addParameter(DataFetchingEnvironment.class, "env")
+                .addStatement("return null").build())
+            .build());
         for (var type : types) {
             if (!(emitted.get(type) instanceof ProjectionEmitter.Result.Emitted unit)) {
                 throw new IllegalStateException(type + " is not emitted: " + emitted.get(type));
@@ -291,6 +334,40 @@ class ProjectionEmitterExecutionTest {
             .orderBy(original.NAME.asc().nullsLast(), FILM.FILM_ID).fetch(FILM.TITLE);
         assertThat(categoryFilms(projectCategory, field("filmsByOriginalLanguage", field("title")),
             "__rk_filmsByOriginalLanguage")).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("a list nested in a list of its own type is read in its order at each level, each level's path key over its own rows")
+    void aListNestedInAListOfItsOwnType() throws Exception {
+        var original = Tables.LANGUAGE.as("original");
+        var outer = TestDatabase.dsl().select(FILM.FILM_ID, FILM.TITLE).from(FILM)
+            .join(Tables.FILM_CATEGORY).on(Tables.FILM_CATEGORY.FILM_ID.eq(FILM.FILM_ID))
+            .leftJoin(original).on(original.LANGUAGE_ID.eq(FILM.ORIGINAL_LANGUAGE_ID))
+            .where(Tables.FILM_CATEGORY.CATEGORY_ID.eq(1))
+            .orderBy(original.NAME.asc().nullsLast(), FILM.FILM_ID).fetch();
+        var expected = new LinkedHashMap<String, List<String>>();
+        var mine = Tables.FILM_CATEGORY.as("mine");
+        var theirs = Tables.FILM_CATEGORY.as("theirs");
+        for (var film : outer) {
+            expected.put(film.value2(), TestDatabase.dsl().select(FILM.TITLE).from(mine)
+                .join(theirs).on(theirs.CATEGORY_ID.eq(mine.CATEGORY_ID))
+                .join(FILM).on(FILM.FILM_ID.eq(theirs.FILM_ID))
+                .leftJoin(original).on(original.LANGUAGE_ID.eq(FILM.ORIGINAL_LANGUAGE_ID))
+                .where(mine.FILM_ID.eq(film.value1()))
+                .orderBy(original.NAME.asc().nullsLast(), FILM.FILM_ID).fetch(FILM.TITLE));
+        }
+
+        @SuppressWarnings("unchecked")
+        var fields = (List<Field<?>>) projectCategory.invoke(null, grouped(field("filmsByOriginalLanguage",
+            field("title"), field("siblingsByOriginalLanguage", field("title")))), Tables.CATEGORY, null);
+        var row = TestDatabase.dsl().select(fields).from(Tables.CATEGORY)
+            .where(Tables.CATEGORY.CATEGORY_ID.eq(1)).fetchOne();
+        var read = new LinkedHashMap<String, List<String>>();
+        for (var film : (org.jooq.Result<?>) row.get("__rk_filmsByOriginalLanguage")) {
+            read.put(film.get("title", String.class), ((org.jooq.Result<?>) film.get("__rk_siblingsByOriginalLanguage"))
+                .map(sibling -> sibling.get("title", String.class)));
+        }
+        assertThat(read).containsExactlyEntriesOf(expected);
     }
 
     /** Category 1's films, joined as the inline lists read them. */

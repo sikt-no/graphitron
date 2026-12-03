@@ -59,8 +59,9 @@ public final class ProjectionEmitter {
         /**
          * A child read inline down a path not rendered yet: one whose path is not one chain of
          * column-pair joins from the unit's row to its type's table, whose type's unit is not
-         * emitted, a list whose order reads a key that is no column of its table, or a single child
-         * looked up by a key the read does not render, a node id or an input object's field.
+         * emitted, a list with an order read against a table other than the one it lands on, or a
+         * single child looked up by a key the read does not render, a node id or an input object's
+         * field.
          */
         INLINE_CHILD,
         /**
@@ -113,6 +114,7 @@ public final class ProjectionEmitter {
     private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
     private static final ClassName ARRAY_LIST = ClassName.get(ArrayList.class);
     private static final ClassName SORT_FIELD = ClassName.get("org.jooq", "SortField");
+    private static final ClassName SORT_ORDER = ClassName.get("org.jooq", "SortOrder");
     private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
 
     /** The subpackage of the output package a type's unit lands in, where every caller calls it. */
@@ -371,8 +373,8 @@ public final class ProjectionEmitter {
 
     /**
      * A list of one table-bound type read inline down one chain of column-pair joins to that type's
-     * table, each of its orders' keys a column of that table or of the table its whole path lands on,
-     * and whose type's unit is emitted.
+     * table, each of its orders read against that table, so its method takes the table the list
+     * lands on, and whose type's unit is emitted.
      */
     private static boolean inlineList(ProjectionQuery.Arm arm, ProjectionQuery.TableKey unitTable,
                                       Map<String, ProjectionQuery.Unit> callable) {
@@ -383,11 +385,15 @@ public final class ProjectionEmitter {
         var callee = callable.get(arm.targetType());
         var landing = landing(arm, unitTable);
         if (callee == null || landing == null || !landing.equals(callee.key())) return false;
+        return orders(list).stream().allMatch(order -> order.table().equals(landing));
+    }
+
+    /** The orders {@code list} can be read in, its default first where it has one, then its choices. */
+    static List<ProjectionQuery.Order> orders(ProjectionQuery.ListRead list) {
         var orders = new ArrayList<ProjectionQuery.Order>();
         if (list.defaultOrder() != null) orders.add(list.defaultOrder());
         if (list.choice() != null) orders.addAll(list.choice().orders());
-        return orders.stream().flatMap(o -> o.keys().stream())
-            .allMatch(k -> k.column() != null && ("PATH".equals(k.kind()) || k.column().table().equals(landing)));
+        return orders;
     }
 
     /**
@@ -501,8 +507,9 @@ public final class ProjectionEmitter {
     /**
      * A list read inline as one correlated multiset: the steps joined in order, each on its column
      * pairs, the first correlated to the unit's row, selecting the listed type's unit over the
-     * table the last step lands on, in the order the client picks or else the default, named for
-     * the field's result key under its owner. Each step's alias is one nesting level deeper than the
+     * table the last step lands on, in the order the client picks or else the default, each the
+     * sort fields its order's method returns over that table, named for the field's result key under
+     * its owner. Each step's alias is one nesting level deeper than the
      * row's own ({@link TableAliasFragments}), so a list nested in a list of its own type never
      * shadows the row it is correlated to, however deep.
      */
@@ -525,10 +532,11 @@ public final class ProjectionEmitter {
             body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
             body.addStatement("$T chosen = sf.getArguments().get($S)", Object.class, choice.argument());
             body.beginControlFlow("if (chosen instanceof $T<?, ?> pick)", MAP);
-            body.addStatement("boolean desc = $S.equals(String.valueOf(pick.get($S)))", "DESC", choice.directionField());
+            body.addStatement("$T dir = $S.equals(String.valueOf(pick.get($S))) ? $T.DESC : $T.ASC", SORT_ORDER,
+                "DESC", choice.directionField(), SORT_ORDER, SORT_ORDER);
             body.beginControlFlow("switch (String.valueOf(pick.get($S)))", choice.sortField());
             for (var order : choice.orders()) {
-                body.add("case $S -> order.addAll($T.of($L));\n", order.value(), LIST, sortTerms(order, listed, true));
+                body.add("case $S -> order.addAll($L);\n", order.value(), orderCall(order, listed, "dir", outputPackage));
             }
             body.add("default -> { }\n");
             body.endControlFlow();
@@ -536,7 +544,7 @@ public final class ProjectionEmitter {
         }
         if (list.defaultOrder() != null) {
             body.beginControlFlow("if (order.isEmpty())");
-            body.addStatement("order.addAll($T.of($L))", LIST, sortTerms(list.defaultOrder(), listed, false));
+            body.addStatement("order.addAll($L)", orderCall(list.defaultOrder(), listed, null, outputPackage));
             body.endControlFlow();
         }
         var select = CodeBlock.builder().add("$T.select($T.$L($T.mergeByResultKey(entry.getValue()), $L, env)).from(x0)",
@@ -551,29 +559,17 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * A path key's column as one correlated scalar subselect from the row of {@code table}: its hops
-     * joined in order on their column pairs, each aliased after the row's own alias, the first
-     * correlated to the row, reading the column the last one lands on. Every hop is to-one, so the
-     * subselect reads at most one row.
+     * The sort fields of {@code order} over the list's table {@code table}, as its order's method returns
+     * them: in the request's direction {@code dir} where a client picks it, the method's directed
+     * overload, else in its written directions.
      */
-    private static CodeBlock pathColumn(ProjectionQuery.SortKey key, String table) {
-        var hops = key.hops();
-        if (hops.isEmpty()) {
-            throw new IllegalStateException("The PATH sort key reading " + key.column().javaName()
-                + " has a column but no hops; the store writes the column only where its whole path lands");
-        }
-        var aliases = new ArrayList<String>();
-        for (int i = 0; i < hops.size(); i++) {
-            var hop = hops.get(i);
-            aliases.add(CodeBlock.of("$T.$L.as($L.getName() + $S)", ClassName.bestGuess(hop.constantsClassName()),
-                hop.javaFieldName(), table, "_k" + i).toString());
-        }
-        var select = CodeBlock.builder().add("$T.field($T.select($L.$L).from($L)", DSL, DSL,
-            aliases.get(aliases.size() - 1), key.column().javaName(), aliases.get(0));
-        for (int i = 1; i < hops.size(); i++) {
-            select.add(".join($L).on($L)", aliases.get(i), pairs(hops.get(i).pairs(), aliases.get(i - 1), aliases.get(i)));
-        }
-        return select.add(".where($L))", pairs(hops.get(0).pairs(), table, aliases.get(0))).build();
+    private static CodeBlock orderCall(ProjectionQuery.Order order, String table, String dir, String outputPackage) {
+        var unit = OrderMethodEmitter.className(outputPackage, ClassName.bestGuess(order.constantsClassName()),
+            ClassName.bestGuess(order.tableClassName()));
+        var method = OrderMethodEmitter.methodName(order.kind(), order.choice());
+        return dir == null
+            ? CodeBlock.of("$T.$L($L).$L()", unit, method, table, OrderedEmitter.SORT_FIELDS)
+            : CodeBlock.of("$T.$L($L, $L).$L()", unit, method, table, dir, OrderedEmitter.SORT_FIELDS);
     }
 
     /**
@@ -614,32 +610,6 @@ public final class ProjectionEmitter {
         body.addStatement("fields.add($T.multiset($L).as($S + rkPath + entry.getKey()))", DSL, select.build(),
             aliasPrefix(arm.aliasOwner()));
         return body.unindent().add("}\n").build();
-    }
-
-    /**
-     * An order's keys over {@code table}, each in its own direction, nulls last where its column
-     * admits them; where {@code flips}, a client's {@code desc} turns each key from its written
-     * direction, the nulls staying last.
-     */
-    private static CodeBlock sortTerms(ProjectionQuery.Order order, String table, boolean flips) {
-        var terms = CodeBlock.builder();
-        for (int i = 0; i < order.keys().size(); i++) {
-            var key = order.keys().get(i);
-            if (i > 0) terms.add(", ");
-            var read = "PATH".equals(key.kind()) ? pathColumn(key, table)
-                : CodeBlock.of("$L.$L", table, key.column().javaName());
-            var column = key.collation() == null ? read : CodeBlock.of("$L.collate($S)", read, key.collation());
-            String nulls = key.nullable() ? ".nullsLast()" : "";
-            boolean descending = "DESC".equals(key.direction());
-            String written = descending ? "desc" : "asc";
-            if (flips) {
-                terms.add("desc ? $L.$L()$L : $L.$L()$L", column, descending ? "asc" : "desc", nulls, column,
-                    written, nulls);
-            } else {
-                terms.add("$L.$L()$L", column, written, nulls);
-            }
-        }
-        return terms.build();
     }
 
     /**

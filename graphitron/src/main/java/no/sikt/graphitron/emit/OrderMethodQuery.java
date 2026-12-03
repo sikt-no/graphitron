@@ -40,12 +40,10 @@ public final class OrderMethodQuery {
 
     /**
      * One order: its kind and name as {@code graphitron_order} keys it, the table it is read against,
-     * its written keys, the row-key columns completing it and their direction, and whether a request's
-     * {@code direction:} reverses it: a client's choice, each of whose keys a descending request turns
-     * from its written direction.
+     * its written keys, and the row-key columns completing it and their direction.
      */
     public record Order(String kind, String choice, TableRef table, List<Key> keys, List<ColumnRef> completion,
-                        String completionDirection, boolean requestDirected) {
+                        String completionDirection) {
         public Order {
             keys = List.copyOf(keys);
             completion = List.copyOf(completion);
@@ -82,25 +80,24 @@ public final class OrderMethodQuery {
         var o = GRAPHITRON_ORDER;
         var out = new ArrayList<Order>();
         store.dsl()
-            .select(o.ORDER_KIND, o.CHOICE, o.APPLICATION_DIRECTIVE,
-                table(o.READ_SOURCE_NAME, o.READ_SCHEMA, o.READ_TABLE, "rt"), keys(o), completion(o))
+            .select(o.ORDER_KIND, o.CHOICE, table(o.READ_SOURCE_NAME, o.READ_SCHEMA, o.READ_TABLE, "rt"), keys(o),
+                completion(o))
             .from(o)
             .where(o.GRAPH_NAME.eq(store.graphName()))
             .orderBy(o.READ_SOURCE_NAME, o.READ_SCHEMA, o.READ_TABLE, o.ORDER_KIND, o.CHOICE)
             .forEach(row -> {
-                var table = row.value4();
-                var stated = row.value5();
+                var table = row.value3();
+                var stated = row.value4();
                 // An order whose every key the store states whole, a column or a path landing on one.
                 boolean whole = stated.stream().allMatch(StatedKey::resolved);
                 if (!whole || table == null || stated.isEmpty()) {
                     return;
                 }
                 var written = stated.stream().map(StatedKey::key).toList();
-                var completion = row.value6();
-                boolean chosen = "order".equals(row.value3()) || "index".equals(row.value3());
+                var completion = row.value5();
                 out.add(new Order(row.value1(), row.value2(), table, written,
                     completion.stream().map(Completing::column).toList(),
-                    completion.isEmpty() ? null : completion.getLast().direction(), chosen));
+                    completion.isEmpty() ? null : completion.getLast().direction()));
             });
         return out;
     }

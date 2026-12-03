@@ -26,6 +26,9 @@ import java.util.stream.IntStream;
  * select.orderBy(order.s1(), order.s2()).seek(after.field1(), after.field2());
  * }</pre>
  *
+ * <p>A caller that only orders, a list read inline among them, takes the terms as one list instead,
+ * {@code orderBy(order.sortFields())}, and so does not name the carrier's arity.
+ *
  * <p>{@code reversed()} flips each term's direction and its stated null placement, keeping its type, so a
  * backward page is the exact reverse of the forward one. {@code after(cursor)} decodes the cursor with
  * the connection helper's {@code decodeCursor} over each term's field and narrows each position to that
@@ -41,6 +44,12 @@ public final class OrderedEmitter {
 
     /** The widest order jOOQ types a seek for. */
     public static final int MAX_ARITY = 22;
+
+    /**
+     * Every carrier's accessor of its sort fields in order as one list, for a caller that orders by
+     * them without naming the arity: {@code orderBy(FilmOrders.primaryKey(film).sortFields())}.
+     */
+    public static final String SORT_FIELDS = "sortFields";
 
     private static final ClassName SORT_FIELD = ClassName.get("org.jooq", "SortField");
     private static final ClassName FIELD = ClassName.get("org.jooq", "Field");
@@ -95,6 +104,13 @@ public final class OrderedEmitter {
             narrowed.add(CodeBlock.of("narrow(decoded[$L], s$L)", i - 1, i));
         }
         cls.addMethod(constructor.build());
+        var terms = IntStream.rangeClosed(1, arity).mapToObj(i -> CodeBlock.of("s$L", i)).toList();
+        cls.addMethod(MethodSpec.methodBuilder(SORT_FIELDS)
+            .addModifiers(Modifier.PUBLIC)
+            .returns(ParameterizedTypeName.get(LIST,
+                ParameterizedTypeName.get(SORT_FIELD, WildcardTypeName.subtypeOf(Object.class))))
+            .addStatement("return $T.of($L)", LIST, CodeBlock.join(terms, ", "))
+            .build());
         cls.addMethod(MethodSpec.methodBuilder("reversed")
             .addModifiers(Modifier.PUBLIC)
             .returns(self)

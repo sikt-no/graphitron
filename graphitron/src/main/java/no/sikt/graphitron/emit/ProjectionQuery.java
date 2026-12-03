@@ -30,10 +30,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NESTING_ABSE
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FOREIGN_NODE_ID_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ORDER;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_SORT_KEY_HOP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_COMPLETION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ORDER_INPUT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
@@ -48,7 +44,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
-import static no.sikt.graphitron.model.Tables.SQL_REFERENTIAL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.coalesce;
@@ -108,26 +103,21 @@ public final class ProjectionQuery {
     }
 
     /**
-     * One key an order sorts by, in its order's sequence: the column it reads where it reads one, null
-     * for a path that does not resolve, what it reads as the store kinds it, {@code COLUMN} or
-     * {@code PATH}, with whether its value can be null, the key's
-     * direction and its collation, null where none is written, and the hops a {@code PATH} key reads
-     * its column through, from the list's row, empty for any other.
+     * One order a list can be read in, named as {@code graphitron_order} keys it rather than by its keys:
+     * the name of the sort enum's value a client picks it by, null for the default; its kind and name,
+     * which name its method ({@link OrderMethodEmitter#methodName}); and the table it is read against,
+     * with that table's generated {@code Tables} class and table class, which name the unit holding the
+     * method ({@link OrderMethodEmitter#className(String, com.palantir.javapoet.ClassName,
+     * com.palantir.javapoet.ClassName)}).
      */
-    public record SortKey(Column column, String kind, boolean nullable, String direction, String collation,
-                          List<Step> hops) {
-        public SortKey {
-            hops = List.copyOf(hops);
-        }
-    }
-
-    /**
-     * One order a list can be read in, its keys in sequence: the default, its value null, or one a
-     * client picks by the name of its sort enum's value.
-     */
-    public record Order(String value, List<SortKey> keys) {
+    public record Order(String value, String kind, String choice, TableKey table, String constantsClassName,
+                        String tableClassName) {
         public Order {
-            keys = List.copyOf(keys);
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(choice, "choice");
+            Objects.requireNonNull(table, "table");
+            Objects.requireNonNull(constantsClassName, "constantsClassName");
+            Objects.requireNonNull(tableClassName, "tableClassName");
         }
     }
 
@@ -414,84 +404,49 @@ public final class ProjectionQuery {
     }
 
     /**
-     * Each list occurrence's orders, each order's keys in sequence followed by the row-key columns
-     * completing it, the choices by the argument picking them, and whether an argument besides that one
-     * or a {@code @condition} narrows it.
+     * Each list occurrence's orders, each named by its kind and name and the table it is read against,
+     * the choices by the argument picking them, and whether an argument besides that one or a
+     * {@code @condition} narrows it.
      */
     private static Map<String, ListRead> lists(StoreHandle store) {
         var r = GRAPHITRON_OCCURRENCE_ORDER;
-        var k = GRAPHITRON_ORDER_SORT_KEY;
-        var kc = GRAPHITRON_ORDER_SORT_KEY_COLUMN;
-        var c = SQL_COLUMN;
+        var t = SQL_TABLE;
+        var sch = SQL_SCHEMA;
         var ev = GRAPHITRON_ENUM_VALUE;
         var ao = GRAPHITRON_OCCURRENCE.as("ao");
         var ga = GRAPHITRON_ARGUMENT;
         var oi = GRAPHITRON_ORDER_INPUT;
-        var hops = hops(store);
         var bounds = new LinkedHashMap<String, Set<String>>();
-        var defaults = new LinkedHashMap<String, List<SortKey>>();
+        var defaults = new LinkedHashMap<String, Order>();
         var arguments = new LinkedHashMap<String, Choice>();
-        var picks = new LinkedHashMap<String, Map<String, List<SortKey>>>();
+        var picks = new LinkedHashMap<String, Map<String, Order>>();
         store.dsl()
             .select(r.COORDINATE, r.BOUND, r.KIND, ev.VALUE_NAME, ao.NAME, oi.SORT_FIELD_NAME,
-                oi.DIRECTION_FIELD_NAME, k.DIRECTION, k.COLLATION, kc.TABLE_SOURCE_NAME, kc.TABLE_SCHEMA,
-                kc.TABLE_NAME, c.COLUMN_NAME, c.JOOQ_NAME, c.NULLABLE, r.CHOICE, k.POSITION, k.KIND)
+                oi.DIRECTION_FIELD_NAME, r.ORDER_KIND, r.ORDER_CHOICE, r.READ_SOURCE_NAME, r.READ_SCHEMA,
+                r.READ_TABLE, sch.TABLES_CLASS_FQN, t.CLASS_FQN)
             .from(r)
-            .join(k).on(k.GRAPH_NAME.eq(r.GRAPH_NAME), k.ORDER_KIND.eq(r.ORDER_KIND), k.CHOICE.eq(r.ORDER_CHOICE), k.READ_SOURCE_NAME.eq(r.READ_SOURCE_NAME), k.READ_SCHEMA.eq(r.READ_SCHEMA), k.READ_TABLE.eq(r.READ_TABLE))
-            .leftJoin(kc).on(kc.GRAPH_NAME.eq(k.GRAPH_NAME), kc.ORDER_KIND.eq(k.ORDER_KIND), kc.CHOICE.eq(k.CHOICE), kc.READ_SOURCE_NAME.eq(k.READ_SOURCE_NAME), kc.READ_SCHEMA.eq(k.READ_SCHEMA), kc.READ_TABLE.eq(k.READ_TABLE), kc.POSITION.eq(k.POSITION))
-            .leftJoin(c).on(c.SOURCE_NAME.eq(kc.TABLE_SOURCE_NAME), c.TABLE_SCHEMA.eq(kc.TABLE_SCHEMA),
-                c.TABLE_NAME.eq(kc.TABLE_NAME), c.COLUMN_NAME.eq(kc.COLUMN_NAME))
+            .join(t).on(t.SOURCE_NAME.eq(r.READ_SOURCE_NAME), t.TABLE_SCHEMA.eq(r.READ_SCHEMA),
+                t.TABLE_NAME.eq(r.READ_TABLE))
+            .join(sch).on(sch.SOURCE_NAME.eq(t.SOURCE_NAME), sch.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
             .leftJoin(ev).on(ev.GRAPH_NAME.eq(r.GRAPH_NAME), ev.COORDINATE.eq(r.CHOICE), r.KIND.eq("CHOICE"))
             .leftJoin(ao).on(ao.GRAPH_NAME.eq(r.GRAPH_NAME), ao.COORDINATE.eq(r.ARGUMENT_COORDINATE))
             .leftJoin(ga).on(ga.GRAPH_NAME.eq(ao.GRAPH_NAME), ga.COORDINATE.eq(ao.ELEMENT_COORDINATE))
             .leftJoin(oi).on(oi.GRAPH_NAME.eq(ga.GRAPH_NAME), oi.TYPE_NAME.eq(ga.NAMED_TYPE))
-            .where(r.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(r.COORDINATE, r.BOUND, r.KIND, ev.ORDINAL, k.POSITION)
+            .where(r.GRAPH_NAME.eq(store.graphName()), sch.TABLES_CLASS_FQN.isNotNull())
+            .orderBy(r.COORDINATE, r.BOUND, r.KIND, ev.ORDINAL)
             .forEach(row -> {
                 String coordinate = row.value1();
                 bounds.computeIfAbsent(coordinate, x -> new LinkedHashSet<>()).add(row.value2());
-                var column = row.value13() == null ? null
-                    : column(row.value10(), row.value11(), row.value12(), row.value13(), row.value14());
-                var path = hops.getOrDefault(java.util.Arrays.asList(coordinate, row.value16(), row.value17()),
-                    List.of());
-                // A path's value is null where a hop reaches no row, so it sorts its nulls last whatever the
-                // column admits, as the walk's path key does.
-                var key = new SortKey(column, row.value18(), !path.isEmpty() || Boolean.TRUE.equals(row.value15()),
-                    row.value8(), row.value9(), path);
+                var order = new Order(row.value4(), row.value8(), row.value9(),
+                    new TableKey(row.value10(), row.value11(), row.value12()), row.value13(), row.value14());
                 if ("DEFAULT".equals(row.value3())) {
-                    defaults.computeIfAbsent(coordinate, x -> new ArrayList<>()).add(key);
+                    defaults.putIfAbsent(coordinate, order);
                 } else {
                     arguments.putIfAbsent(coordinate, new Choice(row.value5(), row.value6(), row.value7(),
                         List.of()));
-                    picks.computeIfAbsent(coordinate, x -> new LinkedHashMap<>())
-                        .computeIfAbsent(row.value4(), x -> new ArrayList<>()).add(key);
+                    picks.computeIfAbsent(coordinate, x -> new LinkedHashMap<>()).putIfAbsent(row.value4(), order);
                 }
             });
-
-        // The row-key columns completing an order, after its written keys: they identify the row, so
-        // none sorts its nulls apart. A choice's are keyed by its value, the default's by null.
-        var sc = GRAPHITRON_ORDER_COMPLETION;
-        var other = GRAPHITRON_OCCURRENCE_ORDER.as("other_bound");
-        var completions = new LinkedHashMap<List<String>, List<SortKey>>();
-        store.dsl()
-            .select(r.COORDINATE, ev.VALUE_NAME, sc.DIRECTION, sc.READ_SOURCE_NAME, sc.READ_SCHEMA,
-                sc.READ_TABLE, c.COLUMN_NAME, c.JOOQ_NAME)
-            .from(r)
-            .join(sc).on(sc.GRAPH_NAME.eq(r.GRAPH_NAME), sc.ORDER_KIND.eq(r.ORDER_KIND), sc.CHOICE.eq(r.ORDER_CHOICE),
-                sc.READ_SOURCE_NAME.eq(r.READ_SOURCE_NAME), sc.READ_SCHEMA.eq(r.READ_SCHEMA),
-                sc.READ_TABLE.eq(r.READ_TABLE))
-            .join(c).on(c.SOURCE_NAME.eq(sc.READ_SOURCE_NAME), c.TABLE_SCHEMA.eq(sc.READ_SCHEMA),
-                c.TABLE_NAME.eq(sc.READ_TABLE), c.COLUMN_NAME.eq(sc.COLUMN_NAME))
-            .leftJoin(ev).on(ev.GRAPH_NAME.eq(r.GRAPH_NAME), ev.COORDINATE.eq(r.CHOICE), r.KIND.eq("CHOICE"))
-            // A read over several tables appends each participant's whole primary key instead.
-            .where(r.GRAPH_NAME.eq(store.graphName()), org.jooq.impl.DSL.notExists(org.jooq.impl.DSL.selectOne()
-                .from(other).where(other.GRAPH_NAME.eq(r.GRAPH_NAME), other.COORDINATE.eq(r.COORDINATE),
-                    other.BOUND.ne(r.BOUND))))
-            .orderBy(r.COORDINATE, r.CHOICE, sc.POSITION)
-            .forEach(row -> completions.computeIfAbsent(java.util.Arrays.asList(row.value1(), row.value2()),
-                    x -> new ArrayList<>())
-                .add(new SortKey(column(row.value4(), row.value5(), row.value6(), row.value7(), row.value8()),
-                    "COLUMN", false, row.value3(), null, List.of())));
 
         // An argument besides the one picking the order, or a @condition at the occurrence, narrows it.
         var o = GRAPHITRON_OCCURRENCE;
@@ -508,19 +463,11 @@ public final class ProjectionQuery {
 
         var lists = new LinkedHashMap<String, ListRead>();
         bounds.forEach((coordinate, bound) -> {
-            var defaultKeys = defaults.get(coordinate);
             var argument = arguments.get(coordinate);
-            Choice choice = null;
-            if (argument != null) {
-                var orders = new ArrayList<Order>();
-                picks.get(coordinate).forEach((value, keys) -> orders.add(new Order(value,
-                    completed(keys, completions.get(java.util.Arrays.asList(coordinate, value))))));
-                choice = new Choice(argument.argument(), argument.sortField(), argument.directionField(), orders);
-            }
-            lists.put(coordinate, new ListRead(List.copyOf(bound),
-                defaultKeys == null ? null
-                    : new Order(null, completed(defaultKeys, completions.get(java.util.Arrays.asList(coordinate, null)))),
-                choice, narrowed.contains(coordinate)));
+            Choice choice = argument == null ? null : new Choice(argument.argument(), argument.sortField(),
+                argument.directionField(), List.copyOf(picks.get(coordinate).values()));
+            lists.put(coordinate, new ListRead(List.copyOf(bound), defaults.get(coordinate), choice,
+                narrowed.contains(coordinate)));
         });
         return lists;
     }
@@ -616,67 +563,6 @@ public final class ProjectionQuery {
                 narrowed.contains(coordinate)));
         }
         return singles;
-    }
-
-    /**
-     * Each path sort key's hops, by its occurrence, order and position, in hop order: the table each
-     * reaches and the column pairs it joins on, from the side it leaves to the side it reaches.
-     */
-    private static Map<List<Object>, List<Step>> hops(StoreHandle store) {
-        var h = GRAPHITRON_ORDER_SORT_KEY_HOP;
-        var od = GRAPHITRON_OCCURRENCE_ORDER;
-        var t = SQL_TABLE;
-        var sch = SQL_SCHEMA;
-        var rcc = SQL_REFERENTIAL_CONSTRAINT_COLUMN;
-        var hc = SQL_CONSTRAINT_COLUMN.as("hc");
-        var rfc = SQL_CONSTRAINT_COLUMN.as("rfc");
-        var hcol = SQL_COLUMN.as("hcol");
-        var rcol = SQL_COLUMN.as("rcol");
-        // The key's columns in its order, the holding table's beside the referenced one's.
-        var pairs = multiset(select(hcol.JOOQ_NAME, rcol.JOOQ_NAME, hcol.BINDING_TYPE, rcol.BINDING_TYPE)
-            .from(rcc)
-            .join(hc).on(hc.SOURCE_NAME.eq(rcc.SOURCE_NAME), hc.TABLE_SCHEMA.eq(rcc.TABLE_SCHEMA),
-                hc.TABLE_NAME.eq(rcc.TABLE_NAME), hc.CONSTRAINT_NAME.eq(rcc.CONSTRAINT_NAME), hc.POSITION.eq(rcc.POSITION))
-            .join(rfc).on(rfc.SOURCE_NAME.eq(rcc.REFERENCED_SOURCE_NAME), rfc.TABLE_SCHEMA.eq(rcc.REFERENCED_SCHEMA),
-                rfc.TABLE_NAME.eq(rcc.REFERENCED_TABLE), rfc.CONSTRAINT_NAME.eq(rcc.REFERENCED_CONSTRAINT_NAME),
-                rfc.POSITION.eq(rcc.REFERENCED_POSITION))
-            .join(hcol).on(hcol.SOURCE_NAME.eq(hc.SOURCE_NAME), hcol.TABLE_SCHEMA.eq(hc.TABLE_SCHEMA),
-                hcol.TABLE_NAME.eq(hc.TABLE_NAME), hcol.COLUMN_NAME.eq(hc.COLUMN_NAME))
-            .join(rcol).on(rcol.SOURCE_NAME.eq(rfc.SOURCE_NAME), rcol.TABLE_SCHEMA.eq(rfc.TABLE_SCHEMA),
-                rcol.TABLE_NAME.eq(rfc.TABLE_NAME), rcol.COLUMN_NAME.eq(rfc.COLUMN_NAME))
-            .where(rcc.SOURCE_NAME.eq(h.CONSTRAINT_SOURCE_NAME), rcc.TABLE_SCHEMA.eq(h.CONSTRAINT_SCHEMA),
-                rcc.TABLE_NAME.eq(h.CONSTRAINT_TABLE), rcc.CONSTRAINT_NAME.eq(h.CONSTRAINT_NAME))
-            .orderBy(rcc.POSITION));
-        var hops = new LinkedHashMap<List<Object>, List<Step>>();
-        store.dsl()
-            .select(od.COORDINATE, h.CHOICE, h.POSITION, h.HOP, h.DIRECTION, h.FROM_SOURCE_NAME, h.FROM_SCHEMA,
-                h.FROM_TABLE, h.TO_SOURCE_NAME, h.TO_SCHEMA, h.TO_TABLE, sch.TABLES_CLASS_FQN, t.JOOQ_NAME, pairs)
-            .from(h)
-            // The occurrences reading the order the hop belongs to.
-            .join(od).on(od.GRAPH_NAME.eq(h.GRAPH_NAME), od.ORDER_KIND.eq(h.ORDER_KIND), od.ORDER_CHOICE.eq(h.CHOICE), od.READ_SOURCE_NAME.eq(h.READ_SOURCE_NAME), od.READ_SCHEMA.eq(h.READ_SCHEMA), od.READ_TABLE.eq(h.READ_TABLE))
-            .join(t).on(t.SOURCE_NAME.eq(h.TO_SOURCE_NAME), t.TABLE_SCHEMA.eq(h.TO_SCHEMA), t.TABLE_NAME.eq(h.TO_TABLE))
-            .join(sch).on(sch.SOURCE_NAME.eq(t.SOURCE_NAME), sch.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
-            .where(h.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(od.COORDINATE, h.CHOICE, h.POSITION, h.HOP)
-            .forEach(row -> {
-                boolean forward = "FORWARD".equals(row.value5());
-                var joined = row.value14().map(pair -> forward
-                    ? new Pair(pair.value1(), pair.value2(), pair.value3(), pair.value4())
-                    : new Pair(pair.value2(), pair.value1(), pair.value4(), pair.value3()));
-                hops.computeIfAbsent(java.util.Arrays.asList(row.value1(), row.value2(), row.value3()),
-                        x -> new ArrayList<>())
-                    .add(new Step(row.value4(), new TableKey(row.value6(), row.value7(), row.value8()),
-                        new TableKey(row.value9(), row.value10(), row.value11()), row.value12(), row.value13(), joined));
-            });
-        return hops;
-    }
-
-    /** An order's written keys followed by the row-key columns completing it, where any do. */
-    private static List<SortKey> completed(List<SortKey> written, List<SortKey> completion) {
-        if (completion == null) return written;
-        var keys = new ArrayList<>(written);
-        keys.addAll(completion);
-        return keys;
     }
 
     /** The occurrence's join path steps in path order, each with the column pairs it joins on. */

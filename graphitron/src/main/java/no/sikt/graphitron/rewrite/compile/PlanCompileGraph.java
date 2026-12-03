@@ -648,6 +648,11 @@ public final class PlanCompileGraph {
                     declared(unit, require(GlobalUnitKind.TABLE_ALIASES));
                     declared(unit, require(GlobalUnitKind.COLUMN_VALUES));
                     flip.calls(type).forEach(callee -> precise(unit, units.typeClass(callee)));
+                    // A list it reads inline orders by its order's method, over the carrier it returns.
+                    for (var order : flip.orders(type)) {
+                        precise(unit, units.orders(order.constantsClassName(), order.tableClassName()));
+                        precise(unit, units.ordered());
+                    }
                 }
                 // A nesting fetcher the store emits reads its absence under the constant its unit declares.
                 for (var nesting : flip.nestings()) {

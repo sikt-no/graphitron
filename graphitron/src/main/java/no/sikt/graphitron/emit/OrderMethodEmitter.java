@@ -41,9 +41,10 @@ import java.util.List;
  * }
  * }</pre>
  *
- * <p>A client's choice also takes the request's direction as a {@code SortOrder}: a descending request
- * turns every key from its written direction, a key written {@code DESC} then ascending, and any other
- * keeps them; every order has the overload without one, in its written directions. The
+ * <p>Every order also has an overload taking the request's direction as a {@code SortOrder}: a
+ * descending request turns every key from its written direction, a key written {@code DESC} then
+ * ascending, and any other keeps them; the overload without one sorts in the written directions. A
+ * caller holding a client's choice calls the first, one reading an order no client picks the second. The
  * method is typed on the generated table class, so a call on another table does not compile. A key
  * that may be {@code NULL} sorts its {@code NULL} rows last either way. A key read down a path is one
  * correlated scalar subquery over its hops, each hop's table aliased after the table passed in.
@@ -69,10 +70,19 @@ public final class OrderMethodEmitter {
      * {@code multischema_a.event} and {@code multischema_b.event}, land in units of their own.
      */
     public static ClassName className(String outputPackage, TableRef table) {
-        String schemaPackage = CatalogRefs.constantsClass(table).packageName();
+        return className(outputPackage, CatalogRefs.constantsClass(table), CatalogRefs.tableClass(table));
+    }
+
+    /**
+     * The unit holding the orders of the table whose generated {@code Tables} class is
+     * {@code constantsClass} and table class {@code tableClass}, as {@link #className(String, TableRef)}
+     * names it, for a caller that holds the two classes rather than the table.
+     */
+    public static ClassName className(String outputPackage, ClassName constantsClass, ClassName tableClass) {
+        String schemaPackage = constantsClass.packageName();
         String schema = schemaPackage.substring(schemaPackage.lastIndexOf('.') + 1);
         String pkg = outputPackage + "." + PACKAGE + (schema.isEmpty() ? "" : "." + schema);
-        return ClassName.get(pkg, CatalogRefs.tableClass(table).simpleName() + "Orders");
+        return ClassName.get(pkg, tableClass.simpleName() + "Orders");
     }
 
     /**
@@ -137,9 +147,7 @@ public final class OrderMethodEmitter {
                 .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
                 .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build()));
             cls.addMethod(method(order, utilPackage, false));
-            if (order.requestDirected()) {
-                cls.addMethod(method(order, utilPackage, true));
-            }
+            cls.addMethod(method(order, utilPackage, true));
         }
         var units = new ArrayList<Unit>();
         byTable.forEach((unit, cls) -> units.add(new Unit(tables.get(unit), unit, cls.build())));

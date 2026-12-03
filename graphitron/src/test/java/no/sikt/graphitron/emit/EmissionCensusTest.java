@@ -276,7 +276,8 @@ class EmissionCensusTest {
     /**
      * Which of the example's table-bound types the store renders a projection unit for, and why
      * each of the rest is not yet, by the occurrences that keep it back. Every unit emitted
-     * compiles beside the selection adapters it reads its fields through.
+     * compiles beside the selection adapters it reads its fields through and the order methods its
+     * inline lists are ordered by.
      */
     @Test
     void theCensusOfTheExampleSchemasProjectionUnits() {
@@ -302,6 +303,34 @@ class EmissionCensusTest {
         for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.TableAliasesClassGenerator.generate("census")) {
             units.put("census.util." + spec.name(), spec);
         }
+        // A list read inline orders by its order's method, over the carrier it returns, which decodes a
+        // cursor through the connection helper.
+        for (var unit : OrderMethodEmitter.units(orders, "census", "census.util")) {
+            units.put(unit.name().canonicalName(), unit.spec());
+        }
+        units.put("census.util." + OrderedEmitter.CLASS_NAME, OrderedEmitter.render(
+            orders.stream().mapToInt(OrderMethodEmitter::arity).max().orElseThrow(),
+            ClassName.get("census.util", no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator.CLASS_NAME)));
+        for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator.generate("census",
+                false, java.util.OptionalInt.empty())) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator.generate()) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        for (TypeSpec spec : ColumnValuesClassGenerator.generate()) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        for (TypeSpec spec : no.sikt.graphitron.rewrite.generators.util.OrderByResultClassGenerator.generate()) {
+            units.put("census.util." + spec.name(), spec);
+        }
+        units.put("census.schema.GraphitronContext", TypeSpec.classBuilder("GraphitronContext")
+            .addModifiers(Modifier.PUBLIC)
+            .addMethod(com.palantir.javapoet.MethodSpec.methodBuilder("getDslContext").addModifiers(Modifier.PUBLIC)
+                .returns(org.jooq.DSLContext.class)
+                .addParameter(ClassName.get("graphql.schema", "DataFetchingEnvironment"), "env")
+                .addStatement("return null").build())
+            .build());
         EmittedCodeHarness.compileStrictly(units).close();
         java.util.Collections.sort(emitted);
         refused.values().forEach(java.util.Collections::sort);

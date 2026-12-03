@@ -60,18 +60,22 @@ public final class ProjectionFlip {
         }
     }
 
-    private static final ProjectionFlip NONE = new ProjectionFlip(Map.of(), Map.of(), Map.of(), List.of(), Map.of());
+    private static final ProjectionFlip NONE = new ProjectionFlip(Map.of(), Map.of(), Map.of(), Map.of(), List.of(),
+        Map.of());
 
     private final Map<String, TypeSpec> units;
     private final Map<String, List<String>> calls;
+    private final Map<String, List<ProjectionQuery.Order>> orders;
     private final Map<String, Nesting> nestings;
     private final List<String> nestingTypes;
     private final Map<String, Reason> held;
 
-    private ProjectionFlip(Map<String, TypeSpec> units, Map<String, List<String>> calls, Map<String, Nesting> nestings,
+    private ProjectionFlip(Map<String, TypeSpec> units, Map<String, List<String>> calls,
+                           Map<String, List<ProjectionQuery.Order>> orders, Map<String, Nesting> nestings,
                            List<String> nestingTypes, Map<String, Reason> held) {
         this.units = units;
         this.calls = calls;
+        this.orders = orders;
         this.nestings = nestings;
         this.nestingTypes = nestingTypes;
         this.held = held;
@@ -128,10 +132,12 @@ public final class ProjectionFlip {
 
         var emitted = new LinkedHashMap<String, TypeSpec>();
         var calls = new LinkedHashMap<String, List<String>>();
+        var orders = new LinkedHashMap<String, List<ProjectionQuery.Order>>();
         var nestings = new LinkedHashMap<String, Nesting>();
         for (String type : flipped) {
             emitted.put(type, ((ProjectionEmitter.Result.Emitted) results.get(type)).unit());
             calls.put(type, callees(units.get(type)));
+            orders.put(type, orderMethods(units.get(type)));
             for (var arm : units.get(type).arms()) {
                 if (arm.nesting()) {
                     nestings.put(arm.coordinate(), new Nesting(arm.coordinate(), type, arm.chain(), arm.absence() != null));
@@ -153,7 +159,7 @@ public final class ProjectionFlip {
             }
         });
         return new ProjectionFlip(java.util.Collections.unmodifiableMap(emitted),
-            java.util.Collections.unmodifiableMap(calls),
+            java.util.Collections.unmodifiableMap(calls), java.util.Collections.unmodifiableMap(orders),
             java.util.Collections.unmodifiableMap(nestings), List.copyOf(nestingTypes),
             java.util.Collections.unmodifiableMap(held));
     }
@@ -166,6 +172,11 @@ public final class ProjectionFlip {
     /** The types whose units a flipped {@code type}'s unit calls, each a child it reads inline. */
     public List<String> calls(String type) {
         return calls.getOrDefault(type, List.of());
+    }
+
+    /** The orders whose methods a flipped {@code type}'s unit calls, each of a list it reads inline. */
+    public List<ProjectionQuery.Order> orders(String type) {
+        return orders.getOrDefault(type, List.of());
     }
 
     /** Whether the store emits {@code type}'s unit in place of the walk's. */
@@ -224,6 +235,17 @@ public final class ProjectionFlip {
             if (inline(arm)) callees.add(arm.targetType());
         });
         return List.copyOf(callees);
+    }
+
+    /** The orders of the lists {@code unit} reads inline, each once. */
+    private static List<ProjectionQuery.Order> orderMethods(ProjectionQuery.Unit unit) {
+        var orders = new LinkedHashSet<ProjectionQuery.Order>();
+        walk(unit.arms(), arm -> {
+            if (inline(arm) && arm.listDepth() > 0 && arm.list() != null) {
+                orders.addAll(ProjectionEmitter.orders(arm.list()));
+            }
+        });
+        return List.copyOf(orders);
     }
 
     /**

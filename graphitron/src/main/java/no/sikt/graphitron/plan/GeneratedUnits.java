@@ -330,6 +330,17 @@ public final class GeneratedUnits {
         return new UnitRef(name.packageName(), name.simpleName());
     }
 
+    /**
+     * The same unit as {@link #orders(no.sikt.graphitron.model.jooq.TableRef)}, for the table whose
+     * generated {@code Tables} class and table class are named.
+     */
+    public UnitRef orders(String constantsClassName, String tableClassName) {
+        var name = no.sikt.graphitron.emit.OrderMethodEmitter.className(outputPackage,
+            com.palantir.javapoet.ClassName.bestGuess(constantsClassName),
+            com.palantir.javapoet.ClassName.bestGuess(tableClassName));
+        return new UnitRef(name.packageName(), name.simpleName());
+    }
+
     /** {@code <pkg>.util.Ordered}: the carriers an order method returns its sort fields in. */
     public UnitRef ordered() {
         return unit(SUB_UTIL, no.sikt.graphitron.emit.OrderedEmitter.CLASS_NAME);
