@@ -19,10 +19,11 @@ import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import no.sikt.graphitron.model.read.SourceStamp;
 import no.sikt.graphitron.model.schema.federation.FederationSpec;
-import no.sikt.graphitron.model.sink.BindBatch;
+import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.sink.Progress;
 import org.jooq.DSLContext;
-import org.jooq.Rows;
+import org.jooq.Field;
+import org.jooq.Table;
 
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -40,8 +41,6 @@ import static no.sikt.graphitron.model.Tables.FEDERATION_VERSION_IMPORT;
 import static no.sikt.graphitron.model.Tables.FEDERATION_WRITTEN_VERSION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.val;
 
 /**
  * The federation gatherer: the specification versions federation-jvm supports, what each brings
@@ -51,8 +50,8 @@ import static org.jooq.impl.DSL.val;
  * <p>The library is the source, named by its group and artifact and stamped by the jar its classes
  * were loaded from. The jar carries no Maven metadata to name its release by, so its content is its
  * identity: a stamp the store already holds is not read again, and a changed one is read whole,
- * marking every row it writes and sweeping the library's rows it did not. Where the classes come from no jar the stamp is null, which reads as
- * changed, on {@code store_source}'s terms.
+ * staged and merged, the library's rows it no longer states pruned. Where the classes come from no
+ * jar the stamp is null, which reads as changed, on {@code store_source}'s terms.
  *
  * <p>Beside them, the version graphitron writes when it adds a link of its own, from
  * {@link FederationSpec#URL}: graphitron's choice rather than the library's, recorded under the
@@ -109,7 +108,7 @@ public final class FederationCapture {
             .execute();
 
         if (stamp == null || !stamp.equals(held)) {
-            read(dsl, stamp, readAt);
+            read(dsl, stamp);
         }
         // Every reading checks it, the library unchanged or not: a graphitron upgrade can change the
         // version it writes without the library changing at all. Written only where it differs, the
@@ -129,130 +128,89 @@ public final class FederationCapture {
     }
 
     /**
-     * Reads the library whole, marking every row it writes and sweeping the library's rows it did
-     * not, and stamps it once the new rows are in. Each relation is written through one statement.
+     * Reads the library whole, stages every row it states, prunes the library's rows the stage lacks,
+     * leaf to root, and merges the stage in, root to leaf, a row written only where it changed; then
+     * stamps it once the new rows are in. A version or definition the library dropped takes its rows
+     * with it by cascade, and the children's own prunes take what a surviving definition stopped
+     * declaring.
      */
-    private static void read(DSLContext dsl, String stamp, LocalDateTime readAt) {
+    private static void read(DSLContext dsl, String stamp) {
         var s = STORE_SOURCE;
         var versions = Library.VERSIONS;
         var definitions = versions.stream()
             .flatMap(version -> version.definitions().stream()
                 .map(definition -> new Placed<>(version.version(), definition, definition)))
             .toList();
-        writeVersions(dsl, versions, readAt);
-        writeDefinitions(dsl, definitions, readAt);
-        writeArguments(dsl, definitions.stream()
-            .flatMap(d -> d.item().arguments().stream()
-                .map(argument -> new Placed<>(d.version(), d.definition(), argument)))
-            .toList(), readAt);
-        writeImports(dsl, definitions.stream().filter(d -> d.item().importable()).toList(), readAt);
-        sweep(dsl, readAt);
+        fill(dsl, VERSION, versions.stream()
+            .map(version -> new Object[] {SOURCE_NAME, version.version()}).toList());
+        fill(dsl, DEFINITION, definitions.stream()
+            .map(p -> new Object[] {SOURCE_NAME, p.version(), p.item().name(), p.item().kind(),
+                p.item().unimportedName(), p.item().repeatable(), p.item().description()})
+            .toList());
+        fill(dsl, ARGUMENT, definitions.stream()
+            .flatMap(p -> p.item().arguments().stream()
+                .map(argument -> new Object[] {SOURCE_NAME, p.version(), p.definition().name(),
+                    argument.name(), argument.ordinal(), argument.typeSdl(), argument.namedType(),
+                    argument.nonNull(), argument.isList(), argument.itemNonNull(),
+                    argument.defaultValueSdl(), argument.description()}))
+            .toList());
+        fill(dsl, IMPORT, definitions.stream().filter(p -> p.item().importable())
+            .map(p -> new Object[] {SOURCE_NAME, p.version(), p.item().name()}).toList());
+        for (Level level : LEVELS.reversed()) {
+            RuleText.prune(dsl, level.target(), level.key(),
+                level.target().field(FEDERATION_VERSION.SOURCE_NAME.getName(), String.class).eq(SOURCE_NAME));
+        }
+        for (Level level : LEVELS) {
+            RuleText.merge(dsl, level.target(), level.key(), level.key(), level.columns());
+        }
         dsl.update(s)
             .set(s.STAMP, stamp)
             .where(s.SOURCE_NAME.eq(SOURCE_NAME))
             .execute();
     }
 
-    private static void writeVersions(DSLContext dsl, List<Version> versions, LocalDateTime readAt) {
-        var v = FEDERATION_VERSION;
-        var rows = versions.stream().collect(Rows.toRowList(
-            version -> val(SOURCE_NAME, v.SOURCE_NAME),
-            version -> val(version.version(), v.VERSION),
-            version -> val(readAt, v.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(v, v.SOURCE_NAME, v.VERSION, v.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(v.TOUCHED_AT, excluded(v.TOUCHED_AT)));
-    }
-
-    private static void writeDefinitions(DSLContext dsl, List<Placed<Definition>> definitions,
-                                         LocalDateTime readAt) {
-        var d = FEDERATION_VERSION_DEFINITION;
-        var rows = definitions.stream().collect(Rows.toRowList(
-            p -> val(SOURCE_NAME, d.SOURCE_NAME),
-            p -> val(p.version(), d.VERSION),
-            p -> val(p.item().name(), d.NAME),
-            p -> val(p.item().kind(), d.KIND),
-            p -> val(p.item().unimportedName(), d.UNIMPORTED_NAME),
-            p -> val(p.item().repeatable(), d.REPEATABLE),
-            p -> val(p.item().description(), d.DESCRIPTION),
-            p -> val(readAt, d.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(d, d.SOURCE_NAME, d.VERSION, d.NAME, d.KIND, d.UNIMPORTED_NAME,
-                    d.REPEATABLE, d.DESCRIPTION, d.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(d.KIND, excluded(d.KIND))
-                .set(d.UNIMPORTED_NAME, excluded(d.UNIMPORTED_NAME))
-                .set(d.REPEATABLE, excluded(d.REPEATABLE))
-                .set(d.DESCRIPTION, excluded(d.DESCRIPTION))
-                .set(d.TOUCHED_AT, excluded(d.TOUCHED_AT)));
-    }
-
-    private static void writeArguments(DSLContext dsl, List<Placed<Argument>> arguments,
-                                       LocalDateTime readAt) {
-        var a = FEDERATION_VERSION_DIRECTIVE_ARGUMENT;
-        var rows = arguments.stream().collect(Rows.toRowList(
-            p -> val(SOURCE_NAME, a.SOURCE_NAME),
-            p -> val(p.version(), a.VERSION),
-            p -> val(p.definition().name(), a.NAME),
-            p -> val(p.item().name(), a.ARGUMENT_NAME),
-            p -> val(p.item().ordinal(), a.ORDINAL),
-            p -> val(p.item().typeSdl(), a.TYPE_SDL),
-            p -> val(p.item().namedType(), a.NAMED_TYPE),
-            p -> val(p.item().nonNull(), a.NON_NULL),
-            p -> val(p.item().isList(), a.IS_LIST),
-            p -> val(p.item().itemNonNull(), a.ITEM_NON_NULL),
-            p -> val(p.item().defaultValueSdl(), a.DEFAULT_VALUE_SDL),
-            p -> val(p.item().description(), a.DESCRIPTION),
-            p -> val(readAt, a.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(a, a.SOURCE_NAME, a.VERSION, a.NAME, a.ARGUMENT_NAME, a.ORDINAL,
-                    a.TYPE_SDL, a.NAMED_TYPE, a.NON_NULL, a.IS_LIST, a.ITEM_NON_NULL,
-                    a.DEFAULT_VALUE_SDL, a.DESCRIPTION, a.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(a.ORDINAL, excluded(a.ORDINAL))
-                .set(a.TYPE_SDL, excluded(a.TYPE_SDL))
-                .set(a.NAMED_TYPE, excluded(a.NAMED_TYPE))
-                .set(a.NON_NULL, excluded(a.NON_NULL))
-                .set(a.IS_LIST, excluded(a.IS_LIST))
-                .set(a.ITEM_NON_NULL, excluded(a.ITEM_NON_NULL))
-                .set(a.DEFAULT_VALUE_SDL, excluded(a.DEFAULT_VALUE_SDL))
-                .set(a.DESCRIPTION, excluded(a.DESCRIPTION))
-                .set(a.TOUCHED_AT, excluded(a.TOUCHED_AT)));
-    }
-
-    private static void writeImports(DSLContext dsl, List<Placed<Definition>> importable,
-                                     LocalDateTime readAt) {
-        var i = FEDERATION_VERSION_IMPORT;
-        var rows = importable.stream().collect(Rows.toRowList(
-            p -> val(SOURCE_NAME, i.SOURCE_NAME),
-            p -> val(p.version(), i.VERSION),
-            p -> val(p.item().name(), i.NAME),
-            p -> val(readAt, i.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(i, i.SOURCE_NAME, i.VERSION, i.NAME, i.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(i.TOUCHED_AT, excluded(i.TOUCHED_AT)));
-    }
-
     /**
-     * Deletes the library's rows this reading did not write, parents first: a version or definition
-     * the library dropped takes its rows with it by cascade, and the children's own sweeps take what
-     * a surviving definition stopped declaring.
+     * One relation this gatherer writes, and the columns it stages, every column the relation has.
+     * Its identity is its key: no dependent's foreign key holds a column outside it.
      */
-    private static void sweep(DSLContext dsl, LocalDateTime readAt) {
-        var v = FEDERATION_VERSION;
-        dsl.deleteFrom(v).where(v.SOURCE_NAME.eq(SOURCE_NAME)).and(v.TOUCHED_AT.ne(readAt)).execute();
-        var d = FEDERATION_VERSION_DEFINITION;
-        dsl.deleteFrom(d).where(d.SOURCE_NAME.eq(SOURCE_NAME)).and(d.TOUCHED_AT.ne(readAt)).execute();
-        var a = FEDERATION_VERSION_DIRECTIVE_ARGUMENT;
-        dsl.deleteFrom(a).where(a.SOURCE_NAME.eq(SOURCE_NAME)).and(a.TOUCHED_AT.ne(readAt)).execute();
-        var i = FEDERATION_VERSION_IMPORT;
-        dsl.deleteFrom(i).where(i.SOURCE_NAME.eq(SOURCE_NAME)).and(i.TOUCHED_AT.ne(readAt)).execute();
+    private record Level(Table<?> target, List<Field<?>> columns) {
+
+        Level(Table<?> target, Field<?>... columns) {
+            this(target, List.of(columns));
+        }
+
+        List<Field<?>> key() {
+            return List.copyOf(target.getPrimaryKey().getFields());
+        }
+    }
+
+    private static final Level VERSION = new Level(FEDERATION_VERSION,
+        FEDERATION_VERSION.SOURCE_NAME, FEDERATION_VERSION.VERSION);
+
+    private static final Level DEFINITION = new Level(FEDERATION_VERSION_DEFINITION,
+        FEDERATION_VERSION_DEFINITION.SOURCE_NAME, FEDERATION_VERSION_DEFINITION.VERSION,
+        FEDERATION_VERSION_DEFINITION.NAME, FEDERATION_VERSION_DEFINITION.KIND,
+        FEDERATION_VERSION_DEFINITION.UNIMPORTED_NAME, FEDERATION_VERSION_DEFINITION.REPEATABLE,
+        FEDERATION_VERSION_DEFINITION.DESCRIPTION);
+
+    private static final Level ARGUMENT = new Level(FEDERATION_VERSION_DIRECTIVE_ARGUMENT,
+        FEDERATION_VERSION_DIRECTIVE_ARGUMENT.SOURCE_NAME, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.VERSION,
+        FEDERATION_VERSION_DIRECTIVE_ARGUMENT.NAME, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.ARGUMENT_NAME,
+        FEDERATION_VERSION_DIRECTIVE_ARGUMENT.ORDINAL, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.TYPE_SDL,
+        FEDERATION_VERSION_DIRECTIVE_ARGUMENT.NAMED_TYPE, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.NON_NULL,
+        FEDERATION_VERSION_DIRECTIVE_ARGUMENT.IS_LIST, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.ITEM_NON_NULL,
+        FEDERATION_VERSION_DIRECTIVE_ARGUMENT.DEFAULT_VALUE_SDL,
+        FEDERATION_VERSION_DIRECTIVE_ARGUMENT.DESCRIPTION);
+
+    private static final Level IMPORT = new Level(FEDERATION_VERSION_IMPORT,
+        FEDERATION_VERSION_IMPORT.SOURCE_NAME, FEDERATION_VERSION_IMPORT.VERSION,
+        FEDERATION_VERSION_IMPORT.NAME);
+
+    /** Every relation this gatherer stages, parents first: the order the merge takes and the prune takes reversed. */
+    private static final List<Level> LEVELS = List.of(VERSION, DEFINITION, ARGUMENT, IMPORT);
+
+    private static void fill(DSLContext dsl, Level level, List<Object[]> rows) {
+        RuleText.fill(dsl, level.target(), level.key(), level.columns(), rows);
     }
 
     /** Something read under one version and one definition: the definition itself or a part of it. */
