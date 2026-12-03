@@ -15734,6 +15734,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'The sort field of an @orderBy argument''s input type has a default value, a second default beside the list''s own, which the client reaches by naming no choice: remove the default, and state the order the list falls back on with @defaultOrder.'),
   ('ORDER_DEFAULTS_DISAGREE', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_DEFAULTS_DISAGREE',
    'A @defaultOrder sits on a field whose @orderBy argument has a default value of its own, so two orders each claim to be the one read when the client gives none: keep one, the @defaultOrder with no default on the argument, or the argument''s default with no @defaultOrder.'),
+  ('ORDER_ARGUMENT_REPEATED', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_ARGUMENT_REPEATED',
+   'A field writes @orderBy on two arguments, and a field takes at most one, so two choices a client gives would each claim to be the order the list is read in: keep one @orderBy argument, and declare an order combining both as its own value of the sort enum.'),
   ('ORDER_CHOICE_ON_INLINE_LIST', 'error', 'UNSUPPORTED', 'GRAPHITRON_ORDER_CHOICE_ON_INLINE_LIST',
    'An @orderBy argument sits on a list read inside its parent''s query, and graphitron does not yet apply a client''s choice of order there, so the choice would be accepted and dropped: read the list in a query of its own with @splitQuery, or order it with @defaultOrder.'),
   ('LIST_ORDER_UNDETERMINED', 'error', 'GRAPHITRON', 'GRAPHITRON_LIST_ORDER_UNDETERMINED',

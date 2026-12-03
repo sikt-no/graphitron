@@ -1,0 +1,3 @@
+Reported at the second xref:directives/orderBy.adoc[`@orderBy`] argument of a field, and at each one after it, `films(order: FilmOrderBy @orderBy, sort: FilmOrderBy @orderBy)`; the field's first `@orderBy` argument is named in the detail. A field takes at most one: its choice set is the field's, and two arguments would each say which choice the client picked.
+
+*Next step.* Keep one `@orderBy` argument. Where the client should be able to sort by both, declare the combination as its own value of the sort enum, whose xref:directives/order.adoc[`@order`] lists all its keys.

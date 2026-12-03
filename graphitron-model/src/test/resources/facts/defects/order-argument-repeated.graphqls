@@ -1,0 +1,30 @@
+# A field writing @orderBy on two arguments is refused at the second @orderBy,
+# ORDER_ARGUMENT_REPEATED, the first argument in the detail: a field takes at most one, since two
+# choices a client gives would each claim to be the order the list is read in. The near miss draws
+# nothing: Query.filmsOnce, one @orderBy argument beside an argument without it.
+
+type Film @table(name: "film") {
+    title: String
+}
+
+enum FilmSort {
+    TITLE @order(fields: [{name: "title"}])
+}
+
+input FilmOrderBy {
+    field:     FilmSort!
+    direction: SortDirection
+}
+
+type Query {
+    filmsTwice(
+        order: FilmOrderBy @orderBy,
+        sort: FilmOrderBy @orderBy
+    ): [Film!]!
+    filmsOnce(order: FilmOrderBy @orderBy, title: String): [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
+  source_line, code,                    detail
+  22,          ORDER_ARGUMENT_REPEATED, Query.filmsTwice(order:)
+  """)

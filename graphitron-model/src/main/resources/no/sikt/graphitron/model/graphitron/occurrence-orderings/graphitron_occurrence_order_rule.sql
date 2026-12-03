@@ -2,7 +2,8 @@
 -- The orders a table-bound list or connection can be read in, at its occurrence and each table its
 -- binding reads: the default, a @defaultOrder written on the field or, where none is, the table's
 -- primary key; and each choice a client may make through an @orderBy argument, one per value of the
--- argument's sort enum carrying @order or the deprecated @index. The surface is the one the decode
+-- argument's sort enum carrying @order or the deprecated @index. Only a field's first @orderBy
+-- argument states choices: a second is refused, ORDER_ARGUMENT_REPEATED. The surface is the one the decode
 -- read, where exactly one is written; an application writing none or several states no order. A
 -- routine writing a plural identifying mutation answers its function's rows, which have no order of
 -- their own: its default is the one written, its names resolved on the function's result by the
@@ -81,7 +82,17 @@ SELECT written.graph_name, written.coordinate, written.bound, written.choice, wr
                 WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
        AND EXISTS (SELECT 1 FROM graphitron_directive_application ob
                     WHERE ob.graph_name = ga.graph_name AND ob.coordinate = ga.coordinate
-                      AND ob.directive_name = 'orderBy')
+                      AND ob.directive_name = 'orderBy'
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_argument ea
+                                        JOIN graphitron_directive_application eb
+                                          ON eb.graph_name = ea.graph_name AND eb.coordinate = ea.coordinate
+                                         AND eb.directive_name = 'orderBy'
+                                       WHERE ea.graph_name = ga.graph_name AND ea.type_name = ga.type_name
+                                         AND ea.field_name = ga.field_name AND ea.coordinate <> ga.coordinate
+                                         AND eb.source_name = ob.source_name
+                                         AND (eb.source_line < ob.source_line
+                                              OR (eb.source_line = ob.source_line
+                                                  AND eb.source_column < ob.source_column))))
     UNION ALL
     SELECT t.graph_name, t.coordinate, t.bound, ev.coordinate, 'CHOICE', 'INDEX', CAST(NULL AS VARCHAR),
            da.coordinate, da.directive_name, da.ordinal, k.coordinate, 'WRITTEN', da.coordinate
@@ -107,7 +118,17 @@ SELECT written.graph_name, written.coordinate, written.bound, written.choice, wr
                 WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name AND m.field_name = f.field_name)
        AND EXISTS (SELECT 1 FROM graphitron_directive_application ob
                     WHERE ob.graph_name = ga.graph_name AND ob.coordinate = ga.coordinate
-                      AND ob.directive_name = 'orderBy')
+                      AND ob.directive_name = 'orderBy'
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_argument ea
+                                        JOIN graphitron_directive_application eb
+                                          ON eb.graph_name = ea.graph_name AND eb.coordinate = ea.coordinate
+                                         AND eb.directive_name = 'orderBy'
+                                       WHERE ea.graph_name = ga.graph_name AND ea.type_name = ga.type_name
+                                         AND ea.field_name = ga.field_name AND ea.coordinate <> ga.coordinate
+                                         AND eb.source_name = ob.source_name
+                                         AND (eb.source_line < ob.source_line
+                                              OR (eb.source_line = ob.source_line
+                                                  AND eb.source_column < ob.source_column))))
        AND NOT EXISTS (SELECT 1 FROM graphql_directive_application d
                         WHERE d.graph_name = ev.graph_name AND d.coordinate = ev.coordinate
                           AND d.directive_name = 'order')
