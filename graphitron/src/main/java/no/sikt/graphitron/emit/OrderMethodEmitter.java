@@ -35,10 +35,15 @@ import java.util.List;
  * public static Ordered.Of2<String, Integer> filmSort$TITLE(Film table, SortOrder dir) {
  *     return new Ordered.Of2<>(table.TITLE.sort(dir), table.FILM_ID.sort(dir));
  * }
+ * public static Ordered.Of2<BigDecimal, Integer> filmSort$RATE_DESC(Film table, SortOrder dir) {
+ *     return new Ordered.Of2<>(table.RENTAL_RATE.sort(dir == SortOrder.DESC ? SortOrder.ASC : SortOrder.DESC),
+ *         table.FILM_ID.sort(dir == SortOrder.DESC ? SortOrder.ASC : SortOrder.DESC));
+ * }
  * }</pre>
  *
- * <p>A client's choice whose keys all ascend takes the request's direction as a {@code SortOrder},
- * which reverses every key; every order has the overload without one, in its written directions. The
+ * <p>A client's choice also takes the request's direction as a {@code SortOrder}: a descending request
+ * turns every key from its written direction, a key written {@code DESC} then ascending, and any other
+ * keeps them; every order has the overload without one, in its written directions. The
  * method is typed on the generated table class, so a call on another table does not compile. A key
  * that may be {@code NULL} sorts its {@code NULL} rows last either way. A key read down a path is one
  * correlated scalar subquery over its hops, each hop's table aliased after the table passed in.
@@ -151,12 +156,12 @@ public final class OrderMethodEmitter {
         var terms = new ArrayList<CodeBlock>();
         for (var key : order.keys()) {
             columns.add(key.column());
-            terms.add(term(read(key), key.nullable(), directed ? null : key.direction()));
+            terms.add(term(read(key), key.nullable(), key.direction(), directed));
         }
         for (var column : order.completion()) {
             columns.add(column);
-            terms.add(term(CodeBlock.of("$L.$L", TABLE, column.javaName()), false,
-                directed ? null : order.completionDirection()));
+            terms.add(term(CodeBlock.of("$L.$L", TABLE, column.javaName()), false, order.completionDirection(),
+                directed));
         }
         var carrier = OrderedEmitter.carrier(utilPackage, arity);
         var method = MethodSpec.methodBuilder(methodName(order.kind(), order.choice()))
@@ -170,13 +175,22 @@ public final class OrderMethodEmitter {
     }
 
     /**
-     * {@code <read>.asc()} or {@code .desc()} in the key's direction, or {@code .sort(dir)} where the
-     * request directs it, then {@code .nullsLast()} where the key may be {@code NULL}.
+     * {@code <read>.asc()} or {@code .desc()} in the key's written direction; where the request directs
+     * it, {@code .sort(dir)} for a key written ascending and {@code .sort(<dir reversed>)} for one written
+     * {@code DESC}; then {@code .nullsLast()} where the key may be {@code NULL}, so its {@code NULL} rows
+     * stay last whichever way the request sorts.
      */
-    private static CodeBlock term(CodeBlock read, boolean nullable, String direction) {
-        var sorted = direction == null
-            ? CodeBlock.of("$L.sort(dir)", read)
-            : CodeBlock.of("$L.$L()", read, "DESC".equals(direction) ? "desc" : "asc");
+    private static CodeBlock term(CodeBlock read, boolean nullable, String direction, boolean directed) {
+        boolean descending = "DESC".equals(direction);
+        CodeBlock sorted;
+        if (!directed) {
+            sorted = CodeBlock.of("$L.$L()", read, descending ? "desc" : "asc");
+        } else if (descending) {
+            sorted = CodeBlock.of("$L.sort(dir == $T.DESC ? $T.ASC : $T.DESC)", read, SORT_ORDER, SORT_ORDER,
+                SORT_ORDER);
+        } else {
+            sorted = CodeBlock.of("$L.sort(dir)", read);
+        }
         return nullable ? CodeBlock.of("$L.nullsLast()", sorted) : sorted;
     }
 

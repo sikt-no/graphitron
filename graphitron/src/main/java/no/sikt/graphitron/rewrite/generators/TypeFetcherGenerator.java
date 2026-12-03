@@ -4929,12 +4929,10 @@ public class TypeFetcherGenerator {
             for (int i = 0; i < cols.size(); i++) {
                 if (i > 0) { sortParts.add(", "); colParts.add(", "); }
                 var col = cols.get(i);
-                // Uniform-ASC: runtime `dir` flips the whole spec. Direction-locked: the SDL author
-                // baked in per-entry directions, so the runtime dir is ignored.
+                // A descending request turns each entry from its written direction.
                 sortParts.add(no.sikt.graphitron.render.OrderByFragments.sortTerm(
                     no.sikt.graphitron.render.OrderByFragments.sortExpression(col, srcAlias, sortKeys),
-                    col.direction(), col.nullable(),
-                    namedOrder.order().uniformAsc() ? CodeBlock.of("$S.equals(dir)", "DESC") : null));
+                    col.direction(), col.nullable(), CodeBlock.of("$S.equals(dir)", "DESC")));
                 colParts.add(no.sikt.graphitron.render.OrderByFragments.cursorColumn(col, srcAlias, sortKeys));
             }
             code.add("case $S -> new $T($T.of($L), $T.of($L));\n",

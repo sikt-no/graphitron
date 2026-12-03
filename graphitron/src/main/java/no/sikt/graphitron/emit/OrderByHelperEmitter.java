@@ -22,8 +22,9 @@ import java.util.Map;
  * {@link RootQuery.Choice} and the root's default order alone.
  *
  * <p>The argument takes one order and the helper switches on its sort field, the default order
- * answering where the argument is absent or names no order. An order whose keys all ascend follows the
- * request's {@code direction:}; one whose author fixed a direction per key keeps it. Each derived key
+ * answering where the argument is absent or names no order. Every order follows the request's
+ * {@code direction:}: a descending request turns each key from its written direction, keeping its
+ * {@code NULL} rows last. Each derived key
  * is numbered among the root's derived keys, each order's in the sort enum's order and then the
  * default's, and its cursor column is aliased by that number.
  */
@@ -88,16 +89,9 @@ public final class OrderByHelperEmitter {
         code.addStatement("$T dir = ($T) orderArg.get($S)", String.class, String.class, choice.directionField());
         code.add("return switch (field) {\n").indent();
         orders.forEach((name, keys) -> code.add("case $S -> new $T($T.of($L), $T.of($L));\n", name, result, LIST,
-            sortParts(keys, flip(keys, "dir")), LIST, columnParts(keys)));
+            sortParts(keys, CodeBlock.of("$S.equals(dir)", "DESC")), LIST, columnParts(keys)));
         code.add("default -> $L;\n", baseExpr);
         return code.unindent().add("};\n").build();
-    }
-
-    /** The request's descending test where every key ascends, so its {@code direction:} reverses the order. */
-    private static CodeBlock flip(List<Numbered> keys, String direction) {
-        return keys.stream().allMatch(key -> "ASC".equals(key.key().direction()))
-            ? CodeBlock.of("$S.equals($L)", "DESC", direction)
-            : null;
     }
 
     private static CodeBlock sortParts(List<Numbered> keys, CodeBlock flip) {

@@ -68,9 +68,9 @@ public final class OrderByFragments {
      * One sort term over {@code expr}: {@code <expr>.<asc|desc>()}, followed by {@code .nullsLast()}
      * when {@code nullable}. With a non-null {@code flip}, the runtime-descending condition of an
      * order a request's {@code direction:} reverses, it renders
-     * {@code <flip> ? <expr>.desc() : <expr>.asc()} instead, {@code direction} unused, with
-     * {@code .nullsLast()} on both arms when {@code nullable}, so the {@code NULL} rows stay last
-     * whichever way the request sorts.
+     * {@code <flip> ? <expr>.<reversed>() : <expr>.<direction>()} instead, so a descending request
+     * turns the term from its written {@code direction}, with {@code .nullsLast()} on both arms when
+     * {@code nullable}, so the {@code NULL} rows stay last whichever way the request sorts.
      */
     public static CodeBlock sortTerm(CodeBlock expr, OrderBySpec.SortDirection direction, boolean nullable,
                                      CodeBlock flip) {
@@ -78,7 +78,10 @@ public final class OrderByFragments {
         if (flip == null) {
             return CodeBlock.of("$L.$L()$L", expr, direction.jooqMethodName(), nulls);
         }
-        return CodeBlock.of("$L ? $L.desc()$L : $L.asc()$L", flip, expr, nulls, expr, nulls);
+        var reversed = direction == OrderBySpec.SortDirection.DESC
+            ? OrderBySpec.SortDirection.ASC : OrderBySpec.SortDirection.DESC;
+        return CodeBlock.of("$L ? $L.$L()$L : $L.$L()$L", flip, expr, reversed.jooqMethodName(), nulls, expr,
+            direction.jooqMethodName(), nulls);
     }
 
     /** {@code <alias>.<COL>, ...} for each entry, in spec order (the cursor-column view). */

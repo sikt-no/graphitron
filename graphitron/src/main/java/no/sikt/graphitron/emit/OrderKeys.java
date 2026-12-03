@@ -51,19 +51,23 @@ public final class OrderKeys {
     }
 
     /**
-     * {@code <expr>.<asc|desc>()}, or {@code <flip> ? <expr>.desc() : <expr>.asc()} where {@code flip} is the
-     * runtime-descending condition of an order a request's {@code direction:} reverses, {@code <expr>}
-     * collated where the key states a collation. A key the store states may be {@code NULL} sorts
-     * {@code NULLS LAST} either way.
+     * {@code <expr>.<asc|desc>()} in the key's written direction, or, where {@code flip} is the
+     * runtime-descending condition of an order a request's {@code direction:} reverses,
+     * {@code <flip> ? <expr>.<reversed>() : <expr>.<written>()}, so a descending request turns the key
+     * from its written direction; {@code <expr>} collated where the key states a collation. A key the
+     * store states may be {@code NULL} sorts {@code NULLS LAST} either way.
      */
     public static CodeBlock sortTerm(Key key, String table, CodeBlock flip) {
         var read = expression(key, table);
         var expr = key.collation() == null ? read : CodeBlock.of("$L.collate($S)", read, key.collation());
         String nulls = key.nullable() ? ".nullsLast()" : "";
+        boolean descending = "DESC".equals(key.direction());
+        String written = descending ? "desc" : "asc";
         if (flip == null) {
-            return CodeBlock.of("$L.$L()$L", expr, "DESC".equals(key.direction()) ? "desc" : "asc", nulls);
+            return CodeBlock.of("$L.$L()$L", expr, written, nulls);
         }
-        return CodeBlock.of("$L ? $L.desc()$L : $L.asc()$L", flip, expr, nulls, expr, nulls);
+        return CodeBlock.of("$L ? $L.$L()$L : $L.$L()$L", flip, expr, descending ? "asc" : "desc", nulls, expr,
+            written, nulls);
     }
 
     /** The key's cursor column: the column, or a derived key's value under {@link #cursorAlias}. */

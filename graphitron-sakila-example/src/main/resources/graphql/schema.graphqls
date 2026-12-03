@@ -4034,11 +4034,10 @@ enum TextRating {
 enum FilmSort {
     FILM_ID @order(primaryKey: true)
     TITLE   @order(fields: [{name: "title"}])
-    # R243: heterogeneous per-field direction on an @order enum value. The runtime
-    # `direction:` argument on FilmOrderBy is ignored for this entry because the spec
-    # baked in per-column directions; uniformAsc = false on the resolved Fixed. The
-    # rental_rate column varies across the seed (with a 2.99 tie), so the baked-in
-    # rental_rate DESC, title ASC order is observable regardless of the runtime arg.
+    # Heterogeneous per-field direction on an @order enum value. A runtime direction: DESC
+    # turns each key from its written direction, reading rental_rate ASC, title DESC. The
+    # rental_rate column varies across the seed (with a 2.99 tie), so both keys' directions
+    # are observable in either request direction.
     RATE_DESC_TITLE_ASC @order(fields: [
         {name: "rental_rate", direction: DESC},
         {name: "title",       direction: ASC}
@@ -4091,6 +4090,9 @@ type ValidityPeriod @table(name: "validity_period") {
 
 enum ValidityPeriodSort {
     VALID_TO @order(fields: [{name: "valid_to"}])
+    # Written DESC on the nullable column: a request's direction: DESC turns it ascending, and the
+    # NULL rows stay last either way.
+    VALID_TO_DESC @order(fields: [{name: "valid_to", direction: DESC}])
 }
 
 input ValidityPeriodOrderBy {

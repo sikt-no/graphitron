@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link OrderByHelperEmitter}'s helpers, compiled and called: each hands back the sort fields and the
  * cursor columns of the order the request's {@code @orderBy} argument names, or of the default where it
  * names none, each completed by the row key as the store states it. A picked order follows the
- * request's direction unless its author fixed one; a key that
+ * request's direction, a descending request turning each key from its written direction; a key that
  * may be {@code NULL} sorts last either way; and a key down a path is read back under its cursor alias.
  * The root is read from the {@code scenarios/order-by-helper} fact document; compiled strictly, as a consumer
  * compiles generated sources.
@@ -131,8 +131,9 @@ class OrderByHelperEmitterTest {
     }
 
     @Test
-    void anOrderItsAuthorFixedKeepsItsDirection() throws Exception {
+    void anOrderWrittenDescendingIsReadAsWrittenAscendingAndTurnedDescending() throws Exception {
         assertThat(sorts(call("filmsPickedOrderBy", order("TITLE_DESC", "ASC")))).containsExactly("title DESC", "film_id DESC");
+        assertThat(sorts(call("filmsPickedOrderBy", order("TITLE_DESC", "DESC")))).containsExactly("title ASC", "film_id ASC");
     }
 
     @Test

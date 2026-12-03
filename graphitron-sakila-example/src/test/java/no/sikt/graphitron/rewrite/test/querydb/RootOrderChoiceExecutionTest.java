@@ -19,9 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A root list ordered by an {@code @orderBy} argument whose every choice sorts by
- * columns of its own table, against a real PostgreSQL database: the client's pick orders it, its
- * runtime direction flipping a uniformly ascending choice, a choice with directions of its own
- * keeping them, and the default order reading where the client picks none. Every order ends on
+ * columns of its own table, against a real PostgreSQL database: the client's pick orders it, a
+ * descending request turning each key of the choice from its written direction, and the default
+ * order reading where the client picks none. Every order ends on
  * film_id, so tied rows answer in one order.
  *
  * <p>Other classes insert films into the database this one shares, between the request and the read
@@ -74,8 +74,10 @@ class RootOrderChoiceExecutionTest {
     }
 
     @Test
-    void aChoiceWithDirectionsOfItsOwn_keepsThem() {
-        assertThat(filmIds("(order: {field: RATE_DESC_TITLE_ASC, direction: DESC})"))
+    void aChoiceWithDirectionsOfItsOwn_turnsEachKeyFromItsWrittenDirection() {
+        assertThat(filmIds("(order: {field: RATE_DESC_TITLE_ASC, direction: ASC})"))
             .isEqualTo(inOrder(FILM.RENTAL_RATE.desc(), FILM.TITLE.asc(), FILM.FILM_ID.asc()));
+        assertThat(filmIds("(order: {field: RATE_DESC_TITLE_ASC, direction: DESC})"))
+            .isEqualTo(inOrder(FILM.RENTAL_RATE.asc(), FILM.TITLE.desc(), FILM.FILM_ID.desc()));
     }
 }

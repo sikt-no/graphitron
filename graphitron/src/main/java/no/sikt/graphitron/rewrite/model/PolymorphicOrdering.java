@@ -165,8 +165,8 @@ public record PolymorphicOrdering(
         String name();
 
         /**
-         * Whether every entry is ascending, in which case a runtime {@code direction:} flips the
-         * whole order, tiebreakers included; any non-ascending entry locks the order's directions.
+         * Whether every entry is ascending. A runtime {@code direction:} flips every order whatever
+         * this says, each entry and tiebreaker from its written direction.
          */
         boolean uniformAsc();
 

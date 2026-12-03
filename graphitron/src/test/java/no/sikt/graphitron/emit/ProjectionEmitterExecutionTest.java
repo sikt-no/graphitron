@@ -259,7 +259,7 @@ class ProjectionEmitterExecutionTest {
     }
 
     @Test
-    @DisplayName("a client's choice orders an inline list: an ascending choice reversed by its direction, a written direction kept, by primary key where it picks none")
+    @DisplayName("a client's choice orders an inline list: its written directions asked ASC, each key turned asked DESC, by primary key where it picks none")
     void anInlineListInTheOrderAClientPicks() throws Exception {
         assertThat(categoryFilms(projectChoosingCategory, argued("filmsChosen", Map.of("order",
                 Map.of("field", "LENGTH", "direction", "DESC")), field("title")), "__rk_filmsChosen"))
@@ -268,6 +268,10 @@ class ProjectionEmitterExecutionTest {
                 Map.of("field", "TITLE", "direction", "ASC")), field("title")), "__rk_filmsChosen"))
             .as("TITLE, written DESC, asked ASC, then the row key the same way")
             .isEqualTo(inCategory().orderBy(FILM.TITLE.desc(), FILM.FILM_ID.desc()).fetch(FILM.TITLE));
+        assertThat(categoryFilms(projectChoosingCategory, argued("filmsChosen", Map.of("order",
+                Map.of("field", "TITLE", "direction", "DESC")), field("title")), "__rk_filmsChosen"))
+            .as("TITLE, written DESC, asked DESC, turned ascending with the row key")
+            .isEqualTo(inCategory().orderBy(FILM.TITLE.asc(), FILM.FILM_ID.asc()).fetch(FILM.TITLE));
         assertThat(categoryFilms(projectChoosingCategory, field("filmsChosen", field("title")), "__rk_filmsChosen"))
             .as("nothing picked").isEqualTo(inCategory().orderBy(FILM.FILM_ID).fetch(FILM.TITLE));
         assertThat(categoryFilms(projectChoosingCategory, argued("filmsChosen", Map.of("order",

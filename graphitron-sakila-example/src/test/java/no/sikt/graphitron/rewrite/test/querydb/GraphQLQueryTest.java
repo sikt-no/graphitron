@@ -1510,16 +1510,15 @@ class GraphQLQueryTest {
     // ===== Per-field direction in @defaultOrder(fields:) =====
 
     @Test
-    void filmsOrderedConnection_mixedOrderEnumValue_ignoresRuntimeDirection() {
-        // Direction-locked semantics: an @order enum value with per-field directions
-        // (RATE_DESC_TITLE_ASC) carries uniformAsc = false on its resolved Fixed. The runtime
-        // `direction:` argument on FilmOrderBy is ignored for that arm — both ASC and DESC
-        // client inputs return the same SDL-baked order. The seed's rental_rate column varies
-        // (4.99, a 2.99 three-way tie, 0.99), so the baked-in `rental_rate DESC, title ASC`
-        // order is genuinely observable: ACE (4.99) leads, the 2.99 group is broken by title
-        // ASC, ACADEMY (0.99) trails. Asserting that *both* runtime directions return this
-        // exact order pins the opt-out semantics (no regression to multiplier semantics) AND
-        // that the baked-in DESC actually takes effect (no regression to ASC).
+    void filmsOrderedConnection_mixedOrderEnumValue_followsRuntimeDirection() {
+        // An @order enum value with per-field directions (RATE_DESC_TITLE_ASC) follows the runtime
+        // `direction:` like any other: ASC reads the written `rental_rate DESC, title ASC`, and DESC
+        // turns each key from its written direction, `rental_rate ASC, title DESC`. The seed's
+        // rental_rate column varies (4.99, a 2.99 three-way tie, 0.99), so both keys are observable
+        // in both directions: ACE (4.99) leads ASC and trails DESC, and the 2.99 group is ordered by
+        // title ASC under ASC and by title DESC under DESC. A regression to ignoring the runtime
+        // direction returns the ASC order for DESC; one to flipping only the ascending keys keeps
+        // the rate DESC; either fails the DESC assertion.
         //
         // The order is read off the seeded rows' relative positions rather than off a fixed page:
         // film.rental_rate carries DEFAULT 4.99, so a film another class inserts without naming a
@@ -1530,12 +1529,12 @@ class GraphQLQueryTest {
         Map<String, Object> descResult = execute(
             "{ filmsOrderedConnection(order: {field: RATE_DESC_TITLE_ASC, direction: DESC}) "
             + "{ nodes { title } } }");
-        var expected = List.of("ACE GOLDFINGER", "ADAPTATION HOLES", "AFFAIR PREJUDICE",
-            "AGENT TRUMAN", "ACADEMY DINOSAUR");
         assertThat(seededTitlesInOrder(nodesOf(ascResult, "filmsOrderedConnection")))
-            .containsExactlyElementsOf(expected);
+            .containsExactly("ACE GOLDFINGER", "ADAPTATION HOLES", "AFFAIR PREJUDICE",
+                "AGENT TRUMAN", "ACADEMY DINOSAUR");
         assertThat(seededTitlesInOrder(nodesOf(descResult, "filmsOrderedConnection")))
-            .containsExactlyElementsOf(expected);
+            .containsExactly("ACADEMY DINOSAUR", "AGENT TRUMAN", "AFFAIR PREJUDICE",
+                "ADAPTATION HOLES", "ACE GOLDFINGER");
     }
 
     @Test

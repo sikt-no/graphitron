@@ -145,16 +145,19 @@ class MultiTableOrderingExecutionTest {
             .containsExactlyElementsOf(reversed(BY_LAST_NAME));
     }
 
-    /** A named order carrying a non-ascending entry is direction-locked: the runtime direction is inert. */
+    /**
+     * A named order carrying a key written {@code DESC} follows the runtime direction too: a
+     * descending request turns each key from its written direction, so it reads the exact reverse.
+     */
     @Test
-    void directionLockedNamedOrder_ignoresTheRuntimeDirection() {
+    void namedOrderWithADescendingKey_followsTheRuntimeDirection() {
         // store_id ASC, last_name DESC: store 1 is Smith, Jones, Johnson, Hillyer; store 2 is
-        // Williams, Stephens, Brown.
-        var expected = List.of("C1", "C4", "C2", "S1", "C3", "S2", "C5");
+        // Williams, Stephens, Brown. Under DESC, store_id DESC, last_name ASC.
+        var written = List.of("C1", "C4", "C2", "S1", "C3", "S2", "C5");
         assertThat(occupants("{ occupantsOrdered(orderBy: {field: STORE_THEN_NAME_DESC, direction: ASC}) { "
-            + OCCUPANT + " } }", "occupantsOrdered")).containsExactlyElementsOf(expected);
+            + OCCUPANT + " } }", "occupantsOrdered")).containsExactlyElementsOf(written);
         assertThat(occupants("{ occupantsOrdered(orderBy: {field: STORE_THEN_NAME_DESC, direction: DESC}) { "
-            + OCCUPANT + " } }", "occupantsOrdered")).containsExactlyElementsOf(expected);
+            + OCCUPANT + " } }", "occupantsOrdered")).containsExactlyElementsOf(reversed(written));
     }
 
     /**

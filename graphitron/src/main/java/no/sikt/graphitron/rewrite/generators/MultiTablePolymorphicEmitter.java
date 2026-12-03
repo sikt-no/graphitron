@@ -2355,9 +2355,9 @@ public final class MultiTablePolymorphicEmitter {
      * {@code DataType} less its generator ({@link #typedFieldDeclaration}), never by a class, so a
      * converter rides the cursor decode and the seek binds the database type; the classifier's
      * agreement rules are what make that one column's type right for every branch. The key fields and {@code __typename} follow the author's columns as
-     * the deterministic tiebreaker, and flip with a runtime {@code direction:} exactly where the
-     * order itself does (a uniformly ascending order), so a descending request is the exact
-     * reverse of an ascending one, ties included. Collation is carried on the model and, as
+     * the deterministic tiebreaker, and flip with a runtime {@code direction:} as the order's own
+     * keys do, each from its written direction, so a descending request is the exact reverse of an
+     * ascending one, ties included. Collation is carried on the model and, as
      * on every other ordering path, not emitted.
      */
     private static MethodSpec buildOrderingHelper(TypeFetcherEmissionContext ctx, String parentTypeName,
@@ -2438,17 +2438,17 @@ public final class MultiTablePolymorphicEmitter {
     }
 
     private static CodeBlock sortTerm(String local, OrderBySpec.SortDirection direction, CodeBlock flip) {
-        if (flip == null) return CodeBlock.of("$L.$L()", local, direction.jooqMethodName());
-        return CodeBlock.of("$L ? $L.desc() : $L.asc()", flip, local, local);
+        return no.sikt.graphitron.render.OrderByFragments.sortTerm(CodeBlock.of("$L", local), direction, false, flip);
     }
 
     /**
      * {@code new OrderByResult(List.of(<sort terms>), List.of(<cursor columns>))} for one declared
-     * order with its tiebreakers. {@code flip} applies only to a uniformly ascending order.
+     * order with its tiebreakers. {@code flip}, where a request's {@code direction:} reverses the order,
+     * turns each term from its written direction.
      */
     private static CodeBlock orderResultExpr(PolymorphicOrdering.SlotOrder order, CodeBlock flip,
             ClassName resultClass, List<PolymorphicOrdering.Slot> slots, int keyArity) {
-        var parts = orderedParts(order, order.uniformAsc() ? flip : null, slots, keyArity);
+        var parts = orderedParts(order, flip, slots, keyArity);
         var sorts = CodeBlock.join(parts.stream().map(OrderedPart::sort).toList(), ", ");
         var cols = CodeBlock.join(parts.stream().map(OrderedPart::column).toList(), ", ");
         return CodeBlock.of("new $T($T.of($L), $T.of($L))", resultClass, LIST, sorts, LIST, cols);

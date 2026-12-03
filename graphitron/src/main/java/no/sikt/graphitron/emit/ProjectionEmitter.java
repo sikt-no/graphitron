@@ -618,12 +618,11 @@ public final class ProjectionEmitter {
 
     /**
      * An order's keys over {@code table}, each in its own direction, nulls last where its column
-     * admits them; where {@code flips} and every key is ascending, a client's {@code desc} reverses
-     * them all, an order mixing directions keeping the ones written.
+     * admits them; where {@code flips}, a client's {@code desc} turns each key from its written
+     * direction, the nulls staying last.
      */
     private static CodeBlock sortTerms(ProjectionQuery.Order order, String table, boolean flips) {
         var terms = CodeBlock.builder();
-        boolean reversible = flips && order.uniformAscending();
         for (int i = 0; i < order.keys().size(); i++) {
             var key = order.keys().get(i);
             if (i > 0) terms.add(", ");
@@ -631,10 +630,13 @@ public final class ProjectionEmitter {
                 : CodeBlock.of("$L.$L", table, key.column().javaName());
             var column = key.collation() == null ? read : CodeBlock.of("$L.collate($S)", read, key.collation());
             String nulls = key.nullable() ? ".nullsLast()" : "";
-            if (reversible) {
-                terms.add("desc ? $L.desc()$L : $L.asc()$L", column, nulls, column, nulls);
+            boolean descending = "DESC".equals(key.direction());
+            String written = descending ? "desc" : "asc";
+            if (flips) {
+                terms.add("desc ? $L.$L()$L : $L.$L()$L", column, descending ? "asc" : "desc", nulls, column,
+                    written, nulls);
             } else {
-                terms.add("$L.$L()$L", column, "DESC".equals(key.direction()) ? "desc" : "asc", nulls);
+                terms.add("$L.$L()$L", column, written, nulls);
             }
         }
         return terms.build();

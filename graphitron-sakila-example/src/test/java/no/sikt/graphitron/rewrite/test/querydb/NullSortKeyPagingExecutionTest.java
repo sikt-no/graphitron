@@ -23,7 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code NULL} run and the next page seeks from a cursor whose sort key is {@code NULL}. Every walk
  * below returns each row exactly once with the {@code NULL} rows at the end: forward at the default
  * page size and backward with {@code last: 2}, through {@code @defaultOrder} in both directions and
- * through {@code @orderBy} under both runtime directions. The backward walks are what pin the
+ * through {@code @orderBy} under both runtime directions, for a choice written ascending and for one
+ * written {@code DESC}, which a descending request turns ascending. The backward walks are what pin the
  * backward flip mirroring the null placement: without it the backward page's {@code NULL} rows land
  * on the wrong side of the cursor.
  */
@@ -86,6 +87,26 @@ class NullSortKeyPagingExecutionTest {
     }
 
     @Test
+    void orderByArgument_choiceWrittenDescending_requestedAscending_readsItsWrittenOrder() {
+        Function<String, String> query = page -> "{ validityPeriodsOrdered" + withOrder(page, "VALID_TO_DESC", "ASC")
+            + " " + SELECTION + " }";
+        Function<Map<String, Object>, Map<String, Object>> connection =
+            data -> (Map<String, Object>) data.get("validityPeriodsOrdered");
+        assertThat(forward(query, connection)).containsExactlyElementsOf(VALID_TO_DESC);
+        assertThat(backward(query, connection)).containsExactlyElementsOf(VALID_TO_DESC);
+    }
+
+    @Test
+    void orderByArgument_choiceWrittenDescending_requestedDescending_turnsAscendingWithTheNullRowsLast() {
+        Function<String, String> query = page -> "{ validityPeriodsOrdered" + withOrder(page, "VALID_TO_DESC", "DESC")
+            + " " + SELECTION + " }";
+        Function<Map<String, Object>, Map<String, Object>> connection =
+            data -> (Map<String, Object>) data.get("validityPeriodsOrdered");
+        assertThat(forward(query, connection)).containsExactlyElementsOf(VALID_TO_ASC);
+        assertThat(backward(query, connection)).containsExactlyElementsOf(VALID_TO_ASC);
+    }
+
+    @Test
     void plainList_descending_putsTheNullRowsLast() {
         // A plain list gets no period_id tiebreaker, so rows that tie on valid_to come in any order;
         // the sort values are what is fixed.
@@ -99,9 +120,14 @@ class NullSortKeyPagingExecutionTest {
     private static final String SELECTION =
         "{ nodes { periodId } pageInfo { startCursor endCursor hasNextPage hasPreviousPage } }";
 
-    /** The page arguments with an {@code order:} argument in front. */
+    /** The page arguments with an {@code order:} argument choosing {@code VALID_TO} in front. */
     private static String withOrder(String page, String direction) {
-        var order = "order: {field: VALID_TO, direction: " + direction + "}";
+        return withOrder(page, "VALID_TO", direction);
+    }
+
+    /** The page arguments with an {@code order:} argument in front. */
+    private static String withOrder(String page, String field, String direction) {
+        var order = "order: {field: " + field + ", direction: " + direction + "}";
         return page.isEmpty() ? "(" + order + ")" : "(" + order + ", " + page.substring(1);
     }
 

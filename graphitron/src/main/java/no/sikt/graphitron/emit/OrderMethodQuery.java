@@ -41,7 +41,8 @@ public final class OrderMethodQuery {
     /**
      * One order: its kind and name as {@code graphitron_order} keys it, the table it is read against,
      * its written keys, the row-key columns completing it and their direction, and whether a request's
-     * {@code direction:} reverses it as a whole: a client's choice whose keys all ascend.
+     * {@code direction:} reverses it: a client's choice, each of whose keys a descending request turns
+     * from its written direction.
      */
     public record Order(String kind, String choice, TableRef table, List<Key> keys, List<ColumnRef> completion,
                         String completionDirection, boolean requestDirected) {
@@ -97,10 +98,9 @@ public final class OrderMethodQuery {
                 var written = stated.stream().map(StatedKey::key).toList();
                 var completion = row.value6();
                 boolean chosen = "order".equals(row.value3()) || "index".equals(row.value3());
-                boolean ascending = written.stream().allMatch(key -> "ASC".equals(key.direction()));
                 out.add(new Order(row.value1(), row.value2(), table, written,
                     completion.stream().map(Completing::column).toList(),
-                    completion.isEmpty() ? null : completion.getLast().direction(), chosen && ascending));
+                    completion.isEmpty() ? null : completion.getLast().direction(), chosen));
             });
         return out;
     }

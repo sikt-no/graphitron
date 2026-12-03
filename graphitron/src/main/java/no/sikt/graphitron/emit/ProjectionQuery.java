@@ -129,11 +129,6 @@ public final class ProjectionQuery {
         public Order {
             keys = List.copyOf(keys);
         }
-
-        /** Every key ascending, so a client's direction reverses the order as a whole. */
-        public boolean uniformAscending() {
-            return keys.stream().allMatch(k -> "ASC".equals(k.direction()));
-        }
     }
 
     /**

@@ -133,8 +133,8 @@ class OrderMethodEmitterTest {
                     case "primaryKey" -> page1(dsl, FILM, FILM.FILM_ID, FilmOrders.primaryKey(FILM), cursor, backward, size);
                     case "TITLE" -> page2(dsl, FILM, FILM.FILM_ID, dir == null ? FilmOrders.filmSort$TITLE(FILM)
                         : FilmOrders.filmSort$TITLE(FILM, SortOrder.valueOf(dir)), cursor, backward, size);
-                    case "LENGTH_DESC" -> page2(dsl, FILM, FILM.FILM_ID, FilmOrders.filmSort$LENGTH_DESC(FILM), cursor,
-                        backward, size);
+                    case "LENGTH_DESC" -> page2(dsl, FILM, FILM.FILM_ID, dir == null ? FilmOrders.filmSort$LENGTH_DESC(FILM)
+                        : FilmOrders.filmSort$LENGTH_DESC(FILM, SortOrder.valueOf(dir)), cursor, backward, size);
                     case "ORIGINAL_LANGUAGE" -> page2(dsl, FILM, FILM.FILM_ID, dir == null
                         ? FilmOrders.filmSort$ORIGINAL_LANGUAGE(FILM)
                         : FilmOrders.filmSort$ORIGINAL_LANGUAGE(FILM, SortOrder.valueOf(dir)), cursor, backward, size);
@@ -308,6 +308,13 @@ class OrderMethodEmitterTest {
     void theRequestsDirectionReversesTheWholeOrder() throws Exception {
         assertThat(walk("TITLE", "DESC")).isEqualTo(films(Tables.FILM.TITLE.desc(), Tables.FILM.FILM_ID.desc()));
         assertThat(walk("TITLE", "ASC")).isEqualTo(walk("TITLE", null));
+    }
+
+    @Test
+    void theRequestsDirectionTurnsAKeyWrittenDescendingAscendingWithItsNullRowsStillLast() throws Exception {
+        assertThat(walk("LENGTH_DESC", "DESC"))
+            .isEqualTo(films(Tables.FILM.LENGTH.asc().nullsLast(), Tables.FILM.FILM_ID.asc()));
+        assertThat(walk("LENGTH_DESC", "ASC")).isEqualTo(walk("LENGTH_DESC", null));
     }
 
     @Test

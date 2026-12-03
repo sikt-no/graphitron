@@ -24,6 +24,17 @@ include::examples/orderBy.graphqls[tag=OrderedConnection]
 
 A client requesting `order: { field: TITLE, direction: ASC }` gets the films sorted by `film.title` ascending. On a connection, graphitron appends the primary key when the order does not already contain a key, so `{ field: TITLE }` pages on `title, film_id`.
 
+The client's `direction:` applies to every choice. Each key of an xref:order.adoc[`@order`] value keeps the direction it is written in, `ASC` unless its `fields:` element says `DESC`, and `direction: ASC` reads the value as written. `direction: DESC` reverses the whole order: every key turns from its written direction, the appended key included, so a key written `DESC` sorts ascending. A key's `NULL` rows stay last in both directions. Given
+
+[source,graphql]
+----
+enum FilmSort {
+  RATE_DESC_TITLE_ASC @order(fields: [{name: "rental_rate", direction: DESC}, {name: "title"}])
+}
+----
+
+`{ field: RATE_DESC_TITLE_ASC, direction: ASC }` sorts by `rental_rate DESC, title ASC` and `{ field: RATE_DESC_TITLE_ASC, direction: DESC }` by `rental_rate ASC, title DESC`, each followed on a connection by `film_id` in the direction of `title`.
+
 The argument takes one value of its input type, `order: FilmOrderBy @orderBy`, never a list. A list-typed argument, `[FilmOrderBy]` or `[FilmOrderBy!]`, non-null or not, fails the build (`ORDER_INPUT_LIST`), even one whose choices each sort by a single column. A list would compose the client's choices one after another, and a combination is itself an order, so the schema names it once, as its own value of the sort enum whose `@order` lists all its keys:
 
 [source,graphql]

@@ -138,10 +138,10 @@ public sealed interface OrderBySpec
      * {@code @orderBy} argument, and the tiebreaker / fallback inside {@link Argument}.
      *
      * <p>{@code uniformAsc} is {@code true} iff every entry carries {@link SortDirection#ASC}.
-     * Computed once at resolution time; the {@code @orderBy} helper emitter
-     * ({@link no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator}) uses it to decide
-     * whether the runtime direction argument flips the whole spec (uniform-ASC) or is ignored
-     * because the spec is direction-locked (any non-ASC entry).
+     * Computed once at resolution time. It does not decide whether a request's {@code direction:}
+     * applies: the {@code @orderBy} helper emitter
+     * ({@link no.sikt.graphitron.rewrite.generators.TypeFetcherGenerator}) turns every entry of a
+     * named order from its written direction when the request descends.
      *
      * <p>On a single-table connection the resolver hands out the order already completed to
      * identify a row: when the authored own-table columns cover no identifying key, the table's row

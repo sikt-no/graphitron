@@ -221,8 +221,8 @@ final class OrderByResolver {
      * contains an identifying key in full, whatever the position, direction or collation.
      * Otherwise the row-key columns it does not list follow it in row-key order, uncollated, in
      * the direction of its last entry: a uniform-direction order stays uniform, so jOOQ keeps its
-     * row-value seek and an index scanned either way still serves it, and {@code uniformAsc} is
-     * unchanged, so a runtime {@code direction:} flips the appended key with the rest. The appended
+     * row-value seek and an index scanned either way still serves it, {@code uniformAsc} is
+     * unchanged, and a runtime {@code direction:} flips the appended key with the rest. The appended
      * entries carry {@code nullable = false} by rule rather than by catalog read: {@link #rowIdentity}
      * has already decided they identify the row, and the catalog would call a view's node key
      * nullable, costing the order its row-value seek and adding {@code NULLS LAST} for nothing.
