@@ -420,8 +420,14 @@ consider an sql query a private thing and each emitter should have its own").
     * **A child list's choices call their order methods** `done` (`422ea62176`). The arm runs only in
       `ProjectionEmitterExecutionTest` while `ORDER_CHOICE_ON_INLINE_LIST` refuses `@orderBy` on an
       inline list.
-    * **A connection page calls its order's method** `open`. A root with a connection page
-      keeps today's helper; its page step calls the order's method and seeks on its typed fields.
+    * **A connection page calls its order's method** `done` (`331f20ea6c`) for a root in its default
+      order: every `Ordered` carrier is an `Ordered.Page`, paging and seeking typed inside it, and
+      cursors are unchanged. A root under `@orderBy` keeps today's helper until the helper node
+      dispatches to the carriers' pages.
+    * **`@orderBy` on an inline list is accepted** `blocked`, on "The projection units are rendered
+      from the store". The store's inline list applies a client's choice; the walk's multiset
+      renders no order for one, so `ORDER_CHOICE_ON_INLINE_LIST` holds until no inline list is the
+      walk's, then goes with its `orderBy.adoc` line: a `feat`.
   * **A path key joins through the generated path class** `blocked`, on "A table's generated path class is captured". An order method reads a key down
     a path as a correlated scalar subquery over its hops, a probe per sorted row at a root. jOOQ
     renders the same key as a join when it is read off the generated path class
