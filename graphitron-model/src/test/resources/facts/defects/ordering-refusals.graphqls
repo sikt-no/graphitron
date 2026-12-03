@@ -94,16 +94,19 @@ extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
   71,          LIST_ORDER_UNDETERMINED,     public.films_for_actor
   77,          LIST_ORDER_UNDETERMINED,     public.film_list
   77,          PARTICIPANT_WITHOUT_PRIMARY_KEY, FilmListEntry
-  139,         LIST_ORDER_UNDETERMINED,     public.role_assignment
-  140,         LIST_ORDER_UNDETERMINED,     public.role_assignment
-  150,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  166,         ORDER_FIELDS_EMPTY,
-  186,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  195,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  202,         LIST_ORDER_UNDETERMINED,     public.role_assignment
-  204,         ORDER_INPUT_LIST,            RoleChoiceOrderBy
-  212,         SORT_KEY_METHOD,
-  238,         ORDER_INPUT_SHAPE,           ActorNullableOrderBy
+  144,         LIST_ORDER_UNDETERMINED,     public.role_assignment
+  145,         LIST_ORDER_UNDETERMINED,     public.role_assignment
+  155,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
+  171,         ORDER_FIELDS_EMPTY,
+  191,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
+  200,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
+  207,         LIST_ORDER_UNDETERMINED,     public.role_assignment
+  209,         ORDER_INPUT_LIST,            RoleChoiceOrderBy
+  217,         SORT_KEY_METHOD,
+  243,         ORDER_INPUT_SHAPE,           ActorNullableOrderBy
+  300,         LIST_ORDER_UNDETERMINED,     public.stint_single
+  357,         LIST_ORDER_UNDETERMINED,     public.stint_loose
+  359,         LIST_ORDER_UNDETERMINED,     public.stint_ranked
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_order", where: "kind = 'CHOICE'", rows: """
@@ -111,6 +114,8 @@ extend schema @expectEquals(relation: "graphitron_occurrence_order", where: "kin
   Film.actorsSorted,             ActorSort.LAST_NAME
   Query.actorsFullySorted,       ActorFullSort.LAST_NAME
   Query.actorsFullySorted,       ActorFullSort.ACTOR_ID
+  Query.actorsDefaultSaid,       ActorSort.LAST_NAME
+  Query.actorsDefaultUnsaid,     ActorSort.LAST_NAME
   Query.filmRowsChosen,          ActorFilmChoiceSort.TITLE
   Query.filmRowsChosenDefaulted, ActorFilmChoiceSort.TITLE
   Query.filmRowsChosenRequired,  ActorFilmChoiceSort.TITLE
@@ -242,4 +247,135 @@ extend schema @expectEquals(relation: "graphitron_order_input",
     where: "type_name IN ('ActorFullOrderBy', 'ActorNullableOrderBy')", rows: """
   type_name,        sort_field_name, direction_field_name
   ActorFullOrderBy, field,           direction
+  """)
+
+# A table with no primary key is still keyed, so no list is read in no order, each read in #tableKey:
+# Query.stints over stint by its unique key, NOT NULL over both its columns, and
+# Query.roleAssignments over role_assignment, keyless, by every column whose type sorts, in column
+# order. Nothing completes either: role_assignment has no key to complete with, and stint's unique
+# key is listed in full. Each is still refused above, LIST_ORDER_UNDETERMINED, until what is
+# generated reads that key.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering",
+    where: "coordinate IN ('Query.roleAssignments', 'Query.stints')", rows: """
+  coordinate,            argument_coordinate, default_choice, default_direction
+  Query.roleAssignments,                    , #tableKey,      ASC
+  Query.stints,                             , #tableKey,      ASC
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column",
+    where: "coordinate IN ('Query.roleAssignments', 'Query.stints')", rows: """
+  coordinate,            choice,    bound,                  position, kind,   table_name,      column_name
+  Query.roleAssignments, #tableKey, public.role_assignment, 0,        COLUMN, role_assignment, holder_id
+  Query.roleAssignments, #tableKey, public.role_assignment, 1,        COLUMN, role_assignment, role_code
+  Query.roleAssignments, #tableKey, public.role_assignment, 2,        COLUMN, role_assignment, role_name
+  Query.stints,          #tableKey, public.stint,           0,        COLUMN, stint,           person_id
+  Query.stints,          #tableKey, public.stint,           1,        COLUMN, stint,           valid_from
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key",
+    where: "coordinate IN ('Query.roleAssignments', 'Query.stints')", rows: """
+  coordinate,            position, kind,   direction
+  Query.roleAssignments, 0,        COLUMN, ASC
+  Query.roleAssignments, 1,        COLUMN, ASC
+  Query.roleAssignments, 2,        COLUMN, ASC
+  Query.stints,          0,        COLUMN, ASC
+  Query.stints,          1,        COLUMN, ASC
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_occurrence_ordering_completion", rows: """
+  coordinate
+  Query.roleAssignments
+  Query.stints
+  """)
+
+# #tableKey reads a key identifying the row before it falls back to every column, a unique key none
+# of whose columns admits NULL counting where the table has no primary key: Query.stintSingles over
+# stint_single, keyed by its unique key over person_id alone, valid_from left out, and complete as
+# keyed. It is still refused, LIST_ORDER_UNDETERMINED, until what is generated reads that key.
+type StintSingle @table(name: "stint_single") {
+    validFrom: String @field(name: "valid_from")
+}
+
+extend type Query {
+    stintSingles: [StintSingle!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column",
+    where: "coordinate = 'Query.stintSingles'", rows: """
+  coordinate,         choice,    bound,               position, kind,   table_name,   column_name
+  Query.stintSingles, #tableKey, public.stint_single, 0,        COLUMN, stint_single, person_id
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_occurrence_ordering_completion", rows: """
+  coordinate
+  Query.stintSingles
+  """)
+
+# A written @orderBy default is the list's default, with nothing standing in for it: one naming a
+# sort enum value that is no choice, ActorSort.UNSAID with no @order and refused where it is written
+# (ORDER_VALUE_UNORDERED, above), leaves Query.actorsDefaultUnsaid with its choice set and no ordering
+# row, rather than read in #tableKey. The near miss, Query.actorsDefaultSaid naming LAST_NAME, has its
+# row.
+extend type Query {
+    actorsDefaultUnsaid(order: ActorOrderBy = {field: UNSAID} @orderBy): [Actor!]!
+    actorsDefaultSaid(order: ActorOrderBy = {field: LAST_NAME} @orderBy): [Actor!]!
+}
+
+extend schema @assertContains(relation: "graphitron_occurrence_ordering_choice", rows: """
+  coordinate,                choice,    kind
+  Query.actorsDefaultUnsaid, #tableKey, TABLE_KEY
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering",
+    where: "coordinate IN ('Query.actorsDefaultUnsaid', 'Query.actorsDefaultSaid')", rows: """
+  coordinate,              argument_coordinate,             default_choice,      default_direction
+  Query.actorsDefaultSaid, Query.actorsDefaultSaid(order:), ActorSort.LAST_NAME, ASC
+  """)
+
+# How #tableKey ranks the keys a table offers, and the completion of a written order with the same
+# key. Query.stintsLoose over stint_loose, whose one unique key admits NULL and so identifies no
+# row, is keyed by every column, and nothing completes its order by valid_from. Query.stintsRanked
+# over stint_ranked is keyed by stint_ranked_b_badge_key: fewer columns wins over the wider key named
+# first, and between the two one-column keys the first by name wins over the one declared first; its
+# order by valid_from is completed with badge_code. Query.stintsPkRanked over stint_pk_ranked is
+# keyed by its two-column primary key over the narrower unique key, which completes its order by
+# valid_from with person_id. The two lists with no written order over a table with no primary key
+# are still refused above, LIST_ORDER_UNDETERMINED.
+type StintLoose @table(name: "stint_loose") {
+    validFrom: String @field(name: "valid_from")
+}
+
+type StintRanked @table(name: "stint_ranked") {
+    validFrom: String @field(name: "valid_from")
+}
+
+type StintPkRanked @table(name: "stint_pk_ranked") {
+    validFrom: String @field(name: "valid_from")
+}
+
+extend type Query {
+    stintsLoose: [StintLoose!]!
+    stintsLooseByDate: [StintLoose!]! @defaultOrder(fields: [{name: "valid_from"}])
+    stintsRanked: [StintRanked!]!
+    stintsRankedByDate: [StintRanked!]! @defaultOrder(fields: [{name: "valid_from"}])
+    stintsPkRanked: [StintPkRanked!]!
+    stintsPkRankedByDate: [StintPkRanked!]! @defaultOrder(fields: [{name: "valid_from"}])
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column",
+    where: "coordinate IN ('Query.stintsLoose', 'Query.stintsRanked', 'Query.stintsPkRanked')", rows: """
+  coordinate,           choice,    bound,                  position, kind,   table_name,      column_name
+  Query.stintsLoose,    #tableKey, public.stint_loose,     0,        COLUMN, stint_loose,     person_id
+  Query.stintsLoose,    #tableKey, public.stint_loose,     1,        COLUMN, stint_loose,     badge_code
+  Query.stintsLoose,    #tableKey, public.stint_loose,     2,        COLUMN, stint_loose,     valid_from
+  Query.stintsRanked,   #tableKey, public.stint_ranked,    0,        COLUMN, stint_ranked,    badge_code
+  Query.stintsPkRanked, #tableKey, public.stint_pk_ranked, 0,        COLUMN, stint_pk_ranked, person_id
+  Query.stintsPkRanked, #tableKey, public.stint_pk_ranked, 1,        COLUMN, stint_pk_ranked, valid_from
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_completion",
+    where: "coordinate LIKE 'Query.stints%'", rows: """
+  coordinate,                 choice,                     bound,                  position, direction, table_name,      column_name
+  Query.stintsRankedByDate,   Query.stintsRankedByDate,   public.stint_ranked,    0,        ASC,       stint_ranked,    badge_code
+  Query.stintsPkRankedByDate, Query.stintsPkRankedByDate, public.stint_pk_ranked, 0,        ASC,       stint_pk_ranked, person_id
   """)

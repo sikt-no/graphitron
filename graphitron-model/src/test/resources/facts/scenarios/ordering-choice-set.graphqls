@@ -1,0 +1,213 @@
+# The orders a list a query reads offers, stated as a choice set with its default among it, and what
+# each choice resolves to on each table the list binds. A choice is spelled from what was written: a
+# sort enum value's coordinate, ENUM_VALUE, naming its value; the field's own for its @defaultOrder,
+# DEFAULT_ORDER; and #tableKey for the table's key, TABLE_KEY, a member of every set, so every list
+# has a default.
+#
+# Query.films writes nothing: it offers the table's key alone and is read in it. Query.filmsByTitle
+# writes only a @defaultOrder: it offers that beside the key and is read in it. Query.filmsChosen
+# writes an @orderBy and a @defaultOrder: it offers the sort enum's values beside both and is read in
+# the @defaultOrder. Query.filmsPicked writes an @orderBy and no default: it is read in the key. The
+# two @orderBy fields read each FilmSort value on public.film, so they state its keys and completion
+# alike, which is what lets them share one order method per value. Address.occupants binds two
+# tables, Customer's and Staff's, and resolves its one #tableKey on each.
+#
+# An @orderBy argument's default value is the list's default, in the value's written direction, else
+# the direction field's default, else ascending: Query.filmsTitleDown writes DESC in the value,
+# Query.filmsTitleUp names no direction over a direction field with none, Query.filmsDown names none
+# over a direction field defaulting to DESC, and Query.filmsDownUp writes ASC over that field.
+#
+# A mutation field offers nothing: the order model covers reads. Mutation.rentFilmsInOrder writes a
+# @defaultOrder and returns a list of rentals, and has no set.
+
+type Film @table(name: "film") {
+    filmId: Int! @field(name: "film_id")
+    title: String
+}
+
+input FilmOrderBy {
+    field:     FilmSort!
+    direction: SortDirection
+}
+
+input FilmOrderByDown {
+    field:     FilmSort!
+    direction: SortDirection = DESC
+}
+
+enum FilmSort {
+    TITLE             @order(fields: [{name: "title"}])
+    BY_TITLE_INDEX    @order(index: "idx_title")
+    ORIGINAL_LANGUAGE @order(fields: [{name: "name", path: [{key: "film_original_language_id_fkey"}]}])
+}
+
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
+union Occupant = Customer | Staff
+
+type Address @table(name: "address") {
+    occupants: [Occupant!]!
+}
+
+type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
+
+type Query {
+    films: [Film!]!
+    filmsByTitle: [Film!]! @defaultOrder(fields: [{name: "title", direction: DESC}])
+    filmsChosen(order: FilmOrderBy @orderBy): [Film!]!
+        @defaultOrder(fields: [{name: "rental_rate", direction: DESC}, {name: "title"}])
+    filmsPicked(order: FilmOrderBy @orderBy): [Film!]!
+    filmsTitleDown(order: FilmOrderBy = {field: TITLE, direction: DESC} @orderBy): [Film!]!
+    filmsTitleUp(order: FilmOrderBy = {field: TITLE} @orderBy): [Film!]!
+    filmsDown(order: FilmOrderByDown = {field: BY_TITLE_INDEX} @orderBy): [Film!]!
+    filmsDownUp(order: FilmOrderByDown = {field: BY_TITLE_INDEX, direction: ASC} @orderBy): [Film!]!
+    address(addressId: Int! @field(name: "address_id")): Address
+    rentals: [Rental]
+}
+
+type Mutation {
+  rentFilmsInOrder(inventoryIds: [Int!]!, customerId: Int!): [Rental!]!
+    @routine(name: "rent_films_in_order", argMapping: "pInventoryIds: inventoryIds, pCustomerId: customerId")
+    @reference(path: [{table: "rental"}])
+    @defaultOrder(fields: [{name: "input_index"}])
+}
+
+# Every set holds #tableKey; a written @defaultOrder joins it, and an @orderBy adds each value of its
+# sort enum. A list over several tables offers one set; a mutation field offers none.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_choice", rows: """
+  coordinate,           choice,                     kind
+  Query.films,          #tableKey,                  TABLE_KEY
+  Query.filmsByTitle,   #tableKey,                  TABLE_KEY
+  Query.filmsByTitle,   Query.filmsByTitle,         DEFAULT_ORDER
+  Query.filmsChosen,    #tableKey,                  TABLE_KEY
+  Query.filmsChosen,    Query.filmsChosen,          DEFAULT_ORDER
+  Query.filmsChosen,    FilmSort.TITLE,             ENUM_VALUE
+  Query.filmsChosen,    FilmSort.BY_TITLE_INDEX,    ENUM_VALUE
+  Query.filmsChosen,    FilmSort.ORIGINAL_LANGUAGE, ENUM_VALUE
+  Query.filmsPicked,    #tableKey,                  TABLE_KEY
+  Query.filmsPicked,    FilmSort.TITLE,             ENUM_VALUE
+  Query.filmsPicked,    FilmSort.BY_TITLE_INDEX,    ENUM_VALUE
+  Query.filmsPicked,    FilmSort.ORIGINAL_LANGUAGE, ENUM_VALUE
+  Query.filmsTitleDown, #tableKey,                  TABLE_KEY
+  Query.filmsTitleDown, FilmSort.TITLE,             ENUM_VALUE
+  Query.filmsTitleDown, FilmSort.BY_TITLE_INDEX,    ENUM_VALUE
+  Query.filmsTitleDown, FilmSort.ORIGINAL_LANGUAGE, ENUM_VALUE
+  Query.filmsTitleUp,   #tableKey,                  TABLE_KEY
+  Query.filmsTitleUp,   FilmSort.TITLE,             ENUM_VALUE
+  Query.filmsTitleUp,   FilmSort.BY_TITLE_INDEX,    ENUM_VALUE
+  Query.filmsTitleUp,   FilmSort.ORIGINAL_LANGUAGE, ENUM_VALUE
+  Query.filmsDown,      #tableKey,                  TABLE_KEY
+  Query.filmsDown,      FilmSort.TITLE,             ENUM_VALUE
+  Query.filmsDown,      FilmSort.BY_TITLE_INDEX,    ENUM_VALUE
+  Query.filmsDown,      FilmSort.ORIGINAL_LANGUAGE, ENUM_VALUE
+  Query.filmsDownUp,    #tableKey,                  TABLE_KEY
+  Query.filmsDownUp,    FilmSort.TITLE,             ENUM_VALUE
+  Query.filmsDownUp,    FilmSort.BY_TITLE_INDEX,    ENUM_VALUE
+  Query.filmsDownUp,    FilmSort.ORIGINAL_LANGUAGE, ENUM_VALUE
+  Address.occupants,    #tableKey,                  TABLE_KEY
+  Query.rentals,        #tableKey,                  TABLE_KEY
+  """)
+
+# An ENUM_VALUE choice names its value; no other kind has a row.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_choice_value",
+    where: "coordinate = 'Query.filmsPicked'", rows: """
+  choice,                     kind
+  FilmSort.TITLE,             ENUM_VALUE
+  FilmSort.BY_TITLE_INDEX,    ENUM_VALUE
+  FilmSort.ORIGINAL_LANGUAGE, ENUM_VALUE
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_occurrence_ordering_choice_value", rows: """
+  choice
+  #tableKey
+  Query.filmsChosen
+  """)
+
+# Every list has a default: the argument's default value's choice, else the @defaultOrder, else
+# #tableKey. Its direction is the default value's, else the direction field's default, else ASC.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering", rows: """
+  coordinate,            argument_coordinate,          default_choice,          default_direction
+  Query.films,                                       , #tableKey,               ASC
+  Query.filmsByTitle,                                , Query.filmsByTitle,      ASC
+  Query.filmsChosen,     Query.filmsChosen(order:),    Query.filmsChosen,       ASC
+  Query.filmsPicked,     Query.filmsPicked(order:),    #tableKey,               ASC
+  Query.filmsTitleDown,  Query.filmsTitleDown(order:), FilmSort.TITLE,          DESC
+  Query.filmsTitleUp,    Query.filmsTitleUp(order:),   FilmSort.TITLE,          ASC
+  Query.filmsDown,       Query.filmsDown(order:),      FilmSort.BY_TITLE_INDEX, DESC
+  Query.filmsDownUp,     Query.filmsDownUp(order:),    FilmSort.BY_TITLE_INDEX, ASC
+  Address.occupants,                                 , #tableKey,               ASC
+  Query.rentals,                                     , #tableKey,               ASC
+  """)
+
+# Each key in its written direction, per bound table: Address.occupants' #tableKey once on each of
+# its two tables.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key",
+    where: "coordinate IN ('Query.films', 'Query.filmsByTitle', 'Query.filmsChosen', 'Address.occupants')",
+    rows: """
+  coordinate,            choice,                     bound,                  position, kind,   direction, collation
+  Query.films,           #tableKey,                  public.film,            0,        COLUMN, ASC,
+  Query.filmsByTitle,    #tableKey,                  public.film,            0,        COLUMN, ASC,
+  Query.filmsByTitle,    Query.filmsByTitle,         public.film,            0,        COLUMN, DESC,
+  Query.filmsChosen,     #tableKey,                  public.film,            0,        COLUMN, ASC,
+  Query.filmsChosen,     Query.filmsChosen,          public.film,            0,        COLUMN, DESC,
+  Query.filmsChosen,     Query.filmsChosen,          public.film,            1,        COLUMN, ASC,
+  Query.filmsChosen,     FilmSort.TITLE,             public.film,            0,        COLUMN, ASC,
+  Query.filmsChosen,     FilmSort.BY_TITLE_INDEX,    public.film,            0,        COLUMN, ASC,
+  Query.filmsChosen,     FilmSort.ORIGINAL_LANGUAGE, public.film,            0,        PATH,   ASC,
+  Address.occupants,     #tableKey,                  public.customer,        0,        COLUMN, ASC,
+  Address.occupants,     #tableKey,                  public.staff,           0,        COLUMN, ASC,
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_column",
+    where: "coordinate IN ('Query.films', 'Query.filmsByTitle', 'Query.filmsChosen', 'Address.occupants')",
+    rows: """
+  coordinate,            choice,                     bound,                  position, kind,   table_name,      column_name
+  Query.films,           #tableKey,                  public.film,            0,        COLUMN, film,            film_id
+  Query.filmsByTitle,    #tableKey,                  public.film,            0,        COLUMN, film,            film_id
+  Query.filmsByTitle,    Query.filmsByTitle,         public.film,            0,        COLUMN, film,            title
+  Query.filmsChosen,     #tableKey,                  public.film,            0,        COLUMN, film,            film_id
+  Query.filmsChosen,     Query.filmsChosen,          public.film,            0,        COLUMN, film,            rental_rate
+  Query.filmsChosen,     Query.filmsChosen,          public.film,            1,        COLUMN, film,            title
+  Query.filmsChosen,     FilmSort.TITLE,             public.film,            0,        COLUMN, film,            title
+  Query.filmsChosen,     FilmSort.BY_TITLE_INDEX,    public.film,            0,        COLUMN, film,            title
+  Query.filmsChosen,     FilmSort.ORIGINAL_LANGUAGE, public.film,            0,        PATH,   language,        name
+  Address.occupants,     #tableKey,                  public.customer,        0,        COLUMN, customer,        customer_id
+  Address.occupants,     #tableKey,                  public.staff,           0,        COLUMN, staff,           staff_id
+  """)
+
+# A path key's hops and the table it lands on, under each occurrence offering the choice.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_hop",
+    where: "coordinate IN ('Query.filmsChosen', 'Query.filmsPicked')", rows: """
+  coordinate,        choice,                     bound,       position, hop, constraint_name,                direction, from_table, to_table, to_one
+  Query.filmsChosen, FilmSort.ORIGINAL_LANGUAGE, public.film, 0,        0,   film_original_language_id_fkey, FORWARD,   film,       language, TRUE
+  Query.filmsPicked, FilmSort.ORIGINAL_LANGUAGE, public.film, 0,        0,   film_original_language_id_fkey, FORWARD,   film,       language, TRUE
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_key_landing",
+    where: "coordinate IN ('Query.filmsChosen', 'Query.filmsPicked')", rows: """
+  coordinate,        choice,                     position, to_table
+  Query.filmsChosen, FilmSort.ORIGINAL_LANGUAGE, 0,        language
+  Query.filmsPicked, FilmSort.ORIGINAL_LANGUAGE, 0,        language
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_index",
+    where: "coordinate IN ('Query.filmsChosen', 'Query.filmsPicked')", rows: """
+  coordinate,        choice,                  bound,       index_table, index_name
+  Query.filmsChosen, FilmSort.BY_TITLE_INDEX, public.film, film,        idx_title
+  Query.filmsPicked, FilmSort.BY_TITLE_INDEX, public.film, film,        idx_title
+  """)
+
+# The primary key completes every choice that does not list it, after its keys in the last key's
+# direction; #tableKey lists it, and a path key counts for nothing.
+extend schema @expectEquals(relation: "graphitron_occurrence_ordering_completion",
+    where: "coordinate IN ('Query.films', 'Query.filmsByTitle', 'Query.filmsChosen', 'Address.occupants')",
+    rows: """
+  coordinate,         choice,                     bound,       position, direction, column_name
+  Query.filmsByTitle, Query.filmsByTitle,         public.film, 0,        DESC,      film_id
+  Query.filmsChosen,  Query.filmsChosen,          public.film, 0,        ASC,       film_id
+  Query.filmsChosen,  FilmSort.TITLE,             public.film, 0,        ASC,       film_id
+  Query.filmsChosen,  FilmSort.BY_TITLE_INDEX,    public.film, 0,        ASC,       film_id
+  Query.filmsChosen,  FilmSort.ORIGINAL_LANGUAGE, public.film, 0,        ASC,       film_id
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect")

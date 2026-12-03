@@ -2446,6 +2446,38 @@ CREATE TABLE stint_single (
     CONSTRAINT stint_single_crew_fkey FOREIGN KEY (person_id) REFERENCES stint_crew(person_id)
 );
 
+-- How a list with no order written is keyed when its table offers more than one way to identify a
+-- row, one table per step of the ranking. stint_loose has no primary key and a unique key over a
+-- column that admits NULL, which lets its NULL rows tie and so identifies nothing: the list falls
+-- through to every column. stint_ranked has no primary key and three unique keys over NOT NULL
+-- columns: the widest is named first, so fewer columns wins over the name, and the two narrow ones
+-- are declared in the opposite order to their names, so the name decides between them.
+-- stint_pk_ranked has a two-column primary key and a narrower NOT NULL unique key: the primary key
+-- wins. No seed rows; the ordering stage is what reads them.
+CREATE TABLE stint_loose (
+    person_id   int          NOT NULL,
+    badge_code  varchar(16)  UNIQUE,
+    valid_from  date         NOT NULL
+);
+
+CREATE TABLE stint_ranked (
+    person_id   int          NOT NULL,
+    valid_from  date         NOT NULL,
+    seat_code   varchar(16)  NOT NULL,
+    badge_code  varchar(16)  NOT NULL,
+    CONSTRAINT stint_ranked_a_wide_key UNIQUE (person_id, valid_from),
+    CONSTRAINT stint_ranked_c_seat_key UNIQUE (seat_code),
+    CONSTRAINT stint_ranked_b_badge_key UNIQUE (badge_code)
+);
+
+CREATE TABLE stint_pk_ranked (
+    person_id   int          NOT NULL,
+    valid_from  date         NOT NULL,
+    seat_code   varchar(16)  NOT NULL,
+    CONSTRAINT stint_pk_ranked_pkey PRIMARY KEY (person_id, valid_from),
+    CONSTRAINT stint_pk_ranked_seat_key UNIQUE (seat_code)
+);
+
 -- A one-to-one extension whose unique foreign key admits NULL: an equality join never matches a
 -- NULL, so the unique key still lets each stint_person reach at most one badge, which is what an
 -- ordering path from stint_person may follow. No seed rows; the classification is what reads it.

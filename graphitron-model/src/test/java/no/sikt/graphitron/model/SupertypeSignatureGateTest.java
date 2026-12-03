@@ -180,9 +180,14 @@ class SupertypeSignatureGateTest {
         // A @generatedScalar application's decode carries the kind the author wrote, keyed where it
         // was written: a token of another closed list that shares the column's name, not a fact
         // any of the others states.
+        // A list's ordering choice carries its kind alone on the same terms as a binding: what an
+        // enum value's choice names is its subtype's, and the other two kinds name nothing more. That
+        // subtype carries the kind its foreign key pins and nothing else, since the choice is spelled
+        // as the value's coordinate and so names the value by its key.
         Set.of("graphitron_occurrence_binding", "graphitron_occurrence_node_id_slot_member",
             "graphitron_payload_data_field", "graphitron_producer_candidate",
-            "graphitron_ast_generated_scalar_entry"),
+            "graphitron_ast_generated_scalar_entry", "graphitron_occurrence_ordering_choice",
+            "graphitron_occurrence_ordering_choice_value"),
         // A call and the methods it could make, whose payload is the call's kind alone: a candidate is
         // stated before the pin that decides which call exists, so it cannot key into the call, and
         // the call keeps the kind its subtypes key on. Two grains, not one fact under two keys.
@@ -328,7 +333,15 @@ class SupertypeSignatureGateTest {
         // least of its subtypes' depths, which is another fact than either level's, so it does not
         // carry theirs: a type reached nearer through one table still hands a second table on from
         // the depth that table is reached at.
-        Set.of("graphitron_result_pivot", "graphitron_result_table"));
+        Set.of("graphitron_result_pivot", "graphitron_result_table"),
+        // An order's keys, hops and landings stated per occurrence and bound table beside the same
+        // facts stated per written order: the occurrence relations replace the order ones, which the
+        // walk still reads, so each pair is the same payload under the old key and the new, and comes
+        // off this roster the day the order relations are deleted. The key columns are no pair: the
+        // occurrence's carries the bound a COLUMN key's column is held to.
+        Set.of("graphitron_occurrence_ordering_key", "graphitron_order_sort_key"),
+        Set.of("graphitron_occurrence_ordering_key_hop", "graphitron_order_sort_key_hop"),
+        Set.of("graphitron_occurrence_ordering_key_landing", "graphitron_order_sort_key_landing"));
 
     /**
      * Every view that reconstructs a set by unioning its members and naming its payload, as
@@ -349,6 +362,9 @@ class SupertypeSignatureGateTest {
         // and an index are catalog facts of different kinds, and the order reads either by the
         // surface written, stored as the key's column subtype so its readers stop reconstructing it.
         "graphitron_order_sort_key_column_rule|sql_constraint_column,sql_index_column",
+        // The same read for a choice's key per bound table, beside the order's until the order
+        // relations are deleted, on the terms of the pairs at the end of the roster above.
+        "graphitron_occurrence_ordering_key_column_rule|sql_constraint_column,sql_index_column",
         // The key a step rode, written or inferred, read to ask its reach: the sibling pair above,
         // kept apart by decision, so the rule reads both rather than a supertype nobody owes.
         "graphitron_join_path_step_to_one_rule|graphitron_join_path_step_inferred_key,graphitron_join_path_step_key",

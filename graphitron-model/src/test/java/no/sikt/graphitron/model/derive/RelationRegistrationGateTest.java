@@ -472,6 +472,15 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_order_sort_key_landing", Arm.DERIVED);
         registrations.put("graphitron_occurrence_identifying_key_column", Arm.DERIVED);
         registrations.put("graphitron_order_completion", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_ordering_choice", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_ordering_choice_value", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_ordering", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_ordering_index", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_ordering_key", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_ordering_key_hop", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_ordering_key_landing", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_ordering_key_column", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_ordering_completion", Arm.DERIVED);
         registrations.put("graphitron_occurrence_call_parameter_pair", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing_key_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_call_parameter", Arm.DERIVED);
