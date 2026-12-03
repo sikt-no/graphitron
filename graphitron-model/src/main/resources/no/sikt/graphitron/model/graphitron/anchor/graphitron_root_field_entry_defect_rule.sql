@@ -84,15 +84,27 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
    AND h.operation = 'MUTATION'
  WHERE dc.graph_name = ?1 AND (dc.directive_name = 'condition' AND dc.source_name IS NOT NULL)
 UNION ALL
+-- An @orderBy on an argument of a write, at the @orderBy: a routine write, headed by @routine, or a
+-- DML write, a mutation field carrying @mutation. The order model covers reads, and a write answers in
+-- the order it hands its rows back in.
 SELECT ob.graph_name, ob.source_name, ob.source_line, ob.source_column,
        'READ_SURFACE_ON_WRITE' AS code, 'orderBy' AS detail, 'anchor' AS stage
   FROM graphql_directive_application ob
   JOIN graphql_argument_element ae
     ON ae.graph_name = ob.graph_name AND ae.coordinate = ob.coordinate
-  JOIN head h
-    ON h.graph_name = ae.graph_name AND h.type_name = ae.type_name AND h.field_name = ae.field_name
-   AND h.operation = 'MUTATION'
- WHERE ob.graph_name = ?1 AND (ob.directive_name = 'orderBy' AND ob.ordinal = 0)
+  JOIN graphql_root_operation ro
+    ON ro.graph_name = ae.graph_name AND ro.type_name = ae.type_name AND ro.operation = 'MUTATION'
+ WHERE ob.graph_name = ?1 AND (ob.directive_name = 'orderBy' AND ob.ordinal = 0
+   AND (EXISTS (SELECT 1 FROM head h
+                 WHERE h.graph_name = ae.graph_name AND h.type_name = ae.type_name
+                   AND h.field_name = ae.field_name AND h.operation = 'MUTATION')
+        OR EXISTS (SELECT 1 FROM graphql_directive_application mu
+                     JOIN graphitron_ast_mutation_entry me
+                       ON me.graph_name = mu.graph_name AND me.source_name = mu.source_name
+                      AND me.source_line = mu.source_line AND me.source_column = mu.source_column
+                    WHERE mu.graph_name = ae.graph_name
+                      AND mu.coordinate = ae.type_name || '.' || ae.field_name
+                      AND mu.directive_name = 'mutation')))
 UNION ALL
 -- A root field's path with nothing to depart from, at the @reference that starts it.
 SELECT rr.graph_name, rr.source_name, rr.source_line, rr.source_column,
