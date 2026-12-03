@@ -1180,6 +1180,49 @@ parallelises a module's tests is priced against that before it is tried.
       testing.adoc says a build that judges passes none, CI included; whether a measurement run may
       is theirs to say.
 
+40. **A fact document's claim check reads only its own graph's rows.** Done 2026-12-03, after Filip
+    asked for the store's own costs, the cache walk and the page cache first.
+    - Profiled at `5e8e3b4e`, one recorded run each, JFR in every JVM with stacks 256 deep:
+      graphitron-model's test phase (754 tests, 11:24) and graphitron's, `generate-test-schemas` and
+      its tests. The model fork's 52,755 execution samples, about 1,055 s: H2 running statements
+      35%, planning 33%, jOOQ 11%, the store's writes and compaction 10% on its own threads, page
+      reads 7%, the cache walk 2.5% and ANALYZE 0.7%, beside 73 s of collection pauses in 28 full
+      collections at the 6 GB ceiling. The fork averaged about 1.7 of 4 cores: its wall is the
+      warm's two capture threads.
+    - On those threads, 24,370 samples: the claim checks a third (`CorpusExpectations.compare` and
+      its lookups, about 8,300), planning 15%, most of it `RuleText.write`, page reads 12%, the
+      cache walk 4%, ANALYZE 1%. In graphitron's fork the cache walk is 2.6% and page reads 8%, the
+      claim checks 109 samples, and `EmittedRegistryAgreementTest` the largest single consumer,
+      4,671 samples of H2 running statements. `generate-test-schemas`, one thread: H2 27%, jOOQ
+      20.5%, planning 15.5%, page reads 6.5%, the cache walk 5.5%.
+    - The fix: `compare` matched a claim's expected rows against its relation with every column cast
+      to text, the graph among them, so H2 used no index and each expected row scanned every graph
+      the store held. It ran inside the warm, on the store's writing connection under its lock,
+      between a scenario's captures, and grew with the store. The produced rows now come from the
+      claim's own graphs as stored, as `matched()`, the pins' read, already took them; the rows
+      compared and the verdicts are the same.
+    - Measured with `PopulationHeapProbe` warming all 486 documents into 15 stores, two a catalog,
+      one JVM an arm, two interleaved rounds on a quiet machine: before 401 and 392 s, after 277 and
+      283 s, 29% and about 116 s off the warm; live heap after the warm unchanged at about 1.68 GB.
+    - Refuted, step 30's lever (2): a larger page cache on the population's stores. At 256 MB, with
+      the fix, the warm took 297 and 291 s against 277 and 283, and held 510 MB more live heap. A
+      larger cache removes only misses, about 40% of the page reads' samples (decoding a page,
+      reading the file); MVStore's own lookups in its LIRS cache are the rest and stay. Not taken,
+      and the plumbing that sized it per `StoreUse` went with it.
+    - Held: the cache walk. H2 2.5.250's `Query.invalidateCachedResult` collects a cached query's
+      whole dependency set before it tests whether the query reads the written table, and no setting
+      skips it, read in its bytecode; a third of the walk here is ANALYZE's meta-row update. Only a
+      patched H2 removes it, which 4% of the warm's threads does not pay for.
+    - What the profile ranks next. Of the rule texts' 13,528 planning samples across the fork, 9,493
+      were statement-cache misses, most of them in test classes capturing into stores of their own
+      (A2 moves them onto the population), and 4,019 a cached plan compiled again, which 25 of the
+      349 rule files force at every execution by holding `LIKE`, `ILIKE` or `REGEXP` (R876's "No
+      rule parses or classifies an input string"). jOOQ's handling of each rule execution costs
+      about 37 s of the model fork, `renderAndBind` scanning the whole text for its placeholders and
+      `DefaultExecuteContext.type` classifying it, every time. After the warm come the four
+      population-wide classes' checks, and in graphitron `EmittedRegistryAgreementTest`'s serial
+      tail.
+
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
 session on the database, the writer's included. The model suite runs it four times, so it costs the
