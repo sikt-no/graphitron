@@ -686,7 +686,8 @@ class EmissionCensusTest {
                 "public_.ValidityPeriodOrders#query$validityPeriodsByValidTo",
                 "public_.ValidityPeriodOrders#query$validityPeriodsByValidToDesc",
                 "public_.ValidityPeriodOrders#query$validityPeriodsByValidToDescList",
-                "public_.ValidityPeriodOrders#validityPeriodSort$VALID_TO", "public_.XlatChildOrders#primaryKey",
+                "public_.ValidityPeriodOrders#validityPeriodSort$VALID_TO",
+                "public_.ValidityPeriodOrders#validityPeriodSort$VALID_TO_DESC", "public_.XlatChildOrders#primaryKey",
                 "public_.XlatCompChildOrders#primaryKey", "public_.XlatCompParentOrders#primaryKey",
                 "public_.XlatParentOrders#primaryKey");
             soft.assertThat(calling).as("the root reads that call their default order's method").containsExactly(
