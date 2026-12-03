@@ -24,10 +24,9 @@ package no.sikt.graphitron.model.boot;
  * <p>The cache costs memory, tens of kilobytes a statement and about 60 KB for a rule's text, paid
  * by every session that fills it, and a build running modules in parallel holds one session per
  * module. The size is the database's, so every session of a store takes it, readers included.
- * Room for one depth is a few megabytes a session; room for the whole set cost the population's
- * warm about 200 MB of live heap over its fifteen stores, at 4,096 against 1,024. So a caller that
- * captures once keeps the first and a caller that captures repeatedly on one connection the
- * second, and which it is is the caller's to say.
+ * Room for one depth is a few megabytes a session, and room for the whole set is paid once by
+ * each session that fills it. So a caller that captures once keeps the first and a caller that
+ * captures repeatedly on one connection the second, and which it is is the caller's to say.
  *
  * <p>The size is a database-level setting that H2 reads when the first connection opens the
  * database and never again, so it belongs to whoever opens a database first: a store reopened by
@@ -54,20 +53,18 @@ public enum StoreUse {
     /**
      * A connection that captures again and again, or reads again and again, and lives long enough
      * for the second round to matter: the dev loop, a language server or tool server, a test
-     * harness capturing many graphs into one store. A capture's statements outgrow this size since
-     * staging, so each recapture plans them again. It is not raised with the population's, since
-     * every session of the store takes it, the dev loop's readers among them, whose statements
-     * rarely repeat and would fill a larger cache over a long session; the set has to shrink, or
-     * those readers stop keeping what they run, before this grows.
+     * harness capturing many graphs into one store. Room for every statement a recapture runs, so
+     * the dev loop plans none of them again. The cache is per session, so a reader session that
+     * fills it pays about what a population store pays.
      */
-    LONG_LIVED(1024, true),
+    LONG_LIVED(4096, true),
 
     /**
      * Many captures into one store held open for a whole test run, beside other such stores: the
-     * test population. Room for every statement the store's captures run, with headroom over the
-     * 1,750 to 2,300 of 2026-12-03, since a capture repeats the statements every capture before it
-     * in the store prepared and preparing them is most of what a capture costs; a cache too small
-     * for the set evicts each one just before it comes round again. A cached statement keeps its compiled plan and the tokens it was
+     * test population. Room for every statement the store's captures run, with headroom, since a
+     * capture repeats the statements every capture before it in the store prepared and preparing
+     * them is most of what a capture costs; a cache too small for the set evicts each one just
+     * before it comes round again. A cached statement keeps its compiled plan and the tokens it was
      * parsed from, so this is paid per store, and the population keeps its stores few for that
      * reason. The system property {@value #POPULATION_CACHE_SIZE_PROPERTY} replaces the number, for a
      * measurement. Its file is deleted with the run, so closing the store does not compact it.
