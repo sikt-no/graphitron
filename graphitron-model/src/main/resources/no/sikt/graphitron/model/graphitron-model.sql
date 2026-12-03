@@ -13511,12 +13511,11 @@ CREATE TABLE meta_gatherer (
   PRIMARY KEY (gatherer_name),
   UNIQUE (gatherer_class)
 );
-COMMENT ON TABLE meta_gatherer IS 'One fact gatherer: a producer that fills this store, rostered so a relation can declare which one owns it. For example the row named sdl is the gatherer whose class is SdlFactCapture. The class column is what keeps the roster from becoming a second vocabulary: a gate loads every named class, so a row cannot quietly outlive the code it points at. What a gatherer reads is stated beside it, its corpora in meta_gatherer_corpus and its declared read edges in meta_gatherer_dependency.';
+COMMENT ON TABLE meta_gatherer IS 'One fact gatherer: a producer that fills this store, rostered so a relation can declare which one owns it. For example the row named graphql-ast is the gatherer whose class is GraphQLAstCapture. The class column is what keeps the roster from becoming a second vocabulary: a gate loads every named class, so a row cannot quietly outlive the code it points at. What a gatherer reads is stated beside it, its corpora in meta_gatherer_corpus and its declared read edges in meta_gatherer_dependency.';
 COMMENT ON COLUMN meta_gatherer.gatherer_name IS 'the gatherer''s name, the roster''s key, in lowercase kebab case';
 COMMENT ON COLUMN meta_gatherer.gatherer_class IS 'the fully qualified Java class that is the gatherer''s entry point, unique per row; a class-loading gate in the graphitron module holds every value to a class that exists. The derivation gatherer names DerivationStratum, which runs the post-capture stages its relations sit beside: the three it still owns, lint_violation and the two stale-module views, are views evaluated on read, each waiting for the gatherer it belongs to.';
 
 INSERT INTO meta_gatherer VALUES
-  ('sdl', 'no.sikt.graphitron.model.capture.sdl.SdlFactCapture'),
   ('graphitron', 'no.sikt.graphitron.model.capture.document.GraphitronAstCapture'),
   ('classpath-source', 'no.sikt.graphitron.model.capture.code.ClasspathSourceCapture'),
   ('code', 'no.sikt.graphitron.model.capture.code.CodeCapture'),
@@ -14470,7 +14469,6 @@ COMMENT ON COLUMN meta_gatherer_corpus.gatherer_name IS 'the reading gatherer, a
 COMMENT ON COLUMN meta_gatherer_corpus.corpus_name IS 'the corpus read, a meta_corpus key';
 
 INSERT INTO meta_gatherer_corpus VALUES
-  ('sdl', 'sdl'),
   ('classpath-source', 'classpath'),
   -- Which entries to read is the classpath the build declared, handed to the reading with the rest
   -- of the configuration.
@@ -14507,12 +14505,11 @@ CREATE TABLE meta_gatherer_dependency (
   FOREIGN KEY (depends_on) REFERENCES meta_gatherer (gatherer_name),
   CHECK (gatherer_name <> depends_on)
 );
-COMMENT ON TABLE meta_gatherer_dependency IS 'One declared read edge between gatherers: the first may read rows the second produced. For example the derivation gatherer depends on every crawler, which is what running last means once it stops being a position. Declared rather than derived from the view bodies, deliberately: the declaration states the intended shape, and the view-ownership gate denies a declared view that reads outside its owner''s dependency set, so a view forking the shape fails instead of widening it. A crawler''s capture carries no edges: its rows about its own corpus may not vary with any other corpus''s contents, which is the same statement as depending on nobody, so the sdl and catalog gatherers stand independent of each other and of everything else. An edge runs from a gatherer that crosses corpora: the graphitron gatherer, whose anchor phase resolves what its capture phase decoded against the transcription, the catalog and the classpath, and the derivation gatherer downstream of them all. The roster drives no execution: the order gatherers run in is FactCapture.capture''s statement order, and these edges are what that order has to satisfy. What makes the order able to satisfy them is that each gatherer''s rows are flushed to the store before the next one starts, a flush inside the load''s one transaction being what lets a downstream gatherer read an upstream''s rows without publishing a partition mid-load.';
+COMMENT ON TABLE meta_gatherer_dependency IS 'One declared read edge between gatherers: the first may read rows the second produced. For example the derivation gatherer depends on every crawler, which is what running last means once it stops being a position. Declared rather than derived from the view bodies, deliberately: the declaration states the intended shape, and the view-ownership gate denies a declared view that reads outside its owner''s dependency set, so a view forking the shape fails instead of widening it. A crawler''s capture carries no edges: its rows about its own corpus may not vary with any other corpus''s contents, which is the same statement as depending on nobody, so the graphql-ast and jooq gatherers stand independent of each other and of everything else. An edge runs from a gatherer that crosses corpora: the graphitron gatherer, whose anchor phase resolves what its capture phase decoded against the transcription, the catalog and the classpath, and the derivation gatherer downstream of them all. The roster drives no execution: the order gatherers run in is FactCapture.capture''s statement order, and these edges are what that order has to satisfy. What makes the order able to satisfy them is that each gatherer''s rows are flushed to the store before the next one starts, a flush inside the load''s one transaction being what lets a downstream gatherer read an upstream''s rows without publishing a partition mid-load.';
 COMMENT ON COLUMN meta_gatherer_dependency.gatherer_name IS 'the dependent gatherer, the one performing the read; a meta_gatherer key';
 COMMENT ON COLUMN meta_gatherer_dependency.depends_on IS 'the prerequisite gatherer whose rows may be read; a meta_gatherer key, and never the dependent itself, the CHECK refusing the length-one cycle';
 
 INSERT INTO meta_gatherer_dependency VALUES
-  ('graphitron', 'sdl'),
   -- Whether a directive was written at a coordinate is a fact about the document, so the arms that
   -- ask it read the transcription rather than the decode of what it says. The decode is a later and
   -- stricter reading, and a view asking it would answer differently depending on how far the pass
@@ -14543,7 +14540,6 @@ INSERT INTO meta_gatherer_dependency VALUES
   ('code', 'store'),
   ('derivation', 'store'),
   ('derivation', 'classpath-source'),
-  ('derivation', 'sdl'),
   ('derivation', 'graphql-source'),
   ('derivation', 'graphql-ast'),
   ('derivation', 'graphql-assembly'),

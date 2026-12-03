@@ -33,7 +33,6 @@ import java.util.function.Function;
  * <p>One row per statement execution also settles what two rows sharing a key mean. In a multi-row
  * MERGE they can collide; here the second updates the first, which is the disposition the conflict
  * clause already states for rows arriving in separate readings.
-
  */
 public final class BindBatch {
 

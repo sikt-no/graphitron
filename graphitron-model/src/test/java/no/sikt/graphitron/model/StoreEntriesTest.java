@@ -1,6 +1,5 @@
 package no.sikt.graphitron.model;
 
-import no.sikt.graphitron.model.capture.config.StoredRecipe;
 import no.sikt.graphitron.model.capture.store.StoreEntries;
 import no.sikt.graphitron.model.config.ClasspathEntry;
 import no.sikt.graphitron.model.config.WorkspaceModule;
@@ -97,27 +96,6 @@ class StoreEntriesTest {
                 .fetch(0, String.class))
                 .containsExactly(".graphqls", ".graphql");
 
-        });
-    }
-
-    @Test
-    @DisplayName("the recipe decodes back to the entries it was written from")
-    void theRecipeSurvivesTheRoundTrip() {
-        withSeededStore(dsl -> {
-            seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, SubjectConfig.of(recipe()), List.of());
-
-            // The decode is the incumbent gatherer's and it reads what this writer wrote, so the
-            // kind taxonomy is spelled in two places until the incumbent goes. This case is what
-            // holds the two spellings to each other in the meantime; the relation's CHECK catches
-            // only a value neither of them admits.
-            var decoded = StoredRecipe.decode(dsl, GRAPH).orElseThrow();
-
-            assertThat(decoded.bindings())
-                .as("each entry recovers the arm it was written from, from the stored kind rather "
-                    + "than by asking the filesystem about a stored string")
-                .isEqualTo(recipe().bindings());
-            assertThat(decoded.extensions()).isEqualTo(recipe().extensions());
         });
     }
 

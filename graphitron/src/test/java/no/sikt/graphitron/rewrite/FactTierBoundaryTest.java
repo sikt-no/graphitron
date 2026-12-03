@@ -56,12 +56,8 @@ class FactTierBoundaryTest {
 
     private static final Path REWRITE = Path.of("src/main/java/no/sikt/graphitron/rewrite");
 
-    /**
-     * Opening a store to write to, and the sink every capture write goes through. Naming either is a
-     * write whatever else the file does.
-     */
+    /** Opening a store to write to. Naming it is a write whatever else the file does. */
     private static final Set<String> WRITE_SURFACE = Set.of(
-        "FactSink",
         "no.sikt.graphitron.model.boot");
 
     /**

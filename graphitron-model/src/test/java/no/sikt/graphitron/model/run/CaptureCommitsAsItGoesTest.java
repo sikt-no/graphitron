@@ -59,7 +59,7 @@ class CaptureCommitsAsItGoesTest {
                 .contains("Actor");
             var rows = finished(store.dsl());
             assertThat(rows).as("finished this reading, or not")
-                .containsEntry("sdl", true)
+                .containsEntry("graphql-ast", true)
                 .containsEntry("graphitron", false)
                 .containsEntry("capture", false);
             assertThat(rows.get("derivation"))

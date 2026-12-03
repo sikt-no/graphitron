@@ -4,7 +4,6 @@ import no.sikt.graphitron.model.derive.StageProgress;
 import no.sikt.graphitron.model.capture.FactCapture;
 import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.sink.WriteTimes;
-import no.sikt.graphitron.model.capture.sdl.SdlFactCapture;
 import no.sikt.graphitron.model.capture.code.ClasspathSourceCapture;
 import no.sikt.graphitron.model.capture.code.CodeCapture;
 import no.sikt.graphitron.model.capture.document.GraphQLAssemblyCapture;
@@ -103,8 +102,6 @@ public final class ModelCapture {
             GraphQLAstCapture.capture(dsl, graph, documents, readAt);
             FederationCapture.capture(dsl, graph.name(), readAt);
 
-            // The decode reads only the corpus as written, so it runs ahead of the anchor.
-            SdlFactCapture.decode(dsl, graph.name(), GraphQLAssemblyCapture.corpus(documents), readAt);
             GraphitronAstCapture.capture(dsl, graph, documents, readAt);
             // The last gatherer that transcribes one document at a time has committed.
             GraphQLSourceCapture.vouch(dsl, graph.name(), documents);

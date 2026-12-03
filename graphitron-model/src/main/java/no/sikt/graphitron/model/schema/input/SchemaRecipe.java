@@ -26,8 +26,9 @@ import java.util.Optional;
  * and cannot be made to would return confidently wrong currency verdicts. {@link #expand(Path,
  * String, Collection)} is that single implementation (plexus {@link DirectoryScanner} includes plus
  * the schema-file-extension filter) and stays the dialect's one primitive; {@link #expand(Path)} is
- * layered over it, and both the build's own scan (through the mojo-side decode) and the freshness
- * replay run over that one layering, so both sides of a currency comparison walk with one dialect.
+ * layered over it, and both the build's own scan in the mojo and a run's own inputs
+ * ({@link no.sikt.graphitron.model.run.SubjectConfig#schemaInputs(Path)}) run over that one
+ * layering, so every expansion of a recipe walks with one dialect.
  *
  * @param buildFile the build file the recipe was resolved from (the module's pom), absolute and
  *                  normalized; {@code null} on a programmatic run with no build file. Its content

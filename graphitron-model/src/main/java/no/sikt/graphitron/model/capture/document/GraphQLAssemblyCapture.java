@@ -1,7 +1,6 @@
 package no.sikt.graphitron.model.capture.document;
 
 import no.sikt.graphitron.model.sink.Progress;
-import graphql.schema.idl.TypeDefinitionRegistry;
 import no.sikt.graphitron.model.run.GraphIdentity;
 import no.sikt.graphitron.model.schema.SchemaAssembly;
 import no.sikt.graphitron.model.schema.SchemaError;
@@ -61,9 +60,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_LINK_IMPORT;
  * own stage. The parse stage is not among them: the gatherer that ran the parser wrote those, each
  * stage numbering and sweeping its own rows.
  *
- * <p>It returns the merged registry beside the composition and the assembly. The decode walks the
- * corpus as written, {@link #corpus}, ahead of the anchor; the composition starts from it and never
- * touches it, the rewrites running on a reduce of their own. The assembly is a narrower claim than an executable
+ * <p>It returns the merged registry beside the composition and the assembly. The merged registry
+ * is the corpus as written; the composition starts from it and never touches it, the rewrites
+ * running on a reduce of their own. The assembly is a narrower claim than an executable
  * schema: {@link SchemaAssembly} carries the schema on the arm that has one, and a caller that
  * reaches for it has to have said what it does when there is none. A capture whose corpus did not
  * assemble is an ordinary outcome here, the verdict being the thing this gatherer was run for.
@@ -106,21 +105,13 @@ public final class GraphQLAssemblyCapture {
     }
 
     /**
-     * The corpus as written, reduced into one registry: what the decode walks, which needs no
-     * composition or assembly and so can run before either.
-     */
-    public static TypeDefinitionRegistry corpus(List<GraphQLSourceCapture.SourceDocument> documents) {
-        return merge(documents).registry();
-    }
-
-    /**
      * Reduces the reading's documents into one registry, composes and assembles it, and makes
      * {@code graph}'s problem rows be what the three stages raised.
      *
      * <p>The documents are reduced twice. The rewrites run in place and a refusal can stop them
-     * partway, and a read-only handle would not protect the decode, since it shares the extension
-     * lists the tag and note rewrites edit; so the composition is handed a reduce of its own and the
-     * merged registry stays the corpus as written.
+     * partway, and a read-only handle would not protect the merged registry, since it shares the
+     * extension lists the tag and note rewrites edit; so the composition is handed a reduce of its
+     * own and the merged registry stays the corpus as written.
      *
      * <p>The instant is the caller's, on every gatherer's terms, though no row this writes carries
      * it: the problems are staged and merged, a problem raised again as it was not written at all.

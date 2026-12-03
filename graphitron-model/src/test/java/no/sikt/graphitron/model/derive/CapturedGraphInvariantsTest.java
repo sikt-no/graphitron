@@ -637,7 +637,7 @@ class CapturedGraphInvariantsTest {
 
     /** Every gatherer a capture runs, and the capture as a whole. */
     private static final Set<String> GATHERERS = Set.of("capture", "store", "jooq",
-        "classpath-source", "code", "graphql-source", "graphql-ast", "federation", "sdl",
+        "classpath-source", "code", "graphql-source", "graphql-ast", "federation",
         "graphitron", "graphql-assembly", "derivation");
 
     /** The run's own record of itself, which a capture writes and does not time. */

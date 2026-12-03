@@ -58,9 +58,8 @@ class GathererIsolationTest {
     private static Map<String, Set<String>> gatherers() {
         var roll = new LinkedHashMap<String, Set<String>>();
         roll.put("capture", Set.of("FactCapture"));
-        roll.put("capture/config", Set.of());
-        // Two gatherers transcribe the configuration: this one writes the store_graph_ rows from
-        // the run's own SubjectConfig, marking and sweeping them per graph.
+        // The configuration's transcription: the store_graph_ rows from the run's own SubjectConfig,
+        // marked and swept per graph.
         roll.put("capture/store", Set.of("StoreEntries"));
         // And two read the classpath: this one writes the sql_ family from the jOOQ catalog.
         roll.put("capture/jooq", Set.of("JooqFactCapture"));
@@ -72,7 +71,6 @@ class GathererIsolationTest {
         // entry once and owns the store's record of what was read, and the one that writes from it
         // is handed the reading rather than the configuration.
         roll.put("capture/code", Set.of("ClasspathSourceCapture", "CodeCapture"));
-        roll.put("capture/sdl", Set.of("SdlFactCapture"));
         // Four gatherers in this package, one per stage of reading the corpus: the corpus reader
         // owns the store's record of what was read and hands the documents on, the two
         // transcription faces write the as-written relations off that list, the graphitron one

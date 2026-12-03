@@ -132,7 +132,7 @@ class StoreReaderTest {
             seedRound(store.dsl(), "first-reading");
             var started = LocalDateTime.of(2026, 11, 30, 9, 0);
             progress(store.dsl(), "first-reading", Progress.CAPTURE, started, null);
-            progress(store.dsl(), "first-reading", "sdl", started.plusSeconds(1), started.plusSeconds(2));
+            progress(store.dsl(), "first-reading", "graphql-ast", started.plusSeconds(1), started.plusSeconds(2));
             progress(store.dsl(), "first-reading", "jooq", started.plusSeconds(3), started.plusSeconds(4));
 
             assertThat(reader.read("first-reading", dsl -> "ran"))

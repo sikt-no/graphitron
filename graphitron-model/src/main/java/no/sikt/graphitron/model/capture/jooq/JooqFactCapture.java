@@ -776,10 +776,8 @@ public final class JooqFactCapture {
      * membership row below references in turn.
      *
      * <p>The {@code sql_} family keys on the source and not on the graph, so a graph-scoped reader
-     * reaches it through this relation, and every view over the catalog joins it. The gatherers that
-     * write through {@link no.sikt.graphitron.model.sink.FactSink} get the row for free, the sink
-     * stamping the graph on everything it writes; this one writes through the {@code DSLContext} and
-     * so has to say it itself. Absent, the catalog is captured and every graph-scoped view over it
+     * reaches it through this relation, and every view over the catalog joins it, so this gatherer
+     * writes it itself. Absent, the catalog is captured and every graph-scoped view over it
      * returns nothing, which reads as a capture that did not run.
      */
     private static void graphSources(DSLContext dsl, String graphName, List<String> sources,

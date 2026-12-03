@@ -1091,7 +1091,6 @@ pass and no stratum that clears and recomputes.
     path defects among them, since one declaration reused under several fields fails at some and not
     others; one about what was written stays at its position.
   * **Each stratum step moves into its owner's anchor phase, marked and swept** `open`.
-* **`FactSink` and `FactWrites` are gone, each writer stating its own insert** `open`. A capture site builds a generated record, sets one column at a time and hands it to a sink that assembles the insert at run time, with `FactWrites` overriding that for six relations; the statement a writer issues is nowhere in its source. Relations still arrive that way: the schema inputs and extensions from `SdlFactCapture` and `SdlCoordinates`, the configuration from `StoredRecipe`, the Java declarations from `EmittedRegistry`, the build warnings, rejections, lint findings and javac diagnostics, and the `sql_` catalog from `JooqFactCapture`. Each writes through its own statement instead, set-based where it reads the store and bound once per row through `BindBatch` where it reads a corpus, the shape `GraphQLAstEntries` writes in. It absorbs R701, which stated the same end from the column side.
 
 ### The classified model dissolves into the store `open`
 
@@ -3238,6 +3237,15 @@ not surviving the harvest, so they are recorded here as they land rather than fo
   passed as an array.
 
 ## Retired vocabulary
+
+**The `sdl` gatherer and the sink** (2026-12-03). `SdlFactCapture` and `SdlCoordinates`, whose walk
+only claimed coordinates once the decode had gone; the `sdl` gatherer's `meta_gatherer`,
+`meta_gatherer_corpus` and `meta_gatherer_dependency` rows (the `sdl` corpus stays, read by
+`graphql-source`, `graphql-ast`, `graphitron` and `graphql-assembly`); `FactSink`, no writer having
+handed it a row since `JooqFactCapture` wrote through its `DSLContext`, `FactWrites` having gone with
+the catalog's staging; `StoredRecipe`, whose writer was uncalled and whose decode only a test read;
+`GraphQLAssemblyCapture.corpus`; and `GathererHandoffTest`, `WrittenStatementCoverageTest` and
+`StoreEntriesTest`'s recipe round trip.
 
 **`intent_type_domain`** (2026-12-03). The classification domain, with `ClassificationDomainCapture`
 that wrote it as the derivation gatherer's last step, its headline and `meta_relation` rows and

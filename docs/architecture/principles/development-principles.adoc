@@ -54,8 +54,8 @@ added.
 
 "Decide once" is also a statement about *where* raw external types may live at all. At capture
 the containment is structural: a relation stores values, so no live `Table<?>`, `ForeignKey`,
-`Class<?>` or graphql-java schema object crosses into the store. `SdlFactCapture` and its
-collaborators read each handle down to rows.
+`Class<?>` or graphql-java schema object crosses into the store. The gatherers read each handle
+down to rows.
 
 Off capture it is a convention: the rewrite and emit stages legitimately hold a registry or schema,
 so the rule is direction, not a holder roster. A consumer of a *classification* switches on captured
