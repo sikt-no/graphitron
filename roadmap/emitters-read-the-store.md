@@ -156,7 +156,7 @@ consider an sql query a private thing and each emitter should have its own").
 
 * **A table's generated path class is captured** `open`. The consumer's `GeneratorStrategy` names each
   table's path class and its path methods, so they are captured rather than spelled from a formula;
-  which family holds them is open for Alf and Filip.
+  the class's name is a nullable `path_class_fqn` on `sql_table` (Alf, 2026-12-03).
 * **Whether the entity dispatch and the node fetcher are emitted is stated once** `open`. The entity
   dispatch is decided once from the store already (`graphitron_entity_key`, read by `EmitPlan`), and the
   facade decides neither. Left: the node fetcher is decided from the walk twice, by `NodeType.resolvable()`
@@ -663,7 +663,9 @@ the store is not, each emitter's query being its own.
     is wired (Alf, 2026-11-11); it gets a fetcher on `FilmLookupInvalidFetchers` naming its member.
 * **The type and input generators read the emitted schema and the store** `open`. The enum, input
   and object type generators and `InputRecordGenerator` stop
-  taking the walk's types, and the variants stop carrying forms nothing renders.
+  taking the walk's types, and the variants stop carrying forms nothing renders. The input records
+  graphitron generates are internal, read by no consumer (Alf, 2026-12-03), so their package is
+  the emitter's to choose and `InputRecordPlanner` goes.
   * **An absent emitted form is an invariant failure** `open`. `CarriesObjectForm.formOf`, the enum
     value source and the schema class's scalar form fail rather than fall back, ahead of the variants
     losing their forms.
@@ -697,7 +699,8 @@ the store is not, each emitter's query being its own.
     `blocked`, on "The projection units are rendered from the store" and "The root query fetchers are emitted from the store". A connection field and its count and facet siblings read
     their query and connection off the store; it releases R1119's slice 8e.3 for connection-typed
     fields below a vouched entity.
-* **A multi-row write returning a list emits a list** `open`. The generator accepts a multi-row
+* **A multi-row write returning a list emits a list** `blocked`, on "A DML write's fetcher is
+  emitted from the store": the walk is not fixed (Alf, 2026-12-03). The generator accepts a multi-row
   `DELETE` or `UPDATE` whose field returns a list of node ids and emits Java that does not compile:
   the rows the statement returns are read with `fetchOne` into a `List<String>`, so javac stops with
   "inference variable E has incompatible bounds". A consumer with this schema cannot build:
