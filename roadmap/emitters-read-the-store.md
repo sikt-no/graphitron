@@ -166,8 +166,10 @@ consider an sql query a private thing and each emitter should have its own").
   across a tenant's tables and global ones is refused by the store already (`TENANT_READ_ACROSS_SCOPES`),
   so `RootQuery`'s `ACROSS` arm no longer arises. What is open is a root over several tables of one
   tenant: the multi-tenant example's `filmHoldings`, a union of `Film` and `Inventory`, is held back as
-  `TENANTED` by `RootQuery`'s multi-table check. Whether such a read is routed by tenant, read on one
-  connection or refused is the fork.
+  `TENANTED` by `RootQuery`'s multi-table check. A `TENANT` scope is one connection by the store's own
+  statement (`graphitron_occurrence_read_scope`: `ACROSS` is the case no one connection serves), so the
+  read is routed by tenant; the hold-back goes with "A root over several tables is rendered from its own
+  query".
 * **What a callee needs beside its subject is stated on its subject's relation** `open`. Whether a
   projection unit, a condition or a body takes the session, the request's context or a table is a
   fact beside its subject, as `takes_session` and `takes_context` are on a condition: so
@@ -185,10 +187,16 @@ consider an sql query a private thing and each emitter should have its own").
   the relation, and `runtimeValue` and its derivation in `TypeBuilder` go. An `@enum` reference
   (`graphitron_ast_enum_entry`) answers another question, the Java enum a call's argument converts
   to, and goes with the call node that reads it.
-* **A scalar's resolution is stated** `open`.
+* **A scalar's resolution is stated** `open`. A relation of its own beside `graphitron_scalar_class`,
+  whose grain is the class a scalar's values arrive as: how the scalar is registered, by its constant
+  or synthesised under its SDL name with a borrowed coercing, with the constant's own name captured on
+  `code_scalar_constant`. `ScalarResolution.Resolved` and `Synthesised` and their readers go.
 * **A discriminated interface's type resolver is stated** `open`. It reads
   `graphitron_ast_discriminate_entry` and `graphitron_ast_discriminator_entry`.
-* **The `@error` handlers are stated** `open`.
+* **The `@error` handlers are stated** `open`. No new relation: `graphitron_ast_error_handler_entry`
+  and its per-kind tables state the handlers, `position` their order within a type, and
+  `graphitron_error_handler_source` where they come from. `ErrorMappingsClassGenerator` reads them, a
+  choice the walk still makes becoming a defect, and `ErrorType.Handler` and its arms go.
 * **Each field's wiring is stated** `open`, one family at a time with "`TypeFetcherGenerator` reads
   the store, one family of field at a time": each family's node states the wiring of its fields, the
   cases `FetcherEmitter.bind` switches on.
@@ -471,9 +479,11 @@ consider an sql query a private thing and each emitter should have its own").
       2026-12-01, in `pipeline-overview.adoc`), so as the root emitters split, `FrameEmitter`,
       `FrameQuery`, `FrameConnections` and `RootFrame` are renamed for the fetcher they render, a name the
       walk's `rewrite.generators.FetcherEmitter` does not keep from them (Alf, 2026-12-01), and the word leaves their javadoc, the architecture docs and
-      this item's nodes, recorded under `## Retired vocabulary` when it lands.
+      this item's nodes, recorded under `## Retired vocabulary` when it lands. The names are
+      `FetcherEmitter`, `FetcherQuery` and `FetcherConnections`, in a `refactor` commit of their own now;
+      `RootFrame` is not renamed but goes with `RootQuery`.
 
-* **The walk's root read arm retires, but for the fan-out** `open`. Every root `Query` read is rendered by the emitter whose own query admits it, the walk keeping only a `@tenantFanOut` read, and each reason `RootQuery` holds a root back for that the store already refuses becomes a generator-bug throw naming the coordinate, as the lookup arms did at `c78fff42`. The example schemas hold back six routine reads and one tenanted read (the root censuses in `EmissionCensusTest`), and seven reasons no example reaches (`POLYMORPHIC`, `JOINED_DETAIL`, `NO_ORDER`, `PIVOT`, `SORT_KEY_NOT_A_COLUMN`, `NOT_ONE_TABLE`, `ROUTINE_HOP`) are each a store refusal or a shape still to state; the walk's refusals at a root are stored at `d797ae1860`.
+* **The walk's root read arm retires, but for the fan-out** `open`. Every root `Query` read is rendered by the emitter whose own query admits it, the walk keeping only a `@tenantFanOut` read, and each reason `RootQuery` holds a root back for that the store already refuses becomes a generator-bug throw naming the coordinate, as the lookup arms did at `c78fff42`. The example schemas hold back six routine reads and one tenanted read (the root censuses in `EmissionCensusTest`), and seven reasons no example reaches (`POLYMORPHIC`, `JOINED_DETAIL`, `NO_ORDER`, `PIVOT`, `SORT_KEY_NOT_A_COLUMN`, `NOT_ONE_TABLE`, `ROUTINE_HOP`) are each a store refusal or a shape still to state; the walk's refusals at a root are stored at `d797ae1860`. Refused by the store already, so a throw now: `PIVOT` (`PIVOT_AT_ROOT`) and `SORT_KEY_NOT_A_COLUMN` on a root over several tables (`SORT_KEY_ACROSS_PARTICIPANTS`). Shapes still to state: `SORT_KEY_NOT_A_COLUMN` on one table, through "A path key joins through the generated path class", and `ROUTINE_HOP` filtered on another table. `JOINED_DETAIL`, `NO_ORDER` and `POLYMORPHIC` are decided each by a fact document of its case, and `NOT_ONE_TABLE`, which seven sites raise, is split before any of it throws.
     * **A root read of a query type not named Query gets its fetcher** `open`. With `schema { query: Api }` the store states `Api.allFilms` as an emitted root read, framed, and the walk classifies no field there (`FieldBuilder` reads the query root as the type named `Query`), so no fetcher is rendered for it and the field answers nothing. Rendering each root its emitter's query admits closes it; the closure check in `TypeFetcherGenerator` skips such a root until then.
     * **A type named like a root that the schema does not bind generates as an ordinary type** `open`. With `schema { query: Query }` beside `type Mutation @table(name: "film")`, the store states no mutation root (`graphql_root_operation` reads the written definition alone), and the walk still takes `Mutation` for the mutation root by its name (`TypeBuilder`'s root names, `FieldBuilder`, `RecordBindingResolver`, `GraphitronSchemaClassGenerator`), so a field returning it is refused as returning no Graphitron type and its fields as mutation fields without `@mutation`. Alf, 2026-12-01: "If we specify the root operation type name for Query then we must specify all root operation types." Dispatching by what the store states closes it; the scenario pinning such a schema waits for it.
     * **A root routine read as a connection or in a chosen order is the store's** `open`. `recentFilmsForActorConnection`, `tilgangerConnection` and `tilgangerSortert` are held back as `ROUTINE_SHAPE`; a routine's rows are paged, or ordered by the client's choice, as a table's are.
@@ -570,7 +580,8 @@ generated Java or SQL as text.
 
 * **No test reads generated Java as text** `open`. Each assertion on a generated body is replaced by
   compile or execution coverage ahead of the conversion of the emitter it reads, and
-  `testing.adoc`'s renderer-test guidance is rewritten to match.
+  `testing.adoc`'s renderer-test guidance is rewritten to match. Per emitter, not one sweep: a ratchet
+  test counts the readers and only falls, and a test of a walk renderer is deleted with the renderer.
 * **The recompile graph is read from the store** `open`. The dev loop learns which file to rebuild
   from the store, and `PlanCompileGraph` and `FetcherEdgeRelation` go.
 * **`emit` imports no `render` class** `open`. The shared one-spelling helpers move into `emit`, the
@@ -609,8 +620,9 @@ generated Java or SQL as text.
   (`RoutineWriteEmitter`), and like a DML write it captures, inside its transaction, what it reads
   back by: the routine's own result columns. So a `$result` key reads those, where DML reads the
   written row: a field whose landed column is a captured result column, or a node id whose key
-  columns all are; a field past the first hop needs a read and misfits. `graphitron_occurrence_producer_write`
-  admits `ROUTINE` (or `OUTBOX_NOT_A_WRITE` reads the routine producer beside it), the key rule gains
+  columns all are; a field past the first hop needs a read and misfits. `OUTBOX_NOT_A_WRITE` reads the
+  routine producer beside the service one, as it reads the service producer today, and
+  `graphitron_occurrence_producer_write` stays a DML write's; the defect's message changes with it, the key rule gains
   the routine arm, and `RoutineWriteEmitter` calls R1113's companion with the captured record, in
   one commit, so a routine `@outbox` is never accepted without being emitted.
 
