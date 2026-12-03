@@ -568,9 +568,23 @@ consider an sql query a private thing and each emitter should have its own").
   pinned (`DmlReprojectionExecutionTest`), and a delete reads nothing back: it answers the ids its
   `RETURNING` gives, and a re-read of a deleted row is `REREAD_OF_DELETED_ROWS` (`mutation.adoc`).
   Left: an execution test pins the delete's returned ids and the service re-read.
-* **The DataLoader's key is read from the producer's lift** `blocked`, on "`TypeFetcherGenerator` reads the store, one family of field at a time".
-  The fetcher's batch key and its lift are generated from `graphitron_occurrence_producer_lift`, not
-  from the leaf's `KeyLift`.
+* **A child producer's Load is read from the store** `open`. Every field has a Fetcher; a child
+  producer's Fetcher calls a Load, the DataLoader batching its parent rows, and after it a Service
+  call, which matches the batch to the service's argument beside the other mapped arguments, or a
+  Query, which takes the batch as a derived table in its first `FROM` position and is otherwise a
+  query as a root's is. A root's DataLoader, where one is used, is not a Load (Alf, 2026-12-03). The
+  batch's key and its rows are generated from the store's statement of the Load, not from the leaf's
+  `KeyLift`, which goes.
+* **Lift is called Load** `open`. The DataLoader pattern is what runs, so the store and the pages
+  say so (Alf, 2026-12-03): `graphitron_occurrence_producer_lift` and its kin,
+  `code-generation-triggers.adoc`'s source and target lifts, and `LiftEmitter`, `PolymorphicLiftQuery`
+  and their callers are renamed.
+* **A Query's first `FROM` is a table, a routine, or a Load's batch** `blocked`, on "A child
+  producer's Load is read from the store". One render helper builds the batch's derived table, its
+  index, keys and join, folding `RootReadEmitter.lookupRows`, `LiftEmitter.sourceTable` and
+  `QueryNodeEmitter`'s copy; each family's own query supplies the values, so `RootQuery` gains
+  nothing. A child's body groups its rows per parent, one, a list, or a page with its count, the
+  order methods and `Ordered.Page` ordering inside each parent's rows.
 
 ### `generate` renders from the store and the emitted schema `open`
 
@@ -708,7 +722,9 @@ the store is not, each emitter's query being its own.
   `ProjectionUnitRenderer` folded into the families that use them. One node per family, in this
   order; each states its fields' wiring and retires its `case` arms in `TypeFetcherGenerator`:
   * **A service field's fetcher is emitted from the store** `open`. `ServiceEmission`, `CallQuery`,
-    `CallEmitter`, `FillEmitter` and `LiftEmitter` exist; the walk's service arms go.
+    `CallEmitter`, `FillEmitter` and `LiftEmitter` exist; the walk's service arms go. Its Fetcher calls
+    its Load and a Service call; whether the read after the call is a Query from the rows it returns
+    is open for Alf.
   * **A routine write's fetcher is emitted from the store** `blocked`, on "Routine writes read only the
     store". `RoutineWriteQuery` and `RoutineWriteEmitter` exist.
   * **A projected child field's fetcher is emitted from the store** `blocked`, on "The projection units
@@ -722,7 +738,7 @@ the store is not, each emitter's query being its own.
     the channels.
   * **A pivot's fetcher is emitted from the store** `open`. No store piece exists under `emit` yet.
   * **A batched child's fetcher is emitted from the store, on its stated connection** `blocked`,
-    on "The root query fetchers are emitted from the store". A split-query child reads its DataLoader and its connection off the store.
+    on "The root query fetchers are emitted from the store" and "A Query's first `FROM` is a table, a routine, or a Load's batch". Its Fetcher calls its Load and a Query, single and list first, retiring most of `BatchedRowsFragments`; a child connection adds the per-parent page and count.
     It does not wait for the projection units: its `$project` stays the walk's until that tier flips, as
     the store-emitted roots' does (Alf, 2026-11-25). A child `@routine` arrives as the first step of the
     split's join path, never as a `ROUTINE` producer: a split child routine is a `SELECT` producer
