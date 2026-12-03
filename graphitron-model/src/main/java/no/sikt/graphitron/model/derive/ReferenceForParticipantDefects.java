@@ -15,11 +15,11 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_SCHEMA_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_POLY_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD_ELEMENT;
-import static no.sikt.graphitron.model.Tables.INTENT_TYPE_DOMAIN;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.notExists;
@@ -55,8 +55,9 @@ import static org.jooq.impl.DSL.selectOne;
  *
  * <p>Both populations are narrowed to what the generator intends to classify: the input-field
  * population to applications whose input field has at least one occurrence, the argument population
- * to a coordinate whose owning type is in the classification domain. An input type nothing consumes
- * fails no build, which is what keeps this from reporting on SDL the generator never reads.
+ * to a coordinate whose owning type the schema reaches. An input type nothing consumes fails no
+ * build, and neither does a field on a type nothing leads to, which gets no fetcher: that is what
+ * keeps this from reporting on SDL the generator never reads.
  *
  * <p>Output-field applications are excluded structurally: the input-field arm reads the
  * {@code INPUT_FIELD} occurrences of the application's own field, so an application on an object or
@@ -73,9 +74,9 @@ public final class ReferenceForParticipantDefects {
 
     /** Every relation this component's statements name. */
     public static final Set<Table<?>> READS = Set.of(GRAPHITRON_FIELD_TARGET, GRAPHITRON_FIELD,
-        GRAPHQL_POLY_MEMBER, GRAPHITRON_TABLETYPE, GRAPHITRON_OCCURRENCE, INTENT_TYPE_DOMAIN,
-        GRAPHQL_DIRECTIVE_APPLICATION, GRAPHQL_FIELD_ELEMENT, GRAPHQL_ARGUMENT_ELEMENT,
-        GRAPHITRON_AST_REFERENCE_FOR_ENTRY);
+        GRAPHQL_POLY_MEMBER, GRAPHITRON_TABLETYPE, GRAPHITRON_OCCURRENCE,
+        GRAPHITRON_TYPE_SCHEMA_REACH, GRAPHQL_DIRECTIVE_APPLICATION, GRAPHQL_FIELD_ELEMENT,
+        GRAPHQL_ARGUMENT_ELEMENT, GRAPHITRON_AST_REFERENCE_FOR_ENTRY);
 
     /**
      * The detection pass's typed product: one entry per application whose participant spelling
@@ -174,14 +175,14 @@ public final class ReferenceForParticipantDefects {
 
     /**
      * The argument arm: the argument's own field returns no polymorphic type with a table-bound
-     * participant by this name. Narrowed to the classification domain the way the sibling
-     * {@code @nodeId} families are, the refused coordinate's owning type carrying the field.
+     * participant by this name. Narrowed to the types the schema reaches the way the sibling
+     * {@code @nodeId} census is, the refused coordinate's owning type carrying the field.
      */
     private static List<Defect> argumentDefects(DSLContext dsl, String graphName) {
         var ap = GRAPHQL_DIRECTIVE_APPLICATION;
         var g = GRAPHQL_ARGUMENT_ELEMENT;
         var r = GRAPHITRON_AST_REFERENCE_FOR_ENTRY;
-        var d = INTENT_TYPE_DOMAIN;
+        var reach = GRAPHITRON_TYPE_SCHEMA_REACH;
         var ft = GRAPHITRON_FIELD_TARGET;
         var m = GRAPHQL_POLY_MEMBER;
         var bt = GRAPHITRON_TABLETYPE;
@@ -193,8 +194,8 @@ public final class ReferenceForParticipantDefects {
             .join(r).on(r.GRAPH_NAME.eq(ap.GRAPH_NAME), r.SOURCE_NAME.eq(ap.SOURCE_NAME),
                 r.SOURCE_LINE.eq(ap.SOURCE_LINE), r.SOURCE_COLUMN.eq(ap.SOURCE_COLUMN))
             .where(ap.GRAPH_NAME.eq(graphName), ap.DIRECTIVE_NAME.eq("referenceFor"),
-                exists(selectOne().from(d)
-                    .where(d.GRAPH_NAME.eq(graphName), d.TYPE_NAME.eq(g.TYPE_NAME))),
+                exists(selectOne().from(reach)
+                    .where(reach.GRAPH_NAME.eq(graphName), reach.TYPE_NAME.eq(g.TYPE_NAME))),
                 notExists(selectOne().from(ft)
                     .join(m).on(m.GRAPH_NAME.eq(ft.GRAPH_NAME), m.CONTAINER_NAME.eq(ft.TARGET_TYPE_NAME),
                         m.MEMBER_TYPE_NAME.eq(r.PARTICIPANT_TYPE_REF))

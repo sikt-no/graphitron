@@ -1,0 +1,57 @@
+# A field on a type nothing in the schema leads to gets no fetcher, so nothing is decoded there and
+# neither the decode census nor the @referenceFor argument arm reports on it. Language is a node,
+# declared @node and implements Node, but no field returns it, no reached type implements Node, and
+# the graph is not federated, so no key is minted for it: the schema does not reach it. Its
+# films(languageId:) carries a @nodeId argument the census leaves out, and its stock(languageId:) a
+# @referenceFor naming no participant the argument arm leaves alone. The near misses are Query's,
+# which the schema reaches: Query.films's languageId, the same instruction, is in the census, and
+# Query.stock's, the same misspelling, is refused. Both Language.films and Query.films bind a node
+# id, so it is the reach alone that tells the two apart.
+#
+# The stored defects are not bounded by the reach: what was written is judged wherever it was
+# written. Language.stock has no route from language to inventory (NO_ROUTE_TO_TARGET) and two keys
+# to film (ROUTE_AMBIGUOUS), and at both stock fields the misspelled participant leaves the node id
+# no path onto film (NODE_ID_LANDS_ON_TABLE). Those codes are pinned by the documents that are
+# about them, so this one claims none of them; the census and the argument arm are pinned by
+# UnreachedOwnerDetectionsTest.
+
+interface Node { id: ID! }
+
+type Language implements Node @table(name: "language") @node {
+  id: ID! @nodeId
+  films(languageId: ID @nodeId(typeName: "Language") @reference(path: [{key: "film_language_id_fkey"}])): [Film!]!
+    @reference(path: [{key: "film_language_id_fkey"}])
+  stock(languageId: ID @nodeId(typeName: "Language")
+    @referenceFor(type: "Fiml", path: [{key: "film_language_id_fkey"}])): [Stock!]!
+}
+
+type Film @table(name: "film") { title: String }
+type Inventory @table(name: "inventory") { inventoryId: ID! @field(name: "inventory_id") }
+union Stock = Film | Inventory
+
+type Query {
+  films(languageId: ID @nodeId(typeName: "Language") @reference(path: [{key: "film_language_id_fkey"}])): [Film!]!
+  stock(languageId: ID @nodeId(typeName: "Language")
+    @referenceFor(type: "Fiml", path: [{key: "film_language_id_fkey"}])): [Stock!]!
+}
+
+extend schema @assertContains(relation: "graphitron_type_schema_reach", rows: """
+  type_name
+  Query
+  Film
+  Stock
+  Inventory
+  """)
+
+extend schema @assertAbsent(relation: "graphitron_type_schema_reach", rows: """
+  type_name
+  Language
+  Node
+  """)
+
+extend schema @assertContains(relation: "graphitron_occurrence_node_id", rows: """
+  coordinate,                   node_type_name
+  Query.films(languageId:),     Language
+  Language.films(languageId:),  Language
+  """)
+

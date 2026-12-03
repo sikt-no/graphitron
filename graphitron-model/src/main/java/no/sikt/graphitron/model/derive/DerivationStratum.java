@@ -1,7 +1,6 @@
 package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.sink.Progress;
-import graphql.schema.GraphQLSchema;
 import org.jooq.DSLContext;
 
 import java.util.List;
@@ -52,22 +51,14 @@ public final class DerivationStratum {
 
     private DerivationStratum() {}
 
-    /**
-     * The steps in the order they run.
-     *
-     * @param schema the corpus as it assembled, for the one producer that reads an executable schema
-     *               rather than rows; null where the assembly was rejected, which it states
-     */
-    public static List<Step> steps(GraphQLSchema schema) {
-        return List.of(
-            new Step("ClassificationDomainCapture", Set.of("intent_type_domain"),
-                (dsl, graph) -> ClassificationDomainCapture.derive(dsl, graph, schema)));
+    /** The steps in the order they run: none, every one having moved to the gatherer it belongs to. */
+    public static List<Step> steps() {
+        return List.of();
     }
 
     /** Runs the stages for one graph inside one transaction, reporting to {@code progress}. */
-    public static void run(DSLContext dsl, String graphName, GraphQLSchema schema,
-                           StageProgress progress) {
-        List<Step> steps = steps(schema);
+    public static void run(DSLContext dsl, String graphName, StageProgress progress) {
+        List<Step> steps = steps();
         Progress.started(dsl, graphName, GATHERER);
         dsl.transaction(tx -> runInOne(tx.dsl(), graphName, steps, progress));
         Progress.completed(dsl, graphName, GATHERER);

@@ -67,14 +67,10 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  *       {@code JavaSourceFactsTest}: it is written by neither capture nor a graph, so its
  *       lifecycle anchor is partitioned by source file where the oracle families' are partitioned
  *       by graph, and there is no fixture here that would fill it.</li>
- *   <li>{@link Arm#DERIVED} for shipped derivations: views, the tables the derivation
- *       gatherer's steps write, and the authored rows describing the schema itself. A producer's
- *       table ({@code intent_type_domain}) has a writer that re-derives it inside every
- *       capture, stored only because H2 has no safe recursive view form for a
- *       cyclic type graph; its cadence and clearing follow the derivation, not an oracle, and the
- *       warm/cold census anchors its lifecycle like any capture-written rows. A stage is two
- *       relations under one rule and both are derived: the {@code _rule} view stating it, and the
- *       table its stage writes from that view inside the derivation gatherer. The {@code meta_}
+ *   <li>{@link Arm#DERIVED} for shipped derivations: views, the tables the anchor stages
+ *       write, and the authored rows describing the schema itself. A stage is two relations
+ *       under one rule and both are derived: the {@code _rule} view stating it, and the table
+ *       its stage writes from that view inside its gatherer's anchor. The {@code meta_}
  *       rows are derived in the widest sense of the arm, being rows the DDL alone determines
  *       rather than anything a run reads, which is why the rosters sit here. A pure re-projection
  *       (the {@code diagnostic} union) registers the base relations it projects and its
@@ -153,11 +149,6 @@ import no.sikt.graphitron.model.diagnostics.ValidationError;
  *       the fact document {@code type-backing-closure.graphqls} binds its reach over the service
  *       corpus, stating how far the frontier goes, that a cycle terminates, the one condition that
  *       stops a hop, and each population it deliberately does not reach;
- *       {@code no.sikt.graphitron.rewrite.capture.ClassificationDomainTest} states
- *       {@code intent_type_domain}'s membership as hand-written expectations over a real capture,
- *       whole sets where the schema is small enough to write one out, with the two node-seed
- *       widenings and the assembly cliff each carrying their own case, so the relation is pinned to
- *       what its seed rule promises rather than to what the retiring walk reached;
  *       {@code no.sikt.graphitron.rewrite.derive.ProducerDeliveryTest} binds
  *       {@code graphitron_producer}'s split and fan-out fields to the walk's own gathered delivery
  *       relation over a real capture, and pins a service payload's table child reaching a backing

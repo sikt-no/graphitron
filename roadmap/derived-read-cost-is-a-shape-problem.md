@@ -1091,8 +1091,6 @@ pass and no stratum that clears and recomputes.
     path defects among them, since one declaration reused under several fields fails at some and not
     others; one about what was written stays at its position.
   * **Each stratum step moves into its owner's anchor phase, marked and swept** `open`.
-  * **The stratum's `intent_` writers go** `open`. `ClassificationDomainCapture` goes with the
-    relation it writes.
 * **`FactSink` and `FactWrites` are gone, each writer stating its own insert** `open`. A capture site builds a generated record, sets one column at a time and hands it to a sink that assembles the insert at run time, with `FactWrites` overriding that for six relations; the statement a writer issues is nowhere in its source. Relations still arrive that way: the schema inputs and extensions from `SdlFactCapture` and `SdlCoordinates`, the configuration from `StoredRecipe`, the Java declarations from `EmittedRegistry`, the build warnings, rejections, lint findings and javac diagnostics, and the `sql_` catalog from `JooqFactCapture`. Each writes through its own statement instead, set-based where it reads the store and bound once per row through `BindBatch` where it reads a corpus, the shape `GraphQLAstEntries` writes in. It absorbs R701, which stated the same end from the column side.
 
 ### The classified model dissolves into the store `open`
@@ -3240,6 +3238,13 @@ not surviving the harvest, so they are recorded here as they land rather than fo
   passed as an array.
 
 ## Retired vocabulary
+
+**`intent_type_domain`** (2026-12-03). The classification domain, with `ClassificationDomainCapture`
+that wrote it as the derivation gatherer's last step, its headline and `meta_relation` rows and
+`ClassificationDomainTest`. The `@nodeId` decode census and the `@referenceFor` argument arm read
+`graphitron_type_schema_reach` instead, so an unreached `@node` or `implements Node` type with no
+minted key, and an unreached `@key(resolvable: false)` or table-less `@key` carrier, no longer draw
+either; no fetcher is generated on such a type. `DerivationStratum.steps()` lists no step.
 
 **The registry decode** (2026-12-02). `graphitron_spelled_reference_entry`, its index
 `graphitron_spelled_reference_entry_name_ix` and its `FactWrites` arm; `GraphitronFactCapture`

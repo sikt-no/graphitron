@@ -31,13 +31,13 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SHAP
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_SCHEMA_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.INTENT_RESOLVED_NODE_KEY_PROJECTION;
-import static no.sikt.graphitron.model.Tables.INTENT_TYPE_DOMAIN;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
@@ -74,7 +74,7 @@ public final class NodeIdDecodeCoverageFacts {
         GRAPHITRON_OCCURRENCE_NODE_ID, GRAPHITRON_BINDING_CLAIM, GRAPHITRON_NODE,
         GRAPHITRON_DIRECTIVE_APPLICATION, GRAPHQL_ARGUMENT_ELEMENT, GRAPHQL_ARGUMENT,
         GRAPHQL_FIELD_ELEMENT, GRAPHQL_FIELD, GRAPHQL_ROOT_OPERATION, GRAPHITRON_TYPE,
-        INTENT_TYPE_DOMAIN, GRAPHITRON_OCCURRENCE,
+        GRAPHITRON_TYPE_SCHEMA_REACH, GRAPHITRON_OCCURRENCE,
         GRAPHITRON_FIELD, GRAPHITRON_ARGUMENT, INTENT_RESOLVED_NODE_KEY_PROJECTION,
         GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION, GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER,
         GRAPHITRON_OCCURRENCE_NODE_ID_SHAPE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER);
@@ -87,8 +87,8 @@ public final class NodeIdDecodeCoverageFacts {
                               SourceLocation location) {}
 
     /**
-     * What the store says about decode coverage for one graph: every decoding instruction inside
-     * the classification domain, and the coordinates the projected-key rail installs at.
+     * What the store says about decode coverage for one graph: every decoding instruction on a type
+     * the schema reaches, and the coordinates the projected-key rail installs at.
      */
     public record Facts(List<Instruction> census, Set<NodeIdDecodeCoordinate> projectedInstalls) {
 
@@ -133,7 +133,7 @@ public final class NodeIdDecodeCoverageFacts {
                 a.FIELD_NAME.eq(ae.FIELD_NAME), a.ARGUMENT_NAME.eq(ae.ARGUMENT_NAME))
             .leftJoin(da).on(nodeIdApplication(da, o))
             .where(k.GRAPH_NAME.eq(graphName), o.KIND.eq("FIELD_ARGUMENT"),
-                inDomain(graphName, ae.TYPE_NAME), notExists(nodeLookup(ae)))
+                reached(graphName, ae.TYPE_NAME), notExists(nodeLookup(ae)))
             .orderBy(ae.TYPE_NAME, ae.FIELD_NAME, ae.ARGUMENT_NAME)
             .fetch(row -> new Instruction(
                 new NodeIdDecodeCoordinate.Argument(row.value1(), row.value2(), row.value3()),
@@ -179,7 +179,7 @@ public final class NodeIdDecodeCoverageFacts {
             .join(da).on(da.GRAPH_NAME.eq(cl.GRAPH_NAME), da.COORDINATE.eq(cl.COORDINATE),
                 da.DIRECTIVE_NAME.eq("nodeId"), da.ORDINAL.eq(0))
             .where(cl.GRAPH_NAME.eq(graphName), cl.KIND.eq("NODE_ID"), cl.NAMED.isNotNull(),
-                inDomain(graphName, ae.TYPE_NAME),
+                reached(graphName, ae.TYPE_NAME),
                 notExists(selectOne().from(o)
                     .where(o.GRAPH_NAME.eq(cl.GRAPH_NAME), o.ELEMENT_COORDINATE.eq(cl.COORDINATE))))
             .orderBy(ae.TYPE_NAME, ae.FIELD_NAME, ae.ARGUMENT_NAME)
@@ -218,8 +218,8 @@ public final class NodeIdDecodeCoverageFacts {
                 var coordinate = occurrences.coordinateOf(row.value1());
                 // Scoped on the consuming coordinate's owning type rather than on the input type the
                 // instruction is declared on: the consuming field is where a build error attaches and
-                // what the generator's traversal either reaches or does not.
-                if (coordinate != null && inDomain(dsl, graphName, coordinate.rootTypeName())) {
+                // what the schema either reaches or does not.
+                if (coordinate != null && reached(dsl, graphName, coordinate.rootTypeName())) {
                     census.add(new Instruction(coordinate, row.value2(),
                         location(row.value3(), row.value4(), row.value5())));
                 }
@@ -397,19 +397,20 @@ public final class NodeIdDecodeCoverageFacts {
     }
 
     /**
-     * The build-error consumer's population: the coordinate's owning type is a member of the
-     * classification domain: only a coordinate the generator intends to classify can fail a build.
+     * The build-error consumer's population: the schema reaches the coordinate's owning type. A field
+     * on a type nothing leads to gets no fetcher, so no decode is generated there and none can be
+     * missing.
      */
-    private static Condition inDomain(String graphName, Field<String> typeName) {
-        var d = INTENT_TYPE_DOMAIN;
-        return exists(selectOne().from(d)
-            .where(d.GRAPH_NAME.eq(graphName), d.TYPE_NAME.eq(typeName)));
+    private static Condition reached(String graphName, Field<String> typeName) {
+        var r = GRAPHITRON_TYPE_SCHEMA_REACH;
+        return exists(selectOne().from(r)
+            .where(r.GRAPH_NAME.eq(graphName), r.TYPE_NAME.eq(typeName)));
     }
 
-    /** {@link #inDomain(String, Field)} for a type name already in hand. */
-    private static boolean inDomain(DSLContext dsl, String graphName, String typeName) {
-        var d = INTENT_TYPE_DOMAIN;
-        return dsl.fetchExists(d, d.GRAPH_NAME.eq(graphName), d.TYPE_NAME.eq(typeName));
+    /** {@link #reached(String, Field)} for a type name already in hand. */
+    private static boolean reached(DSLContext dsl, String graphName, String typeName) {
+        var r = GRAPHITRON_TYPE_SCHEMA_REACH;
+        return dsl.fetchExists(r, r.GRAPH_NAME.eq(graphName), r.TYPE_NAME.eq(typeName));
     }
 
     /** The store's position columns as a graphql-java location; {@code null} when unpositioned. */

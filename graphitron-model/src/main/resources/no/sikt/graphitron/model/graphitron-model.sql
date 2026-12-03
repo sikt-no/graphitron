@@ -12096,21 +12096,6 @@ COMMENT ON VIEW intent_type_backing_conflict IS 'Deprecated with the whole inten
 -- COMMENT ON COLUMN intent_type_backing_conflict.candidates IS 'how many distinct classes back the type, always two or more here; distinct, so a class both arms name counts once, and the arity a rejection stands on, on graphitron_spelled_table.candidates'' terms';
 
 
-CREATE TABLE intent_type_domain (
-  graph_name VARCHAR NOT NULL,
-  type_name  VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, type_name),
-  -- graphitron_type and not graphql_type_element: this relation's population is the authored types
-  -- and the ones macro expansion minted, which for a while was a view and therefore no key's
-  -- target. The anchor moved when the minted types did and moved back when the union became a
-  -- table, so the key is exact again.
-  FOREIGN KEY (graph_name, type_name)
-    REFERENCES graphitron_type (graph_name, type_name) ON DELETE CASCADE
-);
-COMMENT ON TABLE intent_type_domain IS 'The classification domain''s type members: every named type, of every kind, the generator''s intended traversal reaches from its seeds. For example a graph whose Query.films returns Film draws a row for Query and one for Film, and a type nothing reachable names draws none.';
-COMMENT ON COLUMN intent_type_domain.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
-COMMENT ON COLUMN intent_type_domain.type_name IS 'a member of the graph''s classification domain; lands only on captured types, which is what makes the type FK structural';
-
 CREATE VIEW intent_argmapping_bound_parameter_type
   (graph_name, source_name, source_line, source_column, position, target_name, java_type,
    candidates, parameter_type, element_class, delivery) AS
@@ -13431,7 +13416,7 @@ CREATE VIEW meta_family_headline (relation_name, ordinal) AS VALUES
   ('javac_diagnostic', 0),
   ('code_scalar_constant', 0), ('code_throwable', 1), ('code_condition_method', 2),
   ('code_external_field_method', 3),
-  ('intent_type_domain', 0),
+  ('intent_resolved_node_key_projection', 0),
   ('rejection_validation_error', 0),
   ('lint_finding', 0), ('lint_finding_fix', 1),
   ('build_warning_no_rule', 0),
@@ -17391,10 +17376,6 @@ INSERT INTO meta_relation VALUES
    'A field''s target type, unwrapped from a connection where the field returns one, with the connection beside it: one row per field.',
    'For example films: [Film!]! @asConnection has the target Film and the wrapper the macro minted, and title: String has the target String and no wrapper.',
    'A field has a target type, and a target type is what is bound to a table. Five rules spelled the same COALESCE over the synthesis record, and all five navigated a connection only where the generator had built it, so an author-declared connection fell through to its wrapper and bound nothing. Stated once here, the wrapper''s name and not a flag, so a reader asking about the connection joins it. Total over graphitron_field, minted fields and scalar returns included, so a reader joins this rather than left-joining it. Kind, participants and table are each a join on the target''s name rather than columns here: graphql_type, graphitron_type_member and graphitron_tabletype. A mutation''s target is its payload type; the refetch is the outcome''s LOOKUP field and that field''s own target. Stored rather than left to its rule view because readers join on the target''s name, which as a column an index can lead with.'),
-  ('intent_type_domain', 'graph-type', 'sdl',
-   'The classification domain''s type members: every named type, of every kind, the generator''s intended traversal reaches from its seeds.',
-   'For example a graph whose Query.films returns Film draws a row for Query and one for Film, and a type nothing reachable names draws none.',
-   'Named for the assertion, not the graph operation, because the seeds are generator policy rather than neutral schema reachability: root operation bindings, @node carriers, types declaring implements Node, authored @key carriers, and the argument types of directive definitions that survive into the emitted schema, where survivorship is read from each definition''s own source (graphitron''s bundled directive vocabulary is build-time only) rather than from a name set held in Java, so the seeds are a function of the captured document throughout. Every seed is an SDL fact, which is what makes this a one-corpus derivation: the node arm seeds on the declaration alone, deliberately over-approximating node inference, whose other two conjuncts (a @table binding, well-formed node metadata on the bound table) decide what nodehood means and never whether the author declared it. Seeding is monotone, so the superset answers membership correctly, and a type declaring the Relay contract over no table or over defective metadata is a member that gains diagnostics instead of vanishing. Materialized, not a view: the closure over cyclic type graphs has no safe H2 view form (a recursive UNION does not terminate on cycles, and the path-guarded form enumerates simple paths), and the descent rule is graphql-java''s own child semantics rather than something SQL should restate edge kind by edge kind. Written once per capture by a step of the derivation gatherer.'),
   ('graphitron_payload_data_field', 'graph-field', 'graphitron',
    'A field of a payload that its producer''s values go down to, and how they go: one row per such field.',
    'For example RentFilmsPayload.rentals, the payload Mutation.rentFilms @routine(name: "rent_films") returns, re-reads the rentals the routine wrote by their keys as RECORDS.',

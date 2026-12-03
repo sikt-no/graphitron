@@ -532,7 +532,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_call_parameter_table", Arm.DERIVED);
         registrations.put("graphitron_connection_position", Arm.UNSHADOWED);
         registrations.put("intent_type_backing_conflict", Arm.DERIVED);
-        registrations.put("intent_type_domain", Arm.DERIVED);
         registrations.put("graphitron_argmapping_candidate", Arm.DERIVED);
         registrations.put("graphitron_session_handle_member", Arm.DERIVED);
         // The defect collapse. UNSHADOWED because the model it would be compared against

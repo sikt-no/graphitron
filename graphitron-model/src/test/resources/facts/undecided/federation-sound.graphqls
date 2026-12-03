@@ -1,5 +1,5 @@
-# A federated schema the generator accepts reads as sound in the store, and the derivations that
-# need a schema get one. It declares nothing its @link imports, which is the shape a consumer
+# A federated schema the generator accepts reads as sound in the store, and the schema's reach runs
+# through every type it leads to. It declares nothing its @link imports, which is the shape a consumer
 # writes: the store composes the corpus as the generator does, so the imported @key is declared by
 # the composition rather than reported as undeclared, and freshness reads the graph as current.
 # One of each key outcome: an authored alternative the derivation fires beside, a node with no key,
@@ -28,7 +28,7 @@ type Actor implements Node @table(name: "actor") @node @key(fields: "id", resolv
 
 extend schema @assertEmpty(relation: "graphql_schema_problem")
 
-extend schema @assertContains(relation: "intent_type_domain", rows: """
+extend schema @assertContains(relation: "graphitron_type_schema_reach", rows: """
   type_name
   Query
   Film

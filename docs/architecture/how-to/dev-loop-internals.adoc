@@ -260,47 +260,4 @@ To get at the per-site cost, subtract `diagnostics.validatorReport` from its
 enclosing `diagnostics.compute` and divide by the `directives=` count on the same
 line.
 
-== A build or a dev start that goes quiet in the derivation gatherer
-
-The derivation gatherer, whose stages the capture runs after the other gatherers
-have flushed, prints its own pass boundary, so a run stuck inside it says so without
-any instrument being turned on. Two lines per pass, on a capture and on a
-`graphitron:dev` start alike:
-
-[source,text]
-----
-[INFO] graphitron: deriving N stages for graph 'orders'
-[INFO] graphitron: derivation stratum done in 3.4 s
-----
-
-A console showing the first line and not the second is inside its stages. That
-alone is worth having, because the phases either side of it print nothing that
-would distinguish them.
-
-To name the stage, re-run with `-X` and grep for the per-stage lines, which the
-same pass prints at debug:
-
-[source,bash]
-----
-mvn generate-sources -X | grep 'graphitron: *[0-9]*/'
-----
-
-[source,text]
-----
-[DEBUG] graphitron: 1/1 stage ClassificationDomainCapture
-[DEBUG] graphitron: 1/1 done in 3.1 s, 812 rows
-----
-
-The name is printed before the stage's statements are issued and the duration
-after they return, so the last `n/N` line with no `done in` line under it is the
-stage the run is stuck in. `N` is how many steps the derivation gatherer runs, and it moves as
-stages are added and retired, so read the denominator off the run rather than off
-this page. That is the whole recipe: no thread dump, no profiler, and no
-reconstruction of the stage order. Two lines per stage per graph is why this tier
-is not on by default and not a reason to raise it.
-
-From there the question is why that stage is expensive, which is a database
-question and has its own procedure: see the `store-performance` skill, and
-xref:../explanation/fact-model.adoc[the fact model] for what storing a rule costs.
-
 xref:index.adoc[← How-to index]

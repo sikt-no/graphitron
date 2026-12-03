@@ -87,9 +87,7 @@ class StageOrderGateTest {
      * captured facts alone may run first, where later steps can read its rows. The gate below is
      * what says which of those each stage actually is.
      */
-    private static final List<Step> STRATUM = List.of(
-        new Step("ClassificationDomainCapture", null,
-            Set.of("intent_type_domain")));
+    private static final List<Step> STRATUM = List.of();
 
     /**
      * The roster is the stages, name for name and write set for write set, in order. Without this
@@ -103,7 +101,7 @@ class StageOrderGateTest {
                 .toList())
             .as("the gate's roster against DerivationStratum.steps; a step missing here is a step"
                 + " no order check reaches")
-            .containsExactlyElementsOf(DerivationStratum.steps(null).stream()
+            .containsExactlyElementsOf(DerivationStratum.steps().stream()
                 .map(step -> step.name() + " " + new java.util.TreeSet<>(step.writes()))
                 .toList());
     }
@@ -134,7 +132,7 @@ class StageOrderGateTest {
 
     /**
      * The gate firing, shown rather than argued, over a synthetic roster now that the stratum has
-     * one step. A stage inserting from the field target rule, and a step declaring it writes a
+     * no steps. A stage inserting from the field target rule, and a step declaring it writes a
      * relation that rule reaches: placed after the stage, that step is caught, and placed before it
      * the same two steps pass. A real rule rather than a fixture, so the case keeps meaning something
      * as the rule changes: it fails the day the rule reaches no stored relation at all.

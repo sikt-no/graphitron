@@ -243,7 +243,6 @@ class CapturedGraphInvariantsTest {
      * into the owner's window.
      */
     private static final Map<String, String> TIMED_ELSEWHERE = Map.of(
-        "INTENT_TYPE_DOMAIN under derivation", "declared the sdl gatherer's",
         "GRAPHQL_SCHEMA_PROBLEM under graphql-source", "declared the graphql-assembly gatherer's;"
             + " the source reading writes what would not parse",
         "STORE_CLASS_FILE under code", "declared the classpath-source gatherer's");

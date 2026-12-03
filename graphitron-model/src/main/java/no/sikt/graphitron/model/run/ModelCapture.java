@@ -124,9 +124,9 @@ public final class ModelCapture {
                 analyze(dsl);
             }
             if (progress == null) {
-                FactCapture.derive(dsl, graph, assembled.assembly());
+                FactCapture.derive(dsl, graph);
             } else {
-                FactCapture.derive(dsl, graph, assembled.assembly(), progress);
+                FactCapture.derive(dsl, graph, progress);
             }
             if (!unchanged) {
                 analyze(dsl);

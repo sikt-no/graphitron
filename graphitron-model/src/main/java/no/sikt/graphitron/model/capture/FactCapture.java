@@ -3,7 +3,6 @@ package no.sikt.graphitron.model.capture;
 import no.sikt.graphitron.model.derive.DerivationStratum;
 import no.sikt.graphitron.model.derive.StageProgress;
 import no.sikt.graphitron.model.run.GraphIdentity;
-import no.sikt.graphitron.model.schema.SchemaAssembly;
 import org.jooq.DSLContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,17 +36,14 @@ public final class FactCapture {
      * <p>Takes no instant, unlike every gatherer in the pass. Each relation the stages write is
      * emptied and refilled for the graph rather than marked and swept, so there is nothing here a
      * reading's instant would date.
-     *
-     * @param assembly the corpus as it assembled, for the one step that reads an executable schema
-     *                 rather than rows; a rejected assembly hands it null and it says so
      */
-    public static void derive(DSLContext dsl, GraphIdentity graph, SchemaAssembly assembly) {
-        derive(dsl, graph, assembly, stageLines());
+    public static void derive(DSLContext dsl, GraphIdentity graph) {
+        derive(dsl, graph, stageLines());
     }
 
     /**
-     * {@link #derive(DSLContext, GraphIdentity, SchemaAssembly)} reporting to {@code progress}
-     * rather than to this class's log lines.
+     * {@link #derive(DSLContext, GraphIdentity)} reporting to {@code progress} rather than to this
+     * class's log lines.
      *
      * <p>The events are the same either way, {@link #stageLines} being one rendering of them. It
      * exists because which cadence the stages took is only observable from inside: both leave the
@@ -56,12 +52,9 @@ public final class FactCapture {
      * @param progress what the stages report to, never null; {@link StageProgress#none()} for a
      *                 caller that wants silence
      */
-    public static void derive(DSLContext dsl, GraphIdentity graph, SchemaAssembly assembly,
-                              StageProgress progress) {
+    public static void derive(DSLContext dsl, GraphIdentity graph, StageProgress progress) {
         Objects.requireNonNull(progress, "progress");
-        Objects.requireNonNull(assembly, "assembly");
-        DerivationStratum.run(dsl, graph.name(),
-            assembly instanceof SchemaAssembly.Assembled a ? a.schema() : null, progress);
+        DerivationStratum.run(dsl, graph.name(), progress);
     }
 
     /**

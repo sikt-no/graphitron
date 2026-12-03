@@ -98,8 +98,8 @@ class DetectionReadReachGateTest {
         REACH.put("StoreLegacyKeyShapes", Set.of());
 
         // The decode-coverage rule's store operand. Its census side costs nothing here: every
-        // relation it reads there is a stored table (the instruction census, the
-        // classification domain, and the occurrence-path pair), so those expand no rule at read
+        // relation it reads there is a stored table (the instruction census, the schema's
+        // reach, and the occurrence-path pair), so those expand no rule at read
         // cadence. What this row is, entirely, is the projection relation's own body, which the
         // rail-two install operand reads at the view's own (site, use_site, position) grain
         // because a coarser read would key the install at the definition and anti-join away every
@@ -171,7 +171,7 @@ class DetectionReadReachGateTest {
         ThreadConfinedStore.run(dsl -> {
             // A base table as a root yields nothing rather than failing, which is what lets a
             // component hand the walk every relation its statements name without curating them.
-            assertThat(ViewReferences.viewsEvaluatedBy(dsl, List.of("intent_type_domain")))
+            assertThat(ViewReferences.viewsEvaluatedBy(dsl, List.of("graphql_root_operation")))
                 .isEmpty();
             // A stage-written table is a table too, so a reader meeting one evaluates no body.
             assertThat(ViewReferences.viewsEvaluatedBy(dsl,

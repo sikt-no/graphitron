@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class DerivationStratumCeilingGateTest {
 
-    /** Relations {@link DerivationStratum#steps} writes on 2026-11-12, over 1 step. */
-    private static final int WRITTEN_CEILING = 1;
+    /** Relations {@link DerivationStratum#steps} writes on 2026-12-03, over no step. */
+    private static final int WRITTEN_CEILING = 0;
 
     /** {@code meta_relation} rows owned by {@code derivation} on 2026-11-01. */
     private static final int OWNED_CEILING = 3;
@@ -37,7 +37,7 @@ class DerivationStratumCeilingGateTest {
     @Test
     @DisplayName("no step adds a relation to the derivation stratum")
     void theStratumWritesNoMoreRelations() {
-        long written = DerivationStratum.steps(null).stream()
+        long written = DerivationStratum.steps().stream()
             .mapToLong(step -> step.writes().size())
             .sum();
         assertThat(written).as(WHERE_INSTEAD).isLessThanOrEqualTo(WRITTEN_CEILING);

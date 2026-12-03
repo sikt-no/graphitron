@@ -23,9 +23,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Java for the walk consumers, and {@code graphitron_node} answers it in the store; this compares
  * them over the same schema against the same catalog and requires the same set.
  *
- * <p>It is here because nothing else binds the pair. The {@code intent_type_domain} shadow is not a
- * binder for it: a transitive closure is not injective on its seeds, so a nodehood disagreement about
- * a type reachable through any field edge disappears into the closure. This comparison is at the
+ * <p>It is here because nothing else binds the pair. A reach over the types is not a binder for it:
+ * a transitive closure is not injective on its seeds, so a nodehood disagreement about a type
+ * reachable through any field edge disappears into the closure. This comparison is at the
  * membership grain, where a disagreement about one type is a difference of one row.
  *
  * <p><b>When this may go.</b> When the three walk consumers ({@code SchemaReachability},

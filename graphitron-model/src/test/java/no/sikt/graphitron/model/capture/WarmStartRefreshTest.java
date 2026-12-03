@@ -6,7 +6,6 @@ import no.sikt.graphitron.model.run.GraphitronStore;
 import no.sikt.graphitron.model.run.ModelCapture;
 import no.sikt.graphitron.model.Public;
 import no.sikt.graphitron.model.boot.GraphitronModelStore;
-import no.sikt.graphitron.model.derive.DerivationStratum;
 import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.RelationWrites;
@@ -166,29 +165,13 @@ class WarmStartRefreshTest {
      * are keyed at a mutation payload's data channel, so a schema declaring no payload leaves them
      * empty too.
      *
-     * <p>The third capture runs over a stopped store, the one shape of stopped run this family did
-     * not already cover. A capture commits its facts before the derivation gatherer's stages run,
-     * so a capture can stop having left the facts complete and a stage table stale. The stopped
-     * state is constructed rather than reached, the stop being a kill inside a transaction
-     * sequence with no seam to inject one at. Both halves are set: a stage table emptied, and every
-     * source's stamp nulled, which is what a pass that never reached its {@code commitStamps}
-     * leaves.
-     *
-     * <p>What that half does <em>not</em> hold: it does not fail if the stamps move back ahead of
-     * the stages, because every capture runs every step for its graph unconditionally, so a stale
-     * table comes back either way. What it would catch is a capture that stopped rewriting a table
-     * it had emptied, the shape any future narrowing of the stages would take.
-     *
-     * <p>The store is borrowed from the pool, holding other graphs, so everything here is scoped to
-     * the lent graph: the census counts the graph-partitioned relations' rows of it, the emptied
-     * stage table loses only its rows, and the stamps nulled are its claims' in
-     * {@code store_graph_source}, which is what a schema file's reading compares against. The
-     * catalog's and the classpath's source-keyed rows are every graph's on this store, so they are
-     * neither counted nor touched.
+     * <p>The store is borrowed from the pool, holding other graphs, so the census counts the
+     * graph-partitioned relations' rows of the lent graph. The catalog's and the classpath's
+     * source-keyed rows are every graph's on this store, so they are not counted.
      */
     @Test
-    @DisplayName("a second capture, and one over a store stopped part-way, end with the first capture's row counts")
-    void aRepeatedOrStoppedCaptureEndsWithTheColdCounts() {
+    @DisplayName("a second capture ends with the first capture's row counts")
+    void aRepeatedCaptureEndsWithTheColdCounts() {
         var jooq = new CatalogInput(JOOQ_PACKAGE, TestRunContext.of().codegenLoader());
         FACTS.lend(jooq, List.of(), lent -> {
             DSLContext dsl = lent.dsl();
@@ -207,22 +190,6 @@ class WarmStartRefreshTest {
             assertThat(census(dsl, graphName))
                 .as("relations whose row count moved on a second capture of the same graph; a stage"
                     + " that appends instead of reconciling shows up here as a doubled count")
-                .isEqualTo(cold);
-
-            Table<?> emptied = lastPopulatedTarget(dsl, graphName);
-            assertThat(emptied)
-                .as("a stratum table holding rows of this graph, without which the stopped state"
-                    + " constructed here is the state a finished run leaves and the repair is vacuous")
-                .isNotNull();
-            dsl.deleteFrom(emptied).where(graphColumn(emptied).eq(graphName)).execute();
-            dsl.update(STORE_GRAPH_SOURCE).setNull(STORE_GRAPH_SOURCE.STAMP)
-                .where(STORE_GRAPH_SOURCE.GRAPH_NAME.eq(graphName)).execute();
-
-            captureBound(lent, jooq);
-            assertThat(census(dsl, graphName))
-                .as("relations whose row count after a capture over the stopped store differs from"
-                    + " the cold capture's. None: the next capture reloads what carries no stamp and"
-                    + " refills every stratum table, so the emptied one comes back")
                 .isEqualTo(cold);
             return null;
         });
@@ -674,28 +641,6 @@ class WarmStartRefreshTest {
         ModelCapture.capture(lent.dsl(), new GraphIdentity(lent.graphName(), lent.directory()),
             CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq), List.of(),
             CapturedStore.loaderOf(jooq), now());
-    }
-
-    /**
-     * The latest stage table in step order that holds a row of {@code graphName}, which is the one
-     * a stopped pass would have left emptied: the stages empty and refill in that order, so the
-     * last populated table is the one furthest from having been reached. Graph-partitioned tables
-     * only, a stopped pass of one graph leaving no other graph's rows behind.
-     *
-     * @return the table, or null when no graph-partitioned stage table holds a row of the graph
-     */
-    private static Table<?> lastPopulatedTarget(DSLContext dsl, String graphName) {
-        var steps = DerivationStratum.steps(null);
-        for (int position = steps.size() - 1; position >= 0; position--) {
-            for (String written : steps.get(position).writes()) {
-                Table<?> target = Public.PUBLIC.getTable(written.toUpperCase());
-                Field<String> graph = target == null ? null : graphColumn(target);
-                if (graph != null && dsl.fetchCount(target, graph.eq(graphName)) > 0) {
-                    return target;
-                }
-            }
-        }
-        return null;
     }
 
     /** {@code table}'s graph partition column, or null where its rows are no one graph's. */

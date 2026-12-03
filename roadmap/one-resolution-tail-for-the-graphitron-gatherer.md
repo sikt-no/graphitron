@@ -14,6 +14,8 @@ last-updated: 2026-09-21
 
 **Dated 2026-10-11:** `intent_node_metadata_defect`, named below, has been retired by R876. Node metadata is a catalog fact now, a usable row of `sql_node_metadata` or a failed attempt in `sql_node_metadata_unreadable`, and nothing in the graphitron gatherer reads a defect view for it.
 
+**Dated 2026-12-03:** `ClassificationDomainCapture`, named below, is gone with `intent_type_domain` by R876: the `@nodeId` decode census and the `@referenceFor` argument arm read `graphitron_type_schema_reach`, and `DerivationStratum` lists no step, so the second tail this item would fold holds nothing.
+
 ## Goal
 
 The graphitron gatherer's resolution work is one ordered list. `ClassificationDomainCapture`,
