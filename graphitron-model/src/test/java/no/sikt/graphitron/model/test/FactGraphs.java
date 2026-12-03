@@ -222,6 +222,41 @@ public final class FactGraphs implements AutoCloseable {
     }
 
     /**
+     * Whether {@code sql} is a rule's shape check, {@code select * from (rule) q where 1 = 0}: run by
+     * the tests' stores alone, once a JVM, to read a rule's columns, it returns no row and is no
+     * statement of a capture.
+     */
+    public static boolean isShapeCheck(String sql) {
+        return SHAPE_CHECK.matcher(sql).matches();
+    }
+
+    private static final java.util.regex.Pattern SHAPE_CHECK =
+        java.util.regex.Pattern.compile("(?is).*\\)\\s*q\\s+where\\s+1\\s*=\\s*0\\s*");
+
+    /**
+     * Runs {@code body} over each catalog and classpath the population's documents are captured
+     * under, with every text their captures ran, batched writes included, across all of that
+     * catalog's stores: what one store holds where a population keeps one store a catalog, as every
+     * population but graphitron-model's does. Every document is captured first.
+     */
+    public static void eachCatalogCaptureTexts(java.util.function.BiConsumer<String, Set<String>> body) {
+        var population = shared();
+        population.warm(population.paths());
+        var byCatalog = new java.util.TreeMap<String, Set<String>>();
+        for (var shard : population.shards.values()) {
+            if (shard.graphs.isEmpty()) {
+                continue;
+            }
+            var texts = byCatalog.computeIfAbsent(
+                shard.key.catalog().orElse("(no catalog)") + " " + shard.key.classpath().orElse("(no classpath)"),
+                key -> new LinkedHashSet<>());
+            texts.addAll(shard.recorded().keySet());
+            texts.addAll(shard.batchTexts);
+        }
+        byCatalog.forEach(body);
+    }
+
+    /**
      * Runs {@code body} over each store holding documents, with every statement its captures ran and
      * the binds each first ran with, in the order each text first ran, every document captured first
      * and the store held while the body
@@ -703,6 +738,11 @@ public final class FactGraphs implements AutoCloseable {
          * earlier one staged, has to run them in that order.
          */
         private final Map<String, List<Object>> statements = Collections.synchronizedMap(new LinkedHashMap<>());
+        /**
+         * The texts this store's document captures wrote in batches, which carry no query and so no
+         * binds to keep beside {@link #statements}: texts alone, for a count of what the store runs.
+         */
+        private final Set<String> batchTexts = ConcurrentHashMap.newKeySet();
 
         Shard(ShardKey key) {
             this.key = key;
@@ -734,6 +774,17 @@ public final class FactGraphs implements AutoCloseable {
                         // Copied once a text: collecting a query's binds walks the whole query, which
                         // done at every execution was about half a minute of the warm.
                         statements.computeIfAbsent(ctx.sql(), sql -> new ArrayList<>(ctx.query().getBindValues()));
+                    } else if (ctx.query() == null) {
+                        // A batch: jOOQ hands its context no query, only the texts it ran.
+                        if (ctx.sql() != null) {
+                            batchTexts.add(ctx.sql());
+                        }
+                        String[] batch = ctx.batchSQL();
+                        for (String sql : batch == null ? new String[0] : batch) {
+                            if (sql != null) {
+                                batchTexts.add(sql);
+                            }
+                        }
                     }
                 }
             };

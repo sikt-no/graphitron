@@ -110,11 +110,6 @@ class GraphKeyedScanGateTest {
         "a classpath entry's rows are every graph's, so the reading that opens one reads every graph's"
             + " session handle from it, or its prune takes a handle another graph reads there");
 
-    /**
-     * A rule's shape check, {@code select * from (rule) q where 1 = 0}: run by the tests' stores alone
-     * to read the rule's columns, it returns no row and is no statement of a capture.
-     */
-    private static final Pattern SHAPE_CHECK = Pattern.compile("(?is).*\\)\\s*q\\s+where\\s+1\\s*=\\s*0\\s*");
 
     /** The relation a statement writes, or {@code SELECT} for a read. */
     private static final Pattern TARGET = Pattern.compile(
@@ -153,7 +148,7 @@ class GraphKeyedScanGateTest {
             try {
                 new java.util.TreeMap<>(statements).forEach((sql, binds) -> {
                     if (!store.equals(plannedIn.get(shape(sql))) || !planned.add(shape(sql))
-                        || !PLANNED.contains(firstWord(sql)) || SHAPE_CHECK.matcher(sql).matches()) {
+                        || !PLANNED.contains(firstWord(sql)) || FactGraphs.isShapeCheck(sql)) {
                         return;
                     }
                     staged(conn, sql, statements, unplannable);

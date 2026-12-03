@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * What a {@link StoreUse} buys: a store opened {@link StoreUse#LONG_LIVED} keeps the statements it
- * has prepared, and one opened {@link StoreUse#ONE_CAPTURE} keeps only the last few dozen. Preparing
+ * has prepared, and one opened {@link StoreUse#ONE_CAPTURE} keeps only the last few hundred. Preparing
  * is the parser and the optimizer, and over repeated captures and the reads after them it is most of
  * what the store spends, so a regression to re-preparing fails the build here instead of slowing it,
  * and a default that quietly grew would put the memory on every caller.
@@ -36,7 +36,7 @@ class StoreStatementReuseTest {
     private static final ReadBudget UNBOUNDED = new ReadBudget.Unbounded();
 
     /** More distinct statements than the one-capture cache holds, fewer than the long-lived one's. */
-    private static final int OTHER_STATEMENTS = 200;
+    private static final int OTHER_STATEMENTS = 500;
 
     private static final String SUBJECT = "SELECT COUNT(*) FROM store_graph WHERE graph_name = 'subject'";
 
@@ -75,7 +75,7 @@ class StoreStatementReuseTest {
     }
 
     @Test
-    void aStoreForOneCaptureKeepsOnlyH2sDefault() {
+    void aStoreForOneCaptureKeepsOnlyOneDepthsStatements() {
         try (var store = FactStores.inMemory()) {
             assertThat(writerKeeps(store.connection()))
                 .as("the default must stay small: every session that fills a big cache costs memory "
