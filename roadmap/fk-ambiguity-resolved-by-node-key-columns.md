@@ -1,7 +1,7 @@
 ---
 id: R1107
 title: "Two foreign keys to a node type resolve to the one whose referenced columns are the node key"
-status: Spec
+status: Ready
 bucket: feature
 priority: 5
 theme: nodeid
@@ -66,7 +66,7 @@ The store decides once, and every reader reads the decision. Today the decision 
 
 ### Store: two new relations
 
-- **`graphitron_node_key_constraint`**, owned by the nodes stage (`derive/NodeKeyColumns` or a rule file under `graphitron/nodes/`), beside `graphitron_node_keycolumn`. Grain: *one row per node type and catalog constraint whose columns are exactly that node's key columns.* Columns: the graph and type name, plus the constraint's `(source_name, table_schema, table_name, constraint_name)`. The primary key is all of them, since duplicate unique constraints over one column set are legal. There is a foreign key to `graphitron_node` and one to `sql_constraint`, both `ON DELETE CASCADE`. The fact is at node grain because a key belongs to a type, not a table, and it is reusable beyond this item. Capture provides everything it needs (`sql_constraint`, `sql_constraint_column`, `graphitron_node_keycolumn`), so it is derived in anchoring and written as a statement, not as code.
+- **`graphitron_node_key_constraint`**, owned by the node-key-columns stage (`derive/NodeKeyColumns`), beside `graphitron_node_keycolumn`. Grain: *one row per node type and catalog constraint whose columns are exactly that node's key columns.* Columns: the graph and type name, plus the constraint's `(source_name, table_schema, table_name, constraint_name)`. The primary key is all of them, since duplicate unique constraints over one column set are legal. There is a foreign key to `graphitron_node` and one to `sql_constraint`, both `ON DELETE CASCADE`. The fact is at node grain because a key belongs to a type, not a table, and it is reusable beyond this item. Capture provides everything it needs (`sql_constraint`, `sql_constraint_column`, `graphitron_node_keycolumn`), so it is derived in anchoring and written as a statement, not as code.
 - **`graphitron_inferred_key`**, owned by the path-claims stage as a rule file beside `graphitron_field_first_key_rule.sql`, with no CTE (fact-model § grain, Alf 2026-12-02). Grain: *one row per graph and ordered pair of two different tables that inference joins by one foreign key: the key it rides.* Columns:
   - the graph;
   - the from-table and to-table `(source, schema, table)` triples;
@@ -76,7 +76,7 @@ The store decides once, and every reader reads the decision. Today the decision 
 
   Both orders of a pair get a row, so a reader joins on its own `(start, landing)` without an `OR`. It has a `CHECK` that the two tables differ, and a foreign key to `sql_referential_constraint` with `ON DELETE CASCADE`. The `NODE_KEY` arm joins `sql_referential_constraint.referenced_constraint_name` to `graphitron_node_key_constraint` over nodes bound to the referenced table.
 
-Each relation is declared in `meta_relation` with its owner, and its read edges in `meta_gatherer_dependency`. It is marked and swept the way its stage's other rules are, through `RuleText` stage, prune and merge. Check the stage roster (`StageRosterGateTest`) to confirm the nodes stage runs before path-claims. If it does not, the reader is wrong, not the order. Both tables get a `COMMENT ON TABLE` whose grain sentence uses the sakila fixture below as its example.
+Each relation is declared in `meta_relation` with its owner, and its read edges in `meta_gatherer_dependency`. It is marked and swept the way its stage's other rules are, through `RuleText` stage, prune and merge. Check the stage roster (`StageRosterGateTest`) to confirm the node-key-columns stage runs before path-claims. If it does not, the reader is wrong, not the order. Both tables get a `COMMENT ON TABLE` whose grain sentence uses the sakila fixture below as its example.
 
 ### Store: readers switch from counting to reading
 
