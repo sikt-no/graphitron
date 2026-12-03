@@ -1,0 +1,97 @@
+"When a nesting field is absent, stated per occurrence from its column-mapped fields: a column field is absent where its column is null, a keyed reference where a column of its first step's key on the parent's side is, and an inner nesting field by the same rule. Film.facts has non-null column fields, so it is absent where any of those is (ANY); Film.extras has only nullable ones, a reference and an inner nesting field among them, so it is absent where all are (ALL). ProjectNote.about's reference steps on a two-column key, each column its own row. Customer.contact's condition-only reference takes no part, and Language.names, with no column-mapped field at all, is never absent."
+
+type Film @table(name: "film") {
+  title: String!
+  "Non-null column fields: absent where either of length and release_year is null."
+  facts: FilmFacts
+  "Only nullable fields: absent where all of them are."
+  extras: FilmExtras
+}
+
+type FilmFacts {
+  length: Int!
+  releaseYear: Int! @field(name: "release_year")
+  "Nullable, so it is column-mapped but does not make the object absent."
+  description: String
+}
+
+type FilmExtras {
+  description: String
+  "A keyed reference, absent where the film's original_language_id is null."
+  originalLanguage: Language @splitQuery @reference(path: [{key: "film_original_language_id_fkey"}])
+  "An inner nesting field, absent by the same rule over its own fields."
+  rated: FilmRated
+}
+
+type FilmRated {
+  textRating: String @field(name: "text_rating")
+}
+
+type ProjectNote @table(name: "project_note") {
+  "A non-null keyed reference over a two-column key."
+  about: NoteAbout
+}
+
+type NoteAbout {
+  project: Project! @reference(path: [{key: "project_note_project_fkey"}])
+  body: String
+}
+
+type Project @table(name: "project") { name: String }
+
+type Customer @table(name: "customer") {
+  "A reference joined by a condition alone takes no part, leaving the email alone."
+  contact: CustomerContact
+}
+
+type CustomerContact {
+  email: String
+  address: Address @reference(path: [{condition: {
+    className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+    method: "customerToAddress"}}])
+}
+
+type Address @table(name: "address") { address: String }
+
+type Language @table(name: "language") {
+  name: String
+  "No column-mapped field: never absent."
+  names: LanguageNames
+}
+
+type LanguageNames {
+  english: String @externalField(reference: {
+    className: "no.sikt.graphitron.rewrite.test.extensions.PivotNestingHostExtensions", method: "englishName"})
+}
+
+type Query {
+  films: [Film!]!
+  notes: [ProjectNote!]!
+  customers: [Customer!]!
+  languages: [Language!]!
+}
+
+# Each column-mapped field's parent-row columns, a key's columns each their own row.
+extend schema @expectEquals(relation: "graphitron_occurrence_absence_column", rows: """
+  coordinate,                    nesting_coordinate, table_name,   column_name
+  Film.facts.length,             Film.facts,         film,         length
+  Film.facts.releaseYear,        Film.facts,         film,         release_year
+  Film.facts.description,        Film.facts,         film,         description
+  Film.extras.description,       Film.extras,        film,         description
+  Film.extras.originalLanguage,  Film.extras,        film,         original_language_id
+  Film.extras.rated.textRating,  Film.extras.rated,  film,         text_rating
+  ProjectNote.about.project,     ProjectNote.about,  project_note, org_id
+  ProjectNote.about.project,     ProjectNote.about,  project_note, project_id
+  ProjectNote.about.body,        ProjectNote.about,  project_note, body
+  Customer.contact.email,        Customer.contact,   customer,     email
+  """)
+
+# Each nesting occurrence that can be absent; Language.names cannot.
+extend schema @expectEquals(relation: "graphitron_occurrence_nesting_absence", rows: """
+  coordinate,         mode
+  Film.facts,         ANY
+  Film.extras,        ALL
+  Film.extras.rated,  ALL
+  ProjectNote.about,  ANY
+  Customer.contact,   ALL
+  """)

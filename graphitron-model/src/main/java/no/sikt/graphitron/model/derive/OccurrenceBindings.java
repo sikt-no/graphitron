@@ -22,7 +22,8 @@ import static org.jooq.impl.DSL.name;
  * calls applied to them and what each condition method takes, each over the whole graph from its rule
  * file in the stage's folder, staged, the bindings a kind at a time; and last which
  * projection reads each field occurrence, a depth at a time, and the table-bound types whose
- * projection reads the session, a pass at a time until one adds nothing.
+ * projection reads the session, a pass at a time until one adds nothing, and when each nesting
+ * occurrence is absent ({@link OccurrenceAbsences}).
  *
  * <p>Nothing in the depths reads these, so they are written once rather than a depth at a time.
  * Each step reads the ones before it: the columns skip what a node id binds, a table binding is
@@ -68,6 +69,8 @@ public final class OccurrenceBindings {
         // of each projection and seeded by the conditions.
         OccurrenceProjections.derive(dsl, graph);
         ProjectionSessions.derive(dsl, graph);
+        // When each nesting occurrence is absent, off the columns and the nesting fields above.
+        OccurrenceAbsences.derive(dsl, graph);
         EntryDefects.derive(dsl, graph, EntryDefects.BINDINGS, EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS,
             EntryDefects.FILTER_CONDITIONS, EntryDefects.CONDITION_PARENT_KEYS);
         ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONDITION_PARENT_KEYS,
