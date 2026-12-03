@@ -181,7 +181,7 @@ public final class CodeCapture {
             }
             // Every entry read, not only the ones that declared something, so an entry that stopped
             // declaring a member loses its row.
-            staged.replace(dsl, opened);
+            staged.replace(dsl, opened, reading.pruned());
         }
         // After the entries opened: a warm round that re-read nothing still has to read the handle
         // class when the configuration only just named it.
@@ -1550,10 +1550,22 @@ public final class CodeCapture {
          * level staged, then pruned of the rows of those entries its stage lacks, leaf to root, and
          * merged root to leaf, so a row stated again unchanged is not written and a row no longer
          * stated is deleted, an ancestry row a class lost among them though the class kept its own.
+         * Each entry {@code pruned} names, and each whose {@link EntryVersions#VERSIONED} rows this
+         * writes, has its version of those rows moved.
          */
-        void replace(DSLContext dsl, List<String> opened) {
+        void replace(DSLContext dsl, List<String> opened, List<String> pruned) {
             for (Level level : LEVELS) {
                 RuleText.fill(dsl, level.table(), level.key(), level.columns(), of(level));
+            }
+            // Which entries' versioned rows this writes, asked before any prune can cascade, beside
+            // the entries whose class files the classpath reading pruned, which took classes with them.
+            var moved = new java.util.LinkedHashMap<org.jooq.Table<?>, Set<String>>();
+            for (var relation : EntryVersions.VERSIONED) {
+                var level = level(relation);
+                var sources = EntryVersions.moving(dsl, relation, level.identity(), level.columns(),
+                    level.slice(opened));
+                sources.addAll(pruned);
+                moved.put(relation, sources);
             }
             for (Level level : LEVELS.reversed()) {
                 RuleText.prune(dsl, level.table(), level.identity(), level.slice(opened));
@@ -1561,18 +1573,24 @@ public final class CodeCapture {
             for (Level level : LEVELS) {
                 RuleText.merge(dsl, level.table(), level.key(), level.identity(), level.columns());
             }
+            moved.forEach((relation, sources) -> EntryVersions.move(dsl, relation, sources));
         }
 
         /**
          * Adds the rows stated here that the store lacks, root to leaf, and changes no row it holds:
-         * the merge matching on every column leaves a held row as it is.
+         * the merge matching on every column leaves a held row as it is. An entry gaining a
+         * {@link EntryVersions#VERSIONED} row has its version of those rows moved.
          */
         void addAbsent(DSLContext dsl) {
             for (Level level : LEVELS) {
                 var stated = of(level);
                 if (!stated.isEmpty()) {
                     RuleText.fill(dsl, level.table(), level.key(), level.columns(), stated);
+                    var moved = EntryVersions.VERSIONED.contains(level.table())
+                        ? EntryVersions.moving(dsl, level.table(), level.identity(), level.columns(), null)
+                        : Set.<String>of();
                     RuleText.merge(dsl, level.table(), level.key(), level.columns(), level.columns());
+                    EntryVersions.move(dsl, level.table(), moved);
                 }
             }
         }

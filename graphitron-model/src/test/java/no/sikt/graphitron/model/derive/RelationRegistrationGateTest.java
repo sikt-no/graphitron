@@ -221,12 +221,17 @@ class RelationRegistrationGateTest {
         // from, so there is nothing to agree with. StoreEmittedFederationSchemaPipelineTest pins
         // it through the tags its configured inputs reach the emitted schema with.
         registrations.put("store_graph_source_input", Arm.UNSHADOWED);
-        // The reading a graph's classes were last derived under, the run's own record of when it
-        // need not derive them again. WarmStartRefreshTest pins that an unchanged recapture leaves
-        // them and a moved entry or order rewrites them.
+        // The reading a graph's classes were last derived under, and the entry versions it read, the
+        // run's own record of when it need not derive them again. WarmStartRefreshTest pins that an
+        // unchanged recapture leaves them and a written entry, a claim or an order rewrites them.
         registrations.put("code_graph_class_reading", Arm.UNSHADOWED);
+        registrations.put("code_graph_class_reading_entry", Arm.UNSHADOWED);
         // The reading an entry's class exits were last derived from, on the same terms.
         registrations.put("code_entry_exit_reading", Arm.UNSHADOWED);
+        // The version of an entry's classes those readings compare, moved by every write of them:
+        // the run's own bookkeeping, which the walk has nothing to agree with. WarmStartRefreshTest
+        // pins that a write moves it and a recapture finding the classes as they were does not.
+        registrations.put("code_entry_version", Arm.UNSHADOWED);
         // The classfile census: what the compiled classes on the classpath declare, read with no
         // vocabulary from any schema: what an author may name at one directive, admitted by that
         // arm's own rule rather than by a census's. GraphitronSchema has no counterpart because the

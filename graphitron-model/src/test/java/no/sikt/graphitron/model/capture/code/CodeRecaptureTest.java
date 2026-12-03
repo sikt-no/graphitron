@@ -33,6 +33,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static no.sikt.graphitron.model.Public.PUBLIC;
+import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_WRITE;
@@ -63,7 +64,7 @@ class CodeRecaptureTest {
      * the reading and say on their own terms when they are written again.
      */
     private static final Set<String> DERIVED = Set.of("CODE_GRAPH_CLASS", "CODE_GRAPH_CLASS_READING",
-        "CODE_CLASS_EXIT", "CODE_ENTRY_EXIT_READING");
+        "CODE_GRAPH_CLASS_READING_ENTRY", "CODE_CLASS_EXIT", "CODE_ENTRY_EXIT_READING");
 
     /**
      * Film names a nested class in a signature, which the census leaves out and the code gatherer
@@ -170,14 +171,104 @@ class CodeRecaptureTest {
         });
     }
 
+    /**
+     * Another graph's reading that takes a class from an entry this graph sees it on hands the name
+     * to the next entry this graph declares it on, though that reading is dated before this graph's
+     * last: captures of two graphs are dated when each begins, and one that began first may write
+     * last. The entry this graph finds unchanged afterwards was written since it derived, whatever
+     * the instants say.
+     */
+    @Test
+    @DisplayName("a class another graph's earlier-dated reading takes goes to the next entry declaring it")
+    void aClassAnotherGraphTakesGoesToTheNextEntry() {
+        Path first = tmp.resolve("first.jar");
+        write(first, Map.of("com.example.Shared", new String[] {}, "com.example.Kept", new String[] {}));
+        Path second = tmp.resolve("second.jar");
+        write(second, Map.of("com.example.Shared", new String[] {}));
+        var reading = List.of(ClasspathEntry.project(first), ClasspathEntry.project(second));
+        LocalDateTime at = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        FACTS.lendMixed("code-recapture-taken", null, lent -> {
+            var dsl = lent.dsl();
+            var graph = lent.graphName();
+            capture(lent, graph, SubjectConfig.none(), reading, at.plusSeconds(10));
+            assertThat(seenOn(dsl, graph, "com.example.Shared")).as("the first entry's copy")
+                .isEqualTo(first.toString());
+
+            write(first, Map.of("com.example.Kept", new String[] {}));
+            capture(lent, graph + ".other", SubjectConfig.none(), List.of(ClasspathEntry.project(first)),
+                at.plusSeconds(5));
+            capture(lent, graph, SubjectConfig.none(), reading, at.plusSeconds(20));
+            assertThat(seenOn(dsl, graph, "com.example.Shared"))
+                .as("the other graph's reading took it from the first entry, and the second's copy is seen")
+                .isEqualTo(second.toString());
+            return null;
+        });
+    }
+
+    /**
+     * An entry another graph read, which this graph's classpath names but did not hold when this
+     * graph last derived, is claimed unchanged once it is back, and its classes are this graph's: the
+     * entry joined the graph's claims though no reading of it is newer than the graph's last.
+     */
+    @Test
+    @DisplayName("an entry another graph read, claimed unchanged once it appears, gives the graph its classes")
+    void anEntryClaimedUnchangedGivesTheGraphItsClasses() {
+        Path app = tmp.resolve("app.jar");
+        write(app, Map.of("com.example.App", new String[] {}));
+        Path library = tmp.resolve("library.jar");
+        write(library, Map.of("com.example.Library", new String[] {}));
+        Path away = tmp.resolve("library.away");
+        var reading = List.of(ClasspathEntry.project(app), ClasspathEntry.project(library));
+        FACTS.lendMixed("code-recapture-claimed", null, lent -> {
+            var dsl = lent.dsl();
+            var graph = lent.graphName();
+            capture(lent, graph + ".other", SubjectConfig.none(), List.of(ClasspathEntry.project(library)));
+            move(library, away);
+            capture(lent, graph, SubjectConfig.none(), reading);
+            assertThat(seenOn(dsl, graph, "com.example.Library")).as("the library is not there to read")
+                .isNull();
+
+            move(away, library);
+            capture(lent, graph, SubjectConfig.none(), reading);
+            assertThat(seenOn(dsl, graph, "com.example.Library"))
+                .as("the library, back with the bytes the other graph read, is claimed and its class seen")
+                .isEqualTo(library.toString());
+            return null;
+        });
+    }
+
     /** One reading of {@code graph}, its schema written beside the lent graph's. */
     private static void capture(FactGraphs.LentGraph lent, String graph, SubjectConfig configuration,
                                 List<ClasspathEntry> classpath) {
+        capture(lent, graph, configuration, classpath, LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    /** One reading of {@code graph} dated {@code readAt}. */
+    private static void capture(FactGraphs.LentGraph lent, String graph, SubjectConfig configuration,
+                                List<ClasspathEntry> classpath, LocalDateTime readAt) {
         Path directory = lent.directory().resolve(graph);
         CapturedStore.writeSource(directory, SDL);
         var corpus = CapturedStore.corpusOf(directory);
         ModelCapture.capture(lent.dsl(), new GraphIdentity(graph, directory), withSession(corpus, configuration),
-            classpath, null, LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
+            classpath, null, readAt);
+    }
+
+    /** The entry whose copy of {@code className} {@code graph} sees, or null where it sees none. */
+    private static String seenOn(DSLContext dsl, String graph, String className) {
+        var g = CODE_GRAPH_CLASS;
+        return dsl.select(g.SOURCE_NAME).from(g)
+            .where(g.GRAPH_NAME.eq(graph))
+            .and(g.CLASS_NAME.eq(className))
+            .fetchOne(g.SOURCE_NAME);
+    }
+
+    /** {@code from} moved to {@code to}, its bytes and modification time as they were. */
+    private static void move(Path from, Path to) {
+        try {
+            Files.move(from, to);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     /** The rows each relation in scope reported writing in {@code graph}'s latest capture, where any. */

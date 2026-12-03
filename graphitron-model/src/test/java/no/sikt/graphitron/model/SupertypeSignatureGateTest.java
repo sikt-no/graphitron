@@ -187,6 +187,11 @@ class SupertypeSignatureGateTest {
         // stated before the pin that decides which call exists, so it cannot key into the call, and
         // the call keeps the kind its subtypes key on. Two grains, not one fact under two keys.
         Set.of("graphitron_occurrence_call", "graphitron_occurrence_call_candidate"),
+        // Three payloads named version that are three things: the federation specification version a
+        // link's URL names, the count of writes an entry's code rows have had, and that count as a
+        // graph's class derivation last read it. The last two are one fact at two grains, the reading
+        // recording what it compared; the first shares only the word.
+        Set.of("code_entry_version", "code_graph_class_reading_entry", "graphitron_ast_federation_link_entry"),
         // A routine step's argument parameter and a node fetcher's decoded argument, each naming one
         // argument occurrence: the step parameter the argument a routine on a path is called with, the
         // node producer the id it decodes. Two facts about two places that happen to point at an

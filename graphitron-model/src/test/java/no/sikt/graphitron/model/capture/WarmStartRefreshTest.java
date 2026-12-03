@@ -65,6 +65,7 @@ import static no.sikt.graphitron.model.Tables.FEDERATION_VERSION_IMPORT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_RECORD;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASS_EXIT;
 import static no.sikt.graphitron.model.Tables.CODE_ENUM_CONSTANT;
 import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_EXTENSION;
@@ -253,19 +254,21 @@ class WarmStartRefreshTest {
     }
 
     /**
-     * A recapture finding the graph's configuration as its classes were derived under, and no entry
-     * read since, leaves the graph's classes as they are, deriving nothing. An entry read since
-     * derives them again, whichever graph's capture read it, the entry being the store's; so do the
-     * entries reordered, the order being the graph's and deciding which entry's copy of a name the
-     * graph sees. A derivation that finds every class as it stood writes no row of the relation:
-     * whether one ran is read off its stage table, what it wrote off the relation.
+     * A recapture finding the graph's configuration as its classes were derived under, and every
+     * entry it claims with its classes as they were, leaves the graph's classes and every entry's
+     * exits as they are, deriving nothing: an entry read again since, its stamp verified or its
+     * bytes reopened, whichever graph's capture read it, is among them. An entry whose classes changed
+     * derives them again, and so do the entries reordered, the order being the graph's and deciding
+     * which entry's copy of a name the graph sees. A derivation that finds every class as it stood
+     * writes no row of the relation: whether one ran is read off its stage table, what it wrote off
+     * the relation.
      *
-     * <p>A mixed key, the test reading one graph under two orders of its classpath. Another graph's
+     * <p>A mixed key, the test reading one graph under two orders of its classpath. A verified
      * reading of an entry is stood in for by moving the entry's {@code read_at}, which is all such a
-     * reading leaves that this graph's capture reads.
+     * reading leaves; a library jar built here is the entry whose classes change.
      */
     @Test
-    @DisplayName("an unchanged recapture derives no graph class; an entry read since, or a reordered classpath, derives them and writes only what moved")
+    @DisplayName("an unchanged recapture derives no graph class or exit, an entry read since among it; a changed entry, or a reordered classpath, derives them and writes only what moved")
     void anUnchangedRecaptureLeavesTheGraphsClasses() {
         var jooq = new CatalogInput(JOOQ_PACKAGE, TestRunContext.of().codegenLoader());
         var catalog = no.sikt.graphitron.model.test.ClasspathCorpus.catalog();
@@ -274,8 +277,10 @@ class WarmStartRefreshTest {
             CapturedStore.writeSource(lent.directory(), SDL);
             var corpus = CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq);
             var graph = new GraphIdentity(lent.graphName(), lent.directory());
+            var library = new ClasspathEntry(library(lent.directory(), "com.example.Kept"),
+                ClasspathEntry.Origin.DECLARED, null);
             var g = CODE_GRAPH_CLASS;
-            var relation = new RelationWrites(List.of(g));
+            var relation = new RelationWrites(List.of(g, CODE_CLASS_EXIT));
             var stage = new RelationWrites("STAGE_CODE_GRAPH_CLASS");
             var dsl = stage.counting(relation.counting(lent.dsl()));
             java.util.function.Function<List<ClasspathEntry>, List<Map<String, Long>>> read = classpath -> {
@@ -284,28 +289,43 @@ class WarmStartRefreshTest {
                 readGraph(dsl, graph, corpus, classpath, jooq, now());
                 return List.of(stage.take(), relation.take());
             };
-            var cold = read.apply(List.of(catalog, service));
-            assertThat(cold.get(1)).as("the cold capture writes the graph's classes")
-                .containsKey("MERGE CODE_GRAPH_CLASS");
+            var cold = read.apply(List.of(catalog, service, library));
+            assertThat(cold.get(1)).as("the cold capture writes the graph's classes and the entries' exits")
+                .containsKeys("MERGE CODE_GRAPH_CLASS", "INSERT CODE_CLASS_EXIT");
             int classes = lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName()));
-            assertThat(read.apply(List.of(catalog, service)))
+            assertThat(read.apply(List.of(catalog, service, library)))
                 .as("the same entries in the same order derive nothing").containsOnly(Map.of());
             lent.dsl().update(STORE_SOURCE).set(STORE_SOURCE.READ_AT, now())
                 .where(STORE_SOURCE.SOURCE_NAME.eq(service.path().toString()))
                 .execute();
-            var readSince = read.apply(List.of(catalog, service));
-            assertThat(readSince.get(0)).as("an entry read since, by any graph's capture, derives them again")
+            assertThat(read.apply(List.of(catalog, service, library)))
+                .as("an entry read since with its classes as they were derives nothing, no class and no exit")
+                .containsOnly(Map.of());
+            library(lent.directory(), "com.example.Kept", "com.example.Added");
+            var changed = read.apply(List.of(catalog, service, library));
+            assertThat(changed.get(0)).as("an entry whose classes changed derives them again")
                 .containsKey("INSERT STAGE_CODE_GRAPH_CLASS");
-            assertThat(readSince.get(1)).as("and, every class standing as it was, writes no row").isEmpty();
-            assertThat(read.apply(List.of(catalog, service)))
+            assertThat(changed.get(1)).as("and writes the class it gained and no other")
+                .containsEntry("MERGE CODE_GRAPH_CLASS", 1L)
+                .doesNotContainKey("DELETE CODE_GRAPH_CLASS");
+            assertThat(read.apply(List.of(catalog, service, library)))
                 .as("and the next recapture derives nothing again").containsOnly(Map.of());
-            assertThat(read.apply(List.of(service, catalog)).get(0))
+            assertThat(read.apply(List.of(service, catalog, library)).get(0))
                 .as("the same entries in another order derive them again")
                 .containsKey("INSERT STAGE_CODE_GRAPH_CLASS");
             assertThat(lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName())))
-                .as("and every class is kept").isEqualTo(classes);
+                .as("and every class is kept, the one added beside them").isEqualTo(classes + 1);
             return null;
         });
+    }
+
+    /** {@link #jarWith}, failing unchecked. */
+    private static Path library(Path directory, String... classNames) {
+        try {
+            return jarWith(directory, classNames);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     /** A field handing back a jOOQ record from a service, which fills both handed relations. */

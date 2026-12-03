@@ -11,6 +11,7 @@ import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_DECLARED_SUPERTYPE;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_EXIT;
 import static no.sikt.graphitron.model.Tables.CODE_ENTRY_EXIT_READING;
+import static no.sikt.graphitron.model.Tables.CODE_ENTRY_VERSION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.jooq.impl.DSL.any;
@@ -30,9 +31,10 @@ import static org.jooq.impl.DSL.val;
  *
  * <p>The code gatherer's first anchor stage. What it writes is a function of one entry's rows, so it
  * is the entry's and every graph reading the entry shares it; it runs per graph only because a stage
- * does, and derives for the graph's entries whose reading moved since their exits were derived,
- * {@code code_entry_exit_reading} against {@code store_source.read_at}. An entry another graph's
- * capture read and derived is not derived again here.
+ * does, and derives for the graph's entries whose classes or supertypes were written since their
+ * exits were derived, {@code code_entry_exit_reading} against {@code code_entry_version}, compared
+ * as equal values. An entry another graph's capture wrote and derived is not derived again here, nor
+ * is an entry opened again with its classes as they were.
  *
  * <p>Rounds within each entry over {@code code_class_declared_supertype}, every class naming one of
  * its entry's classes taking on that class's names, until a round adds none. A {@code java.} name is
@@ -53,17 +55,23 @@ public final class ClassExits {
     /** Far more rounds than any hierarchy is deep; reaching it means a round stopped converging. */
     private static final int ROUND_LIMIT = 1000;
 
-    /** Derives the exits of every entry of the graph read since its exits were last derived. */
+    /** Derives the exits of every entry of the graph whose classes were written since its exits were. */
     public static void write(DSLContext dsl, String graph, LocalDateTime readAt) {
         var s = STORE_SOURCE;
         var m = STORE_GRAPH_SOURCE;
         var r = CODE_ENTRY_EXIT_READING;
+        var classes = CODE_ENTRY_VERSION.as("classes");
+        var supertypes = CODE_ENTRY_VERSION.as("supertypes");
         List<String> moved = dsl.select(s.SOURCE_NAME).from(m)
             .join(s).on(s.SOURCE_NAME.eq(m.SOURCE_NAME))
             .leftJoin(r).on(r.SOURCE_NAME.eq(s.SOURCE_NAME))
+            .leftJoin(classes).on(versionOf(classes, s.SOURCE_NAME, CODE_CLASS))
+            .leftJoin(supertypes).on(versionOf(supertypes, s.SOURCE_NAME, CODE_CLASS_DECLARED_SUPERTYPE))
             .where(m.GRAPH_NAME.eq(graph))
             .and(s.SOURCE_KIND.in("JAR", "DIRECTORY", "PLATFORM"))
-            .and(r.SOURCE_NAME.isNull().or(r.READ_AT.isDistinctFrom(s.READ_AT)))
+            .and(r.SOURCE_NAME.isNull()
+                .or(r.CLASS_VERSION.isDistinctFrom(classes.VERSION))
+                .or(r.SUPERTYPE_VERSION.isDistinctFrom(supertypes.VERSION)))
             .fetch(s.SOURCE_NAME);
         if (moved.isEmpty()) {
             return;
@@ -117,9 +125,18 @@ public final class ClassExits {
                 .and(z.EXIT_NAME.eq(inline(JOOQ_RECORD)))))
             .execute();
         dsl.deleteFrom(r).where(r.SOURCE_NAME.eq(any(sources))).execute();
-        dsl.insertInto(r, r.SOURCE_NAME, r.READ_AT)
-            .select(select(s.SOURCE_NAME, s.READ_AT).from(s).where(s.SOURCE_NAME.eq(any(sources))))
+        dsl.insertInto(r, r.SOURCE_NAME, r.CLASS_VERSION, r.SUPERTYPE_VERSION)
+            .select(select(s.SOURCE_NAME, classes.VERSION, supertypes.VERSION).from(s)
+                .leftJoin(classes).on(versionOf(classes, s.SOURCE_NAME, CODE_CLASS))
+                .leftJoin(supertypes).on(versionOf(supertypes, s.SOURCE_NAME, CODE_CLASS_DECLARED_SUPERTYPE))
+                .where(s.SOURCE_NAME.eq(any(sources))))
             .execute();
+    }
+
+    /** {@code version}'s row of {@code relation}'s rows of the entry {@code source}. */
+    private static Condition versionOf(no.sikt.graphitron.model.tables.CodeEntryVersion version,
+                                       Field<String> source, org.jooq.Table<?> relation) {
+        return version.SOURCE_NAME.eq(source).and(version.RELATION_NAME.eq(EntryVersions.nameOf(relation)));
     }
 
     /** Whether {@code name} is outside the platform-only package. */

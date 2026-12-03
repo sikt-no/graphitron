@@ -454,8 +454,9 @@ class FactSchemaGateTest {
      * entries it read and no others. The graph-keyed relations in the family are
      * {@code code_graph_class}, which class a graph's name resolves to: a question about the graph's
      * classpath order rather than about any entry, so it leads with {@code graph_name}, written by
-     * the code gatherer's anchor stage over the entry rows; and {@code code_graph_class_reading},
-     * the reading those rows were derived under, on the same terms.
+     * the code gatherer's anchor stage over the entry rows; and {@code code_graph_class_reading}
+     * and {@code code_graph_class_reading_entry}, the reading those rows were derived under and the
+     * entry versions it read, on the same terms.
      * {@code federation_} leads with {@code source_name} on the same terms: the federation library
      * is one source every graph claims, and what it supports is true of it whoever reads it.
      * {@code java_} partitions by source too, at the grain its refresh runs at, and its dimension
@@ -494,7 +495,8 @@ class FactSchemaGateTest {
                 }
                 continue;
             }
-            if ("code_graph_class".equals(table) || "code_graph_class_reading".equals(table)) {
+            if ("code_graph_class".equals(table) || "code_graph_class_reading".equals(table)
+                || "code_graph_class_reading_entry".equals(table)) {
                 expected = "graph_name";
             } else if (table.startsWith("sql_")
                 || table.startsWith("code_")

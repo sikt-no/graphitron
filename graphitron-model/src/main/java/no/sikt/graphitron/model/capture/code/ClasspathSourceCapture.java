@@ -26,6 +26,7 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_CLASS_FILE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.jooq.impl.DSL.excluded;
+import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.val;
 
 /**
@@ -133,7 +134,7 @@ public final class ClasspathSourceCapture {
             // A run handed no classpath has nothing to say about one. Claiming nothing and
             // forgetting nothing is the whole of that: a reading that treated an empty classpath
             // as "every entry has left" would reclaim another reading's corpus.
-            return new Reading(new ClassfileCensus.Census(List.of(), List.of()), List.of(), graph);
+            return new Reading(new ClassfileCensus.Census(List.of(), List.of()), List.of(), graph, List.of());
         }
         // What the store's rows of each entry were read from, before anything is written over it.
         var held = held(dsl);
@@ -196,7 +197,8 @@ public final class ClasspathSourceCapture {
         reclaim(dsl, claimed);
         // The platform, last: what a name the classpath does not declare resolves to, read when its
         // stamp moved and claimed by every graph whatever it reads.
-        var platform = platform(dsl, held, readAt);
+        var pruned = new java.util.ArrayList<>(reading.pruned());
+        var platform = platform(dsl, held, readAt, pruned);
         sources.add(platform);
         claim(dsl, graph, List.of(PlatformClasses.SOURCE),
             java.util.Map.of(PlatformClasses.SOURCE, PlatformClasses.stamp()), readAt);
@@ -214,7 +216,7 @@ public final class ClasspathSourceCapture {
                 java.util.stream.Stream.concat(reading.census().classes().stream(),
                     platformRead.classes().stream()).toList())
             : reading.census();
-        return new Reading(census, List.copyOf(sources), graph);
+        return new Reading(census, List.copyOf(sources), graph, List.copyOf(pruned));
     }
 
     /** The platform's entry, which the census never reads from a classpath. */
@@ -227,7 +229,7 @@ public final class ClasspathSourceCapture {
      * gatherer transcribes them and the prune scoped to entries read takes what an older image had.
      */
     private static ClasspathSource platform(DSLContext dsl, java.util.Map<String, Held> held,
-                                            LocalDateTime readAt) {
+                                            LocalDateTime readAt, List<String> pruned) {
         String stamp = PlatformClasses.stamp();
         Held known = held.get(PlatformClasses.SOURCE);
         if (known != null && stamp.equals(known.stamp())) {
@@ -235,7 +237,7 @@ public final class ClasspathSourceCapture {
         }
         var classes = PlatformClasses.throwables();
         writeSources(dsl, List.of(PLATFORM_ENTRY), readAt);
-        classFiles(dsl, classes, List.of(PlatformClasses.SOURCE));
+        pruned.addAll(classFiles(dsl, classes, List.of(PlatformClasses.SOURCE)));
         return new ClasspathSource.Read(PlatformClasses.SOURCE, classes, stamp);
     }
 
@@ -351,7 +353,7 @@ public final class ClasspathSourceCapture {
         // The files under those entries, which is the grain the families below key themselves by
         // and therefore the grain a deletion has to be noticed at. Staged and pruned per entry, so
         // a class a compile removed takes its rows with it rather than outliving them.
-        classFiles(dsl, census.classes(), read);
+        var pruned = classFiles(dsl, census.classes(), read);
 
         var byEntry = census.classes().stream()
             .collect(java.util.stream.Collectors.groupingBy(ClassfileCensus.ClassAt::source));
@@ -367,7 +369,7 @@ public final class ClasspathSourceCapture {
             }
         }
 
-        return new Reading(census, List.copyOf(sources), null);
+        return new Reading(census, List.copyOf(sources), null, pruned);
     }
 
     /**
@@ -394,10 +396,12 @@ public final class ClasspathSourceCapture {
      * What the reading produced: the census for the gatherers that walk the whole classpath, and
      * the entries for the ones that need to know which they may write against. The graph is the
      * one the reading was claimed for, which what is written from it records its progress under;
-     * {@code null} from {@link #read}, which claims for none.
+     * {@code null} from {@link #read}, which claims for none. {@code pruned} names the entries
+     * opened that lost a class file, the classes read from it going with it by cascade before the
+     * code gatherer runs.
      */
     public record Reading(ClassfileCensus.Census census, List<ClasspathSource> sources,
-                          String graph) {
+                          String graph, List<String> pruned) {
 
         /** The entries this reading opened, which is the slice every gatherer writing from it prunes. */
         public List<String> read() {
@@ -625,11 +629,13 @@ public final class ClasspathSourceCapture {
      * unchanged is not written. Scoped to those entries and to the census's subtype: an entry nobody
      * read this time says nothing about its files, and a file the code gatherer read by name is its
      * own to prune.
+     *
+     * @return the entries the prune took a file of
      */
-    private static void classFiles(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
-                                   Collection<String> opened) {
+    private static List<String> classFiles(DSLContext dsl, List<ClassfileCensus.ClassAt> classes,
+                                           Collection<String> opened) {
         if (opened.isEmpty()) {
-            return;
+            return List.of();
         }
         var files = new java.util.LinkedHashMap<String, Object[]>();
         for (var at : classes) {
@@ -638,7 +644,18 @@ public final class ClasspathSourceCapture {
         var t = STORE_CLASS_FILE;
         var key = t.getPrimaryKey().getFields();
         RuleText.fill(dsl, t, key, CLASS_FILE_COLUMNS, List.copyOf(files.values()));
-        RuleText.prune(dsl, t, CLASS_FILE_IDENTITY, t.SOURCE_NAME.in(opened).and(t.READ_BY.eq(CENSUS)));
+        Condition slice = t.SOURCE_NAME.in(opened).and(t.READ_BY.eq(CENSUS));
+        // The entries losing a file, whose classes go with it by cascade: what the code gatherer
+        // moves their versions for, since it finds those classes already gone.
+        List<String> pruned = dsl.selectDistinct(t.SOURCE_NAME).from(t)
+            .where(slice)
+            .andNotExists(selectOne().from(RuleText.staged(t).as("s"))
+                .where(RuleText.sameRow(CLASS_FILE_IDENTITY, t, "s")))
+            .fetch(t.SOURCE_NAME);
+        if (!pruned.isEmpty()) {
+            RuleText.prune(dsl, t, CLASS_FILE_IDENTITY, slice);
+        }
         RuleText.merge(dsl, t, key, CLASS_FILE_IDENTITY, CLASS_FILE_COLUMNS);
+        return pruned;
     }
 }
