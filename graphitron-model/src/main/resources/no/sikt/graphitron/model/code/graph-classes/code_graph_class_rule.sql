@@ -5,7 +5,7 @@ SELECT g.graph_name,
        c.class_name,
        c.source_name,
        CAST(FALSE AS BOOLEAN) AS is_jooq_record,
-       CAST(NULL AS VARCHAR) AS unread_supertype_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       CAST(NULL AS VARCHAR) AS unread_supertype_name
   FROM store_graph_source g
   JOIN code_class c ON c.source_name = g.source_name
   LEFT JOIN store_graph_dependency d

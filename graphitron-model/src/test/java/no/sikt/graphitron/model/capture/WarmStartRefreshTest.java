@@ -254,16 +254,18 @@ class WarmStartRefreshTest {
 
     /**
      * A recapture finding the graph's configuration as its classes were derived under, and no entry
-     * read since, leaves the graph's classes as they are. An entry read since rewrites them, whichever
-     * graph's capture read it, the entry being the store's; so do the entries reordered, the order
-     * being the graph's and deciding which entry's copy of a name the graph sees.
+     * read since, leaves the graph's classes as they are, deriving nothing. An entry read since
+     * derives them again, whichever graph's capture read it, the entry being the store's; so do the
+     * entries reordered, the order being the graph's and deciding which entry's copy of a name the
+     * graph sees. A derivation that finds every class as it stood writes no row of the relation:
+     * whether one ran is read off its stage table, what it wrote off the relation.
      *
      * <p>A mixed key, the test reading one graph under two orders of its classpath. Another graph's
      * reading of an entry is stood in for by moving the entry's {@code read_at}, which is all such a
      * reading leaves that this graph's capture reads.
      */
     @Test
-    @DisplayName("an unchanged recapture rewrites no graph class; an entry read since, or a reordered classpath, rewrites them")
+    @DisplayName("an unchanged recapture derives no graph class; an entry read since, or a reordered classpath, derives them and writes only what moved")
     void anUnchangedRecaptureLeavesTheGraphsClasses() {
         var jooq = new CatalogInput(JOOQ_PACKAGE, TestRunContext.of().codegenLoader());
         var catalog = no.sikt.graphitron.model.test.ClasspathCorpus.catalog();
@@ -273,26 +275,35 @@ class WarmStartRefreshTest {
             var corpus = CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq);
             var graph = new GraphIdentity(lent.graphName(), lent.directory());
             var g = CODE_GRAPH_CLASS;
-            java.util.function.Function<List<ClasspathEntry>, Integer> rewritten = classpath -> {
-                var readAt = now();
-                readGraph(lent.dsl(), graph, corpus, classpath, jooq, readAt);
-                return lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName()).and(g.TOUCHED_AT.eq(readAt)));
+            var relation = new RelationWrites(List.of(g));
+            var stage = new RelationWrites("STAGE_CODE_GRAPH_CLASS");
+            var dsl = stage.counting(relation.counting(lent.dsl()));
+            java.util.function.Function<List<ClasspathEntry>, List<Map<String, Long>>> read = classpath -> {
+                relation.take();
+                stage.take();
+                readGraph(dsl, graph, corpus, classpath, jooq, now());
+                return List.of(stage.take(), relation.take());
             };
-            int cold = rewritten.apply(List.of(catalog, service));
-            assertThat(cold).as("the cold capture writes the graph's classes").isPositive();
-            assertThat(rewritten.apply(List.of(catalog, service)))
-                .as("the same entries in the same order rewrite none").isZero();
-            assertThat(lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName())))
-                .as("and keep every one").isEqualTo(cold);
+            var cold = read.apply(List.of(catalog, service));
+            assertThat(cold.get(1)).as("the cold capture writes the graph's classes")
+                .containsKey("MERGE CODE_GRAPH_CLASS");
+            int classes = lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName()));
+            assertThat(read.apply(List.of(catalog, service)))
+                .as("the same entries in the same order derive nothing").containsOnly(Map.of());
             lent.dsl().update(STORE_SOURCE).set(STORE_SOURCE.READ_AT, now())
                 .where(STORE_SOURCE.SOURCE_NAME.eq(service.path().toString()))
                 .execute();
-            assertThat(rewritten.apply(List.of(catalog, service)))
-                .as("an entry read since, by any graph's capture, rewrites them").isEqualTo(cold);
-            assertThat(rewritten.apply(List.of(catalog, service)))
-                .as("and the next recapture rewrites none again").isZero();
-            assertThat(rewritten.apply(List.of(service, catalog)))
-                .as("the same entries in another order rewrite them").isEqualTo(cold);
+            var readSince = read.apply(List.of(catalog, service));
+            assertThat(readSince.get(0)).as("an entry read since, by any graph's capture, derives them again")
+                .containsKey("INSERT STAGE_CODE_GRAPH_CLASS");
+            assertThat(readSince.get(1)).as("and, every class standing as it was, writes no row").isEmpty();
+            assertThat(read.apply(List.of(catalog, service)))
+                .as("and the next recapture derives nothing again").containsOnly(Map.of());
+            assertThat(read.apply(List.of(service, catalog)).get(0))
+                .as("the same entries in another order derive them again")
+                .containsKey("INSERT STAGE_CODE_GRAPH_CLASS");
+            assertThat(lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName())))
+                .as("and every class is kept").isEqualTo(classes);
             return null;
         });
     }

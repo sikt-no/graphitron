@@ -226,8 +226,8 @@ public final class ModelCapture {
     }
 
     /**
-     * Refuses a reading of {@code graph} dated no later than its last. A relation that still sweeps
-     * the rows a reading did not mark by their instant, as {@code code_graph_class} does, would take
+     * Refuses a reading of {@code graph} dated no later than its last. A relation that still deletes
+     * the rows an earlier reading stamped, as {@code graphql_ast_touched_coordinate} does, would take
      * a reading sharing its last one's instant for that reading and keep the rows it no longer
      * states, and an earlier one would mark rows a later reading already holds as older than they
      * are. The instant is the caller's to choose, and a caller choosing one twice is a bug in that

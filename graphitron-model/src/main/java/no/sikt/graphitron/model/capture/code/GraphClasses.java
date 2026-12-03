@@ -24,6 +24,7 @@ import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.min;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.val;
@@ -42,9 +43,9 @@ import static org.jooq.impl.DSL.when;
  * the one {@code code_graph_class_reading} says the rows were derived under, or one of whose entries
  * was read since, by this graph's capture or another's: the order is the graph's, and a winning entry
  * leaving hands its names to the next entry declaring them, which no reading of the remaining entries
- * would notice. Any other capture leaves the rows as they are. Marked and swept: every row the rule computes is
- * written or touched with the reading's instant, the declaring entry updated where it moved, and the
- * graph's rows carrying any other instant are names no entry declares any longer.
+ * would notice. Any other capture leaves the rows as they are. Staged: the rule's rows and both
+ * reachabilities are computed in the stage table, the merge writes only a row whose declaring entry
+ * or whose answer moved, and the prune deletes the names no entry declares any longer.
  *
  * <p>Then whether each class is a jOOQ record, which is a question about the graph for the same
  * reason: the chain above a class runs through whichever copy of each supertype name the graph
@@ -59,10 +60,14 @@ public final class GraphClasses {
     /** The type every jOOQ record is, and the anchor the reachability grows down from. */
     private static final String JOOQ_RECORD = "org.jooq.Record";
 
+    /** The graph's classes as this derivation stages them, which the reachabilities read and raise. */
+    private static final no.sikt.graphitron.model.tables.CodeGraphClass STAGED = CODE_GRAPH_CLASS.rename(
+        org.jooq.impl.DSL.name(RuleText.STAGE_PREFIX + CODE_GRAPH_CLASS.getName().toUpperCase(java.util.Locale.ROOT)));
+
     /** Far more rounds than any hierarchy is deep; reaching it means a round stopped converging. */
     private static final int ROUND_LIMIT = 1000;
 
-    /** Marks every name the graph's classpath declares, then sweeps the graph's names it did not. */
+    /** Stages every name the graph's classpath declares and what each is, then merges what moved. */
     public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         // A reading for no graph is the classpath census alone: there is no graph whose classes to
         // state, and no reading of them to record.
@@ -76,17 +81,15 @@ public final class GraphClasses {
             return;
         }
         var target = CODE_GRAPH_CLASS;
-        // Each row written once, as no record: the reachabilities below raise the records and the
-        // classes reaching an unread name, and leave the rest as written.
-        RuleText.write(dsl, target, List.of(target.GRAPH_NAME, target.CLASS_NAME),
-            List.of(target.GRAPH_NAME, target.CLASS_NAME, target.SOURCE_NAME, target.IS_JOOQ_RECORD,
-                target.UNREAD_SUPERTYPE_NAME, target.TOUCHED_AT),
-            "code", "graph-classes", "code_graph_class_rule", graph, touchedAt);
-        dsl.deleteFrom(target)
-            .where(target.GRAPH_NAME.eq(graph))
-            .and(target.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        // Each row staged once, as no record: the reachabilities below raise the records and the
+        // classes reaching an unread name in the stage, and the merge writes only what moved.
+        var key = target.getPrimaryKey().getFields();
+        List<Field<?>> columns = List.of(target.GRAPH_NAME, target.CLASS_NAME, target.SOURCE_NAME,
+            target.IS_JOOQ_RECORD, target.UNREAD_SUPERTYPE_NAME);
+        RuleText.fill(dsl, target, key, columns, "code", "graph-classes", "code_graph_class_rule", graph);
         jooqRecords(dsl, graph, Entries.of(dsl, graph));
+        RuleText.prune(dsl, target, key, noCondition(), graph);
+        RuleText.merge(dsl, target, key, key, columns, graph);
         var r = CODE_GRAPH_CLASS_READING;
         dsl.deleteFrom(r).where(r.GRAPH_NAME.eq(graph)).execute();
         dsl.insertInto(r, r.GRAPH_NAME, r.CONFIGURATION_STAMP, r.DERIVED_AT)
@@ -124,7 +127,7 @@ public final class GraphClasses {
     private record Entries(List<String> clean, List<String> unclean) {
 
         static Entries of(DSLContext dsl, String graph) {
-            var c = CODE_GRAPH_CLASS;
+            var c = STAGED;
             var k = CODE_CLASS;
             Field<Integer> n = count();
             Map<String, Integer> seen = dsl.select(c.SOURCE_NAME, n).from(c)
@@ -160,7 +163,7 @@ public final class GraphClasses {
      * the guard should that ever fail. Recomputed whole on every capture, as the names it reads are.
      */
     private static void jooqRecords(DSLContext dsl, String graph, Entries entries) {
-        var c = CODE_GRAPH_CLASS;
+        var c = STAGED;
         dsl.update(c)
             .set(c.IS_JOOQ_RECORD, inline(true))
             .where(c.GRAPH_NAME.eq(graph))
@@ -230,7 +233,7 @@ public final class GraphClasses {
         if (classes.isEmpty() || sources.isEmpty()) {
             return 0;
         }
-        var c = CODE_GRAPH_CLASS;
+        var c = STAGED;
         Field<String> least = clean ? leastExit() : leastDeclared();
         return dsl.update(c)
             .set(c.IS_JOOQ_RECORD, (Boolean) null)
@@ -244,15 +247,15 @@ public final class GraphClasses {
 
     /** Not a record, and {@code least} names an unread name below the one the class holds. */
     private static org.jooq.Condition lowerable(Field<String> least, org.jooq.Condition unsettled) {
-        var c = CODE_GRAPH_CLASS;
+        var c = STAGED;
         return unsettled.and(least.isNotNull())
             .and(c.UNREAD_SUPERTYPE_NAME.isNull().or(least.lt(c.UNREAD_SUPERTYPE_NAME)));
     }
 
     /** The least unread name over the class's own edges, a {@code java.} name never one. */
     private static Field<String> leastDeclared() {
-        var c = CODE_GRAPH_CLASS;
-        var p = CODE_GRAPH_CLASS.as("p");
+        var c = STAGED;
+        var p = STAGED.as("p");
         var e = CODE_CLASS_DECLARED_SUPERTYPE;
         return field(select(min(
                 when(p.CLASS_NAME.isNull(), e.SUPERTYPE_NAME).otherwise(p.UNREAD_SUPERTYPE_NAME)))
@@ -265,8 +268,8 @@ public final class GraphClasses {
 
     /** The least unread name over the names the class's chain leaves its clean entry at. */
     private static Field<String> leastExit() {
-        var c = CODE_GRAPH_CLASS;
-        var p = CODE_GRAPH_CLASS.as("p");
+        var c = STAGED;
+        var p = STAGED.as("p");
         var x = CODE_CLASS_EXIT;
         return field(select(min(
                 when(p.CLASS_NAME.isNull(), x.EXIT_NAME).otherwise(p.UNREAD_SUPERTYPE_NAME)))
@@ -284,7 +287,7 @@ public final class GraphClasses {
      */
     private static List<String> naming(DSLContext dsl, String graph, Entries entries, List<String> names,
                                        org.jooq.Condition condition) {
-        var c = CODE_GRAPH_CLASS;
+        var c = STAGED;
         var bound = val(names.toArray(String[]::new));
         var reached = new LinkedHashSet<String>();
         if (!entries.unclean().isEmpty()) {
