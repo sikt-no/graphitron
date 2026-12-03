@@ -66,29 +66,19 @@ extend schema @assertAbsent(relation: "graphql_directive", rows: """
   include,        specification.graphqls
   """)
 
-# The instant is the entry supertype's: every oneOf declaration, the redeclaring file's and the
-# specification's, keeps the first reading's.
+# Every oneOf declaration, the redeclaring file's and the specification's, stands.
 extend schema @assertContains(relation: "graphql_ast_entry", where: """
   (graph_name, source_name, source_line, source_column) IN (
     SELECT graph_name, source_name, source_line, source_column
       FROM graphql_ast_directive_definition_entry WHERE name = 'oneOf')
   """, rows: """
-  source_name,            touched_at
-  specification.graphqls, 1000000000
-  """)
-
-extend schema @assertAbsent(relation: "graphql_ast_entry", where: """
-  (graph_name, source_name, source_line, source_column) IN (
-    SELECT graph_name, source_name, source_line, source_column
-      FROM graphql_ast_directive_definition_entry WHERE name = 'oneOf')
-  """, rows: """
-  touched_at
-  1000000060
+  source_name
+  specification.graphqls
   """)
 
 extend schema @assertContains(relation: "graphql_directive", rows: """
-  directive_name, touched_at
-  oneOf,          1000000000
+  directive_name
+  oneOf
   """)
 
 extend schema @tick(ms: 60000)

@@ -338,11 +338,10 @@ class GraphQLAstEntriesTest {
             var t = GRAPHQL_AST_ENTRY;
 
             assertThatThrownBy(() -> dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE,
-                        t.SOURCE_COLUMN, t.ENTRY_KIND, t.PARENT_LINE, t.PARENT_COLUMN, t.TOUCHED_AT)
+                        t.SOURCE_COLUMN, t.ENTRY_KIND, t.PARENT_LINE, t.PARENT_COLUMN)
                     // The parent is the index's own relation, so it names a position other than
                     // the row's: a row naming itself would satisfy the key it is meant to break.
-                    .values(graph, file.toString(), 99, 1, EntryKind.TYPE_DIRECTIVE, 98, 1,
-                        LocalDateTime.now())
+                    .values(graph, file.toString(), 99, 1, EntryKind.TYPE_DIRECTIVE, 98, 1)
                     .execute())
                 .as("no declaration was written at that position, so the row is about nothing")
                 .hasMessageContaining("Referential integrity");

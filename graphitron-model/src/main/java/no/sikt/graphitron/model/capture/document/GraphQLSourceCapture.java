@@ -218,7 +218,7 @@ public final class GraphQLSourceCapture {
      */
     public static void writeParseProblems(DSLContext dsl, String graph,
                                           List<SchemaLoader.SyntaxFailure> failures, LocalDateTime readAt) {
-        GraphQLSchemaProblems.writeParsed(dsl, graph, failures, readAt);
+        GraphQLSchemaProblems.writeParsed(dsl, graph, failures);
     }
 
     /**
@@ -262,7 +262,7 @@ public final class GraphQLSourceCapture {
         var inputs = parsed.inputs();
         var parse = parsed.parse();
         if (!parse.failures().isEmpty()) {
-            GraphQLSchemaProblems.writeParsed(dsl, graph.name(), parse.failures(), readAt);
+            GraphQLSchemaProblems.writeParsed(dsl, graph.name(), parse.failures());
             return new CorpusReading(List.of(), inputs, parse.failures(), List.of());
         }
         var documents = new ArrayList<SourceDocument>();
@@ -282,7 +282,7 @@ public final class GraphQLSourceCapture {
         documents.add(readSpecification(dsl, graph.name(), held, readAt));
         dropMembership(dsl, graph.name(), configured);
         writeInputs(dsl, graph.name(), inputs, configured);
-        GraphQLSchemaProblems.writeParsed(dsl, graph.name(), parse.failures(), readAt);
+        GraphQLSchemaProblems.writeParsed(dsl, graph.name(), parse.failures());
         documents.sort(OLDEST_FIRST);
         // A source's own refusals stay on its reading, its registry having already dropped the repeat.
         var refusals = parse.perSource().stream()

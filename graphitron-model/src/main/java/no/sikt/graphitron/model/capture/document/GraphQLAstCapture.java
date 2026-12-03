@@ -4,14 +4,20 @@ import no.sikt.graphitron.model.sink.Progress;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import no.sikt.graphitron.model.run.GraphIdentity;
 import no.sikt.graphitron.model.vocabulary.EntryKind;
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
+import org.jooq.Select;
 import org.jooq.Table;
+import org.jooq.impl.DSL;
+import org.jooq.impl.SQLDataType;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT_ELEMENT;
@@ -54,7 +60,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_UNION_MEMBER;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.jooq.impl.DSL.castNull;
 import static org.jooq.impl.DSL.choose;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
@@ -80,25 +85,27 @@ import static org.jooq.impl.DSL.when;
  * of a source is a fact about the build, recorded as one in {@code store_graph_schema_input}, and a
  * consumer wanting the decorated schema joins the two.
  *
- * <h2>Transcription, then the sweep, then the anchors</h2>
+ * <h2>Transcription, then the anchors</h2>
  *
- * <p>Anchoring is this gatherer's final step, after its own mark and sweep, because an anchor is
- * what the corpus says rather than what a file says. A coordinate one document stopped declaring is
- * gone only if no other document declares it, and no per-document pass can see that. Running it
- * before the sweep would anchor coordinates the reading has already stopped finding.
+ * <p>Anchoring is this gatherer's final step, after the transcription, because an anchor is what
+ * the corpus says rather than what a file says. A coordinate one document stopped declaring is
+ * gone only if no other document declares it, and no per-document pass can see that.
  *
- * <p>The anchors are one statement each, an insert over a select over the entry rows, so the
- * derivation is the statement rather than a walk that reads rows into Java and writes them back.
- * Nothing is read into memory there and nothing is decided there.
+ * <p>The anchors are one statement each, a select over the entry rows staged for its relation, so
+ * the derivation is the statement rather than a walk that reads rows into Java and writes them
+ * back. Nothing is read into memory there and nothing is decided there.
  *
  * <p>They do not wait for the corpus to build. They come from the entries, so a corpus graphql-java
  * refused still has its anchors, which is the ordinary state of a schema while somebody is editing
  * it. Whether it built is {@code graphql_schema_problem}'s to say.
  *
- * <p>The anchors' own sweep is per graph, not per file, which is what makes it an anchor's sweep: a
- * coordinate survives while any document still declares it. It takes the graphitron rows hanging
- * off a coordinate it drops, those references cascading, which is what lets this gatherer run ahead
- * of the decode rather than behind an emptying pass.
+ * <p>The anchors are re-derived over a scope rather than per file, which is what makes them
+ * anchors: a coordinate survives while any document still declares it. Each relation's stage holds
+ * its rows in the scope this reading touched, the rows of the scope the stage lacks are deleted,
+ * leaf to root, taking the graphitron rows hanging off a coordinate it drops, those references
+ * cascading, and the stages are merged root to leaf, a row written only where it is new or
+ * differs. That is what lets this gatherer run ahead of the decode rather than behind an emptying
+ * pass.
  *
  * <h2>A union is a set or a bag, and which one says whether a choice is being made</h2>
  *
@@ -130,8 +137,8 @@ public final class GraphQLAstCapture {
      * Makes {@code graph}'s {@code graphql_ast_} rows and its {@code graphql_} anchors be what the
      * documents now say.
      *
-     * <p>The instant is the caller's: every row this writes dates the same reading, which is what
-     * the sweeps tell readings apart by.
+     * <p>The instant is the caller's, and dates the coordinates this reading touched, which is the
+     * scope the anchors re-derive.
      *
      * <p>The graph's own anchor row is the caller's too. Every row written here holds a foreign key
      * into it, and a registry row several gatherers need is not one gatherer's to mint.
@@ -151,20 +158,18 @@ public final class GraphQLAstCapture {
                                List<GraphQLSourceCapture.SourceDocument> documents,
                                LocalDateTime readAt) {
         captureEntries(dsl, graph, documents, readAt);
-        anchor(dsl, graph.name(), readAt);
+        anchor(dsl, graph.name());
     }
 
     /**
-     * The per-document transcription alone, each document's rows swept against this reading as it
-     * goes.
+     * The per-document transcription alone: the documents this reading opened, written together.
      *
      * <p>Exhaustive over what the reading found, because every arm is a thing to do rather than
      * three and a skip. A document that states a registry has its scope rewritten from it. A
      * document that states nothing, having failed to parse or left the corpus, has its scope
-     * emptied, and an empty registry is how it is said: the writer walks no declarations, marks
-     * nothing, and the sweep it already ends in takes the rows the document used to justify.
-     * A document that states what the scope already holds is left alone, sweeping a scope this
-     * reading did not mark being the one way to delete rows that are still true.
+     * emptied, and an empty registry is how it is said: the writer stages nothing for it, and the
+     * prune it already makes takes the rows the document used to justify. A document that states
+     * what the scope already holds is left alone, so its rows are neither read nor written.
      *
      * <p>Separate from {@link #anchor} because the incumbent walk needs one and writes the other
      * itself. What this half writes meets nothing that pass produces, the entry relations being keyed
@@ -182,13 +187,13 @@ public final class GraphQLAstCapture {
             .where(touched.GRAPH_NAME.eq(graph.name()))
             .and(touched.TOUCHED_AT.ne(readAt))
             .execute();
+        var rewritten = new LinkedHashMap<String, TypeDefinitionRegistry>();
         for (var document : documents) {
             switch (document) {
                 case GraphQLSourceCapture.SourceDocument.Changed changed ->
-                    rewrite(dsl, graph.name(), changed.sourceName(), changed.registry(), readAt);
+                    rewritten.put(changed.sourceName(), changed.registry());
                 case GraphQLSourceCapture.SourceDocument.Specification specification ->
-                    rewrite(dsl, graph.name(), specification.sourceName(),
-                        specification.registry(), readAt);
+                    rewritten.put(specification.sourceName(), specification.registry());
                 // Its bytes stand, so its entries do too, but its place in the merge order moved,
                 // which can change which declaration of a name it shares wins.
                 case GraphQLSourceCapture.SourceDocument.Unchanged unchanged when unchanged.moved() ->
@@ -196,16 +201,10 @@ public final class GraphQLAstCapture {
                 case GraphQLSourceCapture.SourceDocument.Unchanged _,
                      GraphQLSourceCapture.SourceDocument.UnchangedSpecification _ -> { }
                 case GraphQLSourceCapture.SourceDocument.Dropped _ ->
-                    rewrite(dsl, graph.name(), document.sourceName(), new TypeDefinitionRegistry(),
-                        readAt);
+                    rewritten.put(document.sourceName(), new TypeDefinitionRegistry());
             }
         }
-    }
-
-    /** One document's entries rewritten from {@code registry}. */
-    private static void rewrite(DSLContext dsl, String graph, String source,
-                                TypeDefinitionRegistry registry, LocalDateTime readAt) {
-        GraphQLAstEntries.write(dsl, graph, source, registry, readAt);
+        GraphQLAstEntries.write(dsl, graph.name(), rewritten, readAt);
     }
 
     /**
@@ -215,36 +214,92 @@ public final class GraphQLAstCapture {
      * <p>Public apart from {@link #capture} for the incumbent walk, which writes the
      * {@code graphql_} anchors itself and would meet these on their keys. That pass still needs the
      * index, so the index is reachable on its own below.
+     *
+     * <p>The scope is settled first, into a table of its own, and every relation's stage, prune and
+     * merge reads that rather than the relations the pass rewrites: a type or a directive this
+     * reading removed is in scope through the element row it had before the reading, which the
+     * prune below deletes, and a scope read after that would no longer reach the rows hanging off
+     * it.
      */
-    public static void anchor(DSLContext dsl, String graph, LocalDateTime readAt) {
+    public static void anchor(DSLContext dsl, String graph) {
         if (!dsl.fetchExists(GRAPHQL_AST_TOUCHED_COORDINATE,
                 GRAPHQL_AST_TOUCHED_COORDINATE.GRAPH_NAME.eq(graph))) {
             return;
         }
-        elements(dsl, graph, readAt);
-        typeElements(dsl, graph, readAt);
-        fieldElements(dsl, graph, readAt);
-        enumValueElements(dsl, graph, readAt);
-        argumentElements(dsl, graph, readAt);
-        directiveElements(dsl, graph, readAt);
-        directiveArgumentElements(dsl, graph, readAt);
-        typeDeclarations(dsl, graph, readAt);
-        types(dsl, graph, readAt);
-        fields(dsl, graph, readAt);
-        enumValues(dsl, graph, readAt);
-        fieldArguments(dsl, graph, readAt);
-        unionMembers(dsl, graph, readAt);
-        implementsInterfaces(dsl, graph, readAt);
-        directives(dsl, graph, readAt);
-        directiveLocations(dsl, graph, readAt);
-        directiveArguments(dsl, graph, readAt);
-        rootOperations(dsl, graph, readAt);
-        directiveApplications(dsl, graph, readAt);
-        directiveApplicationArguments(dsl, graph, readAt);
-        sweep(dsl, graph, readAt);
+        RuleText.fill(dsl, SCOPE, SCOPE_COLUMNS, SCOPE_COLUMNS, scope(graph));
+        for (Anchor anchor : ANCHORS) {
+            RuleText.fill(dsl, anchor.target(), anchor.key(), anchor.columns(), anchor.rows().apply(graph));
+        }
+        for (Anchor anchor : ANCHORS.reversed()) {
+            RuleText.prune(dsl, anchor.target(), anchor.key(), scopeOf(anchor.target(), graph), graph);
+        }
+        for (Anchor anchor : ANCHORS) {
+            RuleText.merge(dsl, anchor.target(), anchor.key(), anchor.key(), anchor.columns(), graph);
+        }
     }
 
+    /**
+     * One anchor relation: its key, the columns its stage holds in its rule's order, which are its
+     * own less the generated ones, and the rule staging its rows in this reading's scope.
+     */
+    private record Anchor(Table<?> target, List<Field<?>> key, List<Field<?>> columns,
+                          Function<String, Select<?>> rows) {}
 
+    /**
+     * This reading's scope, the session's own table: the types, directives and interfaces whose
+     * anchors it re-derives, by kind and name. Neither the store's nor a stage of a relation, a
+     * table of the anchoring's alone.
+     */
+    private static final Table<org.jooq.Record> SCOPE = DSL.table(name("GRAPHQL_ANCHOR_SCOPE"));
+    private static final Field<String> SCOPE_KIND = field(name("SCOPE_KIND"), SQLDataType.VARCHAR);
+    private static final Field<String> SCOPE_NAME = field(name("SCOPE_NAME"), SQLDataType.VARCHAR);
+    private static final List<Field<?>> SCOPE_COLUMNS = List.of(SCOPE_KIND, SCOPE_NAME);
+    private static final String TYPE_SCOPE = "TYPE";
+    private static final String DIRECTIVE_SCOPE = "DIRECTIVE";
+    private static final String INTERFACE_SCOPE = "INTERFACE";
+
+    /**
+     * The scope, read before anything is rewritten. A type is in it where a touched coordinate names
+     * it, as the anchors held it before the reading or as the entries declare it now: a field's
+     * ordinal, an enum value's, an argument's and a union member's are numbered across every
+     * declaration of the type, so a touched coordinate re-derives everything its type holds. A
+     * document declaring {@code Film.title} declares {@code Film} too, base or extension, so the
+     * touched type coordinates are enough. A directive likewise, its arguments only ever declared
+     * beside it. An interface is in it where a type in scope implements it, as the entries say now
+     * or as the anchors said before: an implementor's position is numbered across the interface, so
+     * an interface any touched type names re-derives every implementor it has.
+     */
+    private static Select<?> scope(String graph) {
+        var te = GRAPHQL_TYPE_ELEMENT;
+        var td = GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
+        var de = GRAPHQL_DIRECTIVE_ELEMENT;
+        var dd = GRAPHQL_AST_DIRECTIVE_DEFINITION_ENTRY;
+        var ef = GRAPHQL_AST_ELEMENT_ENTRY;
+        var types = DSL.select(te.TYPE_NAME).from(te)
+            .where(te.GRAPH_NAME.eq(graph)).and(touched(graph, te.COORDINATE))
+            .union(DSL.select(td.NAME).from(td)
+                .join(ef).on(ef.GRAPH_NAME.eq(td.GRAPH_NAME), ef.SOURCE_NAME.eq(td.SOURCE_NAME),
+                    ef.SOURCE_LINE.eq(td.SOURCE_LINE), ef.SOURCE_COLUMN.eq(td.SOURCE_COLUMN))
+                .where(td.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)));
+        var ie = GRAPHQL_AST_IMPLEMENTS_ENTRY;
+        var ia = GRAPHQL_IMPLEMENTS_INTERFACE;
+        return DSL.select(inline(TYPE_SCOPE), te.TYPE_NAME).from(te)
+            .where(te.GRAPH_NAME.eq(graph)).and(touched(graph, te.COORDINATE))
+            .union(DSL.select(inline(TYPE_SCOPE), td.NAME).from(td)
+                .join(ef).on(ef.GRAPH_NAME.eq(td.GRAPH_NAME), ef.SOURCE_NAME.eq(td.SOURCE_NAME),
+                    ef.SOURCE_LINE.eq(td.SOURCE_LINE), ef.SOURCE_COLUMN.eq(td.SOURCE_COLUMN))
+                .where(td.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)))
+            .union(DSL.select(inline(DIRECTIVE_SCOPE), de.DIRECTIVE_NAME).from(de)
+                .where(de.GRAPH_NAME.eq(graph)).and(touched(graph, de.COORDINATE)))
+            .union(DSL.select(inline(DIRECTIVE_SCOPE), dd.NAME).from(dd)
+                .join(ef).on(ef.GRAPH_NAME.eq(dd.GRAPH_NAME), ef.SOURCE_NAME.eq(dd.SOURCE_NAME),
+                    ef.SOURCE_LINE.eq(dd.SOURCE_LINE), ef.SOURCE_COLUMN.eq(dd.SOURCE_COLUMN))
+                .where(dd.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)))
+            .union(DSL.select(inline(INTERFACE_SCOPE), ie.INTERFACE_NAME).from(ie)
+                .where(ie.GRAPH_NAME.eq(graph)).and(ie.TYPE_NAME.in(types)))
+            .union(DSL.select(inline(INTERFACE_SCOPE), ia.INTERFACE_NAME).from(ia)
+                .where(ia.GRAPH_NAME.eq(graph)).and(ia.TYPE_NAME.in(types)));
+    }
 
     /**
      * Every coordinate the corpus declares, and what kind of element sits at it.
@@ -264,7 +319,7 @@ public final class GraphQLAstCapture {
      * says so in {@code graphql_schema_problem}, and its anchors still stand, which is what an
      * author halfway through a rename needs from them.
      */
-    private static void elements(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> elements(String graph) {
         var d = GRAPHQL_AST_ELEMENT_ENTRY;
         var n = GRAPHQL_AST_ENTRY;
         var s = STORE_SOURCE;
@@ -278,7 +333,7 @@ public final class GraphQLAstCapture {
         // whichever kind the last arm happened to be, which is how @asConnection became a field
         // argument. The specification's coordinate grammar spells both, and graphitron_deprecated
         // keys on exactly them, so they belong in the anchor rather than being filtered out of it.
-        var candidates = dsl
+        var candidates = DSL
             .select(d.COORDINATE.as(COORDINATE),
                 when(n.ENTRY_KIND.eq(EntryKind.TYPE_DECLARATION), inline("NAMED_TYPE"))
                     .when(n.ENTRY_KIND.eq(EntryKind.FIELD_DEFINITION), inline("FIELD"))
@@ -299,7 +354,7 @@ public final class GraphQLAstCapture {
             // candidate it has.
             .where(d.GRAPH_NAME.eq(graph)).and(touched(graph, d.COORDINATE))
             .asTable("candidates");
-        var ranked = dsl
+        var ranked = DSL
             .select(candidates.field(COORDINATE), candidates.field(ELEMENT_KIND),
                 rowNumber().over(partitionBy(candidates.field(COORDINATE)).orderBy(
                     s.MTIME.asc(),
@@ -308,16 +363,8 @@ public final class GraphQLAstCapture {
             .from(candidates)
             .join(s).on(s.SOURCE_NAME.eq(candidates.field(SITE_NAME)))
             .asTable("ranked");
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.ELEMENT_KIND, t.TOUCHED_AT)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(COORDINATE),
-                    ranked.field(ELEMENT_KIND), val(touchedAt, t.TOUCHED_AT))
-                .from(ranked).where(ranked.field(RANK).eq(1)))
-            .onDuplicateKeyUpdate()
-            .set(t.ELEMENT_KIND, excluded(t.ELEMENT_KIND))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(COORDINATE), ranked.field(ELEMENT_KIND))
+            .from(ranked).where(ranked.field(RANK).eq(1));
     }
 
     /**
@@ -332,72 +379,45 @@ public final class GraphQLAstCapture {
      * <p>A set, because the two arms cannot disagree: a key determines its coordinate, so an arm
      * offering a key offers the only coordinate that key has. There is nothing to rank.
      */
-    private static void fieldElements(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> fieldElements(String graph) {
         var f = GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
         var i = GRAPHQL_AST_INPUT_FIELD_ENTRY;
         var ef = GRAPHQL_AST_ELEMENT_ENTRY;
         var t = GRAPHQL_FIELD_ELEMENT;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TOUCHED_AT)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), f.TYPE_NAME, f.NAME, val(touchedAt, t.TOUCHED_AT))
-                .from(f).join(ef).on(ef.GRAPH_NAME.eq(f.GRAPH_NAME),
-                    ef.SOURCE_NAME.eq(f.SOURCE_NAME), ef.SOURCE_LINE.eq(f.SOURCE_LINE),
-                    ef.SOURCE_COLUMN.eq(f.SOURCE_COLUMN))
-                .where(f.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE))
-                .union(dsl
-                    .select(val(graph, t.GRAPH_NAME), i.TYPE_NAME, i.NAME, val(touchedAt, t.TOUCHED_AT))
-                    .from(i).join(ef).on(ef.GRAPH_NAME.eq(i.GRAPH_NAME),
-                        ef.SOURCE_NAME.eq(i.SOURCE_NAME), ef.SOURCE_LINE.eq(i.SOURCE_LINE),
-                        ef.SOURCE_COLUMN.eq(i.SOURCE_COLUMN))
-                    .where(i.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE))))
-            // On the key, not onDuplicateKeyUpdate: with the UNIQUE coordinate beside the key jOOQ
-            // renders H2's MERGE ON as key-or-coordinate, which no index serves. The coordinate is
-            // generated from the key, so the coordinate arm can never match alone.
-            .onConflict(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME)
-            .doUpdate()
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), f.TYPE_NAME, f.NAME)
+            .from(f).join(ef).on(ef.GRAPH_NAME.eq(f.GRAPH_NAME),
+                ef.SOURCE_NAME.eq(f.SOURCE_NAME), ef.SOURCE_LINE.eq(f.SOURCE_LINE),
+                ef.SOURCE_COLUMN.eq(f.SOURCE_COLUMN))
+            .where(f.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE))
+            .union(DSL.select(val(graph, t.GRAPH_NAME), i.TYPE_NAME, i.NAME)
+                .from(i).join(ef).on(ef.GRAPH_NAME.eq(i.GRAPH_NAME),
+                    ef.SOURCE_NAME.eq(i.SOURCE_NAME), ef.SOURCE_LINE.eq(i.SOURCE_LINE),
+                    ef.SOURCE_COLUMN.eq(i.SOURCE_COLUMN))
+                .where(i.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)));
     }
 
     /** A named type under its own name, which is the coordinate spelled as the key already is. */
-    private static void typeElements(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> typeElements(String graph) {
         var d = GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
         var ef = GRAPHQL_AST_ELEMENT_ENTRY;
         var t = GRAPHQL_TYPE_ELEMENT;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.TOUCHED_AT)
-            .select(dsl
-                .selectDistinct(val(graph, t.GRAPH_NAME), d.NAME, val(touchedAt, t.TOUCHED_AT))
-                .from(d).join(ef).on(ef.GRAPH_NAME.eq(d.GRAPH_NAME),
-                    ef.SOURCE_NAME.eq(d.SOURCE_NAME), ef.SOURCE_LINE.eq(d.SOURCE_LINE),
-                    ef.SOURCE_COLUMN.eq(d.SOURCE_COLUMN))
-                .where(d.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)))
-            // The primary key named; the coordinate the unique key holds is generated from it.
-            .onConflict(t.GRAPH_NAME, t.TYPE_NAME)
-            .doUpdate()
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.selectDistinct(val(graph, t.GRAPH_NAME), d.NAME)
+            .from(d).join(ef).on(ef.GRAPH_NAME.eq(d.GRAPH_NAME),
+                ef.SOURCE_NAME.eq(d.SOURCE_NAME), ef.SOURCE_LINE.eq(d.SOURCE_LINE),
+                ef.SOURCE_COLUMN.eq(d.SOURCE_COLUMN))
+            .where(d.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
     }
 
     /** An enum value under its type and its own name. */
-    private static void enumValueElements(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> enumValueElements(String graph) {
         var e = GRAPHQL_AST_ENUM_VALUE_DEFINITION_ENTRY;
         var ef = GRAPHQL_AST_ELEMENT_ENTRY;
         var t = GRAPHQL_ENUM_VALUE_ELEMENT;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.VALUE_NAME, t.TOUCHED_AT)
-            .select(dsl
-                .selectDistinct(val(graph, t.GRAPH_NAME), e.TYPE_NAME, e.NAME, val(touchedAt, t.TOUCHED_AT))
-                .from(e).join(ef).on(ef.GRAPH_NAME.eq(e.GRAPH_NAME),
-                    ef.SOURCE_NAME.eq(e.SOURCE_NAME), ef.SOURCE_LINE.eq(e.SOURCE_LINE),
-                    ef.SOURCE_COLUMN.eq(e.SOURCE_COLUMN))
-                .where(e.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)))
-            // The primary key named; the coordinate the unique key holds is generated from it.
-            .onConflict(t.GRAPH_NAME, t.TYPE_NAME, t.VALUE_NAME)
-            .doUpdate()
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.selectDistinct(val(graph, t.GRAPH_NAME), e.TYPE_NAME, e.NAME)
+            .from(e).join(ef).on(ef.GRAPH_NAME.eq(e.GRAPH_NAME),
+                ef.SOURCE_NAME.eq(e.SOURCE_NAME), ef.SOURCE_LINE.eq(e.SOURCE_LINE),
+                ef.SOURCE_COLUMN.eq(e.SOURCE_COLUMN))
+            .where(e.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
     }
 
     /**
@@ -405,73 +425,46 @@ public final class GraphQLAstCapture {
      * with. The specification's coordinate grammar spells a directive, so graphql_element holds
      * one, and this is the relation that says which directive it is.
      */
-    private static void directiveElements(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> directiveElements(String graph) {
         var d = GRAPHQL_AST_DIRECTIVE_DEFINITION_ENTRY;
         var ef = GRAPHQL_AST_ELEMENT_ENTRY;
         var t = GRAPHQL_DIRECTIVE_ELEMENT;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.TOUCHED_AT)
-            .select(dsl
-                .selectDistinct(val(graph, t.GRAPH_NAME), d.NAME, val(touchedAt, t.TOUCHED_AT))
-                .from(d).join(ef).on(ef.GRAPH_NAME.eq(d.GRAPH_NAME),
-                    ef.SOURCE_NAME.eq(d.SOURCE_NAME), ef.SOURCE_LINE.eq(d.SOURCE_LINE),
-                    ef.SOURCE_COLUMN.eq(d.SOURCE_COLUMN))
-                .where(d.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)))
-            // The primary key named; the coordinate the unique key holds is generated from it.
-            .onConflict(t.GRAPH_NAME, t.DIRECTIVE_NAME)
-            .doUpdate()
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.selectDistinct(val(graph, t.GRAPH_NAME), d.NAME)
+            .from(d).join(ef).on(ef.GRAPH_NAME.eq(d.GRAPH_NAME),
+                ef.SOURCE_NAME.eq(d.SOURCE_NAME), ef.SOURCE_LINE.eq(d.SOURCE_LINE),
+                ef.SOURCE_COLUMN.eq(d.SOURCE_COLUMN))
+            .where(d.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
     }
 
     /**
      * The same for a directive's formal arguments, whose own name is on the entry and whose
-     * directive is the parent hop away. Written after the directives above, which its rows key
-     * into.
+     * directive is the parent hop away. Merged after the directives above, which its rows key into.
      */
-    private static void directiveArgumentElements(DSLContext dsl, String graph,
-                                                  LocalDateTime touchedAt) {
+    private static Select<?> directiveArgumentElements(String graph) {
         var a = GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY;
         var d = GRAPHQL_AST_DIRECTIVE_DEFINITION_ENTRY;
         var ef = GRAPHQL_AST_ELEMENT_ENTRY;
         var t = GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ARGUMENT_NAME, t.TOUCHED_AT)
-            .select(dsl
-                .selectDistinct(val(graph, t.GRAPH_NAME), d.NAME, a.NAME, val(touchedAt, t.TOUCHED_AT))
-                .from(a)
-                .join(d).on(d.GRAPH_NAME.eq(a.GRAPH_NAME), d.SOURCE_NAME.eq(a.SOURCE_NAME),
-                    d.SOURCE_LINE.eq(a.PARENT_LINE), d.SOURCE_COLUMN.eq(a.PARENT_COLUMN))
-                .join(ef).on(ef.GRAPH_NAME.eq(a.GRAPH_NAME),
-                    ef.SOURCE_NAME.eq(a.SOURCE_NAME), ef.SOURCE_LINE.eq(a.SOURCE_LINE),
-                    ef.SOURCE_COLUMN.eq(a.SOURCE_COLUMN))
-                .where(a.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)))
-            // The primary key named; the coordinate the unique key holds is generated from it.
-            .onConflict(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ARGUMENT_NAME)
-            .doUpdate()
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.selectDistinct(val(graph, t.GRAPH_NAME), d.NAME, a.NAME)
+            .from(a)
+            .join(d).on(d.GRAPH_NAME.eq(a.GRAPH_NAME), d.SOURCE_NAME.eq(a.SOURCE_NAME),
+                d.SOURCE_LINE.eq(a.PARENT_LINE), d.SOURCE_COLUMN.eq(a.PARENT_COLUMN))
+            .join(ef).on(ef.GRAPH_NAME.eq(a.GRAPH_NAME),
+                ef.SOURCE_NAME.eq(a.SOURCE_NAME), ef.SOURCE_LINE.eq(a.SOURCE_LINE),
+                ef.SOURCE_COLUMN.eq(a.SOURCE_COLUMN))
+            .where(a.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
     }
 
     /** A field argument under the three names that reach it. */
-    private static void argumentElements(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> argumentElements(String graph) {
         var a = GRAPHQL_AST_FIELD_ARGUMENT_ENTRY;
         var ef = GRAPHQL_AST_ELEMENT_ENTRY;
         var t = GRAPHQL_ARGUMENT_ELEMENT;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.ARGUMENT_NAME, t.TOUCHED_AT)
-            .select(dsl
-                .selectDistinct(val(graph, t.GRAPH_NAME), a.TYPE_NAME, a.FIELD_NAME, a.NAME,
-                    val(touchedAt, t.TOUCHED_AT))
-                .from(a).join(ef).on(ef.GRAPH_NAME.eq(a.GRAPH_NAME),
-                    ef.SOURCE_NAME.eq(a.SOURCE_NAME), ef.SOURCE_LINE.eq(a.SOURCE_LINE),
-                    ef.SOURCE_COLUMN.eq(a.SOURCE_COLUMN))
-                .where(a.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE)))
-            // The primary key named; the coordinate the unique key holds is generated from it.
-            .onConflict(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.ARGUMENT_NAME)
-            .doUpdate()
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.selectDistinct(val(graph, t.GRAPH_NAME), a.TYPE_NAME, a.FIELD_NAME, a.NAME)
+            .from(a).join(ef).on(ef.GRAPH_NAME.eq(a.GRAPH_NAME),
+                ef.SOURCE_NAME.eq(a.SOURCE_NAME), ef.SOURCE_LINE.eq(a.SOURCE_LINE),
+                ef.SOURCE_COLUMN.eq(a.SOURCE_COLUMN))
+            .where(a.GRAPH_NAME.eq(graph)).and(touched(graph, ef.COORDINATE));
     }
 
     /**
@@ -510,7 +503,6 @@ public final class GraphQLAstCapture {
 
     /** An argument's own name, where the relation it is read beside also has a {@code name}. */
     private static final Field<String> ARGUMENT_NAME = field(name("argument_name"), String.class);
-    private static final Field<String> VALUE_NAME = field(name("value_name"), String.class);
     private static final Field<String> DIRECTIVE_NAME = field(name("directive_name"), String.class);
 
     /** The site columns a candidate carries up into a ranking that sits above a union. */
@@ -524,39 +516,43 @@ public final class GraphQLAstCapture {
      * Every declaration of a named type, ranked in the order the corpus merges them.
      *
      * <p>The merge order is stated once, here, and nothing downstream recomputes it: a type's kind
-     * and a field's ordinal both order by the {@code merge_ordinal} this writes. That is why this
-     * relation is derived before the four that read it, and it is the only place
-     * {@code store_source.mtime} is joined at all.
+     * and a field's ordinal both order by the {@code merge_ordinal} this states. That is why this
+     * relation is staged before the four that read it, and they read its stage, which holds every
+     * type in scope, rather than the relation, which still holds the last reading's rows; it is the
+     * only place {@code store_source.mtime} is joined at all.
      *
      * <p>The order is the reader's own rather than one invented for the store: a base declaration
      * before an extension, then oldest file first with the file's name to break a tie, which is
      * {@code SchemaLoader.oldestFirst} spelled as an {@code ORDER BY}. Position within one file
      * closes it, two declarations being unable to share one.
      */
-    private static void typeDeclarations(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> typeDeclarations(String graph) {
         var d = GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
         var s = STORE_SOURCE;
         var t = GRAPHQL_TYPE_DECLARATION;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                t.MERGE_ORDINAL, t.IS_EXTENSION, t.KIND, t.TOUCHED_AT)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), d.NAME, d.SOURCE_NAME, d.SOURCE_LINE,
-                    d.SOURCE_COLUMN,
-                    rowNumber().over(partitionBy(d.NAME).orderBy(
-                        d.IS_EXTENSION.asc(),
-                        s.MTIME.asc(),
-                        d.SOURCE_NAME.asc(), d.SOURCE_LINE.asc(), d.SOURCE_COLUMN.asc()))
-                        .minus(inline(1)),
-                    d.IS_EXTENSION, d.KIND, val(touchedAt, t.TOUCHED_AT))
-                .from(d).join(s).on(s.SOURCE_NAME.eq(d.SOURCE_NAME))
-                .where(d.GRAPH_NAME.eq(graph)).and(typeInScope(graph, d.NAME)))
-            .onDuplicateKeyUpdate()
-            .set(t.MERGE_ORDINAL, excluded(t.MERGE_ORDINAL))
-            .set(t.IS_EXTENSION, excluded(t.IS_EXTENSION))
-            .set(t.KIND, excluded(t.KIND))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), d.NAME, d.SOURCE_NAME, d.SOURCE_LINE,
+                d.SOURCE_COLUMN,
+                rowNumber().over(partitionBy(d.NAME).orderBy(
+                    d.IS_EXTENSION.asc(),
+                    s.MTIME.asc(),
+                    d.SOURCE_NAME.asc(), d.SOURCE_LINE.asc(), d.SOURCE_COLUMN.asc()))
+                    .minus(inline(1)),
+                d.IS_EXTENSION, d.KIND)
+            .from(d).join(s).on(s.SOURCE_NAME.eq(d.SOURCE_NAME))
+            .where(d.GRAPH_NAME.eq(graph)).and(typeInScope(d.NAME));
+    }
+
+    /**
+     * The type declarations staged above, under the alias {@code m}: every declaration of every
+     * type in scope, with the merge ordinal this reading gives it.
+     */
+    private static Table<?> stagedDeclarations() {
+        return RuleText.staged(GRAPHQL_TYPE_DECLARATION).as("m");
+    }
+
+    /** {@code column} of a stage table read under {@code alias}, typed as the target's. */
+    private static <T> Field<T> at(String alias, Field<T> column) {
+        return field(name(alias, column.getName()), column.getDataType());
     }
 
     /**
@@ -567,34 +563,21 @@ public final class GraphQLAstCapture {
      * definition's because the grammar gives an extension nowhere to write one. Both are what this
      * relation's own comments already say; taking rank one is how a statement says it.
      */
-    private static void types(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> types(String graph) {
         var d = GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
         var m = GRAPHQL_TYPE_DECLARATION;
         var t = GRAPHQL_TYPE;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.KIND, t.DESCRIPTION, t.TOUCHED_AT)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), d.NAME, d.KIND, d.DESCRIPTION,
-                    val(touchedAt, t.TOUCHED_AT))
-                .from(d)
-                .join(m).on(m.GRAPH_NAME.eq(graph))
-                    .and(m.TYPE_NAME.eq(d.NAME))
-                    .and(m.SOURCE_NAME.eq(d.SOURCE_NAME))
-                    .and(m.SOURCE_LINE.eq(d.SOURCE_LINE))
-                    .and(m.SOURCE_COLUMN.eq(d.SOURCE_COLUMN))
-                .where(d.GRAPH_NAME.eq(graph)).and(typeInScope(graph, d.NAME))
-                // Zero, because merge order is 0-based: the base declaration leads the chain and
-                // a base-less chain's first extension holds 0, which the column's own comment and
-                // the density gate both state.
-                .and(m.MERGE_ORDINAL.eq(0)))
-            // The key named: left to find any key, the upsert matches the primary key or the
-            // unique one, and an OR finds no index, so every graph's types were scanned.
-            .onConflict(t.GRAPH_NAME, t.TYPE_NAME)
-            .doUpdate()
-            .set(t.KIND, excluded(t.KIND))
-            .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), d.NAME, d.KIND, d.DESCRIPTION)
+            .from(d)
+            .join(stagedDeclarations()).on(at("m", m.TYPE_NAME).eq(d.NAME))
+                .and(at("m", m.SOURCE_NAME).eq(d.SOURCE_NAME))
+                .and(at("m", m.SOURCE_LINE).eq(d.SOURCE_LINE))
+                .and(at("m", m.SOURCE_COLUMN).eq(d.SOURCE_COLUMN))
+            .where(d.GRAPH_NAME.eq(graph))
+            // Zero, because merge order is 0-based: the base declaration leads the chain and
+            // a base-less chain's first extension holds 0, which the column's own comment and
+            // the density gate both state.
+            .and(at("m", m.MERGE_ORDINAL).eq(0));
     }
 
     /**
@@ -614,39 +597,38 @@ public final class GraphQLAstCapture {
      * <p>Only the input arm can carry a default, so the object arm supplies a typed null rather than
      * the two arms differing in shape.
      */
-    private static void fields(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> fields(String graph) {
         var f = GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
         var i = GRAPHQL_AST_INPUT_FIELD_ENTRY;
         var m = GRAPHQL_TYPE_DECLARATION;
         var t = GRAPHQL_FIELD;
-        var candidates = dsl
+        var candidates = DSL
             .select(f.TYPE_NAME.as(TYPE_NAME), f.NAME.as(FIELD_NAME),
                 f.PARENT_LINE.as(DECLARATION_LINE), f.PARENT_COLUMN.as(DECLARATION_COLUMN),
                 f.TYPE_SDL.as(TYPE_SDL), f.NAMED_TYPE.as(NAMED_TYPE), f.NON_NULL.as(NON_NULL),
                 f.ITEM_NON_NULL.as(ITEM_NON_NULL), f.LIST_DEPTH.as(LIST_DEPTH),
                 castNull(t.DEFAULT_VALUE_SDL).as(DEFAULT_VALUE_SDL), f.DESCRIPTION.as(DESCRIPTION),
                 f.SOURCE_NAME.as(SITE_NAME), f.SOURCE_LINE.as(SITE_LINE),
-                f.SOURCE_COLUMN.as(SITE_COLUMN), m.MERGE_ORDINAL.as(MERGE_ORDINAL))
+                f.SOURCE_COLUMN.as(SITE_COLUMN), at("m", m.MERGE_ORDINAL).as(MERGE_ORDINAL))
             .from(f)
-            .join(m).on(m.GRAPH_NAME.eq(graph))
-                .and(m.TYPE_NAME.eq(f.TYPE_NAME))
-                .and(m.SOURCE_NAME.eq(f.SOURCE_NAME))
-                .and(m.SOURCE_LINE.eq(f.PARENT_LINE))
-                .and(m.SOURCE_COLUMN.eq(f.PARENT_COLUMN))
-            .where(f.GRAPH_NAME.eq(graph)).and(typeInScope(graph, f.TYPE_NAME))
-            .unionAll(dsl
+            .join(stagedDeclarations()).on(at("m", m.TYPE_NAME).eq(f.TYPE_NAME))
+                .and(at("m", m.SOURCE_NAME).eq(f.SOURCE_NAME))
+                .and(at("m", m.SOURCE_LINE).eq(f.PARENT_LINE))
+                .and(at("m", m.SOURCE_COLUMN).eq(f.PARENT_COLUMN))
+            .where(f.GRAPH_NAME.eq(graph))
+            .unionAll(DSL
                 .select(i.TYPE_NAME, i.NAME, i.PARENT_LINE, i.PARENT_COLUMN, i.TYPE_SDL,
                     i.NAMED_TYPE, i.NON_NULL, i.ITEM_NON_NULL, i.LIST_DEPTH, i.DEFAULT_VALUE_SDL,
-                    i.DESCRIPTION, i.SOURCE_NAME, i.SOURCE_LINE, i.SOURCE_COLUMN, m.MERGE_ORDINAL)
+                    i.DESCRIPTION, i.SOURCE_NAME, i.SOURCE_LINE, i.SOURCE_COLUMN,
+                    at("m", m.MERGE_ORDINAL))
                 .from(i)
-                .join(m).on(m.GRAPH_NAME.eq(graph))
-                    .and(m.TYPE_NAME.eq(i.TYPE_NAME))
-                    .and(m.SOURCE_NAME.eq(i.SOURCE_NAME))
-                    .and(m.SOURCE_LINE.eq(i.PARENT_LINE))
-                    .and(m.SOURCE_COLUMN.eq(i.PARENT_COLUMN))
-                .where(i.GRAPH_NAME.eq(graph)).and(typeInScope(graph, i.TYPE_NAME)))
+                .join(stagedDeclarations()).on(at("m", m.TYPE_NAME).eq(i.TYPE_NAME))
+                    .and(at("m", m.SOURCE_NAME).eq(i.SOURCE_NAME))
+                    .and(at("m", m.SOURCE_LINE).eq(i.PARENT_LINE))
+                    .and(at("m", m.SOURCE_COLUMN).eq(i.PARENT_COLUMN))
+                .where(i.GRAPH_NAME.eq(graph)))
             .asTable("candidates");
-        var ranked = dsl
+        var ranked = DSL
             .select(candidates.asterisk(),
                 rowNumber().over(partitionBy(candidates.field(TYPE_NAME),
                     candidates.field(FIELD_NAME)).orderBy(
@@ -657,112 +639,50 @@ public final class GraphQLAstCapture {
                     candidates.field(SITE_COLUMN).asc())).minus(inline(1)).as(ORDINAL))
             .from(candidates)
             .asTable("ranked");
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.ORDINAL, t.DECLARATION_LINE,
-                t.DECLARATION_COLUMN, t.TYPE_SDL, t.NAMED_TYPE, t.NON_NULL,
-                t.ITEM_NON_NULL, t.LIST_DEPTH, t.DEFAULT_VALUE_SDL, t.DESCRIPTION, t.SOURCE_NAME, t.SOURCE_LINE,
-                t.SOURCE_COLUMN, t.TOUCHED_AT,
-                t.SITE_GRAPH_REF, t.SITE_SOURCE_REF, t.SITE_LINE_REF, t.SITE_COLUMN_REF,
-                t.DECLARATION_GRAPH_REF, t.DECLARATION_TYPE_REF, t.DECLARATION_SOURCE_REF,
-                t.DECLARATION_LINE_REF, t.DECLARATION_COLUMN_REF)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(TYPE_NAME), ranked.field(FIELD_NAME),
-                    ranked.field(ORDINAL), ranked.field(DECLARATION_LINE),
-                    ranked.field(DECLARATION_COLUMN), ranked.field(TYPE_SDL),
-                    ranked.field(NAMED_TYPE), ranked.field(NON_NULL),
-                    ranked.field(ITEM_NON_NULL), ranked.field(LIST_DEPTH), ranked.field(DEFAULT_VALUE_SDL),
-                    ranked.field(DESCRIPTION), ranked.field(SITE_NAME), ranked.field(SITE_LINE),
-                    ranked.field(SITE_COLUMN), val(touchedAt, t.TOUCHED_AT),
-                    val(graph, t.SITE_GRAPH_REF), ranked.field(SITE_NAME),
-                    ranked.field(SITE_LINE), ranked.field(SITE_COLUMN),
-                    val(graph, t.DECLARATION_GRAPH_REF), ranked.field(TYPE_NAME), ranked.field(SITE_NAME),
-                    ranked.field(DECLARATION_LINE), ranked.field(DECLARATION_COLUMN))
-                .from(ranked).where(ranked.field(RANK).eq(1)))
-            .onDuplicateKeyUpdate()
-            .set(t.ORDINAL, excluded(t.ORDINAL))
-            .set(t.DECLARATION_LINE, excluded(t.DECLARATION_LINE))
-            .set(t.DECLARATION_COLUMN, excluded(t.DECLARATION_COLUMN))
-            .set(t.TYPE_SDL, excluded(t.TYPE_SDL))
-            .set(t.NAMED_TYPE, excluded(t.NAMED_TYPE))
-            .set(t.NON_NULL, excluded(t.NON_NULL))
-            .set(t.ITEM_NON_NULL, excluded(t.ITEM_NON_NULL))
-            .set(t.LIST_DEPTH, excluded(t.LIST_DEPTH))
-            .set(t.DEFAULT_VALUE_SDL, excluded(t.DEFAULT_VALUE_SDL))
-            .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .set(t.SITE_GRAPH_REF, excluded(t.SITE_GRAPH_REF))
-            .set(t.SITE_SOURCE_REF, excluded(t.SITE_SOURCE_REF))
-            .set(t.SITE_LINE_REF, excluded(t.SITE_LINE_REF))
-            .set(t.SITE_COLUMN_REF, excluded(t.SITE_COLUMN_REF))
-            .set(t.DECLARATION_GRAPH_REF, excluded(t.DECLARATION_GRAPH_REF))
-            .set(t.DECLARATION_TYPE_REF, excluded(t.DECLARATION_TYPE_REF))
-            .set(t.DECLARATION_SOURCE_REF, excluded(t.DECLARATION_SOURCE_REF))
-            .set(t.DECLARATION_LINE_REF, excluded(t.DECLARATION_LINE_REF))
-            .set(t.DECLARATION_COLUMN_REF, excluded(t.DECLARATION_COLUMN_REF))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(TYPE_NAME), ranked.field(FIELD_NAME),
+                ranked.field(ORDINAL), ranked.field(DECLARATION_LINE),
+                ranked.field(DECLARATION_COLUMN), ranked.field(TYPE_SDL),
+                ranked.field(NAMED_TYPE), ranked.field(NON_NULL),
+                ranked.field(ITEM_NON_NULL), ranked.field(LIST_DEPTH), ranked.field(DEFAULT_VALUE_SDL),
+                ranked.field(DESCRIPTION), ranked.field(SITE_NAME), ranked.field(SITE_LINE),
+                ranked.field(SITE_COLUMN),
+                val(graph, t.SITE_GRAPH_REF), ranked.field(SITE_NAME),
+                ranked.field(SITE_LINE), ranked.field(SITE_COLUMN),
+                val(graph, t.DECLARATION_GRAPH_REF), ranked.field(TYPE_NAME), ranked.field(SITE_NAME),
+                ranked.field(DECLARATION_LINE), ranked.field(DECLARATION_COLUMN))
+            .from(ranked).where(ranked.field(RANK).eq(1));
     }
 
     /** An enum's values, ordered as its fields would be: base declaration first, then extensions. */
-    private static void enumValues(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> enumValues(String graph) {
         var e = GRAPHQL_AST_ENUM_VALUE_DEFINITION_ENTRY;
         var m = GRAPHQL_TYPE_DECLARATION;
         var t = GRAPHQL_ENUM_VALUE;
-        var ranked = dsl
+        var ranked = DSL
             .select(e.TYPE_NAME, e.NAME, e.PARENT_LINE, e.PARENT_COLUMN, e.DESCRIPTION,
                 e.SOURCE_NAME, e.SOURCE_LINE, e.SOURCE_COLUMN,
                 rowNumber().over(partitionBy(e.TYPE_NAME, e.NAME).orderBy(
-                    m.MERGE_ORDINAL.asc(), e.SOURCE_LINE.asc(), e.SOURCE_COLUMN.asc())).as(RANK),
+                    at("m", m.MERGE_ORDINAL).asc(), e.SOURCE_LINE.asc(), e.SOURCE_COLUMN.asc())).as(RANK),
                 rowNumber().over(partitionBy(e.TYPE_NAME).orderBy(
-                    m.MERGE_ORDINAL.asc(), e.SOURCE_LINE.asc(), e.SOURCE_COLUMN.asc()))
+                    at("m", m.MERGE_ORDINAL).asc(), e.SOURCE_LINE.asc(), e.SOURCE_COLUMN.asc()))
                     .minus(inline(1)).as(ORDINAL))
             .from(e)
-            .join(m).on(m.GRAPH_NAME.eq(graph))
-                .and(m.TYPE_NAME.eq(e.TYPE_NAME))
-                .and(m.SOURCE_NAME.eq(e.SOURCE_NAME))
-                .and(m.SOURCE_LINE.eq(e.PARENT_LINE))
-                .and(m.SOURCE_COLUMN.eq(e.PARENT_COLUMN))
-            .where(e.GRAPH_NAME.eq(graph)).and(typeInScope(graph, e.TYPE_NAME))
+            .join(stagedDeclarations()).on(at("m", m.TYPE_NAME).eq(e.TYPE_NAME))
+                .and(at("m", m.SOURCE_NAME).eq(e.SOURCE_NAME))
+                .and(at("m", m.SOURCE_LINE).eq(e.PARENT_LINE))
+                .and(at("m", m.SOURCE_COLUMN).eq(e.PARENT_COLUMN))
+            .where(e.GRAPH_NAME.eq(graph))
             .asTable("ranked");
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.VALUE_NAME, t.ORDINAL, t.DECLARATION_LINE,
-                t.DECLARATION_COLUMN, t.DESCRIPTION, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                t.TOUCHED_AT,
-                t.SITE_GRAPH_REF, t.SITE_SOURCE_REF, t.SITE_LINE_REF, t.SITE_COLUMN_REF,
-                t.DECLARATION_GRAPH_REF, t.DECLARATION_TYPE_REF, t.DECLARATION_SOURCE_REF,
-                t.DECLARATION_LINE_REF, t.DECLARATION_COLUMN_REF)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(e.TYPE_NAME), ranked.field(e.NAME),
-                    ranked.field(ORDINAL), ranked.field(e.PARENT_LINE),
-                    ranked.field(e.PARENT_COLUMN), ranked.field(e.DESCRIPTION),
-                    ranked.field(e.SOURCE_NAME), ranked.field(e.SOURCE_LINE),
-                    ranked.field(e.SOURCE_COLUMN), val(touchedAt, t.TOUCHED_AT),
-                    val(graph, t.SITE_GRAPH_REF), ranked.field(e.SOURCE_NAME),
-                    ranked.field(e.SOURCE_LINE), ranked.field(e.SOURCE_COLUMN),
-                    val(graph, t.DECLARATION_GRAPH_REF), ranked.field(e.TYPE_NAME), ranked.field(e.SOURCE_NAME),
-                    ranked.field(e.PARENT_LINE), ranked.field(e.PARENT_COLUMN))
-                .from(ranked).where(ranked.field(RANK).eq(1)))
-            .onDuplicateKeyUpdate()
-            .set(t.ORDINAL, excluded(t.ORDINAL))
-            .set(t.DECLARATION_LINE, excluded(t.DECLARATION_LINE))
-            .set(t.DECLARATION_COLUMN, excluded(t.DECLARATION_COLUMN))
-            .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .set(t.SITE_GRAPH_REF, excluded(t.SITE_GRAPH_REF))
-            .set(t.SITE_SOURCE_REF, excluded(t.SITE_SOURCE_REF))
-            .set(t.SITE_LINE_REF, excluded(t.SITE_LINE_REF))
-            .set(t.SITE_COLUMN_REF, excluded(t.SITE_COLUMN_REF))
-            .set(t.DECLARATION_GRAPH_REF, excluded(t.DECLARATION_GRAPH_REF))
-            .set(t.DECLARATION_TYPE_REF, excluded(t.DECLARATION_TYPE_REF))
-            .set(t.DECLARATION_SOURCE_REF, excluded(t.DECLARATION_SOURCE_REF))
-            .set(t.DECLARATION_LINE_REF, excluded(t.DECLARATION_LINE_REF))
-            .set(t.DECLARATION_COLUMN_REF, excluded(t.DECLARATION_COLUMN_REF))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(e.TYPE_NAME), ranked.field(e.NAME),
+                ranked.field(ORDINAL), ranked.field(e.PARENT_LINE),
+                ranked.field(e.PARENT_COLUMN), ranked.field(e.DESCRIPTION),
+                ranked.field(e.SOURCE_NAME), ranked.field(e.SOURCE_LINE),
+                ranked.field(e.SOURCE_COLUMN),
+                val(graph, t.SITE_GRAPH_REF), ranked.field(e.SOURCE_NAME),
+                ranked.field(e.SOURCE_LINE), ranked.field(e.SOURCE_COLUMN),
+                val(graph, t.DECLARATION_GRAPH_REF), ranked.field(e.TYPE_NAME), ranked.field(e.SOURCE_NAME),
+                ranked.field(e.PARENT_LINE), ranked.field(e.PARENT_COLUMN))
+            .from(ranked).where(ranked.field(RANK).eq(1));
     }
 
     /**
@@ -773,68 +693,42 @@ public final class GraphQLAstCapture {
      * sits in. So the join climbs to the grandparent, which is the only place in this class that
      * does.
      */
-    private static void fieldArguments(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> fieldArguments(String graph) {
         var a = GRAPHQL_AST_FIELD_ARGUMENT_ENTRY;
         var f = GRAPHQL_AST_FIELD_DEFINITION_ENTRY;
         var m = GRAPHQL_TYPE_DECLARATION;
         var t = GRAPHQL_ARGUMENT;
-        var ranked = dsl
+        var ranked = DSL
             .select(a.TYPE_NAME, a.FIELD_NAME, a.NAME, a.TYPE_SDL, a.NAMED_TYPE, a.NON_NULL,
                 a.ITEM_NON_NULL, a.LIST_DEPTH, a.DEFAULT_VALUE_SDL, a.DESCRIPTION, a.SOURCE_NAME,
                 a.SOURCE_LINE, a.SOURCE_COLUMN,
                 rowNumber().over(partitionBy(a.TYPE_NAME, a.FIELD_NAME, a.NAME).orderBy(
-                    m.MERGE_ORDINAL.asc(), a.SOURCE_LINE.asc(), a.SOURCE_COLUMN.asc())).as(RANK),
+                    at("m", m.MERGE_ORDINAL).asc(), a.SOURCE_LINE.asc(), a.SOURCE_COLUMN.asc())).as(RANK),
                 rowNumber().over(partitionBy(a.TYPE_NAME, a.FIELD_NAME).orderBy(
-                    m.MERGE_ORDINAL.asc(), a.SOURCE_LINE.asc(), a.SOURCE_COLUMN.asc()))
+                    at("m", m.MERGE_ORDINAL).asc(), a.SOURCE_LINE.asc(), a.SOURCE_COLUMN.asc()))
                     .minus(inline(1)).as(ORDINAL))
             .from(a)
             .join(f).on(f.GRAPH_NAME.eq(a.GRAPH_NAME))
                 .and(f.SOURCE_NAME.eq(a.SOURCE_NAME))
                 .and(f.SOURCE_LINE.eq(a.PARENT_LINE))
                 .and(f.SOURCE_COLUMN.eq(a.PARENT_COLUMN))
-            .join(m).on(m.GRAPH_NAME.eq(graph))
-                .and(m.TYPE_NAME.eq(f.TYPE_NAME))
-                .and(m.SOURCE_NAME.eq(f.SOURCE_NAME))
-                .and(m.SOURCE_LINE.eq(f.PARENT_LINE))
-                .and(m.SOURCE_COLUMN.eq(f.PARENT_COLUMN))
-            .where(a.GRAPH_NAME.eq(graph)).and(typeInScope(graph, a.TYPE_NAME))
+            .join(stagedDeclarations()).on(at("m", m.TYPE_NAME).eq(f.TYPE_NAME))
+                .and(at("m", m.SOURCE_NAME).eq(f.SOURCE_NAME))
+                .and(at("m", m.SOURCE_LINE).eq(f.PARENT_LINE))
+                .and(at("m", m.SOURCE_COLUMN).eq(f.PARENT_COLUMN))
+            .where(a.GRAPH_NAME.eq(graph))
             .asTable("ranked");
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.ARGUMENT_NAME, t.ORDINAL,
-                t.TYPE_SDL, t.NAMED_TYPE, t.NON_NULL, t.ITEM_NON_NULL, t.LIST_DEPTH,
-                t.DEFAULT_VALUE_SDL, t.DESCRIPTION, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN,
-                t.TOUCHED_AT,
-                t.SITE_GRAPH_REF, t.SITE_SOURCE_REF, t.SITE_LINE_REF, t.SITE_COLUMN_REF)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(a.TYPE_NAME),
-                    ranked.field(a.FIELD_NAME), ranked.field(a.NAME), ranked.field(ORDINAL),
-                    ranked.field(a.TYPE_SDL), ranked.field(a.NAMED_TYPE), ranked.field(a.NON_NULL),
-                    ranked.field(a.ITEM_NON_NULL),
-                    ranked.field(a.LIST_DEPTH),
-                    ranked.field(a.DEFAULT_VALUE_SDL), ranked.field(a.DESCRIPTION),
-                    ranked.field(a.SOURCE_NAME), ranked.field(a.SOURCE_LINE),
-                    ranked.field(a.SOURCE_COLUMN), val(touchedAt, t.TOUCHED_AT),
-                    val(graph, t.SITE_GRAPH_REF), ranked.field(a.SOURCE_NAME),
-                    ranked.field(a.SOURCE_LINE), ranked.field(a.SOURCE_COLUMN))
-                .from(ranked).where(ranked.field(RANK).eq(1)))
-            .onDuplicateKeyUpdate()
-            .set(t.ORDINAL, excluded(t.ORDINAL))
-            .set(t.TYPE_SDL, excluded(t.TYPE_SDL))
-            .set(t.NAMED_TYPE, excluded(t.NAMED_TYPE))
-            .set(t.NON_NULL, excluded(t.NON_NULL))
-            .set(t.ITEM_NON_NULL, excluded(t.ITEM_NON_NULL))
-            .set(t.LIST_DEPTH, excluded(t.LIST_DEPTH))
-            .set(t.DEFAULT_VALUE_SDL, excluded(t.DEFAULT_VALUE_SDL))
-            .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .set(t.SITE_GRAPH_REF, excluded(t.SITE_GRAPH_REF))
-            .set(t.SITE_SOURCE_REF, excluded(t.SITE_SOURCE_REF))
-            .set(t.SITE_LINE_REF, excluded(t.SITE_LINE_REF))
-            .set(t.SITE_COLUMN_REF, excluded(t.SITE_COLUMN_REF))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(a.TYPE_NAME),
+                ranked.field(a.FIELD_NAME), ranked.field(a.NAME), ranked.field(ORDINAL),
+                ranked.field(a.TYPE_SDL), ranked.field(a.NAMED_TYPE), ranked.field(a.NON_NULL),
+                ranked.field(a.ITEM_NON_NULL),
+                ranked.field(a.LIST_DEPTH),
+                ranked.field(a.DEFAULT_VALUE_SDL), ranked.field(a.DESCRIPTION),
+                ranked.field(a.SOURCE_NAME), ranked.field(a.SOURCE_LINE),
+                ranked.field(a.SOURCE_COLUMN),
+                val(graph, t.SITE_GRAPH_REF), ranked.field(a.SOURCE_NAME),
+                ranked.field(a.SOURCE_LINE), ranked.field(a.SOURCE_COLUMN))
+            .from(ranked).where(ranked.field(RANK).eq(1));
     }
 
     /**
@@ -848,61 +742,34 @@ public final class GraphQLAstCapture {
      * differ and consumers rely on each: a mapping-constant fingerprint digests a list in this
      * order, so the numbering is part of what these relations promise.
      */
-    private static void unionMembers(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> unionMembers(String graph) {
         var u = GRAPHQL_AST_UNION_MEMBER_ENTRY;
         var m = GRAPHQL_TYPE_DECLARATION;
         var t = GRAPHQL_UNION_MEMBER;
-        var ranked = dsl
+        var ranked = DSL
             .select(u.TYPE_NAME, u.MEMBER_NAME, u.PARENT_LINE, u.PARENT_COLUMN, u.SOURCE_NAME,
                 u.SOURCE_LINE, u.SOURCE_COLUMN,
                 rowNumber().over(partitionBy(u.TYPE_NAME, u.MEMBER_NAME).orderBy(
-                    m.MERGE_ORDINAL.asc(), u.SOURCE_LINE.asc(), u.SOURCE_COLUMN.asc())).as(RANK),
+                    at("m", m.MERGE_ORDINAL).asc(), u.SOURCE_LINE.asc(), u.SOURCE_COLUMN.asc())).as(RANK),
                 rowNumber().over(partitionBy(u.TYPE_NAME).orderBy(
-                    m.MERGE_ORDINAL.asc(), u.SOURCE_LINE.asc(), u.SOURCE_COLUMN.asc()))
+                    at("m", m.MERGE_ORDINAL).asc(), u.SOURCE_LINE.asc(), u.SOURCE_COLUMN.asc()))
                     .minus(inline(1)).as(ORDINAL))
             .from(u)
-            .join(m).on(m.GRAPH_NAME.eq(graph))
-                .and(m.TYPE_NAME.eq(u.TYPE_NAME))
-                .and(m.SOURCE_NAME.eq(u.SOURCE_NAME))
-                .and(m.SOURCE_LINE.eq(u.PARENT_LINE))
-                .and(m.SOURCE_COLUMN.eq(u.PARENT_COLUMN))
-            .where(u.GRAPH_NAME.eq(graph)).and(typeInScope(graph, u.TYPE_NAME))
+            .join(stagedDeclarations()).on(at("m", m.TYPE_NAME).eq(u.TYPE_NAME))
+                .and(at("m", m.SOURCE_NAME).eq(u.SOURCE_NAME))
+                .and(at("m", m.SOURCE_LINE).eq(u.PARENT_LINE))
+                .and(at("m", m.SOURCE_COLUMN).eq(u.PARENT_COLUMN))
+            .where(u.GRAPH_NAME.eq(graph))
             .asTable("ranked");
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.UNION_NAME, t.MEMBER_TYPE_NAME, t.POSITION, t.DECLARATION_LINE,
-                t.DECLARATION_COLUMN, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TOUCHED_AT,
-                t.SITE_GRAPH_REF, t.SITE_SOURCE_REF, t.SITE_LINE_REF, t.SITE_COLUMN_REF,
-                t.DECLARATION_GRAPH_REF, t.DECLARATION_TYPE_REF, t.DECLARATION_SOURCE_REF,
-                t.DECLARATION_LINE_REF, t.DECLARATION_COLUMN_REF)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(u.TYPE_NAME),
-                    ranked.field(u.MEMBER_NAME), ranked.field(ORDINAL), ranked.field(u.PARENT_LINE),
-                    ranked.field(u.PARENT_COLUMN), ranked.field(u.SOURCE_NAME),
-                    ranked.field(u.SOURCE_LINE), ranked.field(u.SOURCE_COLUMN),
-                    val(touchedAt, t.TOUCHED_AT),
-                    val(graph, t.SITE_GRAPH_REF), ranked.field(u.SOURCE_NAME),
-                    ranked.field(u.SOURCE_LINE), ranked.field(u.SOURCE_COLUMN),
-                    val(graph, t.DECLARATION_GRAPH_REF), ranked.field(u.TYPE_NAME), ranked.field(u.SOURCE_NAME),
-                    ranked.field(u.PARENT_LINE), ranked.field(u.PARENT_COLUMN))
-                .from(ranked).where(ranked.field(RANK).eq(1)))
-            .onDuplicateKeyUpdate()
-            .set(t.POSITION, excluded(t.POSITION))
-            .set(t.DECLARATION_LINE, excluded(t.DECLARATION_LINE))
-            .set(t.DECLARATION_COLUMN, excluded(t.DECLARATION_COLUMN))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .set(t.SITE_GRAPH_REF, excluded(t.SITE_GRAPH_REF))
-            .set(t.SITE_SOURCE_REF, excluded(t.SITE_SOURCE_REF))
-            .set(t.SITE_LINE_REF, excluded(t.SITE_LINE_REF))
-            .set(t.SITE_COLUMN_REF, excluded(t.SITE_COLUMN_REF))
-            .set(t.DECLARATION_GRAPH_REF, excluded(t.DECLARATION_GRAPH_REF))
-            .set(t.DECLARATION_TYPE_REF, excluded(t.DECLARATION_TYPE_REF))
-            .set(t.DECLARATION_SOURCE_REF, excluded(t.DECLARATION_SOURCE_REF))
-            .set(t.DECLARATION_LINE_REF, excluded(t.DECLARATION_LINE_REF))
-            .set(t.DECLARATION_COLUMN_REF, excluded(t.DECLARATION_COLUMN_REF))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(u.TYPE_NAME),
+                ranked.field(u.MEMBER_NAME), ranked.field(ORDINAL), ranked.field(u.PARENT_LINE),
+                ranked.field(u.PARENT_COLUMN), ranked.field(u.SOURCE_NAME),
+                ranked.field(u.SOURCE_LINE), ranked.field(u.SOURCE_COLUMN),
+                val(graph, t.SITE_GRAPH_REF), ranked.field(u.SOURCE_NAME),
+                ranked.field(u.SOURCE_LINE), ranked.field(u.SOURCE_COLUMN),
+                val(graph, t.DECLARATION_GRAPH_REF), ranked.field(u.TYPE_NAME), ranked.field(u.SOURCE_NAME),
+                ranked.field(u.PARENT_LINE), ranked.field(u.PARENT_COLUMN))
+            .from(ranked).where(ranked.field(RANK).eq(1));
     }
 
     /**
@@ -917,61 +784,48 @@ public final class GraphQLAstCapture {
      * than by the type: a reader asking who implements {@code Node} wants them in the order the
      * corpus declares them. A mapping-constant fingerprint digests a list in this order, so the
      * numbering is a fact consumers depend on rather than a presentation choice.
+     *
+     * <p>The one anchor whose scope reaches past the types in scope: an implementor no touched
+     * coordinate names keeps the declarations the relation already holds, so its merge order is read
+     * there, and a type in scope's from the stage.
      */
-    private static void implementsInterfaces(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> implementsInterfaces(String graph) {
         var i = GRAPHQL_AST_IMPLEMENTS_ENTRY;
         var m = GRAPHQL_TYPE_DECLARATION;
         var t = GRAPHQL_IMPLEMENTS_INTERFACE;
-        var ranked = dsl
+        var declarations = DSL.select(at("sm", m.TYPE_NAME), at("sm", m.SOURCE_NAME),
+                at("sm", m.SOURCE_LINE), at("sm", m.SOURCE_COLUMN), at("sm", m.MERGE_ORDINAL))
+            .from(RuleText.staged(m).as("sm"))
+            .unionAll(DSL.select(m.TYPE_NAME, m.SOURCE_NAME, m.SOURCE_LINE, m.SOURCE_COLUMN, m.MERGE_ORDINAL)
+                .from(m)
+                .where(m.GRAPH_NAME.eq(graph)).andNot(typeInScope(m.TYPE_NAME)))
+            .asTable("m");
+        var ranked = DSL
             .select(i.TYPE_NAME, i.INTERFACE_NAME, i.PARENT_LINE, i.PARENT_COLUMN, i.SOURCE_NAME,
                 i.SOURCE_LINE, i.SOURCE_COLUMN,
                 rowNumber().over(partitionBy(i.TYPE_NAME, i.INTERFACE_NAME).orderBy(
-                    m.MERGE_ORDINAL.asc(), i.SOURCE_LINE.asc(), i.SOURCE_COLUMN.asc())).as(RANK),
+                    declarations.field(m.MERGE_ORDINAL).asc(), i.SOURCE_LINE.asc(),
+                    i.SOURCE_COLUMN.asc())).as(RANK),
                 rowNumber().over(partitionBy(i.INTERFACE_NAME).orderBy(
-                    m.MERGE_ORDINAL.asc(), i.SOURCE_LINE.asc(), i.SOURCE_COLUMN.asc())).as(ORDINAL))
+                    declarations.field(m.MERGE_ORDINAL).asc(), i.SOURCE_LINE.asc(),
+                    i.SOURCE_COLUMN.asc())).as(ORDINAL))
             .from(i)
-            .join(m).on(m.GRAPH_NAME.eq(graph))
-                .and(m.TYPE_NAME.eq(i.TYPE_NAME))
-                .and(m.SOURCE_NAME.eq(i.SOURCE_NAME))
-                .and(m.SOURCE_LINE.eq(i.PARENT_LINE))
-                .and(m.SOURCE_COLUMN.eq(i.PARENT_COLUMN))
-            .where(i.GRAPH_NAME.eq(graph)).and(interfaceInScope(graph, i.INTERFACE_NAME))
+            .join(declarations).on(declarations.field(m.TYPE_NAME).eq(i.TYPE_NAME))
+                .and(declarations.field(m.SOURCE_NAME).eq(i.SOURCE_NAME))
+                .and(declarations.field(m.SOURCE_LINE).eq(i.PARENT_LINE))
+                .and(declarations.field(m.SOURCE_COLUMN).eq(i.PARENT_COLUMN))
+            .where(i.GRAPH_NAME.eq(graph)).and(interfaceInScope(i.INTERFACE_NAME))
             .asTable("ranked");
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.TYPE_NAME, t.INTERFACE_NAME, t.POSITION, t.DECLARATION_LINE,
-                t.DECLARATION_COLUMN, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TOUCHED_AT,
-                t.SITE_GRAPH_REF, t.SITE_SOURCE_REF, t.SITE_LINE_REF, t.SITE_COLUMN_REF,
-                t.DECLARATION_GRAPH_REF, t.DECLARATION_TYPE_REF, t.DECLARATION_SOURCE_REF,
-                t.DECLARATION_LINE_REF, t.DECLARATION_COLUMN_REF)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(i.TYPE_NAME),
-                    ranked.field(i.INTERFACE_NAME), ranked.field(ORDINAL),
-                    ranked.field(i.PARENT_LINE), ranked.field(i.PARENT_COLUMN),
-                    ranked.field(i.SOURCE_NAME), ranked.field(i.SOURCE_LINE),
-                    ranked.field(i.SOURCE_COLUMN), val(touchedAt, t.TOUCHED_AT),
-                    val(graph, t.SITE_GRAPH_REF), ranked.field(i.SOURCE_NAME),
-                    ranked.field(i.SOURCE_LINE), ranked.field(i.SOURCE_COLUMN),
-                    val(graph, t.DECLARATION_GRAPH_REF), ranked.field(i.TYPE_NAME), ranked.field(i.SOURCE_NAME),
-                    ranked.field(i.PARENT_LINE), ranked.field(i.PARENT_COLUMN))
-                .from(ranked).where(ranked.field(RANK).eq(1)))
-            .onDuplicateKeyUpdate()
-            .set(t.POSITION, excluded(t.POSITION))
-            .set(t.DECLARATION_LINE, excluded(t.DECLARATION_LINE))
-            .set(t.DECLARATION_COLUMN, excluded(t.DECLARATION_COLUMN))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .set(t.SITE_GRAPH_REF, excluded(t.SITE_GRAPH_REF))
-            .set(t.SITE_SOURCE_REF, excluded(t.SITE_SOURCE_REF))
-            .set(t.SITE_LINE_REF, excluded(t.SITE_LINE_REF))
-            .set(t.SITE_COLUMN_REF, excluded(t.SITE_COLUMN_REF))
-            .set(t.DECLARATION_GRAPH_REF, excluded(t.DECLARATION_GRAPH_REF))
-            .set(t.DECLARATION_TYPE_REF, excluded(t.DECLARATION_TYPE_REF))
-            .set(t.DECLARATION_SOURCE_REF, excluded(t.DECLARATION_SOURCE_REF))
-            .set(t.DECLARATION_LINE_REF, excluded(t.DECLARATION_LINE_REF))
-            .set(t.DECLARATION_COLUMN_REF, excluded(t.DECLARATION_COLUMN_REF))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(i.TYPE_NAME),
+                ranked.field(i.INTERFACE_NAME), ranked.field(ORDINAL),
+                ranked.field(i.PARENT_LINE), ranked.field(i.PARENT_COLUMN),
+                ranked.field(i.SOURCE_NAME), ranked.field(i.SOURCE_LINE),
+                ranked.field(i.SOURCE_COLUMN),
+                val(graph, t.SITE_GRAPH_REF), ranked.field(i.SOURCE_NAME),
+                ranked.field(i.SOURCE_LINE), ranked.field(i.SOURCE_COLUMN),
+                val(graph, t.DECLARATION_GRAPH_REF), ranked.field(i.TYPE_NAME), ranked.field(i.SOURCE_NAME),
+                ranked.field(i.PARENT_LINE), ranked.field(i.PARENT_COLUMN))
+            .from(ranked).where(ranked.field(RANK).eq(1));
     }
 
     /**
@@ -982,43 +836,33 @@ public final class GraphQLAstCapture {
      * inherit it from: two documents declaring one directive are simply two declarations, and which
      * of them the corpus honours is the reading order, the same rule the named types take.
      */
-    private static void directives(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> directives(String graph) {
         var d = GRAPHQL_AST_DIRECTIVE_DEFINITION_ENTRY;
         var s = STORE_SOURCE;
         var t = GRAPHQL_DIRECTIVE;
-        var ranked = dsl
+        var ranked = DSL
             .select(d.NAME, d.REPEATABLE, d.DESCRIPTION, d.SOURCE_NAME, d.SOURCE_LINE,
                 d.SOURCE_COLUMN,
                 rowNumber().over(partitionBy(d.NAME).orderBy(
                     s.MTIME.asc(),
                     d.SOURCE_NAME.asc(), d.SOURCE_LINE.asc(), d.SOURCE_COLUMN.asc())).as(RANK))
             .from(d).join(s).on(s.SOURCE_NAME.eq(d.SOURCE_NAME))
-            .where(d.GRAPH_NAME.eq(graph)).and(directiveInScope(graph, d.NAME))
+            .where(d.GRAPH_NAME.eq(graph)).and(directiveInScope(d.NAME))
             .asTable("ranked");
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.REPEATABLE, t.DESCRIPTION, t.SOURCE_NAME,
-                t.SOURCE_LINE, t.SOURCE_COLUMN, t.TOUCHED_AT,
-                t.SITE_GRAPH_REF, t.SITE_SOURCE_REF, t.SITE_LINE_REF, t.SITE_COLUMN_REF)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(d.NAME), ranked.field(d.REPEATABLE),
-                    ranked.field(d.DESCRIPTION), ranked.field(d.SOURCE_NAME),
-                    ranked.field(d.SOURCE_LINE), ranked.field(d.SOURCE_COLUMN),
-                    val(touchedAt, t.TOUCHED_AT),
-                    val(graph, t.SITE_GRAPH_REF), ranked.field(d.SOURCE_NAME),
-                    ranked.field(d.SOURCE_LINE), ranked.field(d.SOURCE_COLUMN))
-                .from(ranked).where(ranked.field(RANK).eq(1)))
-            .onDuplicateKeyUpdate()
-            .set(t.REPEATABLE, excluded(t.REPEATABLE))
-            .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .set(t.SITE_GRAPH_REF, excluded(t.SITE_GRAPH_REF))
-            .set(t.SITE_SOURCE_REF, excluded(t.SITE_SOURCE_REF))
-            .set(t.SITE_LINE_REF, excluded(t.SITE_LINE_REF))
-            .set(t.SITE_COLUMN_REF, excluded(t.SITE_COLUMN_REF))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(d.NAME), ranked.field(d.REPEATABLE),
+                ranked.field(d.DESCRIPTION), ranked.field(d.SOURCE_NAME),
+                ranked.field(d.SOURCE_LINE), ranked.field(d.SOURCE_COLUMN),
+                val(graph, t.SITE_GRAPH_REF), ranked.field(d.SOURCE_NAME),
+                ranked.field(d.SOURCE_LINE), ranked.field(d.SOURCE_COLUMN))
+            .from(ranked).where(ranked.field(RANK).eq(1));
+    }
+
+    /**
+     * The directives staged above, under the alias {@code w}: the declaration of each directive in
+     * scope that the corpus honours.
+     */
+    private static Table<?> stagedDirectives() {
+        return RuleText.staged(GRAPHQL_DIRECTIVE).as("w");
     }
 
     /**
@@ -1027,89 +871,57 @@ public final class GraphQLAstCapture {
      * <p>Read from the declaration that won rather than from every declaration of the name. Two
      * documents declaring one directive at different locations are one vocabulary entry, and taking
      * the union of both would give it locations no single declaration granted. Joining through
-     * {@code graphql_directive}'s own position is what says "the one the corpus honours", and it is
-     * why this needs no ordering of its own.
+     * {@code graphql_directive}'s own position, as staged, is what says "the one the corpus
+     * honours", and it is why this needs no ordering of its own, nor a scope: the stage holds the
+     * directives in scope and no other.
      */
-    private static void directiveLocations(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> directiveLocations(String graph) {
         var l = GRAPHQL_AST_DIRECTIVE_LOCATION_ENTRY;
         var w = GRAPHQL_DIRECTIVE;
         var t = GRAPHQL_DIRECTIVE_LOCATION;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.LOCATION, t.TOUCHED_AT)
-            .select(dsl
-                .selectDistinct(val(graph, t.GRAPH_NAME), w.DIRECTIVE_NAME, l.LOCATION,
-                    val(touchedAt, t.TOUCHED_AT))
-                .from(l)
-                .join(w).on(w.GRAPH_NAME.eq(graph))
-                    .and(w.SOURCE_NAME.eq(l.SOURCE_NAME))
-                    .and(w.SOURCE_LINE.eq(l.PARENT_LINE))
-                    .and(w.SOURCE_COLUMN.eq(l.PARENT_COLUMN))
-                .where(l.GRAPH_NAME.eq(graph)).and(directiveInScope(graph, w.DIRECTIVE_NAME)))
-            .onDuplicateKeyUpdate()
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        return DSL.selectDistinct(val(graph, t.GRAPH_NAME), at("w", w.DIRECTIVE_NAME), l.LOCATION)
+            .from(l)
+            .join(stagedDirectives()).on(at("w", w.SOURCE_NAME).eq(l.SOURCE_NAME))
+                .and(at("w", w.SOURCE_LINE).eq(l.PARENT_LINE))
+                .and(at("w", w.SOURCE_COLUMN).eq(l.PARENT_COLUMN))
+            .where(l.GRAPH_NAME.eq(graph));
     }
 
     /**
      * A directive's arguments, in the order they were written inside the declaration that won.
      *
      * <p>Ordered by position alone, which is all one declaration needs: reaching them through
-     * {@code graphql_directive} has already settled which declaration that is, so nothing here reads
-     * a modification time.
+     * {@code graphql_directive}'s stage has already settled which declaration that is, so nothing
+     * here reads a modification time.
      */
-    private static void directiveArguments(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> directiveArguments(String graph) {
         var a = GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY;
         var w = GRAPHQL_DIRECTIVE;
         var t = GRAPHQL_DIRECTIVE_ARGUMENT;
-        var ranked = dsl
-            .select(w.DIRECTIVE_NAME, a.NAME.as(ARGUMENT_NAME), a.TYPE_SDL, a.NAMED_TYPE,
-                a.NON_NULL, a.ITEM_NON_NULL, a.LIST_DEPTH, a.DEFAULT_VALUE_SDL, a.DESCRIPTION,
-                a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN,
-                rowNumber().over(partitionBy(w.DIRECTIVE_NAME, a.NAME).orderBy(
+        var ranked = DSL
+            .select(at("w", w.DIRECTIVE_NAME).as(DIRECTIVE_NAME), a.NAME.as(ARGUMENT_NAME), a.TYPE_SDL,
+                a.NAMED_TYPE, a.NON_NULL, a.ITEM_NON_NULL, a.LIST_DEPTH, a.DEFAULT_VALUE_SDL,
+                a.DESCRIPTION, a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN,
+                rowNumber().over(partitionBy(at("w", w.DIRECTIVE_NAME), a.NAME).orderBy(
                     a.SOURCE_LINE.asc(), a.SOURCE_COLUMN.asc())).as(RANK),
-                rowNumber().over(partitionBy(w.DIRECTIVE_NAME).orderBy(
+                rowNumber().over(partitionBy(at("w", w.DIRECTIVE_NAME)).orderBy(
                     a.SOURCE_LINE.asc(), a.SOURCE_COLUMN.asc())).minus(inline(1)).as(ORDINAL))
             .from(a)
-            .join(w).on(w.GRAPH_NAME.eq(graph))
-                .and(w.SOURCE_NAME.eq(a.SOURCE_NAME))
-                .and(w.SOURCE_LINE.eq(a.PARENT_LINE))
-                .and(w.SOURCE_COLUMN.eq(a.PARENT_COLUMN))
-            .where(a.GRAPH_NAME.eq(graph)).and(directiveInScope(graph, w.DIRECTIVE_NAME))
+            .join(stagedDirectives()).on(at("w", w.SOURCE_NAME).eq(a.SOURCE_NAME))
+                .and(at("w", w.SOURCE_LINE).eq(a.PARENT_LINE))
+                .and(at("w", w.SOURCE_COLUMN).eq(a.PARENT_COLUMN))
+            .where(a.GRAPH_NAME.eq(graph))
             .asTable("ranked");
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ARGUMENT_NAME, t.ORDINAL, t.TYPE_SDL,
-                t.NAMED_TYPE, t.NON_NULL, t.ITEM_NON_NULL, t.LIST_DEPTH, t.DEFAULT_VALUE_SDL,
-                t.DESCRIPTION, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TOUCHED_AT,
-                t.SITE_GRAPH_REF, t.SITE_SOURCE_REF, t.SITE_LINE_REF, t.SITE_COLUMN_REF)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(w.DIRECTIVE_NAME),
-                    ranked.field(ARGUMENT_NAME), ranked.field(ORDINAL),
-                    ranked.field(a.TYPE_SDL), ranked.field(a.NAMED_TYPE), ranked.field(a.NON_NULL),
-                    ranked.field(a.ITEM_NON_NULL),
-                    ranked.field(a.LIST_DEPTH), ranked.field(a.DEFAULT_VALUE_SDL), ranked.field(a.DESCRIPTION),
-                    ranked.field(a.SOURCE_NAME), ranked.field(a.SOURCE_LINE),
-                    ranked.field(a.SOURCE_COLUMN), val(touchedAt, t.TOUCHED_AT),
-                    val(graph, t.SITE_GRAPH_REF), ranked.field(a.SOURCE_NAME),
-                    ranked.field(a.SOURCE_LINE), ranked.field(a.SOURCE_COLUMN))
-                .from(ranked).where(ranked.field(RANK).eq(1)))
-            .onDuplicateKeyUpdate()
-            .set(t.ORDINAL, excluded(t.ORDINAL))
-            .set(t.TYPE_SDL, excluded(t.TYPE_SDL))
-            .set(t.NAMED_TYPE, excluded(t.NAMED_TYPE))
-            .set(t.NON_NULL, excluded(t.NON_NULL))
-            .set(t.ITEM_NON_NULL, excluded(t.ITEM_NON_NULL))
-            .set(t.LIST_DEPTH, excluded(t.LIST_DEPTH))
-            .set(t.DEFAULT_VALUE_SDL, excluded(t.DEFAULT_VALUE_SDL))
-            .set(t.DESCRIPTION, excluded(t.DESCRIPTION))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .set(t.SITE_GRAPH_REF, excluded(t.SITE_GRAPH_REF))
-            .set(t.SITE_SOURCE_REF, excluded(t.SITE_SOURCE_REF))
-            .set(t.SITE_LINE_REF, excluded(t.SITE_LINE_REF))
-            .set(t.SITE_COLUMN_REF, excluded(t.SITE_COLUMN_REF))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(DIRECTIVE_NAME),
+                ranked.field(ARGUMENT_NAME), ranked.field(ORDINAL),
+                ranked.field(a.TYPE_SDL), ranked.field(a.NAMED_TYPE), ranked.field(a.NON_NULL),
+                ranked.field(a.ITEM_NON_NULL),
+                ranked.field(a.LIST_DEPTH), ranked.field(a.DEFAULT_VALUE_SDL), ranked.field(a.DESCRIPTION),
+                ranked.field(a.SOURCE_NAME), ranked.field(a.SOURCE_LINE),
+                ranked.field(a.SOURCE_COLUMN),
+                val(graph, t.SITE_GRAPH_REF), ranked.field(a.SOURCE_NAME),
+                ranked.field(a.SOURCE_LINE), ranked.field(a.SOURCE_COLUMN))
+            .from(ranked).where(ranked.field(RANK).eq(1));
     }
 
     /**
@@ -1135,13 +947,13 @@ public final class GraphQLAstCapture {
      * corpus naming a fourth operation is a corpus with a problem recorded elsewhere, not a reason
      * for every anchor in the graph to fail.
      */
-    private static void rootOperations(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static Select<?> rootOperations(String graph) {
         var o = GRAPHQL_AST_OPERATION_TYPE_DEFINITION_ENTRY;
         var d = GRAPHQL_AST_TYPE_DECLARATION_ENTRY;
         var s = STORE_SOURCE;
         var t = GRAPHQL_ROOT_OPERATION;
 
-        var spelled = dsl
+        var spelled = DSL
             .select(upper(o.OPERATION).as(OPERATION), o.TYPE_NAME.as(TYPE_NAME),
                 o.SOURCE_NAME.as(SITE_NAME), o.SOURCE_LINE.as(SITE_LINE),
                 o.SOURCE_COLUMN.as(SITE_COLUMN), inline(0).as(PRECEDENCE),
@@ -1154,7 +966,7 @@ public final class GraphQLAstCapture {
         // no position because no line spells the binding, and sorting after anything spelled. It
         // answers only in a graph whose documents write no schema definition.
         var sd = GRAPHQL_AST_SCHEMA_DEFINITION_ENTRY;
-        var byConvention = dsl
+        var byConvention = DSL
             .select(operationOf(d.NAME).as(OPERATION), d.NAME, castNull(t.SOURCE_NAME),
                 castNull(t.SOURCE_LINE), castNull(t.SOURCE_COLUMN), inline(1).as(PRECEDENCE),
                 s.MTIME.as(MTIME))
@@ -1167,7 +979,7 @@ public final class GraphQLAstCapture {
                 .and(sd.IS_EXTENSION.isFalse()));
 
         var candidates = spelled.unionAll(byConvention).asTable("candidates");
-        var ranked = dsl
+        var ranked = DSL
             .select(candidates.asterisk(),
                 rowNumber().over(partitionBy(candidates.field(OPERATION)).orderBy(
                     candidates.field(PRECEDENCE).asc(), candidates.field(MTIME).asc(),
@@ -1176,28 +988,11 @@ public final class GraphQLAstCapture {
             .from(candidates)
             .asTable("ranked");
 
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.OPERATION, t.TYPE_NAME, t.SOURCE_NAME, t.SOURCE_LINE,
-                t.SOURCE_COLUMN, t.TOUCHED_AT,
-                t.SITE_GRAPH_REF, t.SITE_SOURCE_REF, t.SITE_LINE_REF, t.SITE_COLUMN_REF)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(OPERATION), ranked.field(TYPE_NAME),
-                    ranked.field(SITE_NAME), ranked.field(SITE_LINE), ranked.field(SITE_COLUMN),
-                    val(touchedAt, t.TOUCHED_AT),
-                    val(graph, t.SITE_GRAPH_REF), ranked.field(SITE_NAME),
-                    ranked.field(SITE_LINE), ranked.field(SITE_COLUMN))
-                .from(ranked).where(ranked.field(RANK).eq(1)))
-            .onDuplicateKeyUpdate()
-            .set(t.TYPE_NAME, excluded(t.TYPE_NAME))
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .set(t.SITE_GRAPH_REF, excluded(t.SITE_GRAPH_REF))
-            .set(t.SITE_SOURCE_REF, excluded(t.SITE_SOURCE_REF))
-            .set(t.SITE_LINE_REF, excluded(t.SITE_LINE_REF))
-            .set(t.SITE_COLUMN_REF, excluded(t.SITE_COLUMN_REF))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(OPERATION), ranked.field(TYPE_NAME),
+                ranked.field(SITE_NAME), ranked.field(SITE_LINE), ranked.field(SITE_COLUMN),
+                val(graph, t.SITE_GRAPH_REF), ranked.field(SITE_NAME),
+                ranked.field(SITE_LINE), ranked.field(SITE_COLUMN))
+            .from(ranked).where(ranked.field(RANK).eq(1));
     }
 
 
@@ -1224,25 +1019,25 @@ public final class GraphQLAstCapture {
      * no type declaration and is ordered by its file's age instead, which is {@link
      * #rootOperations}'s rule; here that is the same ORDER BY rather than a second arm, the merge
      * ordinal being null for exactly those rows and the coordinate {@code $schema} never sharing a
-     * partition with one that has it.
+     * partition with one that has it. The declarations are read from their stage: a touched
+     * coordinate's type is touched too, a document naming the one naming the other.
      *
      * <p>No rank filter, where the declaration anchors take rank one. Two documents applying one
      * directive to one type are two applications and the corpus has both; which of two declarations
      * of a name survives is a different question, and it is settled before this reads.
      */
-    private static void directiveApplications(DSLContext dsl, String graph,
-                                              LocalDateTime touchedAt) {
+    private static Select<?> directiveApplications(String graph) {
         var a = GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
         var n = GRAPHQL_AST_ENTRY;
         var e = GRAPHQL_AST_ELEMENT_ENTRY;
         var m = GRAPHQL_TYPE_DECLARATION;
         var s = STORE_SOURCE;
         var t = GRAPHQL_DIRECTIVE_APPLICATION;
-        var candidates = dsl
+        var candidates = DSL
             .select(e.COORDINATE.as(COORDINATE), a.NAME.as(DIRECTIVE_NAME),
                 a.SOURCE_NAME.as(SITE_NAME), a.SOURCE_LINE.as(SITE_LINE),
                 a.SOURCE_COLUMN.as(SITE_COLUMN),
-                m.MERGE_ORDINAL.as(MERGE_ORDINAL),
+                at("m", m.MERGE_ORDINAL).as(MERGE_ORDINAL),
                 s.MTIME.as(MTIME))
             .from(a)
             // The application's own entry row, for the parent hop that names the site it was
@@ -1255,12 +1050,13 @@ public final class GraphQLAstCapture {
             // Outer, because the schema block reaches a declaration that is not a type and has no
             // merge ordinal to read. Its rows sort by the file's age below, and a null here is
             // what says so rather than a branch.
-            .leftJoin(m).on(m.GRAPH_NAME.eq(graph), m.SOURCE_NAME.eq(e.SOURCE_NAME),
-                m.SOURCE_LINE.eq(e.DECLARATION_LINE), m.SOURCE_COLUMN.eq(e.DECLARATION_COLUMN))
+            .leftJoin(stagedDeclarations()).on(at("m", m.SOURCE_NAME).eq(e.SOURCE_NAME),
+                at("m", m.SOURCE_LINE).eq(e.DECLARATION_LINE),
+                at("m", m.SOURCE_COLUMN).eq(e.DECLARATION_COLUMN))
             .join(s).on(s.SOURCE_NAME.eq(a.SOURCE_NAME))
             .where(a.GRAPH_NAME.eq(graph)).and(touched(graph, e.COORDINATE))
             .asTable("candidates");
-        var ranked = dsl
+        var ranked = DSL
             .select(candidates.asterisk(),
                 rowNumber().over(partitionBy(candidates.field(COORDINATE),
                         candidates.field(DIRECTIVE_NAME)).orderBy(
@@ -1270,67 +1066,56 @@ public final class GraphQLAstCapture {
                     .minus(inline(1)).as(ORDINAL))
             .from(candidates)
             .asTable("ranked");
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL,
-                t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TOUCHED_AT,
-                t.SITE_GRAPH_REF, t.SITE_SOURCE_REF, t.SITE_LINE_REF, t.SITE_COLUMN_REF)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), ranked.field(COORDINATE),
-                    ranked.field(DIRECTIVE_NAME), ranked.field(ORDINAL), ranked.field(SITE_NAME),
-                    ranked.field(SITE_LINE), ranked.field(SITE_COLUMN),
-                    val(touchedAt, t.TOUCHED_AT),
-                    val(graph, t.SITE_GRAPH_REF), ranked.field(SITE_NAME),
-                    ranked.field(SITE_LINE), ranked.field(SITE_COLUMN))
-                .from(ranked))
-            .onDuplicateKeyUpdate()
-            .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-            .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-            .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .set(t.SITE_GRAPH_REF, excluded(t.SITE_GRAPH_REF))
-            .set(t.SITE_SOURCE_REF, excluded(t.SITE_SOURCE_REF))
-            .set(t.SITE_LINE_REF, excluded(t.SITE_LINE_REF))
-            .set(t.SITE_COLUMN_REF, excluded(t.SITE_COLUMN_REF))
-            .execute();
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(COORDINATE),
+                ranked.field(DIRECTIVE_NAME), ranked.field(ORDINAL), ranked.field(SITE_NAME),
+                ranked.field(SITE_LINE), ranked.field(SITE_COLUMN),
+                val(graph, t.SITE_GRAPH_REF), ranked.field(SITE_NAME),
+                ranked.field(SITE_LINE), ranked.field(SITE_COLUMN))
+            .from(ranked);
     }
 
     /**
-     * The arguments an author passed to an application, joined to the application anchor by the
-     * position of the at sign they were written inside, which is the key that anchor already
-     * carries, so the ordinal a repeat took is read rather than counted a second time.
+     * The arguments an author passed to an application, joined to the application by the position
+     * of the at sign they were written inside, which is the key that anchor already carries, so the
+     * ordinal a repeat took is read rather than counted a second time.
      *
      * <p>One relation for the same reason the applications are one: the five this replaces
      * differed only in the site key they copied down from their parent.
      *
-     * <p>Nothing is ranked. An argument is named once inside one application, so the key is the
-     * application's plus the name; a document naming one twice is a schema problem, and the
-     * upsert keeps the later of the two rather than refusing the row.
+     * <p>Read off the applications' stage, which holds this reading's applications and no other: a
+     * directive replaced in place leaves the application it displaced in the relation until the
+     * prune, and an argument that matched it there would outlive its own directive.
+     *
+     * <p>An argument is named once inside one application, so the key is the application's plus the
+     * name; a document naming one twice is a schema problem, and the later of the two is kept rather
+     * than the row refused.
      */
-    private static void directiveApplicationArguments(DSLContext dsl, String graph,
-                                                      LocalDateTime touchedAt) {
+    private static Select<?> directiveApplicationArguments(String graph) {
         var g = GRAPHQL_AST_APPLIED_ARGUMENT_ENTRY;
+        var n = GRAPHQL_AST_ENTRY;
         var d = GRAPHQL_DIRECTIVE_APPLICATION;
         var t = GRAPHQL_DIRECTIVE_APPLICATION_ARG;
-        dsl.insertInto(t)
-            .columns(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL,
-                t.DIRECTIVE_ARGUMENT_NAME, t.VALUE_SDL, t.TOUCHED_AT)
-            .select(dsl
-                .select(val(graph, t.GRAPH_NAME), d.COORDINATE, d.DIRECTIVE_NAME, d.ORDINAL,
-                    g.NAME, g.VALUE_SDL, val(touchedAt, t.TOUCHED_AT))
-                .from(g)
-                // This reading's applications only. A directive replaced in place leaves the
-                // application it displaced sitting at the same at sign until the sweep runs, and
-                // an argument that matched it too would restamp it and outlive its own directive.
-                .join(d).on(d.GRAPH_NAME.eq(g.GRAPH_NAME))
-                    .and(d.TOUCHED_AT.eq(touchedAt))
-                    .and(d.SOURCE_NAME.eq(g.SOURCE_NAME))
-                    .and(d.SOURCE_LINE.eq(g.PARENT_LINE))
-                    .and(d.SOURCE_COLUMN.eq(g.PARENT_COLUMN))
-                .where(g.GRAPH_NAME.eq(graph)))
-            .onDuplicateKeyUpdate()
-            .set(t.VALUE_SDL, excluded(t.VALUE_SDL))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        var ranked = DSL
+            .select(at("d", d.COORDINATE), at("d", d.DIRECTIVE_NAME), at("d", d.ORDINAL), g.NAME,
+                g.VALUE_SDL,
+                rowNumber().over(partitionBy(at("d", d.COORDINATE), at("d", d.DIRECTIVE_NAME),
+                    at("d", d.ORDINAL), g.NAME).orderBy(g.SOURCE_LINE.desc(), g.SOURCE_COLUMN.desc()))
+                    .as(RANK))
+            .from(RuleText.staged(d).as("d"))
+            // Through the supertype, whose parent position its foreign key indexes: an applied
+            // argument's own relation carries the at sign's position in no key, so reached by it
+            // directly every staged application would scan every argument the graph holds.
+            .join(n).on(n.GRAPH_NAME.eq(graph))
+                .and(n.SOURCE_NAME.eq(at("d", d.SOURCE_NAME)))
+                .and(n.PARENT_LINE.eq(at("d", d.SOURCE_LINE)))
+                .and(n.PARENT_COLUMN.eq(at("d", d.SOURCE_COLUMN)))
+            .join(g).on(g.GRAPH_NAME.eq(n.GRAPH_NAME), g.SOURCE_NAME.eq(n.SOURCE_NAME),
+                g.SOURCE_LINE.eq(n.SOURCE_LINE), g.SOURCE_COLUMN.eq(n.SOURCE_COLUMN))
+            .asTable("ranked");
+        return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(d.COORDINATE),
+                ranked.field(d.DIRECTIVE_NAME), ranked.field(d.ORDINAL), ranked.field(g.NAME),
+                ranked.field(g.VALUE_SDL))
+            .from(ranked).where(ranked.field(RANK).eq(1));
     }
 
     /** The operation a conventionally-named type answers, as a case over the three names. */
@@ -1353,25 +1138,168 @@ public final class GraphQLAstCapture {
         "QUERY", "Query", "MUTATION", "Mutation", "SUBSCRIPTION", "Subscription");
 
     /**
-     * What the sweep deletes from, and the only thing that reads it. Listed rather than found by
-     * prefix, on the entry family's reasoning: an anchor filled above and not swept here would keep
-     * rows the corpus stopped declaring, and a list that has to be edited alongside is the cheapest
-     * way to make that visible.
-     *
-     * <p>The element relations last. What a coordinate's dependents do when it goes is the
-     * schema's to say, and the keys within this family cascade, so deleting a coordinate takes the
-     * rows that named it. The order is the scope's: the sweep reaches a type or a directive
-     * through its element row, so a type or directive this reading removed has to keep that row
-     * until every relation keyed by its name has been swept.
+     * Every anchor relation, in the order its stage is filled and merged: a relation after every one
+     * its keys name, and after every one whose stage its rule reads. Pruned in the reverse order,
+     * leaf to root. Listed rather than found by prefix: an anchor staged here and missing from the
+     * list would keep rows the corpus stopped declaring.
      */
-    private static final List<Table<?>> TABLES_TO_SWEEP = List.of(
-        GRAPHQL_TYPE_DECLARATION, GRAPHQL_TYPE, GRAPHQL_FIELD,
-        GRAPHQL_ENUM_VALUE, GRAPHQL_ARGUMENT, GRAPHQL_UNION_MEMBER,
-        GRAPHQL_IMPLEMENTS_INTERFACE, GRAPHQL_DIRECTIVE,
-        GRAPHQL_DIRECTIVE_LOCATION, GRAPHQL_DIRECTIVE_ARGUMENT, GRAPHQL_ROOT_OPERATION,
-        GRAPHQL_DIRECTIVE_APPLICATION, GRAPHQL_DIRECTIVE_APPLICATION_ARG,
-        GRAPHQL_ELEMENT, GRAPHQL_TYPE_ELEMENT, GRAPHQL_FIELD_ELEMENT, GRAPHQL_ENUM_VALUE_ELEMENT,
-        GRAPHQL_ARGUMENT_ELEMENT, GRAPHQL_DIRECTIVE_ELEMENT, GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT);
+    private static final List<Anchor> ANCHORS = List.of(
+        new Anchor(GRAPHQL_ELEMENT, List.of(GRAPHQL_ELEMENT.GRAPH_NAME, GRAPHQL_ELEMENT.COORDINATE),
+            List.of(GRAPHQL_ELEMENT.GRAPH_NAME, GRAPHQL_ELEMENT.COORDINATE, GRAPHQL_ELEMENT.ELEMENT_KIND),
+            GraphQLAstCapture::elements),
+        new Anchor(GRAPHQL_TYPE_ELEMENT, List.of(GRAPHQL_TYPE_ELEMENT.GRAPH_NAME, GRAPHQL_TYPE_ELEMENT.TYPE_NAME),
+            List.of(GRAPHQL_TYPE_ELEMENT.GRAPH_NAME, GRAPHQL_TYPE_ELEMENT.TYPE_NAME),
+            GraphQLAstCapture::typeElements),
+        new Anchor(GRAPHQL_FIELD_ELEMENT, List.of(GRAPHQL_FIELD_ELEMENT.GRAPH_NAME,
+                GRAPHQL_FIELD_ELEMENT.TYPE_NAME, GRAPHQL_FIELD_ELEMENT.FIELD_NAME),
+            List.of(GRAPHQL_FIELD_ELEMENT.GRAPH_NAME, GRAPHQL_FIELD_ELEMENT.TYPE_NAME,
+                GRAPHQL_FIELD_ELEMENT.FIELD_NAME),
+            GraphQLAstCapture::fieldElements),
+        new Anchor(GRAPHQL_ENUM_VALUE_ELEMENT, List.of(GRAPHQL_ENUM_VALUE_ELEMENT.GRAPH_NAME,
+                GRAPHQL_ENUM_VALUE_ELEMENT.TYPE_NAME, GRAPHQL_ENUM_VALUE_ELEMENT.VALUE_NAME),
+            List.of(GRAPHQL_ENUM_VALUE_ELEMENT.GRAPH_NAME, GRAPHQL_ENUM_VALUE_ELEMENT.TYPE_NAME,
+                GRAPHQL_ENUM_VALUE_ELEMENT.VALUE_NAME),
+            GraphQLAstCapture::enumValueElements),
+        new Anchor(GRAPHQL_ARGUMENT_ELEMENT, List.of(GRAPHQL_ARGUMENT_ELEMENT.GRAPH_NAME,
+                GRAPHQL_ARGUMENT_ELEMENT.TYPE_NAME, GRAPHQL_ARGUMENT_ELEMENT.FIELD_NAME,
+                GRAPHQL_ARGUMENT_ELEMENT.ARGUMENT_NAME),
+            List.of(GRAPHQL_ARGUMENT_ELEMENT.GRAPH_NAME, GRAPHQL_ARGUMENT_ELEMENT.TYPE_NAME,
+                GRAPHQL_ARGUMENT_ELEMENT.FIELD_NAME, GRAPHQL_ARGUMENT_ELEMENT.ARGUMENT_NAME),
+            GraphQLAstCapture::argumentElements),
+        new Anchor(GRAPHQL_DIRECTIVE_ELEMENT, List.of(GRAPHQL_DIRECTIVE_ELEMENT.GRAPH_NAME,
+                GRAPHQL_DIRECTIVE_ELEMENT.DIRECTIVE_NAME),
+            List.of(GRAPHQL_DIRECTIVE_ELEMENT.GRAPH_NAME, GRAPHQL_DIRECTIVE_ELEMENT.DIRECTIVE_NAME),
+            GraphQLAstCapture::directiveElements),
+        new Anchor(GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT, List.of(GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.GRAPH_NAME,
+                GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.DIRECTIVE_NAME, GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.ARGUMENT_NAME),
+            List.of(GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.GRAPH_NAME, GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.DIRECTIVE_NAME,
+                GRAPHQL_DIRECTIVE_ARGUMENT_ELEMENT.ARGUMENT_NAME),
+            GraphQLAstCapture::directiveArgumentElements),
+        new Anchor(GRAPHQL_TYPE_DECLARATION, List.of(GRAPHQL_TYPE_DECLARATION.GRAPH_NAME,
+                GRAPHQL_TYPE_DECLARATION.TYPE_NAME, GRAPHQL_TYPE_DECLARATION.SOURCE_NAME,
+                GRAPHQL_TYPE_DECLARATION.SOURCE_LINE, GRAPHQL_TYPE_DECLARATION.SOURCE_COLUMN),
+            List.of(GRAPHQL_TYPE_DECLARATION.GRAPH_NAME, GRAPHQL_TYPE_DECLARATION.TYPE_NAME,
+                GRAPHQL_TYPE_DECLARATION.SOURCE_NAME, GRAPHQL_TYPE_DECLARATION.SOURCE_LINE,
+                GRAPHQL_TYPE_DECLARATION.SOURCE_COLUMN, GRAPHQL_TYPE_DECLARATION.MERGE_ORDINAL,
+                GRAPHQL_TYPE_DECLARATION.IS_EXTENSION, GRAPHQL_TYPE_DECLARATION.KIND),
+            GraphQLAstCapture::typeDeclarations),
+        new Anchor(GRAPHQL_TYPE, List.of(GRAPHQL_TYPE.GRAPH_NAME, GRAPHQL_TYPE.TYPE_NAME),
+            List.of(GRAPHQL_TYPE.GRAPH_NAME, GRAPHQL_TYPE.TYPE_NAME, GRAPHQL_TYPE.KIND,
+                GRAPHQL_TYPE.DESCRIPTION),
+            GraphQLAstCapture::types),
+        new Anchor(GRAPHQL_FIELD, List.of(GRAPHQL_FIELD.GRAPH_NAME, GRAPHQL_FIELD.TYPE_NAME,
+                GRAPHQL_FIELD.FIELD_NAME),
+            List.of(GRAPHQL_FIELD.GRAPH_NAME, GRAPHQL_FIELD.TYPE_NAME, GRAPHQL_FIELD.FIELD_NAME,
+                GRAPHQL_FIELD.ORDINAL, GRAPHQL_FIELD.DECLARATION_LINE, GRAPHQL_FIELD.DECLARATION_COLUMN,
+                GRAPHQL_FIELD.TYPE_SDL, GRAPHQL_FIELD.NAMED_TYPE, GRAPHQL_FIELD.NON_NULL,
+                GRAPHQL_FIELD.ITEM_NON_NULL, GRAPHQL_FIELD.LIST_DEPTH, GRAPHQL_FIELD.DEFAULT_VALUE_SDL,
+                GRAPHQL_FIELD.DESCRIPTION, GRAPHQL_FIELD.SOURCE_NAME, GRAPHQL_FIELD.SOURCE_LINE,
+                GRAPHQL_FIELD.SOURCE_COLUMN,
+                GRAPHQL_FIELD.SITE_GRAPH_REF, GRAPHQL_FIELD.SITE_SOURCE_REF, GRAPHQL_FIELD.SITE_LINE_REF,
+                GRAPHQL_FIELD.SITE_COLUMN_REF,
+                GRAPHQL_FIELD.DECLARATION_GRAPH_REF, GRAPHQL_FIELD.DECLARATION_TYPE_REF,
+                GRAPHQL_FIELD.DECLARATION_SOURCE_REF, GRAPHQL_FIELD.DECLARATION_LINE_REF,
+                GRAPHQL_FIELD.DECLARATION_COLUMN_REF),
+            GraphQLAstCapture::fields),
+        new Anchor(GRAPHQL_ENUM_VALUE, List.of(GRAPHQL_ENUM_VALUE.GRAPH_NAME, GRAPHQL_ENUM_VALUE.TYPE_NAME,
+                GRAPHQL_ENUM_VALUE.VALUE_NAME),
+            List.of(GRAPHQL_ENUM_VALUE.GRAPH_NAME, GRAPHQL_ENUM_VALUE.TYPE_NAME, GRAPHQL_ENUM_VALUE.VALUE_NAME,
+                GRAPHQL_ENUM_VALUE.ORDINAL, GRAPHQL_ENUM_VALUE.DECLARATION_LINE,
+                GRAPHQL_ENUM_VALUE.DECLARATION_COLUMN, GRAPHQL_ENUM_VALUE.DESCRIPTION,
+                GRAPHQL_ENUM_VALUE.SOURCE_NAME, GRAPHQL_ENUM_VALUE.SOURCE_LINE, GRAPHQL_ENUM_VALUE.SOURCE_COLUMN,
+                GRAPHQL_ENUM_VALUE.SITE_GRAPH_REF, GRAPHQL_ENUM_VALUE.SITE_SOURCE_REF,
+                GRAPHQL_ENUM_VALUE.SITE_LINE_REF, GRAPHQL_ENUM_VALUE.SITE_COLUMN_REF,
+                GRAPHQL_ENUM_VALUE.DECLARATION_GRAPH_REF, GRAPHQL_ENUM_VALUE.DECLARATION_TYPE_REF,
+                GRAPHQL_ENUM_VALUE.DECLARATION_SOURCE_REF, GRAPHQL_ENUM_VALUE.DECLARATION_LINE_REF,
+                GRAPHQL_ENUM_VALUE.DECLARATION_COLUMN_REF),
+            GraphQLAstCapture::enumValues),
+        new Anchor(GRAPHQL_ARGUMENT, List.of(GRAPHQL_ARGUMENT.GRAPH_NAME, GRAPHQL_ARGUMENT.TYPE_NAME,
+                GRAPHQL_ARGUMENT.FIELD_NAME, GRAPHQL_ARGUMENT.ARGUMENT_NAME),
+            List.of(GRAPHQL_ARGUMENT.GRAPH_NAME, GRAPHQL_ARGUMENT.TYPE_NAME, GRAPHQL_ARGUMENT.FIELD_NAME,
+                GRAPHQL_ARGUMENT.ARGUMENT_NAME, GRAPHQL_ARGUMENT.ORDINAL, GRAPHQL_ARGUMENT.TYPE_SDL,
+                GRAPHQL_ARGUMENT.NAMED_TYPE, GRAPHQL_ARGUMENT.NON_NULL, GRAPHQL_ARGUMENT.ITEM_NON_NULL,
+                GRAPHQL_ARGUMENT.LIST_DEPTH, GRAPHQL_ARGUMENT.DEFAULT_VALUE_SDL, GRAPHQL_ARGUMENT.DESCRIPTION,
+                GRAPHQL_ARGUMENT.SOURCE_NAME, GRAPHQL_ARGUMENT.SOURCE_LINE, GRAPHQL_ARGUMENT.SOURCE_COLUMN,
+                GRAPHQL_ARGUMENT.SITE_GRAPH_REF, GRAPHQL_ARGUMENT.SITE_SOURCE_REF,
+                GRAPHQL_ARGUMENT.SITE_LINE_REF, GRAPHQL_ARGUMENT.SITE_COLUMN_REF),
+            GraphQLAstCapture::fieldArguments),
+        new Anchor(GRAPHQL_UNION_MEMBER, List.of(GRAPHQL_UNION_MEMBER.GRAPH_NAME, GRAPHQL_UNION_MEMBER.UNION_NAME,
+                GRAPHQL_UNION_MEMBER.MEMBER_TYPE_NAME),
+            List.of(GRAPHQL_UNION_MEMBER.GRAPH_NAME, GRAPHQL_UNION_MEMBER.UNION_NAME,
+                GRAPHQL_UNION_MEMBER.MEMBER_TYPE_NAME, GRAPHQL_UNION_MEMBER.POSITION,
+                GRAPHQL_UNION_MEMBER.DECLARATION_LINE, GRAPHQL_UNION_MEMBER.DECLARATION_COLUMN,
+                GRAPHQL_UNION_MEMBER.SOURCE_NAME, GRAPHQL_UNION_MEMBER.SOURCE_LINE,
+                GRAPHQL_UNION_MEMBER.SOURCE_COLUMN,
+                GRAPHQL_UNION_MEMBER.SITE_GRAPH_REF, GRAPHQL_UNION_MEMBER.SITE_SOURCE_REF,
+                GRAPHQL_UNION_MEMBER.SITE_LINE_REF, GRAPHQL_UNION_MEMBER.SITE_COLUMN_REF,
+                GRAPHQL_UNION_MEMBER.DECLARATION_GRAPH_REF, GRAPHQL_UNION_MEMBER.DECLARATION_TYPE_REF,
+                GRAPHQL_UNION_MEMBER.DECLARATION_SOURCE_REF, GRAPHQL_UNION_MEMBER.DECLARATION_LINE_REF,
+                GRAPHQL_UNION_MEMBER.DECLARATION_COLUMN_REF),
+            GraphQLAstCapture::unionMembers),
+        new Anchor(GRAPHQL_IMPLEMENTS_INTERFACE, List.of(GRAPHQL_IMPLEMENTS_INTERFACE.GRAPH_NAME,
+                GRAPHQL_IMPLEMENTS_INTERFACE.TYPE_NAME, GRAPHQL_IMPLEMENTS_INTERFACE.INTERFACE_NAME),
+            List.of(GRAPHQL_IMPLEMENTS_INTERFACE.GRAPH_NAME, GRAPHQL_IMPLEMENTS_INTERFACE.TYPE_NAME,
+                GRAPHQL_IMPLEMENTS_INTERFACE.INTERFACE_NAME, GRAPHQL_IMPLEMENTS_INTERFACE.POSITION,
+                GRAPHQL_IMPLEMENTS_INTERFACE.DECLARATION_LINE, GRAPHQL_IMPLEMENTS_INTERFACE.DECLARATION_COLUMN,
+                GRAPHQL_IMPLEMENTS_INTERFACE.SOURCE_NAME, GRAPHQL_IMPLEMENTS_INTERFACE.SOURCE_LINE,
+                GRAPHQL_IMPLEMENTS_INTERFACE.SOURCE_COLUMN,
+                GRAPHQL_IMPLEMENTS_INTERFACE.SITE_GRAPH_REF, GRAPHQL_IMPLEMENTS_INTERFACE.SITE_SOURCE_REF,
+                GRAPHQL_IMPLEMENTS_INTERFACE.SITE_LINE_REF, GRAPHQL_IMPLEMENTS_INTERFACE.SITE_COLUMN_REF,
+                GRAPHQL_IMPLEMENTS_INTERFACE.DECLARATION_GRAPH_REF, GRAPHQL_IMPLEMENTS_INTERFACE.DECLARATION_TYPE_REF,
+                GRAPHQL_IMPLEMENTS_INTERFACE.DECLARATION_SOURCE_REF,
+                GRAPHQL_IMPLEMENTS_INTERFACE.DECLARATION_LINE_REF,
+                GRAPHQL_IMPLEMENTS_INTERFACE.DECLARATION_COLUMN_REF),
+            GraphQLAstCapture::implementsInterfaces),
+        new Anchor(GRAPHQL_DIRECTIVE, List.of(GRAPHQL_DIRECTIVE.GRAPH_NAME, GRAPHQL_DIRECTIVE.DIRECTIVE_NAME),
+            List.of(GRAPHQL_DIRECTIVE.GRAPH_NAME, GRAPHQL_DIRECTIVE.DIRECTIVE_NAME, GRAPHQL_DIRECTIVE.REPEATABLE,
+                GRAPHQL_DIRECTIVE.DESCRIPTION, GRAPHQL_DIRECTIVE.SOURCE_NAME, GRAPHQL_DIRECTIVE.SOURCE_LINE,
+                GRAPHQL_DIRECTIVE.SOURCE_COLUMN,
+                GRAPHQL_DIRECTIVE.SITE_GRAPH_REF, GRAPHQL_DIRECTIVE.SITE_SOURCE_REF,
+                GRAPHQL_DIRECTIVE.SITE_LINE_REF, GRAPHQL_DIRECTIVE.SITE_COLUMN_REF),
+            GraphQLAstCapture::directives),
+        new Anchor(GRAPHQL_DIRECTIVE_LOCATION, List.of(GRAPHQL_DIRECTIVE_LOCATION.GRAPH_NAME,
+                GRAPHQL_DIRECTIVE_LOCATION.DIRECTIVE_NAME, GRAPHQL_DIRECTIVE_LOCATION.LOCATION),
+            List.of(GRAPHQL_DIRECTIVE_LOCATION.GRAPH_NAME, GRAPHQL_DIRECTIVE_LOCATION.DIRECTIVE_NAME,
+                GRAPHQL_DIRECTIVE_LOCATION.LOCATION),
+            GraphQLAstCapture::directiveLocations),
+        new Anchor(GRAPHQL_DIRECTIVE_ARGUMENT, List.of(GRAPHQL_DIRECTIVE_ARGUMENT.GRAPH_NAME,
+                GRAPHQL_DIRECTIVE_ARGUMENT.DIRECTIVE_NAME, GRAPHQL_DIRECTIVE_ARGUMENT.ARGUMENT_NAME),
+            List.of(GRAPHQL_DIRECTIVE_ARGUMENT.GRAPH_NAME, GRAPHQL_DIRECTIVE_ARGUMENT.DIRECTIVE_NAME,
+                GRAPHQL_DIRECTIVE_ARGUMENT.ARGUMENT_NAME, GRAPHQL_DIRECTIVE_ARGUMENT.ORDINAL,
+                GRAPHQL_DIRECTIVE_ARGUMENT.TYPE_SDL, GRAPHQL_DIRECTIVE_ARGUMENT.NAMED_TYPE,
+                GRAPHQL_DIRECTIVE_ARGUMENT.NON_NULL, GRAPHQL_DIRECTIVE_ARGUMENT.ITEM_NON_NULL,
+                GRAPHQL_DIRECTIVE_ARGUMENT.LIST_DEPTH, GRAPHQL_DIRECTIVE_ARGUMENT.DEFAULT_VALUE_SDL,
+                GRAPHQL_DIRECTIVE_ARGUMENT.DESCRIPTION, GRAPHQL_DIRECTIVE_ARGUMENT.SOURCE_NAME,
+                GRAPHQL_DIRECTIVE_ARGUMENT.SOURCE_LINE, GRAPHQL_DIRECTIVE_ARGUMENT.SOURCE_COLUMN,
+                GRAPHQL_DIRECTIVE_ARGUMENT.SITE_GRAPH_REF, GRAPHQL_DIRECTIVE_ARGUMENT.SITE_SOURCE_REF,
+                GRAPHQL_DIRECTIVE_ARGUMENT.SITE_LINE_REF, GRAPHQL_DIRECTIVE_ARGUMENT.SITE_COLUMN_REF),
+            GraphQLAstCapture::directiveArguments),
+        new Anchor(GRAPHQL_ROOT_OPERATION, List.of(GRAPHQL_ROOT_OPERATION.GRAPH_NAME,
+                GRAPHQL_ROOT_OPERATION.OPERATION),
+            List.of(GRAPHQL_ROOT_OPERATION.GRAPH_NAME, GRAPHQL_ROOT_OPERATION.OPERATION,
+                GRAPHQL_ROOT_OPERATION.TYPE_NAME, GRAPHQL_ROOT_OPERATION.SOURCE_NAME,
+                GRAPHQL_ROOT_OPERATION.SOURCE_LINE, GRAPHQL_ROOT_OPERATION.SOURCE_COLUMN,
+                GRAPHQL_ROOT_OPERATION.SITE_GRAPH_REF, GRAPHQL_ROOT_OPERATION.SITE_SOURCE_REF,
+                GRAPHQL_ROOT_OPERATION.SITE_LINE_REF, GRAPHQL_ROOT_OPERATION.SITE_COLUMN_REF),
+            GraphQLAstCapture::rootOperations),
+        new Anchor(GRAPHQL_DIRECTIVE_APPLICATION, List.of(GRAPHQL_DIRECTIVE_APPLICATION.GRAPH_NAME,
+                GRAPHQL_DIRECTIVE_APPLICATION.COORDINATE, GRAPHQL_DIRECTIVE_APPLICATION.DIRECTIVE_NAME,
+                GRAPHQL_DIRECTIVE_APPLICATION.ORDINAL),
+            List.of(GRAPHQL_DIRECTIVE_APPLICATION.GRAPH_NAME, GRAPHQL_DIRECTIVE_APPLICATION.COORDINATE,
+                GRAPHQL_DIRECTIVE_APPLICATION.DIRECTIVE_NAME, GRAPHQL_DIRECTIVE_APPLICATION.ORDINAL,
+                GRAPHQL_DIRECTIVE_APPLICATION.SOURCE_NAME, GRAPHQL_DIRECTIVE_APPLICATION.SOURCE_LINE,
+                GRAPHQL_DIRECTIVE_APPLICATION.SOURCE_COLUMN,
+                GRAPHQL_DIRECTIVE_APPLICATION.SITE_GRAPH_REF, GRAPHQL_DIRECTIVE_APPLICATION.SITE_SOURCE_REF,
+                GRAPHQL_DIRECTIVE_APPLICATION.SITE_LINE_REF, GRAPHQL_DIRECTIVE_APPLICATION.SITE_COLUMN_REF),
+            GraphQLAstCapture::directiveApplications),
+        new Anchor(GRAPHQL_DIRECTIVE_APPLICATION_ARG, List.of(GRAPHQL_DIRECTIVE_APPLICATION_ARG.GRAPH_NAME,
+                GRAPHQL_DIRECTIVE_APPLICATION_ARG.COORDINATE, GRAPHQL_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_NAME,
+                GRAPHQL_DIRECTIVE_APPLICATION_ARG.ORDINAL, GRAPHQL_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_ARGUMENT_NAME),
+            List.of(GRAPHQL_DIRECTIVE_APPLICATION_ARG.GRAPH_NAME, GRAPHQL_DIRECTIVE_APPLICATION_ARG.COORDINATE,
+                GRAPHQL_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_NAME, GRAPHQL_DIRECTIVE_APPLICATION_ARG.ORDINAL,
+                GRAPHQL_DIRECTIVE_APPLICATION_ARG.DIRECTIVE_ARGUMENT_NAME,
+                GRAPHQL_DIRECTIVE_APPLICATION_ARG.VALUE_SDL),
+            GraphQLAstCapture::directiveApplicationArguments));
 
     /**
      * Whether {@code coordinate} is one this reading touched. The element relations, the
@@ -1384,97 +1312,53 @@ public final class GraphQLAstCapture {
             .where(c.GRAPH_NAME.eq(graph)).and(c.COORDINATE.eq(coordinate)));
     }
 
-    /**
-     * Whether {@code typeName} names a type a touched coordinate sits in. A field's ordinal, an
-     * enum value's, an argument's and a union member's are numbered across every declaration of
-     * the type, so a touched coordinate re-derives everything its type holds. A document declaring
-     * {@code Film.title} declares {@code Film} too, base or extension, so the touched type
-     * coordinates are enough. Read through {@code graphql_type_element}, which holds the types the
-     * corpus declared before this reading until the sweep and the ones it declares now once the
-     * element writers have run.
-     */
-    private static Condition typeInScope(String graph, Field<String> typeName) {
-        var te = GRAPHQL_TYPE_ELEMENT.as("scope_type");
-        return exists(selectOne().from(te)
-            .where(te.GRAPH_NAME.eq(graph)).and(te.TYPE_NAME.eq(typeName))
-            .and(touched(graph, te.COORDINATE)));
+    /** Whether {@code name} is in this reading's scope as a {@code kind}, as {@link #scope} settled it. */
+    private static Condition inScope(String kind, Field<String> name) {
+        var s = RuleText.staged(SCOPE).as("scope");
+        return exists(selectOne().from(s)
+            .where(at("scope", SCOPE_KIND).eq(kind)).and(at("scope", SCOPE_NAME).eq(name)));
     }
 
-    /** The same for a directive, whose arguments are only ever declared beside it. */
-    private static Condition directiveInScope(String graph, Field<String> directiveName) {
-        var de = GRAPHQL_DIRECTIVE_ELEMENT.as("scope_directive");
-        return exists(selectOne().from(de)
-            .where(de.GRAPH_NAME.eq(graph)).and(de.DIRECTIVE_NAME.eq(directiveName))
-            .and(touched(graph, de.COORDINATE)));
+    private static Condition typeInScope(Field<String> typeName) {
+        return inScope(TYPE_SCOPE, typeName);
+    }
+
+    private static Condition directiveInScope(Field<String> directiveName) {
+        return inScope(DIRECTIVE_SCOPE, directiveName);
+    }
+
+    private static Condition interfaceInScope(Field<String> interfaceName) {
+        return inScope(INTERFACE_SCOPE, interfaceName);
     }
 
     /**
-     * Whether a type in scope implements {@code interfaceName}, as the entries say now or as the
-     * anchors said before. An implementor's position is numbered across the interface, so an interface any
-     * touched type names re-derives every implementor it has.
-     */
-    private static Condition interfaceInScope(String graph, Field<String> interfaceName) {
-        var e = GRAPHQL_AST_IMPLEMENTS_ENTRY.as("scope_implements_entry");
-        var a = GRAPHQL_IMPLEMENTS_INTERFACE.as("scope_implements");
-        return exists(selectOne().from(e)
-                .where(e.GRAPH_NAME.eq(graph)).and(e.INTERFACE_NAME.eq(interfaceName))
-                .and(typeInScope(graph, e.TYPE_NAME)))
-            .or(exists(selectOne().from(a)
-                .where(a.GRAPH_NAME.eq(graph)).and(a.INTERFACE_NAME.eq(interfaceName))
-                .and(typeInScope(graph, a.TYPE_NAME))));
-    }
-
-    /**
-     * The rows of {@code table} this reading's scope reaches, for a statement over the table
-     * itself: by its coordinate where it is keyed at one, by its type or union, by its directive,
-     * or, for the implementors, by the interfaces in scope. The root operations are two rows and
-     * re-derive whole.
+     * The rows of {@code table} this reading's scope reaches, which its stage restates and its prune
+     * deletes the rest of: by its coordinate where it is keyed at one, by its type or union, by its
+     * directive, or, for the implementors, by the interfaces in scope. The root operations are two
+     * rows and re-derive whole.
      */
     private static Condition scopeOf(Table<?> table, String graph) {
         if (table.equals(GRAPHQL_ROOT_OPERATION)) {
-            return org.jooq.impl.DSL.trueCondition();
+            return DSL.noCondition();
         }
         if (table.equals(GRAPHQL_IMPLEMENTS_INTERFACE)) {
-            return interfaceInScope(graph, column(table, "INTERFACE_NAME"));
+            return interfaceInScope(column(table, "INTERFACE_NAME"));
         }
         if (table.field("COORDINATE") != null) {
             return touched(graph, column(table, "COORDINATE"));
         }
         if (table.field("UNION_NAME") != null) {
-            return typeInScope(graph, column(table, "UNION_NAME"));
+            return typeInScope(column(table, "UNION_NAME"));
         }
         if (table.field("TYPE_NAME") != null) {
-            return typeInScope(graph, column(table, "TYPE_NAME"));
+            return typeInScope(column(table, "TYPE_NAME"));
         }
-        return directiveInScope(graph, column(table, "DIRECTIVE_NAME"));
+        return directiveInScope(column(table, "DIRECTIVE_NAME"));
     }
 
     /** {@code table}'s own column, qualified, so a correlated scope reads it and not its own. */
     @SuppressWarnings("unchecked")
     private static Field<String> column(Table<?> table, String name) {
         return (Field<String>) table.field(name);
-    }
-
-    /**
-     * Deletes this graph's anchor rows that this reading did not derive.
-     *
-     * <p>Scoped to the graph rather than to a file, which is what makes it an anchor's sweep: a
-     * coordinate survives while any document still declares it, so only a reading of the whole
-     * corpus can say one is gone.
-     *
-     * <p>Total, because every row carries an instant. That is what the {@code NOT NULL} on
-     * {@code touched_at} buys and the reason it is worth having: a nullable stamp would make this
-     * predicate skip the rows that carry none, so the one column deciding what survives would be
-     * the one column a writer could forget.
-     */
-    private static void sweep(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        var named = GRAPHQL_ELEMENT;
-        for (Table<?> table : TABLES_TO_SWEEP) {
-            dsl.deleteFrom(table)
-                .where(table.field(named.GRAPH_NAME).eq(graph))
-                .and(table.field(named.TOUCHED_AT).ne(touchedAt))
-                .and(scopeOf(table, graph))
-                .execute();
-        }
     }
 }

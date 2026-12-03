@@ -122,14 +122,14 @@ public final class GraphQLAssemblyCapture {
      * lists the tag and note rewrites edit; so the composition is handed a reduce of its own and the
      * merged registry stays the corpus as written.
      *
-     * <p>The instant is the caller's, on every gatherer's terms: the rows this writes carry it and
-     * the sweep tells this reading's rows from the last one's by it.
+     * <p>The instant is the caller's, on every gatherer's terms, though no row this writes carries
+     * it: the problems are staged and merged, a problem raised again as it was not written at all.
      */
     public static AssemblyReading capture(DSLContext dsl, GraphIdentity graph,
                                           GraphQLSourceCapture.CorpusReading reading,
                                           LocalDateTime readAt) {
         Progress.started(dsl, graph.name(), GATHERER);
-        var read = dsl.transactionResult(tx -> gather(tx.dsl(), graph, reading, readAt));
+        var read = dsl.transactionResult(tx -> gather(tx.dsl(), graph, reading));
         Progress.completed(dsl, graph.name(), GATHERER);
         return read;
     }
@@ -138,8 +138,7 @@ public final class GraphQLAssemblyCapture {
     private static final String GATHERER = "graphql-assembly";
 
     private static AssemblyReading gather(DSLContext dsl, GraphIdentity graph,
-                                          GraphQLSourceCapture.CorpusReading reading,
-                                          LocalDateTime readAt) {
+                                          GraphQLSourceCapture.CorpusReading reading) {
         var merged = merge(reading.documents());
         var composition = merge(reading.documents()).registry();
         var outcome = LoadingRewrites.apply(composition, reading.inputs(), link(dsl, graph.name()));
@@ -153,7 +152,7 @@ public final class GraphQLAssemblyCapture {
         var registryErrors = new ArrayList<SchemaError>(reading.refusals());
         registryErrors.addAll(merged.registryErrors());
         GraphQLSchemaProblems.writeAssembled(dsl, graph.name(), registryErrors,
-            Optional.ofNullable(refusal), assembly.errors(), readAt);
+            Optional.ofNullable(refusal), assembly.errors());
         var read = new SchemaLoader.PerSourceParse(merged.registry(), reading.failures(),
             registryErrors);
         return new AssemblyReading(read, outcome, assembly);

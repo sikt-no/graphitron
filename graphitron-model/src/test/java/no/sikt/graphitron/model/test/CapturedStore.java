@@ -836,13 +836,12 @@ public final class CapturedStore implements AutoCloseable {
     public static void writeSchemaProblems(DSLContext dsl, String graphName,
                                            SchemaLoader.PerSourceParse parse,
                                            SchemaAssembly assembly) {
-        var at = LocalDateTime.now();
-        // Two calls because the relation numbers and sweeps per stage, so each stage's writer
+        // Two calls because the relation numbers and restates per stage, so each stage's writer
         // stands alone; a fixture driving the walk plays both of them. No rewrite refusal: the
         // walk is handed a registry that is already whatever it was composed into.
-        GraphQLSchemaProblems.writeParsed(dsl, graphName, parse.failures(), at);
+        GraphQLSchemaProblems.writeParsed(dsl, graphName, parse.failures());
         GraphQLSchemaProblems.writeAssembled(dsl, graphName, parse.registryErrors(),
-            Optional.empty(), assembly.errors(), at);
+            Optional.empty(), assembly.errors());
     }
 
     /** The graph identity a fixture captured under, shared so readers can scope by it. */

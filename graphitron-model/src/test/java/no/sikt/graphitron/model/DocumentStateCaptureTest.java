@@ -10,6 +10,7 @@ import no.sikt.graphitron.model.diagnostics.SchemaParseException;
 import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.model.schema.input.SchemaRecipe;
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.RelationWrites;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,9 +23,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_TOUCHED_COORDINATE;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_ELEMENT;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,9 +45,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * list a gatherer walks, and leaving either out fails nowhere: the rows of the last good reading
  * simply stand, indefinitely, as though the author had never touched anything.
  *
- * <p>The instants are stated rather than taken from the clock. A sweep tells one reading's rows
- * from the last one's by them, so two readings a few microseconds apart is exactly the case where
- * a test would pass while proving nothing.
+ * <p>The instants are stated rather than taken from the clock. The touched coordinates tell one
+ * reading's from the last one's by them, so two readings a few microseconds apart is exactly the
+ * case where a test would pass while proving nothing.
  */
 class DocumentStateCaptureTest {
 
@@ -54,7 +60,7 @@ class DocumentStateCaptureTest {
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /**
-     * The case's own graphs, named for the lent one, so one case's sweeps and stated instants never
+     * The case's own graphs, named for the lent one, so one case's deletes and stated instants never
      * meet another graph's rows in the store it was lent.
      */
     private static String graph;
@@ -87,7 +93,6 @@ class DocumentStateCaptureTest {
 
             assertThat(positions(dsl, directory, "widget.graphqls"))
                 .as("the next reading transcribes the unchanged document").isPositive();
-            assertThat(instants(dsl, directory, "widget.graphqls")).containsExactly(SECOND);
         });
     }
 
@@ -208,6 +213,127 @@ class DocumentStateCaptureTest {
         });
     }
 
+    /** A widget whose last field carries an application with an argument, the edits below' subject. */
+    private static final String EDITED = """
+        type Widget {
+          id: ID!
+          name: String @deprecated(reason: "old")
+        }
+        """;
+
+    /**
+     * A document opened again whose positions and text say what they said, its bytes changed only
+     * by a comment after the last of them, writes no {@code graphql_} row: the entries and the
+     * anchors alike are staged and merged, and a row restated as it stands is not written. The
+     * document beside it is not opened at all.
+     */
+    @Test
+    @DisplayName("a document opened again unchanged writes no graphql_ row")
+    void anUnchangedDocumentWritesNothing() {
+        run(dsl -> {
+            Path directory = temporaryDirectory();
+            write(directory, "widget.graphqls", EDITED);
+            write(directory, "query.graphqls", QUERY);
+            read(dsl, directory, FIRST);
+            var widget = positions(dsl, directory, "widget.graphqls");
+            var writes = new RelationWrites("GRAPHQL_");
+
+            write(directory, "widget.graphqls", EDITED + "# a note after the last declaration\n");
+            read(writes.counting(dsl), directory, SECOND);
+
+            assertThat(rewritten(writes))
+                .as("rows the reading of a document whose positions and text stand wrote")
+                .isEmpty();
+            assertThat(positions(dsl, directory, "widget.graphqls"))
+                .as("and every one of them stands").isEqualTo(widget);
+            assertThat(touched(dsl))
+                .as("the document was opened, so the anchors' scope is its coordinates")
+                .contains("Widget", "Widget.name");
+        });
+    }
+
+    /**
+     * An edit in place writes the rows it changed and no other: a field's type is its entry and its
+     * anchor, and an applied argument's value is its entry, its value and the application's
+     * argument. The document not opened keeps its rows, written by no statement.
+     */
+    @Test
+    @DisplayName("an edit in place writes only the rows it changed, and a document not opened keeps its own")
+    void anEditInPlaceWritesOnlyItsRows() {
+        run(dsl -> {
+            Path directory = temporaryDirectory();
+            write(directory, "widget.graphqls", EDITED);
+            write(directory, "query.graphqls", QUERY);
+            read(dsl, directory, FIRST);
+            var query = positions(dsl, directory, "query.graphqls");
+            var writes = new RelationWrites("GRAPHQL_");
+
+            write(directory, "widget.graphqls", EDITED.replace("name: String", "name: Bigint"));
+            read(writes.counting(dsl), directory, SECOND);
+            assertThat(rewritten(writes))
+                .as("rows a field's type changed in place wrote")
+                .isEqualTo(Map.of("MERGE GRAPHQL_AST_FIELD_DEFINITION_ENTRY", 1L, "MERGE GRAPHQL_FIELD", 1L));
+            assertThat(dsl.select(GRAPHQL_FIELD.NAMED_TYPE).from(GRAPHQL_FIELD)
+                    .where(GRAPHQL_FIELD.GRAPH_NAME.eq(graph), GRAPHQL_FIELD.TYPE_NAME.eq("Widget"),
+                        GRAPHQL_FIELD.FIELD_NAME.eq("name"))
+                    .fetch(GRAPHQL_FIELD.NAMED_TYPE))
+                .as("and the anchor says what the document says now").containsExactly("Bigint");
+
+            write(directory, "widget.graphqls", EDITED.replace("name: String", "name: Bigint")
+                .replace("\"old\"", "\"new\""));
+            read(writes.counting(dsl), directory, THIRD);
+            assertThat(rewritten(writes))
+                .as("rows an applied argument's value changed in place wrote")
+                .isEqualTo(Map.of("MERGE GRAPHQL_AST_APPLIED_ARGUMENT_ENTRY", 1L,
+                    "MERGE GRAPHQL_AST_VALUE_ENTRY", 1L, "MERGE GRAPHQL_DIRECTIVE_APPLICATION_ARG", 1L));
+            assertThat(positions(dsl, directory, "query.graphqls"))
+                .as("the document not opened keeps its rows").isEqualTo(query);
+            assertThat(dsl.fetchCount(GRAPHQL_FIELD, GRAPHQL_FIELD.GRAPH_NAME.eq(graph)
+                    .and(GRAPHQL_FIELD.TYPE_NAME.eq("Query"))))
+                .as("and its anchors").isOne();
+        });
+    }
+
+    /**
+     * A field the author removed goes, and what was written at or under it goes with it: its entry,
+     * its application and the argument and value under that, its coordinate and every anchor keyed
+     * at it. Only deletes are written, the field beside it standing.
+     */
+    @Test
+    @DisplayName("a removed field goes with its dependents, and the reading only deletes")
+    void aRemovedFieldGoesWithItsDependents() {
+        run(dsl -> {
+            Path directory = temporaryDirectory();
+            write(directory, "widget.graphqls", EDITED);
+            write(directory, "query.graphqls", QUERY);
+            read(dsl, directory, FIRST);
+            var widget = positions(dsl, directory, "widget.graphqls");
+            var writes = new RelationWrites("GRAPHQL_");
+
+            write(directory, "widget.graphqls", EDITED.replace(
+                "  name: String @deprecated(reason: \"old\")\n", ""));
+            read(writes.counting(dsl), directory, SECOND);
+
+            assertThat(rewritten(writes))
+                .as("what the reading removing a field wrote: deletes alone")
+                .containsKey("DELETE GRAPHQL_AST_ENTRY")
+                .allSatisfy((statement, rows) -> assertThat(statement).startsWith("DELETE "));
+            assertThat(positions(dsl, directory, "widget.graphqls"))
+                .as("the field, its application, the argument and its value")
+                .isEqualTo(widget - 4);
+            assertThat(dsl.select(GRAPHQL_ELEMENT.COORDINATE).from(GRAPHQL_ELEMENT)
+                    .where(GRAPHQL_ELEMENT.GRAPH_NAME.eq(graph), GRAPHQL_ELEMENT.COORDINATE.startsWith("Widget"))
+                    .fetch(GRAPHQL_ELEMENT.COORDINATE))
+                .as("the coordinates the document still declares").containsExactlyInAnyOrder("Widget", "Widget.id");
+            assertThat(dsl.fetchCount(GRAPHQL_DIRECTIVE_APPLICATION, GRAPHQL_DIRECTIVE_APPLICATION.GRAPH_NAME.eq(graph)
+                    .and(GRAPHQL_DIRECTIVE_APPLICATION.COORDINATE.eq("Widget.name"))))
+                .as("and no application at the removed one").isZero();
+            assertThat(dsl.fetchCount(GRAPHQL_FIELD, GRAPHQL_FIELD.GRAPH_NAME.eq(graph)
+                    .and(GRAPHQL_FIELD.TYPE_NAME.eq("Widget"))))
+                .as("the field beside it stands").isOne();
+        });
+    }
+
     // ------------------------------------------------------------------------------- the reading
 
     /** A case's body against the class's store. */
@@ -256,6 +382,23 @@ class DocumentStateCaptureTest {
 
     // --------------------------------------------------------------------------- what it wrote
 
+    /**
+     * The rows a reading wrote into the {@code graphql_} relations, by statement and relation, its
+     * touched coordinates aside: those are the scope the reading re-derives, rewritten whenever a
+     * document is opened.
+     */
+    private static Map<String, Long> rewritten(RelationWrites writes) {
+        var taken = new java.util.TreeMap<>(writes.take());
+        taken.keySet().removeIf(statement -> statement.endsWith(" GRAPHQL_AST_TOUCHED_COORDINATE"));
+        return taken;
+    }
+
+    /** The coordinates the latest reading of the case's graph touched. */
+    private static List<String> touched(DSLContext dsl) {
+        var t = GRAPHQL_AST_TOUCHED_COORDINATE;
+        return dsl.select(t.COORDINATE).from(t).where(t.GRAPH_NAME.eq(graph)).fetch(t.COORDINATE);
+    }
+
     private static int positions(DSLContext dsl, Path directory, String file) {
         return positions(dsl, graph, directory, file);
     }
@@ -271,13 +414,6 @@ class DocumentStateCaptureTest {
             .where(STORE_GRAPH_SOURCE.SOURCE_NAME.eq(sourceName))
             .orderBy(STORE_GRAPH_SOURCE.GRAPH_NAME)
             .fetch(STORE_GRAPH_SOURCE.GRAPH_NAME);
-    }
-
-    private static List<LocalDateTime> instants(DSLContext dsl, Path directory, String file) {
-        return dsl.selectDistinct(GRAPHQL_AST_ENTRY.TOUCHED_AT).from(GRAPHQL_AST_ENTRY)
-            .where(GRAPHQL_AST_ENTRY.GRAPH_NAME.eq(graph))
-            .and(GRAPHQL_AST_ENTRY.SOURCE_NAME.eq(name(directory, file)))
-            .fetch(GRAPHQL_AST_ENTRY.TOUCHED_AT);
     }
 
     private static String name(Path directory, String file) {

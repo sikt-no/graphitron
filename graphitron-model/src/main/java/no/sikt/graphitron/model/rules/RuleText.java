@@ -389,7 +389,24 @@ public final class RuleText {
     public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns, String graph) {
         return mergeWithin(dsl, target, key, identity, columns,
-            "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and ", DSL.val(graph));
+            "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and ", "", DSL.val(graph));
+    }
+
+    /**
+     * {@link #merge(DSLContext, org.jooq.Table, List, List, List, String)} for the staged rows whose
+     * {@code round}, a column of the stage beside the target's, is {@code at}: a relation whose rows
+     * key into its own, or into a level merged with it, merged a round at a time, the outermost
+     * first. H2 checks a foreign key row by row, so a row inserted before the row it names is refused
+     * however the statement ends.
+     *
+     * @return the rows updated and inserted
+     */
+    public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
+                            List<? extends Field<?>> identity, List<? extends Field<?>> columns, String graph,
+                            Field<Integer> round, int at) {
+        return mergeWithin(dsl, target, key, identity, columns,
+            "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and ",
+            "s." + dsl.render(DSL.name(round.getName())) + " = {1} and ", DSL.val(graph), DSL.val(at));
     }
 
     /**
@@ -402,12 +419,12 @@ public final class RuleText {
      */
     public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns) {
-        return mergeWithin(dsl, target, key, identity, columns, "");
+        return mergeWithin(dsl, target, key, identity, columns, "", "");
     }
 
     private static int mergeWithin(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                                    List<? extends Field<?>> identity, List<? extends Field<?>> columns,
-                                   String within, org.jooq.QueryPart... bindings) {
+                                   String within, String rows, org.jooq.QueryPart... bindings) {
         String staged = dsl.render(DSL.name(STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT)));
         String table = dsl.render(target);
         String keyed = key.stream()
@@ -416,7 +433,7 @@ public final class RuleText {
         var rest = columns.stream().filter(c -> !identity.contains(c)).toList();
         String unchanged = keyed + rest.stream().map(c -> " and t." + dsl.render(DSL.name(c.getName()))
             + " is not distinct from s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining());
-        String changed = "(select s.* from " + staged + " s where not exists (select 1 from " + table
+        String changed = "(select s.* from " + staged + " s where " + rows + "not exists (select 1 from " + table
             + " t where " + within + unchanged + "))";
         String update = rest.isEmpty() ? "" : " when matched then update set "
             + rest.stream().map(c -> dsl.render(DSL.name(c.getName())) + " = s." + dsl.render(DSL.name(c.getName())))

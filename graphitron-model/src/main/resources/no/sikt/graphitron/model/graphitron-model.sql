@@ -455,7 +455,6 @@ CREATE TABLE graphql_element (
   graph_name VARCHAR NOT NULL,
   coordinate VARCHAR NOT NULL,
   element_kind VARCHAR NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   CHECK (element_kind IN ('NAMED_TYPE', 'FIELD', 'INPUT_FIELD', 'ENUM_VALUE', 'FIELD_ARGUMENT',
@@ -463,15 +462,13 @@ CREATE TABLE graphql_element (
 );
 COMMENT ON TABLE graphql_element IS 'A schema element exists in this graph: the supertype of the four element relations beside it, keyed by the schema coordinate the GraphQL specification spells for it. For example the input argument of Mutation.rentFilm is the row Mutation.rentFilm(input:), the field it sits on is Mutation.rentFilm, and the type declaring that field is Mutation.';
 COMMENT ON COLUMN graphql_element.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
-COMMENT ON COLUMN graphql_element.coordinate IS 'the coordinate itself, in the specification''s own grammar: Type for a named type, Type.field for a field of one, for an input field of one and for an enum value of one, and Type.field(argument:) for an argument of a field. Total by construction, which is what lets one column stand for a coordinate of any kind where the decomposed keys beside it cannot, the parts being different parts at each of the four. A relation naming a coordinate carries this column and a foreign key, and joins the subtype relation for the kind it cares about when it wants the parts. One coordinate here is ours rather than the specification''s: the schema block is $schema, which the grammar has no spelling for and which a relation keyed at a coordinate needs if the schema block is not to be the one site it cannot reach. A dollar sign is illegal in a GraphQL name, so it can never collide with a type an author declares';
+COMMENT ON COLUMN graphql_element.coordinate IS 'the coordinate itself, in the specification''s own grammar: Type for a named type, Type.field for a field of one, for an input field of one and for an enum value of one, and Type.field(argument:) for an argument of a field. Total by construction, which is what lets one column stand for a coordinate of any kind where the decomposed keys beside it cannot, the parts being different parts at each of the four. A relation naming a coordinate carries this column and a foreign key, and joins the subtype relation for the kind it cares about when it wants the parts. One coordinate here is ours rather than the specification''s: the schema block is $schema, which the grammar has no spelling for and which a relation keyed at a coordinate needs if the schema block is not to be the one site it cannot reach. A dollar sign is illegal in a GraphQL name, so it can never collide with a type an author declares; a coordinate is deleted when a reading of the corpus finds no document declaring it any longer, never when one file stops, since no one file''s reading can say it went away';
 COMMENT ON COLUMN graphql_element.element_kind IS 'which kind of schema element this row is, in the specification''s own vocabulary, and so which relation beside this one a reader joins to get the parts, FIELD and INPUT_FIELD sharing one. All seven of the specification''s kinds appear here, and SCHEMA beside them for the block the specification gives no coordinate: the two directive forms joined the other five when a relation needed to name a deprecated directive and found the coordinate unanchored, and the schema block joined them when directive applications collapsed onto the coordinate and it was the only site left out. Stored rather than read off the spelling because Type.field spells a field, an input field and an enum value alike, the three being told apart by the parent type''s kind and not by the text; deciding it at the write, where the walk already knows which it is, is what keeps every reader from asking that question again';
-COMMENT ON COLUMN graphql_element.touched_at IS 'when the reading that derived this row ran. The derivation finishes by deleting this graph''s rows carrying a different instant, which are the coordinates the corpus stopped declaring. Swept per graph rather than per file because a coordinate is declared by the corpus and no one file''s reading can say it went away. NOT NULL, which is what makes the sweep total: a row with no instant would be a row no reading claims and no sweep reaches, so the column that decides what survives cannot be the one column a writer may forget';
 
 CREATE TABLE graphql_type_element (
   graph_name VARCHAR NOT NULL,
   type_name  VARCHAR NOT NULL,
   coordinate VARCHAR GENERATED ALWAYS AS (type_name) NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   UNIQUE (graph_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -481,14 +478,12 @@ COMMENT ON TABLE graphql_type_element IS 'A type name exists in this graph: the 
 COMMENT ON COLUMN graphql_type_element.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphql_type_element.type_name IS 'the GraphQL type name as some declaration site spells it; the coordinate every other SDL fact hangs off';
 COMMENT ON COLUMN graphql_type_element.coordinate IS 'this row as graphql_element spells it, which for a type is the type name beside it; the join down from the supertype, so a reader that has a coordinate and wants its parts reads them here rather than splitting the spelling. Generated from type_name, so nothing writes it, and the foreign key on it is what makes a coordinate with no anchor impossible and what holds capture''s spelling of the supertype row to this one';
-COMMENT ON COLUMN graphql_type_element.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms. Swept per graph and after its children, a key-to-coordinate row being what a reader joins through and so outliving nothing that still points at it. NOT NULL on graphql_element''s reasoning: a sweep that skipped unstamped rows would not be a sweep';
 
 CREATE TABLE graphql_field_element (
   graph_name VARCHAR NOT NULL,
   type_name  VARCHAR NOT NULL,
   field_name VARCHAR NOT NULL,
   coordinate VARCHAR GENERATED ALWAYS AS (type_name || '.' || field_name) NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   UNIQUE (graph_name, coordinate),
   FOREIGN KEY (graph_name, type_name) REFERENCES graphql_type_element (graph_name, type_name) ON DELETE CASCADE,
@@ -499,7 +494,6 @@ COMMENT ON COLUMN graphql_field_element.graph_name IS 'the owning graph''s parti
 COMMENT ON COLUMN graphql_field_element.type_name IS 'the owning type, anchored by graphql_type_element';
 COMMENT ON COLUMN graphql_field_element.field_name IS 'the field name within the owning type';
 COMMENT ON COLUMN graphql_field_element.coordinate IS 'this row as graphql_element spells it, Type.field in the specification''s grammar; the join down from the supertype, on graphql_type_element.coordinate''s terms. Generated from the key columns beside it, so nothing writes it; the foreign key into the supertype is what holds capture''s spelling of the supertype row to this one';
-COMMENT ON COLUMN graphql_field_element.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms. Swept per graph and after its children, a key-to-coordinate row being what a reader joins through and so outliving nothing that still points at it. NOT NULL on graphql_element''s reasoning: a sweep that skipped unstamped rows would not be a sweep';
 
 CREATE TABLE graphql_argument_element (
   graph_name    VARCHAR NOT NULL,
@@ -507,7 +501,6 @@ CREATE TABLE graphql_argument_element (
   field_name    VARCHAR NOT NULL,
   argument_name VARCHAR NOT NULL,
   coordinate    VARCHAR GENERATED ALWAYS AS (type_name || '.' || field_name || '(' || argument_name || ':)') NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name, argument_name),
   UNIQUE (graph_name, coordinate),
   FOREIGN KEY (graph_name, type_name, field_name)
@@ -520,14 +513,12 @@ COMMENT ON COLUMN graphql_argument_element.type_name IS 'owning type of the fiel
 COMMENT ON COLUMN graphql_argument_element.field_name IS 'the field the argument sits on, anchored by graphql_field_element';
 COMMENT ON COLUMN graphql_argument_element.argument_name IS 'the argument name within the owning field';
 COMMENT ON COLUMN graphql_argument_element.coordinate IS 'this row as graphql_element spells it, Type.field(argument:) in the specification''s grammar, the trailing colon included because the specification writes it; the join down from the supertype, on graphql_type_element.coordinate''s terms. Generated from the key columns beside it, so nothing writes it; the foreign key into the supertype is what holds capture''s spelling of the supertype row to this one';
-COMMENT ON COLUMN graphql_argument_element.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms. Swept per graph and after its children, a key-to-coordinate row being what a reader joins through and so outliving nothing that still points at it. NOT NULL on graphql_element''s reasoning: a sweep that skipped unstamped rows would not be a sweep';
 
 CREATE TABLE graphql_enum_value_element (
   graph_name VARCHAR NOT NULL,
   type_name  VARCHAR NOT NULL,
   value_name VARCHAR NOT NULL,
   coordinate VARCHAR GENERATED ALWAYS AS (type_name || '.' || value_name) NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, value_name),
   UNIQUE (graph_name, coordinate),
   FOREIGN KEY (graph_name, type_name) REFERENCES graphql_type_element (graph_name, type_name) ON DELETE CASCADE,
@@ -538,13 +529,11 @@ COMMENT ON COLUMN graphql_enum_value_element.graph_name IS 'the owning graph''s 
 COMMENT ON COLUMN graphql_enum_value_element.type_name IS 'the owning ENUM type, anchored by graphql_type_element';
 COMMENT ON COLUMN graphql_enum_value_element.value_name IS 'the enum value name within the owning enum type';
 COMMENT ON COLUMN graphql_enum_value_element.coordinate IS 'this row as graphql_element spells it, Type.value, which is the spelling a field of the same name would take; the parent type''s kind is what tells the two apart, and graphql_element.element_kind carries that decision so no reader repeats it. The join down from the supertype, on graphql_type_element.coordinate''s terms. Generated from the key columns beside it, so nothing writes it; the foreign key into the supertype is what holds capture''s spelling of the supertype row to this one';
-COMMENT ON COLUMN graphql_enum_value_element.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms. Swept per graph and after its children, a key-to-coordinate row being what a reader joins through and so outliving nothing that still points at it. NOT NULL on graphql_element''s reasoning: a sweep that skipped unstamped rows would not be a sweep';
 
 CREATE TABLE graphql_directive_element (
   graph_name     VARCHAR NOT NULL,
   directive_name VARCHAR NOT NULL,
   coordinate     VARCHAR GENERATED ALWAYS AS ('@' || directive_name) NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, directive_name),
   UNIQUE (graph_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
@@ -554,14 +543,12 @@ COMMENT ON TABLE graphql_directive_element IS 'A directive coordinate exists in 
 COMMENT ON COLUMN graphql_directive_element.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphql_directive_element.directive_name IS 'the directive''s name without the at sign, which is the key a reader holding a directive arrives with. graphql_directive carries what the definition says about itself; this carries only the coordinate, for the reason graphql_type_element is separate from graphql_type';
 COMMENT ON COLUMN graphql_directive_element.coordinate IS 'the coordinate the specification spells for this directive, which is the at sign and the name. One row of graphql_element, and the foreign key says so: a directive is an element of the corpus in the same sense a type is, and this is the relation that decomposes its coordinate into the part a reader joins by. Generated from the key columns beside it, so nothing writes it; the foreign key into the supertype is what holds capture''s spelling of the supertype row to this one';
-COMMENT ON COLUMN graphql_directive_element.touched_at IS 'when the reading that produced this row ran. The reading finishes by deleting this graph''s rows carrying an older instant, which are the directives the corpus stopped declaring';
 
 CREATE TABLE graphql_directive_argument_element (
   graph_name     VARCHAR NOT NULL,
   directive_name VARCHAR NOT NULL,
   argument_name  VARCHAR NOT NULL,
   coordinate     VARCHAR GENERATED ALWAYS AS ('@' || directive_name || '(' || argument_name || ':)') NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, directive_name, argument_name),
   UNIQUE (graph_name, coordinate),
   FOREIGN KEY (graph_name, directive_name)
@@ -573,7 +560,6 @@ COMMENT ON COLUMN graphql_directive_argument_element.graph_name IS 'the owning g
 COMMENT ON COLUMN graphql_directive_argument_element.directive_name IS 'the directive the argument is declared on, keyed into graphql_directive_element, which is what makes an argument row unable to outlive the directive it belongs to';
 COMMENT ON COLUMN graphql_directive_argument_element.argument_name IS 'the argument''s own name, the second half of the key a reader holding a directive argument arrives with';
 COMMENT ON COLUMN graphql_directive_argument_element.coordinate IS 'the coordinate the specification spells for this argument, which is the directive''s coordinate with the argument name and a colon in parentheses. Unique on its own, the two keys being two spellings of one thing, which is what lets a reader holding the coordinate join back to the parts instead of taking the string apart by hand. Generated from the key columns beside it, so nothing writes it; the foreign key into the supertype is what holds capture''s spelling of the supertype row to this one';
-COMMENT ON COLUMN graphql_directive_argument_element.touched_at IS 'when the reading that produced this row ran, swept on the same terms as the directive above it';
 
 CREATE VIEW graphql_element_field
   (graph_name, coordinate, type_name, field_name, argument_name) AS
@@ -594,7 +580,6 @@ CREATE TABLE graphql_type (
   type_name     VARCHAR NOT NULL,
   kind          VARCHAR NOT NULL,
   description   VARCHAR,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name),
   FOREIGN KEY (graph_name, type_name) REFERENCES graphql_type_element (graph_name, type_name) ON DELETE CASCADE,
   -- Free, the primary key already implying it, and what lets a relation carrying a fact that is
@@ -607,12 +592,10 @@ COMMENT ON COLUMN graphql_type.graph_name IS 'the owning graph''s partition, anc
 COMMENT ON COLUMN graphql_type.type_name IS 'the type these attributes describe, anchored by graphql_type_element';
 COMMENT ON COLUMN graphql_type.kind IS 'the first declaration site''s form in merge order (the base definition''s, on a well-formed schema)';
 COMMENT ON COLUMN graphql_type.description IS 'SDL description string; net-new as a persisted fact (today read live off retained graphql-java objects). Extensions cannot carry descriptions, so this is the base definition''s when one exists';
-COMMENT ON COLUMN graphql_type.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 
 CREATE TABLE graphql_schema_problem (
   graph_name    VARCHAR NOT NULL,
   ordinal       INT     NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   stage         VARCHAR NOT NULL,
   error_class   VARCHAR NOT NULL,
   message       VARCHAR NOT NULL,
@@ -630,7 +613,6 @@ CREATE TABLE graphql_schema_problem (
 COMMENT ON TABLE graphql_schema_problem IS 'Reading this graph''s documents and making a schema of them produced this problem: one of the refusals the toolchain this graph is built with raised, whichever of the four stages raised it. For example a file that will not parse is one row naming that file, a second file declaring a type an earlier file already declares is another, and a second federation @link is a third.';
 COMMENT ON COLUMN graphql_schema_problem.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphql_schema_problem.ordinal IS 'this problem''s place in the order its stage raised them, numbered from zero there rather than across the four. Part of the key because a problem need not carry a position, so there is nothing else that tells two of them apart; numbered per stage so the stage that raised them is the only thing that has to have held them';
-COMMENT ON COLUMN graphql_schema_problem.touched_at IS 'when the reading that produced this row ran; the reading finishes by deleting this graph''s rows that still carry an older instant, which are the problems the corpus no longer has';
 COMMENT ON COLUMN graphql_schema_problem.stage IS 'which reading refused: PARSE judged one file alone, REGISTRY combined the files, REWRITE composed them with the loading rewrites the generator runs (the federation @link''s imports, the configured tags and notes), ASSEMBLY made a schema of the result. Rows are numbered within the stage and written in the order the stages ran. A column rather than four relations, all four being what happened when we tried to make a schema out of these documents';
 COMMENT ON COLUMN graphql_schema_problem.error_class IS 'the stage''s own name for the kind of problem, so a reader can group without parsing the sentence: graphql-java''s error class''s simple name at PARSE, REGISTRY and ASSEMBLY (or, where its schema validator refused, the validation error type, InvalidAppliedDirectiveArgument and the like), and the refusal variant''s name at REWRITE (DeclarationCollision, MultipleFederationLinks and the like). Both are bare names, and the stage says which namespace a row is in';
 COMMENT ON COLUMN graphql_schema_problem.message IS 'the refusing stage''s own sentence, kept verbatim: graphql-java''s at PARSE, REGISTRY and ASSEMBLY, graphitron''s fix-it prose at REWRITE, which is the sentence the build fails with. Rewording either here would make the store the second author of an error the build reports';
@@ -647,7 +629,6 @@ CREATE TABLE graphql_ast_entry (
   entry_kind    VARCHAR NOT NULL,
   parent_line   INT,
   parent_column INT,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, parent_line, parent_column)
@@ -673,7 +654,6 @@ COMMENT ON COLUMN graphql_ast_entry.entry_kind IS 'which entry relation holds th
 COMMENT ON COLUMN graphql_ast_entry.parent_line IS 'line of the entry this one was written inside, null at a root: a type declaration, a directive definition, the schema definition. This is where the entry relations'' tree lives, and it lives here rather than on the subtypes because three of them have a parent whose relation is not fixed and could reference nothing at all';
 COMMENT ON COLUMN graphql_ast_entry.parent_column IS 'column of the same, null with its sibling exactly at a root';
 COMMENT ON COLUMN graphql_ast_entry.source_ref IS 'a second copy of source_name, nullable, carrying the registry reference the key column cannot: one column cannot both refuse a delete and survive one. Deleting a registry row nulls this and deletes nothing, so a file that went away leaves this graph''s reading of it standing and flagged, and the owning graph reaps its own on its next refresh. Held here once for every entry, a subtype row being a position this row already names';
-COMMENT ON COLUMN graphql_ast_entry.touched_at IS 'when the reading that wrote this row ran, and the only instant the entry family keeps. Swept per file here alone, a document''s reading being what claims its positions: every subtype row is a position this row names and every subtype''s keys cascade, to this row and to the parent it was written inside, so deleting a position takes all that was written at or under it. A position whose kind changed is deleted before it is written again, which is what lets one instant stand for the subtypes too';
 
 CREATE TABLE graphql_ast_element_entry (
   graph_name    VARCHAR NOT NULL,
@@ -773,7 +753,6 @@ CREATE TABLE graphql_type_declaration (
   merge_ordinal INT     NOT NULL,
   is_extension  BOOLEAN NOT NULL,
   kind          VARCHAR NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name, type_name) REFERENCES graphql_type_element (graph_name, type_name) ON DELETE CASCADE,
   -- The entry this site was derived from, so a declaration the reading no longer finds takes this
@@ -799,7 +778,6 @@ COMMENT ON COLUMN graphql_type_declaration.source_column IS 'in the key because 
 COMMENT ON COLUMN graphql_type_declaration.merge_ordinal IS 'capture-assigned position in merge order: the base definition, then extensions in document order; on a base-less chain the first extension holds 0. Dense per type (a gate), and the order behind every element ordinal';
 COMMENT ON COLUMN graphql_type_declaration.is_extension IS 'FALSE exactly at merge_ordinal 0 on a well-formed schema; a base-less extension chain is an author error a detection reports, never a constraint';
 COMMENT ON COLUMN graphql_type_declaration.kind IS 'the declaration form written at this site; a mismatch against the type row''s kind is a detection';
-COMMENT ON COLUMN graphql_type_declaration.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 
 CREATE TABLE graphql_ast_directive_definition_entry (
   graph_name     VARCHAR NOT NULL,
@@ -1248,7 +1226,6 @@ CREATE TABLE graphql_field (
   source_name       VARCHAR NOT NULL,
   source_line       INT NOT NULL,
   source_column     INT NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   field_name_upper  VARCHAR GENERATED ALWAYS AS (UPPER(field_name)),
   site_graph_ref  VARCHAR,
   site_source_ref VARCHAR,
@@ -1303,16 +1280,15 @@ COMMENT ON COLUMN graphql_field.source_name IS 'every field row comes from an SD
 COMMENT ON COLUMN graphql_field.source_line IS 'source line, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_field.source_column IS 'source column, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_field.field_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against sql_column''s column_name_upper and jooq_name_upper where @field(name:) was omitted and the field name stands in as a column spelling. Generated, so nothing writes it and nothing can. A GraphQL field name is folded here for that crossing alone; nothing compares one to another case-insensitively';
-COMMENT ON COLUMN graphql_field.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 COMMENT ON COLUMN graphql_field.site_graph_ref IS 'the graph, copied beside graph_name so the reference to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
-COMMENT ON COLUMN graphql_field.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or sweeps';
+COMMENT ON COLUMN graphql_field.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or deletes';
 COMMENT ON COLUMN graphql_field.site_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
 COMMENT ON COLUMN graphql_field.site_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 COMMENT ON COLUMN graphql_field.declaration_graph_ref IS 'the graph, copied beside graph_name so the reference to the declaration site this row hangs off can be nulled without touching the key; NULL once that site is gone';
 COMMENT ON COLUMN graphql_field.declaration_type_ref IS 'the declaring type, a copy of type_name nulled with the reference';
 COMMENT ON COLUMN graphql_field.declaration_source_ref IS 'the file of the declaration site, a copy of source_name nulled with the reference';
 COMMENT ON COLUMN graphql_field.declaration_line_ref IS 'the line of the declaration site, a copy of declaration_line nulled with the reference';
-COMMENT ON COLUMN graphql_field.declaration_column_ref IS 'the column of the declaration site, a copy of declaration_column nulled with the reference. The site is a declaration entry, so a rewrite of its document deletes it; this row outlives that delete with its reference nulled, which is what keeps what hangs off it, and the next anchoring re-points or sweeps it';
+COMMENT ON COLUMN graphql_field.declaration_column_ref IS 'the column of the declaration site, a copy of declaration_column nulled with the reference. The site is a declaration entry, so a rewrite of its document deletes it; this row outlives that delete with its reference nulled, which is what keeps what hangs off it, and the next anchoring re-points or deletes it';
 
 CREATE TABLE graphql_argument (
   graph_name        VARCHAR NOT NULL,
@@ -1331,7 +1307,6 @@ CREATE TABLE graphql_argument (
   source_name       VARCHAR NOT NULL,
   source_line       INT NOT NULL,
   source_column     INT NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   argument_name_upper VARCHAR GENERATED ALWAYS AS (UPPER(argument_name)),
   site_graph_ref  VARCHAR,
   site_source_ref VARCHAR,
@@ -1371,9 +1346,8 @@ COMMENT ON COLUMN graphql_argument.source_name IS 'the SDL file the row was capt
 COMMENT ON COLUMN graphql_argument.source_line IS 'source line, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_argument.source_column IS 'source column, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_argument.argument_name_upper IS 'the upper-cased form of the column beside it, for the case-insensitive match against sql_column''s column_name_upper and jooq_name_upper where @field(name:) was omitted and the argument name stands in as a column spelling. Generated, so nothing writes it and nothing can. The argument-site counterpart of graphql_field.field_name_upper, folded for the same one crossing and for no other: nothing compares one argument name to another case-insensitively';
-COMMENT ON COLUMN graphql_argument.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 COMMENT ON COLUMN graphql_argument.site_graph_ref IS 'the graph, copied beside graph_name so the reference to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
-COMMENT ON COLUMN graphql_argument.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or sweeps';
+COMMENT ON COLUMN graphql_argument.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or deletes';
 COMMENT ON COLUMN graphql_argument.site_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
 COMMENT ON COLUMN graphql_argument.site_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 
@@ -1388,7 +1362,6 @@ CREATE TABLE graphql_enum_value (
   source_name         VARCHAR NOT NULL,
   source_line         INT,
   source_column       INT,
-  touched_at          TIMESTAMP NOT NULL,
   site_graph_ref  VARCHAR,
   site_source_ref VARCHAR,
   site_line_ref   INT,
@@ -1429,16 +1402,15 @@ COMMENT ON COLUMN graphql_enum_value.description IS 'SDL description string, whe
 COMMENT ON COLUMN graphql_enum_value.source_name IS 'NOT NULL for the same reason as on graphql_field: half of the site FK';
 COMMENT ON COLUMN graphql_enum_value.source_line IS 'source line, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_enum_value.source_column IS 'source column, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphql_enum_value.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 COMMENT ON COLUMN graphql_enum_value.site_graph_ref IS 'the graph, copied beside graph_name so the reference to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
-COMMENT ON COLUMN graphql_enum_value.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or sweeps';
+COMMENT ON COLUMN graphql_enum_value.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or deletes';
 COMMENT ON COLUMN graphql_enum_value.site_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
 COMMENT ON COLUMN graphql_enum_value.site_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 COMMENT ON COLUMN graphql_enum_value.declaration_graph_ref IS 'the graph, copied beside graph_name so the reference to the declaration site this row hangs off can be nulled without touching the key; NULL once that site is gone';
 COMMENT ON COLUMN graphql_enum_value.declaration_type_ref IS 'the declaring type, a copy of type_name nulled with the reference';
 COMMENT ON COLUMN graphql_enum_value.declaration_source_ref IS 'the file of the declaration site, a copy of source_name nulled with the reference';
 COMMENT ON COLUMN graphql_enum_value.declaration_line_ref IS 'the line of the declaration site, a copy of declaration_line nulled with the reference';
-COMMENT ON COLUMN graphql_enum_value.declaration_column_ref IS 'the column of the declaration site, a copy of declaration_column nulled with the reference. The site is a declaration entry, so a rewrite of its document deletes it; this row outlives that delete with its reference nulled, which is what keeps what hangs off it, and the next anchoring re-points or sweeps it';
+COMMENT ON COLUMN graphql_enum_value.declaration_column_ref IS 'the column of the declaration site, a copy of declaration_column nulled with the reference. The site is a declaration entry, so a rewrite of its document deletes it; this row outlives that delete with its reference nulled, which is what keeps what hangs off it, and the next anchoring re-points or deletes it';
 
 CREATE TABLE graphql_union_member (
   graph_name          VARCHAR NOT NULL,
@@ -1450,7 +1422,6 @@ CREATE TABLE graphql_union_member (
   source_name         VARCHAR NOT NULL,
   source_line         INT,
   source_column       INT,
-  touched_at          TIMESTAMP NOT NULL,
   site_graph_ref  VARCHAR,
   site_source_ref VARCHAR,
   site_line_ref   INT,
@@ -1490,7 +1461,6 @@ CREATE TABLE graphql_implements_interface (
   source_name         VARCHAR NOT NULL,
   source_line         INT,
   source_column       INT,
-  touched_at          TIMESTAMP NOT NULL,
   site_graph_ref  VARCHAR,
   site_source_ref VARCHAR,
   site_line_ref   INT,
@@ -1524,7 +1494,6 @@ COMMENT ON TABLE graphql_union_member IS 'A union names a member: one row per me
 COMMENT ON COLUMN graphql_union_member.union_name IS 'the union declaring the membership, which is also the declaration this row hangs off';
 COMMENT ON COLUMN graphql_union_member.member_type_name IS 'the type the union admits, author-spelled and unanchored: a union may name a type no document declares, which assembly refuses and this relation records';
 COMMENT ON COLUMN graphql_union_member.position IS 'source order within the union, numbered from zero. Inherited rather than intended, and it disagrees with graphql_implements_interface.position on the base; a mapping-constant fingerprint digests a list in this order, so rebasing is a change of its own.';
-COMMENT ON COLUMN graphql_union_member.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 COMMENT ON COLUMN graphql_union_member.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphql_union_member.declaration_line IS 'line of the declaration site that contributed this membership, as on graphql_field';
 COMMENT ON COLUMN graphql_union_member.declaration_column IS 'column of the same, the site key''s fourth part';
@@ -1532,19 +1501,18 @@ COMMENT ON COLUMN graphql_union_member.source_name IS 'the file the member or in
 COMMENT ON COLUMN graphql_union_member.source_line IS 'source line of that token, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_union_member.source_column IS 'source column of that token, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_union_member.site_graph_ref IS 'the graph, copied beside graph_name so the reference to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
-COMMENT ON COLUMN graphql_union_member.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or sweeps';
+COMMENT ON COLUMN graphql_union_member.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or deletes';
 COMMENT ON COLUMN graphql_union_member.site_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
 COMMENT ON COLUMN graphql_union_member.site_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 COMMENT ON COLUMN graphql_union_member.declaration_graph_ref IS 'the graph, copied beside graph_name so the reference to the declaration site this row hangs off can be nulled without touching the key; NULL once that site is gone';
 COMMENT ON COLUMN graphql_union_member.declaration_type_ref IS 'the declaring type, a copy of union_name nulled with the reference';
 COMMENT ON COLUMN graphql_union_member.declaration_source_ref IS 'the file of the declaration site, a copy of source_name nulled with the reference';
 COMMENT ON COLUMN graphql_union_member.declaration_line_ref IS 'the line of the declaration site, a copy of declaration_line nulled with the reference';
-COMMENT ON COLUMN graphql_union_member.declaration_column_ref IS 'the column of the declaration site, a copy of declaration_column nulled with the reference. The site is a declaration entry, so a rewrite of its document deletes it; this row outlives that delete with its reference nulled, which is what keeps what hangs off it, and the next anchoring re-points or sweeps it';
+COMMENT ON COLUMN graphql_union_member.declaration_column_ref IS 'the column of the declaration site, a copy of declaration_column nulled with the reference. The site is a declaration entry, so a rewrite of its document deletes it; this row outlives that delete with its reference nulled, which is what keeps what hangs off it, and the next anchoring re-points or deletes it';
 COMMENT ON TABLE graphql_implements_interface IS 'A type answers to an interface: one row per interface the type declares it implements. For example type Film implements Node & Named is two rows, (Film, Node) and (Film, Named).';
 COMMENT ON COLUMN graphql_implements_interface.type_name IS 'the implementing type, which is the declaration this row hangs off';
 COMMENT ON COLUMN graphql_implements_interface.interface_name IS 'the interface named in the implements clause, author-spelled and unanchored';
 COMMENT ON COLUMN graphql_implements_interface.position IS 'source order of this implementor among the interface''s implementors, numbered from one, which is what the merged relation counted and what a reader ordering them still expects. Not the interface''s position within this type''s implements clause: the split moved the key and left the numbering alone, renumbering being visible to a mapping-constant fingerprint. See graphql_union_member.position for why the two bases differ.';
-COMMENT ON COLUMN graphql_implements_interface.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 COMMENT ON COLUMN graphql_implements_interface.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphql_implements_interface.declaration_line IS 'line of the declaration site that contributed this membership, as on graphql_field';
 COMMENT ON COLUMN graphql_implements_interface.declaration_column IS 'column of the same, the site key''s fourth part';
@@ -1552,14 +1520,14 @@ COMMENT ON COLUMN graphql_implements_interface.source_name IS 'the file the memb
 COMMENT ON COLUMN graphql_implements_interface.source_line IS 'source line of that token, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_implements_interface.source_column IS 'source column of that token, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_implements_interface.site_graph_ref IS 'the graph, copied beside graph_name so the reference to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
-COMMENT ON COLUMN graphql_implements_interface.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or sweeps';
+COMMENT ON COLUMN graphql_implements_interface.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or deletes';
 COMMENT ON COLUMN graphql_implements_interface.site_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
 COMMENT ON COLUMN graphql_implements_interface.site_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 COMMENT ON COLUMN graphql_implements_interface.declaration_graph_ref IS 'the graph, copied beside graph_name so the reference to the declaration site this row hangs off can be nulled without touching the key; NULL once that site is gone';
 COMMENT ON COLUMN graphql_implements_interface.declaration_type_ref IS 'the declaring type, a copy of type_name nulled with the reference';
 COMMENT ON COLUMN graphql_implements_interface.declaration_source_ref IS 'the file of the declaration site, a copy of source_name nulled with the reference';
 COMMENT ON COLUMN graphql_implements_interface.declaration_line_ref IS 'the line of the declaration site, a copy of declaration_line nulled with the reference';
-COMMENT ON COLUMN graphql_implements_interface.declaration_column_ref IS 'the column of the declaration site, a copy of declaration_column nulled with the reference. The site is a declaration entry, so a rewrite of its document deletes it; this row outlives that delete with its reference nulled, which is what keeps what hangs off it, and the next anchoring re-points or sweeps it';
+COMMENT ON COLUMN graphql_implements_interface.declaration_column_ref IS 'the column of the declaration site, a copy of declaration_column nulled with the reference. The site is a declaration entry, so a rewrite of its document deletes it; this row outlives that delete with its reference nulled, which is what keeps what hangs off it, and the next anchoring re-points or deletes it';
 -- The container end of each arm, which is what a reader arriving with a container name probes by
 -- and what the graphql_poly_member view unions. One index apiece rather than one shared, the two
 -- containers being different columns of different relations.
@@ -1575,7 +1543,6 @@ CREATE TABLE graphql_root_operation (
   source_name   VARCHAR,
   source_line   INT,
   source_column INT,
-  touched_at    TIMESTAMP NOT NULL,
   site_graph_ref  VARCHAR,
   site_source_ref VARCHAR,
   site_line_ref   INT,
@@ -1598,9 +1565,8 @@ COMMENT ON COLUMN graphql_root_operation.type_name IS 'the object type serving i
 COMMENT ON COLUMN graphql_root_operation.source_name IS 'position of the binding inside the schema { } block; all three NULL exactly when the binding is the name-convention default no SDL line spells';
 COMMENT ON COLUMN graphql_root_operation.source_line IS 'line of the binding; NULL with the siblings when the binding is the name-convention default';
 COMMENT ON COLUMN graphql_root_operation.source_column IS 'column of the binding; NULL with the siblings when the binding is the name-convention default';
-COMMENT ON COLUMN graphql_root_operation.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 COMMENT ON COLUMN graphql_root_operation.site_graph_ref IS 'the graph, copied beside graph_name so the reference to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
-COMMENT ON COLUMN graphql_root_operation.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or sweeps';
+COMMENT ON COLUMN graphql_root_operation.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or deletes';
 COMMENT ON COLUMN graphql_root_operation.site_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
 COMMENT ON COLUMN graphql_root_operation.site_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 
@@ -1620,7 +1586,6 @@ CREATE TABLE graphql_directive (
   source_name    VARCHAR NOT NULL,
   source_line    INT NOT NULL,
   source_column  INT NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   site_graph_ref  VARCHAR,
   site_source_ref VARCHAR,
   site_line_ref   INT,
@@ -1645,9 +1610,8 @@ COMMENT ON COLUMN graphql_directive.description IS 'SDL description string, when
 COMMENT ON COLUMN graphql_directive.source_name IS 'the SDL file the row was captured from';
 COMMENT ON COLUMN graphql_directive.source_line IS 'source line, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_directive.source_column IS 'source column, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphql_directive.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 COMMENT ON COLUMN graphql_directive.site_graph_ref IS 'the graph, copied beside graph_name so the reference to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
-COMMENT ON COLUMN graphql_directive.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or sweeps';
+COMMENT ON COLUMN graphql_directive.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or deletes';
 COMMENT ON COLUMN graphql_directive.site_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
 COMMENT ON COLUMN graphql_directive.site_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 
@@ -1655,7 +1619,6 @@ CREATE TABLE graphql_directive_location (
   graph_name     VARCHAR NOT NULL,
   directive_name VARCHAR NOT NULL,
   location       VARCHAR NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, directive_name, location),
   FOREIGN KEY (graph_name, directive_name) REFERENCES graphql_directive (graph_name, directive_name) ON DELETE CASCADE
 );
@@ -1663,7 +1626,6 @@ COMMENT ON TABLE graphql_directive_location IS 'A directive definition names a p
 COMMENT ON COLUMN graphql_directive_location.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphql_directive_location.directive_name IS 'the applied or defined directive name, without the leading @';
 COMMENT ON COLUMN graphql_directive_location.location IS 'introspection location name, e.g. FIELD_DEFINITION, INPUT_FIELD_DEFINITION';
-COMMENT ON COLUMN graphql_directive_location.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 
 CREATE TABLE graphql_directive_argument (
   graph_name        VARCHAR NOT NULL,
@@ -1681,7 +1643,6 @@ CREATE TABLE graphql_directive_argument (
   source_name       VARCHAR NOT NULL,
   source_line       INT NOT NULL,
   source_column     INT NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   site_graph_ref  VARCHAR,
   site_source_ref VARCHAR,
   site_line_ref   INT,
@@ -1715,9 +1676,8 @@ COMMENT ON COLUMN graphql_directive_argument.description IS 'SDL description str
 COMMENT ON COLUMN graphql_directive_argument.source_name IS 'the SDL file the formal argument was declared in, which is its directive''s one definition''s file';
 COMMENT ON COLUMN graphql_directive_argument.source_line IS 'source line, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_directive_argument.source_column IS 'source column, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphql_directive_argument.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 COMMENT ON COLUMN graphql_directive_argument.site_graph_ref IS 'the graph, copied beside graph_name so the reference to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
-COMMENT ON COLUMN graphql_directive_argument.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or sweeps';
+COMMENT ON COLUMN graphql_directive_argument.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or deletes';
 COMMENT ON COLUMN graphql_directive_argument.site_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
 COMMENT ON COLUMN graphql_directive_argument.site_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 
@@ -1742,7 +1702,6 @@ CREATE TABLE graphql_directive_application (
   source_name    VARCHAR NOT NULL,
   source_line    INT     NOT NULL,
   source_column  INT     NOT NULL,
-  touched_at     TIMESTAMP NOT NULL,
   site_graph_ref  VARCHAR,
   site_source_ref VARCHAR,
   site_line_ref   INT,
@@ -1766,15 +1725,13 @@ COMMENT ON COLUMN graphql_directive_application.ordinal IS 'the repeat, numbered
 COMMENT ON COLUMN graphql_directive_application.source_name IS 'the file the application was written in, the first of the three columns naming the position of its at sign. NOT NULL because this relation''s one writer reads the entries, and every entry was written somewhere';
 COMMENT ON COLUMN graphql_directive_application.source_line IS 'source line, 1-based per the graphql-java convention';
 COMMENT ON COLUMN graphql_directive_application.source_column IS 'source column, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphql_directive_application.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total. The sweep is what collects an application an author deleted from a coordinate that still stands; a coordinate the author deleted takes its applications with it through the cascade above';
 COMMENT ON COLUMN graphql_directive_application.site_graph_ref IS 'the graph, copied beside graph_name so the reference to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
-COMMENT ON COLUMN graphql_directive_application.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or sweeps';
+COMMENT ON COLUMN graphql_directive_application.site_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose source went and that the next anchoring re-derives or deletes';
 COMMENT ON COLUMN graphql_directive_application.site_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
 COMMENT ON COLUMN graphql_directive_application.site_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 -- The position of the at sign, which is what GraphQLAstCapture.directiveApplicationArguments joins
 -- an argument entry to its application by. The position is no prefix of the key, so without this
--- every entry scans every application. touched_at stays out: it is a residual on the rows the
--- seek finds, not a dimension of it.
+-- every entry scans every application.
 CREATE INDEX graphql_directive_application_position_ix
   ON graphql_directive_application (graph_name, source_name, source_line, source_column);
 
@@ -1785,7 +1742,6 @@ CREATE TABLE graphql_directive_application_arg (
   ordinal                 INT     NOT NULL,
   directive_argument_name VARCHAR NOT NULL,
   value_sdl               VARCHAR NOT NULL,
-  touched_at              TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, directive_argument_name),
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal)
     REFERENCES graphql_directive_application (graph_name, coordinate, directive_name, ordinal)
@@ -1798,17 +1754,16 @@ COMMENT ON COLUMN graphql_directive_application_arg.directive_name IS 'the ownin
 COMMENT ON COLUMN graphql_directive_application_arg.ordinal IS 'the owning application''s ordinal, the fourth; with the three columns above, a reference into graphql_directive_application';
 COMMENT ON COLUMN graphql_directive_application_arg.directive_argument_name IS 'the definition''s formal argument this value binds, and the rest of the grain. An argument is named once inside one application, so nothing is ranked here; a document naming one twice is a schema problem and the upsert keeps the later of the two rather than refusing the row';
 COMMENT ON COLUMN graphql_directive_application_arg.value_sdl IS 'the value as written, rendered from the AST. The literal rather than a parse of it, so an application is legible without knowing what the directive means, and so a consumer that does know reads the same string the author typed';
-COMMENT ON COLUMN graphql_directive_application_arg.touched_at IS 'when the reading that derived this row ran, on graphql_element.touched_at''s terms: swept per graph, and NOT NULL so the sweep is total';
 
 CREATE VIEW graphql_poly_member (graph_name, container_kind, container_name, member_type_name,
     position, declared_on, declaration_line, declaration_column, source_name, source_line,
-    source_column, touched_at) AS
+    source_column) AS
   SELECT graph_name, 'UNION', union_name, member_type_name, position, union_name,
-         declaration_line, declaration_column, source_name, source_line, source_column, touched_at
+         declaration_line, declaration_column, source_name, source_line, source_column
   FROM graphql_union_member
   UNION ALL
   SELECT graph_name, 'INTERFACE', interface_name, type_name, position, type_name,
-         declaration_line, declaration_column, source_name, source_line, source_column, touched_at
+         declaration_line, declaration_column, source_name, source_line, source_column
   FROM graphql_implements_interface;
 COMMENT ON VIEW graphql_poly_member IS 'Union membership and interface implementation as one relation, for the readers that take either. Two relations hold the facts, because a union declares who it admits and a type declares which interfaces it answers to: the declaring end differs, and with it the key and every foreign key. What the two share is the shape a reader wants when it does not care which it has, a container and a member, and that is this view. declared_on is the declaring end, which the arms supply as the column that already is it rather than as a CHECK policing a copy: the union on one arm, the implementing type on the other.';
 -- COMMENT ON COLUMN graphql_poly_member.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
@@ -1822,7 +1777,6 @@ COMMENT ON VIEW graphql_poly_member IS 'Union membership and interface implement
 -- COMMENT ON COLUMN graphql_poly_member.source_name IS 'the file the member or interface token itself was written in; NOT NULL as on graphql_field';
 -- COMMENT ON COLUMN graphql_poly_member.source_line IS 'source line of that token, 1-based per the graphql-java convention';
 -- COMMENT ON COLUMN graphql_poly_member.source_column IS 'source column of that token, 1-based per the graphql-java convention';
--- COMMENT ON COLUMN graphql_poly_member.touched_at IS 'when the reading that derived the underlying row ran, carried through from the arm that holds it';
 
 -- ==== The decoded graphitron and federation inventory =============================
 -- A derivation over the transcription: every relation below is a function of the generic

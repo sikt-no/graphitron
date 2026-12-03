@@ -17,6 +17,7 @@ import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.CatalogInput;
 import no.sikt.graphitron.model.test.EntryFamilyFixture;
 import no.sikt.graphitron.model.test.TestRunContext;
+import no.sikt.graphitron.model.test.RelationWrites;
 import org.jooq.DSLContext;
 import org.jooq.Table;
 import org.junit.jupiter.api.DisplayName;
@@ -200,9 +201,39 @@ class GraphQLSchemaProblemsTest {
     }
 
     /**
-     * The sweep is per graph, so one graph being read says nothing about another's problems. Worth
-     * a case of its own because the sweep deletes by instant rather than by key: a delete that
-     * forgot its graph predicate would empty every sibling partition and no per-graph assertion
+     * A problem the corpus no longer raises is deleted and one it raises again as it was is not
+     * written: the reading stages its problems and merges them in. The problem fixed is the last of
+     * its stage, so the one left keeps its ordinal and so its row.
+     */
+    @Test
+    @DisplayName("a problem that goes is deleted, and one that stays is not written again")
+    void aProblemThatStaysIsNotRewritten(@TempDir Path tmp) {
+        write(tmp, "fixme.graphqls", "type Query { a: Missing b: Gone }\n");
+
+        withSeededStore(graph, dsl -> {
+            read(dsl, tmp);
+            var p = GRAPHQL_SCHEMA_PROBLEM;
+            var before = dsl.selectFrom(p).where(p.GRAPH_NAME.eq(graph)).orderBy(p.STAGE, p.ORDINAL).fetch();
+            assertThat(before).as("a problem for each missing type").hasSize(2);
+            var last = before.get(1);
+            String fixed = last.getMessage().contains("Gone") ? "Gone" : "Missing";
+
+            var writes = new RelationWrites("GRAPHQL_SCHEMA_PROBLEM");
+            write(tmp, "fixme.graphqls", "type Query { a: Missing b: Gone }\n".replace(": " + fixed, ": String"));
+            read(writes.counting(dsl), tmp);
+
+            assertThat(writes.take())
+                .as("what the reading fixing one of two problems wrote")
+                .isEqualTo(Map.of("DELETE GRAPHQL_SCHEMA_PROBLEM", 1L));
+            assertThat(dsl.selectFrom(p).where(p.GRAPH_NAME.eq(graph)).fetch())
+                .as("the problem that stays, as it was").containsExactly(before.get(0));
+        });
+    }
+
+    /**
+     * The prune is per graph, so one graph being read says nothing about another's problems. Worth
+     * a case of its own because the prune deletes what the stage lacks rather than by key: a delete
+     * that forgot its graph predicate would empty every sibling partition and no per-graph assertion
      * above would see it.
      */
     @Test

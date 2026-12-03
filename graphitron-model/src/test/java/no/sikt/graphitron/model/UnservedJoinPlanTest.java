@@ -65,15 +65,16 @@ class UnservedJoinPlanTest {
         "\"carrier_field_element\"", "\"carrier_field\"");
 
     @Test
-    @DisplayName("an argument entry seeks its application by the at sign's position")
+    @DisplayName("a staged application seeks its argument entries by the at sign's position")
     void argumentEntriesSeekTheirApplication(@TempDir Path directory) {
         withCapturedStore(directory, SDL, dsl -> {
-            var plans = plansOf(dsl, "merge into \"PUBLIC\".\"GRAPHQL_DIRECTIVE_APPLICATION_ARG\"");
+            var plans = plansOf(dsl, "insert into \"STAGE_GRAPHQL_DIRECTIVE_APPLICATION_ARG\"");
             assertThat(plans).hasSize(1);
             assertThat(plans.getFirst())
-                .as("the position is no prefix of the application's key, so without its own index "
-                    + "every argument entry scans every application")
-                .contains("GRAPHQL_DIRECTIVE_APPLICATION_POSITION_IX");
+                .as("the position is no prefix of an argument entry's key, so reached other than by "
+                    + "the supertype's parent index every application scans every argument entry")
+                .doesNotContain("PUBLIC.GRAPHQL_AST_ENTRY.tableScan")
+                .doesNotContain("PUBLIC.GRAPHQL_AST_APPLIED_ARGUMENT_ENTRY.tableScan");
         });
     }
 
@@ -128,7 +129,9 @@ class UnservedJoinPlanTest {
                         + "which no index serves and which scans the target per source row", target)
                     .contains("PRIMARY_KEY")
                     .doesNotContain("tableScan");
-                var on = plan.substring(plan.lastIndexOf("\nON "), plan.indexOf("WHEN MATCHED"));
+                int matched = plan.indexOf("WHEN MATCHED");
+                var on = plan.substring(plan.lastIndexOf("\nON "),
+                    matched < 0 ? plan.indexOf("WHEN NOT MATCHED") : matched);
                 assertThat(on).as("%s: the match condition", target).doesNotContain("COORDINATE");
             }
         });
@@ -150,7 +153,7 @@ class UnservedJoinPlanTest {
                 }
             })));
         var at = LocalDateTime.now();
-        GraphQLAstCapture.anchor(recording, GRAPH, at);
+        GraphQLAstCapture.anchor(recording, GRAPH);
         MacroExpansion.derive(recording, GRAPH, at);
         MacroExpansion.directives(recording, GRAPH, at);
         ArgMappingCandidates.derive(recording, GRAPH);

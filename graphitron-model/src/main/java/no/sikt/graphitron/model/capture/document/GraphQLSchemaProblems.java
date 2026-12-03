@@ -4,20 +4,16 @@ import graphql.language.SourceLocation;
 import no.sikt.graphitron.model.schema.SchemaError;
 import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.model.schema.input.LoadingRewrites;
-import no.sikt.graphitron.model.sink.BindBatch;
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
-import org.jooq.Rows;
+import org.jooq.Field;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.IntStream;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_SCHEMA_PROBLEM;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.val;
 
 /**
  * Records what went wrong when the documents were read and made into a schema, as the toolchain
@@ -36,8 +32,10 @@ import static org.jooq.impl.DSL.val;
  * whether it is sound is a count. It says nothing about anchors, which come from the entries and
  * stand whether or not the corpus builds.
  *
- * <p>Swept per graph. Whether a problem is raised depends on the whole document set, so an edit to
- * one file can retire a problem that names another, and no per-file scope could find it.
+ * <p>Staged per graph and stage. Whether a problem is raised depends on the whole document set, so
+ * an edit to one file can retire a problem that names another, and no per-file scope could find
+ * it: each writer stages every problem its stages raised, deletes its stages' rows the stage lacks,
+ * and merges the stage in, so a problem raised again as it was is not written at all.
  */
 public final class GraphQLSchemaProblems {
 
@@ -54,9 +52,9 @@ public final class GraphQLSchemaProblems {
     private static final String REWRITE_STAGE = "REWRITE";
 
     /**
-     * The stages the assembling gatherer owns, in the order they run, which is the scope its sweep
-     * clears. Named rather than read off {@link SchemaError.Stage}, which does not carry
-     * {@link #REWRITE_STAGE}: a stage missing here is one whose fixed refusal is never swept.
+     * The stages the assembling gatherer owns, in the order they run, which is the slice its prune
+     * reaches. Named rather than read off {@link SchemaError.Stage}, which does not carry
+     * {@link #REWRITE_STAGE}: a stage missing here is one whose fixed refusal is never deleted.
      */
     private static final List<String> ASSEMBLED_STAGES = List.of(
         SchemaError.Stage.REGISTRY.name(), REWRITE_STAGE, SchemaError.Stage.ASSEMBLY.name());
@@ -76,12 +74,10 @@ public final class GraphQLSchemaProblems {
      * syntax failure at all.
      */
     public static void writeParsed(DSLContext dsl, String graph,
-                                   List<SchemaLoader.SyntaxFailure> failures,
-                                   LocalDateTime touchedAt) {
+                                   List<SchemaLoader.SyntaxFailure> failures) {
         var seen = new ArrayList<Problem>();
         failures.forEach(failure -> seen.add(parseProblem(failure)));
-        write(dsl, graph, seen, touchedAt);
-        sweep(dsl, graph, List.of(PARSE_STAGE), touchedAt);
+        write(dsl, graph, seen, List.of(PARSE_STAGE));
     }
 
     /**
@@ -95,17 +91,24 @@ public final class GraphQLSchemaProblems {
      */
     public static void writeAssembled(DSLContext dsl, String graph, List<SchemaError> merged,
                                       Optional<LoadingRewrites.Refusal> rewrite,
-                                      List<SchemaError> assembled, LocalDateTime touchedAt) {
+                                      List<SchemaError> assembled) {
         var seen = new ArrayList<Problem>();
         merged.forEach(error -> seen.add(stageProblem(error)));
         rewrite.ifPresent(refusal -> seen.add(rewriteProblem(refusal)));
         assembled.forEach(error -> seen.add(stageProblem(error)));
-        write(dsl, graph, seen, touchedAt);
-        sweep(dsl, graph, ASSEMBLED_STAGES, touchedAt);
+        write(dsl, graph, seen, ASSEMBLED_STAGES);
     }
 
+    /** The relation's key, and its columns in the order a problem is staged. */
+    private static final List<Field<?>> KEY = List.of(GRAPHQL_SCHEMA_PROBLEM.GRAPH_NAME,
+        GRAPHQL_SCHEMA_PROBLEM.STAGE, GRAPHQL_SCHEMA_PROBLEM.ORDINAL);
+    private static final List<Field<?>> COLUMNS = List.of(GRAPHQL_SCHEMA_PROBLEM.GRAPH_NAME,
+        GRAPHQL_SCHEMA_PROBLEM.STAGE, GRAPHQL_SCHEMA_PROBLEM.ORDINAL, GRAPHQL_SCHEMA_PROBLEM.ERROR_CLASS,
+        GRAPHQL_SCHEMA_PROBLEM.MESSAGE, GRAPHQL_SCHEMA_PROBLEM.SOURCE_NAME, GRAPHQL_SCHEMA_PROBLEM.SOURCE_LINE,
+        GRAPHQL_SCHEMA_PROBLEM.SOURCE_COLUMN);
+
     /**
-     * One stage's worth, or several, numbered within each stage and swept within each stage.
+     * Makes {@code stages}' rows be {@code seen}, numbered within each stage.
      *
      * <p>Distinct because the same problem said twice is not two problems. One missing type
      * referenced five times raises five errors whose sentences are byte-identical, the message
@@ -115,62 +118,28 @@ public final class GraphQLSchemaProblems {
      *
      * <p>Grouped by stage before it is numbered, because the ordinal is per stage: a caller passing
      * two stages' problems gets each numbered from zero, and a caller passing one leaves the other
-     * alone. The sweep is scoped the same way, so a stage with nothing to say this reading clears
-     * only its own rows and a stage that never ran keeps none of anybody else's.
+     * alone. The prune is scoped to the stages the caller owns rather than to what it wrote, which
+     * is the difference that matters: a stage with nothing to say this reading has to clear last
+     * reading's rows, and a stage that wrote nothing appears nowhere in the rows. Naming the stages
+     * is also what keeps one writer from reclaiming another's, so the two faces can be called
+     * independently and in either order.
      */
-    private static void write(DSLContext dsl, String graph, List<Problem> seen,
-                              LocalDateTime touchedAt) {
+    private static void write(DSLContext dsl, String graph, List<Problem> seen, List<String> stages) {
         var t = GRAPHQL_SCHEMA_PROBLEM;
         var byStage = new LinkedHashMap<String, List<Problem>>();
         seen.stream().distinct().forEach(problem ->
             byStage.computeIfAbsent(problem.stage(), stage -> new ArrayList<>()).add(problem));
-
-        for (var stage : byStage.entrySet()) {
-            var problems = stage.getValue();
-            var rows = IntStream.range(0, problems.size()).boxed()
-                .collect(Rows.toRowList(
-                    i -> val(graph, t.GRAPH_NAME),
-                    i -> val(i, t.ORDINAL),
-                    i -> val(touchedAt, t.TOUCHED_AT),
-                    i -> val(problems.get(i).stage(), t.STAGE),
-                    i -> val(problems.get(i).errorClass(), t.ERROR_CLASS),
-                    i -> val(problems.get(i).message(), t.MESSAGE),
-                    i -> val(problems.get(i).sourceName(), t.SOURCE_NAME),
-                    i -> val(problems.get(i).line(), t.SOURCE_LINE),
-                    i -> val(problems.get(i).column(), t.SOURCE_COLUMN)));
-
-            BindBatch.execute(dsl, rows, markers ->
-                dsl.insertInto(t, t.GRAPH_NAME, t.ORDINAL, t.TOUCHED_AT, t.STAGE, t.ERROR_CLASS,
-                        t.MESSAGE, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN)
-                    .values(markers)
-                    .onDuplicateKeyUpdate()
-                    .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                    .set(t.STAGE, excluded(t.STAGE))
-                    .set(t.ERROR_CLASS, excluded(t.ERROR_CLASS))
-                    .set(t.MESSAGE, excluded(t.MESSAGE))
-                    .set(t.SOURCE_NAME, excluded(t.SOURCE_NAME))
-                    .set(t.SOURCE_LINE, excluded(t.SOURCE_LINE))
-                    .set(t.SOURCE_COLUMN, excluded(t.SOURCE_COLUMN)));
-        }
-    }
-
-    /**
-     * The stages' rows this reading did not write.
-     *
-     * <p>Scoped to the stages the caller owns rather than to what it wrote, which is the difference
-     * that matters: a stage with nothing to say this reading has to clear last reading's rows, and
-     * a stage that wrote nothing appears nowhere in the rows above. Naming the stages is also what
-     * keeps one writer from reclaiming another's, so the two faces can be called independently and
-     * in either order.
-     */
-    private static void sweep(DSLContext dsl, String graph, List<String> stages,
-                              LocalDateTime touchedAt) {
-        var t = GRAPHQL_SCHEMA_PROBLEM;
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph))
-            .and(t.STAGE.in(stages))
-            .and(t.TOUCHED_AT.ne(touchedAt))
-            .execute();
+        var rows = new ArrayList<Object[]>();
+        byStage.forEach((stage, problems) -> {
+            for (int i = 0; i < problems.size(); i++) {
+                var problem = problems.get(i);
+                rows.add(new Object[] {graph, stage, i, problem.errorClass(), problem.message(),
+                    problem.sourceName(), problem.line(), problem.column()});
+            }
+        });
+        RuleText.fill(dsl, t, KEY, COLUMNS, rows);
+        RuleText.prune(dsl, t, KEY, t.STAGE.in(stages), graph);
+        RuleText.merge(dsl, t, KEY, KEY, COLUMNS, graph);
     }
 
     /**

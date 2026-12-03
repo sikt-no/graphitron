@@ -16,6 +16,7 @@ import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
 import no.sikt.graphitron.model.test.AgreementCorpus;
 import no.sikt.graphitron.model.test.CapturedStore;
+import no.sikt.graphitron.model.test.RelationWrites;
 import org.assertj.core.api.ListAssert;
 import org.assertj.core.groups.Tuple;
 import org.jooq.DSLContext;
@@ -687,8 +688,8 @@ class GraphQLAnchorTest {
     }
 
     @Test
-    @DisplayName("reading the same corpus twice leaves the same rows, restamped")
-    void capturingTwiceRestampsRatherThanDuplicating(@TempDir Path directory) {
+    @DisplayName("reading the same corpus twice leaves the same rows, and the second writes none")
+    void capturingTwiceWritesNothingTheSecondTime(@TempDir Path directory) {
         withSeededStore(dsl -> {
             seedGraph(dsl, graph);
             var file = write(directory, "schema.graphqls", """
@@ -706,18 +707,18 @@ class GraphQLAnchorTest {
             read(dsl, first, file);
             var afterFirst = census(dsl);
 
-            // A second reading of an unchanged corpus, which is where a sweep predicate that is
-            // wrong on the second pass shows it: rows deleted, duplicated, or left carrying the
-            // older instant. The first pass cannot fail that way, having nothing to sweep.
-            var second = first.plusSeconds(1);
-            read(dsl, second, file);
+            // A second reading of an unchanged corpus, which is where a prune that is wrong on the
+            // second pass shows it: rows deleted, duplicated, or written again. The first pass
+            // cannot fail that way, having nothing to prune.
+            var writes = new RelationWrites("GRAPHQL_");
+            read(writes.counting(dsl), first.plusSeconds(1), file);
 
             assertThat(census(dsl))
                 .as("the same corpus derives the same rows however often it is read")
                 .isEqualTo(afterFirst);
-            assertThat(stamps(dsl, second))
-                .as("and every one of them belongs to the reading that just ran")
-                .isEqualTo(afterFirst.values().stream().mapToInt(Integer::intValue).sum());
+            assertThat(writes.take().keySet())
+                .as("relations the second reading wrote rows of, its touched coordinates aside")
+                .allMatch(written -> written.endsWith(" GRAPHQL_AST_TOUCHED_COORDINATE"));
         });
     }
 
@@ -729,16 +730,6 @@ class GraphQLAnchorTest {
                 table.field("GRAPH_NAME", String.class).eq(graph)));
         }
         return counts;
-    }
-
-    /** Rows across the anchors carrying one reading's instant. */
-    private int stamps(DSLContext dsl, LocalDateTime touchedAt) {
-        int total = 0;
-        for (Table<?> table : DERIVED) {
-            total += dsl.fetchCount(table, table.field("GRAPH_NAME", String.class).eq(graph)
-                .and(table.field("TOUCHED_AT", LocalDateTime.class).eq(touchedAt)));
-        }
-        return total;
     }
 
     /**
@@ -781,7 +772,7 @@ class GraphQLAnchorTest {
             .perSource()
             .forEach(document ->
                 GraphQLAstEntries.write(dsl, graph, document.sourceName(), document.registry(), touchedAt));
-        GraphQLAstCapture.anchor(dsl, graph, touchedAt);
+        GraphQLAstCapture.anchor(dsl, graph);
     }
 
     /** Sets a file's modification time, which is what the merge order sorts sources by. */

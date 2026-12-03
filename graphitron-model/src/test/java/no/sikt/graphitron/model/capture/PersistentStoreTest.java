@@ -206,14 +206,12 @@ class PersistentStoreTest {
                 // The coordinate anchor and the supertype row above it, which is the shallowest
                 // pair this store admits under the seeded graph row: the probe's subject is that the holder's write survives,
                 // so it writes the least that a coordinate needs and nothing else.
-                // Both rows carry the instant of the reading that wrote them, which every anchor a
-                // mark and sweep governs requires; a row with none would be a row no reading claims.
                 store.dsl().execute("INSERT INTO graphql_element "
-                    + "(graph_name, coordinate, element_kind, touched_at) "
-                    + "VALUES ('" + args[1] + "', 'HolderWritten', 'NAMED_TYPE', CURRENT_TIMESTAMP)");
+                    + "(graph_name, coordinate, element_kind) "
+                    + "VALUES ('" + args[1] + "', 'HolderWritten', 'NAMED_TYPE')");
                 store.dsl().execute("INSERT INTO graphql_type_element "
-                    + "(graph_name, type_name, touched_at) "
-                    + "VALUES ('" + args[1] + "', 'HolderWritten', CURRENT_TIMESTAMP)");
+                    + "(graph_name, type_name) "
+                    + "VALUES ('" + args[1] + "', 'HolderWritten')");
                 System.out.println("HELD");
                 System.out.flush();
                 int ignored = System.in.read();
@@ -615,9 +613,11 @@ class PersistentStoreTest {
      * fails against that swap, because it reads the file on both sides of the shutdown and requires
      * it to have actually shrunk.
      *
-     * <p>Recapturing is what makes the garbage to reclaim. Each capture clears the families it
-     * rewrites and writes them again, and H2 appends the new pages rather than overwriting the old,
-     * so a store captured into repeatedly carries every superseded copy until something drops them.
+     * <p>Recapturing is what makes the garbage to reclaim. A capture writes only the rows that
+     * changed, but every capture changes some, its progress and timing rows and the relations still
+     * marked by the reading's instant among them, and H2 appends the new pages rather than
+     * overwriting the old, so a store captured into repeatedly carries every superseded page until
+     * something drops them.
      *
      * <p>The assertion is on the reclamation rather than on growth across closes, which is the
      * shape this file grows in and not a shape a test can hold. An uncompacted store oscillates
@@ -628,10 +628,10 @@ class PersistentStoreTest {
      * runs, which is not a unit test. What is checkable at every close is that the close reclaims,
      * and a close that reclaims every time is what keeps the long curve flat.
      *
-     * <p>Halving is the bound because the reclaimable share follows the capture count rather than
-     * the graph: five captures leave roughly five copies of a live set of one, so the ratio sits
-     * near a fifth (measured 643,072 against 2,433,024) whatever the fixture holds. Enlarging the
-     * SDL above moves both sides together and does not eat the margin.
+     * <p>The bound is a tenth because what the test must refuse is a close that does not compact,
+     * which leaves the file as it was, and a capture that writes only what changed leaves less to
+     * reclaim than one that rewrote every row: five captures of this fixture compact to about half
+     * the file, where rewriting every row once left about a fifth.
      */
     @Test
     @DisplayName("the last handle's compaction reclaims what recapture left behind")
@@ -665,9 +665,9 @@ class PersistentStoreTest {
             .as("the file was measured after the shutdown").isPositive();
         assertThat(compaction.bytesAfter())
             .as("the file after the shutdown against before it (before=%d, after=%d): five captures"
-                + " of one small graph leave far more file than facts, and the compaction is what"
-                + " gives it back", compaction.bytesBefore(), compaction.bytesAfter())
-            .isLessThan(compaction.bytesBefore() / 2);
+                + " of one small graph leave more file than facts, and the compaction is what gives"
+                + " it back", compaction.bytesBefore(), compaction.bytesAfter())
+            .isLessThan(compaction.bytesBefore() * 9 / 10);
     }
 
     private static void captureInto(Path directory, Path scratch) {
