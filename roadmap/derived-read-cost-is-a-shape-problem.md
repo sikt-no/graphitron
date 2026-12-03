@@ -1487,18 +1487,6 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
   leaf, moved first and proved the mechanism:
   * **The occurrence family is staged** `open`. The per-depth writers, with their readers' mark
     filters, about 30 sites.
-  * **`code_graph_class` derives only when what it reads changed, claimed by C** `open`. Its skip
-    fires on `store_source.read_at`, which moves when an entry is opened or its stamp merely
-    verified, so a dev-loop capture re-derives every class of the graph (2,093 on
-    `scenarios/connection-classes`) though the staged code family wrote no row; `ClassExits` does the
-    same per entry. The code gatherer records, per entry and code relation, a version its prune or
-    merge moves (`addAbsent` included), a stored relation cascading from the entry, and
-    `code_graph_class_reading` records the set of claimed entries and versions it derived from,
-    compared by equality; `ClassExits` keys its skip on the same version. Two faults of the read_at
-    skip close with it, each pinned first by a fact document failing on trunk: a winning entry whose
-    claim is released cascades its rows away and the next entry declaring the name is never
-    promoted, and an entry newly claimed but read earlier by another graph is never seen. One
-    commit: the pins, the version, both skips.
   * **Rule files hold no CTE** `open`. Alf's ruling of 2026-12-02 in fact-model.adoc: a CTE is a
     query-time tool. A census of 315 rule files found 81 using `WITH`, 205 CTEs: 85 read by another
     CTE, 162 taking a parameter, 8 never read, 4 recursive, and 32 bodies repeated in other files. In
