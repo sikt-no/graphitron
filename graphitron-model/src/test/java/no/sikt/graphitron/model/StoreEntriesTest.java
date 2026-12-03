@@ -11,13 +11,13 @@ import no.sikt.graphitron.model.run.OutputCoordinates;
 import no.sikt.graphitron.model.run.SubjectConfig;
 import no.sikt.graphitron.model.schema.input.SchemaRecipe;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
+import no.sikt.graphitron.model.test.RelationWrites;
 import org.jooq.DSLContext;
 import org.jooq.Table;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE_ENTRY;
@@ -57,23 +58,23 @@ import static org.assertj.core.api.Assertions.tuple;
  * corpus, so no document can state another. So does the one case about a sibling graph, the
  * documents being checked one graph at a time.
  *
- * <p>The sweep is the half a writer gets wrong: an entry deleted from the build file produces no
+ * <p>The prune is the half a writer gets wrong: an entry deleted from the build file produces no
  * row to overwrite, so a store that only ever upserts keeps answering with the configuration of a
- * run that has exited.
+ * run that has exited. And an unchanged configuration is not gathered at all, so it writes nothing.
  */
 class StoreEntriesTest {
 
     private static final String GRAPH = "config";
     private static final String SIBLING = "sibling";
-    private static final LocalDateTime FIRST = LocalDateTime.of(2026, 1, 1, 12, 0);
-    private static final LocalDateTime SECOND = FIRST.plusMinutes(1);
+    /** A value no reading states, which is what makes a row no reading rewrote visible. */
+    private static final String TAMPERED = "TAMPERED";
 
     @Test
     @DisplayName("the recipe lands as the run held it")
     void transcribesTheRecipe() {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, everything(), classpath(), FIRST);
+            StoreEntries.write(dsl, GRAPH, everything(), classpath());
 
             assertThat(dsl.select(STORE_GRAPH_SCHEMA_INPUT.ORDINAL, STORE_GRAPH_SCHEMA_INPUT.KIND,
                     STORE_GRAPH_SCHEMA_INPUT.ENTRY_VALUE, STORE_GRAPH_SCHEMA_INPUT.TAG,
@@ -104,7 +105,7 @@ class StoreEntriesTest {
     void theRecipeSurvivesTheRoundTrip() {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, SubjectConfig.of(recipe()), List.of(), FIRST);
+            StoreEntries.write(dsl, GRAPH, SubjectConfig.of(recipe()), List.of());
 
             // The decode is the incumbent gatherer's and it reads what this writer wrote, so the
             // kind taxonomy is spelled in two places until the incumbent goes. This case is what
@@ -125,7 +126,7 @@ class StoreEntriesTest {
     void absenceIsAMissingRow() {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), List.of(), FIRST);
+            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), List.of());
 
             assertThat(census(dsl, GRAPH, HELD).values())
                 .as("no row anywhere; a synthesised value here is a fact that can disagree with "
@@ -139,11 +140,11 @@ class StoreEntriesTest {
     void sweepsADependencyTheRunNoLongerDeclares() {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, everything(), classpath(), FIRST);
+            StoreEntries.write(dsl, GRAPH, everything(), classpath());
 
             // The same build with its snapshot dependency taken out, which produces no incoming
             // row for an upsert to land on.
-            StoreEntries.write(dsl, GRAPH, everything(), classpath().subList(0, 2), SECOND);
+            StoreEntries.write(dsl, GRAPH, everything(), classpath().subList(0, 2));
 
             assertThat(dsl.select(STORE_GRAPH_DEPENDENCY.SOURCE_NAME)
                 .from(STORE_GRAPH_DEPENDENCY)
@@ -166,7 +167,7 @@ class StoreEntriesTest {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
             var t = STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
-            StoreEntries.write(dsl, GRAPH, everything(), classpath(), FIRST);
+            StoreEntries.write(dsl, GRAPH, everything(), classpath());
 
             assertThat(dsl.select(t.MAX_PAGE_SIZE).from(t).where(t.GRAPH_NAME.eq(GRAPH))
                 .fetch(t.MAX_PAGE_SIZE))
@@ -175,7 +176,7 @@ class StoreEntriesTest {
 
             // The same build with the parameter taken out, which produces no incoming row for an
             // upsert to land on.
-            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), classpath(), SECOND);
+            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), classpath());
 
             assertThat(dsl.fetchCount(t, t.GRAPH_NAME.eq(GRAPH)))
                 .as("a build with no maximum has no row")
@@ -188,7 +189,7 @@ class StoreEntriesTest {
     void transcribesTheClasspath() {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), classpath(), FIRST);
+            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), classpath());
 
             assertThat(dsl.select(STORE_GRAPH_DEPENDENCY.SOURCE_NAME, STORE_GRAPH_DEPENDENCY.KIND,
                     STORE_GRAPH_DEPENDENCY.ORIGIN, STORE_GRAPH_DEPENDENCY.COORDINATE)
@@ -209,7 +210,7 @@ class StoreEntriesTest {
     void transcribesTheModulesTheClasspathReads() {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), classpath(), FIRST);
+            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), classpath());
 
             assertThat(dsl.select(STORE_GRAPH_MODULE.COORDINATE, STORE_GRAPH_MODULE.BASE_DIRECTORY,
                     STORE_GRAPH_MODULE.CLASSES_DIRECTORY)
@@ -238,12 +239,12 @@ class StoreEntriesTest {
     void sweepsTheOrdinalsARecipeNoLongerReaches() {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, everything(), classpath(), FIRST);
+            StoreEntries.write(dsl, GRAPH, everything(), classpath());
 
             var shorter = new SchemaRecipe(Path.of("/build/pom.xml"),
                 List.of(SchemaRecipe.Binding.pattern("src/main/resources/**.graphqls")),
                 List.of(".graphqls"));
-            StoreEntries.write(dsl, GRAPH, SubjectConfig.of(shorter), List.of(), SECOND);
+            StoreEntries.write(dsl, GRAPH, SubjectConfig.of(shorter), List.of());
 
             assertThat(dsl.select(STORE_GRAPH_SCHEMA_INPUT.ORDINAL)
                 .from(STORE_GRAPH_SCHEMA_INPUT)
@@ -261,25 +262,73 @@ class StoreEntriesTest {
     }
 
     @Test
-    @DisplayName("reading the same recipe and classpath twice leaves the same rows, restamped")
-    void writingTwiceRestampsRatherThanDuplicating() {
+    @DisplayName("an unchanged configuration is not gathered again and writes no row")
+    void anUnchangedConfigurationWritesNothing() {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
-            StoreEntries.write(dsl, GRAPH, everything(), classpath(), FIRST);
-            var afterFirst = census(dsl, GRAPH, HELD);
+            var writes = new RelationWrites(FAMILY);
+            var counted = writes.counting(dsl);
+            assertThat(StoreEntries.write(counted, GRAPH, everything(), classpath()))
+                .as("a graph never captured is not what it was").isFalse();
+            assertThat(writes.take().keySet())
+                .as("the first reading merges a row into every relation the configuration fills, which "
+                    + "is what lets an empty count below mean something")
+                .containsExactlyInAnyOrderElementsOf(FAMILY.stream()
+                    .map(t -> "MERGE " + t.getName().toUpperCase(java.util.Locale.ROOT)).toList());
+            var afterFirst = census(dsl, GRAPH, FAMILY);
 
-            // A second reading of an unchanged configuration, which is where a sweep predicate
-            // that is wrong on the second pass shows it: rows deleted, duplicated, or left
-            // carrying the older instant. The first pass cannot fail that way, having nothing
-            // to sweep.
-            StoreEntries.write(dsl, GRAPH, everything(), classpath(), SECOND);
+            // A value no reading would state, so a reading that gathered at all would put it back.
+            var o = STORE_GRAPH_OUTPUT;
+            dsl.update(o).set(o.OUTPUT_PACKAGE, TAMPERED).where(o.GRAPH_NAME.eq(GRAPH)).execute();
 
-            assertThat(census(dsl, GRAPH, HELD))
-                .as("the same configuration transcribes to the same rows however often it is read")
-                .isEqualTo(afterFirst);
-            assertThat(stamps(dsl, SECOND))
-                .as("and every one of them belongs to the reading that just ran")
-                .isEqualTo(afterFirst.values().stream().mapToInt(Integer::intValue).sum());
+            assertThat(StoreEntries.write(counted, GRAPH, everything(), classpath()))
+                .as("the same configuration is what the graph was last captured with").isTrue();
+            assertThat(writes.take()).as("an unchanged configuration writes no row").isEmpty();
+            assertThat(census(dsl, GRAPH, FAMILY)).as("and keeps every one").isEqualTo(afterFirst);
+            assertThat(dsl.select(o.OUTPUT_PACKAGE).from(o).where(o.GRAPH_NAME.eq(GRAPH))
+                    .fetchOne(o.OUTPUT_PACKAGE))
+                .as("since it is not gathered at all").isEqualTo(TAMPERED);
+
+            // Without the stamp the same configuration is gathered, and the merge writes the one row
+            // that differs from what it states.
+            dsl.update(STORE_GRAPH).setNull(STORE_GRAPH.CONFIGURATION_STAMP)
+                .where(STORE_GRAPH.GRAPH_NAME.eq(GRAPH)).execute();
+            assertThat(StoreEntries.write(counted, GRAPH, everything(), classpath())).isFalse();
+            assertThat(writes.take())
+                .as("a gathered configuration writes only the rows that are not what it states")
+                .isEqualTo(Map.of("MERGE STORE_GRAPH_OUTPUT", 1L));
+            assertThat(census(dsl, GRAPH, FAMILY)).isEqualTo(afterFirst);
+        });
+    }
+
+    @Test
+    @DisplayName("one changed setting writes only its own row, and one taken out deletes only its own")
+    void aChangedSettingWritesOnlyItsRows() {
+        withSeededStore(dsl -> {
+            seedGraph(dsl, GRAPH);
+            var writes = new RelationWrites(FAMILY);
+            var counted = writes.counting(dsl);
+            StoreEntries.write(counted, GRAPH, everything(), classpath());
+            writes.take();
+
+            var everything = everything();
+            var retenanted = new SubjectConfig(everything.recipe(), everything.jooqPackage(),
+                everything.supergraph(), everything.output(), Optional.of("org_id"), everything.lint(),
+                everything.sessionState(), everything.maxAllowedPageSize(), everything.outbox());
+            assertThat(StoreEntries.write(counted, GRAPH, retenanted, classpath())).isFalse();
+            assertThat(writes.take())
+                .as("a changed tenant column updates its row and no other")
+                .isEqualTo(Map.of("MERGE STORE_GRAPH_TENANT_COLUMN", 1L));
+
+            var standalone = new SubjectConfig(everything.recipe(), everything.jooqPackage(),
+                Optional.empty(), everything.output(), Optional.of("org_id"), everything.lint(),
+                everything.sessionState(), everything.maxAllowedPageSize(), everything.outbox());
+            assertThat(StoreEntries.write(counted, GRAPH, standalone, classpath())).isFalse();
+            assertThat(writes.take())
+                .as("a supergraph the build stopped declaring deletes its row and writes no other")
+                .isEqualTo(Map.of("DELETE STORE_GRAPH_SUPERGRAPH", 1L));
+            assertThat(dsl.fetchCount(STORE_GRAPH_SUPERGRAPH, STORE_GRAPH_SUPERGRAPH.GRAPH_NAME.eq(GRAPH)))
+                .isZero();
         });
     }
 
@@ -289,11 +338,11 @@ class StoreEntriesTest {
         withSeededStore(dsl -> {
             seedGraph(dsl, GRAPH);
             seedGraph(dsl, SIBLING);
-            StoreEntries.write(dsl, SIBLING, everything(), classpath(), FIRST);
+            StoreEntries.write(dsl, SIBLING, everything(), classpath());
 
-            // A different graph, a different instant, and a subject declaring nothing: the sweep
-            // predicate that ignores the partition would empty the sibling here.
-            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), List.of(), SECOND);
+            // A different graph and a subject declaring nothing: a prune that ignores the partition
+            // would empty the sibling here.
+            StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), List.of());
 
             assertThat(census(dsl, SIBLING, FAMILY).values())
                 .as("a shared store holds several modules, and a module's reading speaks for one")
@@ -374,14 +423,4 @@ class StoreEntriesTest {
         return counts;
     }
 
-    /** Rows across this class's relations carrying one reading's instant. */
-    private static int stamps(DSLContext dsl, LocalDateTime touchedAt) {
-        int total = 0;
-        for (Table<?> table : HELD) {
-            total += dsl.fetchCount(table,
-                table.field(STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME).eq(GRAPH)
-                    .and(table.field(STORE_GRAPH_SCHEMA_INPUT.TOUCHED_AT).eq(touchedAt)));
-        }
-        return total;
-    }
 }

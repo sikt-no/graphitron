@@ -50,7 +50,7 @@ class StaleModuleTest {
             StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), List.of(
                 entry(current.classesDirectory(), current),
                 entry(edited.classesDirectory(), edited),
-                entry(Path.of("/repo/installed-1.0-SNAPSHOT.jar"), installed)), READ);
+                entry(Path.of("/repo/installed-1.0-SNAPSHOT.jar"), installed)));
 
             classes(dsl, current.classesDirectory(), LATER);
             sources(dsl, current, EARLIER);
@@ -91,7 +91,7 @@ class StaleModuleTest {
             seedGraph(dsl, GRAPH);
             var installed = module("installed");
             StoreEntries.write(dsl, GRAPH, SubjectConfig.none(), List.of(
-                entry(Path.of("/repo/installed-1.0-SNAPSHOT.jar"), installed)), READ);
+                entry(Path.of("/repo/installed-1.0-SNAPSHOT.jar"), installed)));
             var r = REJECTION_VALIDATION_ERROR;
             dsl.insertInto(r, r.GRAPH_NAME, r.ORDINAL, r.KIND, r.VARIANT, r.MESSAGE)
                 .values(GRAPH, 0, "AUTHOR_ERROR", "UnknownName", "service method could not be resolved")

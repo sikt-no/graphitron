@@ -855,7 +855,7 @@ class FactSchemaGateTest {
     /** The graph's recipe rows, in recipe order, rendered for comparison. */
     private static List<String> recipeRows(DSLContext dsl, String graphName) {
         var r = STORE_GRAPH_SCHEMA_INPUT;
-        return dsl.select(r.ORDINAL, r.KIND, r.ENTRY_VALUE, r.TAG, r.DESCRIPTION_NOTE, r.TOUCHED_AT)
+        return dsl.select(r.ORDINAL, r.KIND, r.ENTRY_VALUE, r.TAG, r.DESCRIPTION_NOTE)
             .from(r)
             .where(r.GRAPH_NAME.eq(graphName))
             .orderBy(r.ORDINAL)

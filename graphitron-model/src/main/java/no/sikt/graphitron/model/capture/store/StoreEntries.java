@@ -12,16 +12,17 @@ import no.sikt.graphitron.model.run.SubjectConfig;
 import no.sikt.graphitron.model.schema.input.SchemaRecipe;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
 import no.sikt.graphitron.model.read.SourceStamp;
-import no.sikt.graphitron.model.sink.BindBatch;
+import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
-import org.jooq.Rows;
+import org.jooq.Field;
 import org.jooq.Table;
 
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -43,8 +44,7 @@ import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_SUPPLIED;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SUPERGRAPH;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
-import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.val;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * Writes what the run was configured with, as configured. Sixteen relations and twelve methods,
@@ -62,12 +62,12 @@ import static org.jooq.impl.DSL.val;
  * re-expand them over the base directory without building the module; which files they actually
  * resolved to is the reading's business and lands in {@code store_graph_source}.
  *
- * <p>Mark and sweep, per graph. Every row carries the reading's instant and the reading ends by
- * deleting this graph's rows carrying a different one. Those are the parameters the author removed
- * from the build file, and an upsert cannot find them: there is no incoming row to match. The
- * relations are listed in writing order, parents first, and the sweep walks the list backwards,
+ * <p>Staged, per graph. A changed configuration stages every relation's rows, deletes the graph's
+ * rows the stage lacks, which are the parameters the author removed from the build file and which
+ * an upsert cannot find, and merges the stage in, a row written only where it changed. The
+ * relations are listed parents first; the prune walks the list backwards and the merge forwards,
  * which is what lets {@code store_graph_session_handle} hold a foreign key into the supplied row
- * beside it.
+ * beside it. An unchanged configuration is not staged at all.
  *
  * <p>The graph's own anchor row is not written here. Every relation below holds a foreign key into
  * {@code store_graph}, so the reading that mints it has to have run first; {@code ModelCapture}
@@ -95,28 +95,30 @@ public final class StoreEntries {
     /**
      * Makes {@code graph}'s configuration rows be exactly what {@code config} declares.
      *
-     * <p>The instant is the caller's, the thirteen relations having to agree on which reading is
-     * current, and the graph is a parameter rather than read off the configuration: a run that
-     * declared nothing at all still has rows to sweep and nothing left to say whose they were.
+     * <p>The graph is a parameter rather than read off the configuration: a run that declared
+     * nothing at all still has rows to prune and nothing left to say whose they were.
      *
      * <p>Vouched as the classpath and the catalog are: the graph's row keeps a stamp of what this
      * was last handed, written after the rows commit, so a capture stopped before it reads as
-     * changed next time.
+     * changed next time. A configuration whose stamp has not moved is not gathered at all, so an
+     * unchanged reading writes no row of these relations.
      *
      * @param classpath the compile classpath the build tool resolved for the run, which is
      *                  configuration the build declares rather than a corpus this reads
      * @return whether the configuration is what the graph was last captured with
      */
     public static boolean write(DSLContext dsl, String graph, SubjectConfig config,
-                                List<ClasspathEntry> classpath, LocalDateTime touchedAt) {
+                                List<ClasspathEntry> classpath) {
         String stamp = stampOf(config, classpath);
         boolean unchanged = stamp.equals(dsl.select(STORE_GRAPH.CONFIGURATION_STAMP).from(STORE_GRAPH)
             .where(STORE_GRAPH.GRAPH_NAME.eq(graph)).fetchOne(STORE_GRAPH.CONFIGURATION_STAMP));
         Progress.started(dsl, graph, GATHERER);
-        dsl.transaction(tx -> gather(tx.dsl(), graph, config, classpath, touchedAt));
+        if (!unchanged) {
+            dsl.transaction(tx -> gather(tx.dsl(), graph, config, classpath));
+            dsl.update(STORE_GRAPH).set(STORE_GRAPH.CONFIGURATION_STAMP, stamp)
+                .where(STORE_GRAPH.GRAPH_NAME.eq(graph)).execute();
+        }
         Progress.completed(dsl, graph, GATHERER);
-        dsl.update(STORE_GRAPH).set(STORE_GRAPH.CONFIGURATION_STAMP, stamp)
-            .where(STORE_GRAPH.GRAPH_NAME.eq(graph)).execute();
         return unchanged;
     }
 
@@ -137,55 +139,131 @@ public final class StoreEntries {
     /** This gatherer's row in {@code store_graph_progress}. */
     private static final String GATHERER = "store";
 
+    /**
+     * Stages every relation's rows, then prunes the graph's rows the stage lacks, leaf to root, and
+     * merges the stage in, root to leaf. Every level is filled, an absent parameter's with no row,
+     * so a stage table never carries a previous reading's rows into this one.
+     */
     private static void gather(DSLContext dsl, String graph, SubjectConfig config,
-                               List<ClasspathEntry> classpath, LocalDateTime touchedAt) {
+                               List<ClasspathEntry> classpath) {
+        var rows = new Staged(graph);
         config.recipe().ifPresent(recipe -> {
-            schemaInputs(dsl, graph, recipe, touchedAt);
-            schemaExtensions(dsl, graph, recipe, touchedAt);
+            schemaInputs(rows, recipe);
+            schemaExtensions(rows, recipe);
         });
-        config.supergraph().ifPresent(name -> supergraph(dsl, graph, name, touchedAt));
-        config.output().ifPresent(output -> output(dsl, graph, output, touchedAt));
-        config.tenantColumn().ifPresent(column -> tenantColumn(dsl, graph, column, touchedAt));
-        config.maxAllowedPageSize().ifPresent(max -> maxAllowedPageSize(dsl, graph, max, touchedAt));
-        lintExcludedTypes(dsl, graph, config.lint(), touchedAt);
-        lintDisabledRules(dsl, graph, config.lint(), touchedAt);
-        sessionState(dsl, graph, config.sessionState(), touchedAt);
-        outbox(dsl, graph, config.outbox(), touchedAt);
-        dependencies(dsl, graph, classpath, touchedAt);
-        modules(dsl, graph, classpath, touchedAt);
-        sweep(dsl, graph, touchedAt);
+        config.supergraph().ifPresent(name -> supergraph(rows, name));
+        config.output().ifPresent(output -> output(rows, output));
+        config.tenantColumn().ifPresent(column -> tenantColumn(rows, column));
+        config.maxAllowedPageSize().ifPresent(max -> maxAllowedPageSize(rows, max));
+        lintExcludedTypes(rows, config.lint());
+        lintDisabledRules(rows, config.lint());
+        sessionState(rows, config.sessionState());
+        outbox(rows, config.outbox());
+        dependencies(rows, classpath);
+        modules(rows, classpath);
+        for (Level level : LEVELS) {
+            RuleText.fill(dsl, level.target(), level.key(), level.columns(), rows.of(level));
+        }
+        for (Level level : LEVELS.reversed()) {
+            RuleText.prune(dsl, level.target(), level.key(), noCondition(), graph);
+        }
+        for (Level level : LEVELS) {
+            RuleText.merge(dsl, level.target(), level.key(), level.key(), level.columns(), graph);
+        }
     }
 
     /**
-     * What the sweep deletes from, and the only thing that reads it. Listed rather than found by
-     * prefix: {@code store_graph} and {@code store_graph_source} share the prefix and are not this
-     * gatherer's, and a relation added above and not here would keep its stale rows silently.
-     *
-     * <p>In writing order, the supplied row before the handle that references it. The sweep walks it
-     * backwards.
+     * One relation this gatherer writes, and the columns it stages, every column the relation has.
+     * Its identity is its key: no dependent's foreign key holds a column outside it.
      */
-    private static final List<Table<?>> TABLES_TO_SWEEP = List.of(
-        STORE_GRAPH_SCHEMA_INPUT, STORE_GRAPH_SCHEMA_EXTENSION, STORE_GRAPH_SUPERGRAPH,
-        STORE_GRAPH_OUTPUT, STORE_GRAPH_TENANT_COLUMN, STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE,
-        STORE_GRAPH_LINT_EXCLUDED_TYPE, STORE_GRAPH_LINT_DISABLED_RULE, STORE_GRAPH_SESSION_SUPPLIED,
-        STORE_GRAPH_SESSION_HANDLE,
-        STORE_GRAPH_OUTBOX, STORE_GRAPH_OUTBOX_ROLE, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY,
-        STORE_GRAPH_DEPENDENCY, STORE_GRAPH_MODULE, STORE_GRAPH_MODULE_ENTRY);
+    private record Level(Table<?> target, List<Field<?>> columns) {
+
+        Level(Table<?> target, Field<?>... columns) {
+            this(target, List.of(columns));
+        }
+
+        List<Field<?>> key() {
+            return List.copyOf(target.getPrimaryKey().getFields());
+        }
+    }
+
+    private static final Level SCHEMA_INPUT = new Level(STORE_GRAPH_SCHEMA_INPUT,
+        STORE_GRAPH_SCHEMA_INPUT.GRAPH_NAME, STORE_GRAPH_SCHEMA_INPUT.ORDINAL, STORE_GRAPH_SCHEMA_INPUT.KIND,
+        STORE_GRAPH_SCHEMA_INPUT.ENTRY_VALUE, STORE_GRAPH_SCHEMA_INPUT.TAG,
+        STORE_GRAPH_SCHEMA_INPUT.DESCRIPTION_NOTE);
+    private static final Level SCHEMA_EXTENSION = new Level(STORE_GRAPH_SCHEMA_EXTENSION,
+        STORE_GRAPH_SCHEMA_EXTENSION.GRAPH_NAME, STORE_GRAPH_SCHEMA_EXTENSION.ORDINAL,
+        STORE_GRAPH_SCHEMA_EXTENSION.EXTENSION);
+    private static final Level SUPERGRAPH = new Level(STORE_GRAPH_SUPERGRAPH,
+        STORE_GRAPH_SUPERGRAPH.GRAPH_NAME, STORE_GRAPH_SUPERGRAPH.SUPERGRAPH_NAME);
+    private static final Level OUTPUT = new Level(STORE_GRAPH_OUTPUT,
+        STORE_GRAPH_OUTPUT.GRAPH_NAME, STORE_GRAPH_OUTPUT.OUTPUT_PACKAGE, STORE_GRAPH_OUTPUT.JOOQ_PACKAGE,
+        STORE_GRAPH_OUTPUT.OUTPUT_DIRECTORY);
+    private static final Level TENANT_COLUMN = new Level(STORE_GRAPH_TENANT_COLUMN,
+        STORE_GRAPH_TENANT_COLUMN.GRAPH_NAME, STORE_GRAPH_TENANT_COLUMN.COLUMN_NAME);
+    private static final Level MAX_ALLOWED_PAGE_SIZE = new Level(STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE,
+        STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE.GRAPH_NAME, STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE.MAX_PAGE_SIZE);
+    private static final Level LINT_EXCLUDED_TYPE = new Level(STORE_GRAPH_LINT_EXCLUDED_TYPE,
+        STORE_GRAPH_LINT_EXCLUDED_TYPE.GRAPH_NAME, STORE_GRAPH_LINT_EXCLUDED_TYPE.ORDINAL,
+        STORE_GRAPH_LINT_EXCLUDED_TYPE.TYPE_PATTERN);
+    private static final Level LINT_DISABLED_RULE = new Level(STORE_GRAPH_LINT_DISABLED_RULE,
+        STORE_GRAPH_LINT_DISABLED_RULE.GRAPH_NAME, STORE_GRAPH_LINT_DISABLED_RULE.RULE_ID);
+    private static final Level SESSION_SUPPLIED = new Level(STORE_GRAPH_SESSION_SUPPLIED,
+        STORE_GRAPH_SESSION_SUPPLIED.GRAPH_NAME);
+    private static final Level SESSION_HANDLE = new Level(STORE_GRAPH_SESSION_HANDLE,
+        STORE_GRAPH_SESSION_HANDLE.GRAPH_NAME, STORE_GRAPH_SESSION_HANDLE.HANDLE_CLASS);
+    private static final Level OUTBOX = new Level(STORE_GRAPH_OUTBOX,
+        STORE_GRAPH_OUTBOX.GRAPH_NAME, STORE_GRAPH_OUTBOX.TABLE_NAME, STORE_GRAPH_OUTBOX.FUNCTION_NAME,
+        STORE_GRAPH_OUTBOX.PAYLOAD_MAPPING);
+    private static final Level OUTBOX_ROLE = new Level(STORE_GRAPH_OUTBOX_ROLE,
+        STORE_GRAPH_OUTBOX_ROLE.GRAPH_NAME, STORE_GRAPH_OUTBOX_ROLE.KIND, STORE_GRAPH_OUTBOX_ROLE.ROLE,
+        STORE_GRAPH_OUTBOX_ROLE.NAME);
+    private static final Level OUTBOX_PAYLOAD_ENTRY = new Level(STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY,
+        STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.GRAPH_NAME, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.POSITION,
+        STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.KEY_NAME, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY.BOUND_TO);
+    private static final Level DEPENDENCY = new Level(STORE_GRAPH_DEPENDENCY,
+        STORE_GRAPH_DEPENDENCY.GRAPH_NAME, STORE_GRAPH_DEPENDENCY.SOURCE_NAME, STORE_GRAPH_DEPENDENCY.KIND,
+        STORE_GRAPH_DEPENDENCY.ORIGIN, STORE_GRAPH_DEPENDENCY.COORDINATE, STORE_GRAPH_DEPENDENCY.POSITION);
+    private static final Level MODULE = new Level(STORE_GRAPH_MODULE,
+        STORE_GRAPH_MODULE.GRAPH_NAME, STORE_GRAPH_MODULE.COORDINATE, STORE_GRAPH_MODULE.BASE_DIRECTORY,
+        STORE_GRAPH_MODULE.CLASSES_DIRECTORY, STORE_GRAPH_MODULE.BUILD_DIRECTORY);
+    private static final Level MODULE_ENTRY = new Level(STORE_GRAPH_MODULE_ENTRY,
+        STORE_GRAPH_MODULE_ENTRY.GRAPH_NAME, STORE_GRAPH_MODULE_ENTRY.SOURCE_NAME,
+        STORE_GRAPH_MODULE_ENTRY.COORDINATE);
 
     /**
-     * Deletes this graph's rows that this reading did not touch, which are the parameters the run
-     * no longer had. Scoped to the graph, so a reading of one module says nothing about a
-     * sibling's rows in a shared store.
+     * Every relation this gatherer writes, parents first, which is the order the merge takes and the
+     * prune takes reversed: the supplied row before the handle that references it, the outbox before
+     * its roles and payload entries, a dependency and a module before the entry naming both. Listed
+     * rather than found by prefix: {@code store_graph} and {@code store_graph_source} share the
+     * prefix and are not this gatherer's, and a relation staged above and not here would never reach
+     * the store.
      */
-    private static void sweep(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        // Table.field(Field) is a lookup by name returning the loop's own typed column, so one
-        // relation's two name them on all thirteen.
-        var named = STORE_GRAPH_SCHEMA_INPUT;
-        for (Table<?> table : TABLES_TO_SWEEP.reversed()) {
-            dsl.deleteFrom(table)
-                .where(table.field(named.GRAPH_NAME).eq(graph))
-                .and(table.field(named.TOUCHED_AT).ne(touchedAt))
-                .execute();
+    private static final List<Level> LEVELS = List.of(
+        SCHEMA_INPUT, SCHEMA_EXTENSION, SUPERGRAPH, OUTPUT, TENANT_COLUMN, MAX_ALLOWED_PAGE_SIZE,
+        LINT_EXCLUDED_TYPE, LINT_DISABLED_RULE, SESSION_SUPPLIED, SESSION_HANDLE,
+        OUTBOX, OUTBOX_ROLE, OUTBOX_PAYLOAD_ENTRY, DEPENDENCY, MODULE, MODULE_ENTRY);
+
+    /** The rows one reading stages, by level, each led by the graph. */
+    private static final class Staged {
+
+        private final String graph;
+        private final Map<Level, List<Object[]>> rows = new HashMap<>();
+
+        Staged(String graph) {
+            this.graph = graph;
+        }
+
+        /** A row of {@code level}: the graph, then {@code values} in its other columns' order. */
+        void add(Level level, Object... values) {
+            var row = new Object[values.length + 1];
+            row[0] = graph;
+            System.arraycopy(values, 0, row, 1, values.length);
+            rows.computeIfAbsent(level, ignored -> new ArrayList<>()).add(row);
+        }
+
+        List<Object[]> of(Level level) {
+            return rows.getOrDefault(level, List.of());
         }
     }
 
@@ -218,67 +296,22 @@ public final class StoreEntries {
      * stamps them onto every element of the source they bind, so a replay that dropped them would
      * mint different rows than the graph's own build did.
      */
-    private static void schemaInputs(DSLContext dsl, String graph, SchemaRecipe recipe,
-                                     LocalDateTime touchedAt) {
-        var t = STORE_GRAPH_SCHEMA_INPUT;
+    private static void schemaInputs(Staged rows, SchemaRecipe recipe) {
         var bindings = recipe.bindings();
-        var rows = IntStream.range(0, bindings.size())
-            .mapToObj(i -> numbered(i, bindings.get(i)))
-            .collect(Rows.toRowList(
-                entry -> val(graph, t.GRAPH_NAME),
-                entry -> val(entry.ordinal(), t.ORDINAL),
-                entry -> val(entry.kind(), t.KIND),
-                entry -> val(entry.value(), t.ENTRY_VALUE),
-                entry -> val(entry.binding().tag().orElse(null), t.TAG),
-                entry -> val(entry.binding().descriptionNote().orElse(null), t.DESCRIPTION_NOTE),
-                entry -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.ORDINAL, t.KIND, t.ENTRY_VALUE, t.TAG, t.DESCRIPTION_NOTE,
-                    t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.KIND, excluded(t.KIND))
-                .set(t.ENTRY_VALUE, excluded(t.ENTRY_VALUE))
-                .set(t.TAG, excluded(t.TAG))
-                .set(t.DESCRIPTION_NOTE, excluded(t.DESCRIPTION_NOTE))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        IntStream.range(0, bindings.size()).mapToObj(i -> numbered(i, bindings.get(i)))
+            .forEach(entry -> rows.add(SCHEMA_INPUT, entry.ordinal(), entry.kind(), entry.value(),
+                entry.binding().tag().orElse(null), entry.binding().descriptionNote().orElse(null)));
     }
 
     /**
      * The extensions a schema file has to carry to be read. A per-run set rather than a per-binding
      * one, which is why it is its own relation beside the bindings rather than a column on them.
      */
-    private static void schemaExtensions(DSLContext dsl, String graph, SchemaRecipe recipe,
-                                         LocalDateTime touchedAt) {
-        var t = STORE_GRAPH_SCHEMA_EXTENSION;
+    private static void schemaExtensions(Staged rows, SchemaRecipe recipe) {
         var extensions = recipe.extensions();
-        var rows = IntStream.range(0, extensions.size()).boxed().collect(Rows.toRowList(
-            i -> val(graph, t.GRAPH_NAME),
-            i -> val(i, t.ORDINAL),
-            i -> val(extensions.get(i), t.EXTENSION),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.ORDINAL, t.EXTENSION, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.EXTENSION, excluded(t.EXTENSION))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
-    }
-
-    /**
-     * Which supergraph this graph declared itself a subgraph of. The row's presence is the fact, so
-     * a standalone graph and a graph nobody asked leave the same absence, which is the answer both
-     * want: not a peer.
-     */
-    private static void supergraph(DSLContext dsl, String graph, String supergraph,
-                                   LocalDateTime touchedAt) {
-        var t = STORE_GRAPH_SUPERGRAPH;
-        dsl.insertInto(t, t.GRAPH_NAME, t.SUPERGRAPH_NAME, t.TOUCHED_AT)
-            .values(graph, supergraph, touchedAt)
-            .onDuplicateKeyUpdate()
-            .set(t.SUPERGRAPH_NAME, excluded(t.SUPERGRAPH_NAME))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+        for (int i = 0; i < extensions.size(); i++) {
+            rows.add(SCHEMA_EXTENSION, i, extensions.get(i));
+        }
     }
 
     /**
@@ -287,43 +320,27 @@ public final class StoreEntries {
      * package sentinel to satisfy its context's non-null contract, and {@link SubjectConfig} has
      * already turned that into the absence it is, so there is nothing to strip here.
      */
-    private static void output(DSLContext dsl, String graph, OutputCoordinates output,
-                               LocalDateTime touchedAt) {
-        var t = STORE_GRAPH_OUTPUT;
-        dsl.insertInto(t, t.GRAPH_NAME, t.OUTPUT_PACKAGE, t.JOOQ_PACKAGE, t.OUTPUT_DIRECTORY,
-                t.TOUCHED_AT)
-            .values(graph, output.outputPackage(), output.jooqPackage(),
-                output.outputDirectory().toString(), touchedAt)
-            .onDuplicateKeyUpdate()
-            .set(t.OUTPUT_PACKAGE, excluded(t.OUTPUT_PACKAGE))
-            .set(t.JOOQ_PACKAGE, excluded(t.JOOQ_PACKAGE))
-            .set(t.OUTPUT_DIRECTORY, excluded(t.OUTPUT_DIRECTORY))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+    private static void output(Staged rows, OutputCoordinates output) {
+        rows.add(OUTPUT, output.outputPackage(), output.jooqPackage(), output.outputDirectory().toString());
+    }
+
+    /**
+     * Which supergraph this graph declared itself a subgraph of. The row's presence is the fact, so
+     * a standalone graph and a graph nobody asked leave the same absence, which is the answer both
+     * want: not a peer.
+     */
+    private static void supergraph(Staged rows, String supergraph) {
+        rows.add(SUPERGRAPH, supergraph);
     }
 
     /** The database-per-tenant column, where the build declared one. */
-    private static void tenantColumn(DSLContext dsl, String graph, String column,
-                                     LocalDateTime touchedAt) {
-        var t = STORE_GRAPH_TENANT_COLUMN;
-        dsl.insertInto(t, t.GRAPH_NAME, t.COLUMN_NAME, t.TOUCHED_AT)
-            .values(graph, column, touchedAt)
-            .onDuplicateKeyUpdate()
-            .set(t.COLUMN_NAME, excluded(t.COLUMN_NAME))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+    private static void tenantColumn(Staged rows, String column) {
+        rows.add(TENANT_COLUMN, column);
     }
 
     /** The largest page a connection returns, where the build declared one. */
-    private static void maxAllowedPageSize(DSLContext dsl, String graph, int max,
-                                           LocalDateTime touchedAt) {
-        var t = STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
-        dsl.insertInto(t, t.GRAPH_NAME, t.MAX_PAGE_SIZE, t.TOUCHED_AT)
-            .values(graph, max, touchedAt)
-            .onDuplicateKeyUpdate()
-            .set(t.MAX_PAGE_SIZE, excluded(t.MAX_PAGE_SIZE))
-            .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-            .execute();
+    private static void maxAllowedPageSize(Staged rows, int max) {
+        rows.add(MAX_ALLOWED_PAGE_SIZE, max);
     }
 
     /**
@@ -331,39 +348,21 @@ public final class StoreEntries {
      * entry, so an entry a producer lists twice is one row, the first saying what it is and where
      * it stands. Positions count the rows written, so they run without gaps.
      */
-    private static void dependencies(DSLContext dsl, String graph, List<ClasspathEntry> classpath,
-                                     LocalDateTime touchedAt) {
+    private static void dependencies(Staged rows, List<ClasspathEntry> classpath) {
         var byName = new LinkedHashMap<String, ClasspathEntry>();
         classpath.forEach(entry -> byName.putIfAbsent(entry.path().toString(), entry));
-        var position = new HashMap<String, Integer>();
-        byName.keySet().forEach(name -> position.put(name, position.size()));
-        var t = STORE_GRAPH_DEPENDENCY;
-        var rows = byName.entrySet().stream().collect(Rows.toRowList(
-            e -> val(graph, t.GRAPH_NAME),
-            e -> val(e.getKey(), t.SOURCE_NAME),
-            e -> val(e.getValue().kind().name(), t.KIND),
-            e -> val(e.getValue().origin().name(), t.ORIGIN),
-            e -> val(e.getValue().coordinate(), t.COORDINATE),
-            e -> val(position.get(e.getKey()), t.POSITION),
-            e -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.KIND, t.ORIGIN, t.COORDINATE,
-                    t.POSITION, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.KIND, excluded(t.KIND))
-                .set(t.ORIGIN, excluded(t.ORIGIN))
-                .set(t.COORDINATE, excluded(t.COORDINATE))
-                .set(t.POSITION, excluded(t.POSITION))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        int position = 0;
+        for (var e : byName.entrySet()) {
+            rows.add(DEPENDENCY, e.getKey(), e.getValue().kind().name(), e.getValue().origin().name(),
+                e.getValue().coordinate(), position++);
+        }
     }
 
     /**
      * The workspace modules the classpath's entries are forms of, and which entry each one is. A
      * module two entries are forms of is one row, the first saying where it lives.
      */
-    private static void modules(DSLContext dsl, String graph, List<ClasspathEntry> classpath,
-                                LocalDateTime touchedAt) {
+    private static void modules(Staged rows, List<ClasspathEntry> classpath) {
         var modules = new LinkedHashMap<String, WorkspaceModule>();
         var entries = new LinkedHashMap<String, String>();
         for (ClasspathEntry entry : classpath) {
@@ -371,74 +370,29 @@ public final class StoreEntries {
             modules.putIfAbsent(entry.module().coordinate(), entry.module());
             entries.putIfAbsent(entry.path().toString(), entry.module().coordinate());
         }
-        var m = STORE_GRAPH_MODULE;
-        var moduleRows = modules.values().stream().collect(Rows.toRowList(
-            module -> val(graph, m.GRAPH_NAME),
-            module -> val(module.coordinate(), m.COORDINATE),
-            module -> val(module.baseDirectory().toString(), m.BASE_DIRECTORY),
-            module -> val(module.classesDirectory().toString(), m.CLASSES_DIRECTORY),
-            module -> val(module.buildDirectory().toString(), m.BUILD_DIRECTORY),
-            module -> val(touchedAt, m.TOUCHED_AT)));
-        BindBatch.execute(dsl, moduleRows, markers ->
-            dsl.insertInto(m, m.GRAPH_NAME, m.COORDINATE, m.BASE_DIRECTORY, m.CLASSES_DIRECTORY,
-                    m.BUILD_DIRECTORY, m.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(m.BASE_DIRECTORY, excluded(m.BASE_DIRECTORY))
-                .set(m.CLASSES_DIRECTORY, excluded(m.CLASSES_DIRECTORY))
-                .set(m.BUILD_DIRECTORY, excluded(m.BUILD_DIRECTORY))
-                .set(m.TOUCHED_AT, excluded(m.TOUCHED_AT)));
-        var e = STORE_GRAPH_MODULE_ENTRY;
-        var entryRows = entries.entrySet().stream().collect(Rows.toRowList(
-            entry -> val(graph, e.GRAPH_NAME),
-            entry -> val(entry.getKey(), e.SOURCE_NAME),
-            entry -> val(entry.getValue(), e.COORDINATE),
-            entry -> val(touchedAt, e.TOUCHED_AT)));
-        BindBatch.execute(dsl, entryRows, markers ->
-            dsl.insertInto(e, e.GRAPH_NAME, e.SOURCE_NAME, e.COORDINATE, e.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(e.COORDINATE, excluded(e.COORDINATE))
-                .set(e.TOUCHED_AT, excluded(e.TOUCHED_AT)));
+        modules.values().forEach(module -> rows.add(MODULE, module.coordinate(),
+            module.baseDirectory().toString(), module.classesDirectory().toString(),
+            module.buildDirectory().toString()));
+        entries.forEach((sourceName, coordinate) -> rows.add(MODULE_ENTRY, sourceName, coordinate));
     }
 
     /**
      * The type-name globs excluded from the lint engine, keyed by position: the configured value is
      * a list and the order is the author's.
      */
-    private static void lintExcludedTypes(DSLContext dsl, String graph, LintConfig lint,
-                                          LocalDateTime touchedAt) {
-        var t = STORE_GRAPH_LINT_EXCLUDED_TYPE;
+    private static void lintExcludedTypes(Staged rows, LintConfig lint) {
         var patterns = lint.excludedTypePatterns();
-        var rows = IntStream.range(0, patterns.size()).boxed().collect(Rows.toRowList(
-            i -> val(graph, t.GRAPH_NAME),
-            i -> val(i, t.ORDINAL),
-            i -> val(patterns.get(i), t.TYPE_PATTERN),
-            i -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.ORDINAL, t.TYPE_PATTERN, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TYPE_PATTERN, excluded(t.TYPE_PATTERN))
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+        for (int i = 0; i < patterns.size(); i++) {
+            rows.add(LINT_EXCLUDED_TYPE, i, patterns.get(i));
+        }
     }
 
     /**
      * The rule ids the author disabled, a lint rule's or a warning-severity defect's code, keyed by
      * the id: the configured value is a set.
      */
-    private static void lintDisabledRules(DSLContext dsl, String graph, LintConfig lint,
-                                          LocalDateTime touchedAt) {
-        var t = STORE_GRAPH_LINT_DISABLED_RULE;
-        var rows = lint.disabledRuleIds().stream().sorted().collect(Rows.toRowList(
-            id -> val(graph, t.GRAPH_NAME),
-            id -> val(id, t.RULE_ID),
-            id -> val(touchedAt, t.TOUCHED_AT)));
-        BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.GRAPH_NAME, t.RULE_ID, t.TOUCHED_AT)
-                .values(markers)
-                .onDuplicateKeyUpdate()
-                .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT)));
+    private static void lintDisabledRules(Staged rows, LintConfig lint) {
+        lint.disabledRuleIds().stream().sorted().forEach(id -> rows.add(LINT_DISABLED_RULE, id));
     }
 
     /**
@@ -449,40 +403,14 @@ public final class StoreEntries {
      * writer decodes a mapping the SDL carries; a string that does not parse never gets here,
      * {@link OutboxConfig#from} refusing it while the pom is read.
      */
-    private static void outbox(DSLContext dsl, String graph, OutboxConfig outbox,
-                               LocalDateTime touchedAt) {
+    private static void outbox(Staged rows, OutboxConfig outbox) {
         if (!outbox.isConfigured()) {
             return;
         }
-        var block = STORE_GRAPH_OUTBOX;
-        dsl.insertInto(block, block.GRAPH_NAME, block.TABLE_NAME, block.FUNCTION_NAME,
-                block.PAYLOAD_MAPPING, block.TOUCHED_AT)
-            .values(graph, outbox.table().orElse(null), outbox.function().orElse(null),
-                outbox.payload().orElse(null), touchedAt)
-            .onDuplicateKeyUpdate()
-            .set(block.TABLE_NAME, excluded(block.TABLE_NAME))
-            .set(block.FUNCTION_NAME, excluded(block.FUNCTION_NAME))
-            .set(block.PAYLOAD_MAPPING, excluded(block.PAYLOAD_MAPPING))
-            .set(block.TOUCHED_AT, excluded(block.TOUCHED_AT))
-            .execute();
-
-        var role = STORE_GRAPH_OUTBOX_ROLE;
-        outbox.columns().forEach((name, column) -> dsl
-            .insertInto(role, role.GRAPH_NAME, role.KIND, role.ROLE, role.NAME, role.TOUCHED_AT)
-            .values(graph, "COLUMN", name, column, touchedAt)
-            .onDuplicateKeyUpdate()
-            .set(role.NAME, excluded(role.NAME))
-            .set(role.TOUCHED_AT, excluded(role.TOUCHED_AT))
-            .execute());
-        outbox.parameters().forEach((name, parameter) -> dsl
-            .insertInto(role, role.GRAPH_NAME, role.KIND, role.ROLE, role.NAME, role.TOUCHED_AT)
-            .values(graph, "PARAMETER", name, parameter, touchedAt)
-            .onDuplicateKeyUpdate()
-            .set(role.NAME, excluded(role.NAME))
-            .set(role.TOUCHED_AT, excluded(role.TOUCHED_AT))
-            .execute());
-
-        var entry = STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY;
+        rows.add(OUTBOX, outbox.table().orElse(null), outbox.function().orElse(null),
+            outbox.payload().orElse(null));
+        outbox.columns().forEach((name, column) -> rows.add(OUTBOX_ROLE, "COLUMN", name, column));
+        outbox.parameters().forEach((name, parameter) -> rows.add(OUTBOX_ROLE, "PARAMETER", name, parameter));
         outbox.payload().ifPresent(mapping -> {
             List<ArgMappingSigil.Entry> entries;
             try {
@@ -492,14 +420,7 @@ public final class StoreEntries {
             }
             for (int position = 0; position < entries.size(); position++) {
                 var e = entries.get(position);
-                dsl.insertInto(entry, entry.GRAPH_NAME, entry.POSITION, entry.KEY_NAME,
-                        entry.BOUND_TO, entry.TOUCHED_AT)
-                    .values(graph, position, e.parameter(), e.boundTo(), touchedAt)
-                    .onDuplicateKeyUpdate()
-                    .set(entry.KEY_NAME, excluded(entry.KEY_NAME))
-                    .set(entry.BOUND_TO, excluded(entry.BOUND_TO))
-                    .set(entry.TOUCHED_AT, excluded(entry.TOUCHED_AT))
-                    .execute();
+                rows.add(OUTBOX_PAYLOAD_ENTRY, position, e.parameter(), e.boundTo());
             }
         });
     }
@@ -515,26 +436,12 @@ public final class StoreEntries {
      * nullable column because the handle is optional and a handle without the switch is a defect,
      * which the foreign key between them states.
      */
-    private static void sessionState(DSLContext dsl, String graph, SessionStateConfig sessionState,
-                                     LocalDateTime touchedAt) {
+    private static void sessionState(Staged rows, SessionStateConfig sessionState) {
         switch (sessionState) {
             case SessionStateConfig.None ignored -> { }
             case SessionStateConfig.Callbacks callbacks -> {
-                var supplied = STORE_GRAPH_SESSION_SUPPLIED;
-                dsl.insertInto(supplied, supplied.GRAPH_NAME, supplied.TOUCHED_AT)
-                    .values(graph, touchedAt)
-                    .onDuplicateKeyUpdate()
-                    .set(supplied.TOUCHED_AT, excluded(supplied.TOUCHED_AT))
-                    .execute();
-                callbacks.handleType().ifPresent(handleClass -> {
-                    var t = STORE_GRAPH_SESSION_HANDLE;
-                    dsl.insertInto(t, t.GRAPH_NAME, t.HANDLE_CLASS, t.TOUCHED_AT)
-                        .values(graph, handleClass, touchedAt)
-                        .onDuplicateKeyUpdate()
-                        .set(t.HANDLE_CLASS, excluded(t.HANDLE_CLASS))
-                        .set(t.TOUCHED_AT, excluded(t.TOUCHED_AT))
-                        .execute();
-                });
+                rows.add(SESSION_SUPPLIED);
+                callbacks.handleType().ifPresent(handleClass -> rows.add(SESSION_HANDLE, handleClass));
             }
         }
     }

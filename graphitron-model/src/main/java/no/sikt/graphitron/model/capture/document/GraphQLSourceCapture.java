@@ -281,7 +281,7 @@ public final class GraphQLSourceCapture {
         }
         documents.add(readSpecification(dsl, graph.name(), held, readAt));
         dropMembership(dsl, graph.name(), configured);
-        writeInputs(dsl, graph.name(), inputs, configured, readAt);
+        writeInputs(dsl, graph.name(), inputs, configured);
         GraphQLSchemaProblems.writeParsed(dsl, graph.name(), parse.failures(), readAt);
         documents.sort(OLDEST_FIRST);
         // A source's own refusals stay on its reading, its registry having already dropped the repeat.
@@ -471,32 +471,28 @@ public final class GraphQLSourceCapture {
 
     /**
      * Makes {@code graph}'s {@code store_graph_source_input} rows be what each claimed file's recipe
-     * entry configures for it, sweeping the files the recipe stopped matching.
+     * entry configures for it: staged, the graph's rows the stage lacks deleted, which are the files
+     * the recipe stopped matching, and the stage merged in, a row written only where it changed.
      *
-     * <p>Every reading writes every match, the unchanged files included: a tag is configuration
+     * <p>Every reading stages every match, the unchanged files included: a tag is configuration
      * rather than something the bytes say, so a file whose bytes stood still can still have changed
      * entry.
      */
     private static void writeInputs(DSLContext dsl, String graph, List<SchemaInput> inputs,
-                                    Set<String> claimed, LocalDateTime readAt) {
+                                    Set<String> claimed) {
         var t = STORE_GRAPH_SOURCE_INPUT;
+        List<org.jooq.Field<?>> key = List.of(t.GRAPH_NAME, t.SOURCE_NAME);
+        List<org.jooq.Field<?>> columns = List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.TAG, t.DESCRIPTION_NOTE);
+        var rows = new java.util.LinkedHashMap<String, Object[]>();
         for (var input : inputs) {
-            if (!claimed.contains(input.sourceName())) {
-                continue;
+            if (claimed.contains(input.sourceName())) {
+                rows.put(input.sourceName(), new Object[] {graph, input.sourceName(),
+                    input.tag().orElse(null), input.descriptionNote().orElse(null)});
             }
-            dsl.insertInto(t, t.GRAPH_NAME, t.SOURCE_NAME, t.TAG, t.DESCRIPTION_NOTE, t.TOUCHED_AT)
-                .values(graph, input.sourceName(), input.tag().orElse(null),
-                    input.descriptionNote().orElse(null), readAt)
-                .onDuplicateKeyUpdate()
-                .set(t.TAG, input.tag().orElse(null))
-                .set(t.DESCRIPTION_NOTE, input.descriptionNote().orElse(null))
-                .set(t.TOUCHED_AT, readAt)
-                .execute();
         }
-        dsl.deleteFrom(t)
-            .where(t.GRAPH_NAME.eq(graph))
-            .and(t.TOUCHED_AT.ne(readAt))
-            .execute();
+        no.sikt.graphitron.model.rules.RuleText.fill(dsl, t, key, columns, new ArrayList<>(rows.values()));
+        no.sikt.graphitron.model.rules.RuleText.prune(dsl, t, key, org.jooq.impl.DSL.noCondition(), graph);
+        no.sikt.graphitron.model.rules.RuleText.merge(dsl, t, key, key, columns, graph);
     }
 
     /**

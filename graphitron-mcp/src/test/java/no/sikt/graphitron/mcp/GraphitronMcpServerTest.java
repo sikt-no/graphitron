@@ -327,21 +327,19 @@ class GraphitronMcpServerTest {
 
             var dsl = fixture.handle().dsl();
             String graph = fixture.handle().graphName();
-            var at = java.time.LocalDateTime.of(2026, 10, 15, 12, 0);
             var d = no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
-            dsl.insertInto(d, d.GRAPH_NAME, d.SOURCE_NAME, d.KIND, d.ORIGIN, d.COORDINATE, d.POSITION,
-                    d.TOUCHED_AT)
-                .values(graph, "/repo/service-1.0-SNAPSHOT.jar", "SNAPSHOT", "REACTOR", "ex:service", 0, at)
+            dsl.insertInto(d, d.GRAPH_NAME, d.SOURCE_NAME, d.KIND, d.ORIGIN, d.COORDINATE, d.POSITION)
+                .values(graph, "/repo/service-1.0-SNAPSHOT.jar", "SNAPSHOT", "REACTOR", "ex:service", 0)
                 .execute();
             var m = no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE;
             dsl.insertInto(m, m.GRAPH_NAME, m.COORDINATE, m.BASE_DIRECTORY, m.CLASSES_DIRECTORY,
-                    m.BUILD_DIRECTORY, m.TOUCHED_AT)
+                    m.BUILD_DIRECTORY)
                 .values(graph, "ex:service", "/w/service", "/w/service/target/classes",
-                    "/w/service/target", at)
+                    "/w/service/target")
                 .execute();
             var e = no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE_ENTRY;
-            dsl.insertInto(e, e.GRAPH_NAME, e.SOURCE_NAME, e.COORDINATE, e.TOUCHED_AT)
-                .values(graph, "/repo/service-1.0-SNAPSHOT.jar", "ex:service", at)
+            dsl.insertInto(e, e.GRAPH_NAME, e.SOURCE_NAME, e.COORDINATE)
+                .values(graph, "/repo/service-1.0-SNAPSHOT.jar", "ex:service")
                 .execute();
 
             var result = GraphitronMcpServer.statusResult(fixture.handle());

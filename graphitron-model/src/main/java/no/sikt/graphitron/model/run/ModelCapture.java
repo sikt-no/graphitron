@@ -89,7 +89,7 @@ public final class ModelCapture {
         // the gatherer, and tells a reader the graph is unfinished because it broke rather than
         // because it is under way.
         try {
-            boolean configured = StoreEntries.write(dsl, graph.name(), config, classpath, readAt);
+            boolean configured = StoreEntries.write(dsl, graph.name(), config, classpath);
 
             boolean catalogued = JooqFactCapture.capture(dsl, graph.name(),
                 config.jooqPackage().orElse(null), loader, classpath, observation);

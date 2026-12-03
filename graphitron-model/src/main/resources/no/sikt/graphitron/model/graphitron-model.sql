@@ -115,7 +115,6 @@ CREATE TABLE store_graph_schema_input (
   entry_value      VARCHAR NOT NULL,
   tag              VARCHAR,
   description_note VARCHAR,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, ordinal),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   CHECK (kind IN ('pattern', 'file', 'named'))
@@ -127,13 +126,11 @@ COMMENT ON COLUMN store_graph_schema_input.kind IS 'a closed taxonomy of what en
 COMMENT ON COLUMN store_graph_schema_input.entry_value IS 'the entry as configured: an include pattern in the recipe''s one glob dialect (SchemaRecipe owns the expansion) when kind is pattern, and the source''s canonical rendering when it is file or named';
 COMMENT ON COLUMN store_graph_schema_input.tag IS 'the entry''s tag, when configured; not optional fidelity: the generator''s emitted schema carries the tag applications and the capture''s assembly judges them, so a replay without it would judge a different schema than the graph''s own build. No relation transcribes the applications themselves';
 COMMENT ON COLUMN store_graph_schema_input.description_note IS 'the entry''s description note, when configured; kept for the same replay-fidelity reason as tag';
-COMMENT ON COLUMN store_graph_schema_input.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row with no instant being one no reading claims and no sweep reaches. A recipe that lost an entry is the case to read it against: the surviving entries upsert over the leading ordinals and the trailing ones are what the sweep collects';
 
 CREATE TABLE store_graph_schema_extension (
   graph_name VARCHAR NOT NULL,
   ordinal    INT     NOT NULL,
   extension  VARCHAR NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, ordinal),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
@@ -141,19 +138,16 @@ COMMENT ON TABLE store_graph_schema_extension IS 'The recipe''s effective schema
 COMMENT ON COLUMN store_graph_schema_extension.graph_name IS 'the owning graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN store_graph_schema_extension.ordinal IS 'stable position in the resolved set, for faithful replay';
 COMMENT ON COLUMN store_graph_schema_extension.extension IS 'an accepted schema-file extension including the leading dot, as configured';
-COMMENT ON COLUMN store_graph_schema_extension.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row with no instant being one no reading claims and no sweep reaches';
 
 CREATE TABLE store_graph_supergraph (
   graph_name       VARCHAR NOT NULL,
   supergraph_name  VARCHAR NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
 COMMENT ON TABLE store_graph_supergraph IS 'Which supergraph a graph declared itself a subgraph of: the graph''s own declaration of its <supergraph> parameter, minted and cleared by the graph''s own run like every other graph-keyed row. What it asserts is grouping, not federation. Declaring membership does not make a graph federated and is not policed against the SDL''s opt-in, which graphitron_ast_link_entry already records as the @link url; the grouping is deliberately usable before any federation SDL lands, since a subgraph under development may declare its home before its first @key is written. Only graphs with a declared supergraph are registered, so the row''s presence is the fact and a standalone graph has no row; a nullable column on the anchor would be the field every construction site may leave null, which this store spells structurally instead. Three absences collapse deliberately, because every reader''s safe answer is the same "not a peer": a graph whose author declared nothing, a programmatic run that was never asked, and a graph whose anchor a diagnostics preamble minted before capture ran. Deliberately not a supergraph entity relation of its own beside store_graph: no single run would mint or may clear such a row, and StoreRefresh derives the ownership-scoped clear set from the presence of a graph_name column, so the supergraph exists here as a value graphs declare and never as an entity anything owns. Single-valued by the (graph_name) key; if federation practice''s multi-supergraph publication ever has to be admitted, the widening is the key growing to (graph_name, supergraph_name), which costs a store-stamp roll rather than a data migration. This relation and store_graph are the whole of the cross-graph consumer read surface''s enumeration axis; nothing else configuration-shaped joins it, and what a surface reads about a peer stays SDL-derived.';
 COMMENT ON COLUMN store_graph_supergraph.graph_name IS 'the declaring graph''s partition, anchored by store_graph; also the key, which is where the single-valued claim is enforced structurally';
 COMMENT ON COLUMN store_graph_supergraph.supergraph_name IS 'the declared supergraph''s name, as the <supergraph> parameter spelled it, with an empty element collapsed to absent by the decode rather than stored blank. Paired with graph_name it is the store''s rendering of the addressing federation already uses, which is why <graphName>''s own documentation speaks of the subgraph''s published name. A graph''s peers are the graphs this relation joins to over this column, a self-join between non-null values, so two standalone graphs never group by accident and two supergraphs in one workspace store coexist mutually invisible';
-COMMENT ON COLUMN store_graph_supergraph.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row with no instant being one no reading claims and no sweep reaches. A graph that stopped declaring a supergraph writes no row, so the sweep is the whole of how it stops being a peer';
 
 -- The rest of the configuration family. Every parameter the build supplied is transcribed, because a
 -- run that has exited cannot be asked again and the reader served is the one with no build to run at
@@ -177,7 +171,6 @@ CREATE TABLE store_graph_output (
   output_package   VARCHAR NOT NULL,
   jooq_package     VARCHAR NOT NULL,
   output_directory VARCHAR NOT NULL,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
@@ -186,24 +179,20 @@ COMMENT ON COLUMN store_graph_output.graph_name IS 'the owning graph''s partitio
 COMMENT ON COLUMN store_graph_output.output_package IS 'the root Java package generation wrote under, from <outputPackage>';
 COMMENT ON COLUMN store_graph_output.jooq_package IS 'the root Java package of the consumer''s jOOQ-generated catalog, from <jooqPackage>; what every @table and @field was resolved against';
 COMMENT ON COLUMN store_graph_output.output_directory IS 'the directory generation wrote sources into, absolute and normalized, from <outputDirectory> resolved against the base directory';
-COMMENT ON COLUMN store_graph_output.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row with no instant being one no reading claims and no sweep reaches. A validate-only run writes no row here, so a module that generated once and now only validates loses its coordinates rather than keeping the last generating run''s';
 
 CREATE TABLE store_graph_tenant_column (
   graph_name  VARCHAR NOT NULL,
   column_name VARCHAR NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
 COMMENT ON TABLE store_graph_tenant_column IS 'The database-per-tenant column declaration, from <tenantColumn>. Single-valued, optional and run-owned, so its own graph-keyed relation whose row presence is the fact; a single-tenant build has no row. Deliberately not a column beside store_graph''s base_dir and last_captured, even though it is single-valued and run-owned too: it is generation payload rather than a fact about how the partition groups or where it lives, and beside the anchor it would be the first brick of the key-value bag.';
 COMMENT ON COLUMN store_graph_tenant_column.graph_name IS 'the declaring graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN store_graph_tenant_column.column_name IS 'the column name as configured; matched against catalog columns the way column lookups match, Java name first then SQL name, both case-insensitively';
-COMMENT ON COLUMN store_graph_tenant_column.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row with no instant being one no reading claims and no sweep reaches';
 
 CREATE TABLE store_graph_max_allowed_page_size (
   graph_name    VARCHAR   NOT NULL,
   max_page_size INT       NOT NULL,
-  touched_at    TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   -- A maximum of 0 serves empty pages that always have a next one, and a negative one reaches a
@@ -213,14 +202,12 @@ CREATE TABLE store_graph_max_allowed_page_size (
 COMMENT ON TABLE store_graph_max_allowed_page_size IS 'The largest page any connection of one graph returns, as its build declared it in <maxAllowedPageSize>. For example a build setting the parameter to 1000 is one row reading 1000, and a build that sets none has no row.';
 COMMENT ON COLUMN store_graph_max_allowed_page_size.graph_name IS 'the declaring graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN store_graph_max_allowed_page_size.max_page_size IS 'the maximum as configured: a first or last above it is served at it, the built-in default page size is lowered to it, and an authored default above it is a defect';
-COMMENT ON COLUMN store_graph_max_allowed_page_size.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row with no instant being one no reading claims and no sweep reaches';
 
 CREATE TABLE store_graph_outbox (
   graph_name      VARCHAR   NOT NULL,
   table_name      VARCHAR,
   function_name   VARCHAR,
   payload_mapping VARCHAR,
-  touched_at      TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
@@ -229,14 +216,12 @@ COMMENT ON COLUMN store_graph_outbox.graph_name IS 'the configuring graph''s par
 COMMENT ON COLUMN store_graph_outbox.table_name IS 'the <table> element as written, the outbox table graphitron inserts into, or NULL where none was written; both targets present, or neither, is recorded as written and is a defect at each @outbox it affects';
 COMMENT ON COLUMN store_graph_outbox.function_name IS 'the <function> element as written, the database function or procedure graphitron calls once per message, or NULL where none was written';
 COMMENT ON COLUMN store_graph_outbox.payload_mapping IS 'the <payload> argMapping as written, the entries every message carries, or NULL where none was written; its entries are the payload entry relation';
-COMMENT ON COLUMN store_graph_outbox.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row without a mark could never be swept';
 
 CREATE TABLE store_graph_outbox_role (
   graph_name VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
   role       VARCHAR   NOT NULL,
   name       VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, kind, role),
   FOREIGN KEY (graph_name) REFERENCES store_graph_outbox (graph_name),
   CHECK (kind IN ('COLUMN', 'PARAMETER'))
@@ -246,14 +231,12 @@ COMMENT ON COLUMN store_graph_outbox_role.graph_name IS 'the configuring graph''
 COMMENT ON COLUMN store_graph_outbox_role.kind IS 'whether the name is a column of the table target or a parameter of the function target, which is the element it was written in';
 COMMENT ON COLUMN store_graph_outbox_role.role IS 'the role as written, type or payload where it is one graphitron fills; open, since nothing upstream has judged it, and a role it does not fill is a defect at each @outbox';
 COMMENT ON COLUMN store_graph_outbox_role.name IS 'the column or parameter name as written';
-COMMENT ON COLUMN store_graph_outbox_role.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row without a mark could never be swept';
 
 CREATE TABLE store_graph_outbox_payload_entry (
   graph_name VARCHAR   NOT NULL,
   position   INT       NOT NULL,
   key_name   VARCHAR   NOT NULL,
   bound_to   VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, position),
   FOREIGN KEY (graph_name) REFERENCES store_graph_outbox (graph_name),
   CHECK (position >= 0)
@@ -263,13 +246,11 @@ COMMENT ON COLUMN store_graph_outbox_payload_entry.graph_name IS 'the configurin
 COMMENT ON COLUMN store_graph_outbox_payload_entry.position IS 'the entry''s 0-based position within the payload mapping as written';
 COMMENT ON COLUMN store_graph_outbox_payload_entry.key_name IS 'the JSON key the entry names, the left side as written';
 COMMENT ON COLUMN store_graph_outbox_payload_entry.bound_to IS 'the right side as written: a sigil with its path, or an argument path where the author wrote one, which no field has and so is a defect';
-COMMENT ON COLUMN store_graph_outbox_payload_entry.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row without a mark could never be swept';
 
 CREATE TABLE store_graph_lint_excluded_type (
   graph_name   VARCHAR NOT NULL,
   ordinal      INT     NOT NULL,
   type_pattern VARCHAR NOT NULL,
-  touched_at   TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, ordinal),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
@@ -277,34 +258,28 @@ COMMENT ON TABLE store_graph_lint_excluded_type IS 'The <lint><excludedTypes> ha
 COMMENT ON COLUMN store_graph_lint_excluded_type.graph_name IS 'the owning graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN store_graph_lint_excluded_type.ordinal IS 'position in the configured list, document order';
 COMMENT ON COLUMN store_graph_lint_excluded_type.type_pattern IS 'the type-name glob as configured';
-COMMENT ON COLUMN store_graph_lint_excluded_type.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row with no instant being one no reading claims and no sweep reaches';
 
 CREATE TABLE store_graph_lint_disabled_rule (
   graph_name VARCHAR   NOT NULL,
   rule_id    VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, rule_id),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
 COMMENT ON TABLE store_graph_lint_disabled_rule IS 'One id a graph''s build names in <lint><disabledRules>: a lint rule''s id or a warning-severity defect''s code. For example <disabledRules><rule>NODE_METADATA_UNREADABLE</rule></disabledRules> is one row reading that code, and a build disabling nothing has none.';
 COMMENT ON COLUMN store_graph_lint_disabled_rule.graph_name IS 'the owning graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN store_graph_lint_disabled_rule.rule_id IS 'the rule id as configured: a lint_rule id or a graphitron_defect_type code';
-COMMENT ON COLUMN store_graph_lint_disabled_rule.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are ids the configuration no longer disables';
 
 CREATE TABLE store_graph_session_supplied (
   graph_name VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
 COMMENT ON TABLE store_graph_session_supplied IS 'One graph whose session identity is supplied per request, as its build declared it with a <sessionState> block. For example a build with <sessionState/> in its POM is one row, and a build with no block has none.';
 COMMENT ON COLUMN store_graph_session_supplied.graph_name IS 'the configuring graph''s partition, anchored by store_graph';
-COMMENT ON COLUMN store_graph_session_supplied.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row with no instant being one no reading claims and no sweep reaches';
 
 CREATE TABLE store_graph_session_handle (
   graph_name   VARCHAR   NOT NULL,
   handle_class VARCHAR   NOT NULL,
-  touched_at   TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph_session_supplied (graph_name),
   CHECK (CHAR_LENGTH(handle_class) >= 1)
@@ -312,7 +287,6 @@ CREATE TABLE store_graph_session_handle (
 COMMENT ON TABLE store_graph_session_handle IS 'The class a graph''s session mount returns, as its build named it in <sessionState><handle>. For example a build naming com.example.Identity is one row reading that name, and a build whose mount returns nothing has none.';
 COMMENT ON COLUMN store_graph_session_handle.graph_name IS 'the configuring graph''s partition, anchored by store_graph_session_supplied, so a handle without the switch is unwritable';
 COMMENT ON COLUMN store_graph_session_handle.handle_class IS 'the class as authored, fully qualified, from <handle>; read against the classpath later, never resolved here';
-COMMENT ON COLUMN store_graph_session_handle.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the parameters the run no longer had, which an upsert cannot find because there is no incoming row to match. NOT NULL is what makes that total, a row with no instant being one no reading claims and no sweep reaches';
 
 CREATE TABLE store_graph_dependency (
   graph_name  VARCHAR NOT NULL,
@@ -321,7 +295,6 @@ CREATE TABLE store_graph_dependency (
   origin      VARCHAR NOT NULL,
   coordinate  VARCHAR,
   position    INT NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   CHECK (position >= 0),
@@ -336,7 +309,6 @@ COMMENT ON COLUMN store_graph_dependency.kind IS 'whether the entry''s bytes can
 COMMENT ON COLUMN store_graph_dependency.origin IS 'how this entry reached the compile classpath, as the build decided it: PROJECT for the module''s own build output, REACTOR for another module of the same build this module declares a dependency on, SIBLING for a reactor module''s output this module declares no dependency on, DECLARED for a coordinate the pom names that the build does not produce, TRANSITIVE for one a declared dependency dragged in. REACTOR and DECLARED are one fact apart and the distinction is the point of both: declaring a dependency is what makes naming it legitimate, which the two share, while being the build''s own code is what a reader scoping to the consumer wants, which only the first has. Collapsed, a reader could not tell a module of its own build from a third-party jar. The column a reader scopes by when it wants the reactor rather than the world, and the axis a ranking over classpath contents sorts on, a consumer''s own exception outranking a transport library''s; recorded rather than re-derived because nothing downstream of the plugin can recover it from a path';
 COMMENT ON COLUMN store_graph_dependency.coordinate IS 'the entry''s groupId:artifactId, or the module name for a reactor sibling found by convention; NULL for the project''s own output, which is what the origin beside it already says. Here for the same reason the refusals carry it: "declare a dependency on module X" needs a name no target/classes path supplies';
 COMMENT ON COLUMN store_graph_dependency.position IS 'where the entry stands on the classpath, 0-based in the order the build handed it over, an entry listed twice standing where it was first listed. What a class name two of the graph''s entries declare resolves by: the declaring entry with the lowest position is the copy a classloader would load, so it is the one the graph''s derivations read. Stored rather than taken from the classpath at resolve time, the classpath being gone by then and the store holding every entry''s rows whatever order any graph reads them in';
-COMMENT ON COLUMN store_graph_dependency.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the entries the build no longer declares, which an upsert cannot find because there is no incoming row to match';
 
 CREATE TABLE store_graph_module (
   graph_name        VARCHAR NOT NULL,
@@ -344,7 +316,6 @@ CREATE TABLE store_graph_module (
   base_directory    VARCHAR NOT NULL,
   classes_directory VARCHAR NOT NULL,
   build_directory   VARCHAR NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
@@ -354,13 +325,11 @@ COMMENT ON COLUMN store_graph_module.coordinate IS 'the module''s groupId:artifa
 COMMENT ON COLUMN store_graph_module.base_directory IS 'the directory holding the module''s pom, under which its sources live';
 COMMENT ON COLUMN store_graph_module.classes_directory IS 'where the module''s build writes its classes, target/classes by convention';
 COMMENT ON COLUMN store_graph_module.build_directory IS 'where the module''s build writes everything else, its jar among them, target by convention';
-COMMENT ON COLUMN store_graph_module.touched_at IS 'when the reading that wrote this row ran. A run transcribes the whole of its configuration, so the reading finishes by deleting this graph''s rows carrying a different instant: those are the modules the run no longer reads';
 
 CREATE TABLE store_graph_module_entry (
   graph_name  VARCHAR NOT NULL,
   source_name VARCHAR NOT NULL,
   coordinate  VARCHAR NOT NULL,
-  touched_at  TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name),
   FOREIGN KEY (graph_name, source_name)
     REFERENCES store_graph_dependency (graph_name, source_name) ON DELETE CASCADE,
@@ -371,7 +340,6 @@ COMMENT ON TABLE store_graph_module_entry IS 'One classpath entry of this graph'
 COMMENT ON COLUMN store_graph_module_entry.graph_name IS 'the configuring graph''s partition';
 COMMENT ON COLUMN store_graph_module_entry.source_name IS 'the entry, as store_graph_dependency spells it; with the graph, the key, an entry being a form of one module at most';
 COMMENT ON COLUMN store_graph_module_entry.coordinate IS 'the module the entry is a form of: its own output, or a copy Maven resolved where the module has none';
-COMMENT ON COLUMN store_graph_module_entry.touched_at IS 'when the reading that wrote this row ran; swept with the rest of the graph''s configuration';
 
 CREATE TABLE store_source (
   source_name VARCHAR NOT NULL,
@@ -443,7 +411,6 @@ CREATE TABLE store_graph_source_input (
   source_name      VARCHAR NOT NULL,
   tag              VARCHAR,
   description_note VARCHAR,
-  touched_at       TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, source_name),
   FOREIGN KEY (graph_name, source_name) REFERENCES store_graph_source (graph_name, source_name)
     ON DELETE CASCADE
@@ -453,7 +420,6 @@ COMMENT ON COLUMN store_graph_source_input.graph_name IS 'the owning graph''s pa
 COMMENT ON COLUMN store_graph_source_input.source_name IS 'the file, as the source rows name it; with the graph, the grain, and a reference into the graph''s claim on it';
 COMMENT ON COLUMN store_graph_source_input.tag IS 'the tag the matching entry configures, which the loading rewrites apply to every element the file declares that carries no @tag of its own; NULL where the entry configures none';
 COMMENT ON COLUMN store_graph_source_input.description_note IS 'the note the matching entry configures, which the loading rewrites append to the descriptions the file declares; NULL where the entry configures none';
-COMMENT ON COLUMN store_graph_source_input.touched_at IS 'when the reading that wrote this row ran. Every reading writes the whole recipe''s matches, so it finishes by deleting the graph''s rows carrying another instant, which are the files the recipe stopped matching';
 
 CREATE TABLE store_stamp (
   singleton         CHAR(1) NOT NULL,

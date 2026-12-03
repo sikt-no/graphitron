@@ -21,7 +21,6 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.LINT_VIOLATION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_EXCLUDED_TYPE;
-import static no.sikt.graphitron.model.test.SeededStore.SEEDED_READING;
 import static no.sikt.graphitron.model.test.SeededStore.seedGraph;
 import static no.sikt.graphitron.model.test.SeededStore.withSeededStore;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,9 +62,8 @@ class LintViolationScopeTest {
             dsl.insertInto(STORE_GRAPH_LINT_EXCLUDED_TYPE)
                 .columns(STORE_GRAPH_LINT_EXCLUDED_TYPE.GRAPH_NAME,
                     STORE_GRAPH_LINT_EXCLUDED_TYPE.ORDINAL,
-                    STORE_GRAPH_LINT_EXCLUDED_TYPE.TYPE_PATTERN,
-                    STORE_GRAPH_LINT_EXCLUDED_TYPE.TOUCHED_AT)
-                .values(MINE, 0, "Widget*", SEEDED_READING)
+                    STORE_GRAPH_LINT_EXCLUDED_TYPE.TYPE_PATTERN)
+                .values(MINE, 0, "Widget*")
                 .execute();
 
             // Scoped to the rule the excluded type breaks. Both graphs also break the description

@@ -1,6 +1,8 @@
 # configuration-sweep, read in steps: each @withFacts writes the files of one reading, the clock
 # moving between readings, and the claims after it check what that reading left. A setting the
-# configuration stops stating goes on the next capture, the supergraph membership among them.
+# configuration stops stating goes on the next capture, the supergraph membership among them. The
+# session-supplied row holds no column but its graph's, which a claim supplies itself, so whether
+# it stays is the configuration writer's own tests' to say.
 
 extend schema @withConfiguration(
   tenantColumn: "tenant_id",
@@ -15,18 +17,18 @@ extend schema @withFacts(docs: [
   {path: "shapes/configuration-sweep/config-t0", as: "configuration-sweep.config"}])
 
 extend schema @expectEquals(relation: "store_graph_tenant_column", rows: """
-  column_name, touched_at
-  tenant_id,   1000000000
+  column_name
+  tenant_id
   """)
 
 extend schema @expectEquals(relation: "store_graph_max_allowed_page_size", rows: """
-  max_page_size, touched_at
-  1000,          1000000000
+  max_page_size
+  1000
   """)
 
 extend schema @expectEquals(relation: "store_graph_session_handle", rows: """
-  handle_class,         touched_at
-  com.example.Identity, 1000000000
+  handle_class
+  com.example.Identity
   """)
 
 extend schema @expectEquals(relation: "store_graph_supergraph", rows: """
@@ -50,18 +52,3 @@ extend schema @assertEmpty(relation: "store_graph_max_allowed_page_size")
 extend schema @assertEmpty(relation: "store_graph_session_handle")
 
 extend schema @assertEmpty(relation: "store_graph_supergraph")
-
-extend schema @expectEquals(relation: "store_graph_session_supplied", rows: """
-  touched_at
-  1000000060
-  """)
-
-extend schema @tick(ms: 60000)
-
-extend schema @withFacts(docs: [
-  {path: "shapes/configuration-sweep/other-t120", as: "configuration-sweep.other"}])
-
-extend schema @expectEquals(relation: "store_graph_session_supplied", rows: """
-  touched_at
-  1000000120
-  """)
