@@ -1,0 +1,38 @@
+"Batched children keyed on their target's own columns, over a grouping view a test calls the rows methods of directly: each actor's film counts per category, as a list and as a connection, reached in one hop through the view's foreign key to actor; and each count row's own row again, through the view's two-column primary key. The view is keyed only through the fixture catalog's added keys, the way a consumer keys a view. Each is a target lift, so its batch statement restricts the view's key columns to the batch's values. It claims nothing: the lift relation keeps the key a lift is keyed on and not which kind of lift answered, and field-key-row already pins lift keys."
+type Actor @table(name: "actor") {
+  actorId: Int! @field(name: "actor_id")
+  filmCounts: [ActorCategoryFilmCount!]! @splitQuery
+    @reference(path: [{key: "actor_category_film_count_keyed_actor_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+  filmCountsByCategory(first: Int, after: String): ActorCategoryFilmCountsConnection!
+    @reference(path: [{key: "actor_category_film_count_keyed_actor_id_fkey"}])
+    @defaultOrder(primaryKey: true)
+}
+
+type ActorCategoryFilmCount @table(name: "actor_category_film_count_keyed") {
+  actorId: Int! @field(name: "actor_id")
+  categoryId: Int! @field(name: "category_id")
+  filmCount: Int! @field(name: "film_count")
+  sameRow: ActorCategoryFilmCountRow @splitQuery
+    @reference(path: [{key: "actor_category_film_count_keyed_pkey"}])
+}
+
+type ActorCategoryFilmCountRow @table(name: "actor_category_film_count_keyed") {
+  actorId: Int! @field(name: "actor_id")
+  categoryId: Int! @field(name: "category_id")
+  filmCount: Int! @field(name: "film_count")
+}
+
+type ActorCategoryFilmCountsConnection {
+  edges: [ActorCategoryFilmCountsEdge!]!
+  nodes: [ActorCategoryFilmCount!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+type ActorCategoryFilmCountsEdge { cursor: String! node: ActorCategoryFilmCount! }
+type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
+
+type Query {
+  actors(actorIds: [Int!] @field(name: "actor_id")): [Actor!]! @defaultOrder(primaryKey: true)
+  filmCounts: [ActorCategoryFilmCount!]! @defaultOrder(primaryKey: true)
+}

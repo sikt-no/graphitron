@@ -647,6 +647,17 @@ CREATE VIEW actor_category_film_count AS
       JOIN film_category fc ON fc.film_id = fa.film_id
      GROUP BY fa.actor_id, fc.category_id;
 
+-- The same view keyed the way a consumer keys one: the jOOQ codegen gives it a synthetic primary key
+-- on (actor_id, category_id) and a foreign key actor_category_film_count_keyed_actor_id_fkey to
+-- actor, so a field reaches it in one hop keyed on columns. A batch of actors then restricts the
+-- view's actor_id to the batch's values from inside the generated statement, with no condition
+-- method, and the planner pushes that into the GROUP BY.
+CREATE VIEW actor_category_film_count_keyed AS
+    SELECT fa.actor_id, fc.category_id, count(*)::integer AS film_count
+      FROM film_actor fa
+      JOIN film_category fc ON fc.film_id = fa.film_id
+     GROUP BY fa.actor_id, fc.category_id;
+
 -- Order columns whose value Java does not carry exactly, for the connection cursor: the database
 -- writes such a column's cursor element and reads it back. Neighbouring rows differ only in what a
 -- Java reading loses, so a cursor read back through Java repeats or skips a row. jOOQ's PostgreSQL

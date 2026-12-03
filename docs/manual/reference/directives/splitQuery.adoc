@@ -2,7 +2,7 @@
 :description: Detach a child field's fetch from its parent's SELECT, dispatching it through a DataLoader keyed on the parent's PK or FK.
 :!toc:
 
-Splits the annotated field's resolution out of the surrounding parent SELECT into a separate, batched query. The rewrite emits a `DataLoader`-backed fetcher: per request, sibling parents' keys are gathered, one batched `SELECT` runs against the child table with a `VALUES`-keyed join, and rows scatter back to their original parent positions.
+Splits the annotated field's resolution out of the surrounding parent SELECT into a separate, batched query. The rewrite emits a `DataLoader`-backed fetcher: per request, sibling parents' keys are gathered, one batched `SELECT` runs against the child table with a `VALUES`-keyed join, and rows scatter back to their original parent positions. When the batch is keyed on the child table's own columns (one foreign-key hop with no condition, or the child's own key), the `SELECT` also restricts those columns to the batch's values, so a child that is a grouping view is computed for the batch's parents only; see xref:../../explanation/batching-model.adoc#when-you-should-care[When you should care].
 
 include::../../_generator-internals-note.adoc[]
 

@@ -342,7 +342,7 @@ class EmissionCensusTest {
             "DivergedRefChild", "DivergedRefOrg", "Email", "FanDetail", "FanMark", "FanOwner", "FanTarget",
             "FilmBookmark", "FilmCategoryNode", "FilmContent", "FilmEndorsement", "FilmEndorsementNode",
             "FilmInventory", "HostLabelsRow", "Individual", "InvCondMember", "InventoryItem",
-            "InventoryUnit", "KeyedNode", "LanguageAlias", "LanguageNode", "LevelInterval", "Mailbox", "NamedCity",
+            "InventoryUnit", "KeyedCategoryFilmCount", "KeyedNode", "LanguageAlias", "LanguageNode", "LevelInterval", "Mailbox", "NamedCity",
             "PagedA", "PagedB", "Party", "PaymentLegacyProbe", "Person", "PresenceDetail",
             "PresenceDetailNode", "PresenceHost", "PresenceHostRefs", "PresenceItem", "Project",
             "ProjectEvent", "ProjectNote", "Rental", "RoleAssignment", "RoleHolder", "SecureNote",
@@ -578,6 +578,7 @@ class EmissionCensusTest {
             .sorted().toList();
         org.assertj.core.api.SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(written).as("the order methods the store's orders are written as").containsExactly(
+                "public_.ActorCategoryFilmCountKeyedOrders#actor$filmCountsByCategory",
                 "public_.ActorCategoryFilmCountOrders#actor$categoryFilmCounts",
                 "public_.ActorCategoryFilmCountOrders#actor$categoryFilmCountsConnection",
                 "public_.ActorCategoryFilmCountOrders#actorCategoryCounts$counts",

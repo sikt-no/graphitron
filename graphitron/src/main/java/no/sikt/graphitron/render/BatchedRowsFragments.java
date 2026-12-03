@@ -12,6 +12,7 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.model.jooq.ColumnRef;
 import no.sikt.graphitron.rewrite.model.JoinStep;
+import no.sikt.graphitron.rewrite.model.KeyRestriction;
 import no.sikt.graphitron.rewrite.model.On;
 import no.sikt.graphitron.rewrite.model.ParentCorrelation;
 import no.sikt.graphitron.rewrite.model.SourceKey;
@@ -152,7 +153,7 @@ public final class BatchedRowsFragments {
         sel.indent();
         sel.add(".select(selectFields)\n");
         fromBridgeAndParentJoin(sel, chain.joinPath(), prelude.aliases(), prelude.firstAlias(),
-            chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(), prelude.joinOnParentCols());
+            chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(), prelude.joinOnParentCols(), prelude.keyRestriction());
         if (chain instanceof LaunchSource.CorrelatedLookupChain lookup) {
             sel.add(".join(lookupInput).on($L)\n", LookupRows.onCondition(lookup.mapping(),
                 prelude.terminalAlias(), "lookupInput", diagnostic));
@@ -211,7 +212,8 @@ public final class BatchedRowsFragments {
         body.add(dslDeclaration);
 
         TableRef ownerTable = pivot.correlation().parentKeyOwnerTable();
-        declareParentInput(body, batched.sourceKey(), ownerTable);
+        var restriction = pivot.keyRestriction();
+        declareParentInput(body, batched.sourceKey(), ownerTable, java.util.Optional.of(restriction));
 
         // The single FK hop's target alias: the one-element chain's alias formula collapses to
         // the lifted form, and the hop's target is always a catalog table (the pivot spec's
@@ -245,6 +247,7 @@ public final class BatchedRowsFragments {
                 parentInputFieldLookup(sourceCols.get(i), ownerTable)));
             if (i > 0) onCond.add(")");
         }
+        onCond.add(".and($L)", keyRestrictionCondition(pivotAlias, restriction, batched.sourceKey()));
 
         var sel = CodeBlock.builder();
         sel.add("$T<$T> flat = dsl\n", RESULT, RECORD);
@@ -319,7 +322,7 @@ public final class BatchedRowsFragments {
         step.add(".select(new $T<>($L))\n", ARRAY_LIST, DiscriminatedTableFragments.FIELDS_LOCAL);
         fromBridgeAndParentJoin(step, chain.joinPath(), prelude.aliases(), prelude.firstAlias(),
             chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(),
-            prelude.joinOnParentCols());
+            prelude.joinOnParentCols(), prelude.keyRestriction());
         step.unindent();
         step.add(";\n");
         body.add(step.build());
@@ -360,7 +363,7 @@ public final class BatchedRowsFragments {
         step.add(".select(selectFields)\n");
         fromBridgeAndParentJoin(step, chain.joinPath(), prelude.aliases(), prelude.firstAlias(),
             chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(),
-            prelude.joinOnParentCols());
+            prelude.joinOnParentCols(), prelude.keyRestriction());
         step.unindent();
         step.add(";\n");
         var stepDeclaration = CodeBlock.builder()
@@ -372,7 +375,7 @@ public final class BatchedRowsFragments {
         var countFrom = CodeBlock.builder();
         fromBridgeAndParentJoin(countFrom, chain.joinPath(), prelude.aliases(),
             prelude.firstAlias(), chain.correlation(), prelude.joinOnAlias(),
-            prelude.joinOnCols(), prelude.joinOnParentCols());
+            prelude.joinOnCols(), prelude.joinOnParentCols(), prelude.keyRestriction());
 
         windowedPageTail(body, stepDeclaration, countFrom.build(), "condition", conn, built, carrierDsl);
     }
@@ -428,13 +431,13 @@ public final class BatchedRowsFragments {
         step.indent();
         step.add(".select(selectFields)\n");
         fromBridgeAndParentJoin(step, chain.joinPath(), prelude.aliases(), prelude.firstAlias(),
-            chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(), prelude.joinOnParentCols());
+            chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(), prelude.joinOnParentCols(), prelude.keyRestriction());
         step.unindent();
         step.add(";\n");
 
         var countFrom = CodeBlock.builder();
         fromBridgeAndParentJoin(countFrom, chain.joinPath(), prelude.aliases(), prelude.firstAlias(),
-            chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(), prelude.joinOnParentCols());
+            chain.correlation(), prelude.joinOnAlias(), prelude.joinOnCols(), prelude.joinOnParentCols(), prelude.keyRestriction());
 
         windowedPageTail(body, step.build(), countFrom.build(), "where", conn, built, carrierDsl);
     }
@@ -558,7 +561,8 @@ public final class BatchedRowsFragments {
         String firstAlias,
         String joinOnAlias,
         List<ColumnRef> joinOnCols,
-        List<ColumnRef> joinOnParentCols
+        List<ColumnRef> joinOnParentCols,
+        CodeBlock keyRestriction
     ) {}
 
     /**
@@ -613,7 +617,8 @@ public final class BatchedRowsFragments {
             }
         }
 
-        declareParentInput(body, sourceKey, correlation.parentKeyOwnerTable());
+        var restriction = chain.keyRestriction();
+        declareParentInput(body, sourceKey, correlation.parentKeyOwnerTable(), restriction);
 
         // Hop aliases, one declaration per hop; the lifted shape has no hops and declares its
         // single synthesized target alias directly.
@@ -646,19 +651,21 @@ public final class BatchedRowsFragments {
                 fieldName + "_parent");
         }
 
-        return new PreludeBindings(aliases, terminalAlias, firstAlias, joinOnAlias, joinOnCols, joinOnParentCols);
+        return new PreludeBindings(aliases, terminalAlias, firstAlias, joinOnAlias, joinOnCols, joinOnParentCols,
+            restriction.map(r -> keyRestrictionCondition(firstAlias, r, sourceKey)).orElse(null));
     }
 
     /**
      * The parent-input VALUES derived table's declarations: typed {@code parentRows[]} with
-     * the one scoped {@code @SuppressWarnings} cast (Java forbids generic array creation), one
-     * row per batch key through {@link #parentKeyCells}, and the {@code parentInput}
+     * its scoped {@code @SuppressWarnings} cast (Java forbids generic array creation), one
+     * row per batch key through {@link #parentKeyValue}, the {@link KeyRestriction}'s
+     * per-column arrays of the same values when there is one, and the {@code parentInput}
      * derived-table aliasing ({@code "parentInput", "idx", <key sqlNames...>}). Shared by the
      * correlated prelude and the pivot arm, which anchor the same batch shape before diverging
      * on topology.
      */
     private static void declareParentInput(CodeBlock.Builder body, SourceKey sourceKey,
-            TableRef ownerTable) {
+            TableRef ownerTable, java.util.Optional<KeyRestriction> restriction) {
         List<ColumnRef> pkCols = sourceKey.columns();
         TypeName keyElement = sourceKey.keyElementType();
 
@@ -678,14 +685,38 @@ public final class BatchedRowsFragments {
         TypeName parentInputTableType = ParameterizedTypeName.get(TABLE, parentRecordType);
 
         // Parent-input VALUES rows, fully typed: one Row<N+1><Integer, pkType1, ...> per key[i].
-        // Generic array creation is the one unavoidable unchecked cast, scoped to this line.
+        // Generic array creation is an unavoidable unchecked cast, scoped to this line.
         body.add("@$T({$S, $S})\n", ClassName.get("java.lang", "SuppressWarnings"), "unchecked", "rawtypes");
         body.addStatement("$T[] parentRows = ($T[]) new $T[keys.size()]",
             parentRowType, parentRowType, ValuesJoinRowBuilder.rowClass(pkCols.size()));
+        // The key restriction's arrays, one per key column, filled in the same loop through the
+        // same extraction as the VALUES cells. Each is created from the owner column's own Java
+        // class, so its element type is the column's user type, converter or not: a converter's
+        // user type may be generic, which a typed array creation cannot spell, and a Row key's
+        // extraction is untyped, so its value is cast through the same class.
+        CodeBlock ownerExpr = CodeBlock.of("$T.$L", CatalogRefs.constantsClass(ownerTable), ownerTable.javaFieldName());
+        var valueExpr = parentKeyValue(sourceKey);
+        if (restriction.isPresent()) {
+            for (int c = 0; c < pkCols.size(); c++) {
+                TypeName elementType = CatalogRefs.columnType(pkCols.get(c));
+                body.add("@$T($S)\n", ClassName.get("java.lang", "SuppressWarnings"), "unchecked");
+                body.addStatement("$T $L = ($T) $T.newInstance($L.$L.getType(), keys.size())",
+                    com.palantir.javapoet.ArrayTypeName.of(elementType), parentKeysLocal(c),
+                    com.palantir.javapoet.ArrayTypeName.of(elementType),
+                    ClassName.get("java.lang.reflect", "Array"), ownerExpr, pkCols.get(c).javaName());
+            }
+        }
         body.beginControlFlow("for (int i = 0; i < keys.size(); i++)");
         body.addStatement("$T k = keys.get(i)", keyElement);
         body.addStatement("parentRows[i] = $T.row($L)", DSL,
-            parentKeyCells(sourceKey, pkCols, ownerTable));
+            ValuesJoinRowBuilder.cellsCode(pkCols, java.util.function.Function.identity(),
+                CodeBlock.of("$T.inline(i)", DSL), ownerExpr, valueExpr));
+        if (restriction.isPresent()) {
+            for (int c = 0; c < pkCols.size(); c++) {
+                body.addStatement("$L[i] = $L.$L.getType().cast($L)", parentKeysLocal(c),
+                    ownerExpr, pkCols.get(c).javaName(), valueExpr.apply(pkCols.get(c), c));
+            }
+        }
         body.endControlFlow();
 
         var parentInputAlias = CodeBlock.builder();
@@ -698,25 +729,62 @@ public final class BatchedRowsFragments {
     }
 
     /**
-     * One parent-input VALUES row's cell list, through the single VALUES-cell authority so
-     * converter-backed and domain-typed keys bind at the column's registered {@code DataType}.
-     * The scalar extraction forks on {@link SourceKey.Wrap}: {@code Record} keys read
-     * {@code k.valueN()}; {@code Row} keys recover the value from the bind {@code Param} via
-     * the per-class {@code parentKeyCellValue} helper; {@code TableRecord} keys never reach the
-     * parent-input seam.
+     * The extraction of one key column's scalar out of the batch key {@code k}, read by the
+     * parent-input VALUES cells and the key restriction's arrays alike, so the two cannot read
+     * different values. It forks on {@link SourceKey.Wrap}: {@code Record} keys read
+     * {@code k.valueN()}; {@code Row} keys recover the value from the bind {@code Param} via the
+     * per-class {@code parentKeyCellValue} helper; {@code TableRecord} keys never reach the
+     * parent-input seam. The VALUES cells bind each value at the column's registered
+     * {@code DataType} through {@link ValuesJoinRowBuilder#cellsCode}, the single VALUES-cell
+     * authority.
      */
-    private static CodeBlock parentKeyCells(SourceKey sourceKey, List<ColumnRef> pkCols, TableRef ownerTable) {
-        CodeBlock ownerExpr = CodeBlock.of("$T.$L", CatalogRefs.constantsClass(ownerTable), ownerTable.javaFieldName());
-        java.util.function.BiFunction<ColumnRef, Integer, CodeBlock> valueExpr = switch (sourceKey.wrap()) {
+    private static java.util.function.BiFunction<ColumnRef, Integer, CodeBlock> parentKeyValue(SourceKey sourceKey) {
+        return switch (sourceKey.wrap()) {
             case SourceKey.Wrap.Record ignored -> (col, i) -> CodeBlock.of("k.value$L()", i + 1);
             case SourceKey.Wrap.Row ignored -> (col, i) -> CodeBlock.of("parentKeyCellValue(k.field$L())", i + 1);
             case SourceKey.Wrap.TableRecord tr -> throw new IllegalStateException(
                 "SourceKey.Wrap.TableRecord (" + tr.className() + ") cannot reach the parent-input "
                 + "VALUES seam; TableRecord-keyed variants do not emit a parent-input rows method.");
         };
-        return ValuesJoinRowBuilder.cellsCode(
-            pkCols, java.util.function.Function.identity(),
-            CodeBlock.of("$T.inline(i)", DSL), ownerExpr, valueExpr);
+    }
+
+    /** The local holding the batch's values of key column {@code index}, for the key restriction. */
+    private static String parentKeysLocal(int index) {
+        return "parentKeys" + index;
+    }
+
+    /**
+     * The key restriction's condition over {@code targetAlias}: one membership qualifier per
+     * restricted column, each against the array of the batch's values of its key column, ANDed.
+     * The arrays are indexed by the key column's position in the source key, which is the order
+     * the parent-input VALUES table carries them in.
+     */
+    private static CodeBlock keyRestrictionCondition(String targetAlias, KeyRestriction restriction,
+            SourceKey sourceKey) {
+        List<ColumnRef> keyCols = sourceKey.columns();
+        var cond = CodeBlock.builder();
+        for (int i = 0; i < restriction.columns().size(); i++) {
+            var column = restriction.columns().get(i);
+            int keyIndex = -1;
+            for (int k = 0; k < keyCols.size(); k++) {
+                if (keyCols.get(k).sqlName().equals(column.key().sqlName())) {
+                    keyIndex = k;
+                    break;
+                }
+            }
+            if (keyIndex < 0) {
+                throw new IllegalStateException("key restriction column " + column.key().sqlName()
+                    + " is not a column of the batch key " + keyCols.stream().map(ColumnRef::sqlName).toList());
+            }
+            var term = ColumnComparison.membershipAgainstValues(targetAlias, column.target(),
+                column.key(), restriction.keyOwner(), CodeBlock.of("$L", parentKeysLocal(keyIndex)));
+            if (i == 0) {
+                cond.add("$L", term);
+            } else {
+                cond.add(".and($L)", term);
+            }
+        }
+        return cond.build();
     }
 
     /**
@@ -734,7 +802,8 @@ public final class BatchedRowsFragments {
             ParentCorrelation correlation,
             String joinOnAlias,
             List<ColumnRef> joinOnCols,
-            List<ColumnRef> joinOnParentCols) {
+            List<ColumnRef> joinOnParentCols,
+            CodeBlock keyRestriction) {
         TableRef ownerTable = correlation.parentKeyOwnerTable();
         var onCond = CodeBlock.builder();
         for (int i = 0; i < joinOnCols.size(); i++) {
@@ -743,6 +812,9 @@ public final class BatchedRowsFragments {
                 joinOnAlias, joinOnCols.get(i), joinOnParentCols.get(i),
                 parentInputFieldLookup(joinOnParentCols.get(i), ownerTable)));
             if (i > 0) onCond.add(")");
+        }
+        if (keyRestriction != null) {
+            onCond.add(".and($L)", keyRestriction);
         }
         sel.add(".from(parentInput)\n");
         switch (correlation) {

@@ -72,6 +72,15 @@ public sealed interface LaunchSource {
         no.sikt.graphitron.rewrite.model.ParentCorrelation correlation();
 
         /**
+         * The restriction the statement puts on its target, present for a target lift only; the
+         * rule is {@link no.sikt.graphitron.rewrite.model.KeyRestriction#of}, read off this
+         * chain's {@link #correlation()} and {@link #joinPath()}.
+         */
+        default java.util.Optional<no.sikt.graphitron.rewrite.model.KeyRestriction> keyRestriction() {
+            return no.sikt.graphitron.rewrite.model.KeyRestriction.of(correlation(), joinPath());
+        }
+
+        /**
          * The two correlated arms whose select list is one unit's {@code $project} over the
          * terminal alias. The intermediate seal is what keeps {@link #projection()} total where
          * it is declared instead of unanswerable on the discriminated sibling.
@@ -180,6 +189,16 @@ public sealed interface LaunchSource {
         public TableRef table() {
             return discriminated().table();
         }
+
+        /**
+         * None: the child returns a single-table interface or union, whose batch the store keys as
+         * a source lift (it states a need per member type, and a target lift admits one return
+         * type), so the statement agrees with the store whatever the hop.
+         */
+        @Override
+        public java.util.Optional<no.sikt.graphitron.rewrite.model.KeyRestriction> keyRestriction() {
+            return java.util.Optional.empty();
+        }
     }
 
     /**
@@ -205,6 +224,17 @@ public sealed interface LaunchSource {
             Objects.requireNonNull(pivotTable, "pivotTable");
             Objects.requireNonNull(projection, "projection");
             Objects.requireNonNull(correlation, "correlation");
+        }
+
+        /**
+         * The restriction on the attribute table: always present, the pivot's one unfiltered
+         * foreign-key hop being a target lift, and decided by the same
+         * {@link no.sikt.graphitron.rewrite.model.KeyRestriction#of} the correlated arms read.
+         */
+        public no.sikt.graphitron.rewrite.model.KeyRestriction keyRestriction() {
+            return no.sikt.graphitron.rewrite.model.KeyRestriction
+                .of(correlation(), List.of(correlation().firstHop()))
+                .orElseThrow();
         }
     }
 

@@ -155,6 +155,7 @@
                                     </matchers>
                                 </strategy>
                                 <database>
+                                    <name>no.sikt.graphitron.rewrite.fixtures.codegen.ViewForeignKeyDatabase</name>
                                     <includes>public\..*|nodeidfixture\..*|idreffixture\..*|multischema_a\..*|multischema_b\..*</includes>
                                     <!-- The catalog's version is a hash of what it is generated from, so jOOQ
                                          regenerates exactly when init.sql or this pom changes. -->
@@ -163,6 +164,10 @@
                                         <property>
                                             <key>catalogInputs</key>
                                             <value>${project.basedir}/src/main/resources/init.sql,${project.basedir}/pom.xml</value>
+                                        </property>
+                                        <property>
+                                            <key>viewForeignKeys</key>
+                                            <value>actor_category_film_count_keyed_actor_id_fkey:public.actor_category_film_count_keyed(actor_id)->public.actor.actor_pkey</value>
                                         </property>
                                     </properties>
                                     <includeIndexes>true</includeIndexes>
@@ -205,6 +210,25 @@
                                             <replacesFields>false</replacesFields>
                                         </embeddable>
                                     </embeddables>
+                                    <!-- actor_category_film_count_keyed is a view, so it has keys only
+                                         through synthetic ones, as a consumer's view would: a
+                                         primary key on its grouping columns here, and a foreign
+                                         key to actor, which a batched child reaches in one hop.
+                                         A synthetic foreign key is in jOOQ's commercial
+                                         distribution only, so ViewForeignKeyDatabase adds that
+                                         one, from the viewForeignKeys property above. -->
+                                    <syntheticObjects>
+                                        <primaryKeys>
+                                            <primaryKey>
+                                                <name>actor_category_film_count_keyed_pkey</name>
+                                                <tables>public\.actor_category_film_count_keyed</tables>
+                                                <fields>
+                                                    <field>actor_id</field>
+                                                    <field>category_id</field>
+                                                </fields>
+                                            </primaryKey>
+                                        </primaryKeys>
+                                    </syntheticObjects>
                                 </database>
                                 <generate>
                                     <!-- Turn off to-many implicit-join-path methods. Sakila's

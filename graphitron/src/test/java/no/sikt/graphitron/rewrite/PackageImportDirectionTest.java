@@ -119,6 +119,11 @@ class PackageImportDirectionTest {
         // service arms read the same one the classifier's return-type equality check reads,
         // so the two hosts cannot drift.
         "no.sikt.graphitron.rewrite.model.RowsMethodShape",
+        // A derivation helper of the same kind: which batched children restrict their target to
+        // the batch's keys has one rule, read off the borrowed ParentCorrelation and JoinStep, and
+        // the launch source that answers it and the batched-rows renderer that writes it read the
+        // same one. It retires with the batched child's store-side emitter, which reads the lift.
+        "no.sikt.graphitron.rewrite.model.KeyRestriction",
         // Already admitted implicitly through ParamSource.Arg (see BORROWED_COMPONENT_CLOSURE);
         // named here because the routine call emitter forks on the path shape directly: a bare
         // slot reads the argument, a dot-path reads it through a registered descent helper. Held
@@ -163,6 +168,7 @@ class PackageImportDirectionTest {
         "no.sikt.graphitron.rewrite.model.JoinConditionRef",
         "no.sikt.graphitron.rewrite.model.JoinSlot",
         "no.sikt.graphitron.rewrite.model.JoinStep",
+        "no.sikt.graphitron.rewrite.model.KeyRestriction",
         "no.sikt.graphitron.rewrite.model.LoaderRegistration",
         "no.sikt.graphitron.rewrite.model.LookupMapping",
         "no.sikt.graphitron.rewrite.model.MethodRef",

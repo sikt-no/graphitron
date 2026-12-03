@@ -166,6 +166,37 @@ public final class ColumnComparison {
         return CodeBlock.of("$L.eq($L.coerce($L))", left, bound, left);
     }
 
+    /**
+     * {@code <alias>.<column> = any(<array>)}, where the right operand is a Java array of values
+     * read from {@code valueColumn}: the membership form of {@link #equalityAgainstValue}, and the
+     * same two rules in the same order. The array binds at the array {@code DataType} of the
+     * column its values were read from, so a converter-backed value goes through that column's
+     * converter element by element, then the bound field is coerced onto the receiver's array
+     * {@code DataType} when the two columns' Java types diverge.
+     *
+     * <p>The undiverged emission is
+     * {@code left.eq(DSL.any(DSL.val(<array>, <owner>.<valueColumn>.getDataType().getArrayDataType())))};
+     * the diverged one adds {@code .coerce(left.getDataType().getArrayDataType())} to the bound
+     * field. Unlike the scalar form, the undiverged one spells the bind too: a bare array handed
+     * to {@code DSL.any} would be typed from its Java class rather than from the column.
+     *
+     * @param valueColumn      the column the array's values were read from
+     * @param valueOwnerTable  that column's owner, which together with it spells the bind's
+     *                         array {@code DataType}
+     */
+    public static CodeBlock membershipAgainstValues(String alias, ColumnRef column,
+            ColumnRef valueColumn, TableRef valueOwnerTable, CodeBlock arrayExpression) {
+        var left = CodeBlock.of("$L.$L", alias, column.javaName());
+        var bound = CodeBlock.of("$T.val($L, $T.$L.$L.getDataType().getArrayDataType())",
+            DSL, arrayExpression,
+            CatalogRefs.constantsClass(valueOwnerTable), valueOwnerTable.javaFieldName(), valueColumn.javaName());
+        if (!diverges(CatalogRefs.columnType(column), CatalogRefs.columnType(valueColumn))) {
+            return CodeBlock.of("$L.eq($T.any($L))", left, DSL, bound);
+        }
+        return CodeBlock.of("$L.eq($T.any($L.coerce($L.getDataType().getArrayDataType())))",
+            left, DSL, bound, left);
+    }
+
     private static CodeBlock compare(CodeBlock left, TypeName leftType,
             CodeBlock right, TypeName rightType) {
         return diverges(leftType, rightType)

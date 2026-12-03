@@ -61,6 +61,7 @@ Node lookups batch the same way in every build: `node` and `nodes` read each id 
 
 `BatchSizeLimit` is generated into your schema package next to `GraphitronRuntime`. The limit is asked once per batch with the first field's environment, so it can depend on the field; return 0 for no limit, which is also what you get without a `BatchSizeLimit`. If your limit throws, the batch is unbounded and Graphitron logs one ERROR line naming your limit's class, the class of what it threw and the field's path. On the escape-hatch engine (`Graphitron.newGraphQL()`), which has no runtime, put it into each request's context under `BatchSizeLimit.class`.
 
+[#when-you-should-care]
 == When you should care
 
 Most schemas don't need to think about batching at all; the rules are mechanical and the generator picks the right shape. You should look here when:
@@ -68,7 +69,7 @@ Most schemas don't need to think about batching at all; the rules are mechanical
 * *A request runs more queries than expected.* Read the generated `*Fetchers.java` for the slow field. Either it's not batched (no `@splitQuery` / `@lookupKey` where one is needed), or its parent isn't part of the same execution batch.
 * *Rows show up under the wrong parent.* The N × M contract was violated by a `@condition` method on a `@lookupKey` field. The condition needs to be a per-pair predicate.
 * *One batched statement is too large for the database.* Thousands of parents make thousands of keys in one statement: slow to plan, and a timeout fails every parent at once. <<bounding-a-batch,Bound the batch>>.
-* *A batched child over a view is slow.* The batch's statement joins the view to the parents' keys, and Postgres cannot push that join into a view that groups or aggregates, so it computes the whole view for every batch. Where the field reaches the view behind a `condition:` hop or past its first hop, have the field's `@condition` take the batch's keys with xref:../reference/directives/condition.adoc#parameter-binding[`$parentKeys`] and restrict the view by them on its own column: the planner pushes that qualifier into the view.
+* *A batched child over a view is slow.* The batch's statement joins the view to the parents' keys, and Postgres cannot push that join into a view that groups or aggregates, so it computes the whole view for every batch. When the field reaches the view in one foreign-key hop with no condition, or the batch is keyed on the view's own key, the statement also restricts the view's key columns to the batch's values (`actor_id = any(...)`), which Postgres does push into the view, so nothing needs writing. A view gets such a key only from jOOQ's synthetic keys: a synthetic primary key works in every jOOQ edition, a synthetic foreign key needs a commercial one. Where the field reaches the view behind a `condition:` hop or past its first hop, or the view has no foreign key, have the field's `@condition` take the batch's keys with xref:../reference/directives/condition.adoc#parameter-binding[`$parentKeys`] and restrict the view by them on its own column: the planner pushes that qualifier into the view.
 * *DataLoader cache hits surprise you across requests.* They shouldn't; the registry is per-request. If you see cross-request leakage, the host application is reusing a registry across requests; that's a wiring bug.
 
 == See also

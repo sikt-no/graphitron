@@ -3484,6 +3484,12 @@ type Actor implements Searchable @table(name: "actor") {
         @defaultOrder(fields: [{name: "category_id"}])
     # The same batched field under a nesting type, the keys taken as the actor table's records.
     categoryCounts: ActorCategoryCounts
+    # A grouping view keyed the way a consumer keys one, reached in one hop through its foreign
+    # key to actor: a target lift, so the batch statement restricts the view's actor_id to the
+    # batch's actor ids, which Postgres pushes beneath the view's aggregate.
+    filmCountsByCategory(first: Int, after: String): KeyedCategoryFilmCountsConnection!
+        @reference(path: [{key: "actor_category_film_count_keyed_actor_id_fkey"}])
+        @defaultOrder(primaryKey: true)
 }
 
 # What a nesting type under Actor holds: a batched child taking the batch's actors as records.
@@ -3499,6 +3505,26 @@ type ActorCategoryFilmCount @table(name: "actor_category_film_count") {
     actorId:    Int! @field(name: "actor_id")
     categoryId: Int! @field(name: "category_id")
     filmCount:  Int! @field(name: "film_count")
+}
+
+# The view above keyed through the fixture catalog: a primary key on (actor_id, category_id) and a
+# foreign key from actor_id to actor.
+type KeyedCategoryFilmCount @table(name: "actor_category_film_count_keyed") {
+    actorId:    Int! @field(name: "actor_id")
+    categoryId: Int! @field(name: "category_id")
+    filmCount:  Int! @field(name: "film_count")
+}
+
+type KeyedCategoryFilmCountsConnection {
+    edges: [KeyedCategoryFilmCountsEdge!]!
+    nodes: [KeyedCategoryFilmCount!]!
+    pageInfo: PageInfo!
+    totalCount: Int
+}
+
+type KeyedCategoryFilmCountsEdge {
+    cursor: String!
+    node: KeyedCategoryFilmCount!
 }
 
 # The result of films_for_actor under Actor.filmCards and filmCardsSplit, bound to no table: its film
