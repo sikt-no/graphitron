@@ -9,6 +9,9 @@ import no.sikt.graphitron.model.boot.GraphitronModelStore;
 import no.sikt.graphitron.model.derive.DerivationStratum;
 import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.RelationWrites;
+import no.sikt.graphitron.model.schema.input.SchemaRecipe;
+import no.sikt.graphitron.model.schema.input.SchemaSource;
 import no.sikt.graphitron.model.grammar.NodeDeclaration;
 import no.sikt.graphitron.model.config.ClasspathEntry;
 import no.sikt.graphitron.model.schema.SchemaAssembly;
@@ -40,6 +43,28 @@ import java.util.zip.ZipOutputStream;
 
 import static no.sikt.graphitron.model.test.TestRunContext.JOOQ_PACKAGE;
 import no.sikt.graphitron.model.test.TestRunContext;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_INPUT;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SUPERGRAPH;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTPUT;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_EXCLUDED_TYPE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_DISABLED_RULE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_SUPPLIED;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SESSION_HANDLE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_ROLE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE_ENTRY;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE_INPUT;
+import static no.sikt.graphitron.model.Tables.FEDERATION_VERSION;
+import static no.sikt.graphitron.model.Tables.FEDERATION_VERSION_DEFINITION;
+import static no.sikt.graphitron.model.Tables.FEDERATION_VERSION_DIRECTIVE_ARGUMENT;
+import static no.sikt.graphitron.model.Tables.FEDERATION_VERSION_IMPORT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_CLASS;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_RECORD;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_ENUM_CONSTANT;
 import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
@@ -283,7 +308,7 @@ class WarmStartRefreshTest {
             var g = CODE_GRAPH_CLASS;
             java.util.function.Function<List<ClasspathEntry>, Integer> rewritten = classpath -> {
                 var readAt = now();
-                ModelCapture.capture(lent.dsl(), graph, corpus, classpath, CapturedStore.loaderOf(jooq), readAt);
+                readGraph(lent.dsl(), graph, corpus, classpath, jooq, readAt);
                 return lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName()).and(g.TOUCHED_AT.eq(readAt)));
             };
             int cold = rewritten.apply(List.of(catalog, service));
@@ -303,6 +328,107 @@ class WarmStartRefreshTest {
                 .as("the same entries in another order rewrite them").isEqualTo(cold);
             return null;
         });
+    }
+
+    /** A field handing back a jOOQ record from a service, which fills both handed relations. */
+    private static final String HANDED_SDL = """
+        type Query {
+          films(ids: [Int!]!): [Film!]! @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+        }
+        type Film @table(name: "film") { title: String }
+        """;
+
+    /** {@link #HANDED_SDL} with a second field handing back the same record. */
+    private static final String HANDED_TWICE_SDL = HANDED_SDL.replace("}\ntype Film", """
+          film(id: Int!): Film @service(service: {
+            className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
+        }
+        type Film""");
+
+    /**
+     * The relations staged from the configuration, the federation library, the schema files' recipe
+     * entries and the classes the fields hand back: every one of them written only where a reading
+     * states a row that is not what the store holds.
+     */
+    private static final List<Table<?>> STAGED = List.of(
+        STORE_GRAPH_SCHEMA_INPUT, STORE_GRAPH_SCHEMA_EXTENSION, STORE_GRAPH_SUPERGRAPH, STORE_GRAPH_OUTPUT,
+        STORE_GRAPH_TENANT_COLUMN, STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE, STORE_GRAPH_LINT_EXCLUDED_TYPE,
+        STORE_GRAPH_LINT_DISABLED_RULE, STORE_GRAPH_SESSION_SUPPLIED, STORE_GRAPH_SESSION_HANDLE,
+        STORE_GRAPH_OUTBOX, STORE_GRAPH_OUTBOX_ROLE, STORE_GRAPH_OUTBOX_PAYLOAD_ENTRY, STORE_GRAPH_DEPENDENCY,
+        STORE_GRAPH_MODULE, STORE_GRAPH_MODULE_ENTRY, STORE_GRAPH_SOURCE_INPUT, FEDERATION_VERSION,
+        FEDERATION_VERSION_DEFINITION, FEDERATION_VERSION_DIRECTIVE_ARGUMENT, FEDERATION_VERSION_IMPORT,
+        GRAPHITRON_FIELD_HANDED_CLASS, GRAPHITRON_FIELD_HANDED_RECORD);
+
+    /**
+     * An unchanged recapture writes no row of the relations staged from the configuration, the
+     * federation library, the recipe's file entries and the classes fields hand back. A changed tag
+     * writes its configuration row and its file's entry and nothing else of them, a field added
+     * writes its handed class and record and nothing else of them, and a field removed takes both.
+     */
+    @Test
+    @DisplayName("an unchanged recapture writes no staged configuration, library or handed row; a change writes only its own")
+    void anUnchangedRecaptureWritesNoStagedRow() {
+        var jooq = new CatalogInput(JOOQ_PACKAGE, TestRunContext.of().codegenLoader());
+        var classpath = List.of(no.sikt.graphitron.model.test.ClasspathCorpus.catalog(),
+            no.sikt.graphitron.model.test.ClasspathCorpus.service());
+        FACTS.lendMixed("staged-recapture", jooq, lent -> {
+            var file = CapturedStore.writeSource(lent.directory(), HANDED_SDL);
+            var plain = CapturedStore.withCatalog(CapturedStore.corpusOf(lent.directory()), jooq);
+            var tagged = CapturedStore.withCatalog(SubjectConfig.of(new SchemaRecipe(
+                lent.directory().resolve("pom.xml"),
+                List.of(new SchemaRecipe.Binding(new SchemaRecipe.Entry.Literal(SchemaSource.file(file)),
+                    java.util.Optional.of("stable"), java.util.Optional.empty())),
+                List.of("graphqls"))), jooq);
+            var graph = new GraphIdentity(lent.graphName(), lent.directory());
+            var writes = new RelationWrites(STAGED);
+            var dsl = writes.counting(lent.dsl());
+            var h = GRAPHITRON_FIELD_HANDED_CLASS;
+            var r = GRAPHITRON_FIELD_HANDED_RECORD;
+
+            readGraph(dsl, graph, plain, classpath, jooq, now());
+            assertThat(writes.take().keySet())
+                .as("the cold capture merges rows into the relations each change below writes, which is "
+                    + "what lets an empty count mean something")
+                .contains("MERGE STORE_GRAPH_SCHEMA_INPUT", "MERGE STORE_GRAPH_SOURCE_INPUT",
+                    "MERGE STORE_GRAPH_DEPENDENCY", "MERGE GRAPHITRON_FIELD_HANDED_CLASS",
+                    "MERGE GRAPHITRON_FIELD_HANDED_RECORD");
+            int classes = lent.dsl().fetchCount(h, h.GRAPH_NAME.eq(lent.graphName()));
+            int records = lent.dsl().fetchCount(r, r.GRAPH_NAME.eq(lent.graphName()));
+            assertThat(classes).as("the field hands back a class").isOne();
+            assertThat(records).as("which is the film table's record").isOne();
+
+            readGraph(dsl, graph, plain, classpath, jooq, now());
+            assertThat(writes.take()).as("an unchanged recapture writes none of them").isEmpty();
+
+            readGraph(dsl, graph, tagged, classpath, jooq, now());
+            assertThat(writes.take())
+                .as("a tag on the file's entry writes the entry and the file's row, and nothing else")
+                .isEqualTo(Map.of("MERGE STORE_GRAPH_SCHEMA_INPUT", 1L, "MERGE STORE_GRAPH_SOURCE_INPUT", 1L));
+
+            CapturedStore.writeSource(lent.directory(), HANDED_TWICE_SDL);
+            readGraph(dsl, graph, tagged, classpath, jooq, now());
+            assertThat(writes.take())
+                .as("a field added writes its handed class and record, and nothing else")
+                .isEqualTo(Map.of("MERGE GRAPHITRON_FIELD_HANDED_CLASS", 1L,
+                    "MERGE GRAPHITRON_FIELD_HANDED_RECORD", 1L));
+
+            CapturedStore.writeSource(lent.directory(), HANDED_SDL);
+            readGraph(dsl, graph, tagged, classpath, jooq, now());
+            assertThat(writes.take().keySet()).as("a field removed writes no row of them")
+                .noneMatch(statement -> statement.startsWith("MERGE"));
+            assertThat(lent.dsl().fetchCount(h, h.GRAPH_NAME.eq(lent.graphName())))
+                .as("and its handed class goes").isEqualTo(classes);
+            assertThat(lent.dsl().fetchCount(r, r.GRAPH_NAME.eq(lent.graphName())))
+                .as("with its record").isEqualTo(records);
+            return null;
+        });
+    }
+
+    /** One reading of {@code graph} over {@code classpath} at {@code readAt}, through {@code dsl}. */
+    private static void readGraph(DSLContext dsl, GraphIdentity graph, SubjectConfig corpus,
+                                  List<ClasspathEntry> classpath, CatalogInput jooq, LocalDateTime readAt) {
+        ModelCapture.capture(dsl, graph, corpus, classpath, CapturedStore.loaderOf(jooq), readAt);
     }
 
     private static SubjectConfig withOutput(SubjectConfig config, String outputPackage) {

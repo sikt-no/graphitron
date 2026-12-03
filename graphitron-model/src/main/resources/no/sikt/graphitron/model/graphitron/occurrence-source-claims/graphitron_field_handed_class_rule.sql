@@ -1,7 +1,7 @@
 -- Handed class rule: the rows the occurrence-source-claims stage writes into
 -- graphitron_field_handed_class, the class a field's service or external field hands back.
 SELECT DISTINCT pf.graph_name, pf.type_name, pf.field_name,
-       COALESCE(m.result_element_class, xm.result_first_argument_class) AS class_name, CAST(?2 AS TIMESTAMP) AS touched_at
+       COALESCE(m.result_element_class, xm.result_first_argument_class) AS class_name
   FROM graphitron_field pf
   LEFT JOIN graphitron_producer_service ps
     ON ps.graph_name = pf.graph_name AND ps.type_name = pf.type_name AND ps.field_name = pf.field_name

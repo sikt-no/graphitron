@@ -12643,7 +12643,6 @@ CREATE TABLE graphitron_field_handed_class (
   type_name  VARCHAR   NOT NULL,
   field_name VARCHAR   NOT NULL,
   class_name VARCHAR   NOT NULL,
-  touched_at TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name),
   FOREIGN KEY (graph_name, type_name, field_name)
     REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE
@@ -12653,7 +12652,6 @@ COMMENT ON COLUMN graphitron_field_handed_class.graph_name IS 'the owning graph'
 COMMENT ON COLUMN graphitron_field_handed_class.type_name IS 'the type declaring the field';
 COMMENT ON COLUMN graphitron_field_handed_class.field_name IS 'the field; with the graph and the type, the grain';
 COMMENT ON COLUMN graphitron_field_handed_class.class_name IS 'the binary name of the class handed back: the element class of the field''s service result, else the class its @externalField''s Field carries';
-COMMENT ON COLUMN graphitron_field_handed_class.touched_at IS 'the reading that last wrote this row; the stage sweeps what an older reading wrote';
 
 CREATE TABLE graphitron_field_handed_record (
   graph_name        VARCHAR   NOT NULL,
@@ -12662,7 +12660,6 @@ CREATE TABLE graphitron_field_handed_record (
   table_source_name VARCHAR   NOT NULL,
   table_schema      VARCHAR   NOT NULL,
   table_name        VARCHAR   NOT NULL,
-  touched_at        TIMESTAMP NOT NULL,
   PRIMARY KEY (graph_name, type_name, field_name, table_source_name, table_schema, table_name),
   FOREIGN KEY (graph_name, type_name, field_name)
     REFERENCES graphitron_field_handed_class (graph_name, type_name, field_name) ON DELETE CASCADE,
@@ -12676,7 +12673,6 @@ COMMENT ON COLUMN graphitron_field_handed_record.field_name IS 'the field handin
 COMMENT ON COLUMN graphitron_field_handed_record.table_source_name IS 'the catalog source of the table whose record the class is, one the graph reads';
 COMMENT ON COLUMN graphitron_field_handed_record.table_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_field_handed_record.table_name IS 'that table''s own name; with the field''s key, the grain';
-COMMENT ON COLUMN graphitron_field_handed_record.touched_at IS 'the reading that last wrote this row; swept with the handed class';
 
 CREATE TABLE graphitron_occurrence_source_precedence (
   rule        VARCHAR NOT NULL,

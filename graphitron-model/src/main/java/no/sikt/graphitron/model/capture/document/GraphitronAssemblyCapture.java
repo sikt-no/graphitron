@@ -176,7 +176,7 @@ public final class GraphitronAssemblyCapture {
         // What the source rules that read nothing a depth writes claim, for the whole graph, off the
         // producers and the service calls' fills just written.
         new AnchorStage("occurrence-source-claims", OccurrenceSourceClaims.class,
-            OccurrenceSourceClaims::derive),
+            (dsl, graph, readAt) -> OccurrenceSourceClaims.derive(dsl, graph)),
         // Each occurrence's source, needs and paths, a depth at a time, off the producers, the
         // landings and the claims above: each depth reading what the depth above it wrote.
         new AnchorStage("occurrence-depths", OccurrenceDepths.class,

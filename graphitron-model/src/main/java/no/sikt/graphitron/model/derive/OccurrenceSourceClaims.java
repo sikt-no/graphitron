@@ -6,7 +6,6 @@ import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_CLASS;
@@ -17,6 +16,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_CLAIM
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SOURCE_PRECEDENCE;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * Writes {@code graphitron_occurrence_source_claim} and its subtypes: what each rule claims an
@@ -69,8 +69,8 @@ public final class OccurrenceSourceClaims {
      * under such a field read by its key; then the claims of the rules that read nothing a depth
      * writes, for the whole graph.
      */
-    public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        writeHanded(dsl, graph, touchedAt);
+    public static void derive(DSLContext dsl, String graph) {
+        writeHanded(dsl, graph);
         stage(dsl, graph, null, AHEAD, rules(dsl, AHEAD));
     }
 
@@ -85,21 +85,19 @@ public final class OccurrenceSourceClaims {
 
     /**
      * The handed classes, then the tables they are records of, each from its rule file of the stage's
-     * folder and swept of what this reading did not state.
+     * folder. The class is staged, pruned and merged before the record's rule reads it, so the record
+     * reads this reading's classes alone; the record, every column of which is its key, is pruned on
+     * its whole key, and a record whose class went has gone already by the cascade.
      */
-    private static void writeHanded(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+    private static void writeHanded(DSLContext dsl, String graph) {
         var h = GRAPHITRON_FIELD_HANDED_CLASS;
-        RuleText.write(dsl, h, List.of(h.GRAPH_NAME, h.TYPE_NAME, h.FIELD_NAME),
-            List.of(h.GRAPH_NAME, h.TYPE_NAME, h.FIELD_NAME, h.CLASS_NAME, h.TOUCHED_AT),
-            "graphitron", AHEAD, "graphitron_field_handed_class_rule", graph, touchedAt);
-        dsl.deleteFrom(h).where(h.GRAPH_NAME.eq(graph)).and(h.TOUCHED_AT.ne(touchedAt)).execute();
+        RuleText.stage(dsl, h, h.getPrimaryKey().getFields(),
+            List.of(h.GRAPH_NAME, h.TYPE_NAME, h.FIELD_NAME, h.CLASS_NAME),
+            noCondition(), "graphitron", AHEAD, "graphitron_field_handed_class_rule", graph);
         var t = GRAPHITRON_FIELD_HANDED_RECORD;
-        RuleText.write(dsl, t, List.of(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA,
-                t.TABLE_NAME),
-            List.of(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME,
-                t.TOUCHED_AT),
-            "graphitron", AHEAD, "graphitron_field_handed_record_rule", graph, touchedAt);
-        dsl.deleteFrom(t).where(t.GRAPH_NAME.eq(graph)).and(t.TOUCHED_AT.ne(touchedAt)).execute();
+        RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
+            List.of(t.GRAPH_NAME, t.TYPE_NAME, t.FIELD_NAME, t.TABLE_SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME),
+            noCondition(), "graphitron", AHEAD, "graphitron_field_handed_record_rule", graph);
     }
 
     /** The claim's columns, as its stage derives them, and its key. */
