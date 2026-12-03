@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.Objects;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENUM_VALUE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
@@ -44,6 +45,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_RESULT_PIVOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MEMBER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_REFERENTIAL_CONSTRAINT_COLUMN;
@@ -346,6 +348,53 @@ public final class ProjectionQuery {
                 arms(starts.getOrDefault(type, List.of()), List.of(), children, lists, singles, absences)));
         }
         return units;
+    }
+
+    /** What {@link #reaches} names the entity dispatch by, which selects a federated entity's rows by its key. */
+    public static final String ENTITY_DISPATCH = "_entities";
+
+    /**
+     * What hands each table-bound type's rows to its {@code $project}, by the type: every occurrence
+     * of a field returning the type, itself or as a member of a union or interface the field returns,
+     * by its coordinate, and, for a type federation resolves by a key, {@link #ENTITY_DISPATCH}. A type
+     * nothing reaches has no entry.
+     */
+    public static Map<String, List<String>> reaches(StoreHandle store) {
+        var tableTypes = Set.copyOf(store.dsl().select(GRAPHITRON_TABLETYPE.TYPE_NAME).from(GRAPHITRON_TABLETYPE)
+            .where(GRAPHITRON_TABLETYPE.GRAPH_NAME.eq(store.graphName())).fetch(GRAPHITRON_TABLETYPE.TYPE_NAME));
+        // Each type the containers admitting it, an interface implementing another admitting its members too.
+        var containers = new LinkedHashMap<String, Set<String>>();
+        var tm = GRAPHITRON_TYPE_MEMBER;
+        store.dsl().select(tm.MEMBER_TYPE_NAME, tm.CONTAINER_NAME).from(tm)
+            .where(tm.GRAPH_NAME.eq(store.graphName()))
+            .forEach(r -> containers.computeIfAbsent(r.value1(), k -> new LinkedHashSet<>()).add(r.value2()));
+        var reachedAs = new LinkedHashMap<String, Set<String>>();
+        for (String type : tableTypes) {
+            var seen = new LinkedHashSet<String>();
+            var pending = new java.util.ArrayDeque<String>(List.of(type));
+            while (!pending.isEmpty()) {
+                String next = pending.poll();
+                if (seen.add(next)) pending.addAll(containers.getOrDefault(next, Set.of()));
+            }
+            seen.forEach(as -> reachedAs.computeIfAbsent(as, k -> new LinkedHashSet<>()).add(type));
+        }
+        var o = GRAPHITRON_OCCURRENCE;
+        var f = GRAPHITRON_FIELD;
+        var ft = GRAPHITRON_FIELD_TARGET;
+        var reaches = new java.util.TreeMap<String, List<String>>();
+        store.dsl().select(o.COORDINATE, ft.TARGET_TYPE_NAME)
+            .from(o)
+            .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
+            .join(ft).on(ft.GRAPH_NAME.eq(f.GRAPH_NAME), ft.TYPE_NAME.eq(f.TYPE_NAME), ft.FIELD_NAME.eq(f.FIELD_NAME))
+            .where(o.GRAPH_NAME.eq(store.graphName()), o.KIND.eq("FIELD"))
+            .orderBy(o.COORDINATE)
+            .forEach(r -> reachedAs.getOrDefault(r.value2(), Set.of())
+                .forEach(type -> reaches.computeIfAbsent(type, k -> new ArrayList<>()).add(r.value1())));
+        var ek = GRAPHITRON_ENTITY_KEY;
+        store.dsl().selectDistinct(ek.TYPE_NAME).from(ek)
+            .where(ek.GRAPH_NAME.eq(store.graphName()), ek.RESOLVABLE.isTrue())
+            .forEach(r -> reaches.computeIfAbsent(r.value1(), k -> new ArrayList<>()).add(ENTITY_DISPATCH));
+        return reaches;
     }
 
     /** The arms of {@code facts}, siblings in declaration order, each with its nested arms beneath. */

@@ -597,7 +597,8 @@ public class GraphQLRewriteGenerator {
             plan.outboxes(),
             recordAccessors,
             services,
-            connectionKeyShape);
+            connectionKeyShape,
+            plan.projections().flip());
         // registerFetchers bodies render from the schema-shape rows' registersFetchers flag,
         // the same fact the per-type emitter and the schema-class assembler read.
         var fetcherBodies  = FetcherRegistrationsEmitter.emit(schema, outputPackage, plan.typeUnits().schemaShapes(),
@@ -688,6 +689,12 @@ public class GraphQLRewriteGenerator {
         writeUnits("projection units",
             plan.projections().units(),
             no.sikt.graphitron.render.ProjectionUnitRenderer.render(plan.projections().rows(), outputPackage),
+            emittedThisRun);
+        // The units the store emits in place of the walk's, each at its type's address.
+        var storeUnits = plan.projections().flip().units();
+        writeUnits("store projection units",
+            storeUnits.keySet().stream().map(addresses::typeClass).toList(),
+            List.copyOf(storeUnits.values()),
             emittedThisRun);
 
         // The type-unit relation's input-record rows: membership (the argument-reachability

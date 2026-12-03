@@ -61,7 +61,7 @@ class ProjectionAbsenceExecutionTest {
             throw new IllegalStateException("Film is not emitted: " + emitted.get("Film"));
         }
         var compiled = new HashMap<String, TypeSpec>();
-        compiled.put(PACKAGE + ".Film", film.unit());
+        compiled.put(PACKAGE + ".types.Film", film.unit());
         for (TypeSpec spec : SelectionOccurrencesClassGenerator.generate(PACKAGE)) {
             compiled.put(PACKAGE + ".util." + spec.name(), spec);
         }
@@ -72,7 +72,7 @@ class ProjectionAbsenceExecutionTest {
             compiled.put(PACKAGE + ".util." + spec.name(), spec);
         }
         harness = EmittedCodeHarness.compileStrictly(compiled);
-        var unit = harness.load(PACKAGE + ".Film");
+        var unit = harness.load(PACKAGE + ".types.Film");
         project = unit.getMethod("$project", Map.class, FILM.getClass(), DataFetchingEnvironment.class);
         facts = (String) unit.getField("ABSENT$facts").get(null);
         extras = (String) unit.getField("ABSENT$extras").get(null);

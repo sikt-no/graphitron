@@ -52,6 +52,9 @@ class EmissionCensusTest {
     private static NodeIdDecodeQuery decodes;
     private static Map<BuildQuery.Root, BuildQuery.Result> builds;
     private static Map<String, ProjectionQuery.Unit> projections;
+    /** The types whose projection reads the session, and what hands each type's rows to its projection. */
+    private static java.util.Set<String> sessionTypes;
+    private static Map<String, List<String>> reaches;
     private static Map<String, RootQuery.Result> roots;
     private static List<OrderMethodQuery.Order> orders;
     /** The multi-tenant example's root reads, under the tenant column its build configures. */
@@ -71,6 +74,8 @@ class EmissionCensusTest {
                 decodes = NodeIdDecodeQuery.read(handle);
                 builds = BuildQuery.read(handle);
                 projections = ProjectionQuery.read(handle);
+                sessionTypes = ProjectionSessionQuery.read(handle);
+                reaches = ProjectionQuery.reaches(handle);
                 roots = RootQuery.read(handle);
                 orders = OrderMethodQuery.read(handle);
                 return null;
@@ -282,7 +287,7 @@ class EmissionCensusTest {
             switch (result.getValue()) {
                 case ProjectionEmitter.Result.Emitted e -> {
                     emitted.add(result.getKey());
-                    units.put("census." + e.unit().name(), e.unit());
+                    units.put("census.types." + e.unit().name(), e.unit());
                 }
                 case ProjectionEmitter.Result.NotYet n -> n.refusals().forEach(refusal ->
                     refused.computeIfAbsent(refusal.reason().name(), k -> new ArrayList<>()).add(refusal.coordinate()));
@@ -380,6 +385,38 @@ class EmissionCensusTest {
             .containsEntry("NEVER", List.of("Actor.categoryCounts", "NamedCity.names",
                 "PivotNestingHost.labelsComputed"))
             .containsOnlyKeys("ANY", "ALL", "NEVER");
+    }
+
+    /**
+     * Which of the example's nesting types the store emits together with every unit reaching them, and
+     * why each of the rest stays the walk's: the verdict the generator flips the units by.
+     */
+    @Test
+    void theCensusOfTheExampleSchemasNestingTypes() {
+        var flip = ProjectionFlip.of(projections, ProjectionEmitter.emitAll(projections, "census"), roots,
+            sessionTypes, reaches);
+        assertThat(flip.nestingTypes()).as("the nesting types the store emits").containsExactly("CityNames");
+        assertThat(flip.units().keySet()).as("the units the store emits in place of the walk's")
+            .containsExactly("NamedCity");
+        var held = new TreeMap<String, List<String>>();
+        flip.held().forEach((type, reason) -> held.computeIfAbsent(reason.name(), k -> new ArrayList<>()).add(type));
+        // Each line goes as the units reaching its types flip; a type moving between lines is a change
+        // to look at, not to re-pin.
+        assertThat(held)
+            // Reached by a unit the store refuses: Actor's, Customer's, FanAlpha's, FanBeta's, Film's,
+            // PivotNestingHost's and Store's.
+            .containsEntry("UNIT_NOT_EMITTED", List.of("ActorCategoryCounts", "FanAlphaPlacement",
+                "FanBetaPlacement", "FilmBlurb", "FilmDetails", "FilmDetailsForMethod", "FilmInfo",
+                "FilmInlineBundle", "FilmOriginalLanguage", "FilmProjectedLeaves", "FilmSameRowNest",
+                "FilmSpokenLanguage", "FilmSummary", "HostLabels", "HostLabelsComputed", "HostLabelsMixed",
+                "HostOrigin", "OccupantLocation", "TranslatedTexts"))
+            // PresenceHost's unit is emitted, but the single children it reads inline are read by the
+            // walk's readers, so it stays the walk's.
+            .containsEntry("UNIT_NOT_FLIPPED", List.of("PresenceDetailRefs", "PresenceHoldings",
+                "PresenceHoldingsSplit"))
+            // Film.info.meta and Film.projected.inner.
+            .containsEntry("INNER_NESTING", List.of("FilmMeta", "FilmProjectedLeavesInner"))
+            .containsOnlyKeys("UNIT_NOT_EMITTED", "UNIT_NOT_FLIPPED", "INNER_NESTING");
     }
 
     /** Each nesting arm among {@code arms} and beneath them, under its mode, or NEVER where it states none. */

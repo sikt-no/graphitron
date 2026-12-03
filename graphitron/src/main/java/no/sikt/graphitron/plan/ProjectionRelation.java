@@ -12,12 +12,19 @@ import java.util.List;
  * pivot units — the key is structural in the minted {@link UnitRef}). The producer registers
  * rows through an address census keyed on {@link UnitRef#foldedAddress()}, so a duplicate address
  * never reaches this constructor with two distinct rows; the check here is the relation's own
- * integrity backstop, keyed at the same grain.
+ * integrity backstop, keyed at the same grain. {@code flip} names the units the store emits in place
+ * of the walk's, which have no row here.
  */
-public record ProjectionRelation(List<ProjectionCommand> rows) {
+public record ProjectionRelation(List<ProjectionCommand> rows, no.sikt.graphitron.emit.ProjectionFlip flip) {
+
+    /** The walk's rows, the walk rendering every unit. */
+    public ProjectionRelation(List<ProjectionCommand> rows) {
+        this(rows, no.sikt.graphitron.emit.ProjectionFlip.none());
+    }
 
     public ProjectionRelation {
         rows = List.copyOf(rows);
+        java.util.Objects.requireNonNull(flip, "flip");
         var seen = new LinkedHashSet<String>();
         for (var row : rows) {
             if (!seen.add(row.unit().foldedAddress())) {

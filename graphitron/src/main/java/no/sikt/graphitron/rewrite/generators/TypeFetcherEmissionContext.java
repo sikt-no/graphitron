@@ -197,6 +197,17 @@ final class TypeFetcherEmissionContext {
         return services;
     }
 
+    /** The units the store emits in place of the walk's, whose nesting fetchers it emits too. */
+    private no.sikt.graphitron.emit.ProjectionFlip projectionFlip = no.sikt.graphitron.emit.ProjectionFlip.none();
+
+    void setProjectionFlip(no.sikt.graphitron.emit.ProjectionFlip projectionFlip) {
+        this.projectionFlip = projectionFlip;
+    }
+
+    no.sikt.graphitron.emit.ProjectionFlip projectionFlip() {
+        return projectionFlip;
+    }
+
     void setRecordAccessors(no.sikt.graphitron.emit.RecordAccessorQuery.Rows recordAccessors) {
         this.recordAccessors = recordAccessors;
     }

@@ -21,8 +21,9 @@ import java.util.Objects;
 
 /**
  * Renders a table-bound type's projection unit, its {@code $project}, from the facts
- * {@link ProjectionQuery} reads, or names why it cannot yet: additive and uncalled, the walk's
- * {@code ProjectionUnitRenderer} rendering the units every fetcher calls until the flip.
+ * {@link ProjectionQuery} reads, or names why it cannot yet. The generator writes the units
+ * {@link ProjectionFlip} flips, with their nesting fields' fetchers ({@link #nestingFetcher}); the
+ * walk's {@code ProjectionUnitRenderer} renders the rest.
  *
  * <p>A unit is emitted whole or not at all. Its fields are the type's own and, inline beneath a
  * nesting field, the nesting type's, each nesting level a method of the unit's class rather than a
@@ -112,6 +113,15 @@ public final class ProjectionEmitter {
     private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
     private static final ClassName ARRAY_LIST = ClassName.get(ArrayList.class);
     private static final ClassName SORT_FIELD = ClassName.get("org.jooq", "SortField");
+    private static final ClassName RECORD = ClassName.get("org.jooq", "Record");
+
+    /** The subpackage of the output package a type's unit lands in, where every caller calls it. */
+    public static final String PACKAGE = "types";
+
+    /** The class {@code type}'s unit is named in the output package {@code outputPackage}. */
+    public static ClassName unitClass(String outputPackage, String type) {
+        return ClassName.get(outputPackage + "." + PACKAGE, type);
+    }
 
     /** The alias a unit projecting nothing selects, so its statement stays one column wide. */
     private static final String ROW_PRESENT = "__row_present__";
@@ -146,7 +156,7 @@ public final class ProjectionEmitter {
     }
 
     /**
-     * The unit's class in {@code outputPackage}, its fields read through the selection adapters in
+     * The unit's class, named by {@link #unitClass}, its fields read through the selection adapters in
      * {@code <outputPackage>.util}, or the occurrences that keep it from being emitted; a list it
      * reads inline is emitted only where it lists its own type.
      */
@@ -213,6 +223,24 @@ public final class ProjectionEmitter {
             .build());
         levels(type, List.of(), unit.arms(), table, occurrences, unit.key(), callable, outputPackage);
         return type.build();
+    }
+
+    /**
+     * The fetcher of a nesting field whose unit the store emits, {@code public static Object
+     * <field>(Object source)}: the row it is projected on, or null where its unit projects its
+     * absence and the row states it absent. One the store states no absence for is never absent.
+     */
+    public static MethodSpec nestingFetcher(String outputPackage, ProjectionFlip.Nesting nesting) {
+        var method = MethodSpec.methodBuilder(nesting.field())
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(Object.class)
+            .addParameter(Object.class, "source");
+        if (!nesting.absent()) {
+            return method.addStatement("return source").build();
+        }
+        return method.addStatement("return $T.TRUE.equals((($T) source).get($T.$L, $T.class)) ? null : source",
+            Boolean.class, RECORD, unitClass(outputPackage, nesting.unitType()), absenceConstant(nesting.chain()),
+            Boolean.class).build();
     }
 
     /** The nesting arms among {@code arms} and beneath them that can be absent, each before those it nests. */
@@ -512,7 +540,7 @@ public final class ProjectionEmitter {
             body.endControlFlow();
         }
         var select = CodeBlock.builder().add("$T.select($T.$L($T.mergeByResultKey(entry.getValue()), $L, env)).from(x0)",
-            DSL, ClassName.get(outputPackage, arm.targetType()), "$project", occurrences, listed);
+            DSL, unitClass(outputPackage, arm.targetType()), "$project", occurrences, listed);
         for (int i = 1; i < steps.size(); i++) {
             select.add(".join(x$L).on($L)", i, pairs(steps.get(i).pairs(), "x" + (i - 1), "x" + i));
         }
@@ -571,7 +599,7 @@ public final class ProjectionEmitter {
             body.addStatement("$T.requireConsistentArguments(entry.getKey(), entry.getValue())", occurrences);
         }
         var select = CodeBlock.builder().add("$T.select($T.$L($T.mergeByResultKey(entry.getValue()), $L, env)).from(x0)",
-            DSL, ClassName.get(outputPackage, arm.targetType()), "$project", occurrences, listed);
+            DSL, unitClass(outputPackage, arm.targetType()), "$project", occurrences, listed);
         for (int i = 1; i < steps.size(); i++) {
             select.add(".join(x$L).on($L)", i, pairs(steps.get(i).pairs(), "x" + (i - 1), "x" + i));
         }

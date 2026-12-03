@@ -277,15 +277,15 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
                 no.sikt.graphitron.emit.ProjectionSessionQuery.read(store));
         var errorChannels = store == null ? ErrorChannelRelation.empty() : ErrorChannelRelation.read(store);
         var outboxes = store == null ? OutboxQuery.Rows.empty() : OutboxQuery.read(store);
+        // The store's verdict on each root read, read once and handed to the projection flip and the
+        // launchers here and to the frame reader after the plan: a verdict that goes with the walk's root
+        // arm, so it is shared as one read rather than stored.
+        var rootReads = store == null ? Map.<String, RootQuery.Result>of() : RootQuery.read(store);
         var projectionRelation = ProjectionCommands.produce(schema, conditions, outputPackage,
             store == null ? no.sikt.graphitron.emit.VoucherBindingQuery.Rows.empty()
                 : no.sikt.graphitron.emit.VoucherBindingQuery.read(store),
-            frames);
+            frames, projectionFlip(store, outputPackage, rootReads));
         requireEveryServiceKeyIsProjected(frames, projectionRelation, units);
-        // The store's verdict on each root read, read once and handed to the launchers here and to the
-        // frame reader after the plan: a verdict that goes with the walk's root arm, so it is shared as
-        // one read rather than stored.
-        var rootReads = store == null ? Map.<String, RootQuery.Result>of() : RootQuery.read(store);
         var launchers = LauncherCommands.produce(schema, conditions, outputPackage,
             projectionRelation.dslProjections(), store, rootReads);
         var keyProjections = KeyProjectionCommands.produce(projections);
@@ -346,6 +346,22 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
     }
 
     /**
+     * Which units the store emits in place of the walk's, rendered into {@code outputPackage}: none
+     * without a store.
+     */
+    private static no.sikt.graphitron.emit.ProjectionFlip projectionFlip(StoreHandle store, String outputPackage,
+            Map<String, RootQuery.Result> rootReads) {
+        if (store == null) {
+            return no.sikt.graphitron.emit.ProjectionFlip.none();
+        }
+        var units = no.sikt.graphitron.emit.ProjectionQuery.read(store);
+        return no.sikt.graphitron.emit.ProjectionFlip.of(units,
+            no.sikt.graphitron.emit.ProjectionEmitter.emitAll(units, outputPackage), rootReads,
+            no.sikt.graphitron.emit.ProjectionSessionQuery.read(store),
+            no.sikt.graphitron.emit.ProjectionQuery.reaches(store));
+    }
+
+    /**
      * Refuses a plan in which a service under an object batches on a key its parent's projection does
      * not select.
      *
@@ -364,7 +380,8 @@ public record EmitPlan(List<GlobalCommand> globals, ConditionRelation conditions
     private static void requireEveryServiceKeyIsProjected(List<FrameQuery.Row> frames,
             ProjectionRelation projections, GeneratedUnits units) {
         for (var frame : frames) {
-            if (!frame.parentRow()) {
+            // A unit the store emits projects the key its own lift states.
+            if (!frame.parentRow() || projections.flip().flips(frame.declaringType())) {
                 continue;
             }
             String coordinate = frame.coordinate();

@@ -252,6 +252,10 @@ public final class PlanCompileGraph {
             fixedRuntime.forEach(unit -> graph.addNode(unit.ref()));
             plan.conditions().units().forEach(graph::addNode);
             plan.projections().units().forEach(graph::addNode);
+            if (!plan.projections().flip().units().isEmpty()) {
+                var units = units();
+                plan.projections().flip().units().keySet().forEach(type -> graph.addNode(units.typeClass(type)));
+            }
             plan.typeUnits().inputRecordUnits().forEach(graph::addNode);
             plan.typeUnits().fetchersUnits().forEach(graph::addNode);
             plan.typeUnits().schemaShapeUnits().forEach(graph::addNode);
@@ -629,6 +633,27 @@ public final class PlanCompileGraph {
                         // external arm (SelectTerm.HelperCall, the @externalField helper class)
                         // contributes no edge, like the service MethodRef.
                         case Contribution.Project ignored -> { }
+                    }
+                }
+            }
+            // The units the store emits read the same scaffolds, and call the units of the children
+            // they read inline.
+            var flip = plan.projections().flip();
+            if (!flip.units().isEmpty()) {
+                var units = units();
+                for (String type : flip.units().keySet()) {
+                    UnitRef unit = units.typeClass(type);
+                    declared(unit, require(GlobalUnitKind.CLIENT_EXCEPTION));
+                    declared(unit, require(GlobalUnitKind.SELECTION_OCCURRENCES));
+                    declared(unit, require(GlobalUnitKind.TABLE_ALIASES));
+                    declared(unit, require(GlobalUnitKind.COLUMN_VALUES));
+                    flip.calls(type).forEach(callee -> precise(unit, units.typeClass(callee)));
+                }
+                // A nesting fetcher the store emits reads its absence under the constant its unit declares.
+                for (var nesting : flip.nestings()) {
+                    UnitRef owner = fetchersByTypeName.get(nesting.unitType());
+                    if (nesting.absent() && owner != null) {
+                        precise(owner, units.typeClass(nesting.unitType()));
                     }
                 }
             }

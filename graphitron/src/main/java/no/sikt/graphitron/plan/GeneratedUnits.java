@@ -27,7 +27,7 @@ public final class GeneratedUnits {
     // Sub-packages the generators emit into (mirrors GraphQLRewriteGenerator.OWNED_SUBPACKAGES).
     public static final String SUB_UTIL = "util";
     public static final String SUB_SCHEMA = "schema";
-    public static final String SUB_TYPES = "types";
+    public static final String SUB_TYPES = no.sikt.graphitron.emit.ProjectionEmitter.PACKAGE;
     public static final String SUB_CONDITIONS = "conditions";
     public static final String SUB_FETCHERS = "fetchers";
     public static final String SUB_INPUTS = "inputs";

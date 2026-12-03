@@ -58,11 +58,11 @@ class ProjectionEmitterExecutionTest {
     static void emit() throws Exception {
         units = FACTS.read("scenarios/projection-unit", graph -> ProjectionQuery.read(graph.handle()));
         harness = compile(PACKAGE, ProjectionEmitter.emitAll(units, PACKAGE), "Film", "Category", "City", "AddressRow");
-        project = harness.load(PACKAGE + ".Film").getMethod("$project", Map.class, FILM.getClass(),
+        project = harness.load(PACKAGE + ".types.Film").getMethod("$project", Map.class, FILM.getClass(),
             DataFetchingEnvironment.class);
-        projectCategory = harness.load(PACKAGE + ".Category").getMethod("$project", Map.class,
+        projectCategory = harness.load(PACKAGE + ".types.Category").getMethod("$project", Map.class,
             Tables.CATEGORY.getClass(), DataFetchingEnvironment.class);
-        projectAddress = harness.load(PACKAGE + ".AddressRow").getMethod("$project", Map.class,
+        projectAddress = harness.load(PACKAGE + ".types.AddressRow").getMethod("$project", Map.class,
             Tables.ADDRESS.getClass(), DataFetchingEnvironment.class);
 
         // A choice on an inline list and a lookup on a single child are refused until the store's
@@ -71,12 +71,12 @@ class ProjectionEmitterExecutionTest {
         choosingHarness = compile(CHOOSING, ProjectionEmitter.emitAll(
             FACTS.read("defects/inline-list-choice", graph -> ProjectionQuery.read(graph.handle())), CHOOSING),
             "Film", "Category");
-        projectChoosingCategory = choosingHarness.load(CHOOSING + ".Category").getMethod("$project", Map.class,
+        projectChoosingCategory = choosingHarness.load(CHOOSING + ".types.Category").getMethod("$project", Map.class,
             Tables.CATEGORY.getClass(), DataFetchingEnvironment.class);
         lookingHarness = compile(LOOKING, ProjectionEmitter.emitAll(
             FACTS.read("defects/lookup-key-refusals", graph -> ProjectionQuery.read(graph.handle())), LOOKING),
             "City", "AddressRow");
-        projectLookingAddress = lookingHarness.load(LOOKING + ".AddressRow").getMethod("$project", Map.class,
+        projectLookingAddress = lookingHarness.load(LOOKING + ".types.AddressRow").getMethod("$project", Map.class,
             Tables.ADDRESS.getClass(), DataFetchingEnvironment.class);
     }
 
@@ -88,7 +88,7 @@ class ProjectionEmitterExecutionTest {
             if (!(emitted.get(type) instanceof ProjectionEmitter.Result.Emitted unit)) {
                 throw new IllegalStateException(type + " is not emitted: " + emitted.get(type));
             }
-            compiled.put(pkg + "." + type, unit.unit());
+            compiled.put(pkg + ".types." + type, unit.unit());
         }
         for (TypeSpec spec : SelectionOccurrencesClassGenerator.generate(pkg)) {
             compiled.put(pkg + ".util." + spec.name(), spec);

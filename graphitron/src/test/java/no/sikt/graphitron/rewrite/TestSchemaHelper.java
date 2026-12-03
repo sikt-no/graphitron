@@ -306,7 +306,7 @@ public final class TestSchemaHelper {
             plan.typeUnits().fetchers(), plan.typeUnits().errorFetchers(), plan.routineWrites(),
             backed.rootFrames(),
             plan.keyProjections(), plan.errorChannels(), plan.outboxes(), backed.recordAccessors(), no.sikt.graphitron.emit.ServiceEmission.none(),
-            no.sikt.graphitron.emit.ConnectionKeyShape.none());
+            no.sikt.graphitron.emit.ConnectionKeyShape.none(), plan.projections().flip());
     }
 
     /**

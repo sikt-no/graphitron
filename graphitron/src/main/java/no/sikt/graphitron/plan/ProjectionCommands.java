@@ -131,6 +131,18 @@ public final class ProjectionCommands {
     public static ProjectionRelation produce(GraphitronSchema schema, ConditionRelation conditions,
             String outputPackage, no.sikt.graphitron.emit.VoucherBindingQuery.Rows vouchers,
             List<FrameQuery.Row> frames) {
+        return produce(schema, conditions, outputPackage, vouchers, frames,
+            no.sikt.graphitron.emit.ProjectionFlip.none());
+    }
+
+    /**
+     * As {@link #produce(GraphitronSchema, ConditionRelation, String,
+     * no.sikt.graphitron.emit.VoucherBindingQuery.Rows, List)}, minting no row for a type whose unit
+     * {@code flip} has the store emit, nor for the nesting units beneath it.
+     */
+    public static ProjectionRelation produce(GraphitronSchema schema, ConditionRelation conditions,
+            String outputPackage, no.sikt.graphitron.emit.VoucherBindingQuery.Rows vouchers,
+            List<FrameQuery.Row> frames, no.sikt.graphitron.emit.ProjectionFlip flip) {
         var serviceKeys = ServiceKeys.of(frames);
         var units = new GeneratedUnits(outputPackage);
         var glueEnvByMethod = conditions.rows().stream()
@@ -139,7 +151,8 @@ public final class ProjectionCommands {
         var census = new AddressCensus();
         for (var typeName : schema.types().keySet().stream().sorted().toList()) {
             if (!(schema.type(typeName) instanceof GraphitronType.TableBackedType type)
-                    || !(type instanceof GraphitronType.TableType || type instanceof GraphitronType.NodeType)) {
+                    || !(type instanceof GraphitronType.TableType || type instanceof GraphitronType.NodeType)
+                    || flip.flips(typeName)) {
                 continue;
             }
             var anchor = units.typeClass(typeName);
@@ -155,7 +168,17 @@ public final class ProjectionCommands {
             census.add(new ProjectionCommand.AnchorUnit(anchor, type.table(), contributions),
                 "table-backed type '" + typeName + "'");
         }
-        return new ProjectionRelation(withDslClosure(census.rows()));
+        // A unit the store emits is called by the store's emitters alone, which is what let it flip.
+        for (var row : census.rows()) {
+            for (var contribution : row.contributions()) {
+                if (contribution instanceof Contribution.Call call
+                        && flip.units().keySet().stream().map(units::typeClass).anyMatch(call.callee()::equals)) {
+                    throw new IllegalStateException("Graphitron generator bug: " + row.unit().fqcn() + " calls "
+                        + call.callee().fqcn() + ", whose unit the store emits as one only the store's emitters call");
+                }
+            }
+        }
+        return new ProjectionRelation(withDslClosure(census.rows()), flip);
     }
 
     /**
