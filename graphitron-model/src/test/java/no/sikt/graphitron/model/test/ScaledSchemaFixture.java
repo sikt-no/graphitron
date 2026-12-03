@@ -3,8 +3,8 @@ package no.sikt.graphitron.model.test;
 import java.util.stream.IntStream;
 
 /**
- * An SDL fixture that scales with a unit count and populates the derivation gatherer's tables in
- * proportion to schema size, for the cases that need a population rather than a boundary: the
+ * An SDL fixture that scales with a unit count and populates the graphitron gatherer's stage tables
+ * in proportion to schema size, for the cases that need a population rather than a boundary: the
  * stage oracle's @nodeId fixture, the partition-selectivity worth test, and the stage statistics
  * test. A case over this fixture that needs a populated table should establish it per table rather
  * than read the property here as universal: a case over empty relations measures its instrument's

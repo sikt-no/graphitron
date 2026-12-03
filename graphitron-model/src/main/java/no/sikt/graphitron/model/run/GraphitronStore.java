@@ -194,8 +194,7 @@ public final class GraphitronStore {
                                          no.sikt.graphitron.model.sources.Observation observation) {
         var readAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
         return capture(graph.name(), () ->
-            ModelCapture.capture(store.dsl(), graph, config, classpath, loader, readAt, null,
-                observation));
+            ModelCapture.capture(store.dsl(), graph, config, classpath, loader, readAt, observation));
     }
 
     /**

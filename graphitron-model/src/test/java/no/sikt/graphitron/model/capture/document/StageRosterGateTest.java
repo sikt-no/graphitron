@@ -34,8 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code StageWriteGateTest}, over every fact document's captures.
  *
  * <p>The rules checked are the owner stages' defect rule files, read from each stage's folder; a
- * stage whose rule is Java code states no read set this gate can see, as {@code StageOrderGateTest} says of
- * the derivation gatherer.
+ * stage whose rule is Java code states no read set this gate can see.
  */
 class StageRosterGateTest {
 

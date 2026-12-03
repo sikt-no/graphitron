@@ -184,9 +184,9 @@ class MetaDeclarationGateTest {
                 .execute();
             assertThat(corpusOffenders(dsl))
                 .as("a grain outside the owner's corpora is an offender").hasSize(1);
-            // The same grain under the derivation gatherer, which reads no corpus: exempt.
+            // The same grain under the report gatherer, which reads no corpus: exempt.
             dsl.update(META_RELATION)
-                .set(META_RELATION.OWNER_NAME, "derivation")
+                .set(META_RELATION.OWNER_NAME, "report")
                 .where(META_RELATION.RELATION_NAME.eq("sql_table"))
                 .execute();
             assertThat(corpusOffenders(dsl)).as("an owner with no corpus rows is exempt").isEmpty();

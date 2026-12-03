@@ -35,25 +35,16 @@
 -- capture clears the run's own graph partition of such a family before regenerating, because
 -- its rows describe an emitted tree the run is about to replace.
 --
--- A relation derived after the gatherers have flushed is written by a step of the
--- derivation gatherer, no.sikt.graphitron.model.derive.DerivationStratum, which runs
--- inside the capture pass and in one fixed order. A rule SQL can state is a stage: its text stays
--- in a stored view named for the table with a _rule suffix, the table every reader spells carries
--- the canonical name and the key the rule's grain implies, and the stage is one INSERT over the
--- view for the capturing graph. A rule no view can state (a closure over a cyclic graph is the
--- standing case) is a hand-written producer whose table comment argues the impossibility. Either
--- way the order is the one invariant, that no step reads a table a later step writes, and
--- no.sikt.graphitron.model.StageOrderGateTest parses each rule to hold it.
+-- A relation derived from what the gatherers read is written by a stage of the gatherer that owns
+-- it, in that gatherer's anchor phase: meta_stage rosters the stages in the one order each gatherer
+-- runs them, and the order's invariant, that no stage reads a relation a later stage writes, is held
+-- by the stage roster gates in this module.
 --
 -- The planner needs statistics to use the keys and indexes these tables declare, and H2 gathers
 -- none on its own here, the store opening with ANALYZE_AUTO=0. A created store analyses the rows it
--- seeded, and the capture pass analyses the tables it changed, once before the derivation
--- gatherer's stages and once after them, each table on its own: analysing the whole store would
--- re-read every graph's rows, and would reset the declared selectivity below on every table still
--- empty. On a store none of whose stage
--- tables holds a row, the statistics taken before would describe every one of them as empty, so
--- the stages commit and analyse each step before the next plans; DerivationStratum's own javadoc
--- carries why that is safe exactly there and nowhere else.
+-- seeded, and the capture pass analyses the tables it changed once every gatherer has committed,
+-- each table on its own: analysing the whole store would re-read every graph's rows, and would reset
+-- the declared selectivity below on every table still empty.
 --
 -- One statistic this file states itself, because no ANALYZE can reach the pass that needs it.
 -- graph_name is the partition dimension: it holds one value per partition and a store holds one
@@ -13834,7 +13825,7 @@ CREATE TABLE meta_gatherer (
 );
 COMMENT ON TABLE meta_gatherer IS 'One fact gatherer: a producer that fills this store, rostered so a relation can declare which one owns it. For example the row named graphql-ast is the gatherer whose class is GraphQLAstCapture. The class column is what keeps the roster from becoming a second vocabulary: a gate loads every named class, so a row cannot quietly outlive the code it points at. What a gatherer reads is stated beside it, its corpora in meta_gatherer_corpus and its declared read edges in meta_gatherer_dependency.';
 COMMENT ON COLUMN meta_gatherer.gatherer_name IS 'the gatherer''s name, the roster''s key, in lowercase kebab case';
-COMMENT ON COLUMN meta_gatherer.gatherer_class IS 'the fully qualified Java class that is the gatherer''s entry point, unique per row; a class-loading gate in the graphitron module holds every value to a class that exists. The derivation gatherer names DerivationStratum, which runs the post-capture stages and owns no relation.';
+COMMENT ON COLUMN meta_gatherer.gatherer_class IS 'the fully qualified Java class that is the gatherer''s entry point, unique per row; a class-loading gate in the graphitron module holds every value to a class that exists';
 
 INSERT INTO meta_gatherer VALUES
   ('graphitron', 'no.sikt.graphitron.model.capture.document.GraphitronAstCapture'),
@@ -13851,7 +13842,6 @@ INSERT INTO meta_gatherer VALUES
   -- A dev round's report, the walk's rejections, lint findings and advisories: a round that fails
   -- before reporting withholds them, and its progress row says so.
   ('report', 'no.sikt.graphitron.model.diagnostics.ReportFacts'),
-  ('derivation', 'no.sikt.graphitron.model.derive.DerivationStratum'),
   -- The capture itself, which runs the gatherers above in order and records how far it got.
   ('capture', 'no.sikt.graphitron.model.run.ModelCapture');
 
@@ -14836,7 +14826,7 @@ CREATE TABLE meta_gatherer_corpus (
   FOREIGN KEY (gatherer_name) REFERENCES meta_gatherer (gatherer_name),
   FOREIGN KEY (corpus_name) REFERENCES meta_corpus (corpus_name)
 );
-COMMENT ON TABLE meta_gatherer_corpus IS 'One corpus a gatherer reads: a declared pairing of one gatherer with one outside input. For example the catalog gatherer carries two rows, catalog and classpath. A gatherer with at least one row here is a crawler, and this junction is the store''s definition of that word: a transcription pass whose rows about its own corpus may not vary with any other corpus''s contents. A gatherer with no row here reads no corpus at all: it reads captured rows, and is thereby free to cross corpora, which is what the derivation gatherer is. The graphitron gatherer is the one that is both: its capture phase decodes the documents'' graphitron directives as written, and its anchor phase resolves them against the catalog, the classpath and the configuration, so it declares all four and its edges say whose rows the anchor reads.';
+COMMENT ON TABLE meta_gatherer_corpus IS 'One corpus a gatherer reads: a declared pairing of one gatherer with one outside input. For example the catalog gatherer carries two rows, catalog and classpath. A gatherer with at least one row here is a crawler, and this junction is the store''s definition of that word: a transcription pass whose rows about its own corpus may not vary with any other corpus''s contents. A gatherer with no row here reads no corpus at all, as the capture''s own record and a dev round''s report read none. The graphitron gatherer is the one that is both: its capture phase decodes the documents'' graphitron directives as written, and its anchor phase resolves them against the catalog, the classpath and the configuration, so it declares all four and its edges say whose rows the anchor reads.';
 COMMENT ON COLUMN meta_gatherer_corpus.gatherer_name IS 'the reading gatherer, a meta_gatherer key';
 COMMENT ON COLUMN meta_gatherer_corpus.corpus_name IS 'the corpus read, a meta_corpus key';
 
@@ -14877,7 +14867,7 @@ CREATE TABLE meta_gatherer_dependency (
   FOREIGN KEY (depends_on) REFERENCES meta_gatherer (gatherer_name),
   CHECK (gatherer_name <> depends_on)
 );
-COMMENT ON TABLE meta_gatherer_dependency IS 'One declared read edge between gatherers: the first may read rows the second produced. For example the derivation gatherer depends on every crawler, which is what running last means once it stops being a position. Declared rather than derived from the view bodies, deliberately: the declaration states the intended shape, and the view-ownership gate denies a declared view that reads outside its owner''s dependency set, so a view forking the shape fails instead of widening it. A crawler''s capture carries no edges: its rows about its own corpus may not vary with any other corpus''s contents, which is the same statement as depending on nobody, so the graphql-ast and jooq gatherers stand independent of each other and of everything else. An edge runs from a gatherer that crosses corpora: the graphitron gatherer, whose anchor phase resolves what its capture phase decoded against the transcription, the catalog and the classpath, and the derivation gatherer downstream of them all. The roster drives no execution: the order gatherers run in is FactCapture.capture''s statement order, and these edges are what that order has to satisfy. What makes the order able to satisfy them is that each gatherer''s rows are flushed to the store before the next one starts, a flush inside the load''s one transaction being what lets a downstream gatherer read an upstream''s rows without publishing a partition mid-load.';
+COMMENT ON TABLE meta_gatherer_dependency IS 'One declared read edge between gatherers: the first may read rows the second produced. For example the code gatherer depends on classpath-source, whose reading of the classpath it is handed. Declared rather than derived from the view bodies, deliberately: the declaration states the intended shape, and the view-ownership gate denies a declared view that reads outside its owner''s dependency set, so a view forking the shape fails instead of widening it. A crawler''s capture phase carries no edges: its rows about its own corpus may not vary with any other corpus''s contents, which is the same statement as depending on nobody, so the graphql-ast and jooq gatherers stand independent of each other and of everything else. An edge runs from a gatherer whose anchor phase crosses corpora: the graphitron gatherer, which resolves what its capture phase decoded against the transcription, the catalog and the classpath, and the classpath gatherer, whose stale-modules stage compares its class times with the configuration''s modules and the source walk''s times. The roster drives no execution: the order gatherers run in is ModelCapture.capture''s statement order, and these edges are what that order has to satisfy. What makes the order able to satisfy them is that each gatherer''s rows are flushed to the store before the next one starts, a flush inside the load''s one transaction being what lets a downstream gatherer read an upstream''s rows without publishing a partition mid-load.';
 COMMENT ON COLUMN meta_gatherer_dependency.gatherer_name IS 'the dependent gatherer, the one performing the read; a meta_gatherer key';
 COMMENT ON COLUMN meta_gatherer_dependency.depends_on IS 'the prerequisite gatherer whose rows may be read; a meta_gatherer key, and never the dependent itself, the CHECK refusing the length-one cycle';
 
@@ -14914,18 +14904,7 @@ INSERT INTO meta_gatherer_dependency VALUES
   ('classpath-source', 'java-source'),
   -- The handle class a graph names for its session identity is read for its members whatever
   -- package or origin it is in, and the name is a row the store gatherer wrote first.
-  ('code', 'store'),
-  ('derivation', 'store'),
-  ('derivation', 'classpath-source'),
-  ('derivation', 'graphql-source'),
-  ('derivation', 'graphql-ast'),
-  ('derivation', 'graphql-assembly'),
-  ('derivation', 'graphitron'),
-  ('derivation', 'jooq'),
-  ('derivation', 'java-source'),
-  ('derivation', 'compile'),
-  ('derivation', 'code'),
-  ('derivation', 'federation');
+  ('code', 'store');
 
 CREATE TABLE meta_grain (
   grain_name    VARCHAR NOT NULL,

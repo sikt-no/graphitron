@@ -90,7 +90,7 @@ class FactTierBoundaryTest {
         "insertInto", "deleteFrom", "mergeInto", "truncate");
 
     private static final Set<String> OWNERSHIP_SURFACE = Set.of(
-        "FactCapture",
+        "ModelCapture",
         "GraphitronStore",
         "GraphitronModelStore",
         "storeDirectory");
@@ -160,8 +160,8 @@ class FactTierBoundaryTest {
     /**
      * Whether {@code body} names {@code token} as a whole identifier. Word boundaries rather than a
      * substring, because a surface name is routinely a suffix of an unrelated one: capture's own
-     * {@code CatalogFactCapture} ends in {@code FactCapture}, and a substring test reads a javadoc
-     * link to it as the generator naming the entry point.
+     * {@code JooqFactCapture} ends in {@code FactCapture}, and a substring test reads a javadoc link
+     * to it as the generator naming an entry point.
      */
     private static boolean names(String body, String token) {
         return Pattern.compile("\\b" + Pattern.quote(token) + "\\b").matcher(body).find();

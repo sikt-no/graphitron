@@ -51,16 +51,6 @@ So, in order of what counts as evidence:
   view expansion and an untruncated stack is as deep as the derivation that produced it. It also
   samples its own collector thread without excluding it, which was half of all samples and the top
   entry on the run that put this here, so ask for more entries than you mean to read.
-- **A derivation stage that never returns has already named itself, on the console you are
-  looking at.** The cheapest evidence in the whole procedure, cheaper than the entry below it,
-  because it needs no interrupt and no re-run: the derivation gatherer prints one line before its
-  first statement and one when the pass returns, so a build showing `graphitron: deriving N stages
-  for graph '...'` and never `derivation stratum done in ...` is stuck inside its stages, and one
-  that never printed the first line is stuck somewhere else. Getting from there to the stage is one
-  re-run with `-X`, which turns on a line per stage printed *before* its statements: the last
-  `n/N` line with no `done in` line under it is the stage. So this class of hang is a name in the
-  first seconds and needs no thread dump at all. The recipe is in
-  `docs/architecture/how-to/dev-loop-internals.adoc`.
 - **A statement that never returns names itself, for free.** For a statement outside those stages,
   and still cheap: interrupt the build and the failure carries
   the SQL it was executing, or read the last `Executing query` line in jOOQ's DEBUG log. A hang is
@@ -507,9 +497,8 @@ terms and with its own arithmetic. The stage class goes in `no.sikt.graphitron.m
 one `DELETE` of the graph's partition and one `INSERT ... SELECT` over the rule; any existing stage is
 the template. Add it to the anchor phase's stage list (`GraphitronAstCapture.STAGES`, or
 `GraphitronAssemblyCapture.STAGES` when it resolves against the catalog and classpath) and to
-`meta_stage`, after every stage that writes what its rule reads; never to `DerivationStratum.steps`,
-which only shrinks. That order is yours to state and `StageOrderGateTest` checks it against the
-rule's parsed reads, and
+`meta_stage`, after every stage that writes what its rule reads. That order is yours to state and
+`StageRosterGateTest` checks it against the rule's parsed reads, and
 the rule may read only the families the graphitron gatherer's declared dependencies allow.
 
 Converting an existing named view is the cheap shape: the view keeps its text under the `_rule`

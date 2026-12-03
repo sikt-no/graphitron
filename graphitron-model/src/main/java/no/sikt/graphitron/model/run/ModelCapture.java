@@ -1,7 +1,5 @@
 package no.sikt.graphitron.model.run;
 
-import no.sikt.graphitron.model.derive.StageProgress;
-import no.sikt.graphitron.model.capture.FactCapture;
 import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.sink.WriteTimes;
 import no.sikt.graphitron.model.capture.code.ClasspathSourceCapture;
@@ -52,12 +50,12 @@ public final class ModelCapture {
     public static CapturedSchema capture(DSLContext dsl, GraphIdentity graph, SubjectConfig config,
                                          List<ClasspathEntry> classpath, ClassLoader loader,
                                          LocalDateTime readAt) {
-        return capture(dsl, graph, config, classpath, loader, readAt, null, null);
+        return capture(dsl, graph, config, classpath, loader, readAt, null);
     }
 
     /**
      * {@link #capture(DSLContext, GraphIdentity, SubjectConfig, List, ClassLoader, LocalDateTime)}
-     * reporting the derivations to {@code progress}, or to the log where it is null.
+     * for a run that watches its inputs.
      *
      * <p>Each gatherer commits its own work, in transactions of its own choosing, and records how
      * far it got through {@link Progress}.
@@ -66,11 +64,9 @@ public final class ModelCapture {
      *                    reading leave an entry nothing moved under without looking at it; null for
      *                    a run watching nothing
      */
-    @SuppressWarnings("deprecation")
     public static CapturedSchema capture(DSLContext dsl, GraphIdentity graph, SubjectConfig config,
                                          List<ClasspathEntry> classpath, ClassLoader loader,
-                                         LocalDateTime readAt, StageProgress progress,
-                                         Observation observation) {
+                                         LocalDateTime readAt, Observation observation) {
         // The schema is parsed before any gatherer writes, so a document that will not parse ends
         // the reading with the store still at the last complete one: only the parse problems are
         // written, and no capture is begun for a reader to find unfinished.
@@ -111,21 +107,13 @@ public final class ModelCapture {
             GraphQLSourceCapture.reclaim(dsl, documents);
             // The post-synthesis schema, as soon as the anchor has resolved what the macros mint.
             var schemas = schemas(dsl, graph, assembled);
-            // The store does not analyse itself, and ANALYZE commits: it runs outside the
-            // derivations, never between a step's delete and its inserts. A reading every gatherer
-            // vouched unchanged derives the rows the store's statistics were last taken over, and
-            // H2 keeps those statistics across a reopen, so it skips both.
+            // The store does not analyse itself, and ANALYZE commits: it runs once every gatherer has
+            // committed, never inside one's transaction. A reading every gatherer vouched unchanged
+            // derives the rows the store's statistics were last taken over, and H2 keeps those
+            // statistics across a reopen, so it skips it.
             boolean unchanged = configured && catalogued
                 && classes.sources().stream().allMatch(ModelCapture::unchanged)
                 && documents.stream().allMatch(ModelCapture::unchanged);
-            if (!unchanged) {
-                analyze(dsl);
-            }
-            if (progress == null) {
-                FactCapture.derive(dsl, graph);
-            } else {
-                FactCapture.derive(dsl, graph, progress);
-            }
             if (!unchanged) {
                 analyze(dsl);
             }

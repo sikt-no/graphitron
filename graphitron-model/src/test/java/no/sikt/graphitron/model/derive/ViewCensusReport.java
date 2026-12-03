@@ -44,8 +44,7 @@ import java.util.stream.Stream;
  * <li>{@code dead}: nothing reaches it and nothing names it.</li>
  * </ul>
  *
- * <p>A view the derivation gatherer owns or under {@code intent_} is marked dissolving, since those
- * take no further investment and an {@code untested} one among them is not a call for a test. Written
+ * <p>A view under {@code intent_} is marked dissolving, since those take no further investment and an {@code untested} one among them is not a call for a test. Written
  * to {@code target/view-census/views.tsv}, one row per view with its definition's length in
  * characters, which is what its parsed form costs every store, and the views its own body reads,
  * since no view reads another and the count of those that do is the measure that rule is held to.
@@ -56,7 +55,6 @@ class ViewCensusReport {
 
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Pattern CAMEL = Pattern.compile("(?<=[a-z0-9])(?=[A-Z])");
-    private static final String DERIVATION_OWNER = "derivation";
 
     @Test
     @EnabledIfSystemProperty(named = PROPERTY, matches = ".+")
@@ -75,9 +73,6 @@ class ViewCensusReport {
         var relations = new TreeSet<String>();
         dsl.fetch("SELECT LOWER(TABLE_NAME) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'")
             .forEach(row -> relations.add(row.get(0, String.class)));
-        var owner = new TreeMap<String, String>();
-        dsl.fetch("SELECT LOWER(relation_name), owner_name FROM meta_relation")
-            .forEach(row -> owner.put(row.get(0, String.class), row.get(1, String.class)));
 
         // What the run executed, by origin and module.
         var directByMain = new TreeMap<String, Set<String>>();
@@ -132,7 +127,7 @@ class ViewCensusReport {
             } else {
                 verdict = "dead";
             }
-            boolean dissolving = view.startsWith("intent_") || DERIVATION_OWNER.equals(owner.get(view));
+            boolean dissolving = view.startsWith("intent_");
             tally.merge(verdict + (dissolving ? "/dissolving" : ""), 1, Integer::sum);
             chars.merge(verdict, (long) length.get(view), Long::sum);
             var named = new ArrayList<>(mainReferences.getOrDefault(view, Set.of()));

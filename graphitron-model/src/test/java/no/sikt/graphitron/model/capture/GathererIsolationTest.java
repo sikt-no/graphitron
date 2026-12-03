@@ -57,7 +57,8 @@ class GathererIsolationTest {
 
     private static Map<String, Set<String>> gatherers() {
         var roll = new LinkedHashMap<String, Set<String>>();
-        roll.put("capture", Set.of("FactCapture"));
+        // The tier's root holds no gatherer of its own, only the packages below it.
+        roll.put("capture", Set.of());
         // The configuration's transcription: the store_graph_ rows from the run's own SubjectConfig,
         // marked and swept per graph.
         roll.put("capture/store", Set.of("StoreEntries"));

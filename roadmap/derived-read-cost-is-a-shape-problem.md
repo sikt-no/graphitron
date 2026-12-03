@@ -84,8 +84,6 @@ subtract's prerequisite, and a node that adds says which line it retires.
 * The walk's `@condition` shape refusals beside `CONDITION_OVERLOAD_SHAPE_DISAGREES`. Ends at "The walk's condition shape refusals go".
 * The name-match join in `sql_name_matched_key_column` and in
   `BuildContext.synthesizeNameMatchedJoin`. Ends at "`sql_name_matched_key_column` is gone".
-* Clear-and-recompute in `DerivationStratum` and the assembly steps beside mark and sweep. Ends at
-  "`DerivationStratum` is gone, each step anchored by its owner".
 * A field's departure table in the occurrence's source and in `graphitron_result_table`. Ends at "An object result is lifted onto a key row".
 * A routine write's refusals in the store's codes and in the walk's routine classification. Ends
   at "A routine write's refusals are codes a stage writes".
@@ -1013,95 +1011,92 @@ pass and no stratum that clears and recomputes.
     reported by the build and the MCP server only.
 * **The diagnostic view reads no view** `open`. It still reads `graphitron_entry_defect_site` and
   `graphitron_entry_defect_hint`, one arm per defect subtype being what it reads otherwise.
-* **`DerivationStratum` is gone, each step anchored by its owner** `blocked`, on the three below.
-  With `StageProgress` and `StageOrderGateTest`, the order they kept being the gatherer order.
-  `DerivationStratumCeilingGateTest` keeps it from growing, and each child lowers its ceilings.
-  * **A defect is written by the stage whose facts it judges, and swept by its gatherer** `open`.
-    A gatherer's anchor phase is a sequence of stages, and the defects a stage's facts break are
-    that stage's to write, as its last statement, from a rule view of its own; one rule over every
-    arm is one statement reaching every relation the gatherer derives, `graphitron_entry_defect_rule`
-    reaching 123 relations through 21 views and costing about 0.5 s to prepare on a cold ten-type
-    capture (2026-11-08), and each walk rejection that becomes a code would add to it.
-    `graphitron_entry_defect` is a supertype, one row per defect at its written position; a stage
-    is encouraged to add subtype and other detail relations where a defect has more to say than its
-    code and detail, each keyed by the defect's key with a foreign key to it `ON DELETE CASCADE`, so
-    a swept defect takes its details with it.
-    * **A route defect has one writer** `open`. `ROUTE_AMBIGUOUS` and `NO_ROUTE_TO_TARGET` are
-      raised by `occurrence-depths` for a route the walk takes from a written path and by
-      `graphitron_occurrence_depth_entry_defect_rule`'s inferred-route arm at
-      `occurrence-depth-defects` for one no path is written for, each under its own stage, two statements of one rule with nothing comparing
-      them until the arm moves into the depth loop.
-    * **A routine write's refusals are codes a stage writes** `open`. A path the write's result
-      leads on is the path family's to judge, `NO_ROUTE_TO_TARGET` at a landing or a payload data
-      field no hop reaches and `REFERENCE_WITHOUT_TARGET_TABLE` at a path on a payload return, so
-      only what a write alone refuses is a code of its own, and `RoutineWriteQuery`'s verdict and
-      the walk's routine refusals go as each lands.
-      A records result whose path takes a step joining by no column pair, a `@routine` step or a
-      condition method alone, is admitted neither as a lift nor as a stated deferral: the walk
-      serves it today, and the store states it, as a deferral or emitted, before the routine path
-      reads only the store.
-      * **A table-bound return with no written path is a lift** `open`. The store states the
-        write's result as records of the return's table re-read by its key in a statement of their
-        own, a write's statement joining nothing onward since it holds its locks, and the emitter
-        refuses the shape only because it has no lift for a write.
-      * **A routine write's unread input is a code** `open`. On a `Mutation` `@routine` every input
-        leaf feeds a parameter, the re-read being keyed, so a leaf no parameter binds is a located
-        GRAPHITRON refusal per leaf, as the walk's `unreadWriteInput` states it today.
-    * **A table write's refusals are codes a stage writes** `open`. `UpdateRowsWalker` and
-      `DeleteRowsWalker` refuse what `MutationInputResolver` admits, `@condition(override: true)` on
-      an UPDATE or DELETE input, beside their own key and shape rules: `NoUniqueKeyCoverage`,
-      `NoSetFields`, `MixedCarrierKeyMembership`, `NullableStraddlingReference`,
-      `PlainColumnCollision`, `FailOnMissingNeedsKey`, the idempotent delete's key and echo, and
-      `UnsupportedInputFieldShape`. Each becomes a stored defect before the walkers go, or the shape
-      is admitted silently. `MutationInputResolver.validateReturnType` also refuses a `@splitQuery` on
-      a write payload's data field, a valid schema since the store admits it with the warning
-      `SPLIT_QUERY_REDUNDANT` (Alf, 2026-11-19); that refusal goes with the walk, not into the store.
-    * **A root routine's refusals are codes a stage writes, claimed by C** `open`.
-      `RoutineDirectiveResolver`'s GRAPHITRON refusals, a parameter nothing binds, an argMapping
-      naming no IN parameter, a non-scalar leaf, `$source` at a root, an unknown or mistyped
-      `$source` column and `@field` or `@condition` on a bound leaf, and its UNSUPPORTED deferrals, a
-      path through a list, a coercing extraction and `$source` under a record-backed parent, each
-      become a stored defect read off the routine's parameter bindings before the walk's routine
-      path goes; a parameter nothing binds is `PARAMETER_UNFILLED`, raised where the root call's fills
-      are. A filter input reaching its own type again under the routine root is among them, the
-      walk's alone where `INPUT_CYCLE_EXPANDED`'s filter arm reads a field that reads, looks up or
-      counts and a routine's producer is none of those. At a root the store already raises an
-      unparseable argMapping, an unresolved or non-table-valued routine (`ELEMENT_UNRESOLVED`), an
-      argMapping naming no IN parameter and a parameter nothing binds; `$source` at a root is
-      `ROUTINE_SOURCE_AT_ROOT`, `@field` or `@condition` on a bound argument or input field
-      `ROUTINE_BOUND_INPUT_FILTERED`, and a parameter bound to an input object `PARAMETER_MISMATCH`,
-      each an arm of `graphitron_occurrence_routine_parameter_defect_rule`, the walk standing aside
-      at a root and keeping its checks below one. A path through a list and a coercing extraction
-      stay the walk's deferrals until "A routine call is stated per occurrence, as a service call is, claimed by C" decides whether the call path carries them.
-    * **What a producer's object result holds is judged by the families it is stated in** `open`.
-      The walk's single-channel rules for the type a write, a routine or a service returns are no
-      rule of the model: each field under the result is an occurrence with its own lift off its parent, so two
-      fields re-reading the same rows, a child `@service`, a filter on a re-read and a path from the
-      key table are each a field's own (Alf, 2026-11-09).
-      * **A field read off its parent's member is no lookup** `open`. `graphitron_producer_rule`
-        calls `FilmBlurbHolder.blurb` a `LOOKUP` for its table-bound type though `blurb()` hands back
-        the value it reads, so `NO_KEY_FROM_PARENT` exempts it by the member rather than the claim.
-      * **A node id is encoded from a routine result's returned keys** `open`. `NODE_ID_LANDS_ON_TABLE`
-        refuses a `@nodeId(typeName:)` under a routine write's object result, its rule taking a
-        foreign key and not the name-matched keys that carry the node's key out of the result.
-      * **What the model admits the emitters follow** `open`. A list field taking one row by a lift
-        of one key per parent is no defect, so the emitter's refusal joins R1228's "The store, the generator and the emitters agree on what a service call can be" before the walk's refusals go. The routine
-        write's four, an id encoded from returned keys, a non-null single re-read with no errors field,
-        a lift with no step and several fields re-reading the rows, are stored deferrals at the field.
-    * **A name claimed that does not exist is one defect** `open`. `TABLE_UNRESOLVED`,
-      `COLUMN_UNRESOLVED`, `CODE_REFERENCE_METHOD_NOT_FOUND` and `ELEMENT_UNRESOLVED` each state a
-      written name resolving to nothing, the position saying what was named, so they fold into one
-      code (Alf, 2026-11-09).
-  * **A defect is keyed by the occurrence it judges, with the written position where there is one** `open`.
-    The split by stage came first, writing the same rows, so the re-keying changes one grain inside
-    rule views that are already small rather than a shape and a grain at once.
-    `graphitron_occurrence_defect`, keyed (graph, coordinate, code) with a cascade from the occurrence,
-    carries the written position as an attribute where the problem was written, the element's
-    declaration being where an editor points otherwise, and `graphitron_entry_defect_site` reads both
-    (Alf, 2026-11-05). A defect about what an occurrence means moves there, the `@nodeId`, column and
-    path defects among them, since one declaration reused under several fields fails at some and not
-    others; one about what was written stays at its position.
-  * **Each stratum step moves into its owner's anchor phase, marked and swept** `open`.
+* **A defect is written by the stage whose facts it judges, and swept by its gatherer** `open`.
+  A gatherer's anchor phase is a sequence of stages, and the defects a stage's facts break are
+  that stage's to write, as its last statement, from a rule view of its own; one rule over every
+  arm is one statement reaching every relation the gatherer derives, `graphitron_entry_defect_rule`
+  reaching 123 relations through 21 views and costing about 0.5 s to prepare on a cold ten-type
+  capture (2026-11-08), and each walk rejection that becomes a code would add to it.
+  `graphitron_entry_defect` is a supertype, one row per defect at its written position; a stage
+  is encouraged to add subtype and other detail relations where a defect has more to say than its
+  code and detail, each keyed by the defect's key with a foreign key to it `ON DELETE CASCADE`, so
+  a swept defect takes its details with it.
+  * **A route defect has one writer** `open`. `ROUTE_AMBIGUOUS` and `NO_ROUTE_TO_TARGET` are
+    raised by `occurrence-depths` for a route the walk takes from a written path and by
+    `graphitron_occurrence_depth_entry_defect_rule`'s inferred-route arm at
+    `occurrence-depth-defects` for one no path is written for, each under its own stage, two statements of one rule with nothing comparing
+    them until the arm moves into the depth loop.
+  * **A routine write's refusals are codes a stage writes** `open`. A path the write's result
+    leads on is the path family's to judge, `NO_ROUTE_TO_TARGET` at a landing or a payload data
+    field no hop reaches and `REFERENCE_WITHOUT_TARGET_TABLE` at a path on a payload return, so
+    only what a write alone refuses is a code of its own, and `RoutineWriteQuery`'s verdict and
+    the walk's routine refusals go as each lands.
+    A records result whose path takes a step joining by no column pair, a `@routine` step or a
+    condition method alone, is admitted neither as a lift nor as a stated deferral: the walk
+    serves it today, and the store states it, as a deferral or emitted, before the routine path
+    reads only the store.
+    * **A table-bound return with no written path is a lift** `open`. The store states the
+      write's result as records of the return's table re-read by its key in a statement of their
+      own, a write's statement joining nothing onward since it holds its locks, and the emitter
+      refuses the shape only because it has no lift for a write.
+    * **A routine write's unread input is a code** `open`. On a `Mutation` `@routine` every input
+      leaf feeds a parameter, the re-read being keyed, so a leaf no parameter binds is a located
+      GRAPHITRON refusal per leaf, as the walk's `unreadWriteInput` states it today.
+  * **A table write's refusals are codes a stage writes** `open`. `UpdateRowsWalker` and
+    `DeleteRowsWalker` refuse what `MutationInputResolver` admits, `@condition(override: true)` on
+    an UPDATE or DELETE input, beside their own key and shape rules: `NoUniqueKeyCoverage`,
+    `NoSetFields`, `MixedCarrierKeyMembership`, `NullableStraddlingReference`,
+    `PlainColumnCollision`, `FailOnMissingNeedsKey`, the idempotent delete's key and echo, and
+    `UnsupportedInputFieldShape`. Each becomes a stored defect before the walkers go, or the shape
+    is admitted silently. `MutationInputResolver.validateReturnType` also refuses a `@splitQuery` on
+    a write payload's data field, a valid schema since the store admits it with the warning
+    `SPLIT_QUERY_REDUNDANT` (Alf, 2026-11-19); that refusal goes with the walk, not into the store.
+  * **A root routine's refusals are codes a stage writes, claimed by C** `open`.
+    `RoutineDirectiveResolver`'s GRAPHITRON refusals, a parameter nothing binds, an argMapping
+    naming no IN parameter, a non-scalar leaf, `$source` at a root, an unknown or mistyped
+    `$source` column and `@field` or `@condition` on a bound leaf, and its UNSUPPORTED deferrals, a
+    path through a list, a coercing extraction and `$source` under a record-backed parent, each
+    become a stored defect read off the routine's parameter bindings before the walk's routine
+    path goes; a parameter nothing binds is `PARAMETER_UNFILLED`, raised where the root call's fills
+    are. A filter input reaching its own type again under the routine root is among them, the
+    walk's alone where `INPUT_CYCLE_EXPANDED`'s filter arm reads a field that reads, looks up or
+    counts and a routine's producer is none of those. At a root the store already raises an
+    unparseable argMapping, an unresolved or non-table-valued routine (`ELEMENT_UNRESOLVED`), an
+    argMapping naming no IN parameter and a parameter nothing binds; `$source` at a root is
+    `ROUTINE_SOURCE_AT_ROOT`, `@field` or `@condition` on a bound argument or input field
+    `ROUTINE_BOUND_INPUT_FILTERED`, and a parameter bound to an input object `PARAMETER_MISMATCH`,
+    each an arm of `graphitron_occurrence_routine_parameter_defect_rule`, the walk standing aside
+    at a root and keeping its checks below one. A path through a list and a coercing extraction
+    stay the walk's deferrals until "A routine call is stated per occurrence, as a service call is, claimed by C" decides whether the call path carries them.
+  * **What a producer's object result holds is judged by the families it is stated in** `open`.
+    The walk's single-channel rules for the type a write, a routine or a service returns are no
+    rule of the model: each field under the result is an occurrence with its own lift off its parent, so two
+    fields re-reading the same rows, a child `@service`, a filter on a re-read and a path from the
+    key table are each a field's own (Alf, 2026-11-09).
+    * **A field read off its parent's member is no lookup** `open`. `graphitron_producer_rule`
+      calls `FilmBlurbHolder.blurb` a `LOOKUP` for its table-bound type though `blurb()` hands back
+      the value it reads, so `NO_KEY_FROM_PARENT` exempts it by the member rather than the claim.
+    * **A node id is encoded from a routine result's returned keys** `open`. `NODE_ID_LANDS_ON_TABLE`
+      refuses a `@nodeId(typeName:)` under a routine write's object result, its rule taking a
+      foreign key and not the name-matched keys that carry the node's key out of the result.
+    * **What the model admits the emitters follow** `open`. A list field taking one row by a lift
+      of one key per parent is no defect, so the emitter's refusal joins R1228's "The store, the generator and the emitters agree on what a service call can be" before the walk's refusals go. The routine
+      write's four, an id encoded from returned keys, a non-null single re-read with no errors field,
+      a lift with no step and several fields re-reading the rows, are stored deferrals at the field.
+  * **A name claimed that does not exist is one defect** `open`. `TABLE_UNRESOLVED`,
+    `COLUMN_UNRESOLVED`, `CODE_REFERENCE_METHOD_NOT_FOUND` and `ELEMENT_UNRESOLVED` each state a
+    written name resolving to nothing, the position saying what was named, so they fold into one
+    code (Alf, 2026-11-09).
+* **A defect is keyed by the occurrence it judges, with the written position where there is one** `open`.
+  The split by stage came first, writing the same rows, so the re-keying changes one grain inside
+  rule views that are already small rather than a shape and a grain at once.
+  `graphitron_occurrence_defect`, keyed (graph, coordinate, code) with a cascade from the occurrence,
+  carries the written position as an attribute where the problem was written, the element's
+  declaration being where an editor points otherwise, and `graphitron_entry_defect_site` reads both
+  (Alf, 2026-11-05). A defect about what an occurrence means moves there, the `@nodeId`, column and
+  path defects among them, since one declaration reused under several fields fails at some and not
+  others; one about what was written stays at its position.
+* **Each stratum step moves into its owner's anchor phase, marked and swept** `open`.
 
 ### The classified model dissolves into the store `open`
 
@@ -3248,6 +3243,13 @@ not surviving the harvest, so they are recorded here as they land rather than fo
   passed as an array.
 
 ## Retired vocabulary
+
+**The derivation gatherer** (2026-12-03). `DerivationStratum`, `StageProgress`, `FactCapture` and
+the progress parameter of `ModelCapture.capture`; the `derivation` row of `meta_gatherer` and its
+eleven `meta_gatherer_dependency` rows; `StageOrderGateTest`, `DerivationStratumCeilingGateTest`
+and `StageProgressTest`; the console lines `graphitron: deriving N stages for graph '...'` and
+`graphitron: derivation stratum done in ...`. Every derivation is a stage of the gatherer that owns
+what it reads, ordered by `meta_stage` and held by `StageRosterGateTest`.
 
 **`build_warning_stale_module`** (2026-12-03). The view evaluated on read, its `stale-module` grain,
 its `meta_relation` row under the `derivation` owner and its `reason` column's `NO_OUTPUT` and

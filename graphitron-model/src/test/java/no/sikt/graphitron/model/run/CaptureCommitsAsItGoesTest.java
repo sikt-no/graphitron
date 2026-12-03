@@ -62,7 +62,7 @@ class CaptureCommitsAsItGoesTest {
                 .containsEntry("graphql-ast", true)
                 .containsEntry("graphitron", false)
                 .containsEntry("capture", false);
-            assertThat(rows.get("derivation"))
+            assertThat(rows.get("graphql-assembly"))
                 .as("not reached, so still the previous reading's finished row")
                 .isTrue();
 
