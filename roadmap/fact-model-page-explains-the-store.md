@@ -56,6 +56,15 @@ Every relation is staged, `code_graph_class` included, and `graphql_ast_touched_
 
 Commits one per distinct change (the clean one per page), each on trunk only after one full verification build covers it (the instruction files and the Java and SQL comments are outside the roadmap-only scope).
 
+### Where rulings live
+
+The documentation follows Diátaxis, and none of its four kinds is a decision record. A ruling therefore lives in two places, each holding a different half of it:
+
+- **What it says now lives in the page that owns its subject,** as that page's kind asks: an explanation states the principle and why it holds, a reference states the rule, a how-to the steps. The page says what is true, never who decided it, when, or what it replaced, so a superseded ruling leaves no trace there; the page simply says the current thing.
+- **The record lives in git.** The `docs` commit that captures a ruling is its record, and its message is written to stand alone: the ruling in the words it was given, who signed it off, the passages it changed, and any contradiction it settled with the choice made. The roadmap item whose work raised it may quote it too, while the item lives. Why a passage says what it says is answered by `git log` or `git blame` on that passage.
+
+No decision log, decision record directory or ruling index is added, in `docs/` or beside it: a second home for rulings would drift from the pages as the dated quotes did. The gate (commit 4) keeps the record out of the pages; the capture step (commit 1) makes sure every commit that writes one carries it.
+
 ### 1. The cause: capturing a ruling is a decision, not a side effect
 
 The deeper fault is not the quote but how a ruling reached the page: by whoever heard it, the day it was given, as a side effect of the conversation, with nobody checking where it belongs or what it contradicts. Capturing a ruling is a design decision Alf or Filip sign off, and the session's part is gardening: proposing where it goes and keeping the related rulings aligned.
