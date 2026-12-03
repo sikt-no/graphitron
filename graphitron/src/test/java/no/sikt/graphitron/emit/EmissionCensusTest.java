@@ -26,8 +26,8 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.testCont
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Which of the sakila example's connections, conditions, projection units and order methods the store
- * emits, which root reads call an order method, and why each of the rest stays with the classified
+ * Which of the sakila example's connections, conditions, projection units, nesting types and order
+ * methods the store emits, which root reads call an order method, and why each of the rest stays with the classified
  * model's emitters: censuses the flips move through,
  * one exclusion at a time, over one capture of the example's schema. Every condition emitted
  * compiles. The services have no census: the store emits every one it accepts, and

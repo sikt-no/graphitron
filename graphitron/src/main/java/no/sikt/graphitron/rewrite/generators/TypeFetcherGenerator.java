@@ -1101,9 +1101,9 @@ public class TypeFetcherGenerator {
             // the errors transports, the single-record carriers) and Inline for the method-backed ones,
             // so there is no double-emission.
             // A nesting field of a unit the store emits reads the row as that unit writes it, so the store
-            // emits its fetcher, under the name the registration refers to.
-            var storeNesting = field instanceof ChildField.NestingField
-                ? ctx.projectionFlip().nesting(field.qualifiedName()) : java.util.Optional.<no.sikt.graphitron.emit.ProjectionFlip.Nesting>empty();
+            // emits its fetcher, under the name the registration refers to. The store says which, so no
+            // variant is named here.
+            var storeNesting = ctx.projectionFlip().nesting(field.qualifiedName());
             if (storeNesting.isPresent()) {
                 builder.addMethod(no.sikt.graphitron.emit.ProjectionEmitter.nestingFetcher(outputPackage, storeNesting.get()));
                 continue;
