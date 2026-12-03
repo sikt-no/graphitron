@@ -70,7 +70,7 @@ The walk's read path is gone
     │   ├── A root list in its default order calls its order's method (done)
     │   ├── A child list in its default order calls its order's method
     │   ├── A list's orders are a choice set with its default among them
-    │   │   └── S0, S0a, S0b refusals → S1 relations → S3 readers → S4 delete
+    │   │   └── S0, S0a, S0c refusals → S1 relations → S3 readers → S4 delete; S0b after the walk
     │   ├── The root's @orderBy helper calls its choices' order methods
     │   ├── A child list's choices call their order methods
     │   └── A connection page calls its order's method
@@ -384,16 +384,27 @@ consider an sql query a private thing and each emitter should have its own").
         their written positions (`ac81ab02ec`).
       * **S0a. A field with two `@orderBy` arguments is refused** `open`. A field takes at most one;
         a defect at the second argument, with a minimal-pair fact document: a `feat`, with
-        `orderBy.adoc`.
-      * **S0b. A list over no key is ordered by every sortable column** `open`. Where the table or a
-        routine's result has no primary key and no `@defaultOrder` is written, the default orders
-        by every column whose type sorts, with a warning; `LIST_ORDER_UNDETERMINED` becomes that
-        warning, and stays an error only where no column sorts: a `feat`, with `sort-results.adoc`.
-      * **S1. The ordering relations are written beside the old** `blocked`, on S0a and S0b.
+        `orderBy.adoc`. Rides with S1.
+      * **S0b. A list over no key is ordered by every sortable column** `blocked`, on "The walk's read path is gone". Where the
+        table or a routine's result has no primary key and no `@defaultOrder` is written, the default
+        orders by every column whose type sorts, with a warning. S1 states that choice; the walk
+        orders a keyless list by nothing, so `LIST_ORDER_UNDETERMINED` stays an error until the
+        store emits every list's order, and then becomes the warning: a `feat`, with
+        `sort-results.adoc`.
+      * **S0c. `@orderBy` is refused on every write** `open`. `READ_SURFACE_ON_WRITE` refuses it on a
+        write headed by `@routine` only; a DML write is refused too: a `feat`. Rides with S1.
+      * **S1. The ordering relations are written beside the old** `open`.
         `graphitron_occurrence_ordering`, `graphitron_occurrence_ordering_choice` and the choice's
         per-table children, claimed by a fact document and a gate holding that choices of one written
-        source and table state equal keys and completion. A first cut (`253fdfb7ab`, unpublished) is
-        reworked to the 2026-12-03 points of "The order model".
+        source and table state equal keys and completion, for reads only. A first cut (`253fdfb7ab`,
+        unpublished) is reworked to the 2026-12-03 points of "The order model".
+      * **The routine write's input position has a relation of its own** `open`. The input order a
+        write reads its rows in (`WRITE_SHAPE`, `LOOKUP_KEY`) is no list's order;
+        `graphitron_occurrence_input_order` states it and its readers move off the old order
+        relations before S4.
+      * **How a mutation's result list is ordered** `open`, a question for Alf. The order model covers
+        reads; a write's returned list has no stated order, and `@defaultOrder` on a mutation is
+        left as it is until this is settled.
       * **S2. Every choice follows the request's direction** `done` (`ade5101130`). A descending
         request turns each key from its written direction, `NULL`s kept last, in the store's and
         the walk's helpers. The walk's `uniformAsc` on `OrderBySpec.Fixed` and
@@ -781,6 +792,10 @@ Settled with Alf on 2026-12-03:
 * The per-table children reference the relation that already states the table an occurrence reads;
   a choice that resolves to nothing there is a defect raised earlier in the stage.
 * A field with two `@orderBy` arguments is refused.
+* A list's choices order the occurrence's target binding, the table it lands on, not the steps
+  along its path.
+* The order model covers reads. `@orderBy` is refused on every write, and how a write's returned
+  list is ordered is decided later.
 
 * `coordinate` is the list field's occurrence: a field takes at most one `@orderBy`, so its choice
   set is keyed by the field. A choice is spelled from what was written: an enum value's coordinate
