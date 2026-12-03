@@ -2319,6 +2319,12 @@ CREATE INDEX note_order_idx ON multischema_b.note (note_id);
 CREATE FUNCTION multischema_a.ms_ping() RETURNS TABLE(n integer) LANGUAGE sql STABLE AS $$ SELECT 1 $$;
 CREATE FUNCTION multischema_b.ms_ping() RETURNS TABLE(n integer) LANGUAGE sql STABLE AS $$ SELECT 2 $$;
 
+-- A function in one schema whose result names another schema's key: widget_id is multischema_a.widget's
+-- primary key, so the result is keyed by name to a table of the sibling schema in the same catalog, the
+-- shape a catalog of several schemas carries wherever one schema's functions read another's tables.
+CREATE FUNCTION multischema_b.widgets_named(prefix text) RETURNS TABLE(widget_id integer, name varchar)
+    LANGUAGE sql STABLE AS $$ SELECT w.widget_id, w.name FROM multischema_a.widget w WHERE w.name LIKE prefix || '%' $$;
+
 -- R512: within-schema duplicate constraint name. 'gizmo' plus two holder tables (dup_one, dup_two)
 -- in the SAME schema (multischema_a), each carrying an FK named 'dup_gizmo_fk' into 'gizmo'. Postgres
 -- scopes constraint names per table, so two tables in one schema reusing a name is legal. This is the

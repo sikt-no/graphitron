@@ -1,0 +1,11 @@
+# A function's result is keyed by name to a table of any schema in its own catalog. A catalog of
+# several schemas puts each schema under a source of its own, so the function and the table it is
+# keyed to can sit under two sources of one catalog: multischema_b.widgets_named exposes widget_id,
+# which is multischema_a.widget's primary key. One catalog is one codegen run, however many schemas
+# it writes, so the pair is made.
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+extend schema @assertContains(relation: "sql_name_matched_key_column", rows: """
+  table_schema,  table_name,    to_schema,     to_table, to_column, column_name
+  multischema_b, widgets_named, multischema_a, widget,   widget_id, widget_id
+  """)
