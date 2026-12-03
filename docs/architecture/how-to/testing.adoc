@@ -369,6 +369,8 @@ Patterns:
 
 Banned: assertions on the text of the SQL that generated code sends, whether one fragment or a whole statement. The rendered SQL is implementation; the rows and the round trips are the behaviour.
 
+*Rows the database visited (Filip, 2026-12-03).* A change whose whole effect is less work in the database, such as a qualifier that is redundant by construction and so cannot change a row, may be pinned by the plan Postgres ran. The test captures the statement the generated method sends, with its binds, runs it under `EXPLAIN (ANALYZE, FORMAT JSON)`, and asserts on the plan's row counts: how many rows a scan of a named relation returned. It reads numbers off the plan, never the statement's text, so the ban above still holds. Rows and round trips stay the behaviour; this pins the one effect they cannot show. The language server module's scan-count and statement-count tests are the precedent.
+
 == Module location vs. tier (`graphitron-sakila-example`)
 
 Several tests live in `graphitron-sakila-example` for module-dependency reasons but classify by assertion, not module.
