@@ -13244,17 +13244,6 @@ COMMENT ON VIEW build_warning_stale_module IS 'One workspace module a graph''s r
 -- COMMENT ON COLUMN build_warning_stale_module.output_modified IS 'the newest class time in what the run read; NULL where that entry held no class';
 -- COMMENT ON COLUMN build_warning_stale_module.message IS 'the one sentence every reader says: the module, what is old, and the command that compiles it';
 
-CREATE VIEW build_warning_stale_module_hint (graph_name, hint) AS
-SELECT graph_name,
-       ' (' || COUNT(*) || ' workspace module'
-       || CASE WHEN COUNT(*) = 1 THEN ' was' ELSE 's were' END
-       || ' read stale; this may be why. See the stale-module warning or status.)'
-  FROM build_warning_stale_module
- GROUP BY graph_name;
-COMMENT ON VIEW build_warning_stale_module_hint IS 'One graph whose run read a workspace module stale, and the clause its errors carry for it. For example a graph whose run read opptak-service stale, whose errors then end saying that one module was read stale and may be why.';
--- COMMENT ON COLUMN build_warning_stale_module_hint.graph_name IS 'the graph whose run read the modules stale; the grain';
--- COMMENT ON COLUMN build_warning_stale_module_hint.hint IS 'the clause appended to the graph''s error diagnostics: how many modules were read stale and where the warnings naming them are, one per module';
-
 CREATE VIEW diagnostic
   (graph_name, source, severity, actionable, kind, variant, lsp_code, defect_code, attempt_kind, attempt,
    stub_key, lint_rule, type_name, field_name, coordinate, file,
@@ -13267,7 +13256,11 @@ SELECT r.graph_name, 'schema', 'error', r.kind <> 'DEFERRED', r.kind, r.variant,
             WHEN r.field_name IS NULL THEN r.type_name
             ELSE r.type_name || '.' || r.field_name END,
        r.file,
-       r.source_line, r.source_column, r.message || COALESCE((SELECT h.hint FROM build_warning_stale_module_hint h WHERE h.graph_name = r.graph_name), '')
+       r.source_line, r.source_column, r.message
+       || COALESCE((SELECT ' (' || COUNT(*) || ' workspace module'
+         || CASE WHEN COUNT(*) = 1 THEN ' was' ELSE 's were' END
+         || ' read stale; this may be why. See the stale-module warning or status.)'
+         FROM build_warning_stale_module m WHERE m.graph_name = r.graph_name HAVING COUNT(*) > 0), '')
   FROM rejection_validation_error r
 UNION ALL
 SELECT l.graph_name, 'schema', 'warning', TRUE,
@@ -13345,7 +13338,10 @@ SELECT d.graph_name, 'schema', t.severity, t.basis <> 'UNSUPPORTED',
        CASE WHEN d.detail IS NULL THEN t.statement
             ELSE t.statement || ' (' || d.detail || ')' END
        || COALESCE(dh.hint, '')
-       || CASE WHEN t.severity = 'error' THEN COALESCE((SELECT h.hint FROM build_warning_stale_module_hint h WHERE h.graph_name = d.graph_name), '') ELSE '' END
+       || CASE WHEN t.severity = 'error' THEN COALESCE((SELECT ' (' || COUNT(*) || ' workspace module'
+         || CASE WHEN COUNT(*) = 1 THEN ' was' ELSE 's were' END
+         || ' read stale; this may be why. See the stale-module warning or status.)'
+         FROM build_warning_stale_module m WHERE m.graph_name = d.graph_name HAVING COUNT(*) > 0), '') ELSE '' END
   FROM graphitron_entry_defect_site d
   JOIN graphitron_defect_type t ON t.code = d.code
   LEFT JOIN graphitron_entry_defect_hint dh
@@ -13372,7 +13368,7 @@ COMMENT ON VIEW diagnostic IS 'The diagnostic relations'' one read surface: the 
 -- COMMENT ON COLUMN diagnostic.file IS 'path of the row''s source (SDL file on schema rows, generated .java on compile rows), one spelling across both channels and the one every arm stores, so this column derives from its arm rather than converting it; NULL in the stated absent bucket (whole-build findings, unlocated rejections, javac''s no-source sentinel)';
 -- COMMENT ON COLUMN diagnostic.source_line IS 'the location''s line, 1-based in both channels; NULL in the absent bucket (javac''s NOPOS normalised here)';
 -- COMMENT ON COLUMN diagnostic.source_column IS 'the location''s column, on the same terms as source_line';
--- COMMENT ON COLUMN diagnostic.message IS 'the row''s rendered message, whichever oracle authored it; display material, never a dimension, never an agreement anchor. An error a stale workspace module may have caused, a rejection, a claim conflict or an entry defect, ends with build_warning_stale_module_hint''s clause while its graph reads a module stale';
+-- COMMENT ON COLUMN diagnostic.message IS 'the row''s rendered message, whichever oracle authored it; display material, never a dimension, never an agreement anchor. An error a stale workspace module may have caused, a rejection, a claim conflict or an entry defect, ends with a clause counting the modules its graph reads stale while it reads any: a name added to a module since it compiled reads as an author error at every site that names it, and one cause behind many errors is what a developer reading them one at a time cannot see. Per graph and not per error, since which module an error needed is not something the errors record, so the clause counts the stale modules, says may, and points at the warnings that name them';
 
 -- ==== Schema self-description (meta_) =============================================
 -- The schema describing itself: the family roster with each family's headline relations and
@@ -13513,7 +13509,7 @@ CREATE TABLE meta_gatherer (
 );
 COMMENT ON TABLE meta_gatherer IS 'One fact gatherer: a producer that fills this store, rostered so a relation can declare which one owns it. For example the row named graphql-ast is the gatherer whose class is GraphQLAstCapture. The class column is what keeps the roster from becoming a second vocabulary: a gate loads every named class, so a row cannot quietly outlive the code it points at. What a gatherer reads is stated beside it, its corpora in meta_gatherer_corpus and its declared read edges in meta_gatherer_dependency.';
 COMMENT ON COLUMN meta_gatherer.gatherer_name IS 'the gatherer''s name, the roster''s key, in lowercase kebab case';
-COMMENT ON COLUMN meta_gatherer.gatherer_class IS 'the fully qualified Java class that is the gatherer''s entry point, unique per row; a class-loading gate in the graphitron module holds every value to a class that exists. The derivation gatherer names DerivationStratum, which runs the post-capture stages its relations sit beside: the three it still owns, lint_violation and the two stale-module views, are views evaluated on read, each waiting for the gatherer it belongs to.';
+COMMENT ON COLUMN meta_gatherer.gatherer_class IS 'the fully qualified Java class that is the gatherer''s entry point, unique per row; a class-loading gate in the graphitron module holds every value to a class that exists. The derivation gatherer names DerivationStratum, which runs the post-capture stages its relations sit beside: the one it still owns, build_warning_stale_module, is a view evaluated on read, waiting for the gatherer it belongs to.';
 
 INSERT INTO meta_gatherer VALUES
   ('graphitron', 'no.sikt.graphitron.model.capture.document.GraphitronAstCapture'),
@@ -14676,9 +14672,6 @@ INSERT INTO meta_grain VALUES
   ('path-step-parameter',
    'one parameter of the routine one step of a join path calls, in one graph',
    'graph_name, coordinate, target_type, position, parameter_position', 'sdl'),
-  ('stale-module-hint',
-   'one graph whose run read a workspace module stale',
-   'graph_name', 'classpath'),
   ('stale-module',
    'one workspace module one graph''s run read stale',
    'graph_name, coordinate', 'classpath'),
@@ -16301,10 +16294,6 @@ INSERT INTO meta_relation VALUES
    'One need whose join path stopped short: one row per need whose path met a step it could not take, with where and how many moves it found there.',
    'For example {key: "film_actor_actor_id_fkey"} written on a Film field stops the path from film at position 0, no move leaving film.',
    'A stop is a step not taken, which graphitron_join_path_step cannot hold, a row there being a step; a stopped need has its steps and its stop and no path row, a met need its path and its steps. It is the break the editor and the messages name, at the written element the author edits where there is one.'),
-  ('build_warning_stale_module_hint', 'stale-module-hint', 'derivation',
-   'One graph whose run read a workspace module stale, and the clause its errors carry for it.',
-   'For example a graph whose run read opptak-service stale, whose errors then end saying that one module was read stale and may be why.',
-   'Every error a stale module may have caused says so, because a name added to a module since it compiled reads as an author error at every site that names it, and one cause behind many errors is what a developer reading the errors one at a time cannot see. Per graph and not per error: which module a given error needed is not something the errors record, so the clause counts the stale modules, says may, and points at the warnings that name them one row each. Its own relation rather than written into each arm, so the diagnostic union spells the clause once.'),
   ('build_warning_stale_module', 'stale-module', 'derivation',
    'One workspace module a graph''s run read stale, with why and the two times that say so.',
    'For example a service module whose sources were saved after its target/classes was written, or a module with no output read from the copy last installed.',
@@ -16485,7 +16474,7 @@ INSERT INTO meta_relation VALUES
    'A directive argument coordinate exists on a directive: the decomposition of the coordinate graphql_element holds for a formal argument of a directive definition.',
    'For example the pagedName of directive @paged(pagedName: String) is the row (paged, pagedName, @paged(pagedName:)).',
    'The other of the two, and the one with a reader already written: a deprecation keys on a coordinate like @paged(pagedName:), and before this the only way back to the directive and the argument was to find the parentheses and the colon and cut. The unique on the coordinate makes that join total in both directions, the two keys being two spellings of one thing.'),
-  ('lint_violation', 'lint-violation', 'derivation',
+  ('lint_violation', 'lint-violation', 'graphitron',
    'One rule broken at one written position: this rule has something to say about what this file wrote here.',
    'For example an input object named WidgetFilter draws a row of input-object-name-suffix at the position its declaration was written at.',
    'Keyed on the position rather than on the coordinate, because a lint finding is something an author goes to and fixes and a coordinate assembled from several declaration sites names no single place to go. That decides more than the key: a name spelled wrongly at a base declaration and at two extensions is three rows, one per place the author has to edit, where a coordinate-keyed relation would have said it once and pointed at whichever site capture met first. A row asserts a defect, so a rule''s population is the positions where the author could have written it otherwise and not every position of the right kind: a type extension carries no description slot at all, so an undescribed one is not an undocumented type but a place where documenting is not a thing that can be done, and a row there would be a false fact rather than a noisy one. A view and not a table, which is what a derivation gets when nothing forces storage: no corpus is read, no key is established here that its own references do not cover, and no read cost has been measured. What that buys beyond the rule being stated once is that the integrity a stored version would need foreign keys to defend is structural instead, every row being constructed by joining the relations it cites.'),

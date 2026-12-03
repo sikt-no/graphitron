@@ -27,8 +27,8 @@ class DerivationStratumCeilingGateTest {
     /** Relations {@link DerivationStratum#steps} writes on 2026-12-03, over no step. */
     private static final int WRITTEN_CEILING = 0;
 
-    /** {@code meta_relation} rows owned by {@code derivation} on 2026-11-01. */
-    private static final int OWNED_CEILING = 3;
+    /** {@code meta_relation} rows owned by {@code derivation} on 2026-12-03. */
+    private static final int OWNED_CEILING = 1;
 
     private static final String WHERE_INSTEAD = "the derivation gatherer is dissolving: a new derivation "
         + "goes in the anchor phase of the gatherer that owns what it reads, marked and swept "
