@@ -70,7 +70,7 @@ The walk's read path is gone
     │   ├── A root list in its default order calls its order's method (done)
     │   ├── A child list in its default order calls its order's method
     │   ├── A list's orders are a choice set with its default among them
-    │   │   └── S0 refusals → S1 relations → S3 readers → S4 delete; S2 direction
+    │   │   └── S0, S0a, S0b refusals → S1 relations → S3 readers → S4 delete; S2 direction
     │   ├── The root's @orderBy helper calls its choices' order methods
     │   ├── A child list's choices call their order methods
     │   └── A connection page calls its order's method
@@ -377,10 +377,18 @@ consider an sql query a private thing and each emitter should have its own").
         (`ORDER_INPUT_SHAPE`), a default on the sort field (`ORDER_SORT_FIELD_DEFAULT`) and a
         `@defaultOrder` beside an argument default value (`ORDER_DEFAULTS_DISAGREE`) are defects at
         their written positions (`ac81ab02ec`).
-      * **S1. The ordering relations are written beside the old** `open`.
+      * **S0a. A field with two `@orderBy` arguments is refused** `open`. A field takes at most one;
+        a defect at the second argument, with a minimal-pair fact document: a `feat`, with
+        `orderBy.adoc`.
+      * **S0b. A list over no key is ordered by every sortable column** `open`. Where the table or a
+        routine's result has no primary key and no `@defaultOrder` is written, the default orders
+        by every column whose type sorts, with a warning; `LIST_ORDER_UNDETERMINED` becomes that
+        warning, and stays an error only where no column sorts: a `feat`, with `sort-results.adoc`.
+      * **S1. The ordering relations are written beside the old** `blocked`, on S0a and S0b.
         `graphitron_occurrence_ordering`, `graphitron_occurrence_ordering_choice` and the choice's
         per-table children, claimed by a fact document and a gate holding that choices of one written
-        source and table state equal keys and completion.
+        source and table state equal keys and completion. A first cut (`253fdfb7ab`, unpublished) is
+        reworked to the 2026-12-03 points of "The order model".
       * **S2. Every choice follows the request's direction** `open`. The "every key ascends" test
         goes from the store's and the walk's helpers, and an order method reverses each key's
         written direction with `NULL`s kept last: a `feat`, with `orderBy.adoc`.
@@ -742,13 +750,31 @@ Designed with Alf and the principles-architect on 2026-12-02.
 3. The client picks a choice and a direction; `DESC` reverses the whole order.
 
 ```
-graphitron_occurrence_ordering_choice (graph_name, coordinate, choice)
+graphitron_occurrence_ordering_choice (graph_name, coordinate, choice, kind)
   PRIMARY KEY (graph_name, coordinate, choice)
   FOREIGN KEY (graph_name, coordinate) REFERENCES graphitron_occurrence ON DELETE CASCADE
-graphitron_occurrence_ordering (graph_name, coordinate, argument_coordinate, default_choice NOT NULL)
+  CHECK (kind IN ('ENUM_VALUE', 'DEFAULT_ORDER', 'TABLE_KEY'))
+graphitron_occurrence_ordering_choice_value (graph_name, coordinate, choice, enum value)
+  FOREIGN KEY (graph_name, coordinate, choice) REFERENCES graphitron_occurrence_ordering_choice
+  FOREIGN KEY (enum value) REFERENCES its enum value
+graphitron_occurrence_ordering (graph_name, coordinate, argument_coordinate,
+                                default_choice NOT NULL, default_direction NOT NULL)
   PRIMARY KEY (graph_name, coordinate)
   FOREIGN KEY (graph_name, coordinate, default_choice) REFERENCES graphitron_occurrence_ordering_choice
 ```
+
+Settled with Alf on 2026-12-03:
+
+* Every list has a default. Where the table or a routine's result has no primary key, the
+  `TABLE_KEY` choice orders by every column whose type sorts, with a warning.
+* An `@orderBy` argument's default value is the list's default: its value's choice, in its
+  written direction, else the direction field's default, else `ASC`. A client giving no value and
+  one giving `null` read the same order.
+* Only an enum value's choice carries data of its own, the value it names, so it alone has a
+  subtype relation; the other kinds are told apart by `kind`.
+* The per-table children reference the relation that already states the table an occurrence reads;
+  a choice that resolves to nothing there is a defect raised earlier in the stage.
+* A field with two `@orderBy` arguments is refused.
 
 * `coordinate` is the list field's occurrence: a field takes at most one `@orderBy`, so its choice
   set is keyed by the field. A choice is spelled from what was written: an enum value's coordinate
