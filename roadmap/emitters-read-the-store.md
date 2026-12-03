@@ -70,7 +70,7 @@ The walk's read path is gone
     │   ├── A root list in its default order calls its order's method (done)
     │   ├── A child list in its default order calls its order's method
     │   ├── A list's orders are a choice set with its default among them
-    │   │   └── S0, S0a, S0b refusals → S1 relations → S3 readers → S4 delete; S2 direction
+    │   │   └── S0, S0a, S0b refusals → S1 relations → S3 readers → S4 delete
     │   ├── The root's @orderBy helper calls its choices' order methods
     │   ├── A child list's choices call their order methods
     │   └── A connection page calls its order's method
@@ -394,20 +394,21 @@ consider an sql query a private thing and each emitter should have its own").
         per-table children, claimed by a fact document and a gate holding that choices of one written
         source and table state equal keys and completion. A first cut (`253fdfb7ab`, unpublished) is
         reworked to the 2026-12-03 points of "The order model".
-      * **S2. Every choice follows the request's direction** `open`. The "every key ascends" test
-        goes from the store's and the walk's helpers, and an order method reverses each key's
-        written direction with `NULL`s kept last: a `feat`, with `orderBy.adoc`.
-      * **S3. The readers move to the ordering relations, one at a time** `blocked`, on S1 and S2.
+      * **S2. Every choice follows the request's direction** `done` (`ade5101130`). A descending
+        request turns each key from its written direction, `NULL`s kept last, in the store's and
+        the walk's helpers. The walk's `uniformAsc` on `OrderBySpec.Fixed` and
+        `PolymorphicOrdering.SlotOrder` is now read by nothing and goes with the walk's read path.
+      * **S3. The readers move to the ordering relations, one at a time** `blocked`, on S1.
         `OrderMethodQuery`, then `RootQuery` with the helper below, `ProjectionQuery`,
         `RoutineWriteQuery` and the ordering defect rules, each censused.
       * **S4. The old order relations are deleted** `blocked`, on S3.
-    * **The root's `@orderBy` helper calls its choices' order methods** `blocked`, on S1 and S2.
+    * **The root's `@orderBy` helper calls its choices' order methods** `blocked`, on S1.
       It is a dispatch, one call per choice with the request's direction and the default's call when
       the client gives none; roots with a connection page keep today's helper until the page calls
       the method too.
-    * **A child list's choices call their order methods** `blocked`, on S2. `ProjectionEmitter`'s
+    * **A child list's choices call their order methods** `open`. `ProjectionEmitter`'s
       choice arm renders each choice's keys inline; it calls each choice's method, as the root's helper does.
-    * **A connection page calls its order's method** `blocked`, on S2. A root with a connection page
+    * **A connection page calls its order's method** `open`. A root with a connection page
       keeps today's helper; its page step calls the order's method and seeks on its typed fields.
   * **A path key joins through the generated path class** `blocked`, on "A table's generated path class is captured". An order method reads a key down
     a path as a correlated scalar subquery over its hops, a probe per sorted row at a root. jOOQ
