@@ -1223,6 +1223,45 @@ parallelises a module's tests is priced against that before it is tried.
       population-wide classes' checks, and in graphitron `EmittedRegistryAgreementTest`'s serial
       tail.
 
+41. **The population's statement cache holds what its captures run again.** Done 2026-12-03, at
+    `4feeee93`, a regression that landed the same day.
+    - The regression. graphitron alone took 9:49 at `5e8e3b4e` and 18:17 at `192ff879`, 62 trunk
+      commits later, most of them R876's staging; the verification build of step 40's fix took 41:28
+      against 28 to 34 minutes the days before. Recorded runs of graphitron at both: planning in its
+      test fork went from 3,977 to 30,772 samples, about 80 to 615 s, almost all statement-cache
+      misses (1,387 to 28,602); in `generate-test-schemas` from 1,065 to 9,888, misses 179 to 9,173,
+      steady through the whole run, 7,522 of them `RuleText.insert` under `fill`.
+    - The cause. Counted from the population's recorded statements, a store's captures ran 1,750 to
+      2,300 distinct texts together, 1,400 to 1,525 naming a stage table and 255 to 279 creating
+      one, past the 1,024 `POPULATION` and `LONG_LIVED` kept. H2's per-session cache is
+      least-recently-used, so the repeating set evicted each statement just before it came round
+      again and every execution planned afresh. Also read in H2 2.5.250: `SessionLocal.prepareLocal`
+      empties a session's whole cache when the database's modification id has moved, and creating a
+      stage table's key moves it (`MVTable.addIndex` calls `setModified`), so a session's first
+      stage of each relation empties every session's cache once; the misses here were steady rather
+      than bursts, so capacity was the cost.
+    - The fix. `POPULATION` keeps 4,096, and `ONE_CAPTURE` 256, since one depth of the occurrence
+      loop now runs about 150 statements; graphitron's two 1,024 pins went. `LONG_LIVED` stays at
+      1,024: the size is the database's, so all six sessions of the dev loop's store take it, and an
+      adversarial review found the language server's diagnostics reader running statements that
+      rarely repeat, 0.4 to 80 MB each, which a larger cache would keep. `StatementCacheFitGateTest`
+      fails the build when a catalog's captures in the population run more distinct cached
+      statements than three quarters of the cache, counted across the catalog's stores with batched
+      writes included and shape checks left out: 1,641 to 2,127 against room for 3,072 at
+      `4feeee93`.
+    - Measured. The model's population warm (`PopulationHeapProbe`, 492 documents, 15 stores): 704
+      and 649 s at 1,024, 457 and 419 s at 4,096, with about 200 MB more live heap after it.
+      graphitron alone: 9:54. A cold sakila-example `clean generate-sources`, two interleaved pairs:
+      82 and 73 s at a one-capture cache of 64, 77 and 69 s at 256. Verification builds: 41:28
+      before the fix, 31:01 with both caches at 4,096 at `996aaafa`, and 30:16 at `4feeee93` after
+      seven more staging commits, graphitron-model 12:23 and graphitron 12:40.
+    - Left, for R876 and for Alf and Filip. The model's warm at 4,096 is still about half again as
+      slow as at `5e8e3b4e`, 419 to 457 s against 277 to 283 with step 40's fix: the statements
+      staging adds per relation, executed. The dev loop's writer outgrows `LONG_LIVED` and plans
+      each recapture afresh, until the set shrinks or its readers stop keeping what they run. The
+      forks' heaps were pinned against caches of 1,024 and not recorded again at 4,096: a green
+      build rules out running out of heap, not more collection.
+
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
 session on the database, the writer's included. The model suite runs it four times, so it costs the
