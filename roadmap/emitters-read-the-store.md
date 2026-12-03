@@ -386,8 +386,8 @@ consider an sql query a private thing and each emitter should have its own").
         a defect at the second argument, with a minimal-pair fact document: a `feat`, with
         `orderBy.adoc`. Rides with S1.
       * **S0b. A list over no key is ordered by every sortable column** `blocked`, on "The walk's read path is gone". Where the
-        table or a routine's result has no primary key and no `@defaultOrder` is written, the default
-        orders by every column whose type sorts, with a warning. S1 states that choice; the walk
+        table or a routine's result has no primary key, no unique `NOT NULL` key and no `@defaultOrder`,
+        the default orders by every column whose type sorts, with a warning. S1 states that choice; the walk
         orders a keyless list by nothing, so `LIST_ORDER_UNDETERMINED` stays an error until the
         store emits every list's order, and then becomes the warning: a `feat`, with
         `sort-results.adoc`.
@@ -783,8 +783,9 @@ graphitron_occurrence_ordering (graph_name, coordinate, argument_coordinate,
 
 Settled with Alf on 2026-12-03:
 
-* Every list has a default. Where the table or a routine's result has no primary key, the
-  `TABLE_KEY` choice orders by every column whose type sorts, with a warning.
+* Every list has a default. The `TABLE_KEY` choice orders by the primary key; else by a unique key
+  whose columns are all `NOT NULL`, the narrowest, then by constraint name; else by every column
+  whose type sorts, with a warning.
 * An `@orderBy` argument's default value is the list's default: its value's choice, in its
   written direction, else the direction field's default, else `ASC`. A client giving no value and
   one giving `null` read the same order.
