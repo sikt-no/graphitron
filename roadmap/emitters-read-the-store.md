@@ -372,9 +372,9 @@ consider an sql query a private thing and each emitter should have its own").
     * **A root list in its default order calls its order's method** `done`. Each stored order is
       written on its table's `<Table>Orders` unit beside one `Ordered` carrier, and a root list with
       no choice and no page calls it (`be9ff60048`..`fae49fe521`).
-    * **A child list in its default order calls its order's method** `open`. `ProjectionEmitter`'s
-      default arm renders `sortTerms` inline; it calls the order's method as the root list does, so
-      `ProjectionQuery` names the order rather than carrying its keys, which shrinks S3's move of it.
+    * **A child list in its default order calls its order's method** `done` (`422ea62176`), with the
+      choices below: `ProjectionQuery` names an order by kind, choice and table, and every order
+      method has the directed overload.
     * **A list's orders are a choice set with its default among them** `blocked`, on its slices
       below. The store states them as "The order model" below has it, and `graphitron_order`,
       `graphitron_occurrence_order` and their six children go.
@@ -417,8 +417,9 @@ consider an sql query a private thing and each emitter should have its own").
       It is a dispatch, one call per choice with the request's direction and the default's call when
       the client gives none; roots with a connection page keep today's helper until the page calls
       the method too.
-    * **A child list's choices call their order methods** `open`. `ProjectionEmitter`'s
-      choice arm renders each choice's keys inline; it calls each choice's method, as the root's helper does.
+    * **A child list's choices call their order methods** `done` (`422ea62176`). The arm runs only in
+      `ProjectionEmitterExecutionTest` while `ORDER_CHOICE_ON_INLINE_LIST` refuses `@orderBy` on an
+      inline list.
     * **A connection page calls its order's method** `open`. A root with a connection page
       keeps today's helper; its page step calls the order's method and seeks on its typed fields.
   * **A path key joins through the generated path class** `blocked`, on "A table's generated path class is captured". An order method reads a key down
