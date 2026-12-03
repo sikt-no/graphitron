@@ -1,6 +1,7 @@
 # defect-sweep, read in steps: each @withFacts writes the files of one reading, the clock
 # moving between readings, and the claims after it check what that reading left: the walk's
-# defects its stage staged, a defect the reading no longer finds pruned.
+# defects its stage staged, a defect the reading no longer finds pruned, and the graphitron_defect
+# rows above them staged and pruned with them, one per entry defect.
 
 extend schema @withFacts(docs: [
   {path: "layouts/anchor"},
@@ -15,12 +16,28 @@ extend schema @expectEquals(relation: "graphitron_entry_defect", where: """
   CONDITION_OVERLOAD_TIE,         occurrence-depths
   """)
 
+extend schema @expectEquals(relation: "graphitron_defect", where: """
+  code IN ('ROUTE_AMBIGUOUS', 'CONDITION_NO_OVERLOAD_FOR_PAIR', 'CONDITION_OVERLOAD_TIE')
+  """, rows: """
+  code,                           stage
+  ROUTE_AMBIGUOUS,                occurrence-depths
+  CONDITION_NO_OVERLOAD_FOR_PAIR, occurrence-depths
+  CONDITION_OVERLOAD_TIE,         occurrence-depths
+  """)
+
 extend schema @tick(ms: 60000)
 
 extend schema @withFacts(docs: [
   {path: "shapes/defect-sweep/a-t60", as: "defect-sweep.a"}])
 
 extend schema @expectEquals(relation: "graphitron_entry_defect", where: """
+  code IN ('ROUTE_AMBIGUOUS', 'CONDITION_NO_OVERLOAD_FOR_PAIR', 'CONDITION_OVERLOAD_TIE')
+  """, rows: """
+  code,                   stage
+  CONDITION_OVERLOAD_TIE, occurrence-depths
+  """)
+
+extend schema @expectEquals(relation: "graphitron_defect", where: """
   code IN ('ROUTE_AMBIGUOUS', 'CONDITION_NO_OVERLOAD_FOR_PAIR', 'CONDITION_OVERLOAD_TIE')
   """, rows: """
   code,                   stage
@@ -43,3 +60,11 @@ extend schema @expectEquals(relation: "graphitron_entry_defect", where: """
   code,                           stage
   CONDITION_NO_OVERLOAD_FOR_PAIR, occurrence-depths
   """)
+
+extend schema @expectEquals(relation: "graphitron_defect", where: """
+  code = 'CONDITION_NO_OVERLOAD_FOR_PAIR'
+  """, rows: """
+  code,                           stage
+  CONDITION_NO_OVERLOAD_FOR_PAIR, occurrence-depths
+  """)
+

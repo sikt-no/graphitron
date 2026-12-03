@@ -16,6 +16,7 @@ import no.sikt.graphitron.model.boot.UserCacheRoot;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.capture.java.JavaSourceFacts;
 import no.sikt.graphitron.model.diagnostics.ReportFacts;
+import no.sikt.graphitron.model.capture.code.StaleModuleDefects;
 import no.sikt.graphitron.model.diagnostics.StaleModules;
 import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.sink.WriteTimes;
@@ -1098,6 +1099,14 @@ public class DevMojo extends AbstractRewriteMojo {
                     var readAt = javaSourceFacts.beginPass();
                     var walk = sourceWalker.walkFiles(ctx.compileSourceRoots());
                     round = javaSourceFacts.refresh(ctx.compileSourceRoots(), walk, readAt);
+                    // The walk moved the sources' newest times, so every graph reading a module
+                    // under these roots is judged again for having read it stale. Store trouble
+                    // costs the judgement and never the round, as it costs the walk's facts.
+                    try {
+                        StaleModuleDefects.refresh(sessionStore.dsl(), ctx.compileSourceRoots());
+                    } catch (org.jooq.exception.DataAccessException e) {
+                        getLog().debug("graphitron:dev: stale modules not judged: " + e.getMessage());
+                    }
                 } else {
                     sourceWalker.walkFiles(ctx.compileSourceRoots());
                 }

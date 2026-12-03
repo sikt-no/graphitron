@@ -54,6 +54,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE_DECLARATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_TYPE_ELEMENT;
 import static no.sikt.graphitron.model.Tables.META_RELATION;
+import static no.sikt.graphitron.model.Tables.META_STAGE;
+import static no.sikt.graphitron.model.Tables.META_STAGE_WRITE;
 import static no.sikt.graphitron.model.Tables.SQL_NODE_KEY_COLUMN;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_READ;
@@ -196,8 +198,11 @@ class CapturedGraphInvariantsTest {
     /**
      * A finished capture records how long it spent writing each table, under the gatherer at work,
      * which is the one the table's declaration names as its owner: a write timed under another
-     * gatherer puts its cost where nobody looks for it. The run's own record of itself, its
-     * progress and its timings, is not part of what it times.
+     * gatherer puts its cost where nobody looks for it. The one other gatherer a write may be timed
+     * under is one with a stage {@code meta_stage_write} declares writing the table, as the stage
+     * raising a defect subtype writes the {@code graphitron_defect} rows above it: the declaration
+     * says where that cost is. The run's own record of itself, its progress and its timings, is not
+     * part of what it times.
      */
     @Test
     @DisplayName("a relation's write is timed under the gatherer that owns it, the run's own rows are not")
@@ -215,6 +220,10 @@ class CapturedGraphInvariantsTest {
             dsl.selectDistinct(w.TABLE_NAME, w.GATHERER_NAME).from(w)
                 .join(m).on(m.RELATION_NAME.eq(lower(w.TABLE_NAME)))
                 .where(w.GRAPH_NAME.eq(graph), w.GATHERER_NAME.ne(m.OWNER_NAME))
+                .andNotExists(selectOne().from(META_STAGE_WRITE)
+                    .join(META_STAGE).on(META_STAGE.STAGE_NAME.eq(META_STAGE_WRITE.STAGE_NAME))
+                    .where(META_STAGE.GATHERER_NAME.eq(w.GATHERER_NAME),
+                        META_STAGE_WRITE.RELATION_NAME.eq(lower(w.TABLE_NAME))))
                 .fetch()
                 .forEach(row -> elsewhere.add(row.value1() + " under " + row.value2()));
             dsl.select(w.TABLE_NAME).from(w)

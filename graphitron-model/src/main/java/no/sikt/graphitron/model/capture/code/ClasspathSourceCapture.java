@@ -1,6 +1,7 @@
 package no.sikt.graphitron.model.capture.code;
 
 import no.sikt.graphitron.model.sources.SourceClaims;
+import no.sikt.graphitron.model.sink.AnchorStage;
 import no.sikt.graphitron.model.sink.Progress;
 import no.sikt.graphitron.model.classpath.ClassfileCensus;
 import no.sikt.graphitron.model.config.ClasspathEntry;
@@ -121,8 +122,26 @@ public final class ClasspathSourceCapture {
         return read;
     }
 
-    /** This gatherer's row in {@code store_graph_progress}. */
-    private static final String GATHERER = "classpath-source";
+    /** This gatherer's row in {@code store_graph_progress}, and its stages' folder. */
+    public static final String GATHERER = "classpath-source";
+
+    /**
+     * The anchor phase's stages, in the order they run, which is {@code meta_stage}'s order for this
+     * gatherer.
+     */
+    public static final List<AnchorStage> STAGES = List.of(
+        new AnchorStage(StaleModuleDefects.STAGE, StaleModuleDefects.class, StaleModuleDefects::write));
+
+    /**
+     * Runs the anchor phase for {@code graph}, recorded as this gatherer's run: after the code
+     * gatherer has written the classes the reading found and {@link #vouch} has vouched for them, so
+     * a stage comparing the entries' class times reads this reading's.
+     */
+    public static void anchor(DSLContext dsl, String graph, LocalDateTime readAt) {
+        Progress.started(dsl, graph, GATHERER);
+        dsl.transaction(tx -> AnchorStage.runAll(tx.dsl(), graph, readAt, STAGES));
+        Progress.completed(dsl, graph, GATHERER);
+    }
 
     /** The corpus this gatherer crawls, as {@code meta_gatherer_corpus} declares it. */
     private static final String CORPUS = "classpath";
@@ -236,7 +255,7 @@ public final class ClasspathSourceCapture {
             return new ClasspathSource.Unchanged(PlatformClasses.SOURCE);
         }
         var classes = PlatformClasses.throwables();
-        writeSources(dsl, List.of(PLATFORM_ENTRY), readAt);
+        writeSources(dsl, List.of(PLATFORM_ENTRY), java.util.Map.of(), readAt);
         pruned.addAll(classFiles(dsl, classes, List.of(PlatformClasses.SOURCE)));
         return new ClasspathSource.Read(PlatformClasses.SOURCE, classes, stamp);
     }
@@ -349,7 +368,7 @@ public final class ClasspathSourceCapture {
         var census = ClassfileCensus.read(declared(classpath));
         var read = new LinkedHashSet<String>();
         census.entries().forEach(at -> read.add(at.source()));
-        writeSources(dsl, census.entries(), readAt);
+        writeSources(dsl, census.entries(), newestClasses(census.classes()), readAt);
         // The files under those entries, which is the grain the families below key themselves by
         // and therefore the grain a deletion has to be noticed at. Staged and pruned per entry, so
         // a class a compile removed takes its rows with it rather than outliving them.
@@ -420,6 +439,7 @@ public final class ClasspathSourceCapture {
      * rather than one it skips on the word of rows nobody wrote.
      */
     private static void writeSources(DSLContext dsl, List<ClassfileCensus.EntryAt> entries,
+                                     java.util.Map<String, LocalDateTime> newestClasses,
                                      LocalDateTime readAt) {
         if (entries.isEmpty()) {
             return;
@@ -430,14 +450,40 @@ public final class ClasspathSourceCapture {
             at -> val(at.kind(), t.SOURCE_KIND),
             at -> val((String) null, t.STAMP),
             at -> val(modifiedAt(at.source()), t.MTIME),
-            at -> val(readAt, t.READ_AT)));
+            at -> val(readAt, t.READ_AT),
+            at -> val(isEntry(at) ? newestClasses.get(at.source()) : null, t.NEWEST_CLASS_MODIFIED)));
         BindBatch.execute(dsl, rows, markers ->
-            dsl.insertInto(t, t.SOURCE_NAME, t.SOURCE_KIND, t.STAMP, t.MTIME, t.READ_AT)
+            dsl.insertInto(t, t.SOURCE_NAME, t.SOURCE_KIND, t.STAMP, t.MTIME, t.READ_AT,
+                    t.NEWEST_CLASS_MODIFIED)
                 .values(markers)
                 .onDuplicateKeyUpdate()
                 .set(t.STAMP, excluded(t.STAMP))
                 .set(t.MTIME, excluded(t.MTIME))
-                .set(t.READ_AT, excluded(t.READ_AT)));
+                .set(t.READ_AT, excluded(t.READ_AT))
+                .set(t.NEWEST_CLASS_MODIFIED, excluded(t.NEWEST_CLASS_MODIFIED)));
+    }
+
+    /** Whether {@code at} is a directory or a jar, the kinds whose class times a source row states. */
+    private static boolean isEntry(ClassfileCensus.EntryAt at) {
+        return "DIRECTORY".equals(at.kind()) || "JAR".equals(at.kind());
+    }
+
+    /**
+     * Each opened entry's newest class time, from the census files under it, which is what
+     * {@code store_source.newest_class_modified} states: a time the census could not establish is
+     * left out, and an entry with none has no answer.
+     */
+    private static java.util.Map<String, LocalDateTime> newestClasses(List<ClassfileCensus.ClassAt> classes) {
+        var newest = new java.util.HashMap<String, Long>();
+        for (var at : classes) {
+            if (at.mtimeMillis() >= 0) {
+                newest.merge(at.source(), at.mtimeMillis(), Math::max);
+            }
+        }
+        var out = new java.util.HashMap<String, LocalDateTime>();
+        newest.forEach((source, millis) -> out.put(source,
+            LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(millis), ZoneId.systemDefault())));
+        return out;
     }
 
     /**

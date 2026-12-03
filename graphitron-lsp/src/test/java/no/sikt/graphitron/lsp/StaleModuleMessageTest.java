@@ -58,8 +58,9 @@ class StaleModuleMessageTest {
             workspace.didOpen(uri, 1, SDL);
             assertThat(client.shown).singleElement().satisfies(message -> {
                 assertThat(message.getType()).isEqualTo(MessageType.Warning);
-                assertThat(message.getMessage()).startsWith("ex:service has no compiled output")
-                    .endsWith("mvn -pl :service compile");
+                assertThat(message.getMessage()).startsWith("A workspace module has no compiled output")
+                    .contains("(ex:service has no compiled output")
+                    .endsWith("mvn -pl :service compile)");
             });
 
             workspace.markAllForRecalculation();

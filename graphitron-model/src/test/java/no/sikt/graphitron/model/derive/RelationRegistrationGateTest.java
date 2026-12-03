@@ -550,6 +550,12 @@ class RelationRegistrationGateTest {
         // states no defect population at all: the walk threw, and a thrown error is not a
         // row anything can be held to. What pins it is the entry-defect fact documents.
         registrations.put("graphitron_entry_defect", Arm.UNSHADOWED);
+        // The supertype over the defect subtypes, on the same terms: its rows are derived from
+        // theirs, and the fact documents claim them beside the subtype rows.
+        registrations.put("graphitron_defect", Arm.UNSHADOWED);
+        // A rule over the configuration, the classpath reading and the source walk, stored by the
+        // classpath gatherer's stale-modules stage; StaleModuleTest states it.
+        registrations.put("graphitron_module_defect", Arm.DERIVED);
         // The entry-grain detail of the same collapse, on the same terms.
         registrations.put("graphitron_argmapping_pair_defect", Arm.UNSHADOWED);
         registrations.put("graphitron_entry_defect_claim", Arm.UNSHADOWED);
@@ -568,9 +574,6 @@ class RelationRegistrationGateTest {
         // is vacuous by construction; the arm-specific derived columns are pinned by
         // DiagnosticFactsTest against their Java spellings.
         registrations.put("diagnostic", Arm.DERIVED);
-        // A rule over the configuration, the classpath reading and the source walk, evaluated when
-        // read; StaleModuleTest states it.
-        registrations.put("build_warning_stale_module", Arm.DERIVED);
         // The schema's self-description, the meta_ family: views over row values authored in the DDL itself,
         // so capture never writes them and agreement with the walk is vacuous by construction.
         // Their anchors are the roster gates in FactSchemaGateTest, which close the family rows

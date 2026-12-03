@@ -23,6 +23,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
  * {@link Rule}, and calls {@link #derive} once with all of them as its last statement, touching no
  * other stage's rows. What this class adds is who evaluates a rule and when.
  *
+ * <p>An entry defect is the subtype of {@code graphitron_defect} at a written position, so the stage
+ * writes the supertype in the same staged merge, through {@link DefectSupertype}.
+ *
  * <p>{@link Outboxes} raises the {@code OUTBOX_} codes its relations judge, from
  * {@code graphitron_outbox_entry_defect_rule}, and every graphitron code is raised so, by the stage
  * whose facts it judges; no stage runs after the others to raise what they leave.
@@ -65,6 +68,15 @@ public final class EntryDefects {
     static final List<Field<?>> KEY = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
         GRAPHITRON_ENTRY_DEFECT.SOURCE_NAME, GRAPHITRON_ENTRY_DEFECT.SOURCE_LINE,
         GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, GRAPHITRON_ENTRY_DEFECT.STAGE);
+
+    /**
+     * The stage table's key: the relation's, and the place it generates, so the staged rows carry the
+     * place the supertype's rows are derived from, spelled by the relation's own expression.
+     */
+    static final List<Field<?>> STAGE_KEY = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
+        GRAPHITRON_ENTRY_DEFECT.SOURCE_NAME, GRAPHITRON_ENTRY_DEFECT.SOURCE_LINE,
+        GRAPHITRON_ENTRY_DEFECT.SOURCE_COLUMN, GRAPHITRON_ENTRY_DEFECT.CODE, GRAPHITRON_ENTRY_DEFECT.STAGE,
+        GRAPHITRON_ENTRY_DEFECT.PLACE);
 
     /** The columns a rule's select list names, in order. */
     static final List<Field<?>> DEFECT_COLUMNS = List.of(GRAPHITRON_ENTRY_DEFECT.GRAPH_NAME,
@@ -402,17 +414,16 @@ public final class EntryDefects {
             parameters.add(new Object[] {graphName});
         }
         var d = GRAPHITRON_ENTRY_DEFECT;
-        RuleText.fill(dsl, d, KEY, DEFECT_COLUMNS, gatherer, stage, names, parameters);
+        RuleText.fill(dsl, d, STAGE_KEY, DEFECT_COLUMNS, gatherer, stage, names, parameters);
         stage(dsl, graphName, stage);
     }
 
     /**
-     * Prunes {@code stage}'s defects in the graph that the filled stage table lacks and merges it:
-     * the tail of {@link #derive}, for a writer that fills the stage table itself.
+     * Writes {@code stage}'s defects in the graph from the filled stage table, keyed by
+     * {@link #STAGE_KEY}, and the supertype's rows above them, pruning what the reading no longer
+     * states: the tail of {@link #derive}, for a writer that fills the stage table itself.
      */
     static void stage(DSLContext dsl, String graphName, String stage) {
-        var d = GRAPHITRON_ENTRY_DEFECT;
-        RuleText.prune(dsl, d, KEY, d.STAGE.eq(stage), graphName);
-        RuleText.merge(dsl, d, KEY, KEY, DEFECT_COLUMNS, graphName);
+        DefectSupertype.stage(dsl, graphName, stage, GRAPHITRON_ENTRY_DEFECT, KEY, DEFECT_COLUMNS);
     }
 }

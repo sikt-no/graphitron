@@ -2,14 +2,17 @@
 
 A schema that breaks a rule should say so in one place, at the spot the author edits to fix it, and
 every tool should read the same verdict. So a defect is a fact in the store: a row, written by the
-stage whose facts it judges and keyed by it, at the written position of the offending directive. This page
-says how that relation is shaped, who writes it, and how to add a defect.
+stage whose facts it judges and keyed by it, at the place the author acts on to fix it: the written
+position of the offending directive where there is one. This page says how that relation is shaped,
+who writes it, and how to add a defect.
 
 == Why a defect is a fact
 
 A defect is stored, not computed on each read. It sits at a written position, a file, line and
 column that `graphql_ast_entry` holds, so an editor can underline it and the row goes when the
-document stops writing that position. Everything that reports defects reads one relation,
+document stops writing that position. A defect no document wrote has no such position: a workspace
+module the build read stale sits at the classpath entry that was read, and the row goes when the
+configuration stops naming the entry. Everything that reports defects reads one relation,
 `graphitron_entry_defect_site`, which adds the coordinate, type and field the position is about:
 
 * the editor, through the `diagnostic` view;
@@ -17,7 +20,11 @@ document stops writing that position. Everything that reports defects reads one 
 * the build, through `EntryDefectVerdict`, which turns every error-severity row into a located
   build error with the message the editor shows for it.
 
-One relation and one verdict means the three cannot drift apart.
+One relation and one verdict means the three cannot drift apart. A module defect has no position for
+an editor to underline, so the `diagnostic` view carries it on an arm of its own, with its code, and
+the editor says it as a message and the MCP server lists it in its status, each worded as the code's
+statement with the defect's detail after it; an error the build or the editor reports in a graph
+that read a module stale ends by counting the modules read stale.
 
 The store's verdict is authoritative. `validate` and `generate` read it first, before the schema is
 classified, and stop on it: a graph with an error-severity defect is not classified and nothing is
@@ -37,6 +44,15 @@ the occurrence rather than on whether the spelling names some column. A consumer
 nothing before meets the defect, and fixes the binding, rather than losing the value at run time.
 
 == The supertype
+
+`graphitron_defect` holds one row per defect a graph has: the place, the code and the stage that
+raised it, all four of them the key with the graph. The place is spelled by the subtype from its own
+key, and there is one subtype per kind of place, each keyed into the supertype by a foreign key
+`ON DELETE CASCADE` and carrying a generated constant naming its kind. A defect at a written
+position is a row of `graphitron_entry_defect`, whose place is the file, line and column it was
+written at. A defect no document wrote, a workspace module the build read stale, is a row of
+`graphitron_module_defect`, whose place is the module's coordinate. A new kind of place is a new
+subtype under the same supertype, never a sibling relation a reader would have to union.
 
 `graphitron_entry_defect` holds one row per defect at its written position: the position, the
 code, the stage that raised it, and a detail string a message quotes. Its key is the position, the
@@ -74,7 +90,8 @@ writing the deferral is a choice made against supporting it, not a default (Alf,
 
 | `severity` | `error` or `warning`.
 | `basis` | Whether the rule comes from the GraphQL specification, from graphitron, or marks something
-graphitron does not support yet: `UNSUPPORTED`, a deferral.
+graphitron does not support yet: `UNSUPPORTED`, a deferral; or `WORKSPACE`, where the schema is not at
+fault and the build read a workspace module older than its sources.
 | `lsp_code` | The code the editor shows.
 | `statement` | One sentence an author reads to understand the rule.
 |===
@@ -105,7 +122,10 @@ relation, `stage` the column identifying it (Alf, 2026-12-02), so each stage wri
 stages its defects, from every rule file of its own in one stage table or, for the walk, from the
 defects its depths gathered once the last depth is walked, prunes the rows of its own stage the stage
 table lacks, a defect's details going with it by cascade, and merges the stage table in, so no
-unchanged defect is written (Alf, 2026-11-29). The prune runs at the stage's own write, not once
+unchanged defect is written (Alf, 2026-11-29). The supertype is written in the same staged merge:
+the stage derives its `graphitron_defect` rows from the subtype rows it staged, prunes the subtype's
+rows and then the supertype's rows of its own stage that the reading no longer states, and merges
+the supertype before the subtype. The prune runs at the stage's own write, not once
 after the gatherer's last stage, and another stage's rows are never touched. A detail row names the
 stage that wrote it, which is the stage that raised its defect, and that stage stages its details
 the same way after its defects, pruning the details of its own stage that the reading no longer

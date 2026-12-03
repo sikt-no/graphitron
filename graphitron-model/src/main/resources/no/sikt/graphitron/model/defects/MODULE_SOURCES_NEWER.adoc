@@ -1,0 +1,5 @@
+Reported for the build as a whole, not at a place in the schema, the detail naming the module, when it was last compiled, when its sources last changed, and the command that compiles it. A warning: the build continues.
+
+The schema is checked against the classes the build reads. A workspace module whose own output, its `target/classes` or the jar its build wrote, is older than the newest `.java` file under its `src/main/java` was edited after it last compiled, so a class, method or field added to it since is not in what the build read. Every name the schema gives it then reads as not found, and those errors have this one cause. The sources' times are measured by a `graphitron:dev` session's source walk, so outside one this defect is raised only where an earlier walk left a measurement in the store.
+
+*Next step.* Compile the module from the reactor root with the command the detail names, `mvn -pl :<artifactId> compile`, or build the reactor, and the defect goes at the next capture or source refresh.

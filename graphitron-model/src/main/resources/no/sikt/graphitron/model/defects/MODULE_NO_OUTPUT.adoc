@@ -1,0 +1,5 @@
+Reported for the build as a whole, not at a place in the schema, the detail naming the module, when the copy the build read was compiled, and the command that compiles the module. A warning: the build continues.
+
+The schema is checked against the classes the build reads. A workspace module with neither a `target/classes` nor a jar in its `target` has no output of its own, so the build read the copy last installed in a Maven repository in its place, which holds the module as it was when it was installed. A class, method or field added to the module since is not in that copy, so every name the schema gives it reads as not found, and those errors have this one cause.
+
+*Next step.* Compile the module from the reactor root with the command the detail names, `mvn -pl :<artifactId> compile`, or build the reactor, and the defect goes at the next capture or source refresh.

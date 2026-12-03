@@ -1,5 +1,6 @@
 package no.sikt.graphitron.model.capture.document;
 
+import no.sikt.graphitron.model.capture.code.ClasspathSourceCapture;
 import no.sikt.graphitron.model.capture.code.CodeCapture;
 import no.sikt.graphitron.model.derive.ViewReferences;
 import no.sikt.graphitron.model.test.StageRuleFiles;
@@ -41,7 +42,7 @@ class StageRosterGateTest {
     private static final String GATHERER = GraphitronAstCapture.GATHERER;
 
     /**
-     * The two rosters below are every stage there is: a stage row of a third gatherer would name a
+     * The three rosters below are every stage there is: a stage row of a fourth gatherer would name a
      * class no roster check compares with the code, so a renamed or deleted one would go unnoticed.
      */
     @Test
@@ -50,7 +51,7 @@ class StageRosterGateTest {
         ThreadConfinedStore.run(dsl -> assertThat(dsl.selectDistinct(META_STAGE.GATHERER_NAME)
                 .from(META_STAGE).fetch(META_STAGE.GATHERER_NAME))
             .as("gatherers with stage rows; a new one gets a roster check here")
-            .containsExactlyInAnyOrder(GATHERER, CodeCapture.GATHERER));
+            .containsExactlyInAnyOrder(GATHERER, CodeCapture.GATHERER, ClasspathSourceCapture.GATHERER));
     }
 
     @Test
@@ -86,6 +87,24 @@ class StageRosterGateTest {
                 .toList();
             assertThat(runs).as("CodeCapture.STAGES against meta_stage's rows for "
                     + CodeCapture.GATHERER + " by position")
+                .containsExactlyElementsOf(roster);
+        });
+    }
+
+    @Test
+    @DisplayName("the classpath gatherer runs the stages its roster states, in the roster's order")
+    void theClasspathRosterIsWhatTheClasspathGathererRuns() {
+        ThreadConfinedStore.run(dsl -> {
+            var roster = dsl.select(META_STAGE.STAGE_NAME, META_STAGE.STAGE_CLASS)
+                .from(META_STAGE)
+                .where(META_STAGE.GATHERER_NAME.eq(ClasspathSourceCapture.GATHERER))
+                .orderBy(META_STAGE.POSITION)
+                .fetch(r -> r.value1() + " " + r.value2());
+            var runs = ClasspathSourceCapture.STAGES.stream()
+                .map(stage -> stage.name() + " " + stage.owner().getName())
+                .toList();
+            assertThat(runs).as("ClasspathSourceCapture.STAGES against meta_stage's rows for "
+                    + ClasspathSourceCapture.GATHERER + " by position")
                 .containsExactlyElementsOf(roster);
         });
     }

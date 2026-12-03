@@ -168,6 +168,14 @@ public final class StoreFixture implements AutoCloseable, FixtureView {
     }
 
     /**
+     * An SDL of the caller's with no catalog, over a classpath of the caller's: for a case whose
+     * subject is what the capture reads of the classpath, a workspace module among it.
+     */
+    public static StoreFixture ofClasspath(Path directory, String sdl, List<ClasspathEntry> classpath) {
+        return new StoreFixture(CapturedStore.ofWith(directory, GRAPH, sdl, classpath));
+    }
+
+    /**
      * The same shapes on a store of the fixture's own, for a fixture that outlives the case that
      * opened it and for a case that issues DDL through {@link #makeRunaway}. Either would otherwise
      * leave the thread's store cleared under it or reshaped for every later case on the thread.

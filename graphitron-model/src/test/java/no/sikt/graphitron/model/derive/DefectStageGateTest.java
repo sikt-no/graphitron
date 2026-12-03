@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
@@ -32,7 +33,8 @@ import static org.jooq.impl.DSL.table;
  * code the vocabulary declares is raised by some stage.
  *
  * <p>Read off the stages' folders rather than a roster kept here. A stage's defect rules are the
- * {@code *_entry_defect_rule} files in its folder, read as views for the length of a case so their
+ * {@code *_entry_defect_rule} and {@code *_module_defect_rule} files in its folder, one suffix per
+ * subtype of {@code graphitron_defect} a rule raises, read as views for the length of a case so their
  * relations are named as H2 states them. The codes a rule emits are its code literals and the
  * {@code CHECK} lists of the tables it reaches that carry a code column, which is how a defect
  * relation of its own feeds a rule. A Java writer states its stage and codes as constants beside the
@@ -86,18 +88,30 @@ class DefectStageGateTest {
         }));
     }
 
+    /**
+     * A stage raising defects of a subtype writes the supertype in the same staged merge, so it
+     * declares both relations.
+     */
     @Test
-    @DisplayName("every stage raising defects declares that it writes graphitron_entry_defect")
+    @DisplayName("every stage raising defects declares that it writes its subtype and graphitron_defect")
     void everyRaisingStageDeclaresTheWrite() {
         ThreadConfinedStore.run(dsl -> {
-            var raising = new TreeSet<String>(javaWriters().keySet());
-            defectFiles().forEach(rule -> raising.add(rule.stage()));
-            var declared = new TreeSet<String>(dsl.select(META_STAGE_WRITE.STAGE_NAME).from(META_STAGE_WRITE)
-                .where(META_STAGE_WRITE.RELATION_NAME.eq("graphitron_entry_defect"))
-                .fetch(META_STAGE_WRITE.STAGE_NAME));
-            assertThat(declared).as("the stages meta_stage_write says write graphitron_entry_defect,"
-                    + " against the stages raising defects")
-                .containsAll(raising);
+            var raising = new TreeMap<String, Set<String>>();
+            javaWriters().keySet().forEach(stage -> raising
+                .computeIfAbsent("graphitron_entry_defect", k -> new TreeSet<>()).add(stage));
+            defectFiles().forEach(rule -> raising
+                .computeIfAbsent(subtypeOf(rule), k -> new TreeSet<>()).add(rule.stage()));
+            var all = new TreeSet<String>();
+            raising.values().forEach(all::addAll);
+            raising.put("graphitron_defect", all);
+            raising.forEach((relation, stages) -> {
+                var declared = new TreeSet<String>(dsl.select(META_STAGE_WRITE.STAGE_NAME).from(META_STAGE_WRITE)
+                    .where(META_STAGE_WRITE.RELATION_NAME.eq(relation))
+                    .fetch(META_STAGE_WRITE.STAGE_NAME));
+                assertThat(declared).as("the stages meta_stage_write says write " + relation
+                        + ", against the stages raising its defects")
+                    .containsAll(stages);
+            });
         });
     }
 
@@ -150,11 +164,28 @@ class DefectStageGateTest {
         return unreadable;
     }
 
-    /** The stages' defect rules kept as files of their own, which raise rows of the defect relation. */
+    /**
+     * The defect subtypes a rule file raises rows of, by the suffix of the file's name: each subtype of
+     * {@code graphitron_defect} a stage raises from a rule.
+     */
+    private static final Map<String, String> SUBTYPE_RULE_SUFFIXES = Map.of(
+        "_entry_defect_rule", "graphitron_entry_defect",
+        "_module_defect_rule", "graphitron_module_defect");
+
+    /** The stages' defect rules kept as files of their own, which raise rows of a defect subtype. */
     static java.util.List<StageRuleFiles.RuleFile> defectFiles() {
         return StageRuleFiles.all().stream()
-            .filter(file -> file.rule().endsWith("_entry_defect_rule"))
+            .filter(file -> SUBTYPE_RULE_SUFFIXES.keySet().stream().anyMatch(file.rule()::endsWith))
             .toList();
+    }
+
+    /** The defect subtype {@code rule} raises rows of. */
+    private static String subtypeOf(StageRuleFiles.RuleFile rule) {
+        return SUBTYPE_RULE_SUFFIXES.entrySet().stream()
+            .filter(suffix -> rule.rule().endsWith(suffix.getKey()))
+            .map(Map.Entry::getValue)
+            .findFirst()
+            .orElseThrow();
     }
 
     /**

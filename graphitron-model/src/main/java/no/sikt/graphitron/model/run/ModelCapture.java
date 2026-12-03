@@ -95,6 +95,8 @@ public final class ModelCapture {
             // Each stamp after the rows it vouches for: a capture stopped before this leaves the
             // entries unvouched, and the next one reads them again rather than skipping on their word.
             ClasspathSourceCapture.vouch(dsl, classes);
+            // The workspace modules read stale, once the classes the reading found are written.
+            ClasspathSourceCapture.anchor(dsl, graph.name(), readAt);
 
             var reading = GraphQLSourceCapture.capture(dsl, graph, readAt, parsed);
             var documents = reading.documents();

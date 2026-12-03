@@ -1127,7 +1127,7 @@ public final class Steps {
         var rows = new ArrayList<Object[]>();
         found.found.forEach((k, detail) -> rows.add(new Object[] {graph, k.pos().source(), k.pos().line(),
             k.pos().column(), k.code(), detail, STAGE}));
-        RuleText.fill(dsl, GRAPHITRON_ENTRY_DEFECT, EntryDefects.KEY, EntryDefects.DEFECT_COLUMNS, rows);
+        RuleText.fill(dsl, GRAPHITRON_ENTRY_DEFECT, EntryDefects.STAGE_KEY, EntryDefects.DEFECT_COLUMNS, rows);
         EntryDefects.stage(dsl, graph, STAGE);
     }
 

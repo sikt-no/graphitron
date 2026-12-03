@@ -320,35 +320,31 @@ class GraphitronMcpServerTest {
      * names what makes later names read as not found; and a clean graph lists none.
      */
     @Test
-    void statusToolListsTheModulesReadStale(@TempDir Path tmp) {
-        try (var fixture = StoreFixture.ofSchema(tmp, "type Query { film: String }\n")) {
-            assertThat(structured(GraphitronMcpServer.statusResult(fixture.handle())))
-                .containsEntry("staleModules", List.of());
+    void statusToolListsTheModulesReadStale(@TempDir Path tmp) throws IOException {
+        // The class's shared schema reads no workspace module, so it is the clean graph.
+        assertThat(structured(GraphitronMcpServer.statusResult(SCHEMA.handle())))
+            .containsEntry("staleModules", List.of());
 
-            var dsl = fixture.handle().dsl();
-            String graph = fixture.handle().graphName();
-            var d = no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
-            dsl.insertInto(d, d.GRAPH_NAME, d.SOURCE_NAME, d.KIND, d.ORIGIN, d.COORDINATE, d.POSITION)
-                .values(graph, "/repo/service-1.0-SNAPSHOT.jar", "SNAPSHOT", "REACTOR", "ex:service", 0)
-                .execute();
-            var m = no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE;
-            dsl.insertInto(m, m.GRAPH_NAME, m.COORDINATE, m.BASE_DIRECTORY, m.CLASSES_DIRECTORY,
-                    m.BUILD_DIRECTORY)
-                .values(graph, "ex:service", "/w/service", "/w/service/target/classes",
-                    "/w/service/target")
-                .execute();
-            var e = no.sikt.graphitron.model.Tables.STORE_GRAPH_MODULE_ENTRY;
-            dsl.insertInto(e, e.GRAPH_NAME, e.SOURCE_NAME, e.COORDINATE)
-                .values(graph, "/repo/service-1.0-SNAPSHOT.jar", "ex:service")
-                .execute();
-
+        // A reactor module with no output of its own, so the run reads the copy installed for it.
+        Path installed = Files.createDirectories(tmp.resolve("repo")).resolve("service-1.0-SNAPSHOT.jar");
+        try (var out = Files.newOutputStream(installed); var zip = new java.util.zip.ZipOutputStream(out)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("META-INF/"));
+            zip.closeEntry();
+        }
+        var module = no.sikt.graphitron.model.config.WorkspaceModule.conventional("ex:service",
+            tmp.resolve("service"));
+        var entry = new no.sikt.graphitron.model.config.ClasspathEntry(installed,
+            no.sikt.graphitron.model.config.ClasspathEntry.Origin.REACTOR, "ex:service", null,
+            no.sikt.graphitron.model.config.ClasspathEntry.Kind.SNAPSHOT, module);
+        try (var fixture = StoreFixture.ofClasspath(tmp.resolve("stale"), "type Query { film: String }\n",
+                List.of(entry))) {
             var result = GraphitronMcpServer.statusResult(fixture.handle());
             var stale = (List<?>) structured(result).get("staleModules");
             assertThat(stale).hasSize(1);
-            var module = (Map<?, ?>) stale.get(0);
-            assertThat(module.get("coordinate")).isEqualTo("ex:service");
-            assertThat(module.get("reason")).isEqualTo("NO_OUTPUT");
-            assertThat((String) module.get("message")).contains("mvn -pl :service compile");
+            var listed = (Map<?, ?>) stale.get(0);
+            assertThat(listed.get("coordinate")).isEqualTo("ex:service");
+            assertThat(listed.get("code")).isEqualTo("MODULE_NO_OUTPUT");
+            assertThat((String) listed.get("message")).contains("mvn -pl :service compile");
             assertThat(firstLine(result)).contains("1 workspace module was read stale");
         }
     }

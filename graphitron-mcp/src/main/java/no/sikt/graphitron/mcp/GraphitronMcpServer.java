@@ -39,7 +39,9 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
-import static no.sikt.graphitron.model.Tables.BUILD_WARNING_STALE_MODULE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_MODULE_DEFECT;
+import static org.jooq.impl.DSL.inline;
 
 /**
  * The MCP server embedded in the {@code graphitron:dev} JVM: hosts the MCP Java SDK's
@@ -574,15 +576,19 @@ public final class GraphitronMcpServer implements AutoCloseable {
     private static final int SLOWEST_STATEMENTS = 5;
 
     /**
-     * The workspace modules the graph's run read stale, each with its reason and the one sentence
-     * every reader says for it; see {@code build_warning_stale_module}.
+     * The workspace modules the graph's run read stale, each with its defect code and the sentence
+     * every reader says for it, the code's statement and the defect's detail; see
+     * {@code graphitron_module_defect}.
      */
     private static List<Map<String, Object>> staleModules(StoreHandle storeHandle) {
-        var w = BUILD_WARNING_STALE_MODULE;
-        return storeHandle.dsl().select(w.COORDINATE, w.REASON, w.MESSAGE).from(w)
-            .where(w.GRAPH_NAME.eq(storeHandle.graphName()))
-            .orderBy(w.COORDINATE)
-            .fetch(row -> Map.<String, Object>of("coordinate", row.value1(), "reason", row.value2(),
+        var m = GRAPHITRON_MODULE_DEFECT;
+        var t = GRAPHITRON_DEFECT_TYPE;
+        return storeHandle.dsl()
+            .select(m.COORDINATE, m.CODE, t.STATEMENT.concat(inline(" ("), m.DETAIL, inline(")")))
+            .from(m).join(t).on(t.CODE.eq(m.CODE))
+            .where(m.GRAPH_NAME.eq(storeHandle.graphName()))
+            .orderBy(m.COORDINATE, m.SOURCE_NAME)
+            .fetch(row -> Map.<String, Object>of("coordinate", row.value1(), "code", row.value2(),
                 "message", row.value3()));
     }
 

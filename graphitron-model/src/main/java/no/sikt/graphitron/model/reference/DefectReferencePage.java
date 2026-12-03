@@ -38,7 +38,8 @@ public final class DefectReferencePage {
     /** The published page an entry's link names, its anchor appended. */
     public static final String PAGE_URL = "https://graphitron.sikt.no/manual/reference/defects.html";
 
-    private static final List<String> BASIS_ORDER = List.of("SPECIFICATION", "GRAPHITRON", "UNSUPPORTED");
+    private static final List<String> BASIS_ORDER = List.of("SPECIFICATION", "GRAPHITRON", "UNSUPPORTED",
+        "WORKSPACE");
 
     private DefectReferencePage() {}
 
@@ -165,6 +166,7 @@ public final class DefectReferencePage {
             case "SPECIFICATION" -> "specification-defects";
             case "GRAPHITRON" -> "graphitron-defects";
             case "UNSUPPORTED" -> "deferrals";
+            case "WORKSPACE" -> "workspace-defects";
             default -> throw new IllegalStateException(basis);
         };
     }
@@ -174,6 +176,7 @@ public final class DefectReferencePage {
             case "SPECIFICATION" -> "Forbidden by the GraphQL specification";
             case "GRAPHITRON" -> "Errors in graphitron's directives";
             case "UNSUPPORTED" -> "Deferrals: valid, not generated yet";
+            case "WORKSPACE" -> "Workspace modules read stale";
             default -> throw new IllegalStateException(basis);
         };
     }
@@ -186,6 +189,9 @@ public final class DefectReferencePage {
             case "UNSUPPORTED" -> "The schema is valid and means something, and graphitron does not"
                 + " generate it yet. Each entry says what is valid, why it is not generated, and what"
                 + " to write instead.";
+            case "WORKSPACE" -> "The schema is not at fault: the build read a workspace module in a"
+                + " state older than its sources, so names added to it since read as not found."
+                + " Compiling the module removes the defect.";
             default -> throw new IllegalStateException(basis);
         };
     }

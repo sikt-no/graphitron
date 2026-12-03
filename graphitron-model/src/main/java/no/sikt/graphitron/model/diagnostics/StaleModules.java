@@ -7,10 +7,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static no.sikt.graphitron.model.Tables.BUILD_WARNING_STALE_MODULE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_DEFECT_TYPE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_MODULE_DEFECT;
+import static org.jooq.impl.DSL.inline;
 
 /**
- * The workspace modules a graph's run read stale, as {@code build_warning_stale_module} states them,
+ * The workspace modules a graph's run read stale, as {@code graphitron_module_defect} states them,
  * and what a session owes saying about them: a module once when it goes stale and once more when it
  * is compiled again, rather than on every round.
  */
@@ -21,12 +23,17 @@ public final class StaleModules {
 
     private final Map<String, String> said = new LinkedHashMap<>();
 
-    /** The modules {@code graphName}'s run read stale, by coordinate, each with its sentence. */
+    /**
+     * The modules {@code graphName}'s run read stale, by coordinate, each with its sentence: the
+     * defect type's statement and the defect's detail, as the diagnostic view words it.
+     */
     public static Map<String, String> read(DSLContext dsl, String graphName) {
-        var w = BUILD_WARNING_STALE_MODULE;
+        var m = GRAPHITRON_MODULE_DEFECT;
+        var t = GRAPHITRON_DEFECT_TYPE;
         var stale = new LinkedHashMap<String, String>();
-        dsl.select(w.COORDINATE, w.MESSAGE).from(w)
-            .where(w.GRAPH_NAME.eq(graphName)).orderBy(w.COORDINATE)
+        dsl.select(m.COORDINATE, t.STATEMENT.concat(inline(" ("), m.DETAIL, inline(")")))
+            .from(m).join(t).on(t.CODE.eq(m.CODE))
+            .where(m.GRAPH_NAME.eq(graphName)).orderBy(m.COORDINATE, m.SOURCE_NAME)
             .forEach(row -> stale.put(row.value1(), row.value2()));
         return stale;
     }

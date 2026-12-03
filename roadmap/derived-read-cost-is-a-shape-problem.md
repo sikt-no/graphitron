@@ -1002,6 +1002,17 @@ pass and no stratum that clears and recomputes.
   below and on "Nothing resolves a path but the walk".
   * **The assembly steps that clear and refill are marked and swept** `open`. `NodeKeyColumns` and
     `SpelledTables`; the path steps go with the walk.
+* **Defects without an SDL position are subtypes of graphitron_defect** `blocked`, on the one below.
+  A defect lives under `graphitron_defect`, keyed by the place its subtype spells from its own key,
+  one subtype per kind of place; a configuration or a corpus fact a rule refuses has no written
+  position, and before this had no relation to live in.
+  * **A configured element a corpus refuses is a defect subtype** `open`. A `<handle>` class no
+    classpath entry holds, today a detection `SessionIdentityDefects` mints a `Rejection` from, and
+    an `<outbox>` block the catalog cannot satisfy; whether the configuration states its elements
+    as rows a defect can key into is decided with it, and a defect with no editor position is
+    reported by the build and the MCP server only.
+* **The diagnostic view reads no view** `open`. It still reads `graphitron_entry_defect_site` and
+  `graphitron_entry_defect_hint`, one arm per defect subtype being what it reads otherwise.
 * **`DerivationStratum` is gone, each step anchored by its owner** `blocked`, on the three below.
   With `StageProgress` and `StageOrderGateTest`, the order they kept being the gatherer order.
   `DerivationStratumCeilingGateTest` keeps it from growing, and each child lowers its ceilings.
@@ -1769,7 +1780,7 @@ treating each kind by what it can do, and catching a stale catalog.
   release jar needs no content stamp, a snapshot jar does, and only a directory needs the stat walk.
 * **A catalog is compared with what generated it** `open`. The migrations or DDL the catalog's
   codegen read are captured as a fact, and a stale catalog is a warning beside
-  `build_warning_stale_module`.
+  `graphitron_module_defect`.
 * **A directory's stamp covers what the reading reads** `open`. Regenerating jOOQ into a module that
   also holds services no longer makes every service class read again.
 
@@ -3237,6 +3248,12 @@ not surviving the harvest, so they are recorded here as they land rather than fo
   passed as an array.
 
 ## Retired vocabulary
+
+**`build_warning_stale_module`** (2026-12-03). The view evaluated on read, its `stale-module` grain,
+its `meta_relation` row under the `derivation` owner and its `reason` column's `NO_OUTPUT` and
+`SOURCES_NEWER`; the MCP status's `reason` key per stale module, now `code`. A workspace module read
+stale is a `graphitron_module_defect`, `MODULE_NO_OUTPUT` or `MODULE_SOURCES_NEWER`, written by the
+classpath gatherer's `stale-modules` stage.
 
 **The `sdl` gatherer and the sink** (2026-12-03). `SdlFactCapture` and `SdlCoordinates`, whose walk
 only claimed coordinates once the decode had gone; the `sdl` gatherer's `meta_gatherer`,
