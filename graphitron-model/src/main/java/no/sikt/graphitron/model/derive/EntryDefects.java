@@ -141,6 +141,14 @@ public final class EntryDefects {
     public static final Rule ORDERINGS =
         Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_order_entry_defect_rule");
 
+    /**
+     * A default an ordering writes beside the list's own, on an order input's sort field or on an
+     * {@code @orderBy} argument beside {@code @defaultOrder}, raised by {@link OccurrenceOrderings}
+     * beside {@link #ORDERINGS} rather than as arms of it.
+     */
+    public static final Rule ORDER_DEFAULTS =
+        Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_order_default_entry_defect_rule");
+
     /** Which rows a read hands back, and in what order, where nothing written decides it. */
     public static final Rule READ_ORDERS =
         Rule.file("graphitron", "occurrence-orderings", "graphitron_occurrence_read_order_entry_defect_rule");

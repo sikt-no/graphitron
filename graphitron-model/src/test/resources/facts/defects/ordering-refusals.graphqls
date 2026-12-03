@@ -1,8 +1,8 @@
 # What an ordering cannot state, each refused where it is written: an application writing two
 # surfaces; a primary key the table does not have; an index or a column the table does not have; a
 # fields element naming both a column and a method; an @orderBy argument whose input type has no
-# direction field, so it offers no choice, or that takes a list; a sort enum value with no @order; a
-# client's choice of order on a list read inline in its parent's statement, which graphitron does
+# direction field or a nullable sort field, or that takes a list; a sort enum value with no @order;
+# a client's choice of order on a list read inline in its parent's statement, which graphitron does
 # not generate yet, though its choices are stated; such a list over a keyless table with no order
 # written at all; and a fields element naming a method alone. The near misses draw nothing: the
 # keyless list ordered by a column, and a sort enum whose every value carries @order, read at the root.
@@ -94,15 +94,16 @@ extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
   71,          LIST_ORDER_UNDETERMINED,     public.films_for_actor
   77,          LIST_ORDER_UNDETERMINED,     public.film_list
   77,          PARTICIPANT_WITHOUT_PRIMARY_KEY, FilmListEntry
-  138,         LIST_ORDER_UNDETERMINED,     public.role_assignment
   139,         LIST_ORDER_UNDETERMINED,     public.role_assignment
-  149,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  165,         ORDER_FIELDS_EMPTY,
-  185,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  194,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
-  201,         LIST_ORDER_UNDETERMINED,     public.role_assignment
-  203,         ORDER_INPUT_LIST,            RoleChoiceOrderBy
-  211,         SORT_KEY_METHOD,
+  140,         LIST_ORDER_UNDETERMINED,     public.role_assignment
+  150,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
+  166,         ORDER_FIELDS_EMPTY,
+  186,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
+  195,         LIST_ORDER_UNDETERMINED,     public.films_for_actor
+  202,         LIST_ORDER_UNDETERMINED,     public.role_assignment
+  204,         ORDER_INPUT_LIST,            RoleChoiceOrderBy
+  212,         SORT_KEY_METHOD,
+  238,         ORDER_INPUT_SHAPE,           ActorNullableOrderBy
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_order", where: "kind = 'CHOICE'", rows: """
@@ -221,4 +222,24 @@ extend schema @expectEquals(relation: "graphitron_order",
   ActorFullSort.LAST_NAME,   FIELDS
   ActorSort.LAST_NAME,       FIELDS
   RoleChoiceSort.CODE,       FIELDS
+  """)
+
+# An @orderBy argument whose input type's sort field is nullable is refused where the argument is
+# written, ORDER_INPUT_SHAPE: a value of the input with no sort field would be an order the client
+# gives that picks no choice, so the type states no order input and the argument no choice. The near
+# miss draws nothing: Query.actorsFullySorted, whose input's sort field is non-null, states its order
+# input and its choices.
+input ActorNullableOrderBy {
+    field:     ActorFullSort
+    direction: SortDirection
+}
+
+extend type Query {
+    actorsNullablySorted(order: ActorNullableOrderBy @orderBy): [Actor!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_order_input",
+    where: "type_name IN ('ActorFullOrderBy', 'ActorNullableOrderBy')", rows: """
+  type_name,        sort_field_name, direction_field_name
+  ActorFullOrderBy, field,           direction
   """)

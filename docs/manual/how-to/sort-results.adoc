@@ -216,7 +216,8 @@ For single-table polymorphism, ordering is unchanged from the non-polymorphic ca
 == Constraints and pitfalls
 
 * Exactly one of `index:`, `fields:`, or `primaryKey:` per `@order` value and per `@defaultOrder` directive. Multiple or none fails the build.
-* `@orderBy` argument input types bind by *type*, not by name. The input must contain exactly one `SortDirection`-typed field and exactly one `@order`-bearing enum field. Field names are free.
+* `@orderBy` argument input types bind by *type*, not by name. The input must contain exactly one `SortDirection`-typed field and exactly one `@order`-bearing enum field, non-null and with no default value (`ORDER_INPUT_SHAPE`, `ORDER_SORT_FIELD_DEFAULT`). Field names are free.
+* An `@orderBy` argument beside `@defaultOrder` has no default value of its own; the two would disagree about the order read when the client gives none (`ORDER_DEFAULTS_DISAGREE`).
 * Every value of an `@orderBy`-bound enum must declare a sort spec. Missing values fail the build with a per-value diagnostic.
 * `@defaultOrder.direction:` is global across the spec; per-column direction is only available through an `@order` value's `fields:` elements, each carrying its own `direction:`.
 * An `@orderBy` argument takes one value of its input type; a list-typed one fails the build (`ORDER_INPUT_LIST`).

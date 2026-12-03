@@ -56,7 +56,8 @@ public final class OccurrenceOrderings {
         replace(dsl, GRAPHITRON_OCCURRENCE_IDENTIFYING_KEY_COLUMN, "graphitron_occurrence_identifying_key_column_rule",
             graph);
         replace(dsl, GRAPHITRON_ORDER_COMPLETION, "graphitron_order_completion_rule", graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.ORDERINGS, EntryDefects.READ_ORDERS, EntryDefects.SORT_KEY_PATHS);
+        EntryDefects.derive(dsl, graph, EntryDefects.ORDERINGS, EntryDefects.ORDER_DEFAULTS, EntryDefects.READ_ORDERS,
+            EntryDefects.SORT_KEY_PATHS);
     }
 
     /**

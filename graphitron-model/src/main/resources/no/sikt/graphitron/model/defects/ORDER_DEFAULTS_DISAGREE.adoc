@@ -1,0 +1,3 @@
+Reported at a xref:directives/defaultOrder.adoc[`@defaultOrder`] on a field whose xref:directives/orderBy.adoc[`@orderBy`] argument has a default value of its own, `order: FilmOrderBy = {field: TITLE} @orderBy`; the argument is named in the detail. Both say what the list is read in when the client gives no order, and a list has one default. A `@defaultOrder` beside an `@orderBy` argument with no default value is that default: the order read when the client leaves the argument out.
+
+*Next step.* Keep one of the two: remove the argument's default value and keep `@defaultOrder`, or remove `@defaultOrder` and keep the argument's default.

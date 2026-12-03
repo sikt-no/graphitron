@@ -1,0 +1,3 @@
+Reported at the sort field of an xref:directives/orderBy.adoc[`@orderBy`] argument's input type, `field: FilmSort! = TITLE`, when it has a default value; the default is in the detail. A client giving an order that names no choice would be handed the one written there, a second default beside the one the list is read in when the client gives no order at all, and a list has one default.
+
+*Next step.* Remove the default from the sort field. Where the list should be read in that order when the client gives none, say so on the field with xref:directives/defaultOrder.adoc[`@defaultOrder`], naming the keys the enum value's `@order` names.

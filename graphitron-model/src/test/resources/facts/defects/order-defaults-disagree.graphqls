@@ -1,0 +1,31 @@
+# A @defaultOrder on a field whose @orderBy argument has a default value of its own is refused where
+# the @defaultOrder is written, ORDER_DEFAULTS_DISAGREE, the argument in the detail: both say what
+# the list is read in when the client gives no order, and a list has one default. The near misses
+# draw nothing: Query.filmsDefaultOrder, a @defaultOrder beside an argument with no default, which is
+# the list's default; and Query.filmsArgumentDefault, an argument default with no @defaultOrder.
+
+type Film @table(name: "film") {
+    title: String
+}
+
+enum FilmSort {
+    TITLE @order(fields: [{name: "title"}])
+}
+
+input FilmOrderBy {
+    field:     FilmSort!
+    direction: SortDirection
+}
+
+type Query {
+    filmsTwoDefaults(order: FilmOrderBy = {field: TITLE} @orderBy): [Film!]!
+        @defaultOrder(primaryKey: true)
+    filmsDefaultOrder(order: FilmOrderBy @orderBy): [Film!]!
+        @defaultOrder(primaryKey: true)
+    filmsArgumentDefault(order: FilmOrderBy = {field: TITLE} @orderBy): [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
+  source_line, code,                    detail
+  22,          ORDER_DEFAULTS_DISAGREE, Query.filmsTwoDefaults(order:)
+  """)

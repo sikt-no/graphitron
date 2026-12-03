@@ -11889,10 +11889,10 @@ CREATE TABLE graphitron_order_input (
     ON DELETE CASCADE,
   CHECK (sort_field_name <> direction_field_name)
 );
-COMMENT ON TABLE graphitron_order_input IS 'The input type an @orderBy argument takes, as it shapes the argument: one row per such type with one sort enum field and one direction field. For example FilmOrderBy picks an order by its field FilmOrderBy.field and its direction by FilmOrderBy.direction.';
+COMMENT ON TABLE graphitron_order_input IS 'The input type an @orderBy argument takes, as it shapes the argument: one row per such type with one non-null sort enum field and one direction field. For example FilmOrderBy picks an order by its field FilmOrderBy.field and its direction by FilmOrderBy.direction.';
 COMMENT ON COLUMN graphitron_order_input.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_order_input.type_name IS 'the input type, taken by at least one argument written @orderBy; the shape is the type''s wherever it is taken; an argument taking it as a list is refused, ORDER_INPUT_LIST';
-COMMENT ON COLUMN graphitron_order_input.sort_field_name IS 'the field typed as the sort enum, whose values carry @order or @index; each value is a choice graphitron_occurrence_order states at every occurrence of an argument taking the type';
+COMMENT ON COLUMN graphitron_order_input.sort_field_name IS 'the field typed as the sort enum, whose values carry @order or @index, non-null, a value of the input naming no choice being refused, ORDER_INPUT_SHAPE; each value is a choice graphitron_occurrence_order states at every occurrence of an argument taking the type';
 COMMENT ON COLUMN graphitron_order_input.direction_field_name IS 'the other enum field, which picks the direction a choice is read in; the fields are told apart by type, not name';
 
 CREATE TABLE graphitron_order (
@@ -15568,13 +15568,17 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('ORDER_POSITIONS_DISAGREE', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_POSITIONS_DISAGREE',
    'An ordering of a read whose rows are several tables'' sorts every table''s rows together by position, and the tables'' keys differ in number, or at one position in their SQL or bound Java type, so no one sort column holds them all: name columns of one type in the same places on every participant.'),
   ('ORDER_INPUT_SHAPE', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_INPUT_SHAPE',
-   'An @orderBy argument''s type is not an input object with exactly one field typed as an enum whose values carry @order or @index and exactly one other enum field, the direction, so it offers the client no order to pick: give the input type one of each, told apart by type rather than name.'),
+   'An @orderBy argument''s type is not an input object with exactly one field typed as an enum whose values carry @order or @index, that field non-null, and exactly one other enum field, the direction, so it offers the client no order to pick: give the input type one of each, told apart by type rather than name, and make the sort field non-null.'),
   ('ORDER_FIELD_SHAPE', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_FIELD_SHAPE',
    'A fields element of an ordering writes neither or both of name and method, so it names no one key: write a name, optionally with a path.'),
   ('ORDER_VALUE_UNORDERED', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_VALUE_UNORDERED',
    'A value of the enum an @orderBy argument picks its order by carries neither @order nor @index, so a client choosing it asks for an order that says nothing: give it @order.'),
   ('ORDER_INPUT_LIST', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_INPUT_LIST',
    'An @orderBy argument''s type is a list, which composes the client''s choices one after another, and a combination is itself an order, which the schema names once: take one value, order: FilmOrderBy @orderBy, and declare a combined order as its own value of the sort enum whose @order lists all its keys.'),
+  ('ORDER_SORT_FIELD_DEFAULT', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_SORT_FIELD_DEFAULT',
+   'The sort field of an @orderBy argument''s input type has a default value, a second default beside the list''s own, which the client reaches by naming no choice: remove the default, and state the order the list falls back on with @defaultOrder.'),
+  ('ORDER_DEFAULTS_DISAGREE', 'error', 'GRAPHITRON', 'GRAPHITRON_ORDER_DEFAULTS_DISAGREE',
+   'A @defaultOrder sits on a field whose @orderBy argument has a default value of its own, so two orders each claim to be the one read when the client gives none: keep one, the @defaultOrder with no default on the argument, or the argument''s default with no @defaultOrder.'),
   ('ORDER_CHOICE_ON_INLINE_LIST', 'error', 'UNSUPPORTED', 'GRAPHITRON_ORDER_CHOICE_ON_INLINE_LIST',
    'An @orderBy argument sits on a list read inside its parent''s query, and graphitron does not yet apply a client''s choice of order there, so the choice would be accepted and dropped: read the list in a query of its own with @splitQuery, or order it with @defaultOrder.'),
   ('LIST_ORDER_UNDETERMINED', 'error', 'GRAPHITRON', 'GRAPHITRON_LIST_ORDER_UNDETERMINED',
@@ -16951,7 +16955,7 @@ INSERT INTO meta_relation VALUES
    'For example FilmSort, whose TITLE value carries @order(fields: [{name: "title"}]).',
    'A fact of the enum, not of any input type taking it, so it is stated once at the type''s grain and the order input rule and the choices read it rather than each testing the values again. Written by the occurrence-orderings stage before the order inputs.'),
   ('graphitron_order_input', 'expanded-type', 'graphitron',
-   'The input type an @orderBy argument takes, as it shapes the argument: one row per such type with one sort enum field and one direction field.',
+   'The input type an @orderBy argument takes, as it shapes the argument: one row per such type with one non-null sort enum field and one direction field.',
    'For example FilmOrderBy picks an order by its field FilmOrderBy.field and its direction by FilmOrderBy.direction.',
    'Which input field picks the order and which the direction are facts of the input type, told apart by type rather than name, so they are keyed by the type and every argument taking it reads the one row; the argument takes one value of it, a list being refused at the argument. Written by the occurrence-orderings stage before the orders, whose choices are the sort enum''s values.'),
   ('graphitron_ast_error_entry', 'sdl-declaration-site', 'graphitron',

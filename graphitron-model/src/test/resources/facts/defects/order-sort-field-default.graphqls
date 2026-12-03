@@ -1,0 +1,34 @@
+# A default value on the sort field of an @orderBy argument's input type is refused where the field
+# is written, ORDER_SORT_FIELD_DEFAULT, the default in the detail: an order the client gives that
+# names no choice would be read in the one written there, a second default beside the list's own.
+# The near miss draws nothing: FilmOrderBy, whose sort field has no default, and whose direction field
+# has one, which picks the direction of a choice the client named.
+
+type Film @table(name: "film") {
+    title: String
+}
+
+enum FilmSort {
+    TITLE  @order(fields: [{name: "title"}])
+    LENGTH @order(fields: [{name: "length"}])
+}
+
+input FilmDefaultedSortOrderBy {
+    field:     FilmSort! = TITLE
+    direction: SortDirection
+}
+
+input FilmOrderBy {
+    field:     FilmSort!
+    direction: SortDirection = ASC
+}
+
+type Query {
+    filmsDefaultedSort(order: FilmDefaultedSortOrderBy @orderBy): [Film!]!
+    filmsSorted(order: FilmOrderBy @orderBy): [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect", rows: """
+  source_line, code,                     detail
+  17,          ORDER_SORT_FIELD_DEFAULT, TITLE
+  """)
