@@ -596,7 +596,7 @@ consider an sql query a private thing and each emitter should have its own").
   * **L0. The load and the lift are named as ruled** `done` (`28b15e4106`). A `docs` commit to
     `code-generation-triggers.adoc` § Producer and the store's DDL and rule comments; target and
     source lift go to "Retired vocabulary" below.
-  * **L1. The load's origin and its first `FROM` are stated** `open`.
+  * **L1. The load's origin and its first `FROM` are stated** `done` (`81750d5ff1`).
     `graphitron_occurrence_producer_lift` gains `origin` (`SOURCE`, `TARGET`), which its rule
     computes today and drops, and the hop the query starts at: the first hop where the key equals its
     columns and it carries no condition, else the source's table. Origin stays apart from how the key
@@ -633,7 +633,7 @@ consider an sql query a private thing and each emitter should have its own").
     a plain `UPDATE` applies one of them silently, while `MERGE` fails the statement with "cannot
     affect row a second time", which the fetcher reports. A re-read in the same statement does not see
     the merged rows, so the lift is its own statement keyed on the returned `idx` and key.
-  * **L7. A self-referencing hop's reverse direction has its column key row** `open`.
+  * **L7. A self-referencing hop's reverse direction has its column key row** `done` (`81750d5ff1`).
     `graphitron_join_path_step_column_key` has no row for `Category.children`'s step, category back
     to category on `parent_category_id`, whose columns on the departure are category's primary key:
     `field-key-row` holds 3 rows across its 4 `Category` steps, the forward hops' alone. Its reader is
