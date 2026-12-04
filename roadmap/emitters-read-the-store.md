@@ -589,6 +589,9 @@ consider an sql query a private thing and each emitter should have its own").
     derived table (Alf, 2026-12-04).
   * Not stored as a new kind or relation: the load and the lift are the source's existing basis,
     `SELECTED` or `HANDED`, on `graphitron_occurrence_producer_lift`, which gains what it lacks.
+  * Origin is whose key the batch holds; a service returning the target's records, directly or in a
+    slot named for the field, is target origin, and one returning another table's records is source
+    origin, which is not supported yet and is outside this delivery (Alf, 2026-12-04).
   * **L0. The load and the lift are named as ruled** `done` (`28b15e4106`). A `docs` commit to
     `code-generation-triggers.adoc` § Producer and the store's DDL and rule comments; target and
     source lift go to "Retired vocabulary" below.
