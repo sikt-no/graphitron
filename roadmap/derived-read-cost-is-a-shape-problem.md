@@ -1497,8 +1497,6 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
   `touched_at`; every reader of its mark reads it whole in the same change. The measurements live in
   R1131's step for it. Relations move a group at a time; `graphitron_directive_argument`, a cheap
   leaf, moved first and proved the mechanism:
-  * **The occurrence family is staged** `open`. The per-depth writers, with their readers' mark
-    filters, about 30 sites.
   * **Rule files hold no CTE** `open`. Alf's ruling of 2026-12-02 in fact-model.adoc: a CTE is a
     query-time tool. A census of 315 rule files found 81 using `WITH`, 205 CTEs: 85 read by another
     CTE, 162 taking a parameter, 8 never read, 4 recursive, and 32 bodies repeated in other files. In
@@ -1575,8 +1573,55 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       which is still written and read; the fetcher's names sides it lacks;
       `graphitron_occurrence_source` says its rule is not stored, and it is; claims' priority is
       always 0 under a comment about inferences; producer subtypes carry copied rationales;
-      `RelationRegistrationGateTest`'s comment on `graphitron_field_target`; and
-      `graphitron_result_pivot`'s comment.
+      `RelationRegistrationGateTest`'s comment on `graphitron_field_target`;
+      `graphitron_result_pivot`'s comment; `StoreEntries`' javadoc on the mount and unmount sharing
+      one sealed value; and `GraphitronAstEntries`' class doc, which `graphitron_ast_code_reference_entry`
+      contradicts by keying on `graphql_ast_entry` rather than an application.
+    * **Hierarchies the capture families hide** `open`, for the subtype marking. `sql_constraint` by
+      `constraint_type`, `sql_table_field` by `kind`, the node metadata and legacy key `_unreadable`
+      pairs, `store_graph_schema_input.kind`, `store_graph_outbox_role.kind`, `store_class_file`
+      split between two owners by `read_by` while `meta_relation` names one, and twenty-seven
+      `graphitron_ast_*_entry` relations keyed exactly by an application's position, subtypes of
+      `graphql_ast_directive_application_entry` told apart by its directive name.
+    * **A catalog fact derived at capture is a stage's** `open`. `sql_table_reference` is a count the
+      capture phase derives, and the jooq anchor's name-matched keys, spellings, reaches and row
+      identity are Java with no `meta_stage` row; `sql_table_record_supertype` has no `meta_relation`
+      row.
+    * **A catalog change reaches every graph sharing the catalog** `open`. A changed field or
+      foreign key target cascades into graph-keyed rows, which a graph sharing the catalog lacks
+      until its next derivation; two sessions capturing one new source at once can collide on the
+      merge's insert.
+    * **`recordAccessors` collects only what `sql_column` holds** `open`. It collects getters for
+      columns `sql_column` skips for lack of a declared position, a foreign key risk older than
+      staging.
+    * **A classpath fact decided over the whole classpath is not stored per entry** `open`.
+      `code_throwable` and its supertypes, `code_method.form`, the method and constructor
+      parameters' `role` and extraction and `code_constructor.is_buildable` go stale when a
+      supertype's entry changes and this one is not reopened, and depend on which graph's classpath
+      opened it; inherited read and write slots see only the classes opened in the same reading, the
+      first copy winning.
+    * **A code entry's change updates what moved** `open`. A changed method result type or class
+      file path cascades the children away and inserts them again, a handle a graph stops naming
+      stays in an unchanged entry until it is next opened, and `code_type.display_name` is
+      whichever pass stated the type last.
+    * **`code_class_exit` is stepped** `open`, once the stepped form reaches it; `code_method`'s three
+      subtype relations defer their supertype.
+    * **The configuration relations cascade alike** `open`. The outbox role, payload entry and
+      session handle keys do not cascade where the module entry's does; `store_graph_source_input`
+      restates per file what `store_graph_schema_input` holds per recipe binding, and
+      `federation_written_version` is a hand upsert outside the staged set.
+    * **A gather skipped on an unchanged stamp sees a change in its own code** `open`. Within one
+      generator version a changed gathering code is missed, which only a snapshot's dev loop meets
+      since the store is per generator version; the federation library and `code_graph_class` miss
+      it the same way.
+    * **A decoded entry stores only what its application wrote** `open`. The `*_namespace_part`,
+      `*_name_part`, `scalar_ref_class_part` and `field_part` columns are computed in Java from the
+      same row's `*_ref`, and `federation_link_entry.version`, `order_entry.fields_written` and the
+      vouched-for and accept key entries' `nested` restate the link's url, an applied argument row
+      and the parsed segment count.
+    * **A line-adding edit leaves the decode of the lines above it** `open`. An entry is keyed by its
+      written position, so such an edit rewrites about half a document's decode, 1,505 of 3,061
+      rows on sakila's schema.
 
 ### A signature's type is a fact about the position that writes it `open`
 
