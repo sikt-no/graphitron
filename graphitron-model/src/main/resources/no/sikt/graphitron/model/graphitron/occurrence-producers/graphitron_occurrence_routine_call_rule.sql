@@ -1,6 +1,6 @@
 -- Routine call rule: the rows the occurrence-producers stage writes into graphitron_occurrence_call.
 -- A root @routine is a call: the routine's generated method, taking each of its parameters. A child
--- @routine is a step of its lift's path, not a call, and states its parameters on the step. It pins
+-- @routine is a step of its load's path, not a call, and states its parameters on the step. It pins
 -- no method, so its call is its producer's own, stated directly.
 -- The call comes from the field's first @routine, the one the producer calls.
 SELECT pr.graph_name,

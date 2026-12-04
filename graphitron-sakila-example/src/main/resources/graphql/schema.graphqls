@@ -3485,7 +3485,7 @@ type Actor implements Searchable @table(name: "actor") {
     # The same batched field under a nesting type, the keys taken as the actor table's records.
     categoryCounts: ActorCategoryCounts
     # A grouping view keyed the way a consumer keys one, reached in one hop through its foreign
-    # key to actor: a target lift, so the batch statement restricts the view's actor_id to the
+    # key to actor: a target load, so the batch statement restricts the view's actor_id to the
     # batch's actor ids, which Postgres pushes beneath the view's aggregate.
     filmCountsByCategory(first: Int, after: String): KeyedCategoryFilmCountsConnection!
         @reference(path: [{key: "actor_category_film_count_keyed_actor_id_fkey"}])

@@ -1,9 +1,9 @@
 # A @condition on a field graphitron resolves one batch of parents at a time takes the batch's parent
 # keys, written as $parentKeys in its argMapping: the parameter is a SOURCE fill on the condition's
 # call, and the field's condition method takes the keys. Actor.categoryFilmCounts reaches a grouping
-# view through a condition: hop, so its batch is keyed on actor's own key, a source lift; its
+# view through a condition: hop, so its batch is keyed on actor's own key, a source load; its
 # connection twin is batched the same way. Language.films follows film's foreign key to language, a
-# list target lift keyed on the values the parent already holds, which are language's own key, so it
+# list target load keyed on the values the parent already holds, which are language's own key, so it
 # takes the keys too. Actor.categoryFilmCountsIn filters the same view by an argument and takes none.
 # One field per shape the keys may be declared in: a Set of Record1, a List of Row1, a List of the
 # actor table's records, and under FilmActor, keyed on film_actor's two-column key, a Set of Record2

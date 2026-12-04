@@ -1,8 +1,8 @@
 -- The $parentKeys defects the occurrence-bindings stage writes into graphitron_entry_defect, at the
 -- argMapping string a @condition's $parentKeys pair is written in: where the fill rule wrote no
--- SOURCE fill for it, why, read off the producer and its lift; where it did, a parameter declared in
--- a shape the batch's keys cannot be handed in. One row per string and code, the detail the first
--- the string's pairs give; graphitron_occurrence_condition_parent_keys_entry_defect_pair_rule
+-- SOURCE fill for it, why, read off the producer and its load or lift; where it did, a parameter
+-- declared in a shape the batch's keys cannot be handed in. One row per string and code, the detail
+-- the first the string's pairs give; graphitron_occurrence_condition_parent_keys_entry_defect_pair_rule
 -- writes the entries.
 WITH
 -- Each occurrence a $parentKeys pair under @condition is written for, with the field it folds into
@@ -60,9 +60,9 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
                         AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP'))
   UNION ALL
   -- A batch keyed on another table than the parent's, through a member handing over records, or on
-  -- no primary key: a lift whose key table is not the one the field's values are read from, one read
-  -- through a member, or none stated at all. The detail is the table the batch is keyed on, none
-  -- where no lift is stated.
+  -- no primary key: a load or lift whose key table is not the one the field's values are read from,
+  -- one read through a member, or none stated at all. The detail is the table the batch is keyed on,
+  -- none where no load or lift is stated.
   SELECT u.graph_name, u.source_name, u.source_line, u.source_column, u.position,
          'CONDITION_PARENT_KEYS_NOT_PARENT_KEY', l.key_table
     FROM unfilled u

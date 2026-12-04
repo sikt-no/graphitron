@@ -57,9 +57,9 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
                         AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP'))
   UNION ALL
   -- A batch keyed on another table than the parent's, through a member handing over records, or on
-  -- no primary key: a lift whose key table is not the one the field's values are read from, one read
-  -- through a member, or none stated at all. The detail is the table the batch is keyed on, none
-  -- where no lift is stated.
+  -- no primary key: a load or lift whose key table is not the one the field's values are read from,
+  -- one read through a member, or none stated at all. The detail is the table the batch is keyed on,
+  -- none where no load or lift is stated.
   SELECT u.graph_name, u.source_name, u.source_line, u.source_column, u.position,
          'CONDITION_PARENT_KEYS_NOT_PARENT_KEY', l.key_table
     FROM unfilled u

@@ -2,7 +2,7 @@
 -- built for: the SOURCE fill, the batch keys of the producer whose statement makes the call. Written
 -- only where such a batch is keyed on the parent's own primary key: the field the call folds into,
 -- the call's own occurrence or the field an argument or input field is under, is a child producer
--- whose statement graphitron builds over a table, a SELECT or a LOOKUP, and its lift reads the key
+-- whose statement graphitron builds over a table, a SELECT or a LOOKUP, and its load reads the key
 -- columns off the parent's row, of the table the field's values are read from. Elsewhere the rule
 -- writes nothing, and the stage's defect rule raises the refusal at the pair it finds unfilled.
 SELECT DISTINCT m.graph_name,

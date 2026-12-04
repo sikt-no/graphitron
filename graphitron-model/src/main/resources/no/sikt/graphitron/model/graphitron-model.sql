@@ -10792,7 +10792,7 @@ CREATE TABLE graphitron_occurrence_producer_lift (
 );
 COMMENT ON TABLE graphitron_occurrence_producer_lift IS 'How a child producer''s keys are filled from its source: one row per child producer that takes keys off its parent''s value, the key constraint whose values the source supplies, how they are read and how many per parent. For example FilmDetailsCarrier.language under a FilmRecord a service handed over is keyed on film''s primary key read off the record, and CreateFilmsPayload.films on film''s through the films() member.';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_producer_lift.coordinate IS 'the child producer, the whole key: one lift per producer';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift.coordinate IS 'the child producer, the whole key: one row per producer, its load under a row graphitron selected or its lift under records handed over';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.read IS 'how the key is read off the source: COLUMNS, its columns off the row or record, or ACCESSOR, through the member graphitron_occurrence_producer_lift_accessor names';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.arity IS 'ONE or MANY keys per parent: MANY where a member hands over a list of records';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.key_source_name IS 'the catalog entry of the key constraint, with the schema, the table and the name a sql_constraint key: the source''s primary key, or the primary key of the records a member hands over';
@@ -11296,7 +11296,7 @@ COMMENT ON COLUMN graphitron_occurrence_filter_term.table_schema IS 'the table''
 COMMENT ON COLUMN graphitron_occurrence_filter_term.table_name IS 'the table';
 
 -- The defects judging the facts occurrence-bindings and occurrence-builds write, by the stage after them:
--- a child producer's lift and the key it takes, and the column a field reads or writes.
+-- a child producer's load or lift and the key it takes, and the column a field reads or writes.
 CREATE TABLE graphitron_occurrence_list_element_defect (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,

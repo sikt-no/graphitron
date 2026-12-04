@@ -4,8 +4,8 @@
 -- occurrence and with services in: a member handing over the key's records, a re-fetch of the
 -- source's own rows, a re-read of the target's rows matched out of a routine's result, a selection
 -- under a record handed over whose path leaves the record's table by its first key, a service keyed
--- on its source's table, and a child producer under a row graphitron selected, by a target or a
--- source lift.
+-- on its source's table, and a child producer under a row graphitron selected, by a load whose
+-- origin is the target or the source.
 -- A key table with no primary key gives a row with no constraint, which KEY_TABLE_WITHOUT_PRIMARY_KEY
 -- refuses at the field; no reader takes a key off it.
 -- A member hands over the key's records: the one candidate, keyed on its records' primary key.
@@ -244,12 +244,12 @@ SELECT p.graph_name,
                     WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate)))
 UNION ALL
 -- A child producer under a row graphitron selected, its declaring type's own or the one a nesting
--- field above it reads off. A target lift where its one need's path is one hop joining on column
+-- field above it reads off. A target load where its one need's path is one hop joining on column
 -- pairs with no condition on it, keyed on the key the hop's foreign key references: the target's,
 -- where the hop's target columns are a primary or unique key of the target's table, else the
--- source's, a list's rows each its own key's. A lift states a primary or unique key, never the
+-- source's, a list's rows each its own key's. A load states a primary or unique key, never the
 -- foreign key; which of the target's keys the rows match through is the step's. Every other is a
--- source lift on the source's primary key, stated only where the source has one: a source lift
+-- source load on the source's primary key, stated only where the source has one: a source load
 -- needs it, and a split from a table without one is left to the walk rather than refused here.
 SELECT p.graph_name,
        p.coordinate,
