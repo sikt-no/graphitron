@@ -9182,29 +9182,43 @@ COMMENT ON COLUMN graphitron_outbox_target.type_column IS 'the column the event 
 COMMENT ON COLUMN graphitron_outbox_target.payload_column IS 'the column the JSON payload is written to: the one the configuration binds to the role payload, else the one named payload';
 COMMENT ON COLUMN graphitron_outbox_target.payload_kind IS 'JSON where the payload column holds JSON or JSONB and takes the JSON value, TEXT where it holds text and takes the JSON rendered as text';
 
-CREATE VIEW graphitron_session_handle_member
-  (graph_name, member_name, source_name, class_name, method_name, descriptor) AS
--- The join is the whole of the rule: the handle class the graph configures, as the graph resolves
--- the name, and the slots that class declares itself. declaring_class = class_name keeps
--- the accessors a jOOQ record handle's generated class declares and not the Record API beneath them;
--- the classpath reading writes only those for a handle class, but the rule belongs to this relation
--- and not to how the reading reached it. The slot is the accessor the member is read through, so
--- what reading it yields is the slot's, not a copy held here.
-SELECT handle.graph_name, slot.slot_name, slot.source_name, slot.class_name, slot.method_name,
-       slot.descriptor
-  FROM store_graph_session_handle handle
-  JOIN code_graph_class source
-    ON source.graph_name = handle.graph_name AND source.class_name = handle.handle_class
-  JOIN code_read_slot slot
-    ON slot.source_name = source.source_name AND slot.class_name = source.class_name
- WHERE slot.declaring_class = slot.class_name;
-COMMENT ON VIEW graphitron_session_handle_member IS 'One accessor of the class a graph names as its session handle, under the property name an author writes after $session. For example a handle record with components brukerId and sokerId draws two rows, and a class offering getTitle and isTitle draws two rows under one name.';
--- COMMENT ON COLUMN graphitron_session_handle_member.graph_name IS 'the configuring graph''s partition, anchored by store_graph_session_handle';
--- COMMENT ON COLUMN graphitron_session_handle_member.member_name IS 'the property the accessor offers, which is what $session.<member> names; deliberately not unique within a graph, two accessors for one property being two rows, which a defect reports at the binding that names it';
--- COMMENT ON COLUMN graphitron_session_handle_member.source_name IS 'the entry the handle class was read from, the leading dimension of the slot''s key';
--- COMMENT ON COLUMN graphitron_session_handle_member.class_name IS 'the handle class, the class the slot is offered by';
--- COMMENT ON COLUMN graphitron_session_handle_member.method_name IS 'the accessor, with the descriptor the key of the slot it reads through';
--- COMMENT ON COLUMN graphitron_session_handle_member.descriptor IS 'the accessor''s descriptor, completing the slot''s key';
+CREATE TABLE graphitron_session_handle (
+  graph_name  VARCHAR NOT NULL,
+  source_name VARCHAR NOT NULL,
+  class_name  VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name),
+  -- What the members hang off: the class and the entry it was read from, so a member names a slot
+  -- of the class the graph resolves and no other copy of it.
+  UNIQUE (graph_name, source_name, class_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph_session_handle (graph_name) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, class_name)
+    REFERENCES code_graph_class (graph_name, class_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_session_handle IS 'The class a graph names as its session handle, as its classpath resolves the name. For example a build naming com.example.Identity, which the consumer''s own output declares, is one row naming that class and that output, and a build naming a class its classpath lacks has none.';
+COMMENT ON COLUMN graphitron_session_handle.graph_name IS 'the configuring graph''s partition, anchored by store_graph_session_handle; the whole key';
+COMMENT ON COLUMN graphitron_session_handle.source_name IS 'the entry whose copy of the class the graph sees, as code_graph_class names it';
+COMMENT ON COLUMN graphitron_session_handle.class_name IS 'the handle class, the name store_graph_session_handle reads, resolved to the code_graph_class row it names';
+
+CREATE TABLE graphitron_session_handle_member (
+  graph_name  VARCHAR NOT NULL,
+  member_name VARCHAR NOT NULL,
+  source_name VARCHAR NOT NULL,
+  class_name  VARCHAR NOT NULL,
+  method_name VARCHAR NOT NULL,
+  descriptor  VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, member_name, source_name, class_name, method_name, descriptor),
+  FOREIGN KEY (graph_name, source_name, class_name)
+    REFERENCES graphitron_session_handle (graph_name, source_name, class_name) ON DELETE CASCADE,
+  FOREIGN KEY (source_name, class_name, method_name, descriptor)
+    REFERENCES code_read_slot (source_name, class_name, method_name, descriptor) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_session_handle_member IS 'One accessor of the class a graph names as its session handle, under the property name an author writes after $session. For example a handle record with components brukerId and sokerId draws two rows, and a class offering getTitle and isTitle draws two rows under one name.';
+COMMENT ON COLUMN graphitron_session_handle_member.graph_name IS 'the configuring graph''s partition, anchored by graphitron_session_handle';
+COMMENT ON COLUMN graphitron_session_handle_member.member_name IS 'the property the accessor offers, which is what $session.<member> names; deliberately not unique within a graph, two accessors for one property being two rows, which a defect reports at the binding that names it';
+COMMENT ON COLUMN graphitron_session_handle_member.source_name IS 'the entry the handle class was read from, the leading dimension of the slot''s key';
+COMMENT ON COLUMN graphitron_session_handle_member.class_name IS 'the handle class, the class the slot is offered by';
+COMMENT ON COLUMN graphitron_session_handle_member.method_name IS 'the accessor, with the descriptor the key of the slot it reads through';
+COMMENT ON COLUMN graphitron_session_handle_member.descriptor IS 'the accessor''s descriptor, completing the slot''s key';
 
 CREATE TABLE graphitron_argmapping_pair_defect (
   graph_name    VARCHAR NOT NULL,
@@ -14014,6 +14028,8 @@ INSERT INTO meta_stage_write VALUES
   ('anchor', 'graphitron_deprecated'),
   ('anchor', 'graphitron_entry_defect'),
   ('anchor', 'graphitron_defect'),
+  ('anchor', 'graphitron_session_handle'),
+  ('anchor', 'graphitron_session_handle_member'),
   ('code-references', 'graphitron_code_reference'),
   ('code-references', 'graphitron_error_handler_source'),
   ('code-references', 'graphitron_entry_defect'),
@@ -14404,6 +14420,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('argmapping-landings', 'federation-vocabulary'),
   ('argmapping-landings', 'macro-expansion'),
   ('argmapping-landings', 'occurrences'),
+  ('argmapping-pairs', 'anchor'),
   ('argmapping-pairs', 'argmapping-sites'),
   ('argmapping-pairs', 'code-references'),
   ('binding-claims', 'code-references'),
@@ -14631,6 +14648,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrences', 'field-targets'),
   ('occurrences', 'macro-expansion'),
   ('occurrences', 'table-types'),
+  ('outbox', 'anchor'),
   ('outbox', 'argmapping-landings'),
   ('outbox', 'argmapping-sites'),
   ('outbox', 'fetchers'),
@@ -15123,6 +15141,9 @@ INSERT INTO meta_grain VALUES
   ('graph-session-handle',
    'one graph whose build names the class its session mount returns',
    'graph_name', 'configuration'),
+  ('session-handle',
+   'one graph whose configured session handle class its classpath resolves',
+   'graph_name', 'classpath'),
   ('session-handle-member',
    'one accessor of the class a graph names as its session handle, under the property name it offers',
    'graph_name, member_name, source_name, class_name, method_name, descriptor', 'classpath'),
@@ -16797,6 +16818,10 @@ INSERT INTO meta_relation VALUES
    'The class a graph''s session mount returns, as its build named it in <sessionState><handle>.',
    'For example a build naming com.example.Identity is one row reading that name, and a build whose mount returns nothing has none.',
    'Configuration rather than a reading: only the authored name lands here, and what the class offers is derived from the classpath corpus, so the members a $session binding may name are rows that cite the class files and not a value only the generator holds. A child of store_graph_session_supplied rather than a nullable column on it, after the unmount relation it replaces: row presence is the fact, and a handle without the switch is unwritable by the foreign key.'),
+  ('graphitron_session_handle', 'session-handle', 'graphitron',
+   'The class a graph names as its session handle, as its classpath resolves the name.',
+   'For example a build naming com.example.Identity, which the consumer''s own output declares, is one row naming that class and that output, and a build naming a class its classpath lacks has none.',
+   'Derived from the configured handle row and the class row the classpath corpus resolves the name to, so that the handle is found is a row rather than a join every reader repeats: the argMapping and outbox rules ask it before reporting a member missing, so a class the classpath lacks is reported once where it is configured and not again as each member a binding names. The members hang off it by foreign key, so a handle class leaving the classpath takes its members with it.'),
   ('graphitron_session_handle_member', 'session-handle-member', 'graphitron',
    'One accessor of the class a graph names as its session handle, under the property name an author writes after $session.',
    'For example a handle record with components brukerId and sokerId draws two rows, and a class offering getTitle and isTitle draws two rows under one name.',

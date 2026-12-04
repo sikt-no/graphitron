@@ -89,11 +89,10 @@ class DetectionReadReachGateTest {
         // participant view on the sakila and sis stores.
         REACH.put("ReferenceForParticipantDefects", Set.of("graphql_poly_member"));
 
-        // The stored session defects, a configured handle class's class row and the mapping
-        // strings' sites are tables; the handle's members are a view, the one join that states
-        // them, which lists the offered members for a message in about a millisecond on sis.
-        REACH.put("SessionIdentityDefects", Set.of(
-            "graphitron_session_handle_member"));
+        // The stored session defects, a configured handle class's class row, the mapping strings'
+        // sites and the handle's members are all tables, so the offered members a message lists
+        // expand no rule at read cadence.
+        REACH.put("SessionIdentityDefects", Set.of());
 
         REACH.put("StoreLegacyKeyShapes", Set.of());
 
@@ -138,7 +137,7 @@ class DetectionReadReachGateTest {
             // would satisfy an equality against sets nobody had filled in.
             assertThat(observed.values().stream().mapToInt(Set::size).sum())
                 .as("view bodies the detection pass expands, across every component")
-                .isGreaterThan(20);
+                .isGreaterThan(19);
             assertThat(observed)
                 .as("what the detection pass evaluates on every read, per component. A relation "
                     + "arriving here is a rule a dev round re-expands at boot and after every "

@@ -9,26 +9,6 @@ WITH named (graph_name, name_upper, schema_upper) AS (
     FROM store_graph_outbox b
    WHERE b.table_name IS NOT NULL
 ),
--- A graph whose named handle class the classpath actually holds. Without it the member arms would
--- report a missing class as a missing member; the class itself is reported where it is configured.
-session_handle_found (graph_name, handle_class) AS (
-  SELECT h.graph_name, h.handle_class
-    FROM store_graph_session_handle h
-   WHERE EXISTS (SELECT 1 FROM code_graph_class c
-                  WHERE c.graph_name = h.graph_name AND c.class_name = h.handle_class)
-),
--- One accessor of the handle class under the property name $session.<member> names, the slots the
--- class declares itself: graphitron_session_handle_member's rows, read off the tables it joins.
-handle_member (graph_name, member_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT handle.graph_name, slot.slot_name, slot.source_name, slot.class_name, slot.method_name,
-         slot.descriptor
-    FROM store_graph_session_handle handle
-    JOIN code_graph_class source
-      ON source.graph_name = handle.graph_name AND source.class_name = handle.handle_class
-    JOIN code_read_slot slot
-      ON slot.source_name = source.source_name AND slot.class_name = source.class_name
-   WHERE slot.declaring_class = slot.class_name
-),
 -- The written entries of an @outbox whose message has no key by the entry's name though its field
 -- writes or calls a service, so the message is judged; NOT_A_WRITE speaks for any other. The
 -- message's outcome, when it is written and the field's errors field come along, so a misfit is
@@ -109,9 +89,9 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
                    WHEN u.bound_to LIKE '$error.%'
                      THEN 'neither __typename nor a field every error type of ' || u.errors_field
                           || ' declares with one type'
-                   WHEN u.bound_to = '$session' THEN hf.handle_class
+                   WHEN u.bound_to = '$session' THEN hf.class_name
                    WHEN u.bound_to LIKE '$session.%'
-                     THEN (SELECT MAX(cs.slot_type) FROM handle_member hm
+                     THEN (SELECT MAX(cs.slot_type) FROM graphitron_session_handle_member hm
                              JOIN code_read_slot cs
                                ON cs.source_name = hm.source_name AND cs.class_name = hm.class_name
                               AND cs.method_name = hm.method_name AND cs.descriptor = hm.descriptor
@@ -128,13 +108,13 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
                    ELSE 'not the written row''s node id or one of its columns' END
            || ')'
     FROM outbox_unkeyed u
-    LEFT JOIN session_handle_found hf ON hf.graph_name = u.graph_name
+    LEFT JOIN graphitron_session_handle hf ON hf.graph_name = u.graph_name
     LEFT JOIN result_landed rl
       ON rl.graph_name = u.graph_name AND rl.coordinate = u.coordinate AND rl.ordinal = u.ordinal
      AND rl.key_name = u.key_name
-   WHERE (u.bound_to = '$session' AND hf.handle_class IS NOT NULL)
+   WHERE (u.bound_to = '$session' AND hf.class_name IS NOT NULL)
       OR (u.bound_to LIKE '$session.%'
-          AND (SELECT COUNT(*) FROM handle_member hm
+          AND (SELECT COUNT(*) FROM graphitron_session_handle_member hm
                 WHERE hm.graph_name = u.graph_name AND hm.member_name = SUBSTRING(u.bound_to, 10)) = 1)
       OR u.bound_to = '$result'
       OR (u.bound_to LIKE '$result.%' AND (rl.key_name IS NOT NULL OR u.written_in <> 'FIELD_TRANSACTION'))

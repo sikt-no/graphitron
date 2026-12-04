@@ -546,6 +546,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_connection_position", Arm.UNSHADOWED);
         registrations.put("intent_type_backing_conflict", Arm.DERIVED);
         registrations.put("graphitron_argmapping_candidate", Arm.DERIVED);
+        registrations.put("graphitron_session_handle", Arm.DERIVED);
         registrations.put("graphitron_session_handle_member", Arm.DERIVED);
         // The defect collapse. UNSHADOWED because the model it would be compared against
         // states no defect population at all: the walk threw, and a thrown error is not a

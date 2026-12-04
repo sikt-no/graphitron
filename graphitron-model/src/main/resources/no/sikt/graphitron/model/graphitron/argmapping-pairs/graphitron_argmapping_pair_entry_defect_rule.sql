@@ -12,32 +12,12 @@ session_pair (graph_name, source_name, source_line, source_column, position, tar
     FROM graphitron_ast_argmapping_pair_entry p
    WHERE p.graph_name = ?1 AND (p.bound_to = '$session' OR LEFT(p.bound_to, 9) = '$session.')
 ),
--- A graph whose named handle class the classpath actually holds. Without it the member arms would
--- report a missing class as a missing member; the class itself is reported where it is configured.
-session_handle_found (graph_name, handle_class) AS (
-  SELECT h.graph_name, h.handle_class
-    FROM store_graph_session_handle h
-   WHERE h.graph_name = ?1 AND (EXISTS (SELECT 1 FROM code_graph_class c
-                  WHERE c.graph_name = h.graph_name AND c.class_name = h.handle_class))
-),
--- One accessor of the handle class under the property name $session.<member> names, the slots the
--- class declares itself: graphitron_session_handle_member's rows, read off the tables it joins.
-handle_member (graph_name, member_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT handle.graph_name, slot.slot_name, slot.source_name, slot.class_name, slot.method_name,
-         slot.descriptor
-    FROM store_graph_session_handle handle
-    JOIN code_graph_class source
-      ON source.graph_name = handle.graph_name AND source.class_name = handle.handle_class
-    JOIN code_read_slot slot
-      ON slot.source_name = source.source_name AND slot.class_name = source.class_name
-   WHERE handle.graph_name = ?1 AND (slot.declaring_class = slot.class_name)
-),
 session_unknown_member (graph_name, source_name, source_line, source_column, position, detail) AS (
   SELECT sp.graph_name, sp.source_name, sp.source_line, sp.source_column, sp.position, sp.member
     FROM session_pair sp
-    JOIN session_handle_found hf ON hf.graph_name = sp.graph_name
+    JOIN graphitron_session_handle hf ON hf.graph_name = sp.graph_name
    WHERE sp.graph_name = ?1 AND (sp.member IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM handle_member m
+     AND NOT EXISTS (SELECT 1 FROM graphitron_session_handle_member m
                       WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member))
 ),
 -- What each bound parameter is declared as, beside what the handle, or the one accessor the member
@@ -52,7 +32,7 @@ session_binding_type (graph_name, source_name, source_line, source_column, posit
          CASE WHEN sp.member IS NULL
               THEN (SELECT h.handle_class FROM store_graph_session_handle h WHERE h.graph_name = sp.graph_name)
               ELSE (SELECT MAX(s.slot_type)
-                      FROM handle_member m
+                      FROM graphitron_session_handle_member m
                       JOIN code_read_slot s
                         ON s.source_name = m.source_name AND s.class_name = m.class_name
                        AND s.method_name = m.method_name AND s.descriptor = m.descriptor
@@ -70,9 +50,9 @@ session_binding_type (graph_name, source_name, source_line, source_column, posit
      AND cp.method_name = reference.method_name AND cp.descriptor = reference.method_descriptor
      AND cp.parameter_name = sp.target_name AND sp.target_kind = 'NAME'
    -- The handle found is a filter rather than a join, so the site is looked up by the entry's position.
-   WHERE sp.graph_name = ?1 AND EXISTS (SELECT 1 FROM session_handle_found hf WHERE hf.graph_name = sp.graph_name)
+   WHERE sp.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_session_handle hf WHERE hf.graph_name = sp.graph_name)
      AND (sp.member IS NULL
-      OR (SELECT COUNT(*) FROM handle_member m
+      OR (SELECT COUNT(*) FROM graphitron_session_handle_member m
            WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) = 1)
 ),
 -- Its arms are bracketed as a balanced tree, which nests them about log2 n deep: the rule groups
@@ -106,7 +86,7 @@ pair_defect (graph_name, source_name, source_line, source_column, position, code
          'SESSION_MEMBER_AMBIGUOUS', sp.member
     FROM session_pair sp
    WHERE sp.graph_name = ?1 AND (sp.member IS NOT NULL
-     AND (SELECT COUNT(*) FROM handle_member m
+     AND (SELECT COUNT(*) FROM graphitron_session_handle_member m
            WHERE m.graph_name = sp.graph_name AND m.member_name = sp.member) > 1)
   )
   )

@@ -1,27 +1,6 @@
 -- The entries under the argMapping pairs stage's sigil defects, one row per entry and code, which
 -- ArgMappingPairDefects writes under the strings that stage's rule view raises from the same
 -- statement.
-WITH
--- A graph whose named handle class the classpath actually holds. Without it the member arms would
--- report a missing class as a missing member; the class itself is reported where it is configured.
-session_handle_found (graph_name, handle_class) AS (
-  SELECT h.graph_name, h.handle_class
-    FROM store_graph_session_handle h
-   WHERE h.graph_name = ?1 AND (EXISTS (SELECT 1 FROM code_graph_class c
-                  WHERE c.graph_name = h.graph_name AND c.class_name = h.handle_class))
-),
--- One accessor of the handle class under the property name $session.<member> names, the slots the
--- class declares itself: graphitron_session_handle_member's rows, read off the tables it joins.
-handle_member (graph_name, member_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT handle.graph_name, slot.slot_name, slot.source_name, slot.class_name, slot.method_name,
-         slot.descriptor
-    FROM store_graph_session_handle handle
-    JOIN code_graph_class source
-      ON source.graph_name = handle.graph_name AND source.class_name = handle.handle_class
-    JOIN code_read_slot slot
-      ON slot.source_name = source.source_name AND slot.class_name = source.class_name
-   WHERE handle.graph_name = ?1 AND (slot.declaring_class = slot.class_name)
-)
 -- The arms are bracketed as a balanced tree, which nests them about log2 n deep: the defect rule
 -- copies them whole, and H2 keeps a parsed copy of a union at every level of its nesting. The
 -- $session arms read every argMapping entry whose right side reads the session handle, bare or by
@@ -67,9 +46,9 @@ SELECT sp.graph_name,
        CAST(?2 AS VARCHAR) AS stage,
        SUBSTRING(sp.bound_to, 10) AS detail
   FROM graphitron_ast_argmapping_pair_entry sp
-  JOIN session_handle_found hf ON hf.graph_name = sp.graph_name
+  JOIN graphitron_session_handle hf ON hf.graph_name = sp.graph_name
  WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = sp.source_name AND pd.source_line = sp.source_line AND pd.source_column = sp.source_column AND pd.code = 'SESSION_MEMBER_UNKNOWN' AND pd.stage = ?2) AND (sp.bound_to <> '$session'
-   AND NOT EXISTS (SELECT 1 FROM handle_member m
+   AND NOT EXISTS (SELECT 1 FROM graphitron_session_handle_member m
                     WHERE m.graph_name = sp.graph_name AND m.member_name = SUBSTRING(sp.bound_to, 10)))
 UNION ALL
 -- $session.<member> naming a member two accessors offer, which has no single thing to read.
@@ -83,7 +62,7 @@ SELECT sp.graph_name,
        SUBSTRING(sp.bound_to, 10) AS detail
   FROM graphitron_ast_argmapping_pair_entry sp
  WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = sp.source_name AND pd.source_line = sp.source_line AND pd.source_column = sp.source_column AND pd.code = 'SESSION_MEMBER_AMBIGUOUS' AND pd.stage = ?2) AND (sp.bound_to <> '$session'
-   AND (SELECT COUNT(*) FROM handle_member m
+   AND (SELECT COUNT(*) FROM graphitron_session_handle_member m
          WHERE m.graph_name = sp.graph_name AND m.member_name = SUBSTRING(sp.bound_to, 10)) > 1)
 )
 )
@@ -110,7 +89,7 @@ SELECT t.graph_name,
                CASE WHEN sp.bound_to = '$session'
                     THEN (SELECT h.handle_class FROM store_graph_session_handle h WHERE h.graph_name = sp.graph_name)
                     ELSE (SELECT MAX(s.slot_type)
-                            FROM handle_member m
+                            FROM graphitron_session_handle_member m
                             JOIN code_read_slot s
                               ON s.source_name = m.source_name AND s.class_name = m.class_name
                              AND s.method_name = m.method_name AND s.descriptor = m.descriptor
@@ -130,9 +109,9 @@ SELECT t.graph_name,
            AND cp.parameter_name = sp.target_name AND sp.target_kind = 'NAME'
          -- The handle found is a filter rather than a join, so the site is looked up by the entry's position.
          WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.')
-           AND EXISTS (SELECT 1 FROM session_handle_found hf WHERE hf.graph_name = sp.graph_name)
+           AND EXISTS (SELECT 1 FROM graphitron_session_handle hf WHERE hf.graph_name = sp.graph_name)
            AND (sp.bound_to = '$session'
-            OR (SELECT COUNT(*) FROM handle_member m
+            OR (SELECT COUNT(*) FROM graphitron_session_handle_member m
                  WHERE m.graph_name = sp.graph_name AND m.member_name = SUBSTRING(sp.bound_to, 10)) = 1)) t
  WHERE t.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = t.source_name AND pd.source_line = t.source_line AND pd.source_column = t.source_column AND pd.code = 'SESSION_BINDING_TYPE_MISMATCH' AND pd.stage = ?2) AND (t.expected IS NOT NULL
    AND t.parameter_type <> t.expected

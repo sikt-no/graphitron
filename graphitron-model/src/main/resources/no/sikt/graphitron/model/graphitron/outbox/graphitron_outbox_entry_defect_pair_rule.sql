@@ -1,26 +1,5 @@
 -- The entries under the outbox stage's source misfits, which ArgMappingPairDefects writes under the
 -- strings that stage's rule view raises from the same statement.
-WITH
--- A graph whose named handle class the classpath actually holds. Without it the member arms would
--- report a missing class as a missing member; the class itself is reported where it is configured.
-session_handle_found (graph_name, handle_class) AS (
-  SELECT h.graph_name, h.handle_class
-    FROM store_graph_session_handle h
-   WHERE h.graph_name = ?1 AND (EXISTS (SELECT 1 FROM code_graph_class c
-                  WHERE c.graph_name = h.graph_name AND c.class_name = h.handle_class))
-),
--- One accessor of the handle class under the property name $session.<member> names, the slots the
--- class declares itself: graphitron_session_handle_member's rows, read off the tables it joins.
-handle_member (graph_name, member_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT handle.graph_name, slot.slot_name, slot.source_name, slot.class_name, slot.method_name,
-         slot.descriptor
-    FROM store_graph_session_handle handle
-    JOIN code_graph_class source
-      ON source.graph_name = handle.graph_name AND source.class_name = handle.handle_class
-    JOIN code_read_slot slot
-      ON slot.source_name = source.source_name AND slot.class_name = source.class_name
-   WHERE handle.graph_name = ?1 AND (slot.declaring_class = slot.class_name)
-)
 -- A source found that cannot fill the place it binds, here a payload key: the whole session handle,
 -- a member whose yield JSON cannot carry, a landed $result path that reads no node id, column or
 -- value the message can take, $result on a message written before or after the call's value
@@ -47,9 +26,9 @@ SELECT u.graph_name,
                  WHEN LEFT(u.bound_to, 7) = '$error.'
                    THEN 'neither __typename nor a field every error type of ' || u.errors_field
                         || ' declares with one type'
-                 WHEN u.bound_to = '$session' THEN hf.handle_class
+                 WHEN u.bound_to = '$session' THEN hf.class_name
                  WHEN LEFT(u.bound_to, 9) = '$session.'
-                   THEN (SELECT MAX(cs.slot_type) FROM handle_member hm
+                   THEN (SELECT MAX(cs.slot_type) FROM graphitron_session_handle_member hm
                            JOIN code_read_slot cs
                              ON cs.source_name = hm.source_name AND cs.class_name = hm.class_name
                             AND cs.method_name = hm.method_name AND cs.descriptor = hm.descriptor
@@ -97,7 +76,7 @@ SELECT u.graph_name,
                               AND k.ordinal = m.ordinal AND k.key_name = p.target_name)))
        u (graph_name, source_name, source_line, source_column, position, coordinate, ordinal,
           key_name, bound_to, write_kind, is_service, outcome, written_in, errors_field)
-  LEFT JOIN session_handle_found hf ON hf.graph_name = u.graph_name
+  LEFT JOIN graphitron_session_handle hf ON hf.graph_name = u.graph_name
   -- Each $result path of an @outbox that lands: whether a step of it is a list, and over a service's
   -- value, the type a path read whole ends on, the member's yield or else the class it is read off.
   LEFT JOIN (SELECT st.graph_name, st.coordinate, st.ordinal, st.target_name,
@@ -124,9 +103,9 @@ SELECT u.graph_name,
             rl (graph_name, coordinate, ordinal, key_name, through_list, type_name)
     ON rl.graph_name = u.graph_name AND rl.coordinate = u.coordinate AND rl.ordinal = u.ordinal
    AND rl.key_name = u.key_name
- WHERE u.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = u.source_name AND pd.source_line = u.source_line AND pd.source_column = u.source_column AND pd.code = 'ARGMAPPING_SOURCE_MISFIT' AND pd.stage = ?2) AND ((u.bound_to = '$session' AND hf.handle_class IS NOT NULL)
+ WHERE u.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = u.source_name AND pd.source_line = u.source_line AND pd.source_column = u.source_column AND pd.code = 'ARGMAPPING_SOURCE_MISFIT' AND pd.stage = ?2) AND ((u.bound_to = '$session' AND hf.class_name IS NOT NULL)
     OR (LEFT(u.bound_to, 9) = '$session.'
-        AND (SELECT COUNT(*) FROM handle_member hm
+        AND (SELECT COUNT(*) FROM graphitron_session_handle_member hm
               WHERE hm.graph_name = u.graph_name AND hm.member_name = SUBSTRING(u.bound_to, 10)) = 1)
     OR u.bound_to = '$result'
     OR (LEFT(u.bound_to, 8) = '$result.' AND (rl.key_name IS NOT NULL OR u.written_in <> 'FIELD_TRANSACTION'))

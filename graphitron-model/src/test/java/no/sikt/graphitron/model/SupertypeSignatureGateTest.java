@@ -202,6 +202,11 @@ class SupertypeSignatureGateTest {
         // node producer the id it decodes. Two facts about two places that happen to point at an
         // argument, the one shape such a pointer has; no supertype would say anything either does not.
         Set.of("graphitron_join_path_step_parameter_argument", "graphitron_occurrence_producer_node"),
+        // The class a field's service or external field hands back, and the class a graph's session
+        // handle resolves to on its classpath: two relations that each name a class, at a field and at
+        // a graph, the one shape such a pointer has. Neither is a kind of the other, and no supertype
+        // would say anything either does not.
+        Set.of("graphitron_field_handed_class", "graphitron_session_handle"),
         // Two arms of one tenant slot supertype, each naming the binding its slot rests on by an
         // occurrence and a bound: the authored arm a tenant binding, the column arm a column binding.
         Set.of("graphitron_occurrence_tenant_slot_authored", "graphitron_occurrence_tenant_slot_column"),
