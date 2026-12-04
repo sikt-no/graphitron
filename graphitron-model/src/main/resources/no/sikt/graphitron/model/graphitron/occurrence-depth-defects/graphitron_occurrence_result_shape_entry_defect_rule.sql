@@ -154,3 +154,26 @@ SELECT ft.graph_name, d.source_name, d.source_line, d.source_column,
                                      AND pc.field_name = pf.field_name
                                    WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate
                                      AND pc.outcome_type_name = f.type_name))
+UNION ALL
+-- A child connection whose rows are lifted off a result graphitron was handed rather than selected,
+-- at the field: the target's own rows read through a member of a @service's object, or re-read by the
+-- keys a @service, a write or a routine handed over. Graphitron does not own the query that found
+-- them, so it has no query to page them per parent in. A child connection reached by a path off a
+-- handed record is keyed on the record, the source, and is a query graphitron owns and pages.
+SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
+       'CONNECTION_UNDER_HANDED_RESULT', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
+  FROM graphitron_occurrence_producer p
+  JOIN graphitron_occurrence_producer_result r
+    ON r.graph_name = p.graph_name AND r.coordinate = p.coordinate AND r.shape = 'CONNECTION'
+  JOIN graphitron_occurrence_producer_lift l
+    ON l.graph_name = p.graph_name AND l.coordinate = p.coordinate AND l.origin = 'TARGET'
+  JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
+  JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
+ WHERE p.graph_name = ?1 AND p.start = 'CHILD'
+   AND (l.read = 'ACCESSOR'
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
+                    WHERE st.graph_name = p.graph_name AND st.coordinate = p.coordinate
+                      AND st.basis = 'HANDED')
+        OR EXISTS (SELECT 1 FROM graphitron_occurrence_producer pp
+                    WHERE pp.graph_name = o.graph_name AND pp.coordinate = o.parent_coordinate
+                      AND pp.kind = 'ROUTINE'))

@@ -21,7 +21,9 @@ type Query {
 
 # A list @asConnection pages over is read off the class like any other field, and lands on the
 # element the author wrote: addresses() delivers AddressRecord, which backs Address. The connection
-# the macro mints over it is no type an author declared and is backed by nothing.
+# the macro mints over it is no type an author declared and is backed by nothing. The connection
+# itself is refused as CONNECTION_UNDER_HANDED_RESULT, its rows being lifted off what the service
+# handed over, which defects/connection-under-handed-result pins; its element is backed all the same.
 type Address @table(name: "address") { address: String }
 type Occupants { addresses: [Address!]! @asConnection }
 

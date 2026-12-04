@@ -15962,6 +15962,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A plural routine write''s @defaultOrder orders the routine''s result by its own columns, and a fields: element with a path: names no column of it: name a column the routine returns.'),
   ('ROUTINE_WRITE_PLURAL_UNORDERED', 'error', 'GRAPHITRON', 'GRAPHITRON_ROUTINE_WRITE_PLURAL_UNORDERED',
    'A mutation taking a list argument and answering one item per element is a plural identifying field, owing its answer in the order of its input, and the routine behind it returns a table, whose rows have no order of their own: give the routine''s result an order with @defaultOrder(fields:) naming the columns of its result that keep the input''s order, or change the field''s shape.'),
+  ('CONNECTION_UNDER_HANDED_RESULT', 'error', 'GRAPHITRON', 'GRAPHITRON_CONNECTION_UNDER_HANDED_RESULT',
+   'A connection under a result graphitron was handed rather than selected, a @service''s, a write''s or a routine''s, reads the rows that result handed over, through a member of its object or by their keys: graphitron only lifts such rows and does not own the query that found them, so it has no query to page them per parent in. Return a list, or reach the rows with a field graphitron fetches, which it pages.'),
   ('OUTCOME_IN_A_LIST', 'error', 'GRAPHITRON', 'GRAPHITRON_OUTCOME_IN_A_LIST',
    'A producer catching into an outcome hands back one, its value or its errors, and the field declares a list of them, which would need one catch per element: declare one.'),
   ('WRITE_RESULT_HOLDS_ONLY_KEYS', 'error', 'GRAPHITRON', 'GRAPHITRON_WRITE_RESULT_HOLDS_ONLY_KEYS',

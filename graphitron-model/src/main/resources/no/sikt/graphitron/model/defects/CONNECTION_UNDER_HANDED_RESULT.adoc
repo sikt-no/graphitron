@@ -1,0 +1,5 @@
+Reported at the `@asConnection` field.
+
+The field sits under a result graphitron was handed rather than selected, a `@service`'s, a write's or a routine's, and its rows are that result's own: read through a member of the object the service returns, or re-read by the keys handed over. Graphitron only lifts such rows. It did not run the query that found them, so it has no query to cut a page per parent from.
+
+*Instead.* Declare the field as a list. Or reach the rows with a field graphitron fetches, such as a `@reference` path off the handed record, and page that with `@asConnection`. See the xref:directives/asConnection.adoc#constraints[`@asConnection` constraints].
