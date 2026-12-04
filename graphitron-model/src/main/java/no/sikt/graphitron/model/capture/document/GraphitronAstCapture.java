@@ -176,12 +176,13 @@ public final class GraphitronAstCapture {
         }),
         // Which types are bound to a table and which of those are nodes. Both read the anchors just
         // written and corpora captured before this one, and the mint below reads the second. Each
-        // then raises the defects its rows judge, the bindings' with the members they name.
+        // then raises the defects its rows judge, the bindings' from the members they name, which
+        // are written first.
         new AnchorStage("table-types", TableTypes.class, (dsl, graph, readAt) -> {
             TableTypes.derive(dsl, graph);
-            EntryDefects.derive(dsl, graph, EntryDefects.TABLE_TYPES);
             EntryDefectMembers.derive(dsl, graph, EntryDefectMembers.GRAPHITRON,
                 EntryDefects.TABLE_TYPES.stage());
+            EntryDefects.derive(dsl, graph, EntryDefects.TABLE_TYPES);
         }),
         new AnchorStage("nodes", Nodes.class, (dsl, graph, readAt) -> {
             Nodes.derive(dsl, graph);

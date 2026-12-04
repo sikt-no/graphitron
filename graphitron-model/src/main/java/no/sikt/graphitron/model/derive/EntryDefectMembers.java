@@ -8,11 +8,12 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_MEMBER;
 
 /**
- * The members a per-member defect names, written under it in {@code graphitron_entry_defect_member}
- * from the member rule of the stage owning the defect: a polymorphic {@code @nodeId}'s,
- * occurrence-builds', and a {@code @discriminate}'s, table-types', each a rule file of its stage.
- * Each stage's defects are staged by {@link EntryDefects} just before this runs in that stage; this
- * reads them whole and stages its own rows the same way, the stage being the slice it prunes.
+ * The members a per-member defect names, written in {@code graphitron_entry_defect_member} from the
+ * member rule of the stage owning the defect: a polymorphic {@code @nodeId}'s, occurrence-builds',
+ * and a {@code @discriminate}'s, table-types', each a rule file of its stage. The stage runs this
+ * before {@link EntryDefects#derive}, and its defect rule raises the defect at the directive from the
+ * members stored here, so the two cannot disagree. This stages its rows the way the defects are
+ * staged, the stage being the slice it prunes.
  */
 public final class EntryDefectMembers {
 
@@ -25,9 +26,8 @@ public final class EntryDefectMembers {
     public static final String GRAPHITRON = "graphitron_entry_defect_member_rule";
 
     /**
-     * Stages the members {@code rule}, a file of {@code stage}, names under each of the graph's
-     * defects that stage raised, the file keeping a row only under such a defect, and prunes that
-     * stage's rows the reading no longer states.
+     * Stages the members {@code rule}, a file of {@code stage}, names for the graph's per-member
+     * defects, and prunes that stage's rows the reading no longer states.
      */
     public static void derive(DSLContext dsl, String graph, String rule, String stage) {
         var t = GRAPHITRON_ENTRY_DEFECT_MEMBER;

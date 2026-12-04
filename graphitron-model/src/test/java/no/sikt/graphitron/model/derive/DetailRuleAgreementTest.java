@@ -25,12 +25,12 @@ import static org.jooq.impl.DSL.table;
  * Each detail rule and the stage rule raising the defects it details give one answer, on every graph
  * the fact documents capture.
  *
- * <p>A stage states its detail logic twice: in a detail rule, read by the writer of the detail rows,
- * and again in a CTE of the rule raising the defect. The defect is written first, since a detail row
- * hangs off it by foreign key, and no view may read a view, so the raising rule cannot read the
- * detail rule and copies it instead. Nothing in the schema holds the two equal; this test does, over
- * what the stages stored: a stage writes what its rule files say, so the stored rows stand for both
- * rules here.
+ * <p>Where a detail relation hangs off its defect by foreign key, the defect is written first, and
+ * no view may read a view, so a rule raising the defect from what its details say cannot read the
+ * detail rule and copies it instead: the stage states its detail logic twice. Nothing in the schema
+ * holds the two equal; this test does, over what the stages stored: a stage writes what its rule
+ * files say, so the stored rows stand for both rules here. A detail relation the stage writes first,
+ * its defect raised from the stored rows, states its logic once and needs no case here.
  *
  * <p>One direction is the schema's: a detail row's foreign key names its defect, so a detail rule
  * yielding a row its stage does not raise leaves a row its writer cannot store, and the stage's
@@ -52,14 +52,9 @@ public class DetailRuleAgreementTest {
     record Copy(String detailRule, String stage, String relation, Set<String> codes, Condition copied) {}
 
     static final List<Copy> COPIES = List.of(
-        new Copy("graphitron_entry_defect_member_rule", "table-types", "graphitron_entry_defect_member",
-            Set.of("DISCRIMINATOR_MISSING", "TABLE_INTERFACE_PARTICIPANT_UNBOUND"), noCondition()),
         new Copy("graphitron_entry_defect_key_column_rule", "occurrence-bindings",
             "graphitron_entry_defect_key_column", Set.of("ARGMAPPING_KEY_COLUMN_UNRESOLVED"),
-            noCondition()),
-        new Copy("graphitron_occurrence_build_entry_defect_member_rule", "occurrence-builds",
-            "graphitron_entry_defect_member",
-            Set.of("NODE_ID_MEMBER_NOT_NODE_TYPE", "NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER"), noCondition()));
+            noCondition()));
 
     @Test
     @DisplayName("every defect a stage raises under a detailed code has a detail row")

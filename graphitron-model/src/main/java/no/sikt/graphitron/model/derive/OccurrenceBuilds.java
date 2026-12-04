@@ -60,11 +60,12 @@ public final class OccurrenceBuilds {
         OccurrenceNodeIdShapes.write(dsl, graph);
         OccurrenceBindingExtractions.write(dsl, graph);
         // The build defect rule refuses a node id's call parameter by its missing extraction, so the
-        // extraction is staged first: a row an older reading left would hide the refusal.
+        // extraction is staged first: a row an older reading left would hide the refusal. It raises a
+        // polymorphic id's per-member defects from the members it names, so those are staged first too.
+        EntryDefectMembers.derive(dsl, graph, EntryDefectMembers.BUILDS, EntryDefects.BUILDS.stage());
         EntryDefects.derive(dsl, graph, EntryDefects.BUILDS, EntryDefects.MEMBER_FILLS, EntryDefects.PARAMETER_BUILDS,
             EntryDefects.NODE_ID_LANDINGS);
         EntryDefectColumns.derive(dsl, graph, EntryDefects.BUILDS.stage());
-        EntryDefectMembers.derive(dsl, graph, EntryDefectMembers.BUILDS, EntryDefects.BUILDS.stage());
     }
 
     /** States the built classes and member bindings of every depth of {@code graph} that {@code statedBy} states. */

@@ -7317,8 +7317,8 @@ COMMENT ON COLUMN graphitron_entry_defect_claim.coordinate IS 'the element the c
 COMMENT ON COLUMN graphitron_entry_defect_claim.kind IS 'the claim''s kind';
 COMMENT ON COLUMN graphitron_entry_defect_claim.claimer IS 'the element that makes the claim; with the two columns before it, the claim''s key';
 
--- The members a polymorphic @nodeId's or a @discriminate's defect names, under it: one defect per
--- defect, its members a relation beneath it.
+-- The members a polymorphic @nodeId's or a @discriminate's defect names, from which the stage raises
+-- the defect: one defect per directive, its members a relation of their own.
 CREATE TABLE graphitron_entry_defect_member (
   graph_name       VARCHAR   NOT NULL,
   source_name      VARCHAR   NOT NULL,
@@ -7328,18 +7328,23 @@ CREATE TABLE graphitron_entry_defect_member (
   stage            VARCHAR   NOT NULL,
   member_type_name VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage, member_type_name),
-  -- The defect it details, so a pruned defect takes its members with it.
-  FOREIGN KEY (graph_name, source_name, source_line, source_column, code, stage)
-    REFERENCES graphitron_entry_defect (graph_name, source_name, source_line, source_column, code, stage)
-    ON DELETE CASCADE
+  -- The directive application it is about, so an application the reading no longer writes takes its
+  -- rows with it. The defect is raised from these rows, so it names none of them.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE,
+  -- The codes each stage names members under, which its defect rule raises at the directive.
+  CHECK ((stage = 'table-types' AND code IN ('DISCRIMINATOR_MISSING', 'TABLE_INTERFACE_PARTICIPANT_UNBOUND'))
+      OR (stage = 'occurrence-builds'
+          AND code IN ('NODE_ID_MEMBER_NOT_NODE_TYPE', 'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER')))
 );
-COMMENT ON TABLE graphitron_entry_defect_member IS 'One member a polymorphic @nodeId''s or a @discriminate''s defect names: one row per defect and member. For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws a NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect with an Actor row under it.';
-COMMENT ON COLUMN graphitron_entry_defect_member.graph_name IS 'the owning graph''s partition, carried from the defect';
-COMMENT ON COLUMN graphitron_entry_defect_member.source_name IS 'the defect''s file';
-COMMENT ON COLUMN graphitron_entry_defect_member.source_line IS 'the defect''s line, 1-based';
-COMMENT ON COLUMN graphitron_entry_defect_member.source_column IS 'the defect''s column, 1-based';
-COMMENT ON COLUMN graphitron_entry_defect_member.code IS 'the defect''s code, NODE_ID_MEMBER_NOT_NODE_TYPE, NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, DISCRIMINATOR_MISSING or TABLE_INTERFACE_PARTICIPANT_UNBOUND; with the four columns before it, the defect''s key';
-COMMENT ON COLUMN graphitron_entry_defect_member.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
+COMMENT ON TABLE graphitron_entry_defect_member IS 'One member a polymorphic @nodeId''s or a @discriminate''s defect names: one row per defect and member, the defect raised from these rows. For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws an Actor row reading NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, and the NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect at the @nodeId is raised from it.';
+COMMENT ON COLUMN graphitron_entry_defect_member.graph_name IS 'the owning graph''s partition, carried from the directive application';
+COMMENT ON COLUMN graphitron_entry_defect_member.source_name IS 'the file of the directive application, the first of the four columns that are its key in graphql_ast_directive_application_entry';
+COMMENT ON COLUMN graphitron_entry_defect_member.source_line IS 'the directive application''s line, 1-based';
+COMMENT ON COLUMN graphitron_entry_defect_member.source_column IS 'the directive application''s column, 1-based, completing its key and, with the two above, the position of the defect raised from this row';
+COMMENT ON COLUMN graphitron_entry_defect_member.code IS 'the defect''s code, NODE_ID_MEMBER_NOT_NODE_TYPE, NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, DISCRIMINATOR_MISSING or TABLE_INTERFACE_PARTICIPANT_UNBOUND; with the four columns before it and the stage, the defect''s key';
+COMMENT ON COLUMN graphitron_entry_defect_member.stage IS 'the stage that names the member, which stages this row and prunes its own and raises the defect from it; with the position and the code, that defect''s key. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_member.member_type_name IS 'the member the defect names';
 
 CREATE TABLE graphitron_entry_defect_table (
@@ -14751,6 +14756,11 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-bindings', 'graphitron_argmapping_pair_defect', 'stage', 'occurrence-bindings'),
   ('outbox', 'graphitron_argmapping_pair_defect', 'stage', 'outbox');
 
+-- The members a per-member defect names split the same way between the two stages naming them.
+INSERT INTO meta_stage_write_kind VALUES
+  ('table-types', 'graphitron_entry_defect_member', 'stage', 'table-types'),
+  ('occurrence-builds', 'graphitron_entry_defect_member', 'stage', 'occurrence-builds');
+
 -- The element family splits between its two writers by origin (Alf, 2026-12-01): each stages,
 -- deletes and merges only its own origins' rows of the supertypes, and the type level's subtype
 -- per origin is the writing stage's alone.
@@ -17100,9 +17110,9 @@ INSERT INTO meta_relation VALUES
    'For example a field carrying both @service and @mutation draws a CLAIMS_CONFLICT at the field with a SERVICE row and an INSERT row under it, each claim pointing at where it was written.',
    'One defect per defect, its claims a relation beneath it: a defect''s detail is one string, and the claims an author has to see to fix a conflict are a set, each with a position. Keyed by the defect and the claim, with a foreign key to each, so a pruned defect or a claim the reading no longer makes takes the row with it. What a report calls each claim is its reader''s to compose.'),
   ('graphitron_entry_defect_member', 'entry-defect-member', 'graphitron',
-   'One member a polymorphic @nodeId''s or a @discriminate''s defect names: one row per defect and member.',
-   'For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws a NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect with an Actor row under it.',
-   'One defect per defect, its members a relation beneath it: a verdict about each member of a container is one defect at the @nodeId the author edits, and the members it names are a set. Keyed by the defect and the member, with a foreign key to the defect, so a pruned defect takes the rows with it.'),
+   'One member a polymorphic @nodeId''s or a @discriminate''s defect names: one row per defect and member, the defect raised from these rows.',
+   'For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws an Actor row reading NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, and the NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect at the @nodeId is raised from it.',
+   'One defect per directive, its members a relation of their own: a verdict about each member of a container is one defect at the @nodeId the author edits, and the members it names are a set. Keyed by the defect''s key and the member. The stage writes these rows first and raises the defect from them, so the defect and its members are one statement of the rule rather than two kept equal; the foreign key is to the directive application the rows are about, so an application the reading no longer writes takes them with it, and the stage prunes its own.'),
   ('graphitron_entry_defect_key_column', 'entry-defect-key-column', 'graphitron',
    'One key column an unresolved projection could have meant, under its defect: one row per defect, landing, node binding and key position.',
    'For example filmId: pick.filmActor onto a FilmActor id names nothing past it, and its ARGMAPPING_KEY_COLUMN_UNRESOLVED defect has a row for each of the two key columns, actor_id and film_id.',

@@ -150,7 +150,7 @@ Every graphitron code is raised so, by a stage's own rule file or Java writer; n
 the others to raise what they leave. A stage takes a rule by raising it, and the details a defect
 names go with it: `occurrence-builds` writes the node-id slot and container defects with the members
 a polymorphic id's names, and `table-types` the `@discriminate`'s, each from a member rule file of its
-own stage that writes `graphitron_entry_defect_member`. A rule judging the
+own stage that writes `graphitron_entry_defect_member` before the stage raises the defect from it. A rule judging the
 entries of an `argMapping` string is a pair rule beside the stage's defect rule: the stage writes
 the entries it refuses into `graphitron_argmapping_pair_defect` first, and its defect rule raises
 the string's defect from those rows. `argmapping-pairs` judges the session, context and scope sigils, `call-context-keys` a
@@ -187,7 +187,8 @@ from what its details say, the order turns round: the stage writes the detail ro
 detail rule of its own, and its defect rule raises the defect from the stored rows, so the defect and
 its details are one statement of the rule rather than two kept equal. Such a relation keys into what
 each row is about rather than into the defect, `graphitron_argmapping_pair_defect` into the
-`argMapping` entry, so a thing the reading no longer writes takes its rows with it. Either way a
+`argMapping` entry and `graphitron_entry_defect_member` into the directive application, so a thing
+the reading no longer writes takes its rows with it. Either way a
 detail no longer found is the owner's to remove as well: the detail writer stages its rows and
 prunes the rows of its own stage the stage table lacks.
 

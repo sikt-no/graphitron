@@ -20,77 +20,6 @@ service_slot (graph_name, element_coordinate, parameter_name, slot_shape) AS (
      AND rp.landing_coordinate = o.argument_coordinate AND rp.call_kind = 'SERVICE'
    WHERE s.graph_name = ?1 AND (cp.call_kind = 'SERVICE' OR rp.call_kind IS NOT NULL)
 ),
--- A container id's places under a @service: a parameter of its call, or a member or record its input
--- object is built into where the root argument goes to one.
-container_slot (graph_name, coordinate, slot, kind, element_coordinate, container_name, landing_type,
-                slot_shape) AS (
-  SELECT DISTINCT s.graph_name, s.coordinate, s.slot, s.kind, o.element_coordinate, cl.named, s.landing_class,
-         s.slot_shape
-    FROM graphitron_occurrence_node_id_slot s
-    JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
-    JOIN graphitron_binding_claim_container k
-      ON k.graph_name = o.graph_name AND k.coordinate = o.element_coordinate
-    JOIN graphitron_binding_claim cl
-      ON cl.graph_name = k.graph_name AND cl.coordinate = k.coordinate AND cl.kind = k.kind
-     AND cl.claimer = k.claimer
-    LEFT JOIN graphitron_occurrence_node_id_slot_parameter sp
-      ON sp.graph_name = s.graph_name AND sp.coordinate = s.coordinate AND sp.slot = s.slot
-    LEFT JOIN graphitron_occurrence_call_parameter cp
-      ON cp.graph_name = sp.graph_name AND cp.coordinate = sp.call_coordinate AND cp.call = sp.call
-     AND cp.position = sp.position
-   WHERE s.graph_name = ?1 AND (cp.call_kind = 'SERVICE'
-          OR s.kind IN ('MEMBER', 'RECORD')
-             AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter rp
-                          WHERE rp.graph_name = o.graph_name AND rp.fill = 'ARGUMENT'
-                            AND rp.landing_coordinate = o.argument_coordinate
-                            AND rp.call_kind = 'SERVICE'))
-     AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype ct
-                      WHERE ct.graph_name = cl.graph_name AND ct.type_name = cl.named)
-),
-member (graph_name, container_name, member_type_name, is_table, is_node) AS (
-  SELECT pm.graph_name, pm.container_name, pm.member_type_name, tt.type_name IS NOT NULL,
-         n.type_name IS NOT NULL
-    FROM graphitron_type_member pm
-    LEFT JOIN graphitron_tabletype tt
-      ON tt.graph_name = pm.graph_name AND tt.type_name = pm.member_type_name
-    LEFT JOIN graphitron_node n
-      ON n.graph_name = pm.graph_name AND n.type_name = pm.member_type_name
-   WHERE pm.graph_name = ?1
-),
--- The members a polymorphic @nodeId's per-member defects name, as
--- graphitron_occurrence_build_entry_defect_member_rule states them for the member rows written
--- under each defect.
-node_id_member (graph_name, source_name, source_line, source_column, code, member_type_name) AS (
-  SELECT DISTINCT s.graph_name, da.source_name, da.source_line, da.source_column,
-         'NODE_ID_MEMBER_NOT_NODE_TYPE', m.member_type_name
-    FROM container_slot s
-    JOIN member m
-      ON m.graph_name = s.graph_name AND m.container_name = s.container_name
-     AND m.is_table AND NOT m.is_node
-    JOIN graphitron_directive_application da
-      ON da.graph_name = s.graph_name AND da.coordinate = s.element_coordinate
-     AND da.directive_name = 'nodeId' AND da.ordinal = 0
-   WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL
-  UNION ALL
-  -- A member the id binds whose record the slot cannot take: no decode shape lands it there.
-  SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
-         'NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER', n.node_type_name
-    FROM container_slot s
-    JOIN graphitron_occurrence_node_id n
-      ON n.graph_name = s.graph_name AND n.coordinate = s.coordinate AND n.position = 0
-    JOIN graphitron_directive_application da
-      ON da.graph_name = s.graph_name AND da.coordinate = s.element_coordinate
-     AND da.directive_name = 'nodeId' AND da.ordinal = 0
-   WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL AND s.kind IN ('PARAMETER', 'MEMBER') AND s.landing_type IS NOT NULL
-     AND s.slot_shape <> 'MISMATCH'
-     -- A container with a table-bound member that is no node is refused on that member first.
-     AND NOT EXISTS (SELECT 1 FROM member x
-                      WHERE x.graph_name = s.graph_name AND x.container_name = s.container_name
-                        AND x.is_table AND NOT x.is_node)
-     AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
-                      WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate AND d.slot = s.slot
-                        AND d.bound = n.bound)
-),
 -- A call parameter a single node's id lands on that the id reaches no way: a parameter binding on the
 -- slot with no graphitron_occurrence_binding_extraction row, which occurrence-builds writes and sweeps
 -- before this rule runs. Which way it fails is the code, chosen from the stored facts beside it: a key
@@ -323,12 +252,13 @@ SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
  WHERE v.code IS NOT NULL AND da.source_line IS NOT NULL
  GROUP BY v.graph_name, da.source_name, da.source_line, da.source_column, v.code
 UNION ALL
--- A polymorphic id's per-member defects, one at the @nodeId whichever members it names; the members
--- are graphitron_entry_defect_member's.
+-- A polymorphic id's per-member defects, one at the @nodeId whichever members it names, raised from
+-- the members graphitron_occurrence_build_entry_defect_member_rule states, which the stage stores
+-- first.
 SELECT DISTINCT m.graph_name, m.source_name, m.source_line, m.source_column, m.code,
        CAST(NULL AS VARCHAR), 'occurrence-builds'
-  FROM node_id_member m
- WHERE m.graph_name = ?1
+  FROM graphitron_entry_defect_member m
+ WHERE m.graph_name = ?1 AND m.stage = 'occurrence-builds'
 UNION ALL
 -- The written pair's refusals at a node id, under some occurrence of the call, at the reference, or at
 -- the @routine application, which names no method, once per site and code: a call parameter's as
