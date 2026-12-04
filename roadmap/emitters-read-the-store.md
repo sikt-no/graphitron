@@ -589,13 +589,14 @@ consider an sql query a private thing and each emitter should have its own").
     derived table (Alf, 2026-12-04).
   * Not stored as a new kind or relation: the load and the lift are the source's existing basis,
     `SELECTED` or `HANDED`, on `graphitron_occurrence_producer_lift`, which gains what it lacks.
-  * Origin is whose key the batch holds; a service returning the target's records, directly or in a
-    slot named for the field, is target origin, and one returning another table's records is source
-    origin, which is not supported yet and is outside this delivery (Alf, 2026-12-04).
+  * Origin is whose key the batch holds, and the load and the lift each have their own. A service
+    load's origin is given by the type of its keys argument, which it must match. A service returning
+    the target's records, directly or in a slot named for the field, gives a target-origin lift; one
+    returning another table's records gives a source-origin lift (Alf, 2026-12-04).
   * **L0. The load and the lift are named as ruled** `done` (`28b15e4106`). A `docs` commit to
     `code-generation-triggers.adoc` § Producer and the store's DDL and rule comments; target and
     source lift go to "Retired vocabulary" below.
-  * **L1. The load's origin and its first `FROM` are stated** `done` (`b0aff7b4e2`).
+  * **L1. The load's origin and its first `FROM` are stated** `open`.
     `graphitron_occurrence_producer_lift` gains `origin` (`SOURCE`, `TARGET`), which its rule
     computes today and drops, and the hop the query starts at: the first hop where the key equals its
     columns and it carries no condition, else the source's table. Origin stays apart from how the key
@@ -632,6 +633,13 @@ consider an sql query a private thing and each emitter should have its own").
     a plain `UPDATE` applies one of them silently, while `MERGE` fails the statement with "cannot
     affect row a second time", which the fetcher reports. A re-read in the same statement does not see
     the merged rows, so the lift is its own statement keyed on the returned `idx` and key.
+  * **L7. A self-referencing hop's reverse direction has its column key row** `open`.
+    `graphitron_join_path_step_column_key` has no row for `Category.children`'s step, category back
+    to category on `parent_category_id`, whose columns on the departure are category's primary key:
+    `field-key-row` holds 3 rows across its 4 `Category` steps, the forward hops' alone. Its reader is
+    the producer lift rule's one-hop key `t`, under a row graphitron selected, which for this step
+    finds nothing and falls through to the source's primary key: the same key and origin today, by
+    the fallback rather than by the step's own fact.
   * **A root single lookup on a non-unique key is refused** `open`. The ruling below the root
     (`code-generation-triggers.adoc`) is extended to roots on trial, to see which of our schemas it
     hits before it ships (Alf, 2026-12-04).
