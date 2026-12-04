@@ -30,13 +30,14 @@
             The tests' heap and the fact population's store count, set together because one pays
             for the other. The shared population (FactGraphs) keeps every store open for the whole
             fork and the population-wide checks warm all of them. 6 GB rather than graphitron's 4
-            buys it a second store a catalog, so the warm captures two documents at once; each
-            store carries a statement cache of its own, which 4 GB has no room for. The root's
+            buys it a third store a catalog, so the warm captures three documents at once; each
+            store carries a statement cache of its own, and the fork collects less often for the
+            room 6 GB leaves. The root's
             surefire argLine reads the heap, and the surefire configuration below hands the count
             to the fork.
         -->
         <graphitron.test.heap>6g</graphitron.test.heap>
-        <graphitron.populationShards>2</graphitron.populationShards>
+        <graphitron.populationShards>3</graphitron.populationShards>
     </properties>
 
     <dependencies>
