@@ -595,7 +595,7 @@ consider an sql query a private thing and each emitter should have its own").
   * **L0. The load and the lift are named as ruled** `done` (`28b15e4106`). A `docs` commit to
     `code-generation-triggers.adoc` § Producer and the store's DDL and rule comments; target and
     source lift go to "Retired vocabulary" below.
-  * **L1. The load's origin and its first `FROM` are stated** `open`.
+  * **L1. The load's origin and its first `FROM` are stated** `done` (`b0aff7b4e2`).
     `graphitron_occurrence_producer_lift` gains `origin` (`SOURCE`, `TARGET`), which its rule
     computes today and drops, and the hop the query starts at: the first hop where the key equals its
     columns and it carries no condition, else the source's table. Origin stays apart from how the key
