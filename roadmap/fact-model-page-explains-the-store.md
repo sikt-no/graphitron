@@ -1,13 +1,13 @@
 ---
 id: R1235
 title: "The fact-model page explains the store, and what is not explanation moves to the page that owns it"
-status: Spec
+status: Ready
 bucket: cleanup
 priority: 4
 theme: docs
 depends-on: []
 created: 2026-12-02
-last-updated: 2026-12-03
+last-updated: 2026-12-04
 ---
 
 # The fact-model page explains the store, and what is not explanation moves to the page that owns it
@@ -77,7 +77,7 @@ The deeper fault is not the quote but how a ruling reached the page: by whoever 
 
 ### 2. The prune: one write mechanism, stated once
 
-`modeling-discipline.adoc` § "What a stored relation owes" owns the single statement: an owner stages its rule's rows, prunes its own slice of what the stage lacks leaf to root (the slice including any kind column; the root is what the cascade collects from), and merges new or changed rows root to leaf, citing `RuleText` by `{@link}`-checked name. The two relations still marked, `graphql_ast_touched_coordinate` and `code_graph_class`, are named as exceptions so the page does not contradict the DDL; if C's dissolve of the first has landed when this is written, only the second. Every other passage points there and keeps only what is its own: the per-graph, per-source and per-document slices on `fact-model.adoc`, a defect's slice being its stage on `defects-as-facts.adoc`. Rewritten: the passages the section above lists, plus `fact-model.adoc` l.23 and l.203, `modeling-discipline.adoc` l.49 (a DDL sample with a `touched_at` the DDL no longer has), and the `meta_stage_write_kind` rationale and `meta_stage_write` grain rows in `graphitron-model.sql`. `IdempotentWriter`'s orphan sweep of generated files is another mechanism and stays.
+`modeling-discipline.adoc` § "What a stored relation owes" owns the single statement: an owner stages its rule's rows, prunes its own slice of what the stage lacks leaf to root (the slice including any kind column; the root is what the cascade collects from), and merges new or changed rows root to leaf, citing `RuleText` by `{@link}`-checked name. No relation is marked any more (`code_graph_class` is staged and `graphql_ast_touched_coordinate` dissolved), so the statement names no exception. Every other passage points there and keeps only what is its own: the per-graph, per-source and per-document slices on `fact-model.adoc`, a defect's slice being its stage on `defects-as-facts.adoc`. Rewritten: the passages the section above lists, plus `fact-model.adoc` l.23 and l.203, `modeling-discipline.adoc` l.49 (a DDL sample with a `touched_at` the DDL no longer has), and the `meta_stage_write_kind` rationale and `meta_stage_write` grain rows in `graphitron-model.sql`. `IdempotentWriter`'s orphan sweep of generated files is another mechanism and stays.
 
 ### 3. The clean: gardening every attributed page
 
