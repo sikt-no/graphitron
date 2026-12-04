@@ -441,27 +441,32 @@ producer. _Lift_ names only the re-read after a `@service` or a write hands back
 `SELECTED` for a load and `HANDED` for a lift, on `graphitron_occurrence_producer_lift`, whose name
 is older than this vocabulary.
 
-A restart's _origin_ is where its query restarts, the target or the source (Alf, 2026-12-03),
-and a load and a lift each have one. A restart has _target origin_ when it restarts the query at the
-target, its batch keyed on values the source already holds, in one of three cases. The source hands
-over the target's own records, directly or through a member of its class matching the producer
-field, which makes it a lift. Or its path is one hop with no condition on it and the source is a row
-graphitron selected that holds the hop's foreign key to the target. Or, for a list, its path is one
-hop with no condition on it and the target's foreign key references the source's key, so the batch
-is keyed on that key and each key's rows are its own. A single hop skips no table, so a dangling or
-null key finds nothing exactly as the join would, whether the key is enforced or not. A `@condition`
-on the field reads only the target and does not prevent target origin. Every other restart has
-_source origin_: the batch is keyed on the source's primary key and the query walks the whole path
-from the source. That covers a path of several hops, a hop carrying a condition, and a foreign key
-read off a record a `@service` or a write handed over, which guarantees only its primary key, a
-lift with source origin (Alf, 2026-11-10).
+A restart's _origin_ is whose key its batch holds, the target's or the source's (Alf, 2026-12-03;
+Alf, 2026-12-04), and a load and a lift each have one. Where its query starts is a separate fact,
+stated beside it. A restart has _target origin_ in one of two cases. The source hands over the
+target's own records, directly or through a member of its class matching the producer field, which
+makes it a lift. Or its path is one hop with no condition on it and the source is a row graphitron
+selected that holds the hop's foreign key to the target, so the batch holds the key that foreign key
+references. A single hop skips no table, so a dangling or null key finds nothing exactly as the join
+would, whether the key is enforced or not. A `@condition` on the field reads only the target and
+does not prevent target origin. Every other restart has _source origin_: the batch is keyed on the
+source's primary key. That covers a path of several hops, a hop carrying a condition, and a foreign
+key read off a record a `@service` or a write handed over, which guarantees only its primary key, a
+lift with source origin (Alf, 2026-11-10). A list whose path is one hop with no condition on it,
+where the target's foreign key references the source's key, has source origin too: the batch is
+keyed on that key, the source's, and each key's rows are its own. A child `@service` is called with a
+batch of its source's keys, so its call has source origin and starts no query.
 
-A source-origin restart starts at the path's first hop when the key equals that hop's columns on
-the source's side and the hop carries no condition: the hop's rows are then found by the key alone,
-and the source's table adds nothing. A condition can read the source's table, so a conditioned first
-hop starts the query at the source's table, as does a first hop whose columns are not the key, and
-the query then walks the whole path. On a self-referencing key both sides of the hop are one table,
-so it is the side the columns are on that decides, not the table.
+A restart's query starts at the path's first hop when the producer has one need, the hop carries no
+condition, and the hop's columns on the key's side, the arrival's for target origin and the
+departure's for source origin, are exactly the key: the hop's rows are then found by the key alone,
+and the key's table adds nothing. So a target-origin load over one hop starts at that hop, and so
+does a list keyed on the source's key its target's foreign key references. Otherwise the query starts
+at the key's own table, the source's for source origin, and walks the whole path. A condition can
+read the source's table, so a conditioned first hop starts the query at the source's table, as does
+a first hop whose columns on the source's side are a foreign key rather than the key. On a
+self-referencing key both sides of the hop are one table, so it is the side the columns are on that
+decides, never the key's name.
 
 The key a load states is always a primary or unique key, never a foreign key: where a foreign key
 is followed, the key it references (Alf, 2026-11-14). For a list whose target's foreign key
