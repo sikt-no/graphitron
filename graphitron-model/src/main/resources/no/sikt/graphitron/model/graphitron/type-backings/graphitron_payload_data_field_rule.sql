@@ -1,14 +1,7 @@
 -- The fields a payload's producer hands its values down to, each kind stating the condition of the
 -- reader it was taken from. A payload with two such fields has a row for each; a reader wanting
 -- exactly one counts.
--- A type a statement lands on, resolved or written, as graphitron_producer_candidate_rule's bound
--- states it.
-WITH bound (graph_name, type_name) AS (
-  SELECT graph_name, type_name FROM graphitron_tabletype
- WHERE graphitron_tabletype.graph_name = ?1
-  UNION
-  SELECT graph_name, coordinate FROM graphitron_directive_application WHERE graphitron_directive_application.graph_name = ?1 AND (directive_name = 'table')
-),
+WITH
 -- graphitron_type_backing_rule's passthrough, its payload: an object type carrying no @table that a
 -- field holding a write's, a routine's or a service's claim returns, not through a connection.
 payload (graph_name, type_name) AS (
@@ -30,7 +23,8 @@ payload (graph_name, type_name) AS (
 )
 -- graphitron_producer_candidate_rule's re-read arm, each field for which it yields LOOKUP: a field of
 -- a type with no table of its own that a write, a routine or a service returns, that field holding no
--- other producer claim, and the field's target bound.
+-- other producer claim, and the field's target bound: a type a statement lands on, one with a @table
+-- application, resolved or not.
 SELECT f.graph_name,
        f.type_name,
        f.field_name,
@@ -58,8 +52,9 @@ SELECT f.graph_name,
                                      AND pc2.kind <> pc.kind))
    AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pb
                     WHERE pb.graph_name = f.graph_name AND pb.type_name = f.type_name)
-   AND EXISTS (SELECT 1 FROM bound b
-                WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name)
+   AND EXISTS (SELECT 1 FROM graphitron_directive_application b
+                WHERE b.graph_name = f.graph_name AND b.coordinate = ft.target_type_name
+                  AND b.directive_name = 'table')
    -- Where the arm is reached at all: the producer rule asks only of a field with no producer
    -- claim of its own, and the arms ahead of it take a root type's fields and a connection's
    -- wrapper's and edges' fields.
@@ -120,8 +115,9 @@ SELECT d.graph_name,
                                                        AND pc2.kind <> pc.kind))
                      AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype pb
                                       WHERE pb.graph_name = f.graph_name AND pb.type_name = f.type_name)
-                     AND EXISTS (SELECT 1 FROM bound b
-                                  WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name)
+                     AND EXISTS (SELECT 1 FROM graphitron_directive_application b
+                                  WHERE b.graph_name = f.graph_name AND b.coordinate = ft.target_type_name
+                                    AND b.directive_name = 'table')
                      -- Where the arm is reached at all: the producer rule asks only of a field with no producer
                      -- claim of its own, and the arms ahead of it take a root type's fields and a connection's
                      -- wrapper's and edges' fields.

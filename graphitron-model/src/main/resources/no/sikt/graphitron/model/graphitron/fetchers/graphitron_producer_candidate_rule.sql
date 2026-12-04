@@ -4,15 +4,9 @@
 -- path-claims raises; @lookupKey with a root @routine is deferred and has no row either. Below the
 -- root a @routine is a path step and no claim, so a split child with @lookupKey beside one is a
 -- LOOKUP candidate, deferred by path-claims all the same.
-WITH
--- A type a statement lands on is one with a table, resolved or written: whether @table names a table
--- the catalog holds is its own defect, not a reason the field runs something else.
-bound (graph_name, type_name) AS (
-  SELECT graph_name, type_name FROM graphitron_tabletype
- WHERE graphitron_tabletype.graph_name = ?1
-  UNION
-  SELECT graph_name, coordinate FROM graphitron_directive_application WHERE graphitron_directive_application.graph_name = ?1 AND (directive_name = 'table')
-)
+-- A type a statement lands on is one with a table, resolved or written, which is one with a @table
+-- application: whether @table names a table the catalog holds is its own defect, not a reason the
+-- field runs something else, and a type graphitron_tabletype resolves is one whose @table it read.
 -- Its one claim, where it has exactly one.
 SELECT f.graph_name,
        f.type_name,
@@ -48,12 +42,14 @@ SELECT graph_name,
              -- bound participant. An interface's own @table does not land a statement: it is read per
              -- participant, so one with no bound participant has nothing to read.
              WHEN ro.operation = 'QUERY' THEN
-               CASE WHEN (EXISTS (SELECT 1 FROM bound b
-                                    JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.type_name
-                                   WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name
+               CASE WHEN (EXISTS (SELECT 1 FROM graphitron_directive_application b
+                                    JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.coordinate
+                                   WHERE b.graph_name = f.graph_name AND b.coordinate = ft.target_type_name
+                                     AND b.directive_name = 'table'
                                      AND t.kind NOT IN ('INTERFACE', 'UNION'))
                           OR EXISTS (SELECT 1 FROM graphitron_type_member pm
-                                       JOIN bound b ON b.graph_name = pm.graph_name AND b.type_name = pm.member_type_name
+                                       JOIN graphitron_directive_application b ON b.graph_name = pm.graph_name AND b.coordinate = pm.member_type_name
+                                          AND b.directive_name = 'table'
                                       WHERE pm.graph_name = f.graph_name AND pm.container_name = ft.target_type_name))
                     THEN 'SELECT' END
              -- Any other root field runs only what is written on it.
@@ -102,32 +98,38 @@ SELECT graph_name,
                                WHERE tf.graph_name = f.graph_name AND tf.element_coordinate = f.coordinate
                                  AND tf.target_type = ft.target_type_name))
               AND (COALESCE(tt.kind, '') NOT IN ('INTERFACE', 'UNION')
-                   OR (EXISTS (SELECT 1 FROM bound b
-                                 JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.type_name
-                                WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name
+                   OR (EXISTS (SELECT 1 FROM graphitron_directive_application b
+                                 JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.coordinate
+                                WHERE b.graph_name = f.graph_name AND b.coordinate = ft.target_type_name
+                                  AND b.directive_name = 'table'
                                   AND t.kind NOT IN ('INTERFACE', 'UNION'))
                        OR EXISTS (SELECT 1 FROM graphitron_type_member pm
-                                    JOIN bound b ON b.graph_name = pm.graph_name AND b.type_name = pm.member_type_name
+                                    JOIN graphitron_directive_application b ON b.graph_name = pm.graph_name AND b.coordinate = pm.member_type_name
+                                       AND b.directive_name = 'table'
                                    WHERE pm.graph_name = f.graph_name AND pm.container_name = ft.target_type_name)))
                THEN 'SELECT'
              -- A union or an interface with a table-bound participant runs a statement of its own
              -- per participant, batched or not.
              WHEN tt.kind IN ('INTERFACE', 'UNION')
-              AND (EXISTS (SELECT 1 FROM bound b
-                             JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.type_name
-                            WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name
+              AND (EXISTS (SELECT 1 FROM graphitron_directive_application b
+                             JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.coordinate
+                            WHERE b.graph_name = f.graph_name AND b.coordinate = ft.target_type_name
+                              AND b.directive_name = 'table'
                               AND t.kind NOT IN ('INTERFACE', 'UNION'))
                    OR EXISTS (SELECT 1 FROM graphitron_type_member pm
-                                JOIN bound b ON b.graph_name = pm.graph_name AND b.type_name = pm.member_type_name
+                                JOIN graphitron_directive_application b ON b.graph_name = pm.graph_name AND b.coordinate = pm.member_type_name
+                                   AND b.directive_name = 'table'
                                WHERE pm.graph_name = f.graph_name AND pm.container_name = ft.target_type_name))
                THEN 'SELECT'
              -- A table-bound child of a record-backed parent re-reads by the keys the object
              -- carries, a table's record or a key-shaped one: moving from a result back into the
              -- tables always refetches, never reading the handed record as the row.
-             WHEN EXISTS (SELECT 1 FROM bound b
-                           WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name)
-              AND NOT EXISTS (SELECT 1 FROM bound b
-                               WHERE b.graph_name = f.graph_name AND b.type_name = f.type_name)
+             WHEN EXISTS (SELECT 1 FROM graphitron_directive_application b
+                           WHERE b.graph_name = f.graph_name AND b.coordinate = ft.target_type_name
+                             AND b.directive_name = 'table')
+              AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application b
+                               WHERE b.graph_name = f.graph_name AND b.coordinate = f.type_name
+                                 AND b.directive_name = 'table')
               AND EXISTS (SELECT 1 FROM graphitron_type_backing tb
                            WHERE tb.graph_name = f.graph_name AND tb.type_name = f.type_name
                              AND tb.declared_via IN ('PRODUCER', 'ACCESSOR'))
