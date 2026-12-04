@@ -633,7 +633,8 @@ consider an sql query a private thing and each emitter should have its own").
     to typed fields. Two input elements naming one row are refused at the fetcher (Alf, 2026-12-04):
     a plain `UPDATE` applies one of them silently, while `MERGE` fails the statement with "cannot
     affect row a second time", which the fetcher reports. A re-read in the same statement does not see
-    the merged rows, so the lift is its own statement keyed on the returned `idx` and key.
+    the merged rows, so the lift is its own statement keyed on the returned `idx` and key. A write
+    with several input rows, insert, update or delete, answers in its input's order, by that `idx`.
   * **L7. A self-referencing hop's reverse direction has its column key row** `done` (`81750d5ff1`).
     `graphitron_join_path_step_column_key` has no row for `Category.children`'s step, category back
     to category on `parent_category_id`, whose columns on the departure are category's primary key:
@@ -646,9 +647,51 @@ consider an sql query a private thing and each emitter should have its own").
     routine's, has no query graphitron owns to page; it is refused as
     `CONNECTION_UNDER_HANDED_RESULT`, the case being `Occupants.addresses` in
     `facts/defects/connection-under-handed-result.graphqls` and `facts/undecided/type-backing.graphqls`.
-  * **A root single lookup on a non-unique key is refused** `open`. The ruling below the root
-    (`code-generation-triggers.adoc`) is extended to roots on trial, to see which of our schemas it
-    hits before it ships (Alf, 2026-12-04).
+  * **A root field returning one row by a non-unique key is refused** `open`. The ruling below the
+    root (`code-generation-triggers.adoc`) is extended to roots on trial, to see which of our schemas
+    it hits before it ships. Such a field is a keyed select, not a lookup (L8).
+  * **L8. A lookup is a plural identifying field** `open`. A field that takes a list of keys and
+    answers a list in the same order, at the root or under a parent, is a lookup, as is a write with
+    several input rows; a field taking one key is a keyed select. The two re-reads the store calls
+    `LOOKUP` today are lifts, which the source's basis already states: a handed record's and a
+    payload's returned keys (`fetchers/graphitron_producer_candidate_rule.sql`, the record-backed
+    parent arm and the `RECORDS` arm). Those arms go, `@lookupKey` and `Query.node` make a lookup
+    only on a list, and `RootQuery`'s admission of a single-record lookup goes. The field-grain
+    producer relations are R876's; this node changes what their rule assigns, and the occurrence
+    readers that test `kind IN ('SELECT', 'LOOKUP')` under a child are left reading `SELECT`.
+  * **L9. A plural identifying child field is loaded** `blocked`, on L3 and L8. Every parent in the
+    batch has the same argument list, so the loader holds it once; the statement reads the parents
+    from `VALUES (idx, parent key...)`, joins the argument's keys with their positions, and orders by
+    parent, then position.
+  * **L10. Whether graphitron runs a query is read off the basis** `open`. Each place that decides it
+    reads the source's basis rather than inferring it: the producer kinds `LIST_ORDER_UNDETERMINED`
+    lists (`graphitron_occurrence_read_order_entry_defect_rule.sql`), `ERRORS_IN_A_ROW`
+    (`graphitron_occurrence_result_shape_entry_defect_rule.sql`), the Mutation-root stand-in in
+    `graphitron_occurrence_ordering_choice_rule.sql`, and `CONNECTION_UNDER_HANDED_RESULT`. No
+    relation changes.
+  * **L11. A path step's written and inferred keys are one relation** `open`.
+    `graphitron_join_path_step_key` and `graphitron_join_path_step_inferred_key` have one key and one
+    payload and every reader coalesces them, so they become one relation with a kind column, written or
+    inferred. Its writer is `Steps`; its readers are the to-one and participant-detail rules,
+    `LiftQuery`, `RootQuery`, `ReferencePathFanout` and the MCP's `SchemaQueries`.
+    `fact-model.adoc`'s list of step subtypes and `SupertypeSignatureGateTest`'s note keeping them
+    apart change with it, as do the fact documents claiming either.
+  * **L12. A deprecated relation is marked, and no emitter reads one past a frozen roster** `open`.
+    A meta relation states that a relation is deprecated, one row each, keyed to `meta_relation`,
+    with the relation that replaces it where one exists; a relation without a `meta_relation` row is
+    declared first. A gate scans `graphitron/src/main/java` for the store relations the emitters read
+    and fails on a deprecated one not on its roster, which only shrinks. Marked: the old ordering
+    family (`graphitron_occurrence_order`, `graphitron_order`, `_order_completion`, `_order_sort_key`,
+    `_column`, `_hop`), the field-grain producer family (`graphitron_producer`, `_routine`, `_write`,
+    `graphitron_fetcher`, `graphitron_result_pivot`), `graphql_poly_member`,
+    `sql_name_matched_key_column` and `graphitron_argument_reachable_input`. A relation an item still
+    has undecided is left to that item. This item makes a relation possible to delete; the item that
+    owns it deletes it.
+  * **L13. The emitters read the occurrence producer, not the field's** `blocked`, on L12.
+    `ConditionQuery`, `ProjectionQuery`, `RoutineWriteQuery`, `OutboxQuery` and `ConnectionsQuery`
+    move onto `graphitron_occurrence_producer` and its subtypes, and the roster shrinks with each.
+    `ServiceEmission`'s read of `graphitron_fetcher` wants every fetched field, readers included,
+    which no occurrence relation states yet; that is decided here.
   * Not tested by the spike, each owed by the node it lands in: tenant fan-out and handed-down
     connection keys, a `@condition` or a `@routine` as the first hop, composite, converter-bound and
     enum keys, nested loads, `BatchSizeLimit` splitting, cursors from the `LATERAL`'s columns, a
@@ -963,6 +1006,7 @@ day it is given.
 Recorded as each node lands.
 
 * _target lift_, _source lift_: the load's origin, `TARGET` or `SOURCE`.
+* _lookup_ for a re-read of a handed record or a payload's keys: a lift.
 
 ## Reviewer findings
 
