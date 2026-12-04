@@ -10871,9 +10871,15 @@ CREATE TABLE graphitron_occurrence_producer_lift (
   key_schema      VARCHAR   NOT NULL,
   key_table       VARCHAR   NOT NULL,
   key_constraint  VARCHAR,
+  origin          VARCHAR   NOT NULL,
+  start_target_type VARCHAR,
+  start_position  INT,
   PRIMARY KEY (graph_name, coordinate),
   -- What the accessor subtype references, so it hangs only under a lift read through a member.
   UNIQUE (graph_name, coordinate, read),
+  -- The hop the query starts at, a step of the producer's own path, so the start goes with it.
+  FOREIGN KEY (graph_name, coordinate, start_target_type, start_position)
+    REFERENCES graphitron_join_path_step (graph_name, coordinate, target_type, position) ON DELETE CASCADE,
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
   FOREIGN KEY (key_source_name, key_schema, key_table)
@@ -10882,7 +10888,11 @@ CREATE TABLE graphitron_occurrence_producer_lift (
   FOREIGN KEY (key_source_name, key_schema, key_table, key_constraint)
     REFERENCES sql_constraint (source_name, table_schema, table_name, constraint_name) ON DELETE CASCADE,
   CHECK (read IN ('COLUMNS', 'ACCESSOR')),
-  CHECK (arity IN ('ONE', 'MANY'))
+  CHECK (arity IN ('ONE', 'MANY')),
+  CHECK (origin IN ('SOURCE', 'TARGET')),
+  CHECK ((start_target_type IS NULL) = (start_position IS NULL)),
+  -- Only the first hop can start a query; every later one is reached by walking.
+  CHECK (start_position = 0)
 );
 COMMENT ON TABLE graphitron_occurrence_producer_lift IS 'How a child producer''s keys are filled from its source: one row per child producer that takes keys off its parent''s value, the key constraint whose values the source supplies, how they are read and how many per parent. For example FilmDetailsCarrier.language under a FilmRecord a service handed over is keyed on film''s primary key read off the record, and CreateFilmsPayload.films on film''s through the films() member.';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.graph_name IS 'the owning graph''s partition';
@@ -10893,6 +10903,9 @@ COMMENT ON COLUMN graphitron_occurrence_producer_lift.key_source_name IS 'the ca
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.key_schema IS 'the key constraint''s table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.key_table IS 'the table the key constraint is on, whose columns the batch is keyed on';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift.key_constraint IS 'the key constraint, its columns in key order in sql_constraint_column; NULL where the key table has no primary key, which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift.origin IS 'whose key the batch holds: TARGET, the target''s own, as where the source hands over the target''s records or holds the foreign key one hop references; or SOURCE, the source''s, as for a path of several hops, a hop carrying a condition, a list whose target''s foreign key references the source''s key, and a service''s call on its source''s key';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift.start_target_type IS 'the need whose first hop the query starts at, with start_position that hop''s step; NULL with it where the query starts at the key''s own table, and for a service, which starts no query';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift.start_position IS 'the position of the hop the query starts at, always the first: set where the producer has one need, whose path''s first hop carries no condition and joins on columns that are exactly the key''s on the key''s side, the arrival''s for TARGET and the departure''s for SOURCE, so the key table adds nothing; decided by the columns, never the constraint''s name, so a self-referencing hop is read the right way round';
 
 CREATE TABLE graphitron_occurrence_producer_lift_accessor (
   graph_name       VARCHAR   NOT NULL,
@@ -16519,7 +16532,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_producer_lift', 'graph-occurrence', 'graphitron',
    'How a child producer''s keys are filled from its source: one row per child producer that takes keys off its parent''s value, the key constraint whose values the source supplies, how they are read and how many per parent.',
    'For example FilmDetailsCarrier.language under a FilmRecord a service handed over is keyed on film''s primary key read off the record, and CreateFilmsPayload.films on film''s through the films() member.',
-   'Stated per occurrence rather than per declared field, since a field reached under two parents can be filled differently under each, and with a service''s key parameter in, so a selection''s batch key and a service''s parameter are read one way: the frame, a routine''s re-reads, the outbox and the key defects all read it. Written by occurrence-bindings once the depths have resolved every source. Where the query restarts is a separate fact, stated when a reader asks for it.'),
+   'Stated per occurrence rather than per declared field, since a field reached under two parents can be filled differently under each, and with a service''s key parameter in, so a selection''s batch key and a service''s parameter are read one way: the frame, a routine''s re-reads, the outbox and the key defects all read it. Written by occurrence-bindings once the depths have resolved every source. Whose key the batch holds, its origin, and the hop its query starts at are stated beside the key, since a reader of the load needs all three and they are decided from the same path.'),
   ('graphitron_occurrence_producer_lift_accessor', 'graph-occurrence', 'graphitron',
    'The member an ACCESSOR lift reads its keys through: one row per such lift.',
    'For example CreateFilmsPayload.films takes its film keys from the records CreateFilmsPayload.films() returns.',

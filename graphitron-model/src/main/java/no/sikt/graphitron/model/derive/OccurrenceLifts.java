@@ -49,7 +49,7 @@ public final class OccurrenceLifts {
         var l = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
         var liftKey = List.of(l.GRAPH_NAME, l.COORDINATE);
         var liftColumns = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ, l.ARITY, l.KEY_SOURCE_NAME, l.KEY_SCHEMA,
-            l.KEY_TABLE, l.KEY_CONSTRAINT);
+            l.KEY_TABLE, l.KEY_CONSTRAINT, l.ORIGIN, l.START_TARGET_TYPE, l.START_POSITION);
         var liftIdentity = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ);
         RuleText.fill(dsl, l, liftKey, liftColumns,
             "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_rule", graph);

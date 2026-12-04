@@ -12,6 +12,11 @@ type Film @table(name: "film") {
   languageSplit: Language @splitQuery @reference(path: [{key: "film_language_id_fkey"}])
   # two hops a source load, keyed on the film's primary key,
   actors: [Actor!]! @splitQuery @reference(path: [{table: "film_actor"}, {table: "actor"}])
+  # and the same two hops with a condition on the first, whose columns are still the film's key,
+  # walking from the film's table, since a condition can read it,
+  conditionedActors: [Actor!]! @splitQuery @reference(path: [{key: "film_actor_film_id_fkey", condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "filmToFilmActor"}}, {table: "actor"}])
   # A plain object under a film row, whose split field is read off the same selected row.
   details: FilmSplitDetails
   titleUppercase: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
@@ -45,6 +50,17 @@ type Customer @table(name: "customer") {
   address: Address @splitQuery @reference(path: [{key: "customer_address_id_fkey", condition: {
       className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
       method: "customerToAddress"}}])
+}
+# A self-referencing key, category to category: one hop forward to the parent is the target's key,
+# one hop back to the children the source's, and two hops forward to the grandparent walk from the
+# source's table, though the first hop's key is category's primary key on its arrival: its columns on
+# the source's side are the foreign key, not the key.
+type Category @table(name: "category") {
+  name: String
+  parent: Category @splitQuery @reference(path: [{key: "category_parent_category_id_fkey"}])
+  children: [Category!]! @splitQuery @reference(path: [{key: "category_parent_category_id_fkey"}])
+  grandparent: Category @splitQuery @reference(path: [{key: "category_parent_category_id_fkey"},
+      {key: "category_parent_category_id_fkey"}])
 }
 type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
 union AddressOccupant = Customer | Staff
@@ -144,6 +160,7 @@ type Query {
   namedCities: [NamedCity!]!
   languages: [Language!]!
   customers: [Customer!]!
+  categories: [Category!]!
   filmDetailsBatch(ids: [Int!]!): [FilmDetailsCarrier!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
   recentlyCreatedFilmsBatched: [CreateFilmsPayload!]!
@@ -177,35 +194,48 @@ type Mutation {
 # of a routine's result, and a service keyed on the table of the row or record its parent holds,
 # whether a record handed over or a row graphitron selected, whatever its own result is of
 # (Film.titleUppercase, Film.languageByService, Film.castMembers). A selection under a row graphitron
-# selected, under a table-bound type or a plain one nesting on its row, takes a target load on its one
-# hop's key where that hop has no condition, and a source load on the source's primary key otherwise.
+# selected, under a table-bound type or a plain one nesting on its row, is keyed on its one hop's key
+# where that hop has no condition, and on the source's primary key otherwise.
+# Its origin is whose key the batch holds: the target's where the records handed over are the
+# target's own (a member's, a re-fetch's, a routine's re-read) or the one hop's key is on its arrival,
+# else the source's, a service's call included. Its query starts at its one need's first hop where
+# that hop carries no condition and its columns on the key's side are exactly the key (Film.actors,
+# Language.films, Category.children), not where it carries one (Film.conditionedActors) or its columns
+# there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language), and not where the
+# producer has several needs (Query.referredFilm.referrer); else at the key's own table. A routine's
+# re-read starts at its hop from the routine's result into rental, whose arrival columns are rental's
+# key (Mutation.rentFilmPayload.rental), which is rental all the same.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: """
-  coordinate,                                   read,     arity, key_table, key_constraint
-  Query.filmDetailsBatch.language,              COLUMNS,  ONE,   film,      film_pkey
-  Query.recentlyCreatedFilmsBatched.films,      ACCESSOR, MANY,  film,      film_pkey
-  Query.nestedRecentlyCreatedFilms.films,       ACCESSOR, MANY,  film,      film_pkey
-  Query.serviceFilmById.film,                   COLUMNS,  ONE,   film,      film_pkey
-  Query.serviceFilmById.census,                 COLUMNS,  ONE,   film,      film_pkey
-  Query.filmKeySummaries.keyCensus,             ACCESSOR, ONE,   film,      film_pkey
-  Query.filmKeySummaries.languages,             ACCESSOR, ONE,   film,      film_pkey
-  Query.occupantsBatch.occupants,               ACCESSOR, MANY,  address,   address_pkey
-  Query.schemaAEvents.events,                   ACCESSOR, MANY,  event,     event_pkey
-  Query.referredFilm.referrer,                  COLUMNS,  ONE,   film,      film_pkey
-  Query.referredFilm.referrers,                 COLUMNS,  ONE,   film,      film_pkey
-  Query.handedReferredFilm.film,                ACCESSOR, ONE,   film,      film_pkey
-  Query.filmBox.details.language,               COLUMNS,  ONE,   film,      film_pkey
-  Film.titleUppercase,                          COLUMNS,  ONE,   film,      film_pkey
-  Film.languageByService,                       COLUMNS,  ONE,   film,      film_pkey
-  Film.castMembers,                             COLUMNS,  ONE,   film,      film_pkey
-  FilmNode.languageByService,                   COLUMNS,  ONE,   film,      film_pkey
-  FilmNode.castMembers,                         COLUMNS,  ONE,   film,      film_pkey
-  NamedCity.names.lowercase,                    COLUMNS,  ONE,   city,      city_pkey
-  Mutation.rentFilmPayload.rental,              COLUMNS,  ONE,   rental,    rental_pkey
-  Film.languageSplit,                           COLUMNS,  ONE,   language,  language_pkey
-  Film.actors,                                  COLUMNS,  ONE,   film,      film_pkey
-  Film.details.language,                        COLUMNS,  ONE,   language,  language_pkey
-  Language.films,                               COLUMNS,  ONE,   language,  language_pkey
-  Customer.address,                             COLUMNS,  ONE,   customer,  customer_pkey
+  coordinate,                              read,     arity, key_table, key_constraint, origin, start_target_type, start_position
+  Query.filmDetailsBatch.language,         COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Query.recentlyCreatedFilmsBatched.films, ACCESSOR, MANY,  film,      film_pkey,      TARGET, ,
+  Query.nestedRecentlyCreatedFilms.films,  ACCESSOR, MANY,  film,      film_pkey,      TARGET, ,
+  Query.serviceFilmById.film,              COLUMNS,  ONE,   film,      film_pkey,      TARGET, ,
+  Query.serviceFilmById.census,            COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Query.filmKeySummaries.keyCensus,        ACCESSOR, ONE,   film,      film_pkey,      SOURCE, ,
+  Query.filmKeySummaries.languages,        ACCESSOR, ONE,   film,      film_pkey,      SOURCE, ,
+  Query.occupantsBatch.occupants,          ACCESSOR, MANY,  address,   address_pkey,   SOURCE, ,
+  Query.schemaAEvents.events,              ACCESSOR, MANY,  event,     event_pkey,     TARGET, ,
+  Query.referredFilm.referrer,             COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Query.referredFilm.referrers,            COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Query.handedReferredFilm.film,           ACCESSOR, ONE,   film,      film_pkey,      SOURCE, ,
+  Query.filmBox.details.language,          COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Film.titleUppercase,                     COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Film.languageByService,                  COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Film.castMembers,                        COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  FilmNode.languageByService,              COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  FilmNode.castMembers,                    COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  NamedCity.names.lowercase,               COLUMNS,  ONE,   city,      city_pkey,      SOURCE, ,
+  Mutation.rentFilmPayload.rental,         COLUMNS,  ONE,   rental,    rental_pkey,    TARGET, Rental,            0
+  Film.languageSplit,                      COLUMNS,  ONE,   language,  language_pkey,  TARGET, Language,          0
+  Film.actors,                             COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Actor,             0
+  Film.conditionedActors,                  COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Film.details.language,                   COLUMNS,  ONE,   language,  language_pkey,  TARGET, Language,          0
+  Language.films,                          COLUMNS,  ONE,   language,  language_pkey,  SOURCE, Film,              0
+  Customer.address,                        COLUMNS,  ONE,   customer,  customer_pkey,  SOURCE, ,
+  Category.parent,                         COLUMNS,  ONE,   category,  category_pkey,  TARGET, Category,          0
+  Category.children,                       COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,          0
+  Category.grandparent,                    COLUMNS,  ONE,   category,  category_pkey,  SOURCE, ,
   """)
 
 # The key each column step's columns are exactly: the arrival's where they are a key there, as film
