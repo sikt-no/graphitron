@@ -85,11 +85,20 @@ public final class TypeBackings {
             noCondition(), "graphitron", "type-backings", "graphitron_payload_type_rule", graphName);
     }
 
-    /** Stages the graph's payload data fields. */
+    /**
+     * Stages the graph's payload data fields in two statements, each pruning its own kinds: the
+     * RECORDS fields first, then the OBJECT and NODE_ID ones, whose rule reads the RECORDS rows just
+     * merged, a field the re-read takes being RECORDS and no passthrough candidate. A field whose kind
+     * moved to RECORDS is updated by the first merge, and one that moved off it is pruned by the first
+     * and inserted by the second.
+     */
     private static void dataFields(DSLContext dsl, String graphName) {
         var target = GRAPHITRON_PAYLOAD_DATA_FIELD;
-        RuleText.stage(dsl, target, List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME),
-            List.of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME, target.KIND),
-            noCondition(), "graphitron", "type-backings", "graphitron_payload_data_field_rule", graphName);
+        var key = List.<Field<?>>of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME);
+        var columns = List.<Field<?>>of(target.GRAPH_NAME, target.TYPE_NAME, target.FIELD_NAME, target.KIND);
+        RuleText.stage(dsl, target, key, columns, target.KIND.eq("RECORDS"), "graphitron", "type-backings",
+            "graphitron_payload_data_field_records_rule", graphName);
+        RuleText.stage(dsl, target, key, columns, target.KIND.ne("RECORDS"), "graphitron", "type-backings",
+            "graphitron_payload_data_field_rule", graphName);
     }
 }
