@@ -590,9 +590,10 @@ consider an sql query a private thing and each emitter should have its own").
   * Not stored as a new kind or relation: the load and the lift are the source's existing basis,
     `SELECTED` or `HANDED`, on `graphitron_occurrence_producer_lift`, which gains what it lacks.
   * Origin is whose key the batch holds, and the load and the lift each have their own. A service
-    load's origin is given by the type of its keys argument, which it must match. A service returning
-    the target's records, directly or in a slot named for the field, gives a target-origin lift; one
-    returning another table's records gives a source-origin lift (Alf, 2026-12-04).
+    load has source origin: its batch holds the parent's keys, even where the service's source and
+    target are one table. A service returning the target's records, directly or in a slot named for
+    the field, gives a target-origin lift; one returning another table's records gives a
+    source-origin lift.
   * **L0. The load and the lift are named as ruled** `done` (`28b15e4106`). A `docs` commit to
     `code-generation-triggers.adoc` § Producer and the store's DDL and rule comments; target and
     source lift go to "Retired vocabulary" below.
