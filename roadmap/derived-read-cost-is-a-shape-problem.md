@@ -1616,6 +1616,13 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       same row's `*_ref`, and `federation_link_entry.version`, `order_entry.fields_written` and the
       vouched-for and accept key entries' `nested` restate the link's url, an applied argument row
       and the parsed segment count.
+    * **A binding's table is stated once, on its supertype** `open`. `graphitron_occurrence_binding_table`,
+      `_column` and `_node_id` each carry the bound table, so a reader wanting a binding's table
+      unions the three; the condition filter rule still does, in a derived table.
+    * **Which tenant slots count toward "a node id of several types" is decided once** `open`. The
+      connection rule counts the slots that decide a route and the route defect rule every tenant
+      slot, filtering ones included, and the defect rule also restates the connection rule's root
+      producers; one stored slot fact needs the reading settled first.
     * **A line-adding edit leaves the decode of the lines above it** `open`. An entry is keyed by its
       written position, so such an edit rewrites about half a document's decode, 1,505 of 3,061
       rows on sakila's schema.
