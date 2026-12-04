@@ -640,6 +640,11 @@ consider an sql query a private thing and each emitter should have its own").
     the producer lift rule's one-hop key `t`, under a row graphitron selected, which for this step
     finds nothing and falls through to the source's primary key: the same key and origin today, by
     the fallback rather than by the step's own fact.
+  * **`@asConnection` on a field under a handed result is refused** `done` (`ade0f19580`). A child
+    connection whose rows are lifted off a result graphitron was handed, a service's, a write's or a
+    routine's, has no query graphitron owns to page; it is refused as
+    `CONNECTION_UNDER_HANDED_RESULT`, the case being `Occupants.addresses` in
+    `facts/defects/connection-under-handed-result.graphqls` and `facts/undecided/type-backing.graphqls`.
   * **A root single lookup on a non-unique key is refused** `open`. The ruling below the root
     (`code-generation-triggers.adoc`) is extended to roots on trial, to see which of our schemas it
     hits before it ships (Alf, 2026-12-04).
