@@ -1,32 +1,7 @@
 -- A @condition is a call per table its occurrence binds: the table an argument's column, a node id's
--- key or a field's rows sit in, so the overload whose table parameter takes that table is the one
--- called, and one declaration per participant of a multitable field keeps its own typed columns.
-WITH bound_table (graph_name, coordinate, bound, source_name, schema_name, table_name) AS (
-  -- Each table an occurrence binds, whichever binding names it.
-  SELECT graph_name, coordinate, bound, table_source_name, table_schema, table_name
-    FROM graphitron_occurrence_binding_table
-  UNION
-  SELECT graph_name, coordinate, bound, table_source_name, table_schema, table_name
-    FROM graphitron_occurrence_column
-  UNION
-  -- A node id's call is applied to the node's table where a join path from the rows it is read
-  -- under lands there, and otherwise to those rows' own table, the id's key handed to it: the
-  -- table its overload takes is that one.
-  SELECT n.graph_name, n.coordinate, n.bound, COALESCE(r.table_source_name, n.table_source_name),
-         COALESCE(r.table_schema, n.table_schema), COALESCE(r.table_name, n.table_name)
-    FROM graphitron_occurrence_node_id n
-    LEFT JOIN graphitron_occurrence_row_input r
-      ON r.graph_name = n.graph_name AND r.coordinate = n.coordinate
-     AND NOT EXISTS (SELECT 1 FROM graphitron_path_need_table pn
-                       JOIN graphitron_join_path jp
-                         ON jp.graph_name = pn.graph_name AND jp.coordinate = pn.coordinate
-                        AND jp.target_type = pn.target_type
-                      WHERE pn.graph_name = n.graph_name AND pn.coordinate = n.coordinate
-                        AND pn.start_source_name = r.table_source_name AND pn.start_schema = r.table_schema
-                        AND pn.start_table = r.table_name
-                        AND jp.target_source_name = n.table_source_name AND jp.target_schema = n.table_schema
-                        AND jp.target_table = n.table_name)
-)
+-- key or a field's rows sit in, so the overload whose table parameter takes the table the call is
+-- applied to, as graphitron_occurrence_applied_table states it, is the one called, and one
+-- declaration per participant of a multitable field keeps its own typed columns.
 -- The overloads taking the table by its own class where any does, else those taking any table. An
 -- overload is offered for each table an occurrence binds where the class and method a @condition's
 -- condition: names, by the application it is written in, has a table parameter taking the bound
@@ -46,7 +21,7 @@ SELECT f.graph_name,
                cm.class_name AS method_class_name, cm.method_name, cm.descriptor AS method_descriptor,
                app.coordinate AS application_coordinate, app.ordinal AS application_ordinal,
                MAX(CASE WHEN pt.fit = 'CLASS' THEN 1 ELSE 0 END) AS exact
-          FROM bound_table b
+          FROM graphitron_occurrence_applied_table b
           JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
           JOIN graphql_directive_application app
             ON app.graph_name = o.graph_name AND app.coordinate = o.element_coordinate
@@ -68,8 +43,9 @@ SELECT f.graph_name,
             ON pt.graph_name = ?1 AND pt.fit <> 'RECORD'
            AND pt.source_name = cm.source_name AND pt.class_name = cm.class_name
            AND pt.method_name = cm.method_name AND pt.descriptor = cm.descriptor
-           AND pt.table_source_name = b.source_name AND pt.table_schema = b.schema_name
-           AND pt.table_name = b.table_name
+           AND pt.table_source_name = b.applied_source_name AND pt.table_schema = b.applied_schema
+           AND pt.table_name = b.applied_table
+         WHERE b.graph_name = ?1
          GROUP BY b.graph_name, b.coordinate, b.bound, cm.source_name, cm.class_name, cm.method_name,
                   cm.descriptor, app.coordinate, app.ordinal) f
  WHERE f.graph_name = ?1 AND (NOT EXISTS (
@@ -78,7 +54,7 @@ SELECT f.graph_name,
                      cm.class_name AS method_class_name, cm.method_name, cm.descriptor AS method_descriptor,
                      app.coordinate AS application_coordinate, app.ordinal AS application_ordinal,
                      MAX(CASE WHEN pt.fit = 'CLASS' THEN 1 ELSE 0 END) AS exact
-                FROM bound_table b
+                FROM graphitron_occurrence_applied_table b
                 JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
                 JOIN graphql_directive_application app
                   ON app.graph_name = o.graph_name AND app.coordinate = o.element_coordinate
@@ -100,8 +76,9 @@ SELECT f.graph_name,
                   ON pt.graph_name = ?1 AND pt.fit <> 'RECORD'
                  AND pt.source_name = cm.source_name AND pt.class_name = cm.class_name
                  AND pt.method_name = cm.method_name AND pt.descriptor = cm.descriptor
-                 AND pt.table_source_name = b.source_name AND pt.table_schema = b.schema_name
-                 AND pt.table_name = b.table_name
+                 AND pt.table_source_name = b.applied_source_name AND pt.table_schema = b.applied_schema
+                 AND pt.table_name = b.applied_table
+               WHERE b.graph_name = ?1
                GROUP BY b.graph_name, b.coordinate, b.bound, cm.source_name, cm.class_name, cm.method_name,
                         cm.descriptor, app.coordinate, app.ordinal) g
           WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate

@@ -11528,6 +11528,30 @@ COMMENT ON COLUMN graphitron_occurrence_binding_table.table_source_name IS 'the 
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_binding_table.table_name IS 'the table';
 
+CREATE TABLE graphitron_occurrence_applied_table (
+  graph_name          VARCHAR   NOT NULL,
+  coordinate          VARCHAR   NOT NULL,
+  bound               VARCHAR   NOT NULL,
+  applied_source_name VARCHAR   NOT NULL,
+  applied_schema      VARCHAR   NOT NULL,
+  applied_table       VARCHAR   NOT NULL,
+  -- A node id read under the rows of several tables, no path from any of them reaching the node's
+  -- table, is applied to each of them, so the applied table completes the key.
+  PRIMARY KEY (graph_name, coordinate, bound, applied_source_name, applied_schema, applied_table),
+  -- The binding it is applied for, a table, column or node id binding by its rule.
+  FOREIGN KEY (graph_name, coordinate, bound)
+    REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound) ON DELETE CASCADE,
+  FOREIGN KEY (applied_source_name, applied_schema, applied_table)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_applied_table IS 'One table binding of an occurrence, and one table a call made at it is applied to. For example Query.filmsWithActors(filter.actors:) binds public.actor, a node id no join path from film reaches, so a call made at it is applied to public.film, and a table or column binding is applied to its own table.';
+COMMENT ON COLUMN graphitron_occurrence_applied_table.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_applied_table.coordinate IS 'the occurrence binding the table';
+COMMENT ON COLUMN graphitron_occurrence_applied_table.bound IS 'the table bound, spelled schema.table as the binding spells it; the table itself is the binding subtype''s';
+COMMENT ON COLUMN graphitron_occurrence_applied_table.applied_source_name IS 'the catalog entry of the table a call is applied to, with the schema and the name a sql_table key: the bound table, or for a node id no join path from the rows it is read under reaches, those rows'' own table';
+COMMENT ON COLUMN graphitron_occurrence_applied_table.applied_schema IS 'the applied table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_applied_table.applied_table IS 'the applied table, completing the key';
+
 CREATE TABLE graphitron_occurrence_read_scope (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -14226,6 +14250,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_foreign_node_id_column'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id_type'),
   ('occurrence-bindings', 'graphitron_occurrence_binding_table'),
+  ('occurrence-bindings', 'graphitron_occurrence_applied_table'),
   ('occurrence-bindings', 'graphitron_occurrence_read_scope'),
   ('occurrence-bindings', 'graphitron_occurrence_row_input'),
   ('occurrence-bindings', 'graphitron_occurrence_filter_term'),
@@ -15233,6 +15258,9 @@ INSERT INTO meta_grain VALUES
   ('graph-occurrence-binding',
    'one place one occurrence binds, in one graph',
    'graph_name, coordinate, bound', 'sdl'),
+  ('occurrence-applied-table',
+   'one table one occurrence binds, and one table a call made at it is applied to, in one graph',
+   'graph_name, coordinate, bound, applied_source_name, applied_schema, applied_table', 'sdl'),
   ('occurrence-filter-term',
    'one argument or input-field occurrence one field occurrence''s filter compares, at one table its rows are on, in one graph',
    'graph_name, coordinate, table_source_name, table_schema, table_name', 'sdl'),
@@ -16565,6 +16593,10 @@ INSERT INTO meta_relation VALUES
    'A @condition applied to one table its occurrence binds: one row per occurrence carrying a @condition and table it binds whose call pinned a method.',
    'For example Query.occupantsTyped(firstName:) on customer and staff is two rows, each calling the occupantTypedNamePrefix overload taking that table.',
    'A call subtype keyed into the binding rather than a view re-deriving the table, so a condition goes when the table it was applied to does; the overload is the one whose table parameter takes the bound table, its own class over any table. Written by occurrence-bindings after the bindings, with its candidates, call, method and fills.'),
+  ('graphitron_occurrence_applied_table', 'occurrence-applied-table', 'graphitron',
+   'One table binding of an occurrence, and one table a call made at it is applied to.',
+   'For example Query.filmsWithActors(filter.actors:) binds public.actor, a node id no join path from film reaches, so a call made at it is applied to public.film, and a table or column binding is applied to its own table.',
+   'Where a @condition is applied, stated once: the candidate overloads pick the one whose table parameter takes this table, and the filter conditions place a node id''s call on the rows'' own table where no path reaches the node''s, two readers that each spelled the same resolution before it was stored. Keyed into the binding, so it goes when the binding does. Written by occurrence-bindings after the table bindings and the row inputs, before the condition candidates.'),
   ('graphitron_occurrence_binding_table', 'graph-occurrence-binding', 'graphitron',
    'The table an occurrence''s rows or value land on: one row per TABLE binding.',
    'For example Query.films binds public.film, its rows, and Query.films(filter:), an input object whose fields filter film, binds public.film where its need lands.',

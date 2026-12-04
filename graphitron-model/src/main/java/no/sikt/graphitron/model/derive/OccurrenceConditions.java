@@ -5,11 +5,14 @@ import org.jooq.DSLContext;
 
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_APPLIED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * Writes the {@code @condition} calls the occurrences make, one per table each binds: the candidate
+ * Writes the {@code @condition} calls the occurrences make, one per table each binds: first
+ * {@code graphitron_occurrence_applied_table}, the table a call made at each table binding is applied
+ * to, which the candidates and {@link OccurrenceFilterConditions} both read; then the candidate
  * overloads into {@code graphitron_occurrence_call_candidate}, the call and the method it pins,
  * {@code graphitron_occurrence_condition} and the call's fills, each from the stage's rule file of
  * its name, each staged. The call and its method are written from the files the expressions share,
@@ -33,6 +36,13 @@ public final class OccurrenceConditions {
 
     /** States the {@code @condition} calls and what fills them. */
     public static void write(DSLContext dsl, String graph) {
+        // The table each call is applied to, once the bindings and the row inputs hold this reading's
+        // rows alone.
+        var a = GRAPHITRON_OCCURRENCE_APPLIED_TABLE;
+        RuleText.stage(dsl, a,
+            List.of(a.GRAPH_NAME, a.COORDINATE, a.BOUND, a.APPLIED_SOURCE_NAME, a.APPLIED_SCHEMA, a.APPLIED_TABLE),
+            List.of(a.GRAPH_NAME, a.COORDINATE, a.BOUND, a.APPLIED_SOURCE_NAME, a.APPLIED_SCHEMA, a.APPLIED_TABLE),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_applied_table_rule", graph);
         // A candidate this reading no longer states goes before the pin reads them.
         OccurrenceProducers.candidates(dsl, graph, CONDITION, STAGE,
             "graphitron_occurrence_condition_candidate_rule");
