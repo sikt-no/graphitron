@@ -566,23 +566,70 @@ consider an sql query a private thing and each emitter should have its own").
   pinned (`DmlReprojectionExecutionTest`), and a delete reads nothing back: it answers the ids its
   `RETURNING` gives, and a re-read of a deleted row is `REREAD_OF_DELETED_ROWS` (`mutation.adoc`).
   Left: an execution test pins the delete's returned ids and the service re-read.
-* **A child producer's Load is read from the store** `open`. Every field has a Fetcher; a child
-  producer's Fetcher calls a Load, the DataLoader batching its parent rows, and after it a Service
-  call, which matches the batch to the service's argument beside the other mapped arguments, or a
-  Query, which takes the batch as a derived table in its first `FROM` position and is otherwise a
-  query as a root's is. A root's DataLoader, where one is used, is not a Load (Alf, 2026-12-03). The
-  batch's key and its rows are generated from the store's statement of the Load, not from the leaf's
-  `KeyLift`, which goes.
-* **Lift is called Load** `open`. The DataLoader pattern is what runs, so the store and the pages
-  say so (Alf, 2026-12-03): `graphitron_occurrence_producer_lift` and its kin,
-  `code-generation-triggers.adoc`'s source and target lifts, and `LiftEmitter`, `PolymorphicLiftQuery`
-  and their callers are renamed.
-* **A Query's first `FROM` is a table, a routine, or a Load's batch** `blocked`, on "A child
-  producer's Load is read from the store". One render helper builds the batch's derived table, its
-  index, keys and join, folding `RootReadEmitter.lookupRows`, `LiftEmitter.sourceTable` and
-  `QueryNodeEmitter`'s copy; each family's own query supplies the values, so `RootQuery` gains
-  nothing. A child's body groups its rows per parent, one, a list, or a page with its count, the
-  order methods and `Ordered.Page` ordering inside each parent's rows.
+* **A batched child read is one load over a keyed derived table, emitted from the store** `open`.
+  Every field has a fetcher. A child producer's fetcher calls `DataLoader.load` with its source key,
+  and the generated loader holds the batch and the field's arguments; it either starts a query
+  whose first `FROM` is the batch as a derived table `VALUES (idx, key...)`, or calls the service and,
+  for a table-bound target, lifts. The same keyed derived table serves the load, the lift after a
+  service or a write, and a lookup; `idx` orders the answer and maps each row back to its key, one or
+  many rows per key (Alf, 2026-12-03). A root's DataLoader, where one is used, is not a load. The
+  spike (`spike/load-shape`, `ab8a8b6213`) and the architect's review (2026-12-04) shaped the nodes
+  below; the rulings:
+  * The batch is the _load_; _lift_ means only the re-read after a service or a write. Source and
+    target lift become the load's origin (Alf, 2026-12-03), and `code-generation-triggers.adoc`
+    changes to say so (Alf, 2026-12-04).
+  * A per-parent page is cut by `LATERAL`, ordered outside by a `row_number()` ordinal the order
+    method's own sort fields compute inside, so the method stays the one place keys are spelled
+    (Alf, 2026-12-04). An unpaged list is a plain join. The count is its own query.
+  * A polymorphic child is one load: a narrow `UNION ALL` over the participants, each participant's
+    projection joined to it (Alf, 2026-12-03).
+  * `@pivot`'s projection is a SelectField; under `@splitQuery` it is a load whose projection is that
+    SelectField (Alf, 2026-12-04).
+  * `LOOKUP` stays a producer kind, keeping its semantics, and is rendered through the same keyed
+    derived table (Alf, 2026-12-04).
+  * Not stored as a new kind or relation: the load and the lift are the source's existing basis,
+    `SELECTED` or `HANDED`, on `graphitron_occurrence_producer_lift`, which gains what it lacks.
+  * **L0. The load and the lift are named as ruled** `open`. A `docs` commit to
+    `code-generation-triggers.adoc` § Producer and the store's DDL and rule comments; target and
+    source lift go to "Retired vocabulary" below.
+  * **L1. The load's origin and its first `FROM` are stated** `open`.
+    `graphitron_occurrence_producer_lift` gains `origin` (`SOURCE`, `TARGET`), which its rule
+    computes today and drops, and the hop the query starts at: the first hop where the key equals its
+    columns and it carries no condition, else the source's table. Origin stays apart from how the key
+    is read (`read`) and how many keys a parent holds (`arity`). A fact document claims a first hop, a
+    conditioned first hop and a self-referencing key, and the page's rule changes with it.
+  * **L2. One keyed derived table renders every store-side batch** `open`. A plain-value helper, the
+    spike's `KeyedValues`, builds the derived table for `RootReadEmitter`'s lookup, `QueryNodeEmitter`
+    and `LiftEmitter`; `LiftEmitter`'s `FOUND` marker and parent column go. Its index column takes
+    the declared `__idx__` alias, and it builds rows without an unchecked generic array cast.
+  * **L3. A batched list or single child is loaded from the store** `blocked`, on L1, L2 and "The
+    root query fetchers are emitted from the store". It calls whichever `$project` unit the flip
+    chose (Alf, 2026-11-25). A loader is named by the response path, and by the tenant where the
+    connection is routed; the arguments are held by the loader, not used to name it, so two aliases
+    with equal arguments and different selections do not share a projection. Whether a field read off
+    its parent under one occurrence and loaded under another dispatches or is refused is decided
+    here.
+  * **L4. A child connection page is a `LATERAL` load** `blocked`, on L3 and "A connection page
+    calls its order's method". It reads the ordering relations S1 wrote, never
+    `graphitron_occurrence_order`, which S4 deletes, and its per-parent order is asserted on its own,
+    not against the walk's windowed page, which has no outer order and is not fixed.
+  * **L5. A polymorphic child is one load** `blocked`, on L3 and the participant decision in "The
+    projection units are rendered from the store". `PolymorphicLiftQuery`'s per-participant
+    statements go. The spike's one statement scans each participant table whole; a `LEFT JOIN
+    LATERAL` per participant is measured at scale first.
+  * **L6. The lift after a service or a write reads through the keyed derived table** `blocked`, on
+    L2 and "A DML write's fetcher is emitted from the store". An `UPDATE` or `DELETE` returns `idx`
+    from the input's derived table. An `INSERT` cannot through `RETURNING`; `MERGE ... RETURNING`
+    names the source's `idx` from PostgreSQL 17, and is tested there before this node is shaped
+    (Alf, 2026-12-04). Two input elements naming one row in an `UPDATE` are refused at the fetcher,
+    since the statement applies one of them silently (Alf, 2026-12-04).
+  * **A root single lookup on a non-unique key is refused** `open`. The ruling below the root
+    (`code-generation-triggers.adoc`) is extended to roots on trial, to see which of our schemas it
+    hits before it ships (Alf, 2026-12-04).
+  * Not tested by the spike, each owed by the node it lands in: tenant fan-out and handed-down
+    connection keys, a `@condition` or a `@routine` as the first hop, composite, converter-bound and
+    enum keys, nested loads, `BatchSizeLimit` splitting, cursors from the `LATERAL`'s columns, a
+    per-parent `totalCount`, and multi-table polymorphic paging.
 
 ### `generate` renders from the store and the emitted schema `open`
 
@@ -720,9 +767,8 @@ the store is not, each emitter's query being its own.
   `ProjectionUnitRenderer` folded into the families that use them. One node per family, in this
   order; each states its fields' wiring and retires its `case` arms in `TypeFetcherGenerator`:
   * **A service field's fetcher is emitted from the store** `open`. `ServiceEmission`, `CallQuery`,
-    `CallEmitter`, `FillEmitter` and `LiftEmitter` exist; the walk's service arms go. Its Fetcher calls
-    its Load and a Service call; whether the read after the call is a Query from the rows it returns
-    is open for Alf.
+    `CallEmitter`, `FillEmitter` and `LiftEmitter` exist; the walk's service arms go. Its fetcher calls
+    the loader, which calls the service and lifts a table-bound result through L6.
   * **A routine write's fetcher is emitted from the store** `blocked`, on "Routine writes read only the
     store". `RoutineWriteQuery` and `RoutineWriteEmitter` exist.
   * **A projected child field's fetcher is emitted from the store** `blocked`, on "The projection units
@@ -731,12 +777,13 @@ the store is not, each emitter's query being its own.
     (`graphitron_occurrence_producer_write`) and has no DML emitter; it releases "A write payload's
     union carrier generates" and "A multi-row write returning a list emits a list".
   * **A polymorphic field's fetcher is emitted from the store** `open`. `DiscriminatedQuery` and
-    `PolymorphicLiftQuery` exist.
+    `PolymorphicLiftQuery` exist; a polymorphic child is L5.
   * **The errors field's fetcher is emitted from the store** `open`. `ErrorChannelRelation` states
     the channels.
-  * **A pivot's fetcher is emitted from the store** `open`. No store piece exists under `emit` yet.
+  * **A pivot's fetcher is emitted from the store** `open`. No store piece exists under `emit` yet;
+    the pivot is a SelectField, inline in its parent's query, or behind an L3 load under `@splitQuery`.
   * **A batched child's fetcher is emitted from the store, on its stated connection** `blocked`,
-    on "The root query fetchers are emitted from the store" and "A Query's first `FROM` is a table, a routine, or a Load's batch". Its Fetcher calls its Load and a Query, single and list first, retiring most of `BatchedRowsFragments`; a child connection adds the per-parent page and count.
+    on L3 and L4, which render it; this node retires most of `BatchedRowsFragments` once they land.
     It does not wait for the projection units: its `$project` stays the walk's until that tier flips, as
     the store-emitted roots' does (Alf, 2026-11-25). A child `@routine` arrives as the first step of the
     split's join path, never as a `ROUTINE` producer: a split child routine is a `SELECT` producer
