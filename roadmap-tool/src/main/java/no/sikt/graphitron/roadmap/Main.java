@@ -145,6 +145,11 @@ public final class Main {
             if (rc != 0) System.exit(rc);
             return;
         }
+        if ("check-dated-attributions".equals(mode)) {
+            int rc = DatedAttributionCheck.run(sliceArgs(args, 1));
+            if (rc != 0) System.exit(rc);
+            return;
+        }
         if ("report-inline-multiplicity".equals(mode)) {
             int rc = InlineMultiplicityCheck.run(sliceArgs(args, 1));
             if (rc != 0) System.exit(rc);
@@ -213,6 +218,7 @@ public final class Main {
         System.err.println("  check-heap-pins <repo-root>");
         System.err.println("  check-native-load-isolation <repo-root>");
         System.err.println("  check-transient-citations <repo-root>");
+        System.err.println("  check-dated-attributions <repo-root> [--print-counts]");
         System.err.println("  check-module-enumeration <repo-root>");
         System.err.println("  check-roadmap-consumers <repo-root>");
         System.err.println("  render-schema-reference <output-dir>");

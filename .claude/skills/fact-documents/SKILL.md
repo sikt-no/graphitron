@@ -20,7 +20,7 @@ nobody saw its twin.
 
 A batch is a handful of test classes in one module, chosen so their capture sites can be read in one
 sitting. Each stage below is a different agent, briefed per the `delegate-to-subagents` skill: a
-self-contained brief, `file:line` evidence back, never file dumps. The session holds every ruling.
+self-contained brief, `file:line` evidence back, never file dumps. The session holds every ruling and takes any capture to Alf or Filip for sign-off.
 
 ### 1. Cluster (one agent, read-only)
 

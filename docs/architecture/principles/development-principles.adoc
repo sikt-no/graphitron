@@ -291,16 +291,17 @@ exemplar.
 
 Every prose claim about code takes one of three honest forms: anchored on a checked reference
 (a `{@link}` the reference gate verifies), pinned by a named live test or type, or written at
-intent altitude ; the why and the shape ; so it survives mechanical refactors. Orientation
-javadoc is the blessed intent-altitude case: a class-level on-ramp (scope, entry points, model
-output, doc pointer; `GraphitronSchemaBuilder`'s top comment is the exemplar) orients without
-narrating mechanics. The smell is narrow: line-by-line narration of a body, or prose
-paraphrasing a mechanism ; a hand-maintained caller census ; true when written, silently
-falsified as the code moves. Prefer deletion over rewrite.
+intent altitude, the why and the shape, so it survives refactors. Orientation javadoc
+is the blessed intent-altitude case: a class-level on-ramp that orients without narrating
+mechanics (`GraphitronSchemaBuilder`'s top comment). The smell: a body narrated line by line, or
+a hand-kept caller census, silently falsified as the code moves. Prefer deletion over rewrite.
 
-*Enforced by:* the reviewer gates (Spec to Ready, In Review to Done); doc-coverage meta-tests
-where the surface is closed (`SealedHierarchyDocCoverageTest` and its siblings);
-`RetiredVocabularyGuardTest` for prose naming retired vocabulary.
+A page states what is true in its Diátaxis kind's voice, never who decided it or when. A rule
+reaches a page only as a decision Alf or Filip signs off, and the commit capturing it is its
+record (`roadmap/workflow.adoc`).
+
+*Enforced by:* the reviewer gates; `SealedHierarchyDocCoverageTest` and siblings;
+`RetiredVocabularyGuardTest`; the roadmap tool's `check-dated-attributions`.
 
 == Generated code is a consumer artifact
 

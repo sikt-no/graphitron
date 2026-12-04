@@ -158,6 +158,19 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <!-- Fail the build when a page, the DDL, a source comment or an instruction
+                             document says who decided something and when. A page states what is
+                             true in its own voice; the record of a ruling is the commit that captured
+                             it. Each file's count is held under a ceiling that only falls as its page
+                             is gardened. Habitats and rationale: DatedAttributionCheck. -->
+                        <id>check-dated-attributions</id>
+                        <phase>verify</phase>
+                        <goals><goal>java</goal></goals>
+                        <configuration>
+                            <commandlineArgs>check-dated-attributions ${project.basedir}/..</commandlineArgs>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <!-- Report how many relation instantiations one read of each derived view
                              expands to, computed from the DDL alone. H2 inlines a view wherever it
                              is named and eliminates no common subexpression, so the cost of a

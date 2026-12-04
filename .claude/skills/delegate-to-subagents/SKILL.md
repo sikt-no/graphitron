@@ -43,7 +43,9 @@ copy them**: copies go stale, and stale copies are how the slips below happened.
 - Any project rule the change can trip, named by where it lives: the testing rules in
   `docs/architecture/principles/development-principles.adoc`, the modeling discipline, the open
   roadmap item's gates and in-flight register.
-- The user's rulings for this task, **quoted as binding**.
+- The user's rulings for this task, **quoted as binding**. The agent writes no ruling into `docs/` or a
+  comment: it hands back a proposed capture (page, section, passages touched or contradicted) for the
+  session to take to Alf or Filip.
 - The verdict list, and what must not be touched, with the reason.
 - "Never make a test pass by copying the actual output without understanding the difference."
 - "Negative-test every new assertion: break it, confirm the failure, restore."
