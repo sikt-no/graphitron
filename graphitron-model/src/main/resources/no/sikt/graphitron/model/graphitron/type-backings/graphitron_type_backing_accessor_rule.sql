@@ -4,89 +4,104 @@
 -- nothing new, so the closure from the producers' classes is the stored relation itself. A step is
 -- taken from a PRODUCER or ACCESSOR row, never a table binding; a pair a producer grounds stays its
 -- producer's, and an ACCESSOR row already held at the depth above or nearer is not stated again.
-WITH -- Where reading a field off a class lands: the member the field names, its own name unless @field
--- overrides it, read off the class for an output type and written into it for an input object, and
--- the class that member delivers. A field a producer directive supplies is not read off its parent,
--- so it is no edge, and only object and input object types are landed on.
-hop (graph_name, type_name, from_class, to_type, to_class) AS (
-  SELECT f.graph_name, f.type_name, sl.class_name, f.named_type, sl.element_class
-    FROM graphitron_field f
-    JOIN store_graph_source g ON g.graph_name = f.graph_name
-    JOIN code_read_slot sl
-      ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
-    -- A class name two of the graph's entries declare is the copy the graph sees, as a classloader
-    -- would load it: a slot read off another entry's copy is no edge.
-    JOIN code_graph_class v
-      ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
-   WHERE f.graph_name = ?1 AND (sl.element_class IS NOT NULL
-     -- The kinds are filters on keys, not joins: H2 searches every join order of a block up to seven
-     -- tables, and as joins they made this block seven, which cost a tenth of a second to plan.
-     AND EXISTS (SELECT 1 FROM graphitron_type owner
-                  WHERE owner.graph_name = f.graph_name AND owner.type_name = f.type_name
-                    AND owner.kind IN ('OBJECT', 'INTERFACE'))
-     -- An authored type only: graphitron_type_backing holds a backing of a type an author declared,
-     -- and a type macro expansion mints stands on no class.
-     AND EXISTS (SELECT 1 FROM graphitron_type child
-                  WHERE child.graph_name = f.graph_name AND child.type_name = f.named_type
-                    AND child.kind IN ('OBJECT', 'INPUT_OBJECT') AND child.origin = 'AUTHORED')
-     -- Read off the stored applications rather than the reference sites: H2 evaluates a view
-     -- again for every hop row, and on a consumer schema that was most of the rule's time.
-     AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
-                      WHERE x.graph_name = f.graph_name
-                        AND x.coordinate = f.type_name || '.' || f.field_name
-                        AND x.directive_name IN ('service', 'externalField')))
-  UNION ALL
-  SELECT f.graph_name, f.type_name, sl.class_name, f.named_type, sl.element_class
-    FROM graphitron_field f
-    JOIN store_graph_source g ON g.graph_name = f.graph_name
-    JOIN code_write_slot sl
-      ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
-    JOIN code_graph_class v
-      ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
-   WHERE f.graph_name = ?1 AND (sl.element_class IS NOT NULL
-     AND EXISTS (SELECT 1 FROM graphitron_type owner
-                  WHERE owner.graph_name = f.graph_name AND owner.type_name = f.type_name
-                    AND owner.kind = 'INPUT_OBJECT')
-     -- An authored type only: graphitron_type_backing holds a backing of a type an author declared,
-     -- and a type macro expansion mints stands on no class.
-     AND EXISTS (SELECT 1 FROM graphitron_type child
-                  WHERE child.graph_name = f.graph_name AND child.type_name = f.named_type
-                    AND child.kind IN ('OBJECT', 'INPUT_OBJECT') AND child.origin = 'AUTHORED'))
-  UNION ALL
-  -- A list @asConnection pages over: graphitron_field restates it as the connection it mints, and
-  -- the member still delivers the element the author wrote, which is the type it lands on.
-  SELECT c.graph_name, c.type_name, sl.class_name, c.element_type, sl.element_class
-    FROM graphitron_connection_carrier c
-    JOIN graphitron_field f
-      ON f.graph_name = c.graph_name AND f.type_name = c.type_name AND f.field_name = c.field_name
-    JOIN store_graph_source g ON g.graph_name = c.graph_name
-    JOIN code_read_slot sl
-      ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
-    JOIN code_graph_class v
-      ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
-   WHERE c.graph_name = ?1 AND (sl.element_class IS NOT NULL
-     AND EXISTS (SELECT 1 FROM graphitron_type owner
-                  WHERE owner.graph_name = c.graph_name AND owner.type_name = c.type_name
-                    AND owner.kind IN ('OBJECT', 'INTERFACE'))
-     AND EXISTS (SELECT 1 FROM graphitron_type child
-                  WHERE child.graph_name = c.graph_name AND child.type_name = c.element_type
-                    AND child.kind = 'OBJECT' AND child.origin = 'AUTHORED')
-     AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
-                      WHERE x.graph_name = c.graph_name AND x.coordinate = c.coordinate
-                        AND x.directive_name IN ('service', 'externalField')))
-)
-SELECT DISTINCT b.graph_name,
-       h.to_type AS type_name,
-       h.to_class AS class_name,
+-- Each arm reads a field off a backing's class: where that lands is the member the field names, its
+-- own name unless @field overrides it, read off the class for an output type and written into it for
+-- an input object, and the class that member delivers. A field a producer directive supplies is not
+-- read off its parent, so it is no edge, and only object and input object types are landed on. The
+-- arms are a UNION, one row however many fields land on one type and class.
+SELECT b.graph_name, f.named_type AS type_name, sl.element_class AS class_name,
        'ACCESSOR' AS declared_via, CAST(?3 AS INT) AS depth
-  FROM graphitron_type_backing b
-  JOIN hop h
-    ON h.graph_name = b.graph_name AND h.type_name = b.type_name AND h.from_class = b.class_name
- WHERE b.graph_name = ?1 AND b.depth = ?2 AND (b.declared_via IN ('PRODUCER', 'ACCESSOR')
+  FROM graphitron_field f
+  JOIN store_graph_source g ON g.graph_name = f.graph_name
+  JOIN code_read_slot sl
+    ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
+  -- A class name two of the graph's entries declare is the copy the graph sees, as a classloader
+  -- would load it: a slot read off another entry's copy is no edge.
+  JOIN code_graph_class v
+    ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
+  JOIN graphitron_type_backing b
+    ON b.graph_name = f.graph_name AND b.type_name = f.type_name AND b.class_name = sl.class_name
+   AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')
+ WHERE f.graph_name = ?1 AND (sl.element_class IS NOT NULL
+   -- The kinds are filters on keys, not joins: H2 searches every join order of a block up to seven
+   -- tables, and as joins they would make this block seven.
+   AND EXISTS (SELECT 1 FROM graphitron_type owner
+                WHERE owner.graph_name = f.graph_name AND owner.type_name = f.type_name
+                  AND owner.kind IN ('OBJECT', 'INTERFACE'))
+   -- An authored type only: graphitron_type_backing holds a backing of a type an author declared,
+   -- and a type macro expansion mints stands on no class.
+   AND EXISTS (SELECT 1 FROM graphitron_type child
+                WHERE child.graph_name = f.graph_name AND child.type_name = f.named_type
+                  AND child.kind IN ('OBJECT', 'INPUT_OBJECT') AND child.origin = 'AUTHORED')
+   -- Read off the stored applications rather than the reference sites: H2 evaluates a view
+   -- again for every row, and on a consumer schema that was most of the rule's time.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
+                    WHERE x.graph_name = f.graph_name
+                      AND x.coordinate = f.type_name || '.' || f.field_name
+                      AND x.directive_name IN ('service', 'externalField'))
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing p
-                    WHERE p.graph_name = b.graph_name AND p.type_name = h.to_type
-                      AND p.class_name = h.to_class AND p.declared_via = 'PRODUCER')
+                    WHERE p.graph_name = b.graph_name AND p.type_name = f.named_type
+                      AND p.class_name = sl.element_class AND p.declared_via = 'PRODUCER')
    AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing held
-                    WHERE held.graph_name = b.graph_name AND held.type_name = h.to_type
-                      AND held.class_name = h.to_class AND held.declared_via = 'ACCESSOR'
+                    WHERE held.graph_name = b.graph_name AND held.type_name = f.named_type
+                      AND held.class_name = sl.element_class AND held.declared_via = 'ACCESSOR'
+                      AND held.depth <= ?2))
+UNION
+SELECT b.graph_name, f.named_type, sl.element_class, 'ACCESSOR', CAST(?3 AS INT)
+  FROM graphitron_field f
+  JOIN store_graph_source g ON g.graph_name = f.graph_name
+  JOIN code_write_slot sl
+    ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
+  JOIN code_graph_class v
+    ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
+  JOIN graphitron_type_backing b
+    ON b.graph_name = f.graph_name AND b.type_name = f.type_name AND b.class_name = sl.class_name
+   AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')
+ WHERE f.graph_name = ?1 AND (sl.element_class IS NOT NULL
+   AND EXISTS (SELECT 1 FROM graphitron_type owner
+                WHERE owner.graph_name = f.graph_name AND owner.type_name = f.type_name
+                  AND owner.kind = 'INPUT_OBJECT')
+   -- An authored type only: graphitron_type_backing holds a backing of a type an author declared,
+   -- and a type macro expansion mints stands on no class.
+   AND EXISTS (SELECT 1 FROM graphitron_type child
+                WHERE child.graph_name = f.graph_name AND child.type_name = f.named_type
+                  AND child.kind IN ('OBJECT', 'INPUT_OBJECT') AND child.origin = 'AUTHORED')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing p
+                    WHERE p.graph_name = b.graph_name AND p.type_name = f.named_type
+                      AND p.class_name = sl.element_class AND p.declared_via = 'PRODUCER')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing held
+                    WHERE held.graph_name = b.graph_name AND held.type_name = f.named_type
+                      AND held.class_name = sl.element_class AND held.declared_via = 'ACCESSOR'
+                      AND held.depth <= ?2))
+UNION
+-- A list @asConnection pages over: graphitron_field restates it as the connection it mints, and
+-- the member still delivers the element the author wrote, which is the type it lands on.
+SELECT b.graph_name, c.element_type, sl.element_class, 'ACCESSOR', CAST(?3 AS INT)
+  FROM graphitron_connection_carrier c
+  JOIN graphitron_field f
+    ON f.graph_name = c.graph_name AND f.type_name = c.type_name AND f.field_name = c.field_name
+  JOIN store_graph_source g ON g.graph_name = c.graph_name
+  JOIN code_read_slot sl
+    ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
+  JOIN code_graph_class v
+    ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
+  JOIN graphitron_type_backing b
+    ON b.graph_name = c.graph_name AND b.type_name = c.type_name AND b.class_name = sl.class_name
+   AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')
+ WHERE c.graph_name = ?1 AND (sl.element_class IS NOT NULL
+   AND EXISTS (SELECT 1 FROM graphitron_type owner
+                WHERE owner.graph_name = c.graph_name AND owner.type_name = c.type_name
+                  AND owner.kind IN ('OBJECT', 'INTERFACE'))
+   AND EXISTS (SELECT 1 FROM graphitron_type child
+                WHERE child.graph_name = c.graph_name AND child.type_name = c.element_type
+                  AND child.kind = 'OBJECT' AND child.origin = 'AUTHORED')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application x
+                    WHERE x.graph_name = c.graph_name AND x.coordinate = c.coordinate
+                      AND x.directive_name IN ('service', 'externalField'))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing p
+                    WHERE p.graph_name = b.graph_name AND p.type_name = c.element_type
+                      AND p.class_name = sl.element_class AND p.declared_via = 'PRODUCER')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_type_backing held
+                    WHERE held.graph_name = b.graph_name AND held.type_name = c.element_type
+                      AND held.class_name = sl.element_class AND held.declared_via = 'ACCESSOR'
                       AND held.depth <= ?2))

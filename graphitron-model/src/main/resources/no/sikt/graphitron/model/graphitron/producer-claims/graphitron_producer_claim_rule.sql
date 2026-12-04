@@ -1,10 +1,10 @@
 -- What each field's written directives claim it runs, an application at a time, the first written
 -- of two one claimer makes of one kind kept: an application none of its directive at its coordinate
--- was written before, an authored one before a minted one.
-WITH claimed (graph_name, coordinate, kind, claimer, source_name, source_line, source_column) AS (
+-- was written before, an authored one before a minted one. Each claim is at priority 0.
 -- @service, wherever it is written.
-SELECT f.graph_name, f.coordinate, 'SERVICE', f.coordinate, da.source_name, da.source_line,
-       da.source_column
+SELECT f.graph_name, f.coordinate, 'SERVICE' AS kind, f.coordinate AS claimer,
+       CAST(0 AS INTEGER) AS priority, 'producer-claims' AS stage, da.source_name, da.source_line,
+       da.source_column, f.graph_name AS element_graph_ref, f.coordinate AS element_coordinate_ref
   FROM graphitron_field f
   JOIN graphitron_directive_application da
     ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
@@ -18,11 +18,11 @@ SELECT f.graph_name, f.coordinate, 'SERVICE', f.coordinate, da.source_name, da.s
                         OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal))))
 UNION ALL
 -- @routine on a query or mutation root field. Below a root a routine is a step of the field's path,
--- never a producer of its own, split or not (Alf, 2026-11-25): inline it is a lateral in the parent's
+-- never a producer of its own, split or not: inline it is a lateral in the parent's
 -- statement, and split, or as a child connection, the producer is the split's SELECT and the routine
 -- the path's first step.
-SELECT f.graph_name, f.coordinate, 'ROUTINE', f.coordinate, da.source_name, da.source_line,
-       da.source_column
+SELECT f.graph_name, f.coordinate, 'ROUTINE', f.coordinate, CAST(0 AS INTEGER), 'producer-claims',
+       da.source_name, da.source_line, da.source_column, f.graph_name, f.coordinate
   FROM graphitron_field f
   JOIN graphitron_directive_application da
     ON da.graph_name = f.graph_name AND da.coordinate = f.coordinate
@@ -44,7 +44,8 @@ UNION ALL
 SELECT f.graph_name, f.coordinate,
        CASE WHEN m.operation IN ('INSERT', 'UPDATE', 'DELETE', 'UPSERT') THEN m.operation
             ELSE 'WRITE' END,
-       f.coordinate, da.source_name, da.source_line, da.source_column
+       f.coordinate, CAST(0 AS INTEGER), 'producer-claims', da.source_name, da.source_line,
+       da.source_column, f.graph_name, f.coordinate
   FROM graphitron_field f
   JOIN graphql_root_operation ro
     ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name AND ro.operation = 'MUTATION'
@@ -65,8 +66,8 @@ UNION ALL
 -- @lookupKey on an argument, at the query root or on a split child, where the argument's
 -- application was written; inline below a root, the keys narrow the parent's statement and the
 -- field reads.
-SELECT f.graph_name, f.coordinate, 'LOOKUP', a.coordinate, da.source_name, da.source_line,
-       da.source_column
+SELECT f.graph_name, f.coordinate, 'LOOKUP', a.coordinate, CAST(0 AS INTEGER), 'producer-claims',
+       da.source_name, da.source_line, da.source_column, f.graph_name, f.coordinate
   FROM graphitron_field f
   JOIN graphitron_argument a
     ON a.graph_name = f.graph_name AND a.type_name = f.type_name AND a.field_name = f.field_name
@@ -86,17 +87,3 @@ SELECT f.graph_name, f.coordinate, 'LOOKUP', a.coordinate, da.source_name, da.so
                         OR (e.source_name, e.source_line, e.source_column)
                            < (da.source_name, da.source_line, da.source_column)
                         OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal))))
-)
-SELECT graph_name,
-       coordinate,
-       kind,
-       claimer,
-       CAST(0 AS INTEGER) AS priority,
-       'producer-claims' AS stage,
-       source_name,
-       source_line,
-       source_column,
-       graph_name AS element_graph_ref,
-       coordinate AS element_coordinate_ref
-  FROM claimed
- WHERE claimed.graph_name = ?1
