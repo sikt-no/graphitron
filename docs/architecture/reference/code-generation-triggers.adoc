@@ -455,8 +455,9 @@ key read off a record a `@service` or a write handed over, which guarantees only
 lift with source origin (Alf, 2026-11-10). A list whose path is one hop with no condition on it,
 where the target's foreign key references the source's key, has source origin too: the batch is
 keyed on that key, the source's, and each key's rows are its own. A child `@service`'s load and its lift
-each have their own origin (Alf, 2026-12-04). Its load starts no query: its origin is given by the
-type of its keys argument, which the batch must match. A service returning the target's records,
+each have their own origin (Alf, 2026-12-04). Its load has source origin and starts no query: the
+batch holds the parent's keys, which its keys argument takes, even where the service's source and
+target are one table. A service returning the target's records,
 directly or in a slot named for the field, gives a lift with target origin, and one returning another
 table's records a lift with source origin.
 
