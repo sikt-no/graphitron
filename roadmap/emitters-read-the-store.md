@@ -620,9 +620,15 @@ consider an sql query a private thing and each emitter should have its own").
   * **L6. The lift after a service or a write reads through the keyed derived table** `blocked`, on
     L2 and "A DML write's fetcher is emitted from the store". An `UPDATE` or `DELETE` returns `idx`
     from the input's derived table. An `INSERT` cannot through `RETURNING`; `MERGE ... RETURNING`
-    names the source's `idx` from PostgreSQL 17, and is tested there before this node is shaped
-    (Alf, 2026-12-04). Two input elements naming one row in an `UPDATE` are refused at the fetcher,
-    since the statement applies one of them silently (Alf, 2026-12-04).
+    names the source's `idx` from PostgreSQL 17 (Alf, 2026-12-04). Tried on PostgreSQL 18.7, 2026-12-04:
+    it returns each input's `idx` with the row it wrote for a `GENERATED ALWAYS` identity, a default
+    `uuid` in a composite key, a key a trigger fills, a partitioned table and an updatable view, and
+    10,000 rows mapped back without a miss. jOOQ 3.20.11 has no `returning` on `MERGE`, so the
+    statement is jOOQ's `mergeInto` inside a `resultQuery("{0} returning {1}", ...)` template, coerced
+    to typed fields. Two input elements naming one row are refused at the fetcher (Alf, 2026-12-04):
+    a plain `UPDATE` applies one of them silently, while `MERGE` fails the statement with "cannot
+    affect row a second time", which the fetcher reports. A re-read in the same statement does not see
+    the merged rows, so the lift is its own statement keyed on the returned `idx` and key.
   * **A root single lookup on a non-unique key is refused** `open`. The ruling below the root
     (`code-generation-triggers.adoc`) is extended to roots on trial, to see which of our schemas it
     hits before it ships (Alf, 2026-12-04).
