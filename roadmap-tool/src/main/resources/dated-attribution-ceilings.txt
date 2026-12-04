@@ -7,7 +7,7 @@
 9 docs/architecture/explanation/pipeline-overview.adoc
 1 docs/architecture/explanation/typed-rejection.adoc
 16 docs/architecture/how-to/testing.adoc
-47 docs/architecture/reference/code-generation-triggers.adoc
+46 docs/architecture/reference/code-generation-triggers.adoc
 14 docs/architecture/reference/emitter-conventions.adoc
 12 docs/architecture/reference/runtime-extension-points.adoc
 4 docs/manual/how-to/result-types.adoc
