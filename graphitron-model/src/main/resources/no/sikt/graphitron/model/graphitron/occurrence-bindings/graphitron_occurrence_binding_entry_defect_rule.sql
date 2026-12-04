@@ -1,23 +1,5 @@
 -- The defects judging the node ids occurrence-bindings writes: a node id the generator would bind
 -- against the one node over a table, where no node or several are, so no binding was written.
--- The key columns each unresolved argMapping projection could have meant, as the stage's
--- graphitron_entry_defect_key_column_rule states them for the rows written under each defect.
-WITH key_column (graph_name, source_name, source_line, source_column, code, landing_coordinate, bound, position) AS (
-  SELECT DISTINCT pr.graph_name, pr.source_name, pr.source_line, pr.source_column,
-         'ARGMAPPING_KEY_COLUMN_UNRESOLVED', l.landing_coordinate, n.bound, n.position
-    FROM graphitron_argmapping_landing l
-    JOIN graphitron_argmapping_pair pr
-      ON pr.graph_name = l.graph_name AND pr.coordinate = l.coordinate
-     AND pr.directive_name = l.directive_name AND pr.ordinal = l.ordinal AND pr.owner = l.owner
-     AND pr.target_name = l.target_name AND pr.target_kind = l.target_kind
-    JOIN graphitron_occurrence_node_id n ON n.graph_name = l.graph_name AND n.coordinate = l.landing_coordinate
-   WHERE l.graph_name = ?1 AND l.receives = 'COLUMN'
-     AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_key_column kc
-                      WHERE kc.graph_name = l.graph_name AND kc.coordinate = l.coordinate
-                        AND kc.directive_name = l.directive_name AND kc.ordinal = l.ordinal
-                        AND kc.owner = l.owner AND kc.target_name = l.target_name AND kc.target_kind = l.target_kind
-                        AND kc.call_coordinate = l.call_coordinate)
-)
 -- A bare @nodeId at an argument or input field that lands where no node is, three ways. A record a
 -- @service takes, as a parameter or a bean member, of a table no node is over, the record deciding
 -- ahead of every need. Else needs that land where no node is: no target type a node and no node over
@@ -269,7 +251,24 @@ SELECT u.graph_name,
                     THEN '''' || MIN(l.trailing_name) || ''', which is not a key column of '''
                          || MIN(n.node_type_name) || ''''
                     ELSE MIN(n.node_type_name) || ', whose key is ' || COUNT(*) || ' columns' END AS detail
-          FROM key_column k
+          -- The key columns each unresolved projection could have meant, as the stage's
+          -- graphitron_entry_defect_key_column_rule states them for the rows written under each defect.
+          FROM (SELECT DISTINCT pr.graph_name, pr.source_name, pr.source_line, pr.source_column,
+                       'ARGMAPPING_KEY_COLUMN_UNRESOLVED' AS code, l.landing_coordinate, n.bound, n.position
+                  FROM graphitron_argmapping_landing l
+                  JOIN graphitron_argmapping_pair pr
+                    ON pr.graph_name = l.graph_name AND pr.coordinate = l.coordinate
+                   AND pr.directive_name = l.directive_name AND pr.ordinal = l.ordinal AND pr.owner = l.owner
+                   AND pr.target_name = l.target_name AND pr.target_kind = l.target_kind
+                  JOIN graphitron_occurrence_node_id n
+                    ON n.graph_name = l.graph_name AND n.coordinate = l.landing_coordinate
+                 WHERE l.graph_name = ?1 AND l.receives = 'COLUMN'
+                   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_key_column kc
+                                    WHERE kc.graph_name = l.graph_name AND kc.coordinate = l.coordinate
+                                      AND kc.directive_name = l.directive_name AND kc.ordinal = l.ordinal
+                                      AND kc.owner = l.owner AND kc.target_name = l.target_name
+                                      AND kc.target_kind = l.target_kind
+                                      AND kc.call_coordinate = l.call_coordinate)) k
           JOIN graphitron_occurrence_node_id n
             ON n.graph_name = k.graph_name AND n.coordinate = k.landing_coordinate AND n.bound = k.bound
            AND n.position = k.position

@@ -1,24 +1,5 @@
 -- The table-types stage's own defects: what a type's bound table answers about the type's @node key,
 -- its node metadata and its @discriminate and @discriminator, at the application the author edits.
--- The members a @discriminate's per-member defects name, as graphitron_entry_defect_member_rule
--- states them for the member rows written under each defect.
-WITH discriminate_member (graph_name, source_name, source_line, source_column, code, member_type_name) AS (
-  SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
-         CASE WHEN tt.type_name IS NOT NULL THEN 'DISCRIMINATOR_MISSING'
-              ELSE 'TABLE_INTERFACE_PARTICIPANT_UNBOUND' END,
-         pm.member_type_name
-    FROM graphitron_ast_discriminate_entry d
-    JOIN graphql_directive_application da
-      ON da.graph_name = d.graph_name AND da.source_name = d.source_name
-     AND da.source_line = d.source_line AND da.source_column = d.source_column
-    JOIN graphitron_type_member pm ON pm.graph_name = da.graph_name AND pm.container_name = da.coordinate
-    LEFT JOIN graphitron_tabletype tt
-      ON tt.graph_name = pm.graph_name AND tt.type_name = pm.member_type_name
-   WHERE d.graph_name = ?1 AND (tt.type_name IS NULL
-      OR NOT EXISTS (SELECT 1 FROM graphql_directive_application va
-                      WHERE va.graph_name = pm.graph_name AND va.coordinate = pm.member_type_name
-                        AND va.directive_name = 'discriminator'))
-)
 -- A @node(keyColumns:) naming a column the bound table cannot answer to with exactly one column,
 -- folded the way NodeKeyColumns folds: against the SQL name and the generated field name alike. One
 -- row per @node, naming the first spelling that fails in the order written; the pinned tier yields
@@ -99,12 +80,25 @@ SELECT t.graph_name, t.source_name, t.source_line, t.source_column,
    AND u.table_name = b.table_name
  WHERE b.graph_name = ?1
 UNION ALL
--- A @discriminate's per-member defects, one at the @discriminate whichever members it names; the
--- members are graphitron_entry_defect_member's.
-SELECT DISTINCT m.graph_name, m.source_name, m.source_line, m.source_column, m.code,
+-- A @discriminate's per-member defects, one at the @discriminate whichever members it names: a member
+-- with no table, or one with a table and no @discriminator. The members are
+-- graphitron_entry_defect_member's, as graphitron_entry_defect_member_rule states them for the member
+-- rows written under each defect.
+SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column,
+       CASE WHEN tt.type_name IS NOT NULL THEN 'DISCRIMINATOR_MISSING'
+            ELSE 'TABLE_INTERFACE_PARTICIPANT_UNBOUND' END AS code,
        CAST(NULL AS VARCHAR) AS detail, 'table-types' AS stage
-  FROM discriminate_member m
- WHERE m.graph_name = ?1
+  FROM graphitron_ast_discriminate_entry d
+  JOIN graphql_directive_application da
+    ON da.graph_name = d.graph_name AND da.source_name = d.source_name
+   AND da.source_line = d.source_line AND da.source_column = d.source_column
+  JOIN graphitron_type_member pm ON pm.graph_name = da.graph_name AND pm.container_name = da.coordinate
+  LEFT JOIN graphitron_tabletype tt
+    ON tt.graph_name = pm.graph_name AND tt.type_name = pm.member_type_name
+ WHERE d.graph_name = ?1 AND (tt.type_name IS NULL
+    OR NOT EXISTS (SELECT 1 FROM graphql_directive_application va
+                    WHERE va.graph_name = pm.graph_name AND va.coordinate = pm.member_type_name
+                      AND va.directive_name = 'discriminator'))
 UNION ALL
 -- A @discriminate on a container with no table, which has no shared table to branch on, and one
 -- whose table has no column of the name written, by its SQL name or its jOOQ name; the detail is
