@@ -70,7 +70,7 @@ The walk's read path is gone
     │   ├── A root list in its default order calls its order's method (done)
     │   ├── A child list in its default order calls its order's method
     │   ├── A list's orders are a choice set with its default among them
-    │   │   └── S0, S0a, S0c refusals → S1 relations → S3 readers → S4 delete; S0b after the walk
+    │   │   └── S0, S0a, S0c, S1 done → S3 readers → S4 delete; S0b after the walk
     │   ├── The root's @orderBy helper calls its choices' order methods
     │   ├── A child list's choices call their order methods
     │   └── A connection page calls its order's method
@@ -382,22 +382,20 @@ consider an sql query a private thing and each emitter should have its own").
         (`ORDER_INPUT_SHAPE`), a default on the sort field (`ORDER_SORT_FIELD_DEFAULT`) and a
         `@defaultOrder` beside an argument default value (`ORDER_DEFAULTS_DISAGREE`) are defects at
         their written positions (`ac81ab02ec`).
-      * **S0a. A field with two `@orderBy` arguments is refused** `open`. A field takes at most one;
-        a defect at the second argument, with a minimal-pair fact document: a `feat`, with
-        `orderBy.adoc`. Rides with S1.
+      * **S0a. A field with two `@orderBy` arguments is refused** `done` (`f2cc0a6e54`).
+        `ORDER_ARGUMENT_REPEATED` at the second argument, with a minimal-pair fact document and
+        `orderBy.adoc`.
       * **S0b. A list over no key is ordered by every sortable column** `blocked`, on "The walk's read path is gone". Where the
         table or a routine's result has no primary key, no unique `NOT NULL` key and no `@defaultOrder`,
         the default orders by every column whose type sorts, with a warning. S1 states that choice; the walk
         orders a keyless list by nothing, so `LIST_ORDER_UNDETERMINED` stays an error until the
         store emits every list's order, and then becomes the warning: a `feat`, with
         `sort-results.adoc`.
-      * **S0c. `@orderBy` is refused on every write** `open`. `READ_SURFACE_ON_WRITE` refuses it on a
-        write headed by `@routine` only; a DML write is refused too: a `feat`. Rides with S1.
-      * **S1. The ordering relations are written beside the old** `open`.
+      * **S0c. `@orderBy` is refused on every write** `done` (`a6afd862c7`). `READ_SURFACE_ON_WRITE`
+        refuses it on a DML write as on a `@routine` write.
+      * **S1. The ordering relations are written beside the old** `done` (`904b273fad`).
         `graphitron_occurrence_ordering`, `graphitron_occurrence_ordering_choice` and the choice's
-        per-table children, claimed by a fact document and a gate holding that choices of one written
-        source and table state equal keys and completion, for reads only. A first cut (`253fdfb7ab`,
-        unpublished) is reworked to the 2026-12-03 points of "The order model".
+        per-table children, keyed on the binding table, for reads only, claimed by fact documents.
       * **The routine write's input position has a relation of its own** `open`. The input order a
         write reads its rows in (`WRITE_SHAPE`, `LOOKUP_KEY`) is no list's order;
         `graphitron_occurrence_input_order` states it and its readers move off the old order
@@ -409,11 +407,11 @@ consider an sql query a private thing and each emitter should have its own").
         request turns each key from its written direction, `NULL`s kept last, in the store's and
         the walk's helpers. The walk's `uniformAsc` on `OrderBySpec.Fixed` and
         `PolymorphicOrdering.SlotOrder` is now read by nothing and goes with the walk's read path.
-      * **S3. The readers move to the ordering relations, one at a time** `blocked`, on S1.
+      * **S3. The readers move to the ordering relations, one at a time** `open`.
         `OrderMethodQuery`, then `RootQuery` with the helper below, `ProjectionQuery`,
         `RoutineWriteQuery` and the ordering defect rules, each censused.
       * **S4. The old order relations are deleted** `blocked`, on S3.
-    * **The root's `@orderBy` helper calls its choices' order methods** `blocked`, on S1.
+    * **The root's `@orderBy` helper calls its choices' order methods** `open`.
       It is a dispatch, one call per choice with the request's direction and the default's call when
       the client gives none; roots with a connection page keep today's helper until the page calls
       the method too.
