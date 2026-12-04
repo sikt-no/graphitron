@@ -43,7 +43,7 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-03 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
-| `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | Ready | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
+| `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
 | `R748` | Decouple the roadmap tool from the generator reactor | Spec | 2026-08-20 | [plan](roadmap-tool-reactor-decoupling.md) |
 | `R381` | LSP-guided @reference path authoring | Spec | 2026-08-06 <sub>created 2026-06-25</sub> | [plan](lsp-reference-path-authoring.md) |
@@ -780,7 +780,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R842` [**Refused patterns gather in one section instead of a residue in every table**](refused-patterns-gather-in-one-section.md) — Spec, architecture
 - `R1236` [**The docs state the prune as the one write mechanism**](docs-state-the-prune-as-the-one-write-mechanism.md) — Backlog, cleanup
 - `R758` [**The fact model page never learns the materialization registry**](fact-model-page-learns-the-registry.md) — Backlog, dx
-- `R1235` [**The fact-model page explains the store, and what is not explanation moves to the page that owns it**](fact-model-page-explains-the-store.md) — Ready, cleanup
+- `R1235` [**The fact-model page explains the store, and what is not explanation moves to the page that owns it**](fact-model-page-explains-the-store.md) — In Progress, cleanup
 - `R845` [**The reference tables still state live generating patterns as hand-maintained rows**](live-trigger-rows-become-worked-examples.md) — Backlog, architecture
 - `R635` [**The schema drift guard covers the prefix-less relations too**](schema-drift-guard-covers-prefixless-relations.md) — Backlog, cleanup
 - `R636` [**The generated schema reference tells the truth about view columns**](schema-reference-view-column-fidelity.md) — Backlog, cleanup
