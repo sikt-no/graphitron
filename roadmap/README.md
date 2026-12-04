@@ -35,12 +35,12 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1167` | Error-channel dispatch routes every throw where Graphitron 9 routed it | Ready | 2026-11-12 <sub>created 2026-11-11</sub> | [plan](error-dispatch-matches-graphitron-9.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-11-23 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
-| `R1192` | A fan-out worker releases its connection lease when it finishes <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-12-04 <sub>created 2026-11-16</sub> | [plan](fan-out-worker-releases-its-lease.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
 | `R736` | The classifier trace goes silent mid-fork: resetForTesting(null) in @AfterEach truncates leaf-coverage by test ordering | Spec | 2026-08-19 | [plan](trace-writer-disabled-for-rest-of-fork.md) |
 | `R1232` | @construct builds a type from the current context through argMapping <sub>blocked by: [emitters-read-the-store](emitters-read-the-store.md)</sub> | Ready | 2026-12-03 <sub>created 2026-12-02</sub> | [plan](construct-builds-a-type-from-the-current-context.md) |
+| `R1192` | A fan-out worker releases its connection lease when it finishes <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Ready | 2026-12-04 <sub>created 2026-11-16</sub> | [plan](fan-out-worker-releases-its-lease.md) |
 | `R1184` | Graphitron reads the database over a live connection: row-level security as facts, definitions on request | Ready | 2026-11-17 <sub>created 2026-11-13</sub> | [plan](database-policy-gatherer.md) |
 | `R1235` | The fact-model page explains the store, and what is not explanation moves to the page that owns it | In Progress | 2026-12-04 <sub>created 2026-12-02</sub> | [plan](fact-model-page-explains-the-store.md) |
 | `R837` | A jOOQ record with no table cannot be a @service input parameter | Spec | 2026-08-26 | [plan](table-less-jooq-record-input.md) |
@@ -638,7 +638,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R469` [**Enable @defer/incremental delivery on the owned-connection path**](defer-under-owned-connections.md) — Backlog, architecture
 - `R468` [**Oracle/RAS execution-tier coverage for session identity hooks**](oracle-ras-session-hook-execution-coverage.md) — Backlog, architecture
 - `R1226` [**The emitted frame's routed connection arms run at the unit tier**](frame-emitter-routed-connection-unit-tier.md) — Backlog, testing
-- `R1192` [**A fan-out worker releases its connection lease when it finishes**](fan-out-worker-releases-its-lease.md) — Spec, architecture, blocked by [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)
+- `R1192` [**A fan-out worker releases its connection lease when it finishes**](fan-out-worker-releases-its-lease.md) — Ready, architecture, blocked by [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)
 - `R1223` [**A tenant slot past a node id names the node-id row it rests on, so the connection read stops re-deriving its node type**](tenant-slot-names-its-node-id-row.md) — Backlog, cleanup
 - `R1201` [**@outbox events are types in the sending schema, built from the mutation input and result**](outbox-events-are-schema-types.md) — Backlog, feature, blocked by [transactional-outbox-directive](transactional-outbox-directive.md)
 - `R1113` [**@outbox: emit a transactional outbox message in the mutation field transaction**](transactional-outbox-directive.md) — In Review, feature
