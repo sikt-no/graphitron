@@ -19,15 +19,19 @@ A *fan-out* is a field marked `@tenantFanOut`, whose query runs once per tenant 
 parallel, each on that tenant's own connection. Today Graphitron releases every connection when the
 operation ends, so a field fanned out over N tenants holds N connections from the consumer's pools
 until the whole response is built, even after every tenant's query has returned. When this lands, a
-tenant's connection goes back to its pool as soon as that tenant's query is done, wherever nothing below
-the fanned field reads on that tenant's connection afterwards. A consumer with many tenants, sis among
-them, stops holding a connection per tenant for the rest of each request.
+tenant's connection goes back to its pool as soon as that tenant's query is done, unless the request
+selects a field below the fanned field that reads on that tenant's connection afterwards. What decides
+it is the request, not the schema: a fanned type that declares such fields (sakila's `Film` declares
+four, and more through its `stock` nesting) still releases early in every request that leaves them
+out. A consumer with many tenants, sis among them, stops holding a connection per tenant for the rest
+of each such request.
 
 In sakila's multitenant schema, `{ filmsEverywhere { title actors { actorId } } }` reads each tenant's
-films and their actors in one statement per tenant, so each tenant's connection is released when its
-statement returns. `{ filmsEverywhere { title inventories { inventoryId } } }`, whose `inventories` is a
-`@splitQuery` child that runs its own statement on the tenant's connection after the fan-out has
-returned, keeps today's behaviour: the connections are released when the operation ends.
+films and their actors in one statement per tenant and selects nothing that reads afterwards, so each
+tenant's connection is released when its statement returns. `{ filmsEverywhere { title inventories {
+inventoryId } } }` selects `inventories`, a `@splitQuery` child that runs its own statement on the
+tenant's connection after the fan-out has returned, and keeps today's behaviour: the connections are
+released when the operation ends.
 
 The cost is one sentence of the connection contract. Today Graphitron promises the consumer's
 `ConnectionSource` that it asks for a connection at most once per key in a request. After this item it
@@ -70,34 +74,57 @@ transaction still open on the connection.
 
 ## Implementation
 
-### The store fact: which producer's key a child inherits
+### The store fact: which producers read on a key handed down, and which mint their own
 
-Whether a tenant's connection is read after its worker finishes is a build-time fact. The store already
-states, per producer (a field with a fetcher of its own), the connection it runs on:
+Whether a tenant's connection is read after its worker finishes depends on what the request selects, so
+it is settled at runtime, against what the build states about each producer (a field with a fetcher of
+its own). The store already states the connection each producer runs on, at that grain:
 `graphitron_occurrence_connection` with outcome `ROUTED`, `INHERIT` or `UNSCOPED`. A fanned read has no
 row there today; R876's open node gives it one, an outcome of its own beside the three (named `SCATTER`
 here), owned by the occurrence-routes stage, which removes the fan-out exemption from
 `graphitron_occurrence_connection_rule.sql` and `RootQuery.Reason.TENANT_FAN_OUT`. This item takes that
 node, or waits for it; it states the outcome nowhere else.
 
-On top of it, a subtype relation states, per inheriting producer, the producer whose key it inherits:
-`graphitron_occurrence_connection_inherit`, keyed on `(graph_name, coordinate)` and referencing the
-connection row on `(graph_name, coordinate, outcome)` with `outcome = 'INHERIT'`, as
-`graphitron_occurrence_connection_part` is keyed on the `ROUTED` rows. Its grain: "this producer runs on
-the key that producer minted." It is derived in the occurrence-routes stage's anchoring, a depth at a
-time (a child's origin is its parent producer's when the parent is itself `INHERIT`, and the parent
-otherwise), as a rule of its own rather than another branch of the connection rule, and with no common
-table expression. It owes an owner in `meta_relation`, a grain sentence, and a mark and sweep, per
-`fact-model.adoc`.
+That relation is all this item reads, and it adds none. Two sets of coordinates per graph fall out of
+it: the readers, every producer whose outcome is `INHERIT`, which runs on the key its parent row hands
+down; and the minters, every producer whose outcome is `ROUTED`, `UNSCOPED` or `SCATTER`, whose rows carry
+a key of their own. A producer declared on an interface is stated per implementing object type, through
+`graphitron_type_member`, since the selection names object types. A store read beside
+`ConnectionKeyShape.read` and `SessionIdentityRows` in `no.sikt.graphitron.emit` reads the two sets, and
+`ConnectionRuntimeClassGenerator` emits them as two constant sets on the carrier, once per graph, in a
+multi-tenant build only, since only there does the carrier scatter.
 
-The question this item asks, "does any producer inherit the key this fanned field mints", is then an
-`EXISTS` over that relation in the fanned emitter's own query; the store holds the finer fact and the
-reader collapses it.
+No reach is stored. An occurrence is kept per field, not per path, and the type graph has cycles
+(`Film.inventories` to `Inventory.film` to `Film`), so any relation keyed on types or on occurrences
+answers "could this field read on the fanned key" coarser than the request's own selection does: the
+selection is a tree of paths, and walking it sees where a minter cuts a path off.
+
+### The selection check
+
+Before the scatter, `fanOutRows` and `fanOutBatchRows` walk the fanned field's selection
+(`env.getSelectionSet()`, from its immediate fields down through each `SelectedField`'s own selection
+set; graphql-java has already applied `@skip` and `@include`). A selected field whose object type and
+name form a reader coordinate means some tenant's lease is read after the scatter, and the walk stops
+there. A selected field that is a minter is not descended into: what is below it runs on its key, not
+the fanned one. Anything else, an inline projection or a nesting type, is descended into. Where a
+`SelectedField` names several object types, a reader under any of them counts, and the walk descends
+unless it is a minter under every one. The walk is emitted on the carrier with the two sets, so the
+fanned fetchers and the emitters that write them do not change.
+
+Under `fanOutBatchRows` the environment is the batch's: the loader is named by response path and
+declaring type, so every parent in one batch shares one sub-selection.
+
+The walk errs in one direction only. It reads what is selected, not what will run, so a selected
+reader holds every tenant's lease even for a tenant whose rows never reach it (no films, or a null
+parent on the way down); that holds a connection longer than needed and never lets a field read on a
+released one. A field outside the fanned
+field's subtree that names one of its tenants is not a reader of the fanned lease: it asks the source
+again, which is the contract change of the Goal.
 
 ### The carrier: a worker's lease, released when its worker finishes
 
-`scatter` takes whether its workers' leases are read after the scatter (the fact above, passed by the
-fanned emitter through `fanOutRows` and `fanOutBatchRows`). Where they are not:
+`scatter` takes whether its workers' leases are read after the scatter, which `fanOutRows` and
+`fanOutBatchRows` answer by the selection check above. Where they are not:
 
 * a worker releases, in its `finally`, the entry it minted itself; an entry that existed before the
   scatter started (a field divined the tenant earlier in the operation) is left for `releaseAll`;
@@ -113,25 +140,48 @@ Where the leases are read after the scatter, nothing changes: they are released 
 
 ### Stragglers: one path, and the quarantine set goes
 
-A worker that misses the deadline aborts its own connection when it finishes, in both cases above. A
-timed-out tenant delivers no rows, so nothing below the fanned field reads its key and the abort is
-safe even where the other leases outlive their workers. The quarantine becomes state on the carrier
-entry (the entry is marked timed out by the join and aborts itself when its worker returns, or is
-aborted by `releaseAll` if the worker is still running then), and `timedOutTenants` and the abort arm of
-`releaseAll` that reads it go. A worker that never returns is still aborted at the operation's end.
+A worker that misses the deadline aborts its own connection when it finishes, whether or not the other
+leases outlive their workers: a timed-out tenant delivers no rows, so nothing below the fanned field
+reads its key. Today `timedOutTenants`, a set of tenant keys, carries the quarantine, and `entryFor`
+refuses a key in it before minting and after the pin. A set of keys cannot carry it once a key may be
+minted again, so the mark moves onto the worker.
+
+`scatter` gives each worker a slot, a small state the join and the worker settle by compare-and-set:
+running, bound to the entry the worker runs on, timed out, or done.
+
+* A worker resolves its entry through the carrier's one `computeIfAbsent`. Where it mints, the mapping
+  function binds the slot after the pin; if the join has already timed the slot out, the function aborts
+  what it pinned and returns null, so the map records nothing and a later field asking for the key mints
+  its own. Where the entry already existed, the worker binds the slot to it after the lookup and, if the
+  slot has timed out, returns without running.
+* A worker whose slot timed out before it resolved never resolves: it returns without acquiring. Only
+  the dispatch thread mints outside a scatter, and it is blocked in the join until the deadline, so no
+  entry minted after a worker's deadline is ever one that worker runs on.
+* At the deadline the join times out each slot still running or bound. A bound slot's entry is removed
+  from the carrier's map then (a conditional remove of that entry), so a later field mints the key
+  afresh, and the slot goes into the carrier's set of stragglers.
+* A straggler aborts its entry through `PinnedConnection.abort()` when its worker returns and leaves the
+  set; `releaseAll` aborts every straggler still in the set. The exactly-once flag on `PinnedConnection`
+  already makes the two safe against each other.
+* The `RejectedExecutionException` and `InterruptedException` arms of `scatter` time out the slots of
+  the workers already submitted, by the same path.
+
+`timedOutTenants`, both of `entryFor`'s checks against it and the abort arm of `releaseAll` that reads
+it go. A worker that never returns is still aborted at the operation's end.
 
 With the contract change, a later field that needs a timed-out tenant's key gets a fresh connection
 where `entryFor` refuses the key today. That is a behaviour change, and the first-client docs say it.
 
-### Where the emitter change goes
+### Where the change goes
 
-Today `fanOutRows` and `fanOutBatchRows` are called only from the classified-model path
-(`RootLauncherRenderer.fannedBody` and `BatchedRowsFragments`, through `TenantStrategy.Fanned`, which
-`LauncherCommands.tenancyOf` builds). Adding the flag to `TenantStrategy.Fanned` would extend the
-command tier that R876 is retiring. The flag is read where the `SCATTER` outcome is read, in the
-store-side root emitter (`RootReadEmitter`) and its batched-child counterpart, once R876's node has moved
-fan-out there. If this item has to land before that move, it says so here at Ready and takes the
-`TenantStrategy.Fanned` change as the minimal one, named for deletion with the command tier.
+The fanned fetchers do not change: `fanOutRows` and `fanOutBatchRows` keep their signatures, and the
+check reads the carrier's own constants. So nothing passes through `TenantStrategy.Fanned`, which
+`LauncherCommands.tenancyOf` builds for `RootLauncherRenderer.fannedBody` and `BatchedRowsFragments`, and
+the command tier R876 is retiring is not extended. The change is in the emitted carrier, in
+`ConnectionRuntimeClassGenerator`, and in the one new store read that feeds it. Where R876's node has not
+landed when this item starts, the fanned producers are read as minters where the connection rule's
+exemption reads them today (`graphitron_directive_application` with `directive_name = 'tenantFanOut'`),
+and that read is named for deletion when the `SCATTER` rows exist.
 
 ### Docs
 
@@ -149,32 +199,44 @@ item. The pages change in their own voice, with no name or date.
 
 For `tenant-scoping.adoc` §2: "Connections are taken lazily, when a field first needs one, and Graphitron
 holds at most one connection per key at a time. A connection is released when the operation ends, or,
-for a tenant a `@tenantFanOut` field reads, as soon as that tenant's query returns when nothing below the
-fanned field reads on it (a `@splitQuery` child or a child `@service` does). A key needed again after its
+for a tenant a `@tenantFanOut` field reads, as soon as that tenant's query returns when the request
+selects nothing below the fanned field that reads on it (a `@splitQuery` child or a child `@service`
+does). A key needed again after its
 connection was released is asked of your source again, so `acquire` may see one key more than once in a
 request, never while it holds a lease for it. A tenant you refuse is remembered for the rest of the
 request and never asked again."
 
 For `tenantFanOut.adoc`: "Each tenant's connection goes back to its pool as soon as that tenant's query
-returns, unless a field below the fanned field reads on it, in which case it is held until the operation
-ends."
+returns, unless the request selects a field below the fanned field that reads on it (a `@splitQuery`
+child or a child `@service`), in which case it is held until the operation ends."
 
 ## Tests
 
 * Unit tier: the carrier is emitted code, so a test compiles `OwnedConnections` and drives `scatter` with
   a stub source that records each `acquire` and release in order: a worker's lease released before the
-  join returns when the flag says nothing reads after; held to `releaseAll` when it does; an entry
-  minted before the scatter left alone; a lease enlisted in an unsettled mutation scope released at the
-  settle; a straggler aborted when it returns and never released twice; a key acquired again after its
-  early release. `testing.adoc` § "Unit tier" says where it goes.
-* Pipeline tier: a fact document claims the `SCATTER` connection row for `Query.filmsEverywhere` and
-  `Language.films` and the inherit-origin rows for `Film.inventories` and the child `@service` below a
-  fanned field, and no inherit-origin row naming a fanned producer for the projected `Film.actors`.
+  join returns when nothing reads after; held to `releaseAll` when something does; an entry minted
+  before the scatter left alone; a lease enlisted in an unsettled mutation scope released at the settle;
+  a key acquired again after its early release. The straggler cases each get one: a slot timed out
+  before its worker resolved never acquires; one timed out while its worker is pinning leaves no entry
+  in the map, so a later `dslFor` of the key mints its own connection; one timed out while bound is
+  removed from the map at the join and aborted when its worker returns, or by `releaseAll` if it has not;
+  a rejected submit times out the submitted slots; nothing is released and aborted both. The selection
+  walk gets its own, called with a stub selection: nothing selected releases; a reader selected
+  directly, or below a projection or a nesting type, holds; a reader selected only below a minter
+  releases; a reader under one of several object types holds; a reader skipped by `@skip` releases.
+  `testing.adoc` § "Unit tier" says where it goes.
+* Pipeline tier: a fact document claims the `SCATTER` connection rows for `Query.filmsEverywhere` and
+  `Language.films`, where R876's node does not already claim them, and the `INHERIT` rows for
+  `Film.inventories` and `Film.mountedPrincipal`. A test of the new store read, built on that document,
+  pins the two sets: the readers hold `Film.inventories` and `Film.mountedPrincipal` and not
+  `Film.actors`, which is no producer; the minters hold the two fanned fields and a `ROUTED` producer;
+  an interface-declared producer appears once per implementing object type.
 * Execution tier: `TenantFanOutExecutionTest`'s source counts acquires and releases per key. The
   projected query (`filmsEverywhere { actors }`) sees each tenant released before the operation ends,
-  observed from a field resolved after the fan-out; the split query (`filmsEverywhere { inventories }`)
-  and `Language.films` with a split child see today's single acquire and release per tenant at the end;
-  two fanned fields over the same domain in one query see two acquires per tenant, never two held at
+  observed from a field resolved after the fan-out, and so does `Language.films { title }` under the
+  batched path; the split query (`filmsEverywhere { inventories }`), a child `@service`
+  (`filmsEverywhere { mountedPrincipal }`) and `Language.films { inventories }` see today's single
+  acquire and release per tenant at the end; two fanned fields over the same domain in one query see two acquires per tenant, never two held at
   once; the timeout test sees the straggler's connection aborted.
 
 ## Retired vocabulary
@@ -195,7 +257,8 @@ ends."
   costs a connection and never correctness. A consumer source that counted on one ask per key (a
   per-request cache of leases, say) is what breaks, so the landing commit is a `feat!` whose
   `BREAKING-CHANGE:` footer says so; the ready-made `ConnectionSources.mounting` is unaffected.
-* **Whether the outlives case is worth a second step.** Where a child reads on the key, nothing improves.
+* **Whether the outlives case is worth a second step.** Where the request selects a child that reads on
+  the key, nothing improves.
   Releasing when the fanned field's value completes (instrumentation field completion) would help it,
   but under `fanOutBatchRows` one scatter serves every parent in the batch, so it needs a count per key
   across parents. Left out of this item; a successor if sis's schemas fan out mostly over split children.
@@ -204,12 +267,32 @@ ends."
 
 * **Release at the worker's end and keep "one acquire per key per request".** The item's first filing.
   Both cannot hold where a child reads on the key after the scatter, so one of them had to give.
-* **Deciding the lifetime in the emitter, from the field's selection.** The selection is per request;
-  what can be known at build time is whether any producer below inherits the key, and that is a store
-  fact with a second reader (R876's routing), so it belongs in the store.
+* **Deciding the lifetime at build time alone.** The spec's first answer: a stored "does any producer
+  below inherit this fanned field's key", read once by the emitter. A type is reached the same way
+  whatever the request selects, so every fanned field over a type with a split child or a child service
+  (every fanned field sakila has) would never release early. The build states which fields could read;
+  only the request says whether one does.
+* **Deciding which producers read on the key in the emitter.** Which producers run on a key handed down
+  is decided once, at capture, and stored as the connection outcome; the emitter reading the schema
+  again to work it out would be a second answer beside the store's. Only the per-request residue, which
+  of them the request selects, is left to the runtime boundary.
+* **A relation naming the producer whose key each inheriting producer runs on.** The spec's first
+  store fact. An occurrence is kept per field, so `Film.inventories` is one row reached under
+  `Query.films`, `Query.filmsEverywhere` and `Language.films`, each minting a different key; one origin
+  per inheriting producer cannot be stated, and the type graph's cycles leave no parent-to-child depth
+  to derive it by.
+* **A stored reach of the types below each fanned field.** Keyed on the fanned field and staged a depth
+  at a time as `TypeSchemaReach` stages `graphitron_type_schema_reach`, it states the origin the first
+  relation could not. It is still keyed on types, so through a cycle it cannot tell a type reached on
+  the fanned key from the same type reached again below a minter, and its grain sentence does not
+  finish cleanly. The selection walk sees paths, so it is finer than any such relation, and it needs
+  only the outcome the store already holds: a new stepped relation with an owner and a sweep would buy
+  less than the walk gives for nothing.
 * **The lease outlives its worker as the stored fact, at the fanned field's grain.** Names the runtime's
-  question rather than a fact, and is coarser than the fact underneath it, which is per inheriting
-  producer.
+  question rather than a fact, and cannot see the request's selection, which is what decides.
+* **Passing the reader set to each fanned fetcher.** A per-fanned-field argument to `fanOutRows` and
+  `fanOutBatchRows` would ride `TenantStrategy.Fanned` until R876 moves fan-out to the store-side
+  emitters. The sets are per graph, so they live on the carrier, and no fetcher changes.
 
 ## Reviewer findings
 
