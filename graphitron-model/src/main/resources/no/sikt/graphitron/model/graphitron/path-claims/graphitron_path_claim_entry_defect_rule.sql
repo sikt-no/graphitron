@@ -3,7 +3,7 @@
 -- What the claim conflict rule weighs at each element. This rule's winners are the strongest claims
 -- of each family, an overridden claim being no defect; beside them, a @routine a field's written
 -- path steps through and no producer claim holds, weighed as the ROUTINE its application writes: a
--- child @routine is a step of the path and never a producer (Alf, 2026-11-25), so its pairing with
+-- child @routine is a step of the path and never a producer, so its pairing with
 -- another claim is judged as a root routine's is, a @lookupKey beside it deferred and a @service a
 -- conflict.
 WITH contender (graph_name, coordinate, kind) AS (
@@ -27,18 +27,6 @@ WITH contender (graph_name, coordinate, kind) AS (
      AND NOT EXISTS (SELECT 1 FROM graphitron_claim r
                       WHERE r.graph_name = pc.graph_name AND r.coordinate = pc.element_coordinate
                         AND r.kind = 'ROUTINE'))
-),
--- Each element two contenders cannot share: CLAIMS_CONFLICT where any pair is one no inclusion row
--- admits, else the code the inclusion names for the pair it reports.
-claim_conflict (graph_name, coordinate, code) AS (
-  SELECT a.graph_name, a.coordinate,
-         CASE WHEN COUNT(*) > COUNT(i.kind_a) THEN 'CLAIMS_CONFLICT' ELSE MIN(i.code) END
-    FROM contender a
-    JOIN contender b
-      ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate AND b.kind > a.kind
-    LEFT JOIN graphitron_claim_inclusion i ON i.kind_a = a.kind AND i.kind_b = b.kind
-   WHERE a.graph_name = ?1 AND (i.kind_a IS NULL OR i.code IS NOT NULL)
- GROUP BY a.graph_name, a.coordinate
 )
 -- A claim on an output field whose target type has no one table to arrive at, at the claim's written
 -- position: a path written on the field, or a @referenceFor naming a member, that reaches an object
@@ -97,7 +85,17 @@ SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'ROUTINE_AMB
 UNION ALL
 -- Two claims a field cannot hold together, at the field's own declaration.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST(NULL AS VARCHAR) AS detail, 'path-claims' AS stage
-  FROM claim_conflict x
+  -- Each element two contenders cannot share: CLAIMS_CONFLICT where any pair is one no inclusion row
+  -- admits, else the code the inclusion names for the pair it reports.
+  FROM (SELECT a.graph_name, a.coordinate,
+               CASE WHEN COUNT(*) > COUNT(i.kind_a) THEN 'CLAIMS_CONFLICT' ELSE MIN(i.code) END
+          FROM contender a
+          JOIN contender b
+            ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate AND b.kind > a.kind
+          LEFT JOIN graphitron_claim_inclusion i ON i.kind_a = a.kind AND i.kind_b = b.kind
+         WHERE a.graph_name = ?1 AND (i.kind_a IS NULL OR i.code IS NOT NULL)
+         GROUP BY a.graph_name, a.coordinate)
+       x (graph_name, coordinate, code)
   JOIN graphitron_field f ON f.graph_name = x.graph_name AND f.coordinate = x.coordinate
   JOIN graphql_ast_field_definition_entry d
     ON d.graph_name = f.graph_name AND d.type_name = f.type_name AND d.name = f.field_name
@@ -106,7 +104,17 @@ UNION ALL
 -- Two claims a type cannot hold together, at its base declaration: an extension adds to the type
 -- it extends, and the author fixes the type where it is declared.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST(NULL AS VARCHAR) AS detail, 'path-claims' AS stage
-  FROM claim_conflict x
+  -- Each element two contenders cannot share: CLAIMS_CONFLICT where any pair is one no inclusion row
+  -- admits, else the code the inclusion names for the pair it reports.
+  FROM (SELECT a.graph_name, a.coordinate,
+               CASE WHEN COUNT(*) > COUNT(i.kind_a) THEN 'CLAIMS_CONFLICT' ELSE MIN(i.code) END
+          FROM contender a
+          JOIN contender b
+            ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate AND b.kind > a.kind
+          LEFT JOIN graphitron_claim_inclusion i ON i.kind_a = a.kind AND i.kind_b = b.kind
+         WHERE a.graph_name = ?1 AND (i.kind_a IS NULL OR i.code IS NOT NULL)
+         GROUP BY a.graph_name, a.coordinate)
+       x (graph_name, coordinate, code)
   JOIN graphql_ast_type_declaration_entry d
     ON d.graph_name = x.graph_name AND d.name = x.coordinate AND NOT d.is_extension
  WHERE x.graph_name = ?1

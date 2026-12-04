@@ -33,16 +33,6 @@ WITH container_slot (graph_name, coordinate, slot, kind, element_coordinate, con
                             AND rp.call_kind = 'SERVICE'))
      AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype ct
                       WHERE ct.graph_name = cl.graph_name AND ct.type_name = cl.named)
-),
-member (graph_name, container_name, member_type_name, is_table, is_node) AS (
-  SELECT pm.graph_name, pm.container_name, pm.member_type_name, tt.type_name IS NOT NULL,
-         n.type_name IS NOT NULL
-    FROM graphitron_type_member pm
-    LEFT JOIN graphitron_tabletype tt
-      ON tt.graph_name = pm.graph_name AND tt.type_name = pm.member_type_name
-    LEFT JOIN graphitron_node n
-      ON n.graph_name = pm.graph_name AND n.type_name = pm.member_type_name
-   WHERE pm.graph_name = ?1
 )
 SELECT DISTINCT da.graph_name,
        da.source_name,
@@ -50,11 +40,13 @@ SELECT DISTINCT da.graph_name,
        da.source_column,
        'NODE_ID_MEMBER_NOT_NODE_TYPE' AS code,
        CAST(?2 AS VARCHAR) AS stage,
-       m.member_type_name
+       pm.member_type_name
   FROM container_slot s
-  JOIN member m
-    ON m.graph_name = s.graph_name AND m.container_name = s.container_name
-   AND m.is_table AND NOT m.is_node
+  -- A member of the container on a table that is no node.
+  JOIN graphitron_type_member pm
+    ON pm.graph_name = s.graph_name AND pm.container_name = s.container_name
+  JOIN graphitron_tabletype tt
+    ON tt.graph_name = pm.graph_name AND tt.type_name = pm.member_type_name
   JOIN graphitron_directive_application da
     ON da.graph_name = s.graph_name AND da.coordinate = s.element_coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
@@ -62,6 +54,8 @@ SELECT DISTINCT da.graph_name,
     ON d.graph_name = da.graph_name AND d.source_name = da.source_name AND d.source_line = da.source_line
    AND d.source_column = da.source_column AND d.code = 'NODE_ID_MEMBER_NOT_NODE_TYPE' AND d.stage = ?2
  WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM graphitron_node nd
+                    WHERE nd.graph_name = pm.graph_name AND nd.type_name = pm.member_type_name)
 UNION ALL
 -- A member the id binds whose record the slot cannot take: no decode shape lands it there.
 SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
@@ -78,9 +72,13 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
  WHERE s.graph_name = ?1 AND da.source_line IS NOT NULL AND s.kind IN ('PARAMETER', 'MEMBER') AND s.landing_type IS NOT NULL
    AND s.slot_shape <> 'MISMATCH'
    -- A container with a table-bound member that is no node is refused on that member first.
-   AND NOT EXISTS (SELECT 1 FROM member x
+   AND NOT EXISTS (SELECT 1 FROM graphitron_type_member x
+                     JOIN graphitron_tabletype xt
+                       ON xt.graph_name = x.graph_name AND xt.type_name = x.member_type_name
                     WHERE x.graph_name = s.graph_name AND x.container_name = s.container_name
-                      AND x.is_table AND NOT x.is_node)
+                      AND NOT EXISTS (SELECT 1 FROM graphitron_node xn
+                                       WHERE xn.graph_name = x.graph_name
+                                         AND xn.type_name = x.member_type_name))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_shape d
                     WHERE d.graph_name = s.graph_name AND d.coordinate = s.coordinate AND d.slot = s.slot
                       AND d.bound = n.bound)

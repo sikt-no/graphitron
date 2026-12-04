@@ -78,69 +78,6 @@ node_table (graph_name, table_source_name, table_schema, table_name, node_type_n
               THEN TRUE ELSE FALSE END
     FROM graphitron_node_table t
    WHERE t.graph_name = ?1 AND (t.node_count = 1)
-),
--- The key column an argument path names past a node id, which the key decodes: the id it lands on,
--- the node type whose id it is and the column.
-decoded (graph_name, coordinate, ordinal, key_name, landing_coordinate, node_type_name, column_name,
-         key_position) AS (
-  SELECT DISTINCT kc.graph_name, kc.coordinate, kc.ordinal, kc.target_name, kc.landing_coordinate,
-         n.node_type_name, n.column_name, kc.position
-    FROM graphitron_argmapping_landing_key_column kc
-    JOIN graphitron_occurrence_node_id n
-      ON n.graph_name = kc.graph_name AND n.coordinate = kc.landing_coordinate AND n.bound = kc.bound
-     AND n.position = kc.position
-   WHERE kc.graph_name = ?1 AND (kc.directive_name = 'outbox')
-),
--- Where each key's path lands under the call, whole: every name consumed.
-landed (graph_name, coordinate, ordinal, key_name, call_coordinate, landing_coordinate) AS (
-  SELECT l.graph_name, l.coordinate, l.ordinal, l.target_name, MIN(l.call_coordinate),
-         MIN(l.landing_coordinate)
-    FROM graphitron_argmapping_landing l
-   WHERE l.graph_name = ?1 AND (l.directive_name = 'outbox' AND l.trailing_name IS NULL)
- GROUP BY l.graph_name, l.coordinate, l.ordinal, l.target_name
-),
--- Each step a $result path over a service's value takes, with what it reads there: the value at an
--- accessor path's end, the record a member hands back and the field lifts onto its table, or neither.
-step_read (graph_name, coordinate, ordinal, key_name, consumed, segments, step_coordinate, is_list,
-           value_read, record_read) AS (
-  SELECT st.graph_name, st.coordinate, st.ordinal, st.target_name, st.consumed, st.segments,
-         st.step_coordinate, sf.is_list,
-         CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_binding_value v
-                            WHERE v.graph_name = st.graph_name AND v.coordinate = st.step_coordinate)
-              THEN 1 ELSE 0 END,
-         CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift l
-                            WHERE l.graph_name = st.graph_name AND l.coordinate = st.step_coordinate
-                              AND l.read = 'ACCESSOR' AND l.arity = 'ONE')
-              THEN 1 ELSE 0 END
-    FROM graphitron_argmapping_step st
-    JOIN graphitron_occurrence so ON so.graph_name = st.graph_name AND so.coordinate = st.step_coordinate
-    JOIN graphitron_field sf ON sf.graph_name = so.graph_name AND sf.coordinate = so.element_coordinate
-   WHERE st.graph_name = ?1 AND (st.directive_name = 'outbox' AND LEFT(st.bound_to, 8) = '$result.')
-),
--- The service paths read whole: every step before the last reads a value off its object and holds
--- one, so the last is reached through members and objects passed through.
-service_path (graph_name, coordinate, ordinal, key_name, segments) AS (
-  SELECT r.graph_name, r.coordinate, r.ordinal, r.key_name, MIN(r.segments)
-    FROM step_read r
- WHERE r.graph_name = ?1
- GROUP BY r.graph_name, r.coordinate, r.ordinal, r.key_name
-  HAVING COUNT(*) = MIN(r.segments)
-     AND SUM(CASE WHEN r.consumed < r.segments AND (r.is_list OR r.value_read = 0) THEN 1 ELSE 0 END) = 0
-),
--- The error types an errors field holds: the members of the union or interface it is typed as, or
--- the one @error type itself.
-error_member (graph_name, type_name, field_name, member_type_name) AS (
-  SELECT ef.graph_name, ef.type_name, ef.field_name, tm.member_type_name
-    FROM graphitron_errors_field ef
-    JOIN graphitron_type_member tm
-      ON tm.graph_name = ef.graph_name AND tm.container_name = ef.container_name
-     AND tm.member_kind = 'OBJECT'
- WHERE ef.graph_name = ?1
-  UNION ALL
-  SELECT ef.graph_name, ef.type_name, ef.field_name, ef.container_name
-    FROM graphitron_errors_field ef
-    JOIN graphitron_type t ON t.graph_name = ef.graph_name AND t.type_name = ef.container_name
-   WHERE ef.graph_name = ?1 AND (t.kind = 'OBJECT')
 )
 SELECT r.graph_name,
        r.coordinate,
@@ -177,10 +114,26 @@ SELECT r.graph_name,
   LEFT JOIN node_table nt
     ON nt.graph_name = r.graph_name AND nt.table_source_name = w.table_source_name
    AND nt.table_schema = w.table_schema AND nt.table_name = w.table_name AND nt.node_types = 1
-  LEFT JOIN landed ld
+  -- Where the key's path lands under the call, whole: every name consumed.
+  LEFT JOIN (SELECT l.graph_name, l.coordinate, l.ordinal, l.target_name, MIN(l.call_coordinate),
+                    MIN(l.landing_coordinate)
+               FROM graphitron_argmapping_landing l
+              WHERE l.graph_name = ?1 AND l.directive_name = 'outbox' AND l.trailing_name IS NULL
+              GROUP BY l.graph_name, l.coordinate, l.ordinal, l.target_name)
+            ld (graph_name, coordinate, ordinal, key_name, call_coordinate, landing_coordinate)
     ON ld.graph_name = r.graph_name AND ld.coordinate = r.coordinate AND ld.ordinal = r.ordinal
    AND ld.key_name = r.key_name
-  LEFT JOIN decoded dc
+  -- The key column an argument path names past a node id, which the key decodes: the id it lands
+  -- on, the node type whose id it is and the column.
+  LEFT JOIN (SELECT DISTINCT kc.graph_name, kc.coordinate, kc.ordinal, kc.target_name,
+                    kc.landing_coordinate, n.node_type_name, n.column_name, kc.position
+               FROM graphitron_argmapping_landing_key_column kc
+               JOIN graphitron_occurrence_node_id n
+                 ON n.graph_name = kc.graph_name AND n.coordinate = kc.landing_coordinate
+                AND n.bound = kc.bound AND n.position = kc.position
+              WHERE kc.graph_name = ?1 AND kc.directive_name = 'outbox')
+            dc (graph_name, coordinate, ordinal, key_name, landing_coordinate, node_type_name,
+                column_name, key_position)
     ON dc.graph_name = r.graph_name AND dc.coordinate = r.coordinate AND dc.ordinal = r.ordinal
    AND dc.key_name = r.key_name AND LEFT(r.bound_to, 1) <> '$'
   -- The node id a $result field packs, off its landed occurrence, at the written table.
@@ -253,16 +206,35 @@ SELECT r.graph_name,
   JOIN graphitron_field rf ON rf.graph_name = m.graph_name AND rf.coordinate = m.coordinate
   JOIN graphitron_field_target rt
     ON rt.graph_name = rf.graph_name AND rt.type_name = rf.type_name AND rt.field_name = rf.field_name
-  LEFT JOIN landed ld
+  -- Where the key's path lands under the call, whole: every name consumed.
+  LEFT JOIN (SELECT l.graph_name, l.coordinate, l.ordinal, l.target_name, MIN(l.call_coordinate),
+                    MIN(l.landing_coordinate)
+               FROM graphitron_argmapping_landing l
+              WHERE l.graph_name = ?1 AND l.directive_name = 'outbox' AND l.trailing_name IS NULL
+              GROUP BY l.graph_name, l.coordinate, l.ordinal, l.target_name)
+            ld (graph_name, coordinate, ordinal, key_name, call_coordinate, landing_coordinate)
     ON ld.graph_name = r.graph_name AND ld.coordinate = r.coordinate AND ld.ordinal = r.ordinal
    AND ld.key_name = r.key_name
   LEFT JOIN graphitron_occurrence_binding_value last
     ON last.graph_name = r.graph_name AND last.coordinate = ld.landing_coordinate
    AND last.slot_method_name IS NOT NULL
-  LEFT JOIN step_read rec
+  -- The step before a $result path's last, where it reads the record a member hands back and the
+  -- field lifts onto its table, through no list.
+  LEFT JOIN (SELECT st.graph_name, st.coordinate, st.ordinal, st.target_name, st.step_coordinate
+               FROM graphitron_argmapping_step st
+               JOIN graphitron_occurrence so
+                 ON so.graph_name = st.graph_name AND so.coordinate = st.step_coordinate
+               JOIN graphitron_field sf
+                 ON sf.graph_name = so.graph_name AND sf.coordinate = so.element_coordinate
+              WHERE st.graph_name = ?1 AND st.directive_name = 'outbox'
+                AND LEFT(st.bound_to, 8) = '$result.' AND st.consumed = st.segments - 1
+                AND NOT sf.is_list
+                AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_lift pl
+                             WHERE pl.graph_name = st.graph_name AND pl.coordinate = st.step_coordinate
+                               AND pl.read = 'ACCESSOR' AND pl.arity = 'ONE'))
+            rec (graph_name, coordinate, ordinal, key_name, step_coordinate)
     ON rec.graph_name = r.graph_name AND rec.coordinate = r.coordinate AND rec.ordinal = r.ordinal
-   AND rec.key_name = r.key_name AND rec.consumed = rec.segments - 1 AND rec.record_read = 1
-   AND NOT rec.is_list
+   AND rec.key_name = r.key_name
  WHERE r.graph_name = ?1 AND (r.origin = 'MESSAGE' AND NOT rf.is_list AND m.written_in = 'FIELD_TRANSACTION'
    AND ((r.bound_to = '$result'
          AND EXISTS (SELECT 1 FROM graphitron_type st
@@ -277,23 +249,52 @@ SELECT r.graph_name,
                         AND rr.field_name = rf.field_name AND rr.directive_name = 'service'
                         AND mm.result_erased_class IN (SELECT class_name FROM carriable)))
      OR (LEFT(r.bound_to, 8) = '$result.' AND last.coordinate IS NOT NULL
-         AND EXISTS (SELECT 1 FROM service_path sp
-                      WHERE sp.graph_name = r.graph_name AND sp.coordinate = r.coordinate
-                        AND sp.ordinal = r.ordinal AND sp.key_name = r.key_name)
-         AND NOT EXISTS (SELECT 1 FROM step_read lr
-                          WHERE lr.graph_name = r.graph_name AND lr.coordinate = r.coordinate
-                            AND lr.ordinal = r.ordinal AND lr.key_name = r.key_name
-                            AND lr.consumed = lr.segments AND lr.is_list)
+         -- A service path read whole: every step before the last reads a value off its object and
+         -- holds one, so the last is reached through members and objects passed through; and the
+         -- last is no list.
+         AND EXISTS (SELECT 1
+                       FROM (SELECT st.graph_name, st.coordinate, st.ordinal, st.target_name, st.consumed,
+                                    st.segments, sf.is_list,
+                                    CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_binding_value v
+                                                       WHERE v.graph_name = st.graph_name
+                                                         AND v.coordinate = st.step_coordinate)
+                                         THEN 1 ELSE 0 END
+                               FROM graphitron_argmapping_step st
+                               JOIN graphitron_occurrence so
+                                 ON so.graph_name = st.graph_name AND so.coordinate = st.step_coordinate
+                               JOIN graphitron_field sf
+                                 ON sf.graph_name = so.graph_name AND sf.coordinate = so.element_coordinate
+                              WHERE st.graph_name = ?1 AND st.directive_name = 'outbox'
+                                AND LEFT(st.bound_to, 8) = '$result.')
+                            sr (graph_name, coordinate, ordinal, key_name, consumed, segments, is_list,
+                                value_read)
+                      WHERE sr.graph_name = r.graph_name AND sr.coordinate = r.coordinate
+                        AND sr.ordinal = r.ordinal AND sr.key_name = r.key_name
+                      GROUP BY sr.graph_name, sr.coordinate, sr.ordinal, sr.key_name
+                     HAVING COUNT(*) = MIN(sr.segments)
+                        AND SUM(CASE WHEN sr.consumed < sr.segments AND (sr.is_list OR sr.value_read = 0)
+                                     THEN 1 ELSE 0 END) = 0
+                        AND SUM(CASE WHEN sr.consumed = sr.segments AND sr.is_list THEN 1 ELSE 0 END) = 0)
          AND EXISTS (SELECT 1 FROM code_read_slot cs
                       WHERE cs.source_name = last.slot_source_name AND cs.class_name = last.slot_class_name
                         AND cs.method_name = last.slot_method_name AND cs.descriptor = last.slot_descriptor
                         AND COALESCE(cs.delivery, 'DIRECT') <> 'MANY'
                         AND cs.slot_type IN (SELECT class_name FROM carriable)))
      OR (LEFT(r.bound_to, 8) = '$result.' AND rec.step_coordinate IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM step_read pr
+         -- Every step before that one reads a value off its object and holds one.
+         AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_step pr
+                           JOIN graphitron_occurrence pso
+                             ON pso.graph_name = pr.graph_name AND pso.coordinate = pr.step_coordinate
+                           JOIN graphitron_field psf
+                             ON psf.graph_name = pso.graph_name AND psf.coordinate = pso.element_coordinate
                           WHERE pr.graph_name = r.graph_name AND pr.coordinate = r.coordinate
-                            AND pr.ordinal = r.ordinal AND pr.key_name = r.key_name
-                            AND pr.consumed < pr.segments - 1 AND (pr.is_list OR pr.value_read = 0))
+                            AND pr.ordinal = r.ordinal AND pr.target_name = r.key_name
+                            AND pr.directive_name = 'outbox' AND LEFT(pr.bound_to, 8) = '$result.'
+                            AND pr.consumed < pr.segments - 1
+                            AND (psf.is_list
+                                 OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_value pv
+                                                 WHERE pv.graph_name = pr.graph_name
+                                                   AND pv.coordinate = pr.step_coordinate)))
          AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id oni
                       JOIN node_table nt2
                         ON nt2.graph_name = oni.graph_name AND nt2.table_source_name = oni.table_source_name
@@ -329,14 +330,40 @@ SELECT r.graph_name,
     ON po.graph_name = f.graph_name AND po.type_name = f.type_name AND po.field_name = f.field_name
  WHERE r.graph_name = ?1 AND (r.origin = 'MESSAGE' AND m.outcome = 'ERROR' AND LEFT(r.bound_to, 7) = '$error.'
    AND (SUBSTRING(r.bound_to, 8) = '__typename'
-        OR (NOT EXISTS (SELECT 1 FROM error_member em
+        -- The error types the errors field holds: the members of the union or interface it is typed
+        -- as, or the one @error type itself.
+        OR (NOT EXISTS (SELECT 1
+                          FROM (SELECT er.graph_name, er.type_name, er.field_name, tm.member_type_name
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type_member tm
+                                    ON tm.graph_name = er.graph_name AND tm.container_name = er.container_name
+                                   AND tm.member_kind = 'OBJECT'
+                                 WHERE er.graph_name = ?1
+                                UNION ALL
+                                SELECT er.graph_name, er.type_name, er.field_name, er.container_name
+                                  FROM graphitron_errors_field er
+                                  JOIN graphitron_type t ON t.graph_name = er.graph_name AND t.type_name = er.container_name
+                                 WHERE er.graph_name = ?1 AND t.kind = 'OBJECT')
+                               em (graph_name, type_name, field_name, member_type_name)
                          WHERE em.graph_name = po.graph_name AND em.type_name = po.outcome_type_name
                            AND em.field_name = po.errors_field_name
                            AND NOT EXISTS (SELECT 1 FROM graphitron_field ef
                                             WHERE ef.graph_name = em.graph_name
                                               AND ef.type_name = em.member_type_name
                                               AND ef.field_name = SUBSTRING(r.bound_to, 8)))
-            AND (SELECT COUNT(DISTINCT ef.type_sdl) FROM error_member em
+            AND (SELECT COUNT(DISTINCT ef.type_sdl)
+                   FROM (SELECT er.graph_name, er.type_name, er.field_name, tm.member_type_name
+                               FROM graphitron_errors_field er
+                               JOIN graphitron_type_member tm
+                                 ON tm.graph_name = er.graph_name AND tm.container_name = er.container_name
+                                AND tm.member_kind = 'OBJECT'
+                              WHERE er.graph_name = ?1
+                             UNION ALL
+                             SELECT er.graph_name, er.type_name, er.field_name, er.container_name
+                               FROM graphitron_errors_field er
+                               JOIN graphitron_type t ON t.graph_name = er.graph_name AND t.type_name = er.container_name
+                              WHERE er.graph_name = ?1 AND t.kind = 'OBJECT')
+                            em (graph_name, type_name, field_name, member_type_name)
                    JOIN graphitron_field ef
                      ON ef.graph_name = em.graph_name AND ef.type_name = em.member_type_name
                     AND ef.field_name = SUBSTRING(r.bound_to, 8)

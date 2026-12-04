@@ -8,8 +8,7 @@ WITH marker (graph_name, source_name, source_line, source_column, directive_name
     FROM graphql_directive_application d
     JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
    WHERE d.graph_name = ?1 AND (d.directive_name IN ('issue', 'accept'))
-),
-issue AS (SELECT * FROM marker WHERE marker.graph_name = ?1 AND (directive_name = 'issue'))
+)
 -- A type carries one voucher field, so it issues or accepts, not both: refused at each marker.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_MARKERS_BOTH' AS code, s.type_name AS detail, 'vouchers' AS stage
   FROM marker s
@@ -29,16 +28,16 @@ UNION ALL
 -- An authored @key would let a router reach the other subgraph's entity without the voucher.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_ISSUE_ON_KEYED_TYPE' AS code,
        s.type_name AS detail, 'vouchers' AS stage
-  FROM issue s
- WHERE s.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphql_directive_application k
+  FROM marker s
+ WHERE s.graph_name = ?1 AND s.directive_name = 'issue' AND (EXISTS (SELECT 1 FROM graphql_directive_application k
                 WHERE k.graph_name = s.graph_name AND k.coordinate = s.type_name
                   AND k.directive_name = 'key'))
 UNION ALL
 -- A node is keyed by its id, which the voucher would absorb.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_ISSUE_ON_NODE' AS code, s.type_name AS detail, 'vouchers' AS stage
-  FROM issue s
+  FROM marker s
   JOIN graphitron_node n ON n.graph_name = s.graph_name AND n.type_name = s.type_name
- WHERE s.graph_name = ?1
+ WHERE s.graph_name = ?1 AND s.directive_name = 'issue'
 UNION ALL
 -- A vouched connection is keyed by the vouched-for values alone: nothing pairs a voucher with the tenant
 -- of the key it decodes to, so @accept in a database-per-tenant graph is refused.
@@ -50,11 +49,11 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_ACC
 UNION ALL
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_TTL_INVALID' AS code,
        COALESCE(e.ttl, '') AS detail, 'vouchers' AS stage
-  FROM issue s
+  FROM marker s
   JOIN graphitron_ast_issue_entry e
     ON e.graph_name = s.graph_name AND e.source_name = s.source_name
    AND e.source_line = s.source_line AND e.source_column = s.source_column
- WHERE s.graph_name = ?1 AND (e.ttl IS NULL OR e.ttl = 'PT'
+ WHERE s.graph_name = ?1 AND s.directive_name = 'issue' AND (e.ttl IS NULL OR e.ttl = 'PT'
     OR NOT REGEXP_LIKE(e.ttl, '^PT([0-9]+H)?([0-9]+M)?([0-9]+S)?$'))
 UNION ALL
 -- A vouched-for field that names no absorbed field: a name the type does not declare, the voucher field itself,

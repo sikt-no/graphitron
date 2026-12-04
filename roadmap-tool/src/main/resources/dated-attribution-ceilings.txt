@@ -41,7 +41,6 @@
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-producers/graphitron_occurrence_producer_node_rule.sql
 2 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-routes/graphitron_occurrence_route_entry_defect_rule.sql
 1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/occurrence-tenants/graphitron_occurrence_argument_read_entry_defect_rule.sql
-1 graphitron-model/src/main/resources/no/sikt/graphitron/model/graphitron/path-claims/graphitron_path_claim_entry_defect_rule.sql
 3 graphitron-model/src/test/java/no/sikt/graphitron/model/capture/document/StageRosterGateTest.java
 1 graphitron-model/src/test/java/no/sikt/graphitron/model/derive/EntryDefectHintParityTest.java
 1 graphitron-model/src/test/java/no/sikt/graphitron/model/test/FactGraphs.java

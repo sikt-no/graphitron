@@ -39,60 +39,54 @@ deferred_site (graph_name, coordinate, directive_name, source_name, source_line,
                                 AND ro.operation = 'MUTATION'
                               WHERE c.graph_name = l.graph_name AND c.coordinate = l.call_coordinate
                                 AND c.call_kind = 'ROUTINE'))
-),
--- The generated scalar occurrences the positive rule below judges: neither read through a list nor
--- taken at a deferred site, each of which is its own deferral and wins over it.
-judged (graph_name, coordinate, element_coordinate, kind, source_name, source_line, source_column) AS (
-  SELECT g.graph_name, g.coordinate, g.element_coordinate, g.kind, g.source_name, g.source_line,
-         g.source_column
-    FROM generated g
-   WHERE NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
-                      WHERE s.graph_name = g.graph_name AND s.coordinate = g.coordinate AND s.is_list)
-     AND NOT EXISTS (SELECT 1 FROM deferred_site d
-                      WHERE d.graph_name = g.graph_name AND d.coordinate = g.coordinate)
-),
--- What binds a judged occurrence other than a call parameter handed one of its components, by the
--- kind of binder: whatever else takes it (graphitron_occurrence_taken), a call parameter whose fill
--- came from no pair landing on a component, a routine's pair landing on it whole, or a parameter, a
--- member or a condition taking an input object above it whole.
-whole (graph_name, coordinate, binder) AS (
-  SELECT t.graph_name, t.coordinate, t.taken_by
-    FROM graphitron_occurrence_taken t
-   WHERE t.graph_name = ?1 AND t.taken_by <> 'PARAMETER'
-  UNION ALL
-  SELECT bp.graph_name, bp.coordinate, 'PARAMETER'
-    FROM graphitron_occurrence_binding_parameter bp
-   WHERE bp.graph_name = ?1
-     AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_pair pp
-                       JOIN graphitron_argmapping_landing l
-                         ON l.graph_name = pp.graph_name AND l.coordinate = pp.pair_coordinate
-                        AND l.directive_name = pp.directive_name AND l.ordinal = pp.ordinal
-                        AND l.owner = pp.owner AND l.target_kind = pp.target_kind
-                        AND l.target_name = pp.target_name AND l.call_coordinate = pp.coordinate
-                        AND l.receives = 'COMPONENT'
-                      WHERE pp.graph_name = bp.graph_name AND pp.coordinate = bp.call_coordinate
-                        AND pp.call = bp.call AND pp.position = bp.position
-                        AND l.landing_coordinate = bp.coordinate)
-  UNION ALL
-  SELECT l.graph_name, l.landing_coordinate, 'PARAMETER'
-    FROM graphitron_argmapping_landing l
-   WHERE l.graph_name = ?1 AND l.directive_name = 'routine' AND l.receives <> 'COMPONENT'
-  UNION ALL
-  SELECT s.graph_name, s.coordinate, t.taken_by
-    FROM graphitron_occurrence_argument_step s
-    JOIN graphitron_occurrence_taken t
-      ON t.graph_name = s.graph_name AND t.coordinate = s.step_coordinate
-     AND t.taken_by IN ('PARAMETER', 'MEMBER', 'CONDITION')
-   WHERE s.graph_name = ?1 AND s.step_coordinate <> s.coordinate
 )
 -- A generated scalar's value reaches a call only as a component an argMapping names, which the call
 -- decodes and checks: an argument or input field of one bound any other way, at its declaration. The
 -- detail is the kind of binder, the first where several bind it.
 SELECT j.graph_name, j.source_name, j.source_line, j.source_column, 'GENERATED_SCALAR_BOUND_WHOLE' AS code,
        MIN(w.binder) AS detail, 'occurrence-tenants' AS stage
-  FROM judged j
-  JOIN whole w ON w.graph_name = j.graph_name AND w.coordinate = j.coordinate
+  FROM generated j
+  -- What binds the occurrence other than a call parameter handed one of its components, by the
+  -- kind of binder: whatever else takes it (graphitron_occurrence_taken), a call parameter whose fill
+  -- came from no pair landing on a component, a routine's pair landing on it whole, or a parameter, a
+  -- member or a condition taking an input object above it whole.
+  JOIN (SELECT t.graph_name, t.coordinate, t.taken_by
+          FROM graphitron_occurrence_taken t
+         WHERE t.graph_name = ?1 AND t.taken_by <> 'PARAMETER'
+        UNION ALL
+        SELECT bp.graph_name, bp.coordinate, 'PARAMETER'
+          FROM graphitron_occurrence_binding_parameter bp
+         WHERE bp.graph_name = ?1
+           AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_pair pp
+                             JOIN graphitron_argmapping_landing l
+                               ON l.graph_name = pp.graph_name AND l.coordinate = pp.pair_coordinate
+                              AND l.directive_name = pp.directive_name AND l.ordinal = pp.ordinal
+                              AND l.owner = pp.owner AND l.target_kind = pp.target_kind
+                              AND l.target_name = pp.target_name AND l.call_coordinate = pp.coordinate
+                              AND l.receives = 'COMPONENT'
+                            WHERE pp.graph_name = bp.graph_name AND pp.coordinate = bp.call_coordinate
+                              AND pp.call = bp.call AND pp.position = bp.position
+                              AND l.landing_coordinate = bp.coordinate)
+        UNION ALL
+        SELECT l.graph_name, l.landing_coordinate, 'PARAMETER'
+          FROM graphitron_argmapping_landing l
+         WHERE l.graph_name = ?1 AND l.directive_name = 'routine' AND l.receives <> 'COMPONENT'
+        UNION ALL
+        SELECT s.graph_name, s.coordinate, t.taken_by
+          FROM graphitron_occurrence_argument_step s
+          JOIN graphitron_occurrence_taken t
+            ON t.graph_name = s.graph_name AND t.coordinate = s.step_coordinate
+           AND t.taken_by IN ('PARAMETER', 'MEMBER', 'CONDITION')
+         WHERE s.graph_name = ?1 AND s.step_coordinate <> s.coordinate)
+       w (graph_name, coordinate, binder)
+    ON w.graph_name = j.graph_name AND w.coordinate = j.coordinate
  WHERE j.graph_name = ?1
+   -- Judged only where neither read through a list nor taken at a deferred site, each of which is
+   -- its own deferral and wins over it.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
+                    WHERE s.graph_name = j.graph_name AND s.coordinate = j.coordinate AND s.is_list)
+   AND NOT EXISTS (SELECT 1 FROM deferred_site d
+                    WHERE d.graph_name = j.graph_name AND d.coordinate = j.coordinate)
  GROUP BY j.graph_name, j.source_name, j.source_line, j.source_column
 UNION ALL
 -- An argument or input field of a generated scalar read through a list, its own or an input

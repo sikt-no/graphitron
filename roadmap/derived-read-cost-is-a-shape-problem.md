@@ -1501,14 +1501,11 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
     query-time tool. A census of 315 rule files found 81 using `WITH`, 205 CTEs: 85 read by another
     CTE, 162 taking a parameter, 8 never read, 4 recursive, and 32 bodies repeated in other files. In
     order, each step priced before and after:
-    * **Cuts and single-use joins inline** `open`. About 20 to 25 files; a filter-only table moves
-      into an EXISTS, within the six-table bound.
-    * **Single-use union wrappers lift** `open`. The select list moves into each arm, or into a
-      derived table carrying its own parameters; about 12 to 15 files.
     * **Repeated derivations are stored** `open`, one group a commit: the session handle member, the
       value slot's arriving class, the claimed walk per depth, the connection verdict, the build
       defect slots, the voucher marker, the root-field head, the tenant argMapping and directive
-      sets, the entry call; about 28 files.
+      sets, the entry call; about 28 files. Two sets left by the inlining join them: the entity
+      key's `accept_shape`, read four times, and the producer facet's `reached` and `kept`.
     * **The recursive closures are stepped** `open`: the assert-type tree, the entity keys' accept
       reach and the condition parameter's reachable inputs.
     * **The last multi-CTE defect rules split** `open`, the outbox and condition-parameter ones.

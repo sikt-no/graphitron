@@ -35,38 +35,6 @@ WITH produced (graph_name, coordinate, kind, is_list, connection, target_kind, p
                  FROM store_graph_source gs JOIN sql_table st ON st.source_name = gs.source_name) et
       ON et.graph_name = p.graph_name AND et.record_class_fqn = m.result_element_class
    WHERE p.graph_name = ?1
-),
-shaped (graph_name, coordinate, kind, shape, element_class, table_source_name, table_schema,
-        table_name) AS (
-  SELECT graph_name, coordinate, kind,
-         CASE WHEN connection THEN 'CONNECTION'
-              WHEN target_kind IN ('SCALAR', 'ENUM') THEN 'SCALAR'
-              -- A service hands back what its method declares: records of a table, lifted onto it
-              -- where the field's type is, as a @table type, members on tables, or a payload whose
-              -- data field re-reads them; under any other type an object, read as handed.
-              WHEN kind = 'SERVICE' THEN
-                CASE WHEN element_table IS NULL
-                          OR NOT (bound_table IS NOT NULL OR polymorphic OR payload) THEN 'OBJECT'
-                     WHEN delivery = 'MANY' THEN 'RECORD_LIST' ELSE 'SINGLE_RECORD' END
-              -- A select, a lookup and a routine produce rows, as a write does onto a table-bound
-              -- type; a write's or a routine's payload is an object.
-              WHEN kind IN ('SELECT', 'LOOKUP') OR bound_table IS NOT NULL OR polymorphic
-                   OR (kind = 'ROUTINE' AND NOT payload)
-                THEN CASE WHEN is_list THEN 'RECORD_LIST' ELSE 'SINGLE_RECORD' END
-              ELSE 'OBJECT' END,
-         element_class,
-         -- A service's table is its type's where one is bound, the records' own under a payload or
-         -- across members.
-         CASE WHEN kind = 'SERVICE' THEN COALESCE(bound_source_name, element_source_name)
-              WHEN kind = 'ROUTINE' THEN COALESCE(routine_source_name, bound_source_name)
-              ELSE bound_source_name END,
-         CASE WHEN kind = 'SERVICE' THEN COALESCE(bound_schema, element_schema)
-              WHEN kind = 'ROUTINE' THEN COALESCE(routine_schema, bound_schema)
-              ELSE bound_schema END,
-         CASE WHEN kind = 'SERVICE' THEN COALESCE(bound_table, element_table)
-              WHEN kind = 'ROUTINE' THEN COALESCE(routine_table, bound_table)
-              ELSE bound_table END
-    FROM produced
 )
 SELECT r.graph_name,
        r.coordinate,
@@ -86,7 +54,38 @@ SELECT r.graph_name,
                CASE WHEN s.shape IN ('SINGLE_RECORD', 'RECORD_LIST') THEN s.table_source_name END,
                CASE WHEN s.shape IN ('SINGLE_RECORD', 'RECORD_LIST') THEN s.table_schema END,
                CASE WHEN s.shape IN ('SINGLE_RECORD', 'RECORD_LIST') THEN s.table_name END
-          FROM shaped s
+          FROM (SELECT graph_name, coordinate, kind,
+                 CASE WHEN connection THEN 'CONNECTION'
+                      WHEN target_kind IN ('SCALAR', 'ENUM') THEN 'SCALAR'
+                      -- A service hands back what its method declares: records of a table, lifted onto it
+                      -- where the field's type is, as a @table type, members on tables, or a payload whose
+                      -- data field re-reads them; under any other type an object, read as handed.
+                      WHEN kind = 'SERVICE' THEN
+                        CASE WHEN element_table IS NULL
+                                  OR NOT (bound_table IS NOT NULL OR polymorphic OR payload) THEN 'OBJECT'
+                             WHEN delivery = 'MANY' THEN 'RECORD_LIST' ELSE 'SINGLE_RECORD' END
+                      -- A select, a lookup and a routine produce rows, as a write does onto a table-bound
+                      -- type; a write's or a routine's payload is an object.
+                      WHEN kind IN ('SELECT', 'LOOKUP') OR bound_table IS NOT NULL OR polymorphic
+                           OR (kind = 'ROUTINE' AND NOT payload)
+                        THEN CASE WHEN is_list THEN 'RECORD_LIST' ELSE 'SINGLE_RECORD' END
+                      ELSE 'OBJECT' END,
+                 element_class,
+                 -- A service's table is its type's where one is bound, the records' own under a payload or
+                 -- across members.
+                 CASE WHEN kind = 'SERVICE' THEN COALESCE(bound_source_name, element_source_name)
+                      WHEN kind = 'ROUTINE' THEN COALESCE(routine_source_name, bound_source_name)
+                      ELSE bound_source_name END,
+                 CASE WHEN kind = 'SERVICE' THEN COALESCE(bound_schema, element_schema)
+                      WHEN kind = 'ROUTINE' THEN COALESCE(routine_schema, bound_schema)
+                      ELSE bound_schema END,
+                 CASE WHEN kind = 'SERVICE' THEN COALESCE(bound_table, element_table)
+                      WHEN kind = 'ROUTINE' THEN COALESCE(routine_table, bound_table)
+                      ELSE bound_table END
+            FROM produced
+           WHERE graph_name = ?1)
+               s (graph_name, coordinate, kind, shape, element_class, table_source_name, table_schema,
+                  table_name)
           LEFT JOIN sql_table t
             ON t.source_name = s.table_source_name AND t.table_schema = s.table_schema
            AND t.table_name = s.table_name)

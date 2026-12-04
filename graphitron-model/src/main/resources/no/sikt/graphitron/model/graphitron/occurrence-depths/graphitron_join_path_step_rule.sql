@@ -115,17 +115,6 @@ claimed (graph_name, coordinate, target_type, claim_coordinate, claim_target_typ
                       WHERE rf.graph_name = s.graph_name AND rf.element_coordinate = s.element_coordinate
                         AND rf.claim_kind = 'REFERENCE_FOR' AND rf.target_type = s.target_type)
 ),
--- Where each need stands before the position ?3: its start at position 0, and the step it took at the
--- position before after that.
-departure (graph_name, coordinate, target_type, source_name, table_schema, table_name) AS (
-  SELECT n.graph_name, n.coordinate, n.target_type, n.start_source_name, n.start_schema, n.start_table
-    FROM graphitron_path_need_table n
-   WHERE n.graph_name = ?1 AND 0 = ?3
-  UNION ALL
-  SELECT s.graph_name, s.coordinate, s.target_type, s.to_source_name, s.to_schema, s.to_table
-    FROM graphitron_join_path_step s
-   WHERE s.graph_name = ?1 AND s.position + 1 = ?3
-),
 -- Each claim on a field or an input field: where it was written, which of its places the path starts at, a
 -- root field's leading @routine being its producer's call and so no step, whether the field reads
 -- one row, which is the way a key from a table to itself is ridden, and whether it is a mutation's,
@@ -381,7 +370,17 @@ SELECT d.coordinate AS need_coordinate, d.target_type AS need_target_type, r.gra
        r.from_schema, r.from_table, r.to_source_name, r.to_schema, r.to_table, r.move,
        r.constraint_source_name, r.constraint_schema, r.constraint_table, r.constraint_name,
        r.fk_on_from, r.routine_source_name, r.routine_schema, r.routine_name
-  FROM departure d
+  -- Where each need stands before the position ?3: its start at position 0, and the step it took at
+  -- the position before after that.
+  FROM (SELECT n.graph_name, n.coordinate, n.target_type, n.start_source_name, n.start_schema,
+               n.start_table
+          FROM graphitron_path_need_table n
+         WHERE n.graph_name = ?1 AND 0 = ?3
+        UNION ALL
+        SELECT s.graph_name, s.coordinate, s.target_type, s.to_source_name, s.to_schema, s.to_table
+          FROM graphitron_join_path_step s
+         WHERE s.graph_name = ?1 AND s.position + 1 = ?3)
+       d (graph_name, coordinate, target_type, source_name, table_schema, table_name)
   JOIN claimed cr
     ON cr.graph_name = d.graph_name AND cr.coordinate = d.coordinate AND cr.target_type = d.target_type
   JOIN move r
