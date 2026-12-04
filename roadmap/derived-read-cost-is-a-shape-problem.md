@@ -1620,10 +1620,11 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
     * **A binding's table is stated once, on its supertype** `open`. `graphitron_occurrence_binding_table`,
       `_column` and `_node_id` each carry the bound table, so a reader wanting a binding's table
       unions the three; the condition filter rule still does, in a derived table.
-    * **Which tenant slots count toward "a node id of several types" is decided once** `open`. The
-      connection rule counts the slots that decide a route and the route defect rule every tenant
-      slot, filtering ones included, and the defect rule also restates the connection rule's root
-      producers; one stored slot fact needs the reading settled first.
+    * **The filtering tenant slot dissolves: any guaranteed tenant value routes, and values that
+      disagree answer empty** `open`. Every value landing on the tenant column names the tenant and
+      the predicate makes them agree, so which one decides is no fact; `graphitron_occurrence_tenant_slot_filtering`
+      goes, and the connection and route defect rules ask one question, a node id several node types
+      decode refusing a route only where it is the call's only tenant value.
     * **A line-adding edit leaves the decode of the lines above it** `open`. An entry is keyed by its
       written position, so such an edit rewrites about half a document's decode, 1,505 of 3,061
       rows on sakila's schema.
