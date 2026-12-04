@@ -21,33 +21,6 @@ WITH head (graph_name, type_name, field_name, coordinate, source_name, source_li
                          AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
                        WHERE r2.graph_name = r.graph_name AND r2.coordinate = r.coordinate
                          AND r2.directive_name = 'routine'))
-),
--- A root field's first @reference with no @routine written before it. A @routine establishes the
--- table-bound producer a @reference must be part of, and a root field has no source row, so a path
--- written there departs from nothing until a routine written ahead of it gives it one. A @routine
--- written only after the @reference starts its query too late for it, so that @reference is refused
--- as well.
-root_reference (graph_name, type_name, field_name, source_name, source_line, source_column) AS (
-  SELECT fr.graph_name, fe.type_name, fe.field_name, fr.source_name, fr.source_line, fr.source_column
-    FROM graphql_directive_application fr
-    JOIN graphitron_ast_reference_entry rf
-      ON rf.graph_name = fr.graph_name AND rf.source_name = fr.source_name
-     AND rf.source_line = fr.source_line AND rf.source_column = fr.source_column
-    JOIN graphql_field_element fe
-      ON fe.graph_name = fr.graph_name AND fe.coordinate = fr.coordinate
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
-     AND ro.operation IN ('QUERY', 'MUTATION')
-   WHERE fr.graph_name = ?1 AND (fr.directive_name = 'reference' AND fr.ordinal = 0
-     AND NOT EXISTS (SELECT 1 FROM graphql_directive_application r
-                       JOIN graphitron_ast_routine_entry re
-                         ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-                        AND re.source_line = r.source_line AND re.source_column = r.source_column
-                      WHERE r.graph_name = fr.graph_name AND r.coordinate = fr.coordinate
-                        AND r.directive_name = 'routine' AND r.source_name = fr.source_name
-                        AND (r.source_line < fr.source_line
-                             OR (r.source_line = fr.source_line
-                                 AND r.source_column < fr.source_column))))
 )
 -- More than one routine on one root field: a write writes more than once, and a read calls a second
 -- routine on the first one's result. The row sits at the head, the individual applications being
@@ -106,11 +79,32 @@ SELECT ob.graph_name, ob.source_name, ob.source_line, ob.source_column,
                       AND mu.coordinate = ae.type_name || '.' || ae.field_name
                       AND mu.directive_name = 'mutation')))
 UNION ALL
--- A root field's path with nothing to depart from, at the @reference that starts it.
-SELECT rr.graph_name, rr.source_name, rr.source_line, rr.source_column,
+-- A root field's path with nothing to depart from, at the @reference that starts it: the field's
+-- first @reference with no @routine written before it. A @routine establishes the table-bound
+-- producer a @reference must be part of, and a root field has no source row, so a path written there
+-- departs from nothing until a routine written ahead of it gives it one. A @routine written only after
+-- the @reference starts its query too late for it, so that @reference is refused as well.
+SELECT fr.graph_name, fr.source_name, fr.source_line, fr.source_column,
        'ROOT_REFERENCE_WITHOUT_ROUTINE' AS code, CAST(NULL AS VARCHAR) AS detail, 'anchor' AS stage
-  FROM root_reference rr
- WHERE rr.graph_name = ?1
+  FROM graphql_directive_application fr
+  JOIN graphitron_ast_reference_entry rf
+    ON rf.graph_name = fr.graph_name AND rf.source_name = fr.source_name
+   AND rf.source_line = fr.source_line AND rf.source_column = fr.source_column
+  JOIN graphql_field_element fe
+    ON fe.graph_name = fr.graph_name AND fe.coordinate = fr.coordinate
+  JOIN graphql_root_operation ro
+    ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
+   AND ro.operation IN ('QUERY', 'MUTATION')
+ WHERE fr.graph_name = ?1 AND (fr.directive_name = 'reference' AND fr.ordinal = 0
+   AND NOT EXISTS (SELECT 1 FROM graphql_directive_application r
+                     JOIN graphitron_ast_routine_entry re
+                       ON re.graph_name = r.graph_name AND re.source_name = r.source_name
+                      AND re.source_line = r.source_line AND re.source_column = r.source_column
+                    WHERE r.graph_name = fr.graph_name AND r.coordinate = fr.coordinate
+                      AND r.directive_name = 'routine' AND r.source_name = fr.source_name
+                      AND (r.source_line < fr.source_line
+                           OR (r.source_line = fr.source_line
+                               AND r.source_column < fr.source_column))))
 UNION ALL
 -- A @pivot on a root field, of any operation, at the @pivot: a pivot folds an aggregate of the rows
 -- its path reaches into its parent's row, and a root field has no parent row to fold it into. The

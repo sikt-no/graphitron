@@ -4,14 +4,7 @@
 -- path-claims raises; @lookupKey with a root @routine is deferred and has no row either. Below the
 -- root a @routine is a path step and no claim, so a split child with @lookupKey beside one is a
 -- LOOKUP candidate, deferred by path-claims all the same.
-WITH claim_count (graph_name, type_name, field_name, claims, kind) AS (
-  SELECT f.graph_name, f.type_name, f.field_name, COUNT(DISTINCT c.kind), MIN(c.kind)
-    FROM graphitron_claim c
-    JOIN graphitron_claim_kind ck ON ck.kind = c.kind AND ck.family = 'PRODUCER'
-    JOIN graphitron_field f ON f.graph_name = c.graph_name AND f.coordinate = c.coordinate
- WHERE c.graph_name = ?1
- GROUP BY f.graph_name, f.type_name, f.field_name
-),
+WITH
 -- A type a statement lands on is one with a table, resolved or written: whether @table names a table
 -- the catalog holds is its own defect, not a reason the field runs something else.
 bound (graph_name, type_name) AS (
@@ -19,37 +12,21 @@ bound (graph_name, type_name) AS (
  WHERE graphitron_tabletype.graph_name = ?1
   UNION
   SELECT graph_name, coordinate FROM graphitron_directive_application WHERE graphitron_directive_application.graph_name = ?1 AND (directive_name = 'table')
-),
--- A type a statement lands on: an object bound itself, or a union or interface with a bound
--- participant. An interface's own @table does not land a statement: it is read per participant, so
--- one with no bound participant has nothing to read.
-landing (graph_name, type_name) AS (
-  SELECT b.graph_name, b.type_name
-    FROM bound b
-    JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.type_name
-   WHERE b.graph_name = ?1 AND (t.kind NOT IN ('INTERFACE', 'UNION'))
-  UNION
-  SELECT pm.graph_name, pm.container_name
-    FROM graphitron_type_member pm
-    JOIN bound b ON b.graph_name = pm.graph_name AND b.type_name = pm.member_type_name
- WHERE pm.graph_name = ?1
-),
--- The operation a root type serves; a type serving two answers with one.
-root (graph_name, type_name, operation) AS (
-  SELECT graph_name, type_name, MIN(operation)
-    FROM graphql_root_operation
- WHERE graphql_root_operation.graph_name = ?1
- GROUP BY graph_name, type_name
 )
-SELECT graph_name,
-       type_name,
-       field_name,
-       kind
-  FROM claim_count
- WHERE claim_count.graph_name = ?1 AND (claims = 1
+-- Its one claim, where it has exactly one.
+SELECT f.graph_name,
+       f.type_name,
+       f.field_name,
+       MIN(c.kind) AS kind
+  FROM graphitron_claim c
+  JOIN graphitron_claim_kind ck ON ck.kind = c.kind AND ck.family = 'PRODUCER'
+  JOIN graphitron_field f ON f.graph_name = c.graph_name AND f.coordinate = c.coordinate
+ WHERE c.graph_name = ?1
+ GROUP BY f.graph_name, f.type_name, f.field_name
+HAVING COUNT(DISTINCT c.kind) = 1
    -- An upsert is claimed and refused at its entry, so it runs nothing yet, and a write whose verb
    -- the decode could not read runs nothing at all.
-   AND kind NOT IN ('UPSERT', 'WRITE'))
+   AND MIN(c.kind) NOT IN ('UPSERT', 'WRITE')
 UNION ALL
 SELECT graph_name,
        type_name,
@@ -66,11 +43,18 @@ SELECT graph_name,
                            WHERE q.graph_name = f.graph_name AND q.type_name = f.type_name
                              AND q.operation = 'QUERY')
                THEN 'LOOKUP'
-             -- A query-root field with nothing written selects, where its target lands anywhere.
+             -- A query-root field with nothing written selects, where its target lands anywhere. A
+             -- type a statement lands on is an object bound itself, or a union or interface with a
+             -- bound participant. An interface's own @table does not land a statement: it is read per
+             -- participant, so one with no bound participant has nothing to read.
              WHEN ro.operation = 'QUERY' THEN
-               CASE WHEN EXISTS (SELECT 1 FROM landing l
-                                  WHERE l.graph_name = f.graph_name
-                                    AND l.type_name = ft.target_type_name)
+               CASE WHEN (EXISTS (SELECT 1 FROM bound b
+                                    JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.type_name
+                                   WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name
+                                     AND t.kind NOT IN ('INTERFACE', 'UNION'))
+                          OR EXISTS (SELECT 1 FROM graphitron_type_member pm
+                                       JOIN bound b ON b.graph_name = pm.graph_name AND b.type_name = pm.member_type_name
+                                      WHERE pm.graph_name = f.graph_name AND pm.container_name = ft.target_type_name))
                     THEN 'SELECT' END
              -- Any other root field runs only what is written on it.
              WHEN ro.operation IS NOT NULL THEN NULL
@@ -118,14 +102,24 @@ SELECT graph_name,
                                WHERE tf.graph_name = f.graph_name AND tf.element_coordinate = f.coordinate
                                  AND tf.target_type = ft.target_type_name))
               AND (COALESCE(tt.kind, '') NOT IN ('INTERFACE', 'UNION')
-                   OR EXISTS (SELECT 1 FROM landing l
-                               WHERE l.graph_name = f.graph_name AND l.type_name = ft.target_type_name))
+                   OR (EXISTS (SELECT 1 FROM bound b
+                                 JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.type_name
+                                WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name
+                                  AND t.kind NOT IN ('INTERFACE', 'UNION'))
+                       OR EXISTS (SELECT 1 FROM graphitron_type_member pm
+                                    JOIN bound b ON b.graph_name = pm.graph_name AND b.type_name = pm.member_type_name
+                                   WHERE pm.graph_name = f.graph_name AND pm.container_name = ft.target_type_name)))
                THEN 'SELECT'
              -- A union or an interface with a table-bound participant runs a statement of its own
              -- per participant, batched or not.
-             WHEN tt.kind IN ('INTERFACE', 'UNION') AND EXISTS (
-                    SELECT 1 FROM landing l
-                     WHERE l.graph_name = f.graph_name AND l.type_name = ft.target_type_name)
+             WHEN tt.kind IN ('INTERFACE', 'UNION')
+              AND (EXISTS (SELECT 1 FROM bound b
+                             JOIN graphitron_type t ON t.graph_name = b.graph_name AND t.type_name = b.type_name
+                            WHERE b.graph_name = f.graph_name AND b.type_name = ft.target_type_name
+                              AND t.kind NOT IN ('INTERFACE', 'UNION'))
+                   OR EXISTS (SELECT 1 FROM graphitron_type_member pm
+                                JOIN bound b ON b.graph_name = pm.graph_name AND b.type_name = pm.member_type_name
+                               WHERE pm.graph_name = f.graph_name AND pm.container_name = ft.target_type_name))
                THEN 'SELECT'
              -- A table-bound child of a record-backed parent re-reads by the keys the object
              -- carries, a table's record or a key-shaped one: moving from a result back into the
@@ -147,10 +141,16 @@ SELECT graph_name,
        AND ft.field_name = f.field_name
       LEFT JOIN graphitron_type tt
         ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
-      LEFT JOIN root ro
+      -- The operation a root type serves; a type serving two answers with one.
+      LEFT JOIN (SELECT r.graph_name, r.type_name, MIN(r.operation) AS operation
+                   FROM graphql_root_operation r
+                  WHERE r.graph_name = ?1
+                  GROUP BY r.graph_name, r.type_name) ro
         ON ro.graph_name = f.graph_name AND ro.type_name = f.type_name
-     WHERE NOT EXISTS (SELECT 1 FROM claim_count c
-                        WHERE c.graph_name = f.graph_name AND c.type_name = f.type_name
-                          AND c.field_name = f.field_name)
+     -- Otherwise what its position and its target make it, where it has no claim.
+     WHERE NOT EXISTS (SELECT 1 FROM graphitron_claim c
+                         JOIN graphitron_claim_kind ck ON ck.kind = c.kind AND ck.family = 'PRODUCER'
+                        WHERE c.graph_name = ?1 AND c.graph_name = f.graph_name
+                          AND c.coordinate = f.coordinate)
   ) unclaimed
  WHERE unclaimed.graph_name = ?1 AND (kind IS NOT NULL)

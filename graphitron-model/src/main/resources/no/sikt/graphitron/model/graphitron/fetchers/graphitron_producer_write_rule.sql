@@ -19,52 +19,8 @@ WITH write_application (graph_name, type_name, field_name, kind, matches,
       ON m.graph_name = da.graph_name AND m.source_name = da.source_name
      AND m.source_line = da.source_line AND m.source_column = da.source_column
    WHERE p.graph_name = ?1 AND (p.kind IN ('INSERT', 'UPDATE', 'DELETE'))
-),
--- The table the return names with its own @table: the target's, or that of each field of the type the
--- write returns that re-reads the written rows. The author's binding and not the resolved one, which
--- also holds the table a @routine returning the same type lands on.
-returned (graph_name, type_name, field_name, table_source_name, table_schema, table_name) AS (
-  SELECT w.graph_name, w.type_name, w.field_name, b.table_source_name, b.table_schema, b.table_name
-    FROM write_application w
-    JOIN graphitron_field_target ft
-      ON ft.graph_name = w.graph_name AND ft.type_name = w.type_name AND ft.field_name = w.field_name
-    JOIN graphitron_tabletype b
-      ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
-   WHERE w.graph_name = ?1 AND (w.kind IN ('INSERT', 'UPDATE'))
-  UNION ALL
-  SELECT w.graph_name, w.type_name, w.field_name, b.table_source_name, b.table_schema, b.table_name
-    FROM write_application w
-    JOIN graphitron_field_target ft
-      ON ft.graph_name = w.graph_name AND ft.type_name = w.type_name AND ft.field_name = w.field_name
-    JOIN graphitron_producer reread
-      ON reread.graph_name = ft.graph_name AND reread.type_name = ft.target_type_name
-     AND reread.kind = 'LOOKUP'
-    JOIN graphitron_field_target rt
-      ON rt.graph_name = reread.graph_name AND rt.type_name = reread.type_name
-     AND rt.field_name = reread.field_name
-    JOIN graphitron_tabletype b
-      ON b.graph_name = rt.graph_name AND b.type_name = rt.target_type_name
-   WHERE w.graph_name = ?1 AND (w.kind IN ('INSERT', 'UPDATE')
-     -- A type of no table of its own; a table type's lookups are its children, not a re-read.
-     AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype own
-                      WHERE own.graph_name = ft.graph_name AND own.type_name = ft.target_type_name))
-),
-named (graph_name, type_name, field_name, table_source_name, table_schema, table_name) AS (
-  SELECT w.graph_name, w.type_name, w.field_name, s.table_source_name, s.table_schema, s.table_name
-    FROM write_application w
-    JOIN graphitron_spelled_table s
-      ON s.graph_name = w.graph_name AND s.spelling = w.table_ref AND s.candidates = 1
- WHERE w.graph_name = ?1
-),
--- The tables the write is read on, and the one they agree on where there is one.
-agreed (graph_name, type_name, field_name, table_source_name, table_schema, table_name) AS (
-  SELECT c.graph_name, c.type_name, c.field_name,
-         MIN(c.table_source_name), MIN(c.table_schema), MIN(c.table_name)
-    FROM (SELECT * FROM returned UNION SELECT * FROM named) c
- WHERE c.graph_name = ?1
- GROUP BY c.graph_name, c.type_name, c.field_name
-  HAVING COUNT(DISTINCT c.table_source_name || '.' || c.table_schema || '.' || c.table_name) = 1
 )
+-- The write each mutation-root field runs, joined to the one table the tables it is read on agree on.
 SELECT w.graph_name,
        w.type_name,
        w.field_name,
@@ -77,6 +33,55 @@ SELECT w.graph_name,
        a.table_schema,
        a.table_name
   FROM write_application w
-  JOIN agreed a
+  JOIN (SELECT c.graph_name, c.type_name, c.field_name,
+               MIN(c.table_source_name) AS table_source_name, MIN(c.table_schema) AS table_schema,
+               MIN(c.table_name) AS table_name
+          FROM (
+                -- The table the return names with its own @table: the target's, or that of each
+                -- field of the type the write returns that re-reads the written rows. The author's
+                -- binding and not the resolved one, which also holds the table a @routine returning
+                -- the same type lands on.
+                SELECT w.graph_name, w.type_name, w.field_name, b.table_source_name, b.table_schema,
+                       b.table_name
+                  FROM write_application w
+                  JOIN graphitron_field_target ft
+                    ON ft.graph_name = w.graph_name AND ft.type_name = w.type_name
+                   AND ft.field_name = w.field_name
+                  JOIN graphitron_tabletype b
+                    ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
+                 WHERE w.graph_name = ?1 AND (w.kind IN ('INSERT', 'UPDATE'))
+                UNION
+                SELECT w.graph_name, w.type_name, w.field_name, b.table_source_name, b.table_schema,
+                       b.table_name
+                  FROM write_application w
+                  JOIN graphitron_field_target ft
+                    ON ft.graph_name = w.graph_name AND ft.type_name = w.type_name
+                   AND ft.field_name = w.field_name
+                  JOIN graphitron_producer reread
+                    ON reread.graph_name = ft.graph_name AND reread.type_name = ft.target_type_name
+                   AND reread.kind = 'LOOKUP'
+                  JOIN graphitron_field_target rt
+                    ON rt.graph_name = reread.graph_name AND rt.type_name = reread.type_name
+                   AND rt.field_name = reread.field_name
+                  JOIN graphitron_tabletype b
+                    ON b.graph_name = rt.graph_name AND b.type_name = rt.target_type_name
+                 WHERE w.graph_name = ?1 AND (w.kind IN ('INSERT', 'UPDATE')
+                   -- A type of no table of its own; a table type's lookups are its children, not a
+                   -- re-read.
+                   AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype own
+                                    WHERE own.graph_name = ft.graph_name
+                                      AND own.type_name = ft.target_type_name))
+                UNION
+                -- The table @mutation(table:) names, where its spelling names one.
+                SELECT w.graph_name, w.type_name, w.field_name, s.table_source_name, s.table_schema,
+                       s.table_name
+                  FROM write_application w
+                  JOIN graphitron_spelled_table s
+                    ON s.graph_name = w.graph_name AND s.spelling = w.table_ref AND s.candidates = 1
+                 WHERE w.graph_name = ?1
+               ) c
+         WHERE c.graph_name = ?1
+         GROUP BY c.graph_name, c.type_name, c.field_name
+        HAVING COUNT(DISTINCT c.table_source_name || '.' || c.table_schema || '.' || c.table_name) = 1) a
     ON a.graph_name = w.graph_name AND a.type_name = w.type_name AND a.field_name = w.field_name
  WHERE w.graph_name = ?1

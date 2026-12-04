@@ -38,12 +38,6 @@ accept_shape (graph_name, source_name, source_line, source_column, type_name, fi
       ON col.source_name = oc.table_source_name AND col.table_schema = oc.table_schema
      AND col.table_name = oc.table_name AND col.column_name = oc.column_name
  WHERE c.graph_name = ?1
-),
--- The accepting type whose shape the graph's other accepting types are held to: the first by name.
-first_accept (graph_name, type_name) AS (
-  SELECT graph_name, MIN(type_name) FROM graphitron_accept_vouched_for
- WHERE graphitron_accept_vouched_for.graph_name = ?1
- GROUP BY graph_name
 )
 -- An @accept's vouchers decode to an authored key this subgraph resolves the type by, and a type with
 -- none has nothing for the lookup part to fill. Reported at the @accept.
@@ -65,7 +59,7 @@ UNION ALL
 -- The graph's vouched connections are keyed by one generated ConnectionKey, so every @accept vouches
 -- for values of one shape: the same field names, each reading a column of the same Java type. An
 -- @accept whose shape differs from the first accepting type's, a field either has and the other does
--- not, is refused at the @accept.
+-- not, is refused at the @accept. The accepting type the others are held to is the first by name.
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS' AS code,
        d.coordinate AS detail, 'entity-key-alternatives' AS stage
   FROM graphitron_ast_accept_entry e
@@ -73,7 +67,11 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACC
     ON d.graph_name = e.graph_name AND d.source_name = e.source_name
    AND d.source_line = e.source_line AND d.source_column = e.source_column
   JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-  JOIN first_accept fa ON fa.graph_name = e.graph_name AND fa.type_name <> i.type_name
+  JOIN (SELECT v.graph_name, MIN(v.type_name) AS type_name
+          FROM graphitron_accept_vouched_for v
+         WHERE v.graph_name = ?1
+         GROUP BY v.graph_name) fa
+    ON fa.graph_name = e.graph_name AND fa.type_name <> i.type_name
  WHERE e.graph_name = ?1 AND (EXISTS (SELECT 1 FROM accept_shape x
                 WHERE x.graph_name = e.graph_name AND x.source_name = e.source_name
                   AND x.source_line = e.source_line AND x.source_column = e.source_column
