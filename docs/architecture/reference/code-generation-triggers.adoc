@@ -441,9 +441,8 @@ producer. _Lift_ names only the re-read after a `@service` or a write hands back
 `SELECTED` for a load and `HANDED` for a lift, on `graphitron_occurrence_producer_lift`, whose name
 is older than this vocabulary.
 
-A restart's _origin_ is whose key its batch holds, the target's or the source's (Alf, 2026-12-03;
-Alf, 2026-12-04), and a load and a lift each have one. Where its query starts is a separate fact,
-stated beside it. A restart has _target origin_ in one of two cases. The source hands over the
+A restart's _origin_ is whose key its batch holds, the target's or the source's, and a load and a
+lift each have one. Where its query starts is a separate fact, stated beside it. A restart has _target origin_ in one of two cases. The source hands over the
 target's own records, directly or through a member of its class matching the producer field, which
 makes it a lift. Or its path is one hop with no condition on it and the source is a row graphitron
 selected that holds the hop's foreign key to the target, so the batch holds the key that foreign key
@@ -455,8 +454,7 @@ key read off a record a `@service` or a write handed over, which guarantees only
 lift with source origin (Alf, 2026-11-10). A list whose path is one hop with no condition on it,
 where the target's foreign key references the source's key, has source origin too: the batch is
 keyed on that key, the source's, and each key's rows are its own. A child `@service`'s load and its lift
-each have their own origin (Alf, 2026-12-04). Its load has source origin and starts no query: the
-batch holds the parent's keys, which its keys argument takes, even where the service's source and
+each have their own origin. Its load has source origin and starts no query: the batch holds the parent's keys, which its keys argument takes, even where the service's source and
 target are one table. A service returning the target's records,
 directly or in a slot named for the field, gives a lift with target origin, and one returning another
 table's records a lift with source origin.
