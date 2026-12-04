@@ -1281,6 +1281,26 @@ parallelises a module's tests is priced against that before it is tried.
     - So yes: the views were most of a store's fixed cost, and with them gone the population holds a
       quarter less at sixty-four times the cache. What a store keeps now is mostly what its
       statement cache keeps and what its documents add.
+43. **The freed heap, spent.** Done 2026-12-04. Two dials priced by the model suite's wall clock,
+    interleaved pairs on an otherwise idle box, with vmstat beside each. The box swaps first into an
+    8 GB zram at swappiness 180, 6 to 7 GB of it in use through these runs and 123 MB of disk swap,
+    so the page counts below are compression, which costs CPU, not disk; free memory reaching zero
+    is the stores' files in the page cache.
+    - The test fork's heap at 4 GB against 6, at two stores a catalog on `b731d00b`: 6 GB 14:55 and
+      13:59, 4 GB 16:40 and 15:09, so 4 GB loses about 1:10 to 1:45. The live peak being about 1.2
+      GB, the loss is collection, not room. vmstat si/so 50k/713k, 197k/881k, 80k/597k, 132k/363k.
+      The heap stays at 6 GB.
+    - Three stores a catalog against two, at 6 GB on `76e8cf9e`: two 13:41 and 13:10, three 10:58
+      and 10:31, about 2:40 faster, all 757 tests run. vmstat si/so 13k/95k, 17k/1.5k, 12k/47k,
+      41k/1.4k. Both three-store runs failed `GraphKeyedScanGateTest`: at 163 graphs a store H2 read
+      `graphitron_occurrence_list_element_defect` through its code's index and, once that had an
+      index led by the graph, `graphitron_occurrence_node_id_carried` through its table's, both
+      rules binding the graph. Each, and `graphitron_occurrence_call_parameter_defect` of the first
+      shape, now has an index led by the graph; the gate passes at two and three.
+    - `PopulationHeapProbe` at three: 16 stores, the large test catalog gaining one, 1,376 MB live
+      against step 42's 1,177 in 15. The population keeps three stores a catalog.
+    - `LONG_LIVED` keeps 4,096 statements a session, as `POPULATION` does, raised without a
+      measurement on step 42's evidence that a cached statement now costs a store far less.
 
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
