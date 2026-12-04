@@ -34,8 +34,8 @@ The cost is one sentence of the connection contract. Today Graphitron promises t
 promises at most one connection per key *held at a time*: a key needed again after its connection was
 released (a second fanned field over the same tenants, or a field naming one of those tenants after the
 fan-out) is asked for again. Nothing in the contract's types changes, and a refused key is still never
-asked twice. That change is a ruling for Alf and Filip (*Open questions*), and the item does not leave
-Spec without it.
+asked twice. Filip signed the change off on 2026-12-04 (*Open questions*); the pages state it when
+this item lands (*Docs*).
 
 ## What R1119 left for this item
 
@@ -141,7 +141,9 @@ divined tenant within an operation"), `docs/manual/how-to/tenant-scoping.adoc` Â
 tenant the operation actually touches"), and the `ConnectionSource` javadoc and `ConnectionRuntimeClassGenerator`'s
 class javadoc ("never twice for one key in one request"). `docs/manual/reference/directives/tenantFanOut.adoc`
 gains one sentence on when a fanned field's connections are released. The commit that changes the
-contract is a `feat`.
+contract is a `feat!`. Its message is the ruling's record, per `roadmap/workflow.adoc` ("Capturing
+a ruling is a decision"): the ruling's words, Filip's sign-off, the passages changed above, and this
+item. The pages change in their own voice, with no name or date.
 
 ## First-client docs draft
 
@@ -182,15 +184,17 @@ ends."
 
 ## Open questions
 
-* **The contract change (for Alf and Filip).** "At most one lease per key per request" becomes "at most
-  one lease per key held at a time". It changes a written consumer promise (*Docs*), so it is a
-  deliberate break or nothing. Recommendation: take it. Keeping once-per-request would mean knowing,
+* **The contract change: ruled, taken (Filip, 2026-12-04).** "At most one lease per key per request"
+  becomes "at most one lease per key held at a time". Signed off in the session that specced this item.
+  Until it lands the candidate lives here, since the pages describe what the runtime does and the
+  runtime still leases once per key per request. The passages it changes are listed under *Docs*;
+  none states a rule it contradicts beyond those. Keeping once-per-request would mean knowing,
   when a worker finishes, whether anything later in the operation could name its key, which depends on
-  the selection and is not something the store can hold. The change is also safe by construction: if
-  the store fact were wrong, a child would acquire again, never read on a released lease, so a wrong
-  answer costs a connection and never correctness. A consumer source that counted on one ask per key
-  (a per-request cache of leases, say) is what breaks; the ready-made `ConnectionSources.mounting` does
-  not.
+  the selection and is not something the store can hold. The change is safe by construction: if the
+  store fact were wrong, a child would acquire again, never read on a released lease, so a wrong answer
+  costs a connection and never correctness. A consumer source that counted on one ask per key (a
+  per-request cache of leases, say) is what breaks, so the landing commit is a `feat!` whose
+  `BREAKING-CHANGE:` footer says so; the ready-made `ConnectionSources.mounting` is unaffected.
 * **Whether the outlives case is worth a second step.** Where a child reads on the key, nothing improves.
   Releasing when the fanned field's value completes (instrumentation field completion) would help it,
   but under `fanOutBatchRows` one scatter serves every parent in the batch, so it needs a count per key
