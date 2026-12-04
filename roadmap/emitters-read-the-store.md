@@ -589,7 +589,7 @@ consider an sql query a private thing and each emitter should have its own").
     derived table (Alf, 2026-12-04).
   * Not stored as a new kind or relation: the load and the lift are the source's existing basis,
     `SELECTED` or `HANDED`, on `graphitron_occurrence_producer_lift`, which gains what it lacks.
-  * **L0. The load and the lift are named as ruled** `open`. A `docs` commit to
+  * **L0. The load and the lift are named as ruled** `done` (`28b15e4106`). A `docs` commit to
     `code-generation-triggers.adoc` § Producer and the store's DDL and rule comments; target and
     source lift go to "Retired vocabulary" below.
   * **L1. The load's origin and its first `FROM` are stated** `open`.
@@ -938,6 +938,8 @@ day it is given.
 ## Retired vocabulary
 
 Recorded as each node lands.
+
+* _target lift_, _source lift_: the load's origin, `TARGET` or `SOURCE`.
 
 ## Reviewer findings
 
