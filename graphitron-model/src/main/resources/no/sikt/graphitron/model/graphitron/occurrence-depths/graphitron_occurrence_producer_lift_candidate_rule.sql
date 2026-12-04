@@ -1,9 +1,12 @@
 -- The members of its source's class that could hand each child producer at the depth ?2 its keys,
 -- found off the source claims and the sources this depth stated.
 -- By name: the member the field's bound name names, returning records of the field's table, or of
--- any table where the field returns a union or an interface.
+-- any table where the field returns a union or an interface. The records are the target's own, its
+-- key the batch's, where they are of the field's table, and its source's where they are reached from.
 SELECT DISTINCT p.graph_name, p.coordinate, s.source_name AS slot_source_name, s.class_name AS slot_class_name,
-       s.method_name AS slot_method_name, s.descriptor AS slot_descriptor, 'NAME' AS found_by
+       s.method_name AS slot_method_name, s.descriptor AS slot_descriptor, 'NAME' AS found_by,
+       et.source_name AS table_source_name, et.table_schema, et.table_name,
+       CASE WHEN tt.kind IN ('INTERFACE', 'UNION') THEN 'SOURCE' ELSE 'TARGET' END AS origin
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
@@ -27,8 +30,10 @@ UNION ALL
 -- parameter its source fills takes, found by what it returns rather than by its name. The class is
 -- the one its parent hands over, the object claim of least priority, and not the occurrence's
 -- resolved source: a service handing back a table's records reads off its own result, and its
--- parent's object still holds its keys.
-SELECT DISTINCT p.graph_name, p.coordinate, s.source_name, s.class_name, s.method_name, s.descriptor, 'RECORD'
+-- parent's object still holds its keys. The records are of the table the parameter takes, and the
+-- batch holds them as its source's keys whatever the service returns.
+SELECT DISTINCT p.graph_name, p.coordinate, s.source_name, s.class_name, s.method_name, s.descriptor, 'RECORD',
+       kt.table_source_name, kt.table_schema, kt.table_name, 'SOURCE'
   FROM graphitron_occurrence_producer p
   JOIN graphitron_occurrence_source_claim oc
     ON oc.graph_name = p.graph_name AND oc.coordinate = p.coordinate AND oc.kind = 'OBJECT'

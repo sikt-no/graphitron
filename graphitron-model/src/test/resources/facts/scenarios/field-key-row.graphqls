@@ -202,9 +202,11 @@ type Mutation {
 # that hop carries no condition and its columns on the key's side are exactly the key (Film.actors,
 # Language.films, Category.children), not where it carries one (Film.conditionedActors) or its columns
 # there are the foreign key (Category.grandparent, Query.filmDetailsBatch.language), and not where the
-# producer has several needs (Query.referredFilm.referrer); else at the key's own table. A routine's
-# re-read starts at its hop from the routine's result into rental, whose arrival columns are rental's
-# key (Mutation.rentFilmPayload.rental), which is rental all the same.
+# producer has several needs (Query.referredFilm.referrer); else at the key's own table.
+# Category.children starts at its hop by the key its step states on its own FROM side,
+# category_pkey, though the hop goes from category to category. A routine's re-read starts at its
+# hop from the routine's result into rental, whose arrival columns are rental's key
+# (Mutation.rentFilmPayload.rental), which is rental all the same.
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: """
   coordinate,                              read,     arity, key_table, key_constraint, origin, start_target_type, start_position
   Query.filmDetailsBatch.language,         COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
@@ -238,16 +240,55 @@ extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", row
   Category.grandparent,                    COLUMNS,  ONE,   category,  category_pkey,  SOURCE, ,
   """)
 
-# The key each column step's columns are exactly: the arrival's where they are a key there, as film
-# to language on language_id, else the departure's, as language back to film on the same column; a
-# step of a longer path has one too, as film to film_actor on film_id, the film's primary key.
+# The key each column step's columns are exactly on each of its sides: on its arrival, as film to
+# language on language_id, and on its departure, as language back to film on the same column; a step
+# of a longer path has them too, as film to film_actor on film_id, the film's primary key on the
+# departure. A step from a table to itself is read by its columns, never the table's name: parent's
+# hop arrives on category_id, the key, and children's leaves from it, so children states its key on
+# its FROM side, and grandparent's two hops each on their TO side.
 extend schema @expectEquals(relation: "graphitron_join_path_step_column_key",
-    where: "coordinate IN ('Film.languageSplit', 'Language.films', 'Film.actors')", rows: """
-  coordinate,         target_type, position, key_table,  key_constraint
-  Film.languageSplit, Language,    0,        language,   language_pkey
-  Language.films,     Film,        0,        language,   language_pkey
-  Film.actors,        Actor,       0,        film,       film_pkey
-  Film.actors,        Actor,       1,        actor,      actor_pkey
+    where: "coordinate IN ('Film.languageSplit', 'Language.films', 'Film.actors', 'Category.parent', 'Category.children', 'Category.grandparent')", rows: """
+  coordinate,           target_type, position, side, key_table,  key_constraint
+  Film.languageSplit,   Language,    0,        TO,   language,   language_pkey
+  Language.films,       Film,        0,        FROM, language,   language_pkey
+  Film.actors,          Actor,       0,        FROM, film,       film_pkey
+  Film.actors,          Actor,       1,        TO,   actor,      actor_pkey
+  Category.parent,      Category,    0,        TO,   category,   category_pkey
+  Category.children,    Category,    0,        FROM, category,   category_pkey
+  Category.grandparent, Category,    0,        TO,   category,   category_pkey
+  Category.grandparent, Category,    1,        TO,   category,   category_pkey
+  """)
+
+# The first hop of an occurrence with one need, where it joins on columns with no condition, and how
+# many steps its path takes. Film.conditionedActors' first hop carries a condition and
+# Query.referredFilm.referrer has several needs, so neither has a row.
+extend schema @expectEquals(relation: "graphitron_occurrence_first_hop", rows: """
+  coordinate,                       target_type, position, hops
+  Category.children,                Category,    0,        1
+  Category.grandparent,             Category,    0,        2
+  Category.parent,                  Category,    0,        1
+  Film.actors,                      Actor,       0,        2
+  Film.details.language,            Language,    0,        1
+  Film.languageSplit,               Language,    0,        1
+  Language.films,                   Film,        0,        1
+  Mutation.rentFilmPayload.rental,  Rental,      0,        1
+  Query.filmBox.details.language,   Language,    0,        1
+  Query.filmDetailsBatch.language,  Language,    0,        1
+  """)
+
+# A member that could hand a producer its keys states the table its records are of and whose key
+# they hold: the target's where they are of the field's table, the source's where the field returns
+# a union (Query.occupantsBatch.occupants, Query.handedReferredFilm.film) or a service takes them as
+# its keys (Query.filmKeySummaries), whatever the service returns.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift_candidate", rows: """
+  coordinate,                              found_by, table_name, origin
+  Query.filmKeySummaries.keyCensus,        RECORD,   film,       SOURCE
+  Query.filmKeySummaries.languages,        RECORD,   film,       SOURCE
+  Query.handedReferredFilm.film,           NAME,     film,       SOURCE
+  Query.nestedRecentlyCreatedFilms.films,  NAME,     film,       TARGET
+  Query.occupantsBatch.occupants,          NAME,     address,    SOURCE
+  Query.recentlyCreatedFilmsBatched.films, NAME,     film,       TARGET
+  Query.schemaAEvents.events,              NAME,     event,      TARGET
   """)
 
 # A key read through a member names the member, its one candidate: the record component the

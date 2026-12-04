@@ -277,6 +277,16 @@ extend schema @assertContains(relation: "graphitron_occurrence_source", rows: ""
   Query.filmBlurbHolder.blurb.description,   objectMember
   """)
 
+# How many tables a table source's claim names: the union's argument reads both its members'
+# tables, a plain field's source one, and an object source states none.
+extend schema @expectEquals(relation: "graphitron_occurrence_source",
+    where: "coordinate IN ('Query.search(languageId:)', 'Film.title', 'Query.filmBlurbHolder.blurb')", rows: """
+  coordinate,                  kind,   tables
+  Query.search(languageId:),   TABLE,  MANY
+  Film.title,                  TABLE,  ONE
+  Query.filmBlurbHolder.blurb, OBJECT,
+  """)
+
 # Under a service handing back FilmRecords both rules claim the field; record's claim is the one kept.
 extend schema @expectEquals(relation: "graphitron_occurrence_source_claim",
     where: "coordinate = 'Query.filmDetailsBatch.filmId'", rows: """

@@ -7949,18 +7949,22 @@ CREATE TABLE graphitron_occurrence_source (
   coordinate VARCHAR   NOT NULL,
   kind       VARCHAR   NOT NULL,
   rule       VARCHAR   NOT NULL,
+  tables     VARCHAR,
   PRIMARY KEY (graph_name, coordinate),
   -- What each subtype references, so a subtype row can only hang under a source of its own kind.
   UNIQUE (graph_name, coordinate, kind),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (kind IN ('TABLE', 'OBJECT'))
+  CHECK (kind IN ('TABLE', 'OBJECT')),
+  CHECK (tables IN ('ONE', 'MANY')),
+  CHECK ((tables IS NULL) = (kind = 'OBJECT'))
 );
 COMMENT ON TABLE graphitron_occurrence_source IS 'What one occurrence''s values come from: one row per occurrence that has a source. For example Film.title''s values are rows of film, of kind TABLE, and Query.filmBlurbHolder.blurb''s are read off an instance of FilmBlurbHolder, of kind OBJECT.';
 COMMENT ON COLUMN graphitron_occurrence_source.graph_name IS 'the owning graph''s partition, carried from the occurrence';
 COMMENT ON COLUMN graphitron_occurrence_source.coordinate IS 'the occurrence whose source this is, at its nested coordinate; with the graph, the key and a reference into graphitron_occurrence, so a source goes with its occurrence';
 COMMENT ON COLUMN graphitron_occurrence_source.kind IS 'TABLE, rows of the tables graphitron_occurrence_source_table names, or OBJECT, an instance of the class graphitron_occurrence_source_object names; carried into each subtype''s key so a subtype of the other kind cannot be written';
 COMMENT ON COLUMN graphitron_occurrence_source.rule IS 'the rule whose claim took effect, the one of smallest priority value in graphitron_occurrence_source_precedence among those claiming the occurrence; with the graph and the coordinate a reference to that claim, so the source goes with it';
+COMMENT ON COLUMN graphitron_occurrence_source.tables IS 'for a TABLE source, ONE where its values are rows of exactly one table and MANY where of several, as graphitron_occurrence_source_table holds them; NULL for an OBJECT source';
 
 CREATE TABLE graphitron_occurrence_source_table (
   graph_name        VARCHAR   NOT NULL,
@@ -8613,6 +8617,7 @@ CREATE TABLE graphitron_join_path_step_column_key (
   coordinate         VARCHAR   NOT NULL,
   target_type        VARCHAR   NOT NULL,
   position           INT       NOT NULL,
+  side               VARCHAR   NOT NULL,
   key_source_name    VARCHAR   NOT NULL,
   key_schema         VARCHAR   NOT NULL,
   key_table          VARCHAR   NOT NULL,
@@ -8621,7 +8626,7 @@ CREATE TABLE graphitron_join_path_step_column_key (
   key_schema_ref     VARCHAR,
   key_table_ref      VARCHAR,
   key_constraint_ref VARCHAR,
-  PRIMARY KEY (graph_name, coordinate, target_type, position),
+  PRIMARY KEY (graph_name, coordinate, target_type, position, side),
   FOREIGN KEY (graph_name, coordinate, target_type, position)
     REFERENCES graphitron_join_path_step (graph_name, coordinate, target_type, position)
     ON DELETE CASCADE,
@@ -8631,21 +8636,46 @@ CREATE TABLE graphitron_join_path_step_column_key (
   CHECK (key_source_ref IS NULL OR key_source_ref = key_source_name),
   CHECK (key_schema_ref IS NULL OR key_schema_ref = key_schema),
   CHECK (key_table_ref IS NULL OR key_table_ref = key_table),
-  CHECK (key_constraint_ref IS NULL OR key_constraint_ref = key_constraint)
+  CHECK (key_constraint_ref IS NULL OR key_constraint_ref = key_constraint),
+  CHECK (side IN ('FROM', 'TO'))
 );
-COMMENT ON TABLE graphitron_join_path_step_column_key IS 'The primary or unique key a step joining on columns matches its rows through: one row per such step whose columns on one of its tables are exactly a key of it. For example a step from film to language on language_id names language_pkey, the arrival''s primary key.';
+COMMENT ON TABLE graphitron_join_path_step_column_key IS 'The primary or unique key a step joining on columns has on one of its sides: one row per such step and side whose columns there are exactly a key of that side''s table. For example a step from film to language on language_id names language_pkey on its TO side, and the step back from language to film names it on its FROM side.';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.graph_name IS 'the owning graph''s partition, carried from the step';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.coordinate IS 'the occurrence, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.target_type IS 'the need''s target type, as on the step';
-COMMENT ON COLUMN graphitron_join_path_step_column_key.position IS 'the step''s position; with the columns before it, the step and the whole key';
-COMMENT ON COLUMN graphitron_join_path_step_column_key.key_source_name IS 'the catalog entry of the table holding the key, the step''s to_table or from_table';
+COMMENT ON COLUMN graphitron_join_path_step_column_key.position IS 'the step''s position; with the columns before it, the step';
+COMMENT ON COLUMN graphitron_join_path_step_column_key.side IS 'FROM, the table the step leaves, or TO, the table it arrives at; with the step, the whole key. Decided by the step''s columns on that side, never by the table''s name, so a step from a table to itself states each side on its own; a reader wanting one key per step chooses its side';
+COMMENT ON COLUMN graphitron_join_path_step_column_key.key_source_name IS 'the catalog entry of the table holding the key, the step''s from_table on its FROM side and its to_table on its TO side';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_schema IS 'that table''s schema';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_table IS 'the table holding the key';
-COMMENT ON COLUMN graphitron_join_path_step_column_key.key_constraint IS 'the primary or unique key whose columns are exactly the step''s on that table: the arrival''s where both tables have one, a primary key before a unique key on the same columns, and of two unique keys the first by name';
+COMMENT ON COLUMN graphitron_join_path_step_column_key.key_constraint IS 'the primary or unique key whose columns are exactly the step''s on that side: a primary key before a unique key on the same columns, and of two unique keys the first by name';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_source_ref IS 'key_source_name while the key stands in the catalog, NULL once it is gone';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_schema_ref IS 'key_schema while the key stands in the catalog, NULL once it is gone';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_table_ref IS 'key_table while the key stands in the catalog, NULL once it is gone';
 COMMENT ON COLUMN graphitron_join_path_step_column_key.key_constraint_ref IS 'key_constraint while the key stands in the catalog, NULL once it is gone';
+
+CREATE TABLE graphitron_occurrence_first_hop (
+  graph_name  VARCHAR   NOT NULL,
+  coordinate  VARCHAR   NOT NULL,
+  target_type VARCHAR   NOT NULL,
+  position    INT       NOT NULL,
+  hops        INT       NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  -- The hop, a step of the occurrence's one need, so it goes with the step.
+  FOREIGN KEY (graph_name, coordinate, target_type, position)
+    REFERENCES graphitron_join_path_step (graph_name, coordinate, target_type, position)
+    ON DELETE CASCADE,
+  CHECK (position = 0),
+  CHECK (hops >= 1)
+);
+COMMENT ON TABLE graphitron_occurrence_first_hop IS 'The first hop of an occurrence''s one need, where it joins on columns with no condition: one row per occurrence with exactly one need whose path opens on such a hop. For example Film.actors over film_actor and actor opens on film to film_actor, two hops, and Customer.address, whose one hop carries a condition, has no row.';
+COMMENT ON COLUMN graphitron_occurrence_first_hop.graph_name IS 'the owning graph''s partition, carried from the occurrence';
+COMMENT ON COLUMN graphitron_occurrence_first_hop.coordinate IS 'the occurrence, the whole key: one row per occurrence';
+COMMENT ON COLUMN graphitron_occurrence_first_hop.target_type IS 'the occurrence''s one need''s target type, with position the hop''s step';
+COMMENT ON COLUMN graphitron_occurrence_first_hop.position IS 'the hop''s position, always the first';
+COMMENT ON COLUMN graphitron_occurrence_first_hop.hops IS 'how many steps the path takes, 1 where the hop is the whole path';
 
 CREATE TABLE graphitron_join_path_step_method (
   graph_name         VARCHAR   NOT NULL,
@@ -10845,13 +10875,18 @@ CREATE TABLE graphitron_occurrence_producer_lift_candidate (
   slot_method_name VARCHAR   NOT NULL,
   slot_descriptor  VARCHAR   NOT NULL,
   found_by       VARCHAR   NOT NULL,
+  table_source_name VARCHAR NOT NULL,
+  table_schema   VARCHAR   NOT NULL,
+  table_name     VARCHAR   NOT NULL,
+  origin         VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate, slot_source_name, slot_class_name, slot_method_name,
                slot_descriptor),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
   FOREIGN KEY (slot_source_name, slot_class_name, slot_method_name, slot_descriptor)
     REFERENCES code_read_slot (source_name, class_name, method_name, descriptor) ON DELETE CASCADE,
-  CHECK (found_by IN ('NAME', 'RECORD'))
+  CHECK (found_by IN ('NAME', 'RECORD')),
+  CHECK (origin IN ('SOURCE', 'TARGET'))
 );
 COMMENT ON TABLE graphitron_occurrence_producer_lift_candidate IS 'A member of the class a child producer''s source is an instance of that could hand it its keys: one row per producer and member. For example CreateFilmsPayload.films under a CreateFilmsPayload has its films() member, returning the film records it re-reads.';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.graph_name IS 'the owning graph''s partition';
@@ -10861,6 +10896,10 @@ COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.slot_class_name 
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.slot_method_name IS 'the member''s method';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.slot_descriptor IS 'the member''s method descriptor';
 COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.found_by IS 'NAME, the member the producer field''s bound name names, returning records of the field''s table or, for a union or an interface, of any table; or RECORD, for a service, the one member returning a single record of the table whose records the service takes its keys as';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.table_source_name IS 'the catalog entry of the table whose records the member returns, with the schema and the name an sql_table key; stated here while graphitron_occurrence_producer_lift is its only reader, which keys on it';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.table_schema IS 'that table''s schema';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.table_name IS 'the table whose records the member returns';
+COMMENT ON COLUMN graphitron_occurrence_producer_lift_candidate.origin IS 'whose key the member''s records hold, should the producer take its keys through it: TARGET, the target''s own, where they are of the field''s table; SOURCE, another table''s, where the field returns a union or an interface reached from them or a service takes them as its keys';
 
 CREATE TABLE graphitron_occurrence_producer_lift (
   graph_name      VARCHAR   NOT NULL,
@@ -14250,6 +14289,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depths', 'graphitron_join_path_step_primary_key'),
   ('occurrence-depths', 'graphitron_join_path_step_routine'),
   ('occurrence-depths', 'graphitron_join_path_step_column_key'),
+  ('occurrence-depths', 'graphitron_occurrence_first_hop'),
   ('occurrence-depths', 'graphitron_join_path_step_to_one'),
   ('occurrence-depths', 'graphitron_join_path_stop'),
   ('occurrence-lookup-keys', 'graphitron_entry_defect'),
@@ -15100,6 +15140,9 @@ INSERT INTO meta_grain VALUES
   ('path-step',
    'one step one join path takes, in one graph',
    'graph_name, coordinate, target_type, position', 'sdl'),
+  ('path-step-side',
+   'one side of one step one join path takes, in one graph',
+   'graph_name, coordinate, target_type, position, side', 'sdl'),
   ('path-step-column',
    'one column pair one step of a join path joins on, in one graph',
    'graph_name, coordinate, target_type, position, ordinal', 'sdl'),
@@ -16741,14 +16784,18 @@ INSERT INTO meta_relation VALUES
    'The primary key a step from a routine''s derived table to a table rode, its columns matched by name among the derived table''s: one row per such step.',
    'For example Actor.films over @routine(name: "films_for_actor") returning [Film] steps from the function table films_for_actor to film on film_pkey, film_id matched by name.',
    'A function''s derived table has no foreign key, so a step leaving it reaches its table by that table''s primary key, each primary-key column matched by name among the derived table''s columns: an inferred routine result, a written {table:} element from a function, and the step after a path ending on a @routine alike. A sibling of graphitron_join_path_step_primary_key, which is the {key:} self-join only; the pairs are graphitron_join_path_step_column''s.'),
-  ('graphitron_join_path_step_column_key', 'path-step', 'graphitron',
-   'The primary or unique key a step joining on columns matches its rows through: one row per such step whose columns on one of its tables are exactly a key of it.',
-   'For example a step from film to language on language_id names language_pkey, the arrival''s primary key.',
+  ('graphitron_join_path_step_column_key', 'path-step-side', 'graphitron',
+   'The primary or unique key a step joining on columns has on one of its sides: one row per such step and side whose columns there are exactly a key of that side''s table.',
+   'For example a step from film to language on language_id names language_pkey on its TO side, and the step back from language to film names it on its FROM side.',
    'Whether a step''s columns are exactly a key is set equality over the step''s columns and the catalog''s, which the producer lift asked inline per occurrence; stored at the step, beside its to_one, at the earliest stage holding step_column, per fact-model.adoc.'),
   ('graphitron_join_path_step_to_one', 'path-step', 'graphitron',
    'Whether one step of a join path reaches one row of the table it arrives at: one row per step that joins by columns.',
    'For example film to language along film_language_id_fkey reaches one language, and language to film along it many films; a step joining by none, a routine''s or a condition method''s alone, has no row and is undecided.',
    'Covering a key is set containment over the step''s columns, read by the routine write''s lift and its fan-out defect; stored at the earliest stage holding step_column, per fact-model.adoc.'),
+  ('graphitron_occurrence_first_hop', 'graph-occurrence', 'graphitron',
+   'The first hop of an occurrence''s one need, where it joins on columns with no condition: one row per occurrence with exactly one need whose path opens on such a hop.',
+   'For example Film.actors over film_actor and actor opens on film to film_actor, two hops, and Customer.address, whose one hop carries a condition, has no row.',
+   'Whether a batched query can start past its source''s table is read off the occurrence''s one need, its first step''s condition and its length, which the producer lift spelled inline per arm; stored once at the occurrence by the stage that writes the steps, so the lift joins one row for it.'),
   ('graphitron_join_path_step_method', 'path-step-method', 'graphitron',
    'The condition method a step of a join path joins or filters by: one row per step, the one overload whose two table parameters take the step''s from and to table.',
    'For example Customer.homeAddress, inherited from Person.homeAddress, calls homeAddress(Customer, Address) where Staff.homeAddress calls homeAddress(Staff, Address).',

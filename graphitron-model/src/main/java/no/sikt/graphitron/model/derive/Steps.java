@@ -38,6 +38,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FIRST_HOP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETER;
@@ -268,6 +269,7 @@ public final class Steps {
         methods(dsl, graph, depth, found, written, defects);
         parameters(dsl, graph, depth, routines, defects);
         paths(dsl, graph, depth, walks.values(), defects);
+        firstHop(dsl, graph, depth);
         wildcardArrivals(dsl, graph, defects);
         if (depth == 0) {
             unresolvedRootRoutines(dsl, graph, defects);
@@ -635,16 +637,28 @@ public final class Steps {
     }
 
     /**
-     * The primary or unique key each step of an occurrence at {@code depth} matches its rows through,
-     * off the stage's column key rule file: a row per step whose columns on one of its tables are
-     * exactly a key of it.
+     * The primary or unique key each step of an occurrence at {@code depth} has on each of its sides,
+     * off the stage's column key rule file: a row per step and side whose columns there are exactly a
+     * key of that side's table.
      */
     private static void columnKey(DSLContext dsl, String graph, int depth) {
         var k = GRAPHITRON_JOIN_PATH_STEP_COLUMN_KEY;
-        RuleText.stage(dsl, k, stepKey(k),
-            with(stepKey(k), k.KEY_SOURCE_NAME, k.KEY_SCHEMA, k.KEY_TABLE, k.KEY_CONSTRAINT, k.KEY_SOURCE_REF,
+        RuleText.stage(dsl, k, with(stepKey(k), k.SIDE),
+            with(stepKey(k), k.SIDE, k.KEY_SOURCE_NAME, k.KEY_SCHEMA, k.KEY_TABLE, k.KEY_CONSTRAINT, k.KEY_SOURCE_REF,
                 k.KEY_SCHEMA_REF, k.KEY_TABLE_REF, k.KEY_CONSTRAINT_REF),
             atDepth(k, depth), "graphitron", STAGE, "graphitron_join_path_step_column_key_rule", graph, depth);
+    }
+
+    /**
+     * The first hop of each occurrence at {@code depth} with one need, off the stage's first hop rule
+     * file: a row per such occurrence whose need's path opens on a step joining on columns with no
+     * condition, read after the steps, their columns and their methods are merged.
+     */
+    private static void firstHop(DSLContext dsl, String graph, int depth) {
+        var h = GRAPHITRON_OCCURRENCE_FIRST_HOP;
+        List<Field<?>> key = List.of(h.GRAPH_NAME, h.COORDINATE);
+        RuleText.stage(dsl, h, key, with(key, h.TARGET_TYPE, h.POSITION, h.HOPS), atDepth(h, depth),
+            "graphitron", STAGE, "graphitron_occurrence_first_hop_rule", graph, depth);
     }
 
     /**

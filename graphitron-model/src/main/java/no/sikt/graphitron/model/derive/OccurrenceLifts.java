@@ -3,6 +3,7 @@ package no.sikt.graphitron.model.derive;
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 
+import java.util.Collections;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
@@ -17,7 +18,8 @@ import static org.jooq.impl.DSL.noCondition;
  * sources, whose object names the class, since the accessor paths read them; then, in
  * {@link OccurrenceBindings}, the key each producer is filled with and the member an
  * {@code ACCESSOR} fill reads through, a selection's batch key and a service's key parameter alike,
- * each from the stage's rule file of its name.
+ * the keys from the stage's rule file for each way of taking them, the rest each from the rule file
+ * of its name.
  *
  * <p>Each is staged, so a member, key or accessor this reading no longer states is gone before
  * anything reads it.
@@ -35,7 +37,7 @@ public final class OccurrenceLifts {
         RuleText.stage(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE, c.SLOT_SOURCE_NAME, c.SLOT_CLASS_NAME,
                 c.SLOT_METHOD_NAME, c.SLOT_DESCRIPTOR),
             List.of(c.GRAPH_NAME, c.COORDINATE, c.SLOT_SOURCE_NAME, c.SLOT_CLASS_NAME, c.SLOT_METHOD_NAME,
-                c.SLOT_DESCRIPTOR, c.FOUND_BY),
+                c.SLOT_DESCRIPTOR, c.FOUND_BY, c.TABLE_SOURCE_NAME, c.TABLE_SCHEMA, c.TABLE_NAME, c.ORIGIN),
             atDepth(c.GRAPH_NAME, c.COORDINATE, depth),
             "graphitron", "occurrence-depths", "graphitron_occurrence_producer_lift_candidate_rule", graph, depth);
     }
@@ -51,8 +53,13 @@ public final class OccurrenceLifts {
         var liftColumns = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ, l.ARITY, l.KEY_SOURCE_NAME, l.KEY_SCHEMA,
             l.KEY_TABLE, l.KEY_CONSTRAINT, l.ORIGIN, l.START_TARGET_TYPE, l.START_POSITION);
         var liftIdentity = List.of(l.GRAPH_NAME, l.COORDINATE, l.READ);
-        RuleText.fill(dsl, l, liftKey, liftColumns,
-            "graphitron", "occurrence-bindings", "graphitron_occurrence_producer_lift_rule", graph);
+        // A rule file per way of taking the keys: through a member, off rows handed over, by a
+        // service, or off a row graphitron selected.
+        var rules = List.of("graphitron_occurrence_producer_lift_member_rule",
+            "graphitron_occurrence_producer_lift_handed_rule", "graphitron_occurrence_producer_lift_service_rule",
+            "graphitron_occurrence_producer_lift_selected_rule");
+        RuleText.fill(dsl, l, liftKey, liftColumns, "graphitron", "occurrence-bindings", rules,
+            Collections.nCopies(rules.size(), new Object[] {graph}));
         RuleText.prune(dsl, l, liftIdentity, noCondition(), graph);
         RuleText.merge(dsl, l, liftKey, liftIdentity, liftColumns, graph);
         var a = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
