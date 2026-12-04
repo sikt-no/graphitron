@@ -1,7 +1,7 @@
 ---
 id: R1235
 title: "The fact-model page explains the store, and what is not explanation moves to the page that owns it"
-status: Spec
+status: Ready
 bucket: cleanup
 priority: 4
 theme: docs
