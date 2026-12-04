@@ -9523,6 +9523,9 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_carried.column_name IS 'the depa
 CREATE INDEX graphitron_occurrence_node_id_carried_graph_column_ix
   ON graphitron_occurrence_node_id_carried (table_source_name, table_schema, table_name, column_name, graph_name);
 COMMENT ON INDEX graphitron_occurrence_node_id_carried_graph_column_ix IS 'Serves the read-order entry defect rule, which asks whether a graph carries a node id back to a given column.';
+CREATE INDEX graphitron_occurrence_node_id_carried_graph_table_ix
+  ON graphitron_occurrence_node_id_carried (graph_name, coordinate, table_source_name, table_schema, table_name);
+COMMENT ON INDEX graphitron_occurrence_node_id_carried_graph_table_ix IS 'Serves the node id slot''s record column rule, which asks what one occurrence carries back to the table a record is of: led by the graph, so no plan reaches the rows through the table alone and reads every graph''s.';
 -- Declared after its index: H2 gives the key an index of exactly its own columns as well, and the
 -- planner keeps the first of two indexes that cost the same, so declared first, this one serves a graph's read.
 ALTER TABLE graphitron_occurrence_node_id_carried ADD FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
@@ -10299,6 +10302,8 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.call_kind IS 'the 
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.position IS 'the parameter''s position in the call';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.parameter_name IS 'the parameter''s name, what a message names; NULL where the class was compiled without its names';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_defect.code IS 'PARAMETER_UNFILLED, PARAMETER_AMBIGUOUS, PARAMETER_FILLED_TWICE, PARAMETER_NAMES_MISSING, PARAMETER_MISMATCH, ROUTINE_SOURCE_AT_ROOT, ROUTINE_BOUND_INPUT_FILTERED, ROUTINE_ARGUMENT_PATH_UNSUPPORTED or ROUTINE_ENUM_ARRAY_UNSUPPORTED, completing the key';
+CREATE INDEX graphitron_occurrence_call_parameter_defect_graph_code_ix ON graphitron_occurrence_call_parameter_defect (graph_name, code);
+COMMENT ON INDEX graphitron_occurrence_call_parameter_defect_graph_code_ix IS 'Serves the method binding and producer defect rules, which read one graph''s defects of one code: led by the graph, so no plan reaches the rows through the code alone and reads every graph''s.';
 
 -- Where a @nodeId's decoded value lands in Java, one row per place: a call parameter taking it, the
 -- member of the class its input object is built into, or the jOOQ record its parent is built into.
@@ -11307,6 +11312,8 @@ COMMENT ON TABLE graphitron_occurrence_list_element_defect IS 'A list of input o
 COMMENT ON COLUMN graphitron_occurrence_list_element_defect.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_list_element_defect.coordinate IS 'the occurrence breaking the rule: an element field read per element of the list, or for LIST_CONDITION_BELOW_LIST the occurrence carrying the @condition';
 COMMENT ON COLUMN graphitron_occurrence_list_element_defect.code IS 'the rule it breaks there, LIST_ELEMENT_CONDITION, LIST_ELEMENT_NODE_ID, LIST_ELEMENT_NOT_ONE_VALUE or LIST_CONDITION_BELOW_LIST; with the graph and the coordinate, the grain';
+CREATE INDEX graphitron_occurrence_list_element_defect_graph_code_ix ON graphitron_occurrence_list_element_defect (graph_name, code);
+COMMENT ON INDEX graphitron_occurrence_list_element_defect_graph_code_ix IS 'Serves the filter defect rule, which reads one graph''s defects of one code: led by the graph, so no plan reaches the rows through the code alone and reads every graph''s.';
 
 
 
