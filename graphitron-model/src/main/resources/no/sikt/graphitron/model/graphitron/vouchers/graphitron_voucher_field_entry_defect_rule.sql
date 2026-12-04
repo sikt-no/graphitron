@@ -6,7 +6,6 @@ WITH marker (graph_name, source_name, source_line, source_column, directive_name
     JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
    WHERE d.graph_name = ?1 AND (d.directive_name IN ('issue', 'accept'))
 ),
-issue AS (SELECT * FROM marker WHERE marker.graph_name = ?1 AND (directive_name = 'issue')),
 -- Each selection either marker's vouchesFor parsed into, the two parses read alike.
 claim_entry (graph_name, source_name, source_line, source_column, position, field_name) AS (
   SELECT graph_name, source_name, source_line, source_column, position, field_name

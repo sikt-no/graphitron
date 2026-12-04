@@ -369,10 +369,8 @@ class SupertypeSignatureGateTest {
         // catalog generates a constant for, as RootQuery's joined read asks it.
         "graphitron_occurrence_participant_detail_entry_defect_rule|graphitron_join_path_step_inferred_key,graphitron_join_path_step_key",
         // The voucher stage's refusals, which judge both markers' vouched-for fields by the rules they share,
-        // an empty or repeated claim: the markers' own rule and the vouched-for fields' rule beside it
-        // each read the two entry relations. The supertype they reconstruct is the sibling pair recorded
-        // above, kept apart by decision.
-        "graphitron_voucher_entry_defect_rule|graphitron_ast_accept_vouched_for_entry,graphitron_ast_issue_vouched_for_entry",
+        // an empty or repeated claim: the vouched-for fields' rule reads the two entry relations. The
+        // supertype it reconstructs is the sibling pair recorded above, kept apart by decision.
         "graphitron_voucher_field_entry_defect_rule|graphitron_ast_accept_vouched_for_entry,graphitron_ast_issue_vouched_for_entry");
 
 

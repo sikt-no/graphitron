@@ -9,17 +9,7 @@ WITH marker (graph_name, source_name, source_line, source_column, directive_name
     JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
    WHERE d.graph_name = ?1 AND (d.directive_name IN ('issue', 'accept'))
 ),
-issue AS (SELECT * FROM marker WHERE marker.graph_name = ?1 AND (directive_name = 'issue')),
--- Each selection either marker's vouchesFor parsed into, the two parses read alike.
-claim_entry (graph_name, source_name, source_line, source_column, position, field_name) AS (
-  SELECT graph_name, source_name, source_line, source_column, position, field_name
-    FROM graphitron_ast_issue_vouched_for_entry
- WHERE graphitron_ast_issue_vouched_for_entry.graph_name = ?1
-  UNION ALL
-  SELECT graph_name, source_name, source_line, source_column, position, field_name
-    FROM graphitron_ast_accept_vouched_for_entry
- WHERE graphitron_ast_accept_vouched_for_entry.graph_name = ?1
-)
+issue AS (SELECT * FROM marker WHERE marker.graph_name = ?1 AND (directive_name = 'issue'))
 -- A type carries one voucher field, so it issues or accepts, not both: refused at each marker.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_MARKERS_BOTH' AS code, s.type_name AS detail, 'vouchers' AS stage
   FROM marker s

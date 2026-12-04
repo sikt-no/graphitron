@@ -1,26 +1,6 @@
-WITH head (graph_name, type_name, field_name, coordinate, source_name, source_line, source_column) AS (
-  SELECT r.graph_name, fe.type_name, fe.field_name, r.coordinate, r.source_name, r.source_line,
-         r.source_column
-    FROM graphql_directive_application r
-    JOIN graphitron_ast_routine_entry re
-      ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-     AND re.source_line = r.source_line AND re.source_column = r.source_column
-    JOIN graphql_field_element fe
-      ON fe.graph_name = r.graph_name AND fe.coordinate = r.coordinate
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
-     AND ro.operation = 'MUTATION'
-   WHERE r.graph_name = ?1 AND (r.directive_name = 'routine'
-     AND r.ordinal = (SELECT MAX(r2.ordinal) FROM graphql_directive_application r2
-                        JOIN graphitron_ast_routine_entry re2
-                          ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
-                         AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
-                       WHERE r2.graph_name = r.graph_name AND r2.coordinate = r.coordinate
-                         AND r2.directive_name = 'routine'))
-),
 -- Union membership and interface implementation as one container and member, as graphql_poly_member
 -- states them, read off the two tables holding them.
-poly_member (graph_name, container_name, member_type_name) AS (
+WITH poly_member (graph_name, container_name, member_type_name) AS (
   SELECT graph_name, union_name, member_type_name FROM graphql_union_member
  WHERE graphql_union_member.graph_name = ?1
   UNION ALL

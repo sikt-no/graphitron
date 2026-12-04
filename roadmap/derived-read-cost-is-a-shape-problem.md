@@ -1503,8 +1503,6 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
     query-time tool. A census of 315 rule files found 81 using `WITH`, 205 CTEs: 85 read by another
     CTE, 162 taking a parameter, 8 never read, 4 recursive, and 32 bodies repeated in other files. In
     order, each step priced before and after:
-    * **Dead CTEs go** `open`. Eight, in five files. The census predates R1231's two parent-keys
-      defect rules, which use `WITH`, and the condition signature's `keyed` CTE; count them in.
     * **Cuts and single-use joins inline** `open`. About 20 to 25 files; a filter-only table moves
       into an EXISTS, within the six-table bound.
     * **Single-use union wrappers lift** `open`. The select list moves into each arm, or into a
