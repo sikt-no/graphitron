@@ -24,7 +24,8 @@ selects a field below the fanned field that reads on that tenant's connection af
 it is the request, not the schema: a fanned type that declares such fields (sakila's `Film` declares
 four, and more through its `stock` nesting) still releases early in every request that leaves them
 out. A consumer with many tenants, sis among them, stops holding a connection per tenant for the rest
-of each such request.
+of each such request. A fan-out reached below a mutation field is the exception: there each tenant's
+connection carries the field's transaction, and it is held to the operation's end as today.
 
 In sakila's multitenant schema, `{ filmsEverywhere { title actors { actorId } } }` reads each tenant's
 films and their actors in one statement per tenant and selects nothing that reads afterwards, so each
@@ -124,19 +125,26 @@ again, which is the contract change of the Goal.
 ### The carrier: a worker's lease, released when its worker finishes
 
 `scatter` takes whether its workers' leases are read after the scatter, which `fanOutRows` and
-`fanOutBatchRows` answer by the selection check above. Where they are not:
+`fanOutBatchRows` answer by the selection check above. A scatter dispatched under a mutation field
+(`dispatching`, the field scope `scatter` already captures for `SCATTER_FIELD`, is not null) releases
+nothing early whatever the check answers: its workers enlist their connections in the field's
+transaction, which the field's settle ends, and under `ROLLBACK_ONLY` that transaction is the
+operation's, which later fields read (`runtime-extension-points.adoc` § "Transactions on the
+owned-connection path"). Holding there also keeps every key-indexed ledger of the field scope
+(`field.opened`, `brokenKeys`) correct as it stands, since no entry enlisted in a field leaves the
+map before `releaseAll`. Where the leases are not read after the scatter and no mutation field
+dispatched it:
 
 * a worker releases, in its `finally`, the entry it minted itself; an entry that existed before the
   scatter started (a field divined the tenant earlier in the operation) is left for `releaseAll`;
-* a key whose connection is enlisted in a mutation field scope that has not settled is released at the
-  settle, not by the worker, since releasing would roll back the field's transaction;
 * the entry is removed from the carrier's map before its release, so a later need for the key mints a
   fresh entry, which is the contract change of the Goal;
 * the release goes through `PinnedConnection.release()`, so the exactly-once flag, the rollback of an
   open transaction and the eviction on a failed settle are unchanged. A failed release is held and
   surfaced with `releaseAll`'s, which already rethrows the first failure after attempting them all.
 
-Where the leases are read after the scatter, nothing changes: they are released at the operation's end.
+Where the leases are read after the scatter, or a mutation field dispatched it, nothing changes: they
+are released at the operation's end.
 
 ### Stragglers: one path, and the quarantine set goes
 
@@ -144,7 +152,8 @@ A worker that misses the deadline aborts its own connection when it finishes, wh
 leases outlive their workers: a timed-out tenant delivers no rows, so nothing below the fanned field
 reads its key. Today `timedOutTenants`, a set of tenant keys, carries the quarantine, and `entryFor`
 refuses a key in it before minting and after the pin. A set of keys cannot carry it once a key may be
-minted again, so the mark moves onto the worker.
+minted again, so the mark moves onto what timed out: the connection, once a worker has one, and the
+worker itself before that.
 
 `scatter` gives each worker a slot, a small state the join and the worker settle by compare-and-set:
 running, bound to the entry the worker runs on, timed out, or done.
@@ -157,17 +166,48 @@ running, bound to the entry the worker runs on, timed out, or done.
 * A worker whose slot timed out before it resolved never resolves: it returns without acquiring. Only
   the dispatch thread mints outside a scatter, and it is blocked in the join until the deadline, so no
   entry minted after a worker's deadline is ever one that worker runs on.
-* At the deadline the join times out each slot still running or bound. A bound slot's entry is removed
-  from the carrier's map then (a conditional remove of that entry), so a later field mints the key
-  afresh, and the slot goes into the carrier's set of stragglers.
-* A straggler aborts its entry through `PinnedConnection.abort()` when its worker returns and leaves the
-  set; `releaseAll` aborts every straggler still in the set. The exactly-once flag on `PinnedConnection`
-  already makes the two safe against each other.
+* At the deadline the join times out each slot still running or bound. A bound slot's entry is marked
+  timed out (a volatile flag on the carrier's `Entry`), removed from the carrier's map (a conditional
+  remove of that entry), so a later field mints the key afresh, and put in the carrier's set of
+  stragglers.
+* The entry's flag is the one mark: everything that asks whether a connection timed out reads it. The
+  slot's timed-out state covers only a worker that has not bound an entry yet, and the straggler set is
+  an ownership list, the entries out of the map that still owe an abort, which nothing reads as the
+  mark.
+* A straggler aborts its entry through `PinnedConnection.abort()` when its worker returns, and the entry
+  leaves the set; `releaseAll` aborts every entry still in the set. The exactly-once flag on
+  `PinnedConnection` already makes the two safe against each other.
 * The `RejectedExecutionException` and `InterruptedException` arms of `scatter` time out the slots of
   the workers already submitted, by the same path.
 
-`timedOutTenants`, both of `entryFor`'s checks against it and the abort arm of `releaseAll` that reads
-it go. A worker that never returns is still aborted at the operation's end.
+A worker that never returns is still aborted at the operation's end.
+
+#### A straggler under a mutation field
+
+`MutationFieldScopeEmitter` emits the field scope into the same carrier, and it reads the quarantine
+too. Each reader moves onto the entry:
+
+* the field's ledger records the connection it opened on: `enlist` sets the `Entry` on the key's
+  `Opening` when it reserves it, and `settleField`, `afterRollback` and the abort that
+  `abortTimedOutForFailureMessages` emits read the opening's entry where they look the key up in the
+  carrier's map today (`entries.get(key)`, `entries.remove(key)`). The scope settles the connection it
+  opened, whatever the map holds for the key by then;
+* `enlist` refuses an entry marked timed out where it refuses a timed-out key today, and refuses a key
+  whose reserved `Opening` holds an entry marked timed out. Since no entry enlisted in a field leaves
+  the map early, that is the only way a field can meet a second connection for one key, so one field
+  never holds two, as today; the field is already failing, since its settle rolls back;
+* `settleField` reads the opening's entry's mark where it reads `timedOutTenants` today, for the
+  scope it neither probes nor ends and the cause that fails the field, so a field whose fanned
+  tenant timed out still rolls back and never reports a write the abort discards;
+* `afterRollback` reads the field's own opening's entry's mark to put its failure messages on a fresh
+  connection, as it does for a timed-out key today.
+
+A later top-level mutation field opens its own scope, so it mints the timed-out tenant's key afresh,
+which is the contract change of the Goal; within the field that saw the timeout the key stays refused.
+
+`timedOutTenants` goes, with every reader: `scatter`'s three adds (the join's timeout, the
+`InterruptedException` arm and the `RejectedExecutionException` arm), `entryFor`'s two checks,
+`releaseAll`'s abort arm, `enlist`'s check, `settleField`'s three and `afterRollback`'s one.
 
 With the contract change, a later field that needs a timed-out tenant's key gets a fresh connection
 where `entryFor` refuses the key today. That is a behaviour change, and the first-client docs say it.
@@ -178,7 +218,8 @@ The fanned fetchers do not change: `fanOutRows` and `fanOutBatchRows` keep their
 check reads the carrier's own constants. So nothing passes through `TenantStrategy.Fanned`, which
 `LauncherCommands.tenancyOf` builds for `RootLauncherRenderer.fannedBody` and `BatchedRowsFragments`, and
 the command tier R876 is retiring is not extended. The change is in the emitted carrier, in
-`ConnectionRuntimeClassGenerator`, and in the one new store read that feeds it. Where R876's node has not
+`ConnectionRuntimeClassGenerator` and the field scope `MutationFieldScopeEmitter` emits into it, and in
+the one new store read that feeds it. Where R876's node has not
 landed when this item starts, the fanned producers are read as minters where the connection rule's
 exemption reads them today (`graphitron_directive_application` with `directive_name = 'tenantFanOut'`),
 and that read is named for deletion when the `SCATTER` rows exist.
@@ -201,26 +242,31 @@ For `tenant-scoping.adoc` §2: "Connections are taken lazily, when a field first
 holds at most one connection per key at a time. A connection is released when the operation ends, or,
 for a tenant a `@tenantFanOut` field reads, as soon as that tenant's query returns when the request
 selects nothing below the fanned field that reads on it (a `@splitQuery` child or a child `@service`
-does). A key needed again after its
+does) and the fanned field is not below a mutation field. A key needed again after its
 connection was released is asked of your source again, so `acquire` may see one key more than once in a
 request, never while it holds a lease for it. A tenant you refuse is remembered for the rest of the
 request and never asked again."
 
 For `tenantFanOut.adoc`: "Each tenant's connection goes back to its pool as soon as that tenant's query
 returns, unless the request selects a field below the fanned field that reads on it (a `@splitQuery`
-child or a child `@service`), in which case it is held until the operation ends."
+child or a child `@service`), or the fanned field is below a mutation field, where the connection
+carries the field's transaction; in those cases it is held until the operation ends."
 
 ## Tests
 
 * Unit tier: the carrier is emitted code, so a test compiles `OwnedConnections` and drives `scatter` with
   a stub source that records each `acquire` and release in order: a worker's lease released before the
   join returns when nothing reads after; held to `releaseAll` when something does; an entry minted
-  before the scatter left alone; a lease enlisted in an unsettled mutation scope released at the settle;
-  a key acquired again after its early release. The straggler cases each get one: a slot timed out
-  before its worker resolved never acquires; one timed out while its worker is pinning leaves no entry
-  in the map, so a later `dslFor` of the key mints its own connection; one timed out while bound is
-  removed from the map at the join and aborted when its worker returns, or by `releaseAll` if it has not;
-  a rejected submit times out the submitted slots; nothing is released and aborted both. The selection
+  before the scatter left alone; a scatter dispatched under a mutation field held to `releaseAll` though
+  nothing reads after; a key acquired again after its early release. The straggler cases each get one:
+  a slot timed out before its worker resolved never acquires; one timed out while its worker is pinning
+  leaves no entry in the map, so a later `dslFor` of the key mints its own connection; one timed out
+  while bound is marked, removed from the map at the join and aborted when its worker returns, or by
+  `releaseAll` if it has not; a rejected submit times out the submitted slots; nothing is released and
+  aborted both. Under a mutation field, a straggler rolls the field back with its cause and its scope is
+  neither probed nor ended; the field refuses a fresh connection for the timed-out key, a later
+  top-level mutation field mints the key afresh and settles it as its own; and the failure messages of
+  a field whose own connection timed out go on a fresh one. The selection
   walk gets its own, called with a stub selection: nothing selected releases; a reader selected
   directly, or below a projection or a nesting type, holds; a reader selected only below a minter
   releases; a reader under one of several object types holds; a reader skipped by `@skip` releases.
@@ -290,6 +336,13 @@ child or a child `@service`), in which case it is held until the operation ends.
   less than the walk gives for nothing.
 * **The lease outlives its worker as the stored fact, at the fanned field's grain.** Names the runtime's
   question rather than a fact, and cannot see the request's selection, which is what decides.
+* **Releasing a mutation field's fanned leases at its settle.** Once the field's transaction has
+  ended its connections are free, so the settle could release them and help a multi-field mutation.
+  Under `ROLLBACK_ONLY` the settle does not end the operation's transaction, which later fields read,
+  so there it would roll back what they are meant to see; and a field's entries leaving the map early
+  would put `brokenKeys`, keyed by connection key like `timedOutTenants`, on the same footing, a second
+  ledger to move onto the entry. Holding to `releaseAll` under a mutation field costs nothing a
+  mutation request does today.
 * **Passing the reader set to each fanned fetcher.** A per-fanned-field argument to `fanOutRows` and
   `fanOutBatchRows` would ride `TenantStrategy.Fanned` until R876 moves fan-out to the store-side
   emitters. The sets are per graph, so they live on the carrier, and no fetcher changes.
