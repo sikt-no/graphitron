@@ -9014,6 +9014,20 @@ CREATE INDEX graphitron_type_backing_class_ix ON graphitron_type_backing (graph_
 COMMENT ON INDEX graphitron_type_backing_class_ix IS 'The class is a join key for the readers that go from a class to the types it backs: a generated record read back as its table, and the members a class offers. The primary key puts the type before the class and cannot serve that, so the planner probed the graph''s whole backing once per catalog column. The type closes the index because those readers also filter on it, and without it the planner preferred the primary key for its type list. Measured: the language server''s diagnostics statement over forty bound types scanned twelve thousand rows here through the primary key and eight hundred through this index.';
 COMMENT ON COLUMN graphitron_type_backing.declared_via IS 'which population answered, a closed three-value domain: BOUND_TABLE for the resolved table binding read through its table''s record class, PRODUCER for a class a @service or @externalField method delivers for the field''s type, or for the data element a service''s object passes through to, or takes for an argument''s, ACCESSOR for a class reached by reading a field off a class already backing its parent. Provenance, never a preference: a type the populations answer differently has a row from each, and a reader wanting one filters on this column';
 
+CREATE TABLE graphitron_payload_type (
+  graph_name VARCHAR NOT NULL,
+  type_name  VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  -- A payload is a type the graph holds, so one whose type went goes with it; the stage's prune
+  -- removes one a reading no longer finds.
+  FOREIGN KEY (graph_name, type_name)
+    REFERENCES graphitron_type (graph_name, type_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_payload_type IS 'An object type carrying no @table that a field holding a write''s, a routine''s or a service''s claim returns, not through a connection: one row per payload type. For example RentFilmsPayload, which Mutation.rentFilms @routine(name: "rent_films") returns, is a row, and a type carrying @table that a @service field returns is not.';
+COMMENT ON COLUMN graphitron_payload_type.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_payload_type.type_name IS 'the payload, an object type no @table is written on; with the graph, a graphitron_type key. One row however many fields return it';
+
 CREATE TABLE graphitron_payload_data_field (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
@@ -14211,6 +14225,7 @@ INSERT INTO meta_stage_write VALUES
   ('path-claims', 'graphitron_defect'),
   ('path-claims', 'graphitron_entry_defect_claim'),
   ('path-claims', 'graphitron_entry_defect_path_step'),
+  ('type-backings', 'graphitron_payload_type'),
   ('type-backings', 'graphitron_payload_data_field'),
   ('type-backings', 'graphitron_type_backing'),
   ('fetchers', 'graphitron_errors_field'),
@@ -17933,10 +17948,14 @@ INSERT INTO meta_relation VALUES
    'A field''s target type, unwrapped from a connection where the field returns one, with the connection beside it: one row per field.',
    'For example films: [Film!]! @asConnection has the target Film and the wrapper the macro minted, and title: String has the target String and no wrapper.',
    'A field has a target type, and a target type is what is bound to a table. Five rules spelled the same COALESCE over the synthesis record, and all five navigated a connection only where the generator had built it, so an author-declared connection fell through to its wrapper and bound nothing. Stated once here, the wrapper''s name and not a flag, so a reader asking about the connection joins it. Total over graphitron_field, minted fields and scalar returns included, so a reader joins this rather than left-joining it. Kind, participants and table are each a join on the target''s name rather than columns here: graphql_type, graphitron_type_member and graphitron_tabletype. A mutation''s target is its payload type; the refetch is the outcome''s LOOKUP field and that field''s own target. Stored rather than left to its rule view because readers join on the target''s name, which as a column an index can lead with.'),
+  ('graphitron_payload_type', 'graph-type', 'graphitron',
+   'An object type carrying no @table that a field holding a write''s, a routine''s or a service''s claim returns, not through a connection: one row per payload type.',
+   'For example RentFilmsPayload, which Mutation.rentFilms @routine(name: "rent_films") returns, is a row, and a type carrying @table that a @service field returns is not.',
+   'Stated once because two arms of graphitron_payload_data_field build on it, its OBJECT data fields and its NODE_ID ones, which spelled the set in a common table expression the rule files no longer hold; the type backing''s passthrough reaches it through those OBJECT rows. A derived fact the readers build on is stored at the earliest stage holding its inputs, so it is written first in type-backings, ahead of the data fields reading it: the claims, the field targets, the types and the written @table applications are all written by earlier stages.'),
   ('graphitron_payload_data_field', 'graph-field', 'graphitron',
    'A field of a payload that its producer''s values go down to, and how they go: one row per such field.',
    'For example RentFilmsPayload.rentals, the payload Mutation.rentFilms @routine(name: "rent_films") returns, re-reads the rentals the routine wrote by their keys as RECORDS.',
-   'Stated once because three readers derived it inline: the producer rule''s re-read arm, the producer result''s payload flag and the type backing''s passthrough, each with its own copy of what a payload and its data field are. A derived fact the readers build on is stored at the earliest stage holding its inputs (fact-model.adoc), so it is written first in type-backings, ahead of the passthrough reading it and the fetchers stage after it.'),
+   'Stated once because three readers derived it inline: the producer rule''s re-read arm, the producer result''s payload flag and the type backing''s passthrough, each with its own copy of what a payload and its data field are. A derived fact the readers build on is stored at the earliest stage holding its inputs (fact-model.adoc), so it is written in type-backings, after the payloads it builds on and ahead of the passthrough reading it and the fetchers stage after it.'),
   ('graphitron_type_backing', 'type-backing', 'graphitron',
    'A Java class stands for a graph''s type, and how the store knows: one row per type, class and population.',
    'For example a type carrying @table(name: "film") is backed by FilmRecord as BOUND_TABLE, a type a @service method returns a FilmDto for is backed by FilmDto as PRODUCER, and the type of a field read off FilmDto.getActors() by ActorDto as ACCESSOR.',

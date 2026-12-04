@@ -399,6 +399,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_edge", Arm.DERIVED);
         registrations.put("graphitron_connection", Arm.DERIVED);
         registrations.put("graphitron_field_position", Arm.DERIVED);
+        registrations.put("graphitron_payload_type", Arm.DERIVED);
         registrations.put("graphitron_payload_data_field", Arm.DERIVED);
         registrations.put("graphitron_type_backing", Arm.DERIVED);
         registrations.put("code_graph_class", Arm.DERIVED);

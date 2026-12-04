@@ -7,18 +7,19 @@ import org.jooq.Field;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_DATA_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PAYLOAD_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * The writer of {@code graphitron_payload_data_field} and {@code graphitron_type_backing}: the fields
- * a payload's producer hands its values down to, and which Java class stands for each of a graph's
- * types, and through which population.
+ * The writer of {@code graphitron_payload_type}, {@code graphitron_payload_data_field} and
+ * {@code graphitron_type_backing}: the payloads, the fields a payload's producer hands its values down
+ * to, and which Java class stands for each of a graph's types, and through which population.
  *
- * <p>The payload's data fields come first, from their own rule view: the backing rule's passthrough
- * reads them, as the producer rule and the producer result rule of later stages do. Every input
- * they are read from, the claims, the field targets and the table bindings, is written by an
- * earlier stage.
+ * <p>The payloads come first, then their data fields, each from its own rule: the data fields' arms
+ * read the payloads, and the backing rule's passthrough reads the data fields, as the producer rule
+ * and the producer result rule of later stages do. Every input they are read from, the claims, the
+ * field targets and the table bindings, is written by an earlier stage.
  *
  * <p>Run by the graphitron gatherer after the anchor writes {@code graphitron_tabletype}, which the
  * bound-table rows read. The table bindings and what producers ground are the seeds, at depth 0, from
@@ -43,8 +44,9 @@ public final class TypeBackings {
     /** Far more depths than any chain of members is long; reaching it means the step stopped converging. */
     private static final int DEPTH_LIMIT = 1000;
 
-    /** Stages the payload data fields, then the backings a depth at a time; see the class javadoc. */
+    /** Stages the payloads, their data fields, then the backings a depth at a time; see the class javadoc. */
     public static void derive(DSLContext dsl, String graphName) {
+        payloads(dsl, graphName);
         dataFields(dsl, graphName);
         write(dsl, "graphitron_type_backing_rule", graphName, 0);
         for (int depth = 1;
@@ -73,6 +75,14 @@ public final class TypeBackings {
         RuleText.prune(dsl, b, key, staged == 0 ? b.DEPTH.ge(depth) : b.DEPTH.eq(depth), graphName);
         RuleText.merge(dsl, b, key, key, columns, graphName);
         return staged;
+    }
+
+    /** Stages the graph's payloads. */
+    private static void payloads(DSLContext dsl, String graphName) {
+        var target = GRAPHITRON_PAYLOAD_TYPE;
+        RuleText.stage(dsl, target, List.of(target.GRAPH_NAME, target.TYPE_NAME),
+            List.of(target.GRAPH_NAME, target.TYPE_NAME),
+            noCondition(), "graphitron", "type-backings", "graphitron_payload_type_rule", graphName);
     }
 
     /** Stages the graph's payload data fields. */

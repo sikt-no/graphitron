@@ -1,26 +1,6 @@
 -- The fields a payload's producer hands its values down to, each kind stating the condition of the
 -- reader it was taken from. A payload with two such fields has a row for each; a reader wanting
 -- exactly one counts.
-WITH
--- graphitron_type_backing_rule's passthrough, its payload: an object type carrying no @table that a
--- field holding a write's, a routine's or a service's claim returns, not through a connection.
-payload (graph_name, type_name) AS (
-  SELECT DISTINCT pf.graph_name, pf.target_type_name
-    FROM graphitron_field_target pf
-    JOIN graphitron_field pff
-      ON pff.graph_name = pf.graph_name AND pff.type_name = pf.type_name
-     AND pff.field_name = pf.field_name
-    JOIN graphitron_claim pc
-      ON pc.graph_name = pff.graph_name AND pc.coordinate = pff.coordinate
-     AND pc.kind IN ('INSERT', 'UPDATE', 'DELETE', 'ROUTINE', 'SERVICE')
-   WHERE pf.graph_name = ?1 AND (pf.wrapper_type_name IS NULL
-     AND EXISTS (SELECT 1 FROM graphitron_type pt
-                  WHERE pt.graph_name = pf.graph_name AND pt.type_name = pf.target_type_name
-                    AND pt.kind = 'OBJECT')
-     AND NOT EXISTS (SELECT 1 FROM graphql_directive_application te
-                      WHERE te.graph_name = pf.graph_name AND te.coordinate = pf.target_type_name
-                        AND te.directive_name = 'table'))
-)
 -- graphitron_producer_candidate_rule's re-read arm, each field for which it yields LOOKUP: a field of
 -- a type with no table of its own that a write, a routine or a service returns, that field holding no
 -- other producer claim, and the field's target bound: a type a statement lands on, one with a @table
@@ -71,16 +51,17 @@ SELECT f.graph_name,
                                    WHERE w.graph_name = e.graph_name
                                      AND w.wrapper_type_name = e.type_name)))
 UNION ALL
--- graphitron_type_backing_rule's passthrough, its candidate data field: a payload's field whose type
--- is an object carrying no @table. Which of these the passthrough takes, the one a service's class
--- has no member for, is the passthrough's own. A field the re-read arm takes is RECORDS instead: its
--- target is bound to a table, resolved or minted, with no @table written, so the producer rule already
--- re-reads it by key, and a field has one data-field kind, the one its rows are read by.
+-- graphitron_type_backing_rule's passthrough, its candidate data field: a field of a
+-- graphitron_payload_type whose type is an object carrying no @table. Which of these the passthrough
+-- takes, the one a service's class has no member for, is the passthrough's own. A field the re-read
+-- arm takes is RECORDS instead: its target is bound to a table, resolved or minted, with no @table
+-- written, so the producer rule already re-reads it by key, and a field has one data-field kind, the
+-- one its rows are read by.
 SELECT d.graph_name,
        d.type_name,
        d.field_name,
        'OBJECT' AS kind
-  FROM payload p
+  FROM graphitron_payload_type p
   JOIN graphitron_field_target d
     ON d.graph_name = p.graph_name AND d.type_name = p.type_name
  WHERE p.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_type dt
@@ -134,13 +115,14 @@ SELECT d.graph_name,
                                                      WHERE w.graph_name = e.graph_name
                                                        AND w.wrapper_type_name = e.type_name)))))
 UNION ALL
--- An ID a payload's producer encodes its records' keys into: a payload's field of named type ID
--- carrying @nodeId, as its NODE_ID binding claim states. An id with no @nodeId written has no claim.
+-- An ID a payload's producer encodes its records' keys into: a field of a graphitron_payload_type of
+-- named type ID carrying @nodeId, as its NODE_ID binding claim states. An id with no @nodeId written
+-- has no claim.
 SELECT f.graph_name,
        f.type_name,
        f.field_name,
        'NODE_ID' AS kind
-  FROM payload p
+  FROM graphitron_payload_type p
   JOIN graphitron_field f
     ON f.graph_name = p.graph_name AND f.type_name = p.type_name
  WHERE p.graph_name = ?1 AND (f.named_type = 'ID'
