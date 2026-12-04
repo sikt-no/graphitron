@@ -69,7 +69,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * arms bracketed as a balanced tree, are the fact model's views section.
  *
  * <p>The widest block, {@code maxInputs}, is gated too: no query block of a view or rule file has more
- * than {@value #MAX_JOIN_WIDTH} inputs, a view or CTE it names counting as one. The ceiling falls a
+ * than {@value #MAX_JOIN_WIDTH} inputs, a view or CTE it names counting as one and a CTE's own blocks
+ * counted as the rule's. The ceiling falls a
  * batch at a time toward six. The weight above makes a block of eight look cheaper than one of seven,
  * and it is, but only because H2's bounded search stops early; six is the widest block it searches
  * whole at a cost that does not dominate a prepare. The bound and the remedy, storing the chain a rule
@@ -307,12 +308,14 @@ class ViewComplexityTest {
         private void select(Select<?> select) {
             var scope = ctes;
             if (select.$with() != null) {
-                // Each CTE weighed on its own, then charged wherever it is named.
+                // Each CTE weighed on its own, then charged wherever it is named; its blocks are
+                // blocks of the rule, counted once, so a wide CTE body meets the width gate.
                 var own = new HashMap<>(ctes);
                 for (var cte : select.$with().$commonTableExpressions()) {
                     var inner = new Tally(views, own);
                     inner.walk(cte.$query());
                     own.put(cte.$derivedColumnList().$tableName().last().toLowerCase(Locale.ROOT), inner.weight);
+                    absorbShape(inner);
                 }
                 scope = own;
             }
@@ -358,12 +361,17 @@ class ViewComplexityTest {
         }
 
         private void absorb(Tally other) {
+            absorbShape(other);
+            weight += other.weight;
+        }
+
+        /** Another tally's blocks and what they hold, without its weight. */
+        private void absorbShape(Tally other) {
             blocks += other.blocks;
             maxInputs = Math.max(maxInputs, other.maxInputs);
             wideBlocks += other.wideBlocks;
             conditions += other.conditions;
             guards += other.guards;
-            weight += other.weight;
             viewRefs += other.viewRefs;
         }
 
