@@ -30,14 +30,17 @@ public final class Outboxes {
 
     private Outboxes() {}
 
-    /** Writes {@code graph}'s targets and messages, then their defects. */
+    /**
+     * Writes {@code graph}'s targets and messages, then the argMapping entries whose source misfits
+     * a payload key, then the defects, a string's raised from its entries.
+     */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         copy(dsl, graph, GRAPHITRON_OUTBOX_TARGET, "graphitron_outbox_target_rule");
         copy(dsl, graph, GRAPHITRON_OUTBOX_ROUTINE_TARGET, "graphitron_outbox_routine_target_rule");
         messages(dsl, graph);
         keys(dsl, graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX);
         ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.OUTBOX, EntryDefects.OUTBOX.stage());
+        EntryDefects.derive(dsl, graph, EntryDefects.OUTBOX);
     }
 
     private static void messages(DSLContext dsl, String graph) {

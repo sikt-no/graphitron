@@ -52,25 +52,6 @@ public class DetailRuleAgreementTest {
     record Copy(String detailRule, String stage, String relation, Set<String> codes, Condition copied) {}
 
     static final List<Copy> COPIES = List.of(
-        new Copy("graphitron_argmapping_pair_entry_defect_pair_rule", "argmapping-pairs",
-            "graphitron_argmapping_pair_defect",
-            Set.of("SESSION_BINDING_WITHOUT_IDENTITY", "SESSION_HANDLE_UNNAMED", "SESSION_MEMBER_UNKNOWN",
-                "SESSION_MEMBER_AMBIGUOUS", "SESSION_BINDING_TYPE_MISMATCH", "CONTEXT_SITE_UNSUPPORTED",
-                "PARENT_KEYS_SITE_UNSUPPORTED", "CONTEXT_KEY_MALFORMED", "SCOPE_MEMBER_UNKNOWN",
-                "ARGMAPPING_PARAMETER_UNKNOWN"),
-            noCondition()),
-        // The stage raises the codes at a contextArguments element too, with a detail; the mapping
-        // string's row carries none.
-        new Copy("graphitron_call_context_key_entry_defect_pair_rule", "call-context-keys",
-            "graphitron_argmapping_pair_defect",
-            Set.of("CONTEXT_KEY_DUPLICATE", "CONTEXT_KEY_TYPE_DISAGREES"),
-            GRAPHITRON_ENTRY_DEFECT.DETAIL.isNull()),
-        new Copy("graphitron_argmapping_landing_entry_defect_pair_rule", "argmapping-landings",
-            "graphitron_argmapping_pair_defect",
-            Set.of("ARGMAPPING_PATH_UNRESOLVED", "ARGMAPPING_PATH_PAST_CYCLE"), noCondition()),
-        new Copy("graphitron_outbox_entry_defect_pair_rule", "outbox",
-            "graphitron_argmapping_pair_defect", Set.of("ARGMAPPING_SOURCE_MISFIT"),
-            noCondition()),
         new Copy("graphitron_entry_defect_member_rule", "table-types", "graphitron_entry_defect_member",
             Set.of("DISCRIMINATOR_MISSING", "TABLE_INTERFACE_PARTICIPANT_UNBOUND"), noCondition()),
         new Copy("graphitron_entry_defect_key_column_rule", "occurrence-bindings",

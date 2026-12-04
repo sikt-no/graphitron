@@ -1,5 +1,5 @@
--- The entries under the outbox stage's source misfits, which ArgMappingPairDefects writes under the
--- strings that stage's rule view raises from the same statement.
+-- The @outbox argMapping entries whose source misfits its payload key, which ArgMappingPairDefects
+-- writes before the outbox stage raises each string's defect from them.
 -- A source found that cannot fill the place it binds, here a payload key: the whole session handle,
 -- a member whose yield JSON cannot carry, a landed $result path that reads no node id, column or
 -- value the message can take, $result on a message written before or after the call's value
@@ -103,7 +103,7 @@ SELECT u.graph_name,
             rl (graph_name, coordinate, ordinal, key_name, through_list, type_name)
     ON rl.graph_name = u.graph_name AND rl.coordinate = u.coordinate AND rl.ordinal = u.ordinal
    AND rl.key_name = u.key_name
- WHERE u.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = u.source_name AND pd.source_line = u.source_line AND pd.source_column = u.source_column AND pd.code = 'ARGMAPPING_SOURCE_MISFIT' AND pd.stage = ?2) AND ((u.bound_to = '$session' AND hf.class_name IS NOT NULL)
+ WHERE u.graph_name = ?1 AND ((u.bound_to = '$session' AND hf.class_name IS NOT NULL)
     OR (LEFT(u.bound_to, 9) = '$session.'
         AND (SELECT COUNT(*) FROM graphitron_session_handle_member hm
               WHERE hm.graph_name = u.graph_name AND hm.member_name = SUBSTRING(u.bound_to, 10)) = 1)

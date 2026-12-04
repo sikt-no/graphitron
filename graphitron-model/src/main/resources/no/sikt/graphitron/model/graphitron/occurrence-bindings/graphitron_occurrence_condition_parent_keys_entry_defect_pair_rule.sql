@@ -1,6 +1,6 @@
--- The entries under the occurrence-bindings stage's $parentKeys defects, one row per entry and code,
--- which ArgMappingPairDefects writes under the strings
--- graphitron_occurrence_condition_parent_keys_entry_defect_rule raises from the same statement.
+-- The $parentKeys entries the occurrence-bindings stage refuses, one row per entry and code, which
+-- ArgMappingPairDefects writes before graphitron_occurrence_condition_parent_keys_entry_defect_rule
+-- raises each string's defect from them.
 WITH
 -- The SOURCE fills a $parentKeys pair under @condition wrote, one per occurrence the pair is written
 -- for, with what the parameter is declared as and the table the batch is keyed on.
@@ -25,8 +25,7 @@ filled (graph_name, source_name, source_line, source_column, position, erased_cl
    WHERE pr.graph_name = ?1 AND pr.directive_name = 'condition' AND pr.owner = 'condition'
      AND pr.target_kind = 'NAME' AND pr.bound_to = '$parentKeys'
 )
--- One row per entry and code, the detail the least of the code's at the entry, where the stage's
--- rule raised that code at the entry's string.
+-- One row per entry and code, the detail the least of the code's at the entry.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, d.code,
        CAST(?2 AS VARCHAR) AS stage, MIN(d.detail) AS detail
   FROM (
@@ -115,8 +114,5 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
   HAVING COUNT(DISTINCT f.key_source_name || '.' || f.key_schema || '.' || f.key_table) > 1
   )
   ) d
- WHERE d.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd
-                    WHERE pd.graph_name = ?1 AND pd.source_name = d.source_name
-                      AND pd.source_line = d.source_line AND pd.source_column = d.source_column
-                      AND pd.code = d.code AND pd.stage = ?2)
+ WHERE d.graph_name = ?1
  GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column, d.position, d.code

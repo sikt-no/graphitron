@@ -393,7 +393,8 @@ public final class EntryDefects {
      * Stages the graph's defects {@code rules} raise, every one a file of one stage, each its own
      * statement into the stage table, so H2 plans each alone; prunes that stage's rows the stage
      * table lacks, the stage being the slice, and merges it, so an unchanged defect is not written. A
-     * detail writer the stage runs after this reads its defects whole.
+     * detail writer the stage runs after this reads its defects whole; one it runs before this writes
+     * the rows a rule of the stage raises its defects from.
      *
      * @throws IllegalArgumentException where {@code rules} name more than one stage, or none
      */

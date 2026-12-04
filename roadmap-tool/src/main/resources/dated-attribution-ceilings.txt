@@ -1,7 +1,7 @@
 # Dated attributions each file may still carry, read by DatedAttributionCheck. A ceiling only
 # falls: each page's gardening commit lowers its line, and removes it at zero.
 # `check-dated-attributions <repo-root> --print-counts` prints the current counts in this format.
-38 docs/architecture/explanation/defects-as-facts.adoc
+37 docs/architecture/explanation/defects-as-facts.adoc
 78 docs/architecture/explanation/fact-model.adoc
 4 docs/architecture/explanation/modeling-discipline.adoc
 9 docs/architecture/explanation/pipeline-overview.adoc

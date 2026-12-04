@@ -71,10 +71,12 @@ public final class OccurrenceBindings {
         ProjectionSessions.derive(dsl, graph);
         // When each nesting occurrence is absent, off the columns and the nesting fields above.
         OccurrenceAbsences.derive(dsl, graph);
-        EntryDefects.derive(dsl, graph, EntryDefects.BINDINGS, EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS,
-            EntryDefects.FILTER_CONDITIONS, EntryDefects.CONDITION_PARENT_KEYS);
+        // The $parentKeys entries refused, which the stage's defect rule raises their strings' defects
+        // from.
         ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONDITION_PARENT_KEYS,
             EntryDefects.CONDITION_PARENT_KEYS.stage());
+        EntryDefects.derive(dsl, graph, EntryDefects.BINDINGS, EntryDefects.METHOD_BINDINGS, EntryDefects.FIELD_READS,
+            EntryDefects.FILTER_CONDITIONS, EntryDefects.CONDITION_PARENT_KEYS);
         EntryDefectKeyColumns.derive(dsl, graph, EntryDefects.BINDINGS.stage());
     }
 

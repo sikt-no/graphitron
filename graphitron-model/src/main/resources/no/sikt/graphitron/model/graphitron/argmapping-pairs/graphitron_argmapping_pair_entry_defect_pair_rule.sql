@@ -1,8 +1,7 @@
--- The entries under the argMapping pairs stage's sigil defects, one row per entry and code, which
--- ArgMappingPairDefects writes under the strings that stage's rule view raises from the same
--- statement.
--- The arms are bracketed as a balanced tree, which nests them about log2 n deep: the defect rule
--- copies them whole, and H2 keeps a parsed copy of a union at every level of its nesting. The
+-- The argMapping entries the argMapping pairs stage refuses for their sigils, one row per entry and
+-- code, which ArgMappingPairDefects writes before the stage raises each string's defect from them.
+-- The arms are bracketed as a balanced tree, which nests them about log2 n deep: H2 keeps a parsed
+-- copy of a union at every level of its nesting. The
 -- $session arms read every argMapping entry whose right side reads the session handle, bare or by
 -- member. The member is what follows the dot; a deeper path is refused where the sigil is scanned,
 -- not here.
@@ -17,7 +16,7 @@ SELECT sp.graph_name,
        CAST(?2 AS VARCHAR) AS stage,
        sp.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry sp
- WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = sp.source_name AND pd.source_line = sp.source_line AND pd.source_column = sp.source_column AND pd.code = 'SESSION_BINDING_WITHOUT_IDENTITY' AND pd.stage = ?2) AND (NOT EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name))
+ WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND (NOT EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name))
 UNION ALL
 -- The session is configured and no handle class is named, so there is nothing for the sigil to read.
 SELECT sp.graph_name,
@@ -29,7 +28,7 @@ SELECT sp.graph_name,
        CAST(?2 AS VARCHAR) AS stage,
        sp.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry sp
- WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = sp.source_name AND pd.source_line = sp.source_line AND pd.source_column = sp.source_column AND pd.code = 'SESSION_HANDLE_UNNAMED' AND pd.stage = ?2) AND (EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name)
+ WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND (EXISTS (SELECT 1 FROM store_graph_session_supplied s WHERE s.graph_name = sp.graph_name)
    AND NOT EXISTS (SELECT 1 FROM store_graph_session_handle h WHERE h.graph_name = sp.graph_name))
 )
 UNION ALL
@@ -47,7 +46,7 @@ SELECT sp.graph_name,
        SUBSTRING(sp.bound_to, 10) AS detail
   FROM graphitron_ast_argmapping_pair_entry sp
   JOIN graphitron_session_handle hf ON hf.graph_name = sp.graph_name
- WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = sp.source_name AND pd.source_line = sp.source_line AND pd.source_column = sp.source_column AND pd.code = 'SESSION_MEMBER_UNKNOWN' AND pd.stage = ?2) AND (sp.bound_to <> '$session'
+ WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND (sp.bound_to <> '$session'
    AND NOT EXISTS (SELECT 1 FROM graphitron_session_handle_member m
                     WHERE m.graph_name = sp.graph_name AND m.member_name = SUBSTRING(sp.bound_to, 10)))
 UNION ALL
@@ -61,7 +60,7 @@ SELECT sp.graph_name,
        CAST(?2 AS VARCHAR) AS stage,
        SUBSTRING(sp.bound_to, 10) AS detail
   FROM graphitron_ast_argmapping_pair_entry sp
- WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = sp.source_name AND pd.source_line = sp.source_line AND pd.source_column = sp.source_column AND pd.code = 'SESSION_MEMBER_AMBIGUOUS' AND pd.stage = ?2) AND (sp.bound_to <> '$session'
+ WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.') AND (sp.bound_to <> '$session'
    AND (SELECT COUNT(*) FROM graphitron_session_handle_member m
          WHERE m.graph_name = sp.graph_name AND m.member_name = SUBSTRING(sp.bound_to, 10)) > 1)
 )
@@ -113,7 +112,7 @@ SELECT t.graph_name,
            AND (sp.bound_to = '$session'
             OR (SELECT COUNT(*) FROM graphitron_session_handle_member m
                  WHERE m.graph_name = sp.graph_name AND m.member_name = SUBSTRING(sp.bound_to, 10)) = 1)) t
- WHERE t.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = t.source_name AND pd.source_line = t.source_line AND pd.source_column = t.source_column AND pd.code = 'SESSION_BINDING_TYPE_MISMATCH' AND pd.stage = ?2) AND (t.expected IS NOT NULL
+ WHERE t.graph_name = ?1 AND (t.expected IS NOT NULL
    AND t.parameter_type <> t.expected
    AND NOT EXISTS (SELECT 1 FROM (VALUES ('boolean', 'java.lang.Boolean'), ('byte', 'java.lang.Byte'),
                                          ('char', 'java.lang.Character'), ('short', 'java.lang.Short'),
@@ -138,7 +137,7 @@ SELECT p.graph_name,
        CAST(?2 AS VARCHAR) AS stage,
        p.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry p
- WHERE p.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = p.source_name AND pd.source_line = p.source_line AND pd.source_column = p.source_column AND pd.code = 'CONTEXT_SITE_UNSUPPORTED' AND pd.stage = ?2) AND (p.target_kind = 'NAME' AND LEFT(p.bound_to, 9) = '$context.'
+ WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME' AND LEFT(p.bound_to, 9) = '$context.'
    AND CHAR_LENGTH(p.bound_to) > 9 AND POSITION('.' IN SUBSTRING(p.bound_to, 10)) = 0
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site s
                     WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
@@ -156,7 +155,7 @@ SELECT p.graph_name,
        CAST(?2 AS VARCHAR) AS stage,
        p.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry p
- WHERE p.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = p.source_name AND pd.source_line = p.source_line AND pd.source_column = p.source_column AND pd.code = 'PARENT_KEYS_SITE_UNSUPPORTED' AND pd.stage = ?2) AND (p.target_kind = 'NAME' AND p.bound_to = '$parentKeys'
+ WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME' AND p.bound_to = '$parentKeys'
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_site s
                     WHERE s.graph_name = p.graph_name AND s.source_name = p.source_name
                       AND s.source_line = p.source_line AND s.source_column = p.source_column
@@ -177,7 +176,7 @@ SELECT p.graph_name,
        CAST(?2 AS VARCHAR) AS stage,
        p.bound_to AS detail
   FROM graphitron_ast_argmapping_pair_entry p
- WHERE p.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = p.source_name AND pd.source_line = p.source_line AND pd.source_column = p.source_column AND pd.code = 'CONTEXT_KEY_MALFORMED' AND pd.stage = ?2) AND (LEFT(p.bound_to, 9) = '$context.'
+ WHERE p.graph_name = ?1 AND (LEFT(p.bound_to, 9) = '$context.'
    AND (p.target_kind <> 'NAME' OR CHAR_LENGTH(p.bound_to) = 9
         OR POSITION('.' IN SUBSTRING(p.bound_to, 10)) > 0))
 UNION ALL
@@ -192,7 +191,7 @@ SELECT p.graph_name,
        CAST(?2 AS VARCHAR) AS stage,
        SUBSTRING(p.bound_to, 8) AS detail
   FROM graphitron_ast_argmapping_pair_entry p
- WHERE p.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = p.source_name AND pd.source_line = p.source_line AND pd.source_column = p.source_column AND pd.code = 'SCOPE_MEMBER_UNKNOWN' AND pd.stage = ?2) AND (LEFT(p.bound_to, 7) = '$scope.'
+ WHERE p.graph_name = ?1 AND (LEFT(p.bound_to, 7) = '$scope.'
    AND SUBSTRING(p.bound_to, 8) NOT IN ('coordinate', 'operationName', 'alias'))
 UNION ALL
 -- A name on an entry's left side that no parameter of the called method carries: the method the
@@ -216,7 +215,7 @@ SELECT p.graph_name,
     ON reference.graph_name = site.graph_name AND reference.coordinate = site.coordinate
    AND reference.directive_name = site.directive_name AND reference.ordinal = site.ordinal
    AND reference.owner = site.owner AND reference.method_descriptor IS NOT NULL
- WHERE p.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = p.source_name AND pd.source_line = p.source_line AND pd.source_column = p.source_column AND pd.code = 'ARGMAPPING_PARAMETER_UNKNOWN' AND pd.stage = ?2) AND (p.target_kind = 'NAME'
+ WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME'
    AND NOT EXISTS (SELECT 1 FROM code_method_parameter cp
                     WHERE cp.source_name = reference.method_source_name
                       AND cp.class_name = reference.method_class_name

@@ -12,13 +12,12 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_DEFECT;
  * of the defects {@code graphitron_entry_defect} states once per mapping string.
  *
  * <p>Each stage raising argMapping entry codes has a pair rule of its own beside its entry-defect
- * rule, a file of the stage which raises the string's defect from the same statement in a CTE and
- * keeps an entry only where the stage raised its string's defect; the stage runs this after
- * {@link EntryDefects#derive}, so its rows hang off the defects just written, each under the defect
- * of its own code and stage, which the file binds as ?2.
+ * rule, a file of the stage naming the entries it refuses, each under its code and the stage, which
+ * the file binds as ?2. The stage runs this before {@link EntryDefects#derive}, and its entry-defect
+ * rule raises each string's defect from the rows stored here, so the two cannot disagree.
  *
  * <p>Stages the stage's rows and prunes those of its slice, the {@code stage} column, that the
- * reading no longer states; an entry whose string's defect went goes with it by cascade.
+ * reading no longer states; an entry the reading no longer writes takes its rows with it by cascade.
  */
 public final class ArgMappingPairDefects {
 
@@ -41,9 +40,8 @@ public final class ArgMappingPairDefects {
     public static final String OUTBOX = "graphitron_outbox_entry_defect_pair_rule";
 
     /**
-     * Stages the graph's entry-grain defects {@code rule} computes, under the string defects
-     * {@code stage} raised, the stage that runs this, pruned of that stage's rows the reading no
-     * longer states.
+     * Stages the graph's entry-grain defects {@code rule} computes for {@code stage}, the stage that
+     * runs this, pruned of that stage's rows the reading no longer states.
      */
     public static void derive(DSLContext dsl, String graphName, String rule, String stage) {
         var target = GRAPHITRON_ARGMAPPING_PAIR_DEFECT;

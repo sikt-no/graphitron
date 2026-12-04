@@ -1,7 +1,5 @@
--- The entries under the argMapping landings stage's path defects, which ArgMappingPairDefects
--- writes under the strings that stage's rule view raises from the same statement.
--- The entries under the argMapping landings stage's path defects, which ArgMappingPairDefects
--- writes under the strings that stage's rule view raises from the same statement.
+-- The argMapping entries whose path the argMapping landings stage refuses, which
+-- ArgMappingPairDefects writes before the stage raises each string's defect from them.
 WITH
 -- A written argMapping entry binding a parameter to an argument path, under each occurrence of the
 -- field, argument or input field its directive is written on: the entries
@@ -55,18 +53,7 @@ SELECT DISTINCT c.graph_name,
                       AND d.directive_name = f.directive_name AND d.ordinal = f.ordinal
                       AND d.owner = f.owner AND d.target_kind = f.target_kind AND d.target_name = f.target_name
                       AND d.call_coordinate = f.call_coordinate AND d.consumed > f.consumed)
- WHERE c.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_entry_defect pd WHERE pd.graph_name = ?1 AND pd.source_name = c.source_name AND pd.source_line = c.source_line AND pd.source_column = c.source_column AND pd.code = CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence r
-                           JOIN graphitron_field d
-                             ON d.graph_name = r.graph_name AND d.coordinate = r.element_coordinate
-                           JOIN graphitron_type t
-                             ON t.graph_name = d.graph_name AND t.type_name = d.named_type
-                            AND t.kind = 'INPUT_OBJECT'
-                          WHERE r.graph_name = f.graph_name AND r.coordinate = f.step_coordinate
-                            AND r.kind = 'INPUT_FIELD'
-                            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence ch
-                                             WHERE ch.graph_name = r.graph_name
-                                               AND ch.parent_coordinate = r.coordinate))
-            THEN 'ARGMAPPING_PATH_PAST_CYCLE' ELSE 'ARGMAPPING_PATH_UNRESOLVED' END AND pd.stage = ?2) AND (NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+ WHERE c.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
                     WHERE l.graph_name = c.graph_name AND l.coordinate = c.coordinate
                       AND l.directive_name = c.directive_name AND l.ordinal = c.ordinal
                       AND l.owner = c.owner AND l.target_kind = c.target_kind AND l.target_name = c.target_name

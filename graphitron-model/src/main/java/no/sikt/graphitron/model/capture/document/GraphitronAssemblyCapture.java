@@ -137,12 +137,13 @@ public final class GraphitronAssemblyCapture {
         new AnchorStage("occurrences", Occurrences.class,
             (dsl, graph, readAt) -> Occurrences.derive(dsl, graph)),
         // Where each written argMapping path lands under each occurrence of its call, a walk over the
-        // occurrences just written; then a path that lands nowhere, and its entries.
+        // occurrences just written; then the entries whose path lands nowhere, and their strings'
+        // defects, raised from them.
         new AnchorStage("argmapping-landings", ArgMappingLandings.class, (dsl, graph, readAt) -> {
             ArgMappingLandings.derive(dsl, graph, readAt);
-            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_LANDINGS);
             ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.LANDINGS,
                 EntryDefects.ARGMAPPING_LANDINGS.stage());
+            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_LANDINGS);
         }),
         // Where each path is written, by the declared element and the type it reaches, off the path
         // entries and the targets above; the paths follow these.

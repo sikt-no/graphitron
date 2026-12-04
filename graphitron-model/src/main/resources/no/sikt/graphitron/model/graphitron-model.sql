@@ -7228,7 +7228,7 @@ CREATE TABLE graphitron_entry_defect (
 CREATE INDEX graphitron_entry_defect_graph_code_ix ON graphitron_entry_defect (graph_name, code);
 COMMENT ON INDEX graphitron_entry_defect_graph_code_ix IS 'Serves the defect detail writers and the key-column rule, which read one graph''s defects of a code.';
 
-COMMENT ON TABLE graphitron_entry_defect IS 'A defect a schema has at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the subtype of graphitron_defect at a written position, which a gatherer extends with detail relations where a defect has more to say than its code and detail. For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_argmapping_pair_defect is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.';
+COMMENT ON TABLE graphitron_entry_defect IS 'A defect a schema has at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the subtype of graphitron_defect at a written position, which a gatherer extends with detail relations where a defect has more to say than its code and detail. For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_entry_defect_claim is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.';
 COMMENT ON COLUMN graphitron_entry_defect.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphitron_entry_defect.source_name IS 'the file the offending directive was written in, the first of the three columns naming its position';
 COMMENT ON COLUMN graphitron_entry_defect.source_line IS 'the offending directive''s source line, 1-based per the graphql-java convention';
@@ -9230,23 +9230,33 @@ CREATE TABLE graphitron_argmapping_pair_defect (
   stage         VARCHAR NOT NULL,
   detail        VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, position, code, stage),
+  -- The entry it is about, so an entry the reading no longer writes takes its rows with it. The
+  -- string's defect is raised from these rows, so it names none of them.
   FOREIGN KEY (graph_name, source_name, source_line, source_column, position)
     REFERENCES graphitron_ast_argmapping_pair_entry (graph_name, source_name, source_line, source_column, position)
     ON DELETE CASCADE,
-  -- The string's own verdict, so an entry defect cannot outlive the string's row in
-  -- graphitron_entry_defect and goes with it.
-  FOREIGN KEY (graph_name, source_name, source_line, source_column, code, stage)
-    REFERENCES graphitron_entry_defect (graph_name, source_name, source_line, source_column, code, stage)
-    ON DELETE CASCADE
+  -- The codes each stage refuses an entry under, which its defect rule raises at the string.
+  CHECK ((stage = 'argmapping-pairs'
+          AND code IN ('SESSION_BINDING_WITHOUT_IDENTITY', 'SESSION_HANDLE_UNNAMED', 'SESSION_MEMBER_UNKNOWN',
+                       'SESSION_MEMBER_AMBIGUOUS', 'SESSION_BINDING_TYPE_MISMATCH', 'CONTEXT_SITE_UNSUPPORTED',
+                       'PARENT_KEYS_SITE_UNSUPPORTED', 'CONTEXT_KEY_MALFORMED', 'SCOPE_MEMBER_UNKNOWN',
+                       'ARGMAPPING_PARAMETER_UNKNOWN'))
+      OR (stage = 'call-context-keys' AND code IN ('CONTEXT_KEY_DUPLICATE', 'CONTEXT_KEY_TYPE_DISAGREES'))
+      OR (stage = 'argmapping-landings' AND code IN ('ARGMAPPING_PATH_UNRESOLVED', 'ARGMAPPING_PATH_PAST_CYCLE'))
+      OR (stage = 'occurrence-bindings'
+          AND code IN ('CONDITION_PARENT_KEYS_WITHOUT_BATCH', 'CONDITION_PARENT_KEYS_NOT_PARENT_KEY',
+                       'SERVICE_SOURCES_NOT_KEYS', 'SERVICE_SOURCES_OTHER_TABLE',
+                       'CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED'))
+      OR (stage = 'outbox' AND code = 'ARGMAPPING_SOURCE_MISFIT'))
 );
-COMMENT ON TABLE graphitron_argmapping_pair_defect IS 'One written argMapping entry a rule refuses, under the code that names the rule: the entry-grain detail of the defect graphitron_entry_defect states once for the whole string. For example brukerId: $session.nope on a handle with no such member is one row reading SESSION_MEMBER_UNKNOWN and the member written, under the string''s one row.';
+COMMENT ON TABLE graphitron_argmapping_pair_defect IS 'One written argMapping entry a rule refuses, under the code that names the rule: the entry-grain detail of the defect graphitron_entry_defect states once for the whole string, which is raised from these rows. For example brukerId: $session.nope on a handle with no such member is one row reading SESSION_MEMBER_UNKNOWN and the member written, and the string''s one row is raised from it.';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.graph_name IS 'the owning graph''s partition, carried from the entry';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.source_name IS 'the file the mapping string was written in, the first of the four columns that are the entry''s key in graphitron_ast_argmapping_pair_entry';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.source_line IS 'source line of the mapping string, part of the entry''s key';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.source_column IS 'source column of the mapping string, part of the entry''s key and, with the two above, the position of the string''s row in graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.position IS 'the entry''s 0-based position within its own argMapping list, completing its key';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.code IS 'which defect, a graphitron_defect_type key reached through the string''s row; an entry may offend two rules and then carries two rows';
-COMMENT ON COLUMN graphitron_argmapping_pair_defect.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
+COMMENT ON COLUMN graphitron_argmapping_pair_defect.code IS 'which defect, a graphitron_defect_type key the string''s row raised from this one carries, one of those the stage refuses an entry under; an entry may offend two rules and then carries two rows';
+COMMENT ON COLUMN graphitron_argmapping_pair_defect.stage IS 'the stage that refused the entry, which stages this row and prunes its own and raises the string''s defect from it; with the string''s position and the code, that defect''s key. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_argmapping_pair_defect.detail IS 'the specific one entry''s message quotes back: the spelling, the member, or the parameter against what it should be';
 
 
@@ -14731,6 +14741,16 @@ INSERT INTO meta_stage_write_kind VALUES
   ('entity-key-alternatives', 'graphitron_entry_defect', 'stage', 'entity-key-alternatives'),
   ('outbox', 'graphitron_entry_defect', 'stage', 'outbox');
 
+-- The argMapping entries refused split between the stages refusing them by the stage each row names,
+-- which is also how each stage's rows are marked and swept; each stage's defect rule reads its own
+-- rows alone, to raise its strings' defects from them.
+INSERT INTO meta_stage_write_kind VALUES
+  ('argmapping-pairs', 'graphitron_argmapping_pair_defect', 'stage', 'argmapping-pairs'),
+  ('call-context-keys', 'graphitron_argmapping_pair_defect', 'stage', 'call-context-keys'),
+  ('argmapping-landings', 'graphitron_argmapping_pair_defect', 'stage', 'argmapping-landings'),
+  ('occurrence-bindings', 'graphitron_argmapping_pair_defect', 'stage', 'occurrence-bindings'),
+  ('outbox', 'graphitron_argmapping_pair_defect', 'stage', 'outbox');
+
 -- The element family splits between its two writers by origin (Alf, 2026-12-01): each stages,
 -- deletes and merges only its own origins' rows of the supertypes, and the type level's subtype
 -- per origin is the writing stage's alone.
@@ -16827,9 +16847,9 @@ INSERT INTO meta_relation VALUES
    'For example a handle record with components brukerId and sokerId draws two rows, and a class offering getTitle and isTitle draws two rows under one name.',
    'Derived from the configured handle row and the class the classpath corpus read, so what $session.<member> may name is a row an author''s binding can be checked against rather than a reflection result only the generator holds. The members are the slots the class declares itself, not the ones it inherits: a jOOQ record handle offers the two accessors its generated class declares, not the Record API beneath them. Kept as one row per accessor, so two accessors for one property are visible as such and the binding that names it is the defect, instead of the class being refused for a member nobody reads.'),
   ('graphitron_argmapping_pair_defect', 'argmapping-pair-defect', 'graphitron',
-   'One written argMapping entry a rule refuses, under the code that names the rule: the entry-grain detail of the defect graphitron_entry_defect states once for the whole string.',
-   'For example brukerId: $session.nope on a handle with no such member is one row reading SESSION_MEMBER_UNKNOWN and the member written, under the string''s one row.',
-   'The child of graphitron_entry_defect at the grain a mapping string is made of. The defect relation is keyed by the written position of a directive, which for an argMapping is the string; a string holds several entries and a message names one, so the specifics of a defect are rows under the string''s row and the string''s row is the verdict. Keeping them apart is what lets every offending entry be reported at once without collapsing a set into one value, and the foreign key to the string''s row is what makes pruning the verdict collect its details. Named for the grain and not for a rule: the session rules are the first to judge an entry, not the only ones that could.'),
+   'One written argMapping entry a rule refuses, under the code that names the rule: the entry-grain detail of the defect graphitron_entry_defect states once for the whole string, which is raised from these rows.',
+   'For example brukerId: $session.nope on a handle with no such member is one row reading SESSION_MEMBER_UNKNOWN and the member written, and the string''s one row is raised from it.',
+   'The detail of graphitron_entry_defect at the grain a mapping string is made of. The defect relation is keyed by the written position of a directive, which for an argMapping is the string; a string holds several entries and a message names one, so the specifics of a defect are rows of their own and the string''s row is the verdict. Keeping them apart is what lets every offending entry be reported at once without collapsing a set into one value. The stage writes these rows first and raises the string''s defect from them, so the verdict and its entries are one statement of the rule rather than two kept equal; the foreign key is to the entry the row is about, so an entry the reading no longer writes takes its rows with it, and the stage prunes its own. Named for the grain and not for a rule: the session rules are the first to judge an entry, not the only ones that could.'),
   ('graphql_schema_problem', 'graph-schema-problem', 'graphql-assembly',
    'Reading this graph''s documents and making a schema of them produced this problem: one of the refusals the toolchain this graph is built with raised, whichever of the four stages raised it.',
    'For example a file that will not parse is one row naming that file, a second file declaring a type an earlier file already declares is another, and a second federation @link is a third.',
@@ -17073,8 +17093,8 @@ INSERT INTO meta_relation VALUES
    'The schema is checked against the classes a run reads, so a module read stale makes every name added to it since read as an author error, and one defect naming the module is what turns many errors into one cause. Stored at the classpath gatherer''s last stage rather than evaluated on read, since it is read on every round and the facts it compares are each written by a reading: the configuration says which module each entry is, the classpath reading the output''s class times, and the source walk the sources'' newest, which a dev session''s source refresh moves without a capture, so the stage runs again there. Keyed by the entry, the thing read stale, which goes with the configuration''s entry row. Advisory, so the comparison may be approximate: times rather than content, the walk''s newest file against the output''s newest class.'),
   ('graphitron_entry_defect', 'graphitron-entry-defect', 'graphitron',
    'A defect a schema has at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the subtype of graphitron_defect at a written position, which a gatherer extends with detail relations where a defect has more to say than its code and detail.',
-   'For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_argmapping_pair_defect is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.',
-   'The key is the entry, not the coordinate. A coordinate is an aggregate over the sites that declare it, so keying a defect there loses which of two offending applications to fix and reintroduces by the key the ranking this relation exists without. The entry is what the author edits. One relation and not one per defect: eleven sibling relations differed almost only in payload, and every payload column went into a rendered sentence, a prose coordinate or a file position, with nothing computing on them. The family follows the grain rather than being chosen: a defect registers at an entry, this family owns those entries, so it is filed here. A defect at a grain this family does not own belongs with whoever owns it, which is why a generated class publishing malformed constants is not in this population. What the position is about is not stored: graphitron_entry_defect_site reaches the element in fixed hops. Many stages write it, each the rows it raised and under its own name, nobody owning a code: one stage''s defects are a subtype, the stage the column identifying it, and each stage stages, prunes and merges only its own. What one defect has to say beyond its code and detail is a relation of its writer''s keyed by this key, whose foreign key collects it when the stage prunes the defect.'),
+   'For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_entry_defect_claim is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.',
+   'The key is the entry, not the coordinate. A coordinate is an aggregate over the sites that declare it, so keying a defect there loses which of two offending applications to fix and reintroduces by the key the ranking this relation exists without. The entry is what the author edits. One relation and not one per defect: eleven sibling relations differed almost only in payload, and every payload column went into a rendered sentence, a prose coordinate or a file position, with nothing computing on them. The family follows the grain rather than being chosen: a defect registers at an entry, this family owns those entries, so it is filed here. A defect at a grain this family does not own belongs with whoever owns it, which is why a generated class publishing malformed constants is not in this population. What the position is about is not stored: graphitron_entry_defect_site reaches the element in fixed hops. Many stages write it, each the rows it raised and under its own name, nobody owning a code: one stage''s defects are a subtype, the stage the column identifying it, and each stage stages, prunes and merges only its own. What one defect has to say beyond its code and detail is a relation of its writer''s keyed by this key, whose foreign key collects it when the stage prunes the defect, or, where the defect is raised from its details, a relation the stage writes first and prunes itself.'),
   ('graphitron_entry_defect_claim', 'entry-defect-claim', 'graphitron',
    'One claim a claim defect is about: one row per defect and claim in conflict.',
    'For example a field carrying both @service and @mutation draws a CLAIMS_CONFLICT at the field with a SERVICE row and an INSERT row under it, each claim pointing at where it was written.',

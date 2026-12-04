@@ -156,23 +156,23 @@ public final class GraphitronAstCapture {
         // Where each written argMapping sits, which its readers join into views of their own.
         new AnchorStage("argmapping-sites", GraphitronArgMappingSites.class,
             GraphitronArgMappingSites::write),
-        // And each pair of each, named by its mapping and the target it binds; then the pairs' own
-        // defects, a sigil the site does not read or one naming what the graph does not offer, and
-        // the entries under them.
+        // And each pair of each, named by its mapping and the target it binds; then the entries a
+        // sigil refuses, one the site does not read or one naming what the graph does not offer, and
+        // the strings' defects raised from them.
         new AnchorStage("argmapping-pairs", GraphitronArgMappingPairs.class, (dsl, graph, readAt) -> {
             GraphitronArgMappingPairs.write(dsl, graph, readAt);
-            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_PAIRS);
             ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.PAIRS,
                 EntryDefects.ARGMAPPING_PAIRS.stage());
+            EntryDefects.derive(dsl, graph, EntryDefects.ARGMAPPING_PAIRS);
         }),
         // The context key filling each parameter of each call, which finds a pair's call through
-        // the sites just written; then a parameter given a key twice, and a pair doing so under its
-        // string's defect.
+        // the sites just written; then a pair giving a parameter a key twice, and the defects of a
+        // parameter given one twice, a string's raised from its pairs.
         new AnchorStage("call-context-keys", GraphitronCallContextKeys.class, (dsl, graph, readAt) -> {
             GraphitronCallContextKeys.write(dsl, graph, readAt);
-            EntryDefects.derive(dsl, graph, EntryDefects.CALL_CONTEXT_KEYS);
             ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONTEXT_KEYS,
                 EntryDefects.CALL_CONTEXT_KEYS.stage());
+            EntryDefects.derive(dsl, graph, EntryDefects.CALL_CONTEXT_KEYS);
         }),
         // Which types are bound to a table and which of those are nodes. Both read the anchors just
         // written and corpora captured before this one, and the mint below reads the second. Each

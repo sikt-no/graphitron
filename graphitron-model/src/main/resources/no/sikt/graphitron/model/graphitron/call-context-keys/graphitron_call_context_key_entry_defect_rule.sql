@@ -19,29 +19,6 @@ typed_key (graph_name, context_key, parameter_type, origin, source_name, origin_
      AND cp.method_name = r.method_name AND cp.descriptor = r.method_descriptor
      AND cp.parameter_name = k.parameter_name
    WHERE k.graph_name = ?1 AND (k.written_once)
-),
-pair_defect (graph_name, source_name, source_line, source_column, position, code, detail) AS (
-  -- A $context pair naming a parameter its call is also given a context key for elsewhere. The
-  -- detail is the parameter. The string sits in the file its call's reference does.
-  SELECT k.graph_name, k.source_name, k.origin_line, k.origin_column, k.origin_position,
-         'CONTEXT_KEY_DUPLICATE', k.parameter_name
-    FROM graphitron_call_context_key k
-   WHERE k.graph_name = ?1 AND (k.origin = 'PAIR' AND NOT k.written_once)
-  UNION ALL
-  -- A $context pair whose key fills a parameter of one type here and of another elsewhere in the
-  -- graph: the request context carries one value under a key, which the generated code reads as one
-  -- class. The detail is the key, this parameter's type, and the least of the other types it fills,
-  -- so a key filling three types still names one per site, the same one each reading.
-  SELECT t.graph_name, t.source_name, t.origin_line, t.origin_column, t.origin_position,
-         'CONTEXT_KEY_TYPE_DISAGREES',
-         t.context_key || ': ' || t.parameter_type || ', elsewhere ' || MIN(o.parameter_type)
-    FROM typed_key t
-    JOIN typed_key o
-      ON o.graph_name = t.graph_name AND o.context_key = t.context_key
-     AND o.parameter_type <> t.parameter_type
-   WHERE t.graph_name = ?1 AND (t.origin = 'PAIR')
-   GROUP BY t.graph_name, t.origin, t.source_name, t.origin_line, t.origin_column,
-            t.origin_position, t.context_key, t.parameter_type
 )
 -- A contextArguments element naming a parameter its call is also given a context key for
 -- elsewhere, at the element. The detail is the parameter.
@@ -63,9 +40,9 @@ SELECT t.graph_name, t.source_name, t.origin_line AS source_line, t.origin_colum
  GROUP BY t.graph_name, t.origin, t.source_name, t.origin_line, t.origin_column,
           t.origin_position, t.context_key, t.parameter_type
 UNION ALL
--- Each string one of whose entries a rule above refuses, once per code; the entries are
--- graphitron_call_context_key_entry_defect_pair_rule's rows, written under it.
+-- Each string one of whose entries the stage refuses, once per code, raised from the entries
+-- graphitron_call_context_key_entry_defect_pair_rule states, which the stage stores first.
 SELECT DISTINCT d.graph_name, d.source_name, d.source_line, d.source_column, d.code,
        CAST(NULL AS VARCHAR) AS detail, 'call-context-keys' AS stage
-  FROM pair_defect d
- WHERE d.graph_name = ?1
+  FROM graphitron_argmapping_pair_defect d
+ WHERE d.graph_name = ?1 AND d.stage = 'call-context-keys'
