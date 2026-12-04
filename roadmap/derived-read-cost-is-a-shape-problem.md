@@ -1620,13 +1620,12 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
     * **A binding's table is stated once, on its supertype** `open`. `graphitron_occurrence_binding_table`,
       `_column` and `_node_id` each carry the bound table, so a reader wanting a binding's table
       unions the three; the condition filter rule still does, in a derived table.
-    * **A query names its tenant in one place, and a second tenant value is refused as unsupported**
-      `open`. A field whose arguments carry the tenant column at two sites, as
-      `filmActorsWhere(filter: {filmId, actors})` does, answers nothing useful unless one database
-      holds several tenants, so it is an entry defect; `graphitron_occurrence_tenant_slot_filtering`
-      and the runtime's filtering exception go, and the several-node-types fact is stored once, on
-      the node id occurrence, for the one tenant value to be judged by. Counted on FS's schemas
-      before it lands.
+    * **Every tenant value of an operation names the same tenant, and the filtering slot goes**
+      `open`. An input may land on several tenant columns, in one table or several, but every value
+      must name one tenant, refused at runtime before any SQL where they disagree; the filtering
+      exception that let a disagreeing id match nothing, `graphitron_occurrence_tenant_slot_filtering`
+      and the runtime's exclusion of it, goes, and the several-node-types fact is stored once, on
+      the node id occurrence, which every reader of it asks.
     * **A line-adding edit leaves the decode of the lines above it** `open`. An entry is keyed by its
       written position, so such an edit rewrites about half a document's decode, 1,505 of 3,061
       rows on sakila's schema.
