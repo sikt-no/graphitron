@@ -1244,8 +1244,8 @@ parallelises a module's tests is priced against that before it is tried.
       loop now runs about 150 statements; graphitron's two 1,024 pins went. `LONG_LIVED` stays at
       1,024: the size is the database's, so all six sessions of the dev loop's store take it, and an
       adversarial review found the language server's diagnostics reader running statements that
-      rarely repeat, 0.4 to 80 MB each, which a larger cache would keep. `StatementCacheFitGateTest`
-      fails the build when a catalog's captures in the population run more distinct cached
+      rarely repeat, 0.4 to 80 MB each, which a larger cache would keep. A gate, since deleted as a check of the population's own sizing,
+      failed the build when a catalog's captures in the population run more distinct cached
       statements than three quarters of the cache, counted across the catalog's stores with batched
       writes included and shape checks left out: 1,641 to 2,127 against room for 3,072 at
       `4feeee93`.

@@ -1362,7 +1362,7 @@ someone to profile.
   with the number of other graphs, since a rule reading across graphs is a regression caught early.
   `GraphKeyedScanGateTest` holds the shape from the plans rather than from timings: no statement the
   documents' captures ran scans a graph-keyed table, whole or through an index walked whole, unless
-  its block narrows that reference's `graph_name`. `UpsertKeyGateTest` holds the upsert shape. What
+  its block narrows that reference's `graph_name`. The upsert shape's gate was deleted as a performance-only check over the population. What
   is left is the full scans the plan gate reports and does not fail, those narrowed by `graph_name`
   after reading the whole table: twelve statements on nine tables at its landing, each a cost that
   grows with the other graphs.
@@ -1402,7 +1402,7 @@ someone to profile.
     `graphitron_federation_definition` is unique by local name, and `graphitron_ast_reference_element_entry` and
     `graphitron_ast_error_handler_entry` by the application's position and ordinal, none derived
     from the primary key, so naming the primary key turns a clash on the unique key from an update
-    into a capture failure. `UpsertKeyGateTest` lists them.
+    into a capture failure. The gate that listed them was deleted with an empty list; a capture failure on the unique key is now the signal.
 * **A stage's statement reads tables, not a chain of views** `open`. A gate holds the cost of
   preparing each stage's statement, since on a fresh store most of a capture's time goes to H2
   expanding views rather than executing them.
