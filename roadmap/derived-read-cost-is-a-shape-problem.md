@@ -553,6 +553,49 @@ classpath and catalog, and every reader reads that resolution rather than a view
   * **A table-valued function returned as a scalar is a defect** `blocked`, on "A routine is enriched by the database construct behind it". It can land before the reads. Today
     `Query.titleFor`, a scalar over `films_for_actor`, draws nothing.
 
+### A call to a user's function stands on facts every call shares `open`
+
+Every call to a function the user provides, a `@service`, a `@condition`, a `@routine` root or child,
+an `@externalField`, a condition written in a path and an `@outbox` message, is a row of
+`graphitron_occurrence_call`, and what several kinds' rules need is stored once for every call
+before any of them reads it. Facts are shared, rule files are not: each kind keeps a small rule of
+its own adding only what is its own (a condition's table, a service's `DSLContext`, a routine's SQL
+parameters, a child routine's column), and no rule branches on the call kind. Found by a survey of
+the call relations on 2026-12-05; the facts come first, the rules after.
+
+* **A call carries the code reference it came from** `open`. Its directive application and the
+  reference's owner, so the pair, context-key and written-fill rules join by key and no rule spells
+  `'service'`, `'condition'` or `'routine'` as a literal.
+* **The methods a written reference names are stored once** `open`. One row per written reference
+  and each method its name denotes on the class the graph resolves, read by every candidate rule,
+  the path condition's included; "exactly one" is a count off it, and the condition candidate rule's
+  own walk of the parse tree goes. Shares its subject with "A reference resolves where its directive
+  is decoded".
+* **A call's parameter list and the arguments it sees are stored for every call** `open`, blocked on "A call carries the code reference it came from".
+  One row per pinned call and position, from the
+  Java method's or the SQL routine's declaration; and `graphitron_occurrence_condition_slot`
+  generalised to every call, so no rule spells which arguments a call sees inline.
+* **The method a call takes is chosen once** `open`, blocked on "The methods a written reference names are stored once". The candidate rule
+  decides the pin and the call and its method are written from it, instead of the same choice in
+  four rules across two stages; the service's parameters are then bound after the pin, as the
+  condition's are, and `graphitron_occurrence_call_candidate_fill` and
+  `graphitron_occurrence_call_parameter_written` go. A fact document first shows the part choosing
+  among several candidates is unreachable.
+* **Each kind's parameter rule reads the shared facts** `open`, blocked on "A call's parameter list and the arguments it sees are stored for every call". The service,
+  condition and routine binding rules shrink to their own steps; `contextArguments` ranks as a
+  written binding for a `@condition` as for a service, as `condition.adoc` § "How the method's
+  parameters are bound" says where it calls `contextArguments: ["k"]` the entry `k: $context.k`, and
+  the line ranking it after an element of the same name is corrected, with a test of the changed
+  ranking.
+* **A value place and slot have one owner** `open`. Written after every kind's bindings, so the twin
+  producer and condition rules and `stated_by` go; with "A value slot reads its class off its place".
+* **A child routine, a path condition and an outbox message are calls** `open`, blocked on "Each kind's parameter rule reads the shared facts". A child routine is a
+  call and a path step: its parameter binding moves onto the call relations and
+  `graphitron_join_path_step_parameter` and its subtypes go, the step keeping its place in the path.
+* **A field's routine, constructor and written table are read at the field's grain** `open`, after
+  R1228's emitters move. `graphitron_occurrence_producer_routine` and the copies on the occurrence
+  service and write subtypes go.
+
 ### A service call is resolved in the store and emitted from it `open`
 
 A `@service` field's call is the store's answer: which method, on which holder, with what filling
@@ -626,8 +669,10 @@ static method needs no holder.
     per table (Alf, 2026-11-09), read off `graphql_directive_application_arg` so no reader moves onto the
     condition entries, whose two relations a reader would have to union. Its fills follow the manual's
     `@condition` reference, § How the method's parameters are bound, today's rules reproduced, by
-    rule views of the condition's own beside the service's, never one view branching on
-    `call_kind`, into the one stored `graphitron_occurrence_call_parameter`, whose check gains a
+    a rule of the condition's own beside the service's, neither branching on `call_kind`, into the
+    one stored `graphitron_occurrence_call_parameter`; what both rules need is a fact stored once for
+    every call ("A call to a user's function stands on facts every call shares"), each kind's rule
+    adding only its own steps; the check gains a
     `TABLE` fill only a condition takes, the table being the call's `bound`. The depth writer marks
     and sweeps calls by kind, so a `@condition` whose binding goes leaves no call and no fills.
     What remains of the principles review's three commits (Alf, 2026-11-10):
