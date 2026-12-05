@@ -10384,6 +10384,52 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_pair.owner IS 'what the m
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_pair.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_pair.target_name IS 'the pair''s left side, the parameter it binds';
 
+CREATE TABLE graphitron_occurrence_value_place (
+  graph_name      VARCHAR   NOT NULL,
+  coordinate      VARCHAR   NOT NULL,
+  kind            VARCHAR   NOT NULL,
+  stated_by       VARCHAR   NOT NULL,
+  call_coordinate VARCHAR,
+  call            VARCHAR,
+  position        INT,
+  bound           VARCHAR,
+  element_class   VARCHAR   NOT NULL,
+  takes_many      BOOLEAN   NOT NULL,
+  component_class VARCHAR,
+  slot            VARCHAR GENERATED ALWAYS AS (
+                    CASE WHEN kind = 'PARAMETER' THEN call_coordinate || ' ' || call || ' ' || position
+                         ELSE bound END) NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, slot),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  -- The parameter or the member binding the place is, so a place the corpus no longer reaches goes
+  -- with it, its value slot by the cascade.
+  FOREIGN KEY (graph_name, call_coordinate, call, position)
+    REFERENCES graphitron_occurrence_call_parameter (graph_name, coordinate, call, position) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, coordinate, bound)
+    REFERENCES graphitron_occurrence_binding_member (graph_name, coordinate, bound) ON DELETE CASCADE,
+  CHECK (kind IN ('PARAMETER', 'MEMBER')),
+  CHECK (stated_by IN ('SERVICE', 'ROUTINE', 'CONDITION')),
+  CHECK ((call_coordinate IS NOT NULL) = (kind = 'PARAMETER')),
+  CHECK ((call IS NOT NULL) = (kind = 'PARAMETER')),
+  CHECK ((position IS NOT NULL) = (kind = 'PARAMETER')),
+  CHECK ((bound IS NOT NULL) = (kind = 'MEMBER')),
+  CHECK (component_class IS NULL OR kind = 'PARAMETER')
+);
+COMMENT ON TABLE graphitron_occurrence_value_place IS 'The place a value that is no node id may land on in Java, and the class arriving there: one row per occurrence and call parameter or built class member an argument or input field fills, whether or not a known class answers its type. For example Query.filmsForActor(actorId:) may land on the routine parameter pActorId of public.films_for_actor, which takes one java.lang.Integer, and no generated scalar''s component arrives there.';
+COMMENT ON COLUMN graphitron_occurrence_value_place.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_value_place.coordinate IS 'the occurrence whose value would arrive';
+COMMENT ON COLUMN graphitron_occurrence_value_place.kind IS 'what kind of place, a call''s PARAMETER or a built class''s MEMBER; with stated_by the slice each writing stage prunes';
+COMMENT ON COLUMN graphitron_occurrence_value_place.stated_by IS 'the kind of call whose place it is, SERVICE, ROUTINE or CONDITION, as the member binding states it for a member, which says the stage that writes the row';
+COMMENT ON COLUMN graphitron_occurrence_value_place.call_coordinate IS 'for a PARAMETER, the occurrence making the call; with call and position, the parameter the place is';
+COMMENT ON COLUMN graphitron_occurrence_value_place.call IS 'for a PARAMETER, which of its calls';
+COMMENT ON COLUMN graphitron_occurrence_value_place.position IS 'for a PARAMETER, the parameter''s position';
+COMMENT ON COLUMN graphitron_occurrence_value_place.bound IS 'for a MEMBER, the member, as its MEMBER binding''s bound spells it';
+COMMENT ON COLUMN graphitron_occurrence_value_place.element_class IS 'the class one value lands as: the parameter''s or the member''s once its containers or array are peeled off, as the method, the catalog''s routine or the write slot states it';
+COMMENT ON COLUMN graphitron_occurrence_value_place.takes_many IS 'whether the place takes many of that class, a collection or an array';
+COMMENT ON COLUMN graphitron_occurrence_value_place.component_class IS 'for a PARAMETER a written argMapping pair fills past a generated scalar, the class of the component the pair names, which is what arrives; NULL where no pair names one, and always for a MEMBER';
+COMMENT ON COLUMN graphitron_occurrence_value_place.slot IS 'the place spelled from its own key: a parameter as its call coordinate, call and position, a member as its bound, as graphitron_occurrence_value_slot spells it. Generated, so nothing writes it';
+
 CREATE TABLE graphitron_occurrence_value_slot (
   graph_name    VARCHAR   NOT NULL,
   coordinate    VARCHAR   NOT NULL,
@@ -10405,6 +10451,9 @@ CREATE TABLE graphitron_occurrence_value_slot (
   UNIQUE (graph_name, coordinate, slot, kind, stated_by),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  -- The place whose verdict it is, so the slot goes with its place.
+  FOREIGN KEY (graph_name, coordinate, slot)
+    REFERENCES graphitron_occurrence_value_place (graph_name, coordinate, slot) ON DELETE CASCADE,
   CHECK (kind IN ('PARAMETER', 'MEMBER')),
   CHECK (stated_by IN ('SERVICE', 'ROUTINE', 'CONDITION')),
   CHECK (arrival_kind IS NULL OR arrival_kind IN ('EXACT', 'UNTYPED', 'ANY_NON_JDK', 'COMPONENT'))
@@ -14515,9 +14564,11 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-producers', 'graphitron_occurrence_binding'),
   ('occurrence-producers', 'graphitron_occurrence_binding_parameter'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_defect'),
+  ('occurrence-producers', 'graphitron_occurrence_value_place'),
   ('occurrence-producers', 'graphitron_occurrence_value_slot'),
   ('occurrence-producers', 'graphitron_occurrence_value_slot_parameter'),
   ('occurrence-producers', 'graphitron_occurrence_value_slot_member'),
+  ('occurrence-builds', 'graphitron_occurrence_value_place'),
   ('occurrence-builds', 'graphitron_occurrence_value_slot'),
   ('occurrence-builds', 'graphitron_occurrence_value_slot_member'),
   ('occurrence-builds', 'graphitron_occurrence_value_slot_parameter'),
@@ -14885,6 +14936,9 @@ INSERT INTO meta_stage_dependency VALUES
 INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_defect', 'call_kind', 'SERVICE'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_defect', 'call_kind', 'ROUTINE'),
+  ('occurrence-producers', 'graphitron_occurrence_value_place', 'stated_by', 'SERVICE'),
+  ('occurrence-producers', 'graphitron_occurrence_value_place', 'stated_by', 'ROUTINE'),
+  ('occurrence-builds', 'graphitron_occurrence_value_place', 'stated_by', 'CONDITION'),
   ('occurrence-producers', 'graphitron_occurrence_value_slot', 'stated_by', 'SERVICE'),
   ('occurrence-producers', 'graphitron_occurrence_value_slot', 'stated_by', 'ROUTINE'),
   ('occurrence-producers', 'graphitron_occurrence_value_slot_parameter', 'stated_by', 'SERVICE'),
@@ -15487,6 +15541,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-node-id-slot-parameter',
    'one call parameter a node id lands on, in one graph',
    'graph_name, call_coordinate, call, position', 'sdl'),
+  ('occurrence-value-place',
+   'one place one occurrence''s value that is no node id may land on in Java, in one graph',
+   'graph_name, coordinate, slot', 'sdl'),
   ('occurrence-value-slot',
    'one place one occurrence''s value that is no node id lands in Java, in one graph',
    'graph_name, coordinate, slot', 'sdl'),
@@ -16722,6 +16779,10 @@ INSERT INTO meta_relation VALUES
    'The jOOQ record a node id''s parent input object is built into: one row per node id occurrence and record class its parent is built into.',
    'For example Query.countFilmRecordDatedDrafts(in.filmId:) lands on the FilmRecord its input object is built into.',
    'The RECORD subtype of graphitron_occurrence_node_id_slot, keyed by the record class its parent is built into, which is the slot; held to that built class.'),
+  ('graphitron_occurrence_value_place', 'occurrence-value-place', 'graphitron',
+   'The place a value that is no node id may land on in Java, and the class arriving there: one row per occurrence and call parameter or built class member an argument or input field fills, whether or not a known class answers its type.',
+   'For example Query.filmsForActor(actorId:) may land on the routine parameter pActorId of public.films_for_actor, which takes one java.lang.Integer, and no generated scalar''s component arrives there.',
+   'The value slot and its parameter and member subtypes each spelled again which places a value may land on and the class arriving at each, one reader per rule and stage. Stated once here, by the stage writing that call kind''s value slots and ahead of them, the slot reads its verdict off its place and references it by foreign key, and each subtype reads its own key off the place its slot names. Keyed as the slot is, by the place spelled from the parameter''s or the member''s own key, which the place holds as columns.'),
   ('graphitron_occurrence_value_slot', 'occurrence-value-slot', 'graphitron',
    'Where a value that is no node id lands in Java, and whether it fits there: one row per occurrence and place an argument or input field fills, a scalar, an enum, an input object or a generated scalar''s component.',
    'For example Query.filmsForActor(actorId:), an Int filling the routine parameter pActorId, which takes a java.lang.Integer, arrives EXACT and fits.',
