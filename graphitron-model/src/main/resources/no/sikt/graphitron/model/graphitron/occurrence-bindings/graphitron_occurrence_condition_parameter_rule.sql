@@ -4,9 +4,9 @@
 -- takes the table the call is applied to; any other takes, first that applies, a $session pair, a
 -- pair's path, an element of its name, a contextArguments key of its name, then by type in three
 -- steps that pair only where nothing else could be meant. The candidates are the occurrence's
--- CONDITION calls, each at the occurrence it is made at. An element's Java type is a List of its class
--- for a list, none for an enum or an input object, and it opens into an input object a search may
--- enter where it is one and not a list.
+-- CONDITION calls, each at the occurrence it is made at. An element's Java type is
+-- graphitron_occurrence_input_type's java_type, a List of its class for a list, none for an enum or an
+-- input object, and the input objects a search may enter from it are graphitron_occurrence_condition_reach's.
 WITH
 -- Each candidate's parameters but its table ones.
 parameter (graph_name, coordinate, call, call_kind, method_descriptor, position, parameter_name,
@@ -52,7 +52,7 @@ open_parameter (graph_name, coordinate, call, call_kind, method_descriptor, posi
 -- path lands on them or inside them.
 open_slot (graph_name, coordinate, call, method_descriptor, slot_coordinate, java_type, kind) AS (
   SELECT DISTINCT c.graph_name, c.coordinate, c.call, c.method_descriptor, s.slot_coordinate,
-         CASE WHEN ti.java_class IS NULL THEN NULL WHEN ti.is_list THEN 'java.util.List<' || ti.java_class || '>' ELSE ti.java_class END,
+         ti.java_type,
          ti.type_kind
     FROM graphitron_occurrence_call_candidate c
     JOIN graphitron_occurrence co ON co.graph_name = c.graph_name AND co.coordinate = c.coordinate
@@ -90,7 +90,7 @@ by_one (graph_name, coordinate, call, call_kind, method_descriptor, position, pa
                        JOIN graphitron_occurrence t ON t.graph_name = r.graph_name AND t.parent_coordinate = r.coordinate
                        JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
                       WHERE r.graph_name = e.graph_name AND r.slot_coordinate = e.slot_coordinate
-                        AND CASE WHEN ti.java_class IS NULL THEN NULL WHEN ti.is_list THEN 'java.util.List<' || ti.java_class || '>' ELSE ti.java_class END = p.parameter_type)
+                        AND ti.java_type = p.parameter_type)
      AND NOT EXISTS (SELECT 1 FROM open_parameter q
                       WHERE q.graph_name = p.graph_name AND q.coordinate = p.coordinate
                         AND q.call = p.call AND q.method_descriptor = p.method_descriptor
@@ -125,7 +125,7 @@ by_type (graph_name, coordinate, call, call_kind, method_descriptor, position, p
                        JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
                       WHERE f.graph_name = p.graph_name AND f.coordinate = p.coordinate
                         AND f.call = p.call AND f.method_descriptor = p.method_descriptor
-                        AND CASE WHEN ti.java_class IS NULL THEN NULL WHEN ti.is_list THEN 'java.util.List<' || ti.java_class || '>' ELSE ti.java_class END = p.parameter_type)
+                        AND ti.java_type = p.parameter_type)
 ),
 -- Step three: a parameter still unbound takes the one field, one level inside an element, of its
 -- name and its type.
@@ -145,7 +145,7 @@ by_field (graph_name, coordinate, call, call_kind, method_descriptor, position, 
       ON t.graph_name = e.graph_name AND t.parent_coordinate = e.slot_coordinate AND t.name = p.parameter_name
     JOIN graphitron_occurrence_input_type ti
       ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
-     AND CASE WHEN ti.java_class IS NULL THEN NULL WHEN ti.is_list THEN 'java.util.List<' || ti.java_class || '>' ELSE ti.java_class END = p.parameter_type
+     AND ti.java_type = p.parameter_type
    WHERE NOT EXISTS (SELECT 1 FROM by_one b
                       WHERE b.graph_name = p.graph_name AND b.coordinate = p.coordinate
                         AND b.call = p.call AND b.method_descriptor = p.method_descriptor
@@ -164,7 +164,7 @@ by_field (graph_name, coordinate, call, call_kind, method_descriptor, position, 
                         AND u.name = p.parameter_name
                        JOIN graphitron_occurrence_input_type ui
                          ON ui.graph_name = u.graph_name AND ui.coordinate = u.coordinate
-                        AND CASE WHEN ui.java_class IS NULL THEN NULL WHEN ui.is_list THEN 'java.util.List<' || ui.java_class || '>' ELSE ui.java_class END = p.parameter_type
+                        AND ui.java_type = p.parameter_type
                       WHERE f.graph_name = p.graph_name AND f.coordinate = p.coordinate
                         AND f.call = p.call AND f.method_descriptor = p.method_descriptor
                         AND u.coordinate <> t.coordinate)

@@ -7104,6 +7104,9 @@ CREATE TABLE graphitron_occurrence_input_type (
   type_kind  VARCHAR   NOT NULL,
   is_list    BOOLEAN   NOT NULL,
   java_class VARCHAR,
+  java_type  VARCHAR GENERATED ALWAYS AS (CASE WHEN java_class IS NULL THEN NULL
+                                               WHEN is_list THEN 'java.util.List<' || java_class || '>'
+                                               ELSE java_class END),
   PRIMARY KEY (graph_name, coordinate),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
@@ -7119,6 +7122,7 @@ COMMENT ON COLUMN graphitron_occurrence_input_type.type_name IS 'the named type 
 COMMENT ON COLUMN graphitron_occurrence_input_type.type_kind IS 'SCALAR, ENUM or INPUT_OBJECT, the named type''s kind, pinned so the foreign key holds it to a type of that kind';
 COMMENT ON COLUMN graphitron_occurrence_input_type.is_list IS 'whether the declared element is a list';
 COMMENT ON COLUMN graphitron_occurrence_input_type.java_class IS 'the class one value of the named type arrives as, graphitron_scalar_class''s, NULL for an enum, an input object or a scalar whose class is not known; the list is is_list''s to say';
+COMMENT ON COLUMN graphitron_occurrence_input_type.java_type IS 'the Java type the whole value arrives as, generated from the row''s Java class and whether it is a list: that class wrapped in java.util.List for a list, the class itself otherwise, NULL where no class is known. For example an argument taking [String!] has java.util.List<java.lang.String>; a parameter of that declared type is the one a @condition pairs with it by type';
 
 CREATE TABLE graphitron_edge (
   graph_name     VARCHAR   NOT NULL,
