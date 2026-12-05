@@ -219,10 +219,15 @@ check reads the carrier's own constants. So nothing passes through `TenantStrate
 `LauncherCommands.tenancyOf` builds for `RootLauncherRenderer.fannedBody` and `BatchedRowsFragments`, and
 the command tier R876 is retiring is not extended. The change is in the emitted carrier, in
 `ConnectionRuntimeClassGenerator` and the field scope `MutationFieldScopeEmitter` emits into it, and in
-the one new store read that feeds it. Where R876's node has not
-landed when this item starts, the fanned producers are read as minters where the connection rule's
-exemption reads them today (`graphitron_directive_application` with `directive_name = 'tenantFanOut'`),
-and that read is named for deletion when the `SCATTER` rows exist.
+the one new store read that feeds it. R876's node "A @tenantFanOut scatter is stated as a connection
+outcome" had not landed when this item started, so it was taken here, on the architect's advice:
+the connection rule states `SCATTER`, the marker exemptions in it and in the route-defect rule go, and
+the store read classes `SCATTER` as a minter with no read of the marker. Only the batched child's
+emission still reads the marker, an open R876 node of its own. The store read names a producer by
+its element's own coordinate: an implementing object type redeclares an interface's field, so the
+interface expansion the Tests section names has no row to expand and was left out. The fact
+document's child service is `Film.servedBy` rather than `Film.mountedPrincipal`, which needs a session
+configured; the execution tier keeps `Film.mountedPrincipal`.
 
 ### Docs
 

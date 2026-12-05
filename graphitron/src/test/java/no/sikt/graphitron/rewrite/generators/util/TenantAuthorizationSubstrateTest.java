@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Direct-carrier proofs for routed acquisition over the real emitted multi-tenant runtime and fake
  * JDBC (the {@link TenantScatterSubstrateTest} pattern). Which tenants a request may reach is the
  * source's to say: a key it refuses with {@code KeyNotPermitted} answers as a client error carrying
- * the refusal's message, and the refusal is remembered, so the source is asked once per key;
+ * the refusal's message, and the refusal is remembered, so a refused key is never asked again;
  * {@code dslForIfPermitted} answers such a key with {@code null} instead. The fan-out domain is the
  * source's {@code tenants()}, read once per request, in its order. The source's mount receives the
  * key it is mounting for, whose tenant is {@code Optional.empty()} for the empty key every global

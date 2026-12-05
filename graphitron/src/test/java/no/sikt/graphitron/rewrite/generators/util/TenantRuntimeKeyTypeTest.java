@@ -250,7 +250,7 @@ class TenantRuntimeKeyTypeTest {
             .doesNotContain("tenantSlot")
             .doesNotContain("scatter(")
             .doesNotContain("SCATTER_WORKER")
-            .doesNotContain("timedOutTenants")
+            .doesNotContain("stragglers")
             // The unified per-key carrier is both topologies' one acquisition seam: the
             // single-tenant path resolves contexts through of(env) + dslDefault() (the one-key
             // case), and the untenanted slot is the map's Optional.empty() entry, never a field.
@@ -298,10 +298,10 @@ class TenantRuntimeKeyTypeTest {
             .contains("final class Success<R> implements")
             .contains("final class Failed<R> implements")
             .contains("final class TimedOut<R> implements")
-            // Concurrent pinning with per-key single acquisition, and the straggler quarantine.
+            // Concurrent pinning with per-key single acquisition, and the stragglers owed an abort.
             .contains("java.util.concurrent.ConcurrentHashMap<>()")
             .contains("entries.computeIfAbsent(")
-            .contains("timedOutTenants")
+            .contains("stragglers")
             // The re-entrancy guard fails loudly instead of deadlocking the bounded pool.
             .contains("scatter is not re-entrant");
 
@@ -370,7 +370,7 @@ class TenantRuntimeKeyTypeTest {
             .doesNotContain("scatter(")
             .doesNotContain("SCATTER_WORKER")
             .doesNotContain("Outcome")
-            .doesNotContain("timedOutTenants");
+            .doesNotContain("stragglers");
 
         // The abort seam is not fan-out substrate either: a pin that completes after the carrier
         // released aborts its own connection in both topologies.

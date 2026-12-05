@@ -7,9 +7,9 @@
 -- or LOOKUP. A routine write mints no tenant slot and is handed no connection, so its result's table
 -- alone decides: a global table's runs on the key with an empty tenant part, and a tenant's table's has
 -- no row, which the stage's defect rule refuses. A root read is routed by its slots as a service call
--- is, over the tables it reads; a node fetcher, which routes by the id it decodes, and a read marked
--- @tenantFanOut, which reads every tenant the request may see, are routes the connection does not
--- state yet, and have no row.
+-- is, over the tables it reads, and a read marked @tenantFanOut runs once on each tenant the request
+-- may see, each on that tenant's key, whatever it names; a node fetcher, which routes by the id it
+-- decodes, is a route the connection does not state yet, and has no row.
 SELECT v.graph_name, v.coordinate, v.outcome
   FROM (SELECT r.graph_name, r.coordinate,
                -- Global records are re-read on the key with an empty tenant part whatever the arguments
@@ -19,7 +19,8 @@ SELECT v.graph_name, v.coordinate, v.outcome
                -- whatever else names it, or may all be left out, or that names no tenant at all; and a
                -- routine write onto a tenant's table. A call needing none runs on the empty tenant part
                -- beside such slots, which then route nothing.
-               CASE WHEN r.result_scope = 'GLOBAL' THEN 'UNSCOPED'
+               CASE WHEN r.fanned = TRUE THEN 'SCATTER'
+                    WHEN r.result_scope = 'GLOBAL' THEN 'UNSCOPED'
                     WHEN r.result_scope = 'ACROSS' THEN CAST(NULL AS VARCHAR)
                     WHEN r.several_types = TRUE AND (r.result_scope = 'TENANT' OR r.bound = TRUE)
                       THEN CAST(NULL AS VARCHAR)
@@ -28,6 +29,10 @@ SELECT v.graph_name, v.coordinate, v.outcome
                     WHEN r.result_scope = 'TENANT' OR r.bound = TRUE THEN CAST(NULL AS VARCHAR)
                     ELSE 'UNSCOPED' END AS outcome
           FROM (SELECT p.graph_name, p.coordinate,
+                       EXISTS (SELECT 1 FROM graphitron_directive_application fo
+                                WHERE fo.graph_name = o.graph_name AND fo.coordinate = o.element_coordinate
+                                  AND fo.directive_name = 'tenantFanOut'
+                                  AND p.kind IN ('SELECT', 'LOOKUP')) AS fanned,
                        -- The tables the producer's rows are read from: a read's scope as the bindings
                        -- state it, across both a read no one route reaches; a call's the table its
                        -- records are re-read from, none, one a tenant's database holds, or one the
@@ -97,17 +102,15 @@ SELECT v.graph_name, v.coordinate, v.outcome
                                        AND c.call = 'producer')
                         OR p.kind IN ('SELECT', 'LOOKUP')
                            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
-                                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate)
-                           AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application fo
-                                            WHERE fo.graph_name = o.graph_name
-                                              AND fo.coordinate = o.element_coordinate
-                                              AND fo.directive_name = 'tenantFanOut'))) r
+                                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate))) r
          WHERE r.graph_name = ?1) v
  WHERE v.graph_name = ?1 AND v.outcome IS NOT NULL
 UNION ALL
 -- A child producer of a graph with a tenant column, by the table of the parent it starts from: the
 -- declaring type's table for a field of a table-bound type, the parent occurrence's source tables for a
--- field of a nesting type. Routed by its parent row's tenant where its field's first key fans out, the
+-- field of a nesting type. A statement graphitron writes for a field marked @tenantFanOut runs once on
+-- each tenant the request may see, each on that tenant's key, unless its path starts at a @routine, a
+-- database routine's SQL being nothing graphitron runs once per tenant. Else routed by its parent row's tenant where its field's first key fans out, the
 -- part EMPTY where the parent's column may hold none. Else a child answering rows of a table no tenant
 -- column scopes runs on the key with an empty tenant part, even below a tenant's row; one under a
 -- tenant's rows, or under an object with no table, whose producer chain hands its key down, runs on the
@@ -116,7 +119,19 @@ UNION ALL
 -- row: nothing says which tenant's database to read, which the stage's defect rule refuses.
 SELECT x.graph_name, x.coordinate, x.outcome
   FROM (SELECT p.graph_name, p.coordinate,
-               CASE WHEN tf.parent_column IS NOT NULL THEN 'ROUTED'
+               CASE WHEN p.kind = 'SELECT'
+                         AND EXISTS (SELECT 1 FROM graphitron_directive_application fo
+                                      WHERE fo.graph_name = o.graph_name AND fo.coordinate = o.element_coordinate
+                                        AND fo.directive_name = 'tenantFanOut')
+                         AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_routine sr
+                                          WHERE sr.graph_name = p.graph_name AND sr.coordinate = p.coordinate
+                                            AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step b
+                                                             WHERE b.graph_name = sr.graph_name
+                                                               AND b.coordinate = sr.coordinate
+                                                               AND b.target_type = sr.target_type
+                                                               AND b.position < sr.position))
+                      THEN 'SCATTER'
+                    WHEN tf.parent_column IS NOT NULL THEN 'ROUTED'
                     WHEN pr.table_name IS NOT NULL AND rtc.table_name IS NULL THEN 'UNSCOPED'
                     WHEN dt.type_name IS NULL
                          AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table pst

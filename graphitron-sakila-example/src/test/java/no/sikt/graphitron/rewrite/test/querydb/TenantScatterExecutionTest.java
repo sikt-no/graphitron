@@ -80,7 +80,7 @@ class TenantScatterExecutionTest {
         try {
             long start = System.nanoTime();
             List<Outcome<String>> outcomes = tenants.scatter(List.of(1, 2), perTenant ->
-                perTenant.fetchOne("select current_database() from pg_sleep(0.5)").get(0, String.class));
+                perTenant.fetchOne("select current_database() from pg_sleep(0.5)").get(0, String.class), false);
             long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
 
             // Two 500ms sleeps under a cap of 2: parallel execution finishes in well under the
@@ -106,7 +106,7 @@ class TenantScatterExecutionTest {
         var tenants = new OwnedConnections(runtime, CommitPolicy.COMMIT, source);
         try {
             List<Outcome<List<String>>> outcomes = tenants.scatter(List.of(1, 2), perTenant ->
-                perTenant.fetch("select title from film order by title").getValues("title", String.class));
+                perTenant.fetch("select title from film order by title").getValues("title", String.class), false);
 
             assertThat(outcomes.get(0)).isInstanceOf(Outcome.Success.class);
             assertThat(((Outcome.Success<List<String>>) outcomes.get(0)).value())
@@ -130,14 +130,38 @@ class TenantScatterExecutionTest {
         var tenants = new OwnedConnections(runtime, CommitPolicy.COMMIT, source);
 
         List<Outcome<Integer>> outcomes = tenants.scatter(List.of(1, 2), perTenant ->
-            perTenant.fetchOne("select 1").get(0, Integer.class));
+            perTenant.fetchOne("select 1").get(0, Integer.class), true);
         assertThat(outcomes).allSatisfy(o -> assertThat(o).isInstanceOf(Outcome.Success.class));
+        assertThat(closed.get()).as("read after the scatter: every connection is held").isZero();
         tenants.releaseAll();
 
         assertThat(opened.get()).as("one pin per distinct tenant, nothing for the default source").isEqualTo(2);
         assertThat(closed.get())
             .as("releaseAll after a concurrent scatter returns every pinned connection")
             .isEqualTo(opened.get());
+    }
+
+    @Test
+    void scatter_nothingReadAfter_eachWorkerReturnsItsConnectionBeforeTheJoinReturns() {
+        AtomicInteger opened = new AtomicInteger();
+        AtomicInteger closed = new AtomicInteger();
+        var runtime = new GraphitronRuntime(SQLDialect.POSTGRES);
+        var source = Sources.multitenant("{}", dataSource(null, opened, closed),
+            Map.of(1, dataSource("scatter_t1", opened, closed), 2, dataSource("scatter_t2", opened, closed)));
+        var tenants = new OwnedConnections(runtime, CommitPolicy.COMMIT, source);
+        try {
+            List<Outcome<Integer>> outcomes = tenants.scatter(List.of(1, 2), perTenant ->
+                perTenant.fetchOne("select 1").get(0, Integer.class), false);
+
+            assertThat(outcomes).allSatisfy(o -> assertThat(o).isInstanceOf(Outcome.Success.class));
+            assertThat(opened.get()).isEqualTo(2);
+            assertThat(closed.get())
+                .as("each worker released the connection it minted as it finished")
+                .isEqualTo(2);
+        } finally {
+            tenants.releaseAll();
+        }
+        assertThat(closed.get()).as("releaseAll had nothing left to return").isEqualTo(2);
     }
 
     // ===== helpers =====

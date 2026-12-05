@@ -1,0 +1,57 @@
+# What a @tenantFanOut read runs on under the tenant column film_id, and what reads below it run on.
+# Query.filmsEverywhere and Language.films are each run once on every tenant's key the request may
+# see, each of their rows handing its own tenant's key down: a scatter. Below a film, the split
+# query Film.inventories, the child service Film.servedBy, and the split query of the
+# nesting type FilmStock read on the key the film hands down; Film.actors rides inside
+# the film's own statement and is no producer at all. Query.films names its tenant and is routed;
+# Query.languages and Language.servedBy read language, which no tenant column scopes, on the key with
+# an empty tenant part. So a request reading Language.films below Query.languages reads nothing on
+# the tenant keys after each tenant's statement returns, and one reading Film.inventories below
+# Query.filmsEverywhere does.
+
+extend schema @withConfiguration(tenantColumn: "film_id")
+
+type Film @table(name: "film") {
+  title: String
+  inventories: [Inventory!]! @splitQuery @reference(path: [{key: "inventory_film_id_fkey"}])
+  actors: [FilmActor!] @reference(path: [{key: "film_actor_film_id_fkey"}])
+  servedBy: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService",
+    method: "servedBy"})
+  stock: FilmStock
+}
+
+type FilmStock {
+  inventories: [Inventory!]! @splitQuery @reference(path: [{key: "inventory_film_id_fkey"}])
+}
+
+type FilmActor @table(name: "film_actor") { actorId: Int! @field(name: "actor_id") }
+
+type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }
+
+type Language @table(name: "language") {
+  name: String
+  servedBy: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmRatingService",
+    method: "languageServedBy"})
+  films: [Film] @reference(path: [{key: "film_language_id_fkey"}]) @tenantFanOut
+}
+
+type Query {
+  films(filmId: Int! @field(name: "film_id")): [Film!]!
+  filmsEverywhere: [Film] @tenantFanOut
+  languages: [Language!]!
+}
+
+# The reads below a film are pinned where their routes are; what is new here is the scatter.
+extend schema @expectEquals(relation: "graphitron_occurrence_connection",
+    where: "coordinate IN ('Query.filmsEverywhere', 'Language.films')", rows: """
+  coordinate,            outcome
+  Query.filmsEverywhere, SCATTER
+  Language.films,        SCATTER
+  """)
+
+# A scatter names no tenant part of its own to come empty: it never runs on a key it was not given.
+extend schema @assertEmpty(relation: "graphitron_occurrence_connection_part",
+    where: "coordinate IN ('Query.filmsEverywhere', 'Language.films')")
+
+# Neither scatter is refused for naming no tenant.
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")

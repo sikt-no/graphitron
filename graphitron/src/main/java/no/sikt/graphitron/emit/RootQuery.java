@@ -109,12 +109,13 @@ public final class RootQuery {
         NO_ORDER,
         /**
          * A table it reads carries the tenant column and no one route reaches it: its read scope is
-         * across a tenant's tables and global ones, or it reads over several tables a tenant's is among.
+         * across a tenant's tables and global ones, or it reads over several tables a tenant's is among,
+         * or it reads a tenant's tables and the store states it no connection, which it refuses.
          */
         TENANTED,
         /**
-         * It reads a tenant's rows marked {@code @tenantFanOut}, every tenant the request may see, a
-         * route the store does not state yet: it has no stored connection.
+         * It reads every tenant the request may see, marked {@code @tenantFanOut}: the store states it a
+         * scatter, which the store-side emitters do not run yet.
          */
         TENANT_FAN_OUT,
         /** It is read through a {@code @pivot}. */
@@ -643,10 +644,11 @@ public final class RootQuery {
                 }
                 reason = Reason.NOT_ONE_TABLE;
             }
-            // A read across a tenant's tables and global ones is held back; a tenant's read the store
-            // states no connection for is a fan-out, the one such read it lets through unrefused.
+            // A read across a tenant's tables and global ones is held back, as is a scatter, and a
+            // tenant's read the store states no connection for, which it refuses.
             else if ("ACROSS".equals(row.value12())) reason = Reason.TENANTED;
-            else if ("TENANT".equals(row.value12()) && row.value20() == null) reason = Reason.TENANT_FAN_OUT;
+            else if ("SCATTER".equals(row.value20())) reason = Reason.TENANT_FAN_OUT;
+            else if ("TENANT".equals(row.value12()) && row.value20() == null) reason = Reason.TENANTED;
             else if (Boolean.TRUE.equals(row.value13())) reason = Reason.PIVOT;
             // A lookup has no order of its own to hold it back: its list follows its keys, which the
             // store refuses it without.

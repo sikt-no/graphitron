@@ -60,7 +60,8 @@ var input = Graphitron.newOwnedExecutionInput(source, userId).query(q).build();
 ----
 
 For that operation Graphitron calls the source's `acquire(key)` when a field
-first needs the connection for a key, never twice for one key, executes (each
+needs the connection for a key and holds no lease for it, so at most one lease
+per key is held at a time, executes (each
 top-level mutation field, payload included, in its own transaction that commits
 or rolls back independently, see <<owned-path-transactions>>; queries in
 autocommit), and releases every lease it took, exactly once, on every completion
@@ -147,7 +148,7 @@ contract is stated here and holds for every source:
 A mount that violates the first two points can leave identity mounted for the
 pool's next borrower or drop it mid-operation; both are security defects, not
 performance defects. The structure is what makes the contract cheap to hold:
-a lease is taken once per key with autocommit on, so what its mount set is
+every lease is taken with autocommit on, so what its mount set is
 committed session state, and a mutation field's transaction settling later
 cannot revert it. Graphitron therefore never asks the source again around
 transaction boundaries.
@@ -347,12 +348,24 @@ a jOOQ `TransactionListener` if code must run as each transaction begins.
 === Per-tenant routing
 
 For database-per-tenant deployments the connection source chooses each tenant's
-pool from the connection key's tenant part; Graphitron leases one connection
-per distinct divined tenant within an operation. The source names the fan-out
-domain, its `tenants()`, read once per request, and refuses a key it will not
-serve by throwing the generated key-not-permitted refusal from `acquire`; the
-generated per-operation connection carrier remembers that refusal, so the source
-is asked once per key in a request. The schema-side
+pool from the connection key's tenant part; Graphitron holds at most one lease
+per key at a time. The source names the fan-out domain, its `tenants()`, read
+once per request, and refuses a key it will not serve by throwing the generated
+key-not-permitted refusal from `acquire`; the generated per-operation connection
+carrier remembers that refusal, so a refused key is never asked again in the
+request.
+
+A `@tenantFanOut` field runs each tenant's query on a worker of its own, and the
+worker gives its lease back as soon as its query returns, unless the request
+selects, below the fanned field, a producer that reads on the key the fanned row
+hands down (a `@splitQuery` child or a child `@service`), or the fanned field is
+below a mutation field, whose transaction the lease carries. The store states
+which producers read on a handed-down key and which take a key of their own,
+and the carrier walks the fanned field's selection against the two; a producer
+that takes a key of its own ends the walk below it. A key needed again after its
+lease went back is asked of the source again. A worker that outlives the join's
+deadline leaves its key free for a later field to lease afresh, and its own
+connection is aborted when it returns. The schema-side
 inference that divines the tenant key is the tenant-column work; the runtime seam
 it rides is part of this path. The consumer-facing recipe is
 xref:../../manual/how-to/tenant-scoping.adoc[How-to: Tenant scoping].

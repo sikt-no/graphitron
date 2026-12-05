@@ -41,8 +41,11 @@ public final class ConnectionQuery {
 
     private ConnectionQuery() {}
 
-    /** Which connection a producer runs on, as {@code graphitron_occurrence_connection} spells it. */
-    public enum Outcome { ROUTED, INHERIT, UNSCOPED }
+    /**
+     * Which connection a producer runs on, as {@code graphitron_occurrence_connection} spells it:
+     * {@code SCATTER} is a read marked {@code @tenantFanOut}, run once on each tenant's key.
+     */
+    public enum Outcome { ROUTED, INHERIT, UNSCOPED, SCATTER }
 
     /** What a routed call naming no tenant gets, as its tenant part states it. */
     public enum WhenEmpty { UNREACHABLE, EMPTY, REFUSE }

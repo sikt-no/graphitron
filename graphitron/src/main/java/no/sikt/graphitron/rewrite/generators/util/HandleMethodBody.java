@@ -331,8 +331,8 @@ final class HandleMethodBody {
             b.addStatement("$T tenantKey = ($T) tenantEntry.getKey()", routing.tenantKey(), routing.tenantKey());
             // A tenant the source refuses, now or earlier in the request: skip the group, so its
             // positions stay null, exactly how node/nodes/_entities answer an id that does not
-            // exist. The other groups resolve normally. The carrier remembers the refusal, so the
-            // source is asked once per tenant; a refused id reads like a nonexistent one, so the
+            // exist. The other groups resolve normally. The carrier remembers the refusal, so a
+            // refused tenant is never asked again; a refused id reads like a nonexistent one, so the
             // lookups cannot be used to probe tenants.
             b.addStatement("$T dsl = $T.dslForIfPermitted(groupEnv, tenantKey)",
                 DSL_CONTEXT, routing.ownedConnections());

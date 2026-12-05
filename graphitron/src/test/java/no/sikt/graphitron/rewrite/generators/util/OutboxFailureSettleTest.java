@@ -573,10 +573,16 @@ class OutboxFailureSettleTest {
         return invoke(() -> ownedConnectionsClass.getMethod("dslFor", String.class).invoke(tc, key));
     }
 
+    /** A scatter whose connections the request reads afterwards, so each is held to the operation's end. */
     private List<?> scatter(Object tc, Collection<String> keys, Function<Object, Object> perTenant) throws Throwable {
+        return scatter(tc, keys, perTenant, true);
+    }
+
+    private List<?> scatter(Object tc, Collection<String> keys, Function<Object, Object> perTenant,
+                            boolean readAfter) throws Throwable {
         return (List<?>) invoke(() -> ownedConnectionsClass
-            .getMethod("scatter", Collection.class, Function.class)
-            .invoke(tc, keys, perTenant));
+            .getMethod("scatter", Collection.class, Function.class, boolean.class)
+            .invoke(tc, keys, perTenant, readAfter));
     }
 
     /**

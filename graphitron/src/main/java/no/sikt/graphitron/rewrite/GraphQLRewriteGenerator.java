@@ -798,7 +798,8 @@ public class GraphQLRewriteGenerator {
             case NESTING_COORDINATES -> NestingCoordinatesClassGenerator.generate(schema.nestingReach());
             case ORDER_BY_RESULT -> OrderByResultClassGenerator.generate();
             case CONNECTION_RUNTIME -> ConnectionRuntimeClassGenerator.generate(outputPackage, sessionIdentity, connectionKeyShape, tenantColumn,
-                vouches, failureMessages);
+                vouches, failureMessages, connectionKeyShape.hasTenant()
+                    ? no.sikt.graphitron.emit.FanOutLeases.read(store) : no.sikt.graphitron.emit.FanOutLeases.none());
             case CONNECTION_INSTRUMENTATION -> GraphitronConnectionInstrumentationGenerator.generate(outputPackage, tenantKeyType, sessionIdentity,
                 voucherRoles.issues());
             case GRAPHITRON_CONTEXT, TRANSACTION_PROVIDER, CONSTRAINT_VIOLATIONS, CLIENT_EXCEPTION,

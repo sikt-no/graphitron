@@ -320,7 +320,7 @@ When you run the owned-connection engine (`runtime.newGraphQL(schema)`), graphit
 
 === Supplying it per request
 
-The generated schema package holds the connection contract. You hand each request a `ConnectionSource`, and graphitron calls its `acquire(ConnectionKey key)` the first time a field needs that key's connection, never twice for one key in one request, and releases every `Lease` it returns exactly once, on success, error and cancellation alike. The ready-made `ConnectionSources.mounting` builds one over a pool, with a mount and an unmount:
+The generated schema package holds the connection contract. You hand each request a `ConnectionSource`, and graphitron calls its `acquire(ConnectionKey key)` when a field needs that key's connection and holds no lease for the key, so at most one lease per key is out at a time, and releases every `Lease` it returns exactly once, on success, error and cancellation alike. The ready-made `ConnectionSources.mounting` builds one over a pool, with a mount and an unmount:
 
 [source,java]
 ----
@@ -384,7 +384,7 @@ Under tenant fan-out each `@service` call sees its own tenant's handle. A `@cond
 
 === The tenant slot
 
-In a build that configures `<tenantColumn>`, the `ConnectionKey` your source receives carries the tenant: `key.tenant()` is an `Optional` of the tenant column's Java type holding the routed tenant, or `Optional.empty()` for the connection that serves global tables. Graphitron asks the source once per key, so the identity you set is per connection and tenant; choose the tenant's pool from the key, and refuse a tenant the caller may not touch with `KeyNotPermitted`. See xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping].
+In a build that configures `<tenantColumn>`, the `ConnectionKey` your source receives carries the tenant: `key.tenant()` is an `Optional` of the tenant column's Java type holding the routed tenant, or `Optional.empty()` for the connection that serves global tables. Each lease is for one key, so the identity you set is per connection and tenant; choose the tenant's pool from the key, and refuse a tenant the caller may not touch with `KeyNotPermitted`. See xref:../how-to/tenant-scoping.adoc[How-to: Tenant scoping].
 
 === What a lease must be
 

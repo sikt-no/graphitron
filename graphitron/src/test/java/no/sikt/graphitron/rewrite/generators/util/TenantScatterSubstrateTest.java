@@ -41,8 +41,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@link OwnedConnectionsGeneratorTest} pattern), so every concurrency invariant has a named
  * enforcer here before any fan-out emitter rides on the helper. Covered: the concurrency cap, the
  * join deadline, failure isolation, outcome ordering, per-key single acquisition under contention,
- * the re-entrancy guard, and the straggler contract (a timed-out worker's connection is aborted,
- * never closed under a live statement, never reused, and its eventual completion lands harmlessly).
+ * the re-entrancy guard, the straggler contract (a timed-out worker's connection is aborted, never
+ * closed under a live statement nor handed out again, a later ask of its key mints a connection of its
+ * own, and its eventual completion lands harmlessly), and the worker's early release of the connection
+ * it minted where nothing reads on it after the scatter.
  */
 @UnitTier
 class TenantScatterSubstrateTest {
@@ -365,11 +367,6 @@ class TenantScatterSubstrateTest {
         });
         assertThat(outcomes.get(0)).isInstanceOf(timedOutClass);
 
-        // The timed-out key's pinned entry is never reused later in the operation.
-        assertThatThrownBy(() -> dslFor(tc, "A"))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("never reused");
-
         events.clear();
         releaseAll(tc);
         assertThat(events)
@@ -386,7 +383,7 @@ class TenantScatterSubstrateTest {
     }
 
     @Test
-    void interruptedJoin_quarantinesKeysLikeATimeout_soReleaseAbortsNotCloses() throws Throwable {
+    void interruptedJoin_timesOutWorkersLikeTheDeadline_soReleaseAbortsNotCloses() throws Throwable {
         Object runtime = newRuntime(sources("A", "B"), 4, Duration.ofSeconds(10));
         Object tc = newOwnedConnections(runtime);
         var hold = new CountDownLatch(1);
@@ -408,10 +405,9 @@ class TenantScatterSubstrateTest {
             }
         });
         dispatch.start();
-        // Interrupt only once both workers are parked in their per-tenant body. A worker reaches
-        // the body only after entryFor has returned, which is after its quarantine post-check, so
-        // the self-abort path is unreachable from here on and releaseAll is the only remaining
-        // aborter. (The workers themselves are never interrupted; the interrupt lands in the join,
+        // Interrupt only once both workers are parked in their per-tenant body, bound to the
+        // connection they run on, so the join's time-out takes each connection out of the map and
+        // releaseAll, running while the workers are still held, is the aborter. (The workers themselves are never interrupted; the interrupt lands in the join,
         // since nothing stops a JDBC call safely.)
         assertThat(pinned.await(5, TimeUnit.SECONDS)).as("both workers reach their body").isTrue();
         dispatch.interrupt();
@@ -422,11 +418,7 @@ class TenantScatterSubstrateTest {
         assertThat(outcomes.get()).hasSize(2);
         assertThat(outcomes.get()).allSatisfy(o -> assertThat(o).isInstanceOf(failedClass));
 
-        // Both keys are quarantined: neither is ever reused, and release aborts rather than
-        // closes under a possibly-live worker.
-        assertThatThrownBy(() -> dslFor(tc, "A"))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("never reused");
+        // Both workers are timed out: release aborts rather than closes under a possibly-live worker.
         events.clear();
         releaseAll(tc);
         assertThat(events)
@@ -436,10 +428,10 @@ class TenantScatterSubstrateTest {
     }
 
     @Test
-    void rejectedExecutionMidSubmit_quarantinesAlreadySubmittedKeys_andPropagates() throws Throwable {
+    void rejectedExecutionMidSubmit_timesOutAlreadySubmittedWorkers_andPropagates() throws Throwable {
         // A consumer-supplied executor that accepts the first worker and rejects the second: the
-        // first worker may already be running, so its key must be quarantined before the
-        // rejection propagates; the never-submitted key has no worker and stays usable.
+        // first worker may already be running, so it is timed out before the rejection propagates
+        // and its connection is aborted, never closed; the never-submitted key has no worker.
         var delegate = java.util.concurrent.Executors.newFixedThreadPool(2, task -> {
             Thread thread = new Thread(task, "test-fanout");
             thread.setDaemon(true);
@@ -449,9 +441,9 @@ class TenantScatterSubstrateTest {
         var pinned = new CountDownLatch(1);
         Executor rejecting = task -> {
             if (submits.incrementAndGet() > 1) {
-                // Hold the rejection until worker A is parked in its per-tenant body: it reaches
-                // the body only after entryFor has returned, which is after its quarantine
-                // post-check, so the quarantine below cannot trigger a self-abort. This await runs
+                // Hold the rejection until worker A is parked in its per-tenant body, bound to its
+                // connection, so the time-out below takes that connection out of the map and
+                // releaseAll, running while A is still held, aborts it. This await runs
                 // on the submitting thread while the accepted worker runs on the delegate pool, so
                 // it cannot self-block.
                 try {
@@ -479,11 +471,7 @@ class TenantScatterSubstrateTest {
             .as("the fanned field fails as one unit; the rejection is not swallowed")
             .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
 
-        assertThatThrownBy(() -> dslFor(tc, "A"))
-            .as("the submitted key's worker may be running: quarantined")
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("never reused");
-        dslFor(tc, "B"); // never submitted, no worker: stays usable
+        dslFor(tc, "B"); // never submitted, no worker: pinned as any key is
 
         events.clear();
         releaseAll(tc);
@@ -494,7 +482,169 @@ class TenantScatterSubstrateTest {
         hold.countDown();
     }
 
+    // --- a worker's connection, released as it finishes ---------------------------------------------
+
+    @Test
+    void scatter_nothingReadAfter_eachWorkerReleasesItsConnectionBeforeTheJoinReturns() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(sources("A", "B"), 4, Duration.ofSeconds(10)));
+
+        List<?> outcomes = scatter(tc, List.of("A", "B"), dsl -> "ok", false);
+
+        assertThat(outcomes).allSatisfy(o -> assertThat(o).isInstanceOf(successClass));
+        assertThat(events)
+            .as("each worker unmounted and returned the connection it minted before the join returned")
+            .contains("disconnect:A", "close:A", "disconnect:B", "close:B");
+        events.clear();
+        releaseAll(tc);
+        assertThat(events).as("nothing was left for the operation's end").isEmpty();
+    }
+
+    @Test
+    void scatter_readAfter_holdsEveryConnectionToTheOperationsEnd() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(sources("A", "B"), 4, Duration.ofSeconds(10)));
+
+        scatter(tc, List.of("A", "B"), dsl -> "ok", true);
+
+        assertThat(events).noneMatch(e -> e.startsWith("close:") || e.startsWith("disconnect:"));
+        releaseAll(tc);
+        assertThat(events).contains("disconnect:A", "close:A", "disconnect:B", "close:B");
+    }
+
+    @Test
+    void scatter_aConnectionHeldBeforeTheScatter_isLeftForReleaseAll() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(sources("A", "B"), 4, Duration.ofSeconds(10)));
+        Object before = dslFor(tc, "A");
+
+        List<?> outcomes = scatter(tc, List.of("A", "B"), dsl -> dsl, false);
+
+        assertThat(value(outcomes.get(0))).as("the worker ran on the connection the operation held").isSameAs(before);
+        assertThat(events).as("only the connection the scatter minted goes back")
+            .contains("close:B").doesNotContain("close:A");
+        assertThat(dslFor(tc, "A")).isSameAs(before);
+        releaseAll(tc);
+        assertThat(events).contains("disconnect:A", "close:A");
+    }
+
+    @Test
+    void scatter_dispatchedUnderAMutationField_holdsThoughNothingReadsAfter() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(sources("A"), 4, Duration.ofSeconds(10)));
+        beginField(tc, "m");
+
+        scatter(tc, List.of("A"), dsl -> "ok", false);
+
+        assertThat(events).as("the worker's connection carries the field's transaction")
+            .contains("setAutoCommit:A:false").doesNotContain("close:A");
+        assertThat(settleField(tc, false)).isNull();
+        assertThat(events).contains("commit:A").doesNotContain("close:A");
+        releaseAll(tc);
+        assertThat(events).contains("close:A");
+    }
+
+    @Test
+    void aKeyReleasedEarly_isAskedOfTheSourceAgain_neverWhileItsLeaseIsHeld() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(sources("A"), 4, Duration.ofSeconds(10)));
+
+        scatter(tc, List.of("A"), dsl -> "ok", false);
+        scatter(tc, List.of("A"), dsl -> "ok", false);
+        dslFor(tc, "A");
+
+        assertThat(events).filteredOn(e -> e.startsWith("getConnection:") || e.startsWith("close:"))
+            .as("each acquisition after the first follows the release of the one before it")
+            .containsExactly("getConnection:A", "close:A", "getConnection:A", "close:A", "getConnection:A");
+        releaseAll(tc);
+    }
+
+    // --- a straggler's connection --------------------------------------------------------------------
+
+    @Test
+    void straggler_aLaterAskOfItsKeyMintsAConnectionOfItsOwn_andTheStragglerIsAbortedWhenItsWorkerReturns()
+            throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(sources("A"), 4, STRAGGLER_DEADLINE));
+        var hold = new CountDownLatch(1);
+
+        List<?> outcomes = scatter(tc, List.of("A"), dsl -> awaitThen(hold, "late"), false);
+        assertThat(outcomes.get(0)).isInstanceOf(timedOutClass);
+
+        Object fresh = dslFor(tc, "A");
+        assertThat(events).filteredOn("getConnection:A"::equals)
+            .as("the timed-out connection left the map at the join, so the key is asked for again")
+            .hasSize(2);
+
+        events.clear();
+        hold.countDown();
+        awaitEvent("abort:A");
+        assertThat(events).as("the straggler is aborted, neither released nor closed")
+            .doesNotContain("disconnect:A", "close:A");
+        assertThat(dslFor(tc, "A")).as("the fresh connection stays the key's").isSameAs(fresh);
+
+        events.clear();
+        releaseAll(tc);
+        assertThat(events).as("only the fresh connection is left, and it is released")
+            .contains("disconnect:A", "close:A").doesNotContain("abort:A");
+    }
+
+    @Test
+    void straggler_timedOutBeforeItsWorkerResolved_neverAcquires() throws Throwable {
+        // One worker at a time: B waits behind A, which holds past the deadline, so B's slot times
+        // out before B starts.
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "test-fanout");
+            thread.setDaemon(true);
+            return thread;
+        });
+        Object runtime = hosted(runtimeClass
+            .getConstructor(SQLDialect.class, Settings.class, Executor.class, Duration.class)
+            .newInstance(SQLDialect.POSTGRES, new Settings(), pool, Duration.ofMillis(500)), sources("A", "B"));
+        Object tc = newOwnedConnections(runtime);
+        var hold = new CountDownLatch(1);
+
+        List<?> outcomes = scatter(tc, List.of("A", "B"), dsl -> awaitThen(hold, "late"), false);
+        assertThat(outcomes).allSatisfy(o -> assertThat(o).isInstanceOf(timedOutClass));
+
+        hold.countDown();
+        // The pool runs its tasks in order, so this one runs after B's worker has returned.
+        pool.submit(() -> { }).get(5, TimeUnit.SECONDS);
+        assertThat(events).as("B's worker returned without acquiring").doesNotContain("getConnection:B");
+        releaseAll(tc);
+        pool.shutdown();
+    }
+
+    @Test
+    void straggler_timedOutWhileItsWorkerPinned_leavesNoEntry_soALaterAskMintsItsOwn() throws Throwable {
+        var entered = new CountDownLatch(1);
+        var gate = new CountDownLatch(1);
+        var tenantSources = new LinkedHashMap<String, DataSource>();
+        tenantSources.put("A", gated(fakeDataSource("A", false), entered, gate));
+        Object tc = newOwnedConnections(newRuntime(tenantSources, 4, Duration.ofMillis(500)));
+
+        List<?> outcomes = scatter(tc, List.of("A"), dsl -> "ok", false);
+        assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(outcomes.get(0)).isInstanceOf(timedOutClass);
+
+        gate.countDown();
+        awaitEvent("abort:A");
+        assertThat(events).as("the pin the join no longer waited for is aborted, never released")
+            .doesNotContain("disconnect:A", "close:A");
+
+        events.clear();
+        dslFor(tc, "A");
+        assertThat(events).as("the map recorded nothing for the key").contains("getConnection:A");
+        releaseAll(tc);
+        assertThat(events).contains("disconnect:A", "close:A");
+    }
+
     // --- driving helpers -------------------------------------------------------------------------
+
+    /** Waits for {@code event}: a worker's own settle runs as it returns, off the test's thread. */
+    private void awaitEvent(String event) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!events.contains(event)) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("no " + event + " in " + events);
+            }
+            Thread.sleep(10);
+        }
+    }
 
     // --- a mutation field's transaction across scatter workers -----------------------------------
 
@@ -519,14 +669,15 @@ class TenantScatterSubstrateTest {
             .hasMessageContaining("Tenant 'A' timed out");
         assertThat(events)
             .as("the field fails, so the responsive tenant rolls back; the straggler's connection is"
-                + " never touched while its worker may still run on it")
+                + " neither probed nor ended while its worker may still run on it")
             .contains("rollback:B", "setAutoCommit:B:true")
-            .doesNotContain("commit:B", "rollback:A", "commit:A", "setAutoCommit:A:true");
+            .doesNotContain("commit:B", "probe:A", "rollback:A", "commit:A", "setAutoCommit:A:true");
 
         hold.countDown();
-        events.clear();
+        awaitEvent("abort:A");
+        assertThat(events).as("the abort discards A's transaction with its connection, as its worker returns")
+            .doesNotContain("close:A");
         releaseAll(tc);
-        assertThat(events).as("the abort discards A's transaction with its connection").contains("abort:A");
     }
 
     @Test
@@ -611,6 +762,32 @@ class TenantScatterSubstrateTest {
         events.clear();
         assertThat(settleField(tc, false)).as("the second field has nothing to fail for").isNull();
         assertThat(events).doesNotContain("commit:B", "rollback:B");
+        releaseAll(tc);
+    }
+
+    @Test
+    void mutationField_refusesAFreshConnectionForATimedOutKey_andALaterFieldMintsItAfreshAsItsOwn() throws Throwable {
+        Object tc = newOwnedConnections(newRuntime(sources("A"), 4, STRAGGLER_DEADLINE));
+        var hold = new CountDownLatch(1);
+        beginField(tc, "first");
+
+        List<?> outcomes = scatter(tc, List.of("A"), dsl -> awaitThen(hold, "late"), false);
+        assertThat(outcomes.get(0)).isInstanceOf(timedOutClass);
+
+        assertThatThrownBy(() -> dslFor(tc, "A"))
+            .as("the field opened A's connection and it timed out: one field never holds two for one key")
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("timed out while mutation field");
+        assertThat(settleField(tc, false)).hasMessageContaining("Tenant 'A' timed out");
+
+        beginField(tc, "second");
+        events.clear();
+        dslFor(tc, "A");
+        assertThat(settleField(tc, false)).as("the second field's own connection commits").isNull();
+        assertThat(events).as("the connection minted after the timeout is the second field's")
+            .containsSubsequence("setAutoCommit:A:false", "probe:A", "commit:A");
+
+        hold.countDown();
         releaseAll(tc);
     }
 
@@ -837,10 +1014,16 @@ class TenantScatterSubstrateTest {
             .newInstance(hosted.runtime(), commitPolicyCommit, hosted.source());
     }
 
+    /** A scatter whose connections the request reads afterwards, so each is held to the operation's end. */
     private List<?> scatter(Object tc, Collection<String> keys, Function<Object, Object> perTenant) throws Throwable {
+        return scatter(tc, keys, perTenant, true);
+    }
+
+    private List<?> scatter(Object tc, Collection<String> keys, Function<Object, Object> perTenant,
+                            boolean readAfter) throws Throwable {
         return (List<?>) invoke(() -> ownedConnectionsClass
-            .getMethod("scatter", Collection.class, Function.class)
-            .invoke(tc, keys, perTenant));
+            .getMethod("scatter", Collection.class, Function.class, boolean.class)
+            .invoke(tc, keys, perTenant, readAfter));
     }
 
     private void beginField(Object tc, String resultKey) throws Throwable {
@@ -952,7 +1135,7 @@ class TenantScatterSubstrateTest {
                         yield fakePreparedStatement(false);
                     }
                     boolean disconnect = ((String) args[0]).contains("'', false");
-                    // The connect event fires mid-pin, before entryFor's quarantine post-check:
+                    // The connect event fires mid-pin, before the worker binds its slot:
                     // it is not a worker-is-settled signal, so never synchronize a test on it.
                     events.add((disconnect ? "disconnect:" : "connect:") + label);
                     yield fakePreparedStatement(disconnect && failDisconnect);

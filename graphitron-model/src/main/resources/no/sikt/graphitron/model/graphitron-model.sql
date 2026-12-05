@@ -11731,12 +11731,12 @@ CREATE TABLE graphitron_occurrence_connection (
   UNIQUE (graph_name, coordinate, outcome),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence_producer (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (outcome IN ('ROUTED', 'INHERIT', 'UNSCOPED'))
+  CHECK (outcome IN ('ROUTED', 'INHERIT', 'UNSCOPED', 'SCATTER'))
 );
-COMMENT ON TABLE graphitron_occurrence_connection IS 'The connection one producer of a graph whose ConnectionKey has a part runs on: one row per producer the generated code can say that for. For example Mutation.rateFilms runs on a connection keyed by the tenant its input''s film ids name, Film.servedBy on the key its parent handed down, and Language.servedBy on the key with an empty tenant part.';
+COMMENT ON TABLE graphitron_occurrence_connection IS 'The connection one producer of a graph whose ConnectionKey has a part runs on: one row per producer the generated code can say that for. For example Mutation.rateFilms runs on a connection keyed by the tenant its input''s film ids name, Film.servedBy on the key its parent handed down, Language.servedBy on the key with an empty tenant part, and Query.filmsEverywhere on each tenant''s key in turn.';
 COMMENT ON COLUMN graphitron_occurrence_connection.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_connection.coordinate IS 'the producer''s occurrence; with the graph, the key';
-COMMENT ON COLUMN graphitron_occurrence_connection.outcome IS 'ROUTED, a root''s connection keyed by the parts beneath it; INHERIT, a child''s run on the whole key its producer chain hands down; UNSCOPED, the key with an empty tenant part: a child whose rows lie in no tenant scope, or a root that reads or writes global data, or needs no tenant and names none or names one only through values that may all be left out';
+COMMENT ON COLUMN graphitron_occurrence_connection.outcome IS 'ROUTED, a root''s connection keyed by the parts beneath it; INHERIT, a child''s run on the whole key its producer chain hands down; UNSCOPED, the key with an empty tenant part: a child whose rows lie in no tenant scope, or a root that reads or writes global data, or needs no tenant and names none or names one only through values that may all be left out; SCATTER, a read marked @tenantFanOut, run once on each tenant''s key the request may see, each of its rows handing its own tenant''s key down';
 
 CREATE TABLE graphitron_occurrence_connection_part (
   graph_name VARCHAR   NOT NULL,
@@ -17329,8 +17329,8 @@ INSERT INTO meta_relation VALUES
    'A fact of the producer''s result, stated beside it so a route deciding what a call naming no tenant gets joins a row rather than working the answer out from the field''s wrapping and the method''s return type again. Written by the occurrence-producers stage from its rule file after the results.'),
   ('graphitron_occurrence_connection', 'graph-occurrence', 'graphitron',
    'The connection one producer of a graph whose ConnectionKey has a part runs on: one row per producer the generated code can say that for.',
-   'For example Mutation.rateFilms runs on a connection keyed by the tenant its input''s film ids name, Film.servedBy on the key its parent handed down, and Language.servedBy on the key with an empty tenant part.',
-   'The connection key a producer runs on, made once: a root''s key with parts, each part a row beneath it, or its request connection; a child''s handed-down key, or the key with an empty tenant part where its rows lie in no tenant scope. A producer the stage cannot say this for has no row: a root has a defect instead, and a child routed by its row''s tenant waits on the store stating that. Keyed at the producer, so roots and children share it.'),
+   'For example Mutation.rateFilms runs on a connection keyed by the tenant its input''s film ids name, Film.servedBy on the key its parent handed down, Language.servedBy on the key with an empty tenant part, and Query.filmsEverywhere on each tenant''s key in turn.',
+   'The connection key a producer runs on, made once: a root''s key with parts, each part a row beneath it, or its request connection; a child''s handed-down key, or the key with an empty tenant part where its rows lie in no tenant scope; or, for a read marked @tenantFanOut, each tenant''s key in turn. A producer the stage cannot say this for has no row: a root has a defect instead, and a child routed by its row''s tenant waits on the store stating that. Keyed at the producer, so roots and children share it.'),
   ('graphitron_occurrence_connection_part', 'graph-occurrence-connection-part', 'graphitron',
    'One part of the key a routed call''s connection is keyed by: one row per routed call and part.',
    'For example Mutation.rateFilms''s connection has a TENANT part, read from its tenant slots, which a call naming no tenant cannot reach.',

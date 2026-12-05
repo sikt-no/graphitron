@@ -4,8 +4,8 @@
 # out is defects/tenant-binding's. Query.search reads film and language in one statement, which no
 # one connection serves, and is refused for that. Query.languages reads language, which no tenant
 # column scopes, and runs on the key with an empty tenant part; Query.filmsEverywhere is marked
-# @tenantFanOut and reads every tenant the request may see; Query.node routes by the id it decodes.
-# None of these three draws a route defect.
+# @tenantFanOut and is run on every tenant's key the request may see; Query.node routes by the id it
+# decodes. None of these three draws a route defect.
 
 extend schema @withConfiguration(tenantColumn: "film_id")
 
@@ -29,7 +29,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   TENANT_READ_ACROSS_SCOPES, Query.search
   """)
 
-# The refused reads have no connection, and neither has a read the connection states no route for
-# yet: the fan-out and the node fetcher.
+# The refused reads have no connection, and neither has the node fetcher, which the connection states
+# no route for yet. The fan-out's scatter is scenarios/tenant-fan-out-scatter's.
 extend schema @assertEmpty(relation: "graphitron_occurrence_connection",
-    where: "coordinate IN ('Query.films', 'Query.filmsEverywhere', 'Query.node', 'Query.search')")
+    where: "coordinate IN ('Query.films', 'Query.node', 'Query.search')")

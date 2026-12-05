@@ -42,9 +42,12 @@ import java.util.List;
  * Only {@code enlist} runs off the dispatch thread, on scatter workers. A worker enlists on the
  * scope captured when its {@code scatter} started ({@code SCATTER_FIELD}), never on whatever
  * scope is active when it resumes, and enlisting synchronises with settling on the scope: settle
- * marks the scope settled first, and an enlist against a settled scope, or for a timed-out key,
- * is refused, so a straggler writes nothing. A timed-out key's scope is never ended: its worker may still be executing on the
- * connection, which {@code releaseAll} aborts, discarding the transaction with it.
+ * marks the scope settled first, and an enlist against a settled scope, or of a timed-out
+ * connection, is refused, so a straggler writes nothing. Each scope records the connection it was
+ * opened on, and a timed-out connection's scope is never ended: its worker may still be executing on
+ * it, and the abort discards the transaction with it. No connection a field enlisted leaves the
+ * carrier's map before {@code releaseAll} except one that timed out, and the field refuses its key
+ * from then on, so one field never holds two connections for one key.
  *
  * <h2>After a rollback</h2>
  * In a build with an {@code @outbox(on: ERROR)} message the scope also carries a field's failure
@@ -169,7 +172,7 @@ final class MutationFieldScopeEmitter {
     }
 
     /** The carrier's {@code Opening} nested type: one connection's reserved, then recorded, scope. */
-    static TypeSpec openingType(ClassName provider) {
+    static TypeSpec openingType(ClassName self, ClassName provider) {
         var scope = provider.nestedClass("Scope");
         return TypeSpec.classBuilder(OPENING_CLASS_NAME)
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
@@ -178,6 +181,10 @@ final class MutationFieldScopeEmitter {
                 + "completes {@code done}; every other acquirer of the key waits on {@code done} before it\n"
                 + "is handed the {@code DSLContext}, so no statement for the field runs before autocommit\n"
                 + "is off or while the open's JDBC calls are still running.\n")
+            .addField(FieldSpec.builder(self.nestedClass("Entry"), "entry", Modifier.PRIVATE)
+                .addJavadoc("The connection the scope is opened on, set when the key is reserved: the field settles\n"
+                    + "the connection it opened, whatever the carrier's map holds for the key by then.\n")
+                .build())
             .addField(FieldSpec.builder(scope, "scope", Modifier.PRIVATE).build())
             .addField(FieldSpec.builder(ParameterizedTypeName.get(COMPLETABLE_FUTURE, ClassName.get(Void.class)),
                     "done", Modifier.PRIVATE, Modifier.FINAL)
@@ -261,19 +268,26 @@ final class MutationFieldScopeEmitter {
             .addStatement("boolean first = false")
             .beginControlFlow("synchronized (field)");
         builder.addComment("Bookkeeping only: the key is reserved here, and the open runs outside the monitor.");
-        if (multiTenant) {
-            builder.beginControlFlow("if (field.settled || (key.tenant().isPresent() && timedOutTenants.contains(key.tenant().get())))");
-        } else {
-            builder.beginControlFlow("if (field.settled)");
-        }
-        builder.addComment("A straggler, or a key that timed out: the connection is aborted at release, so a")
-            .addComment("statement here would run outside any transaction the field settles.")
+        builder.beginControlFlow(multiTenant ? "if (field.settled || entry.timedOut)" : "if (field.settled)")
+            .addComment("A straggler, or a connection that timed out: it is aborted, so a statement here would")
+            .addComment("run outside any transaction the field settles.")
             .addStatement("throw new $T($S + field.path + $S)", IllegalStateException.class,
                 "Mutation field ", " has settled; a late acquisition is refused so that it writes nothing")
             .endControlFlow()
-            .addStatement("opening = field.opened.get(key)")
-            .beginControlFlow("if (opening == null)")
+            .addStatement("opening = field.opened.get(key)");
+        if (multiTenant) {
+            builder.beginControlFlow("if (opening != null && opening.entry.timedOut)")
+                .addComment("The field opened this key's connection and it timed out; a connection minted for the")
+                .addComment("key since is not opened in the field too, which is failing already: its settle rolls")
+                .addComment("back. So one field never holds two connections for one key.")
+                .addStatement("throw new $T($S + key + $S + field.path + $S)", IllegalStateException.class,
+                    "Connection '", "' timed out while mutation field ", " was open; the field does not open"
+                        + " the key again")
+                .endControlFlow();
+        }
+        builder.beginControlFlow("if (opening == null)")
             .addStatement("opening = new $T()", opening)
+            .addStatement("opening.entry = entry")
             .addStatement("field.opened.put(key, opening)")
             .addStatement("first = true")
             .endControlFlow()
@@ -299,8 +313,8 @@ final class MutationFieldScopeEmitter {
             .addStatement("$T opened = entry.provider.open()", scope)
             .beginControlFlow("synchronized (field)")
             .beginControlFlow("if (field.settled)")
-            .addComment("The field settled while this open ran, so the key is timed out and the connection is")
-            .addComment("aborted at release: the scope is not recorded.")
+            .addComment("The field settled while this open ran, so the connection timed out and is aborted:")
+            .addComment("the scope is not recorded.")
             .addStatement("throw new $T($S + field.path + $S)", IllegalStateException.class,
                 "Mutation field ", " settled while its transaction was opening")
             .endControlFlow()
@@ -360,8 +374,8 @@ final class MutationFieldScopeEmitter {
         var scope = provider.nestedClass("Scope");
         var topLevel = provider.nestedClass("TopLevel");
         var entryType = self.nestedClass("Entry");
-        var recordedType = ParameterizedTypeName.get(MAP, optionalKey, scope);
-        var mapEntry = ParameterizedTypeName.get(MAP.nestedClass("Entry"), optionalKey, scope);
+        var recordedType = ParameterizedTypeName.get(MAP, optionalKey, opening);
+        var mapEntry = ParameterizedTypeName.get(MAP.nestedClass("Entry"), optionalKey, opening);
         var builder = MethodSpec.methodBuilder("settleField")
             .addModifiers(Modifier.PUBLIC)
             .returns(Throwable.class)
@@ -372,11 +386,12 @@ final class MutationFieldScopeEmitter {
             .addStatement("return null")
             .endControlFlow()
             .addStatement("$T recorded = new $T<>()", recordedType, LINKED_HASH_MAP)
-            .addStatement("$T<$T> inFlight = new $T<>()", LIST, optionalKey, ARRAY_LIST);
+            .addStatement("$T inFlight = new $T<>()", recordedType, LINKED_HASH_MAP);
         if (failureMessages) {
             builder.addStatement("$T write", self.nestedClass(FIELD_ROLLBACK_CLASS_NAME))
                 .addStatement("$T<$T> events", LIST, String.class)
-                .addStatement("$T own", optionalKey);
+                .addStatement("$T own", optionalKey)
+                .addStatement("$T ownEntry", entryType);
         }
         builder.beginControlFlow("synchronized (field)")
             .addComment("No scope is recorded on this field from here on; every one it holds is now visible.")
@@ -385,16 +400,17 @@ final class MutationFieldScopeEmitter {
             builder.addComment("The field's own connection is the first it opened: its fetcher acquires it first.")
                 .addStatement("write = field.onRollback")
                 .addStatement("events = field.rollbackEvents")
-                .addStatement("own = field.opened.isEmpty() ? null : field.opened.keySet().iterator().next()");
+                .addStatement("own = field.opened.isEmpty() ? null : field.opened.keySet().iterator().next()")
+                .addStatement("ownEntry = own == null ? null : field.opened.get(own).entry");
         }
         builder
             .beginControlFlow("for ($T<$T, $T> e : field.opened.entrySet())", MAP.nestedClass("Entry"), optionalKey, opening)
             .beginControlFlow("if (e.getValue().scope != null)")
-            .addStatement("recorded.put(e.getKey(), e.getValue().scope)")
+            .addStatement("recorded.put(e.getKey(), e.getValue())")
             .nextControlFlow("else if (!e.getValue().done.isDone())")
             .addComment("Reserved but not recorded: a worker still opening, which the join only")
             .addComment("leaves behind once its deadline passed.")
-            .addStatement("inFlight.add(e.getKey())")
+            .addStatement("inFlight.put(e.getKey(), e.getValue())")
             .endControlFlow()
             .endControlFlow()
             .endControlFlow()
@@ -407,10 +423,12 @@ final class MutationFieldScopeEmitter {
                 .addStatement("boolean ownRollbackFailed = false");
         }
         if (multiTenant) {
-            builder.beginControlFlow("for ($T key : inFlight)", optionalKey)
+            builder.beginControlFlow("for ($T flight : inFlight.entrySet())", mapEntry)
+                .addStatement("$T key = flight.getKey()", optionalKey)
+                .addStatement("$T stale = flight.getValue().entry", entryType)
                 .addComment("Its worker may still be executing on the connection: never end the scope, leave")
-                .addComment("it to releaseAll's abort. The field fails, so the client is never told a write")
-                .addComment("committed that the abort will roll back.")
+                .addComment("it to the abort. The field fails, so the client is never told a write committed")
+                .addComment("that the abort will roll back.")
                 .addStatement("rollBack = true")
                 .beginControlFlow("if (cause == null)")
                 .addStatement("cause = new $T($S + key + $S + field.path + $S)", IllegalStateException.class,
@@ -419,11 +437,13 @@ final class MutationFieldScopeEmitter {
                 .endControlFlow()
                 .addCode(failureMessages ? abortTimedOutForFailureMessages(self) : com.palantir.javapoet.CodeBlock.of(""))
                 .endControlFlow()
-                .beginControlFlow("for ($T key : recorded.keySet())", optionalKey)
-                .beginControlFlow("if (key.tenant().isPresent() && timedOutTenants.contains(key.tenant().get()))")
+                .beginControlFlow("for ($T timed : recorded.entrySet())", mapEntry)
+                .addStatement("$T key = timed.getKey()", optionalKey)
+                .addStatement("$T stale = timed.getValue().entry", entryType)
+                .beginControlFlow("if (stale.timedOut)")
                 .addComment("Its worker may still be executing on the connection: never end the scope, leave")
-                .addComment("it to releaseAll's abort, which discards the transaction. The field fails, so")
-                .addComment("the client is never told a write committed that the abort will roll back.")
+                .addComment("it to the abort, which discards the transaction. The field fails, so the client")
+                .addComment("is never told a write committed that the abort will roll back.")
                 .addStatement("rollBack = true")
                 .beginControlFlow("if (cause == null)")
                 .addStatement("cause = new $T($S + key.tenant().get() + $S + field.path + $S)", IllegalStateException.class,
@@ -438,17 +458,14 @@ final class MutationFieldScopeEmitter {
             .addComment("database already aborted (pgjdbc commits those without an error) fails the field on")
             .addComment("every connection, never on some.")
             .beginControlFlow("for ($T scanned : recorded.entrySet())", mapEntry)
-            .addStatement("$T key = scanned.getKey()", optionalKey);
+            .addStatement("$T key = scanned.getKey()", optionalKey)
+            .addStatement("$T entry = scanned.getValue().entry", entryType);
         if (multiTenant) {
-            builder.beginControlFlow("if (key.tenant().isPresent() && timedOutTenants.contains(key.tenant().get()))")
+            builder.beginControlFlow("if (entry.timedOut)")
                 .addStatement("continue")
                 .endControlFlow();
         }
-        builder.addStatement("$T entry = entries.get(key)", entryType)
-            .beginControlFlow("if (entry == null)")
-            .addStatement("continue")
-            .endControlFlow()
-            .addStatement("$T scope = scanned.getValue()", scope)
+        builder.addStatement("$T scope = scanned.getValue().scope", scope)
             .beginControlFlow("if (!rollBack && scope instanceof $T"
                 + " && entry.pinned.dialect().family() == $T.POSTGRES)", topLevel, SQL_DIALECT)
             .beginControlFlow("try")
@@ -474,18 +491,15 @@ final class MutationFieldScopeEmitter {
             .addComment("committed: that entry and every one after it roll back, and entries already committed")
             .addComment("stay committed, since there is no transaction across connections.")
             .beginControlFlow("for ($T ending : recorded.entrySet())", mapEntry)
-            .addStatement("$T key = ending.getKey()", optionalKey);
+            .addStatement("$T key = ending.getKey()", optionalKey)
+            .addStatement("$T entry = ending.getValue().entry", entryType);
         if (multiTenant) {
-            builder.beginControlFlow("if (key.tenant().isPresent() && timedOutTenants.contains(key.tenant().get()))")
+            builder.beginControlFlow("if (entry.timedOut)")
                 .addStatement("continue")
                 .endControlFlow();
         }
         builder
-            .addStatement("$T entry = entries.get(key)", entryType)
-            .beginControlFlow("if (entry == null)")
-            .addStatement("continue")
-            .endControlFlow()
-            .addStatement("$T scope = ending.getValue()", scope)
+            .addStatement("$T scope = ending.getValue().scope", scope)
             .beginControlFlow("try")
             .addStatement("entry.provider.end(scope, rollBack)")
             .nextControlFlow("catch ($T e)", SQL_EXCEPTION)
@@ -553,7 +567,7 @@ final class MutationFieldScopeEmitter {
             builder.beginControlFlow("if (rollBack && write != null)")
                 .addComment("The field's transaction rolled back: its failure messages are written now, on the")
                 .addComment("connection what happened to its own leaves, or not at all and logged.")
-                .addStatement("afterRollback(field, write, events, own, ownRollbackFailed, ownLost)")
+                .addStatement("afterRollback(field, write, events, own, ownEntry, ownRollbackFailed, ownLost)")
                 .endControlFlow();
         }
         return builder
@@ -611,19 +625,18 @@ final class MutationFieldScopeEmitter {
     }
 
     /**
-     * The statements that abort a timed-out key's connection at settle, for a field with failure
-     * messages, and remove its entry: its worker may still be running on it, and the abort is what
-     * keeps that straggler from committing behind the message, and gives the pool its slot back
-     * before a fresh connection is asked for. Without the callback the connection is left to
+     * The statements that abort a timed-out connection, {@code stale}, at settle, for a field with
+     * failure messages: its worker may still be running on it, and the abort is what keeps that
+     * straggler from committing behind the message, and gives the pool its slot back before a fresh
+     * connection is asked for. Without the callback the connection is left to its worker's return or
      * {@code releaseAll}, as it always was.
      */
     private static com.palantir.javapoet.CodeBlock abortTimedOutForFailureMessages(ClassName self) {
         return com.palantir.javapoet.CodeBlock.builder()
             .beginControlFlow("if (write != null)")
-            .addStatement("$T stale = entries.remove(key)", self.nestedClass("Entry"))
-            .beginControlFlow("if (stale != null)")
+            .addStatement("entries.remove(key, stale)")
+            .addStatement("stragglers.remove(stale)")
             .addStatement("stale.pinned.abort()")
-            .endControlFlow()
             .endControlFlow()
             .build();
     }
@@ -882,6 +895,7 @@ final class MutationFieldScopeEmitter {
             .addParameter(self.nestedClass(FIELD_ROLLBACK_CLASS_NAME), "write")
             .addParameter(stringList, "events")
             .addParameter(keyType, "own")
+            .addParameter(self.nestedClass("Entry"), "ownEntry")
             .addParameter(boolean.class, "rollbackFailed")
             .addParameter(throwableList, "lost")
             .addStatement("$T claimed = field.claimed.get()", Object.class)
@@ -909,7 +923,7 @@ final class MutationFieldScopeEmitter {
             .addStatement("return")
             .endControlFlow();
         if (multiTenant) {
-            builder.beginControlFlow("if (own.tenant().isPresent() && timedOutTenants.contains(own.tenant().get()))")
+            builder.beginControlFlow("if (ownEntry.timedOut)")
                 .addComment("The transaction cost the connection: it was aborted at settle, so the messages go on")
                 .addComment("a fresh one.")
                 .addStatement("writeOnFreshConnection(field, write, events, own, claimed, null)")
@@ -921,13 +935,13 @@ final class MutationFieldScopeEmitter {
                 "a transaction opened inside the field was left open on its connection")
             .addStatement("return")
             .endControlFlow()
-            .addStatement("$T entry = entries.get(own)", self.nestedClass("Entry"))
+            .addStatement("$T entry = ownEntry", self.nestedClass("Entry"))
             .beginControlFlow("if (rollbackFailed)")
             .addStatement("$T<$T> held = new $T<>(lost)", LIST, Throwable.class, ARRAY_LIST)
             .beginControlFlow("synchronized (field.handled)")
             .addStatement("held.addAll(field.handled)")
             .endControlFlow()
-            .addStatement("$T dialect = entry != null ? entry.pinned.dialect() : runtime.dialect()", SQL_DIALECT)
+            .addStatement("$T dialect = entry.pinned.dialect()", SQL_DIALECT)
             .beginControlFlow("for ($T heldThrowable : held)", Throwable.class)
             .beginControlFlow("if (endedOverTransaction(heldThrowable, dialect))")
             .addComment("The transaction cost the connection: the database ended the session over it. The old")
@@ -940,10 +954,6 @@ final class MutationFieldScopeEmitter {
             .addComment("COMMIT whose answer was lost may have committed, so nothing is written.")
             .addStatement("dropped(field, events, $S, lost.isEmpty() ? null : lost.get(0))",
                 "its connection failed for a reason outside the transaction")
-            .addStatement("return")
-            .endControlFlow()
-            .beginControlFlow("if (entry == null)")
-            .addStatement("dropped(field, events, $S, null)", "its connection was already released")
             .addStatement("return")
             .endControlFlow()
             .addComment("The connection survived the rollback, its session still mounted.")

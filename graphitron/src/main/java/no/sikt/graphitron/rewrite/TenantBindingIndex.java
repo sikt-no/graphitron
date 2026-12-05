@@ -2198,6 +2198,9 @@ public record TenantBindingIndex(
                 // down, as below a service on the default source; a child's subtree keeps its
                 // parent's context, a root's has none.
                 case UNSCOPED -> false;
+                // The store states a scatter only for a statement graphitron writes, never a service.
+                case SCATTER -> throw new IllegalStateException("Graphitron generator bug: the store states"
+                    + " SCATTER for a @service, which it states only for a statement graphitron writes");
             };
         }
 

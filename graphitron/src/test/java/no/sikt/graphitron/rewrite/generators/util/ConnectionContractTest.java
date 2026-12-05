@@ -31,9 +31,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The connection contract as the carrier keeps it, driven on emitted code: a {@code ConnectionSource}
- * is asked once per distinct key, lazily; the lease's handle reaches {@code $session} reads; every
- * lease is released exactly once on every path; {@code KeyNotPermitted} answers as a field error and
- * is remembered per key, so the source is asked once; any other throw rejects the request and
+ * is asked for a key lazily, and never while it holds a lease for that key; the lease's handle reaches
+ * {@code $session} reads; every lease is released exactly once on every path; {@code KeyNotPermitted}
+ * answers as a field error and is remembered per key, so a refused key is never asked again; any
+ * other throw rejects the request and
  * nothing more is acquired; a tenanted build's {@code ConnectionSource.of} copies its tenants in
  * order and refuses a {@code null}, and an untenanted source's {@code tenants()} throws; a throwing release orphans no other
  * lease; a lease with autocommit off is refused and released; an aborted lease is aborted before its
@@ -99,7 +100,7 @@ class ConnectionContractTest {
         events.clear();
     }
 
-    // --- lazy, once per key ----------------------------------------------------------------------
+    // --- lazy, one lease per key held -----------------------------------------------------------
 
     @Test
     void nothingIsAcquiredUntilAFieldAsks_andAKeyIsAskedOnce() throws Throwable {

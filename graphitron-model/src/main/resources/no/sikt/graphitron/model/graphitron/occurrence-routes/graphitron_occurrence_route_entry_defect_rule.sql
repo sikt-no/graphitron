@@ -9,8 +9,7 @@
 -- read of a tenant's rows, a routine write onto a tenant's table, or else a field naming no tenant that
 -- needs one. A root read across a tenant's tables and global ones is refused for that first, whatever
 -- names its tenant: one statement runs on one connection, and none holds both. A node fetcher, which
--- routes by the id it decodes, and a read marked @tenantFanOut, which reads every tenant the request
--- may see, have no stored route yet and draw nothing here.
+-- routes by the id it decodes, has no stored route yet and draws nothing here.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_read_scope rsc
                           WHERE rsc.graph_name = p.graph_name AND rsc.coordinate = p.coordinate
@@ -50,10 +49,7 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
                        AND c.call = 'producer')
         OR p.kind IN ('SELECT', 'LOOKUP')
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer_node pn
-                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate)
-           AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application fo
-                            WHERE fo.graph_name = f.graph_name AND fo.coordinate = f.coordinate
-                              AND fo.directive_name = 'tenantFanOut'))
+                            WHERE pn.graph_name = p.graph_name AND pn.coordinate = p.coordinate))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_connection oc
                     WHERE oc.graph_name = p.graph_name AND oc.coordinate = p.coordinate)
 UNION ALL
@@ -94,10 +90,9 @@ UNION ALL
 -- A child producer of a graph with a tenant column that no connection is stated for, at the field: it
 -- answers a tenant's rows under a table no tenant column scopes, by a key naming no tenant, so nothing
 -- says which tenant's database to read. A field graphitron reads with a statement of its own and
--- marked @tenantFanOut says so itself, reading every tenant the request may see, a route the
--- connection does not state yet. The marker says nothing for any other producer, a @service among
--- them, which is called once and fans out over nothing, nor for a statement whose path starts at a
--- @routine, a database routine's SQL being nothing graphitron runs once per tenant.
+-- marked @tenantFanOut says so itself, and the connection rule states it a scatter; the marker says
+-- nothing for any other producer, a @service among them, which is called once and fans out over
+-- nothing, so one of those is refused here.
 SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
        'UNROUTED_CHILD', CAST(NULL AS VARCHAR), 'occurrence-routes'
   FROM graphitron_occurrence_producer p
@@ -109,17 +104,6 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
  WHERE p.graph_name = ?1 AND p.start = 'CHILD'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_connection c
                     WHERE c.graph_name = p.graph_name AND c.coordinate = p.coordinate)
-   AND NOT (p.kind = 'SELECT'
-            AND EXISTS (SELECT 1 FROM graphitron_directive_application fo
-                         WHERE fo.graph_name = f.graph_name AND fo.coordinate = f.coordinate
-                           AND fo.directive_name = 'tenantFanOut')
-            AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_routine sr
-                             WHERE sr.graph_name = p.graph_name AND sr.coordinate = p.coordinate
-                               AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step b
-                                                WHERE b.graph_name = sr.graph_name
-                                                  AND b.coordinate = sr.coordinate
-                                                  AND b.target_type = sr.target_type
-                                                  AND b.position < sr.position)))
 UNION ALL
 -- A tenant an author named for a root call whose result is a global table's, at the @tenant or the
 -- $tenant pair: a global table's rows are read on the key with an empty tenant part, there being no

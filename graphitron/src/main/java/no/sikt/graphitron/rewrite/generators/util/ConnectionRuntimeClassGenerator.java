@@ -12,6 +12,7 @@ import com.palantir.javapoet.WildcardTypeName;
 import no.sikt.graphitron.model.grammar.ArgMappingSigil;
 import no.sikt.graphitron.rewrite.generators.schema.ErrorRouterClassGenerator;
 import no.sikt.graphitron.emit.ConnectionKeyShape;
+import no.sikt.graphitron.emit.FanOutLeases;
 import no.sikt.graphitron.emit.SessionIdentityRows;
 
 import javax.lang.model.element.Modifier;
@@ -36,9 +37,12 @@ import java.util.Optional;
  * <h2>The contract</h2>
  * The consumer hands each request a {@code ConnectionSource} through
  * {@code Graphitron.newOwnedExecutionInput(source, ...)}; Graphitron owns the lifecycle. The carrier
- * calls {@code acquire(key)} the first time a field needs a {@link ConnectionKeyShape connection key}'s
- * connection, never twice for one key in one request, and releases every lease it got exactly once
- * on every completion path (success, error, cancellation). {@code KeyNotPermitted} refuses a key:
+ * calls {@code acquire(key)} when a field needs a {@link ConnectionKeyShape connection key}'s
+ * connection and the request holds none for it, so it holds at most one lease per key at a time, and
+ * releases every lease it got exactly once on every completion path (success, error, cancellation).
+ * A lease goes back when the operation ends, or, for a tenant a fan-out reads, as soon as that
+ * tenant's statement returns where nothing selected below the fanned field reads on it afterwards; a
+ * key needed again after its lease went back is asked for again. {@code KeyNotPermitted} refuses a key:
  * the field that asked answers with an error, and an entity or node lookup with {@code null}. Any
  * other throw becomes an {@code AcquisitionFailedException}, one arm of the sealed
  * {@code RequestRejectedException}: the carrier remembers the first rejection in its one slot (a failed
@@ -69,9 +73,12 @@ import java.util.Optional;
  *
  * <p>In multi-tenant builds the carrier's {@code scatter} helper is the one deliberate exception,
  * and it preserves both halves of the invariant for a revised reason: concurrency is confined to
- * scatter's bounded workers, each owning exactly one keyed connection single-threaded through
- * {@code dslFor(key)}, while the dispatch thread is blocked inside the join for the scatter's whole
- * duration. Generated fetchers stay synchronous; the fanned fetcher calls {@code scatter} and
+ * scatter's bounded workers, each owning exactly one keyed connection single-threaded through the
+ * carrier's one acquisition, while the dispatch thread is blocked inside the join for the scatter's
+ * whole duration. A worker that minted its connection releases it as it finishes where nothing the
+ * request selects reads on it afterwards (see {@link FanOutLeases}), and one that missed the deadline
+ * has its connection marked, taken out of the map and aborted, so a later ask of the key mints its
+ * own: the map holds at most one connection per key, and none a worker may still run on. Generated fetchers stay synchronous; the fanned fetcher calls {@code scatter} and
  * blocks, and concurrency never leaks into fetcher bodies.
  *
  * <h2>Session handles</h2>
@@ -112,6 +119,13 @@ public final class ConnectionRuntimeClassGenerator {
         "No connection key was handed down to this field; cannot choose the connection it runs on.";
     /** The per-operation carrier of the owned connections, one per connection key. */
     public static final String OWNED_CONNECTIONS_CLASS_NAME = "OwnedConnections";
+
+    /** The carrier's nested scatter worker state. */
+    static final String SLOT_CLASS_NAME = "Slot";
+    /** The carrier's constant set of producers reading on a key handed down. */
+    static final String FAN_OUT_READERS = "FAN_OUT_READERS";
+    /** The carrier's constant set of producers minting a key of their own. */
+    static final String FAN_OUT_MINTERS = "FAN_OUT_MINTERS";
     /**
      * The carrier's per-element tenant stamp, {@code <T> DataFetcherResult<T> handDown(T row, K
      * tenantKey)}, shared by the fan-out union and node and entity dispatch.
@@ -270,6 +284,18 @@ public final class ConnectionRuntimeClassGenerator {
     public static List<TypeSpec> generate(String outputPackage, SessionIdentityRows identity,
                                           ConnectionKeyShape shape, CodeBlock tenantColumn, boolean vouches,
                                           boolean failureMessages) {
+        return generate(outputPackage, identity, shape, tenantColumn, vouches, failureMessages, FanOutLeases.none());
+    }
+
+    /**
+     * As {@link #generate(String, SessionIdentityRows, ConnectionKeyShape, CodeBlock, boolean, boolean)},
+     * with the graph's {@link FanOutLeases}: in a multi-tenant build the carrier walks a fanned field's
+     * selection against them, releasing each tenant's connection when its worker finishes where nothing
+     * selected below the fanned field reads on it afterwards.
+     */
+    public static List<TypeSpec> generate(String outputPackage, SessionIdentityRows identity,
+                                          ConnectionKeyShape shape, CodeBlock tenantColumn, boolean vouches,
+                                          boolean failureMessages, FanOutLeases leases) {
         TypeName tenantKeyType = shape.tenant().orElse(null);
         if ((tenantKeyType == null) != (tenantColumn == null)) {
             throw new IllegalArgumentException("A multi-tenant runtime needs both the tenant key type and"
@@ -331,7 +357,7 @@ public final class ConnectionRuntimeClassGenerator {
             keyNotPermitted, connectionSource, keyType, connectionKey, failureMessages, requestRejected,
             accepts,
             accepts ? ClassName.get(schemaPackage, no.sikt.graphitron.emit.VoucherRuntime.CODEC) : null,
-            vouchedValueLimit));
+            vouchedValueLimit, leases));
         units.add(fetcherErrorLog(fetcherErrorLog, multiTenant ? tenantKey : null));
         units.add(fetcherErrorResponse(fetcherErrorResponse, clientException));
         units.add(batchSizeLimit(batchSizeLimit));
@@ -1239,8 +1265,7 @@ public final class ConnectionRuntimeClassGenerator {
     /**
      * The message {@code entryFor} refuses with once the carrier is closed: before pinning
      * ({@code pinned} false) or for a pin that completed after release ({@code pinned} true). It
-     * names a routed key's tenant and says nothing of the default source's empty key. The
-     * multi-tenant refusal after a pin keeps naming the scatter deadline, which shares its check.
+     * names a routed key's tenant and says nothing of the default source's empty key.
      */
     private static CodeBlock closedRefusal(boolean multiTenant, boolean pinned) {
         // The carrier is keyed by the ConnectionKey; in a build whose key has a tenant part its message
@@ -1252,7 +1277,7 @@ public final class ConnectionRuntimeClassGenerator {
         String tenant = "key.tenant()";
         if (pinned) {
             return CodeBlock.of("$S + $L + $S", "Key '", tenant,
-                "' was pinned after its scatter deadline or after the operation completed.");
+                "' was pinned after the operation completed.");
         }
         return CodeBlock.of("$S + $L.map(k -> $S + k + $S).orElse($S) + $S", "A connection", tenant,
             " for tenant '", "'", "", " was requested after the operation had released its connections.");
@@ -1295,7 +1320,8 @@ public final class ConnectionRuntimeClassGenerator {
                                               ClassName connectionSource, TypeName keyType,
                                               ClassName connectionKey, boolean failureMessages,
                                               ClassName requestRejected, boolean accepts,
-                                              ClassName voucherCodec, ClassName vouchedValueLimit) {
+                                              ClassName voucherCodec, ClassName vouchedValueLimit,
+                                              FanOutLeases leases) {
         TypeName handleType = identity.handleType().orElse(null);
         boolean handled = handleType != null;
         var clientException = ClassName.get(self.packageName(),
@@ -1318,15 +1344,29 @@ public final class ConnectionRuntimeClassGenerator {
                         + " defending it")
                 + ".\n")
             .build();
-        var timedOutField = FieldSpec.builder(ParameterizedTypeName.get(SET, tenantKey), "timedOutTenants",
+        var slotType = self.nestedClass(SLOT_CLASS_NAME);
+        var stragglersField = FieldSpec.builder(ParameterizedTypeName.get(SET, entryType), "stragglers",
                 Modifier.PRIVATE, Modifier.FINAL)
             .initializer("$T.newKeySet()", CONCURRENT_HASH_MAP)
-            .addJavadoc("Tenant keys whose scatter worker missed the join deadline. A {@code TimedOut} outcome\n"
-                + "means the join stopped waiting, not that the worker stopped working, so a timed-out\n"
-                + "key's pinned connection may still be executing: {@link #dslFor} never hands it out\n"
-                + "again, and {@link #releaseAll} routes it through {@code PinnedConnection.abort()}\n"
-                + "instead of a close that would return a possibly-live connection to the pool.\n")
+            .addJavadoc("The entries whose scatter worker missed the join deadline, out of {@link #entries} and\n"
+                + "still owing an abort. A {@code TimedOut} outcome means the join stopped waiting, not that\n"
+                + "the worker stopped working, so such a connection may still be executing: its worker\n"
+                + "aborts it when it returns, and {@link #releaseAll} aborts any still here, never closing\n"
+                + "or returning one to the pool. What marks an entry timed out is its own flag, not this set.\n")
             .build();
+        var releaseFailuresField = FieldSpec.builder(
+                ParameterizedTypeName.get(ClassName.get("java.util", "Queue"), ClassName.get(RuntimeException.class)),
+                "releaseFailures", Modifier.PRIVATE, Modifier.FINAL)
+            .initializer("new $T<>()", ClassName.get("java.util.concurrent", "ConcurrentLinkedQueue"))
+            .addJavadoc("What a scatter worker's release of its own connection threw, held for\n"
+                + "{@link #releaseAll} to surface with its own.\n")
+            .build();
+        var readersField = coordinateSet(FAN_OUT_READERS, leases.readers(),
+            "The producers that run on the key their parent row hands down, by object type and field:\n"
+                + "selected below a fanned field, one reads on a tenant's connection after the scatter.\n");
+        var mintersField = coordinateSet(FAN_OUT_MINTERS, leases.minters(),
+            "The producers whose rows carry a key of their own, by object type and field: what is\n"
+                + "selected below one runs on its key, not a fanned field's.\n");
         var acquisitionFailureField = FieldSpec.builder(ParameterizedTypeName.get(ATOMIC_REFERENCE, requestRejected),
                 "firstRejection", Modifier.PRIVATE, Modifier.FINAL)
             .initializer("new $T<>()", ATOMIC_REFERENCE)
@@ -1421,6 +1461,14 @@ public final class ConnectionRuntimeClassGenerator {
             .returns(entryType)
             .addParameter(keyType, "key")
             .addException(SQL_EXCEPTION);
+        if (multiTenant) {
+            entryForBuilder.addParameter(slotType, "slot")
+                .beginControlFlow("if (slot != null && slot.state.get() == $T.TIMED_OUT)", slotType)
+                .addComment("The join timed the worker out before it resolved: it acquires nothing, so no")
+                .addComment("connection is pinned that nothing reads.")
+                .addStatement("return null")
+                .endControlFlow();
+        }
         var brokenMessage = MutationFieldScopeEmitter.brokenKeyRefusalMessage();
         entryForBuilder
             .beginControlFlow("if (brokenKeys.contains(key))")
@@ -1435,15 +1483,6 @@ public final class ConnectionRuntimeClassGenerator {
             .beginControlFlow("if (refusal != null)")
             .addStatement("throw new $T(refusal)", clientException)
             .endControlFlow();
-        if (multiTenant) {
-            entryForBuilder
-                .beginControlFlow("if (key.tenant().isPresent() && timedOutTenants.contains(key.tenant().get()))")
-                .addComment("The key's scatter worker missed the join deadline; its connection may still be")
-                .addComment("executing, so it is never reused within the operation.")
-                .addStatement("throw new $T($S + key.tenant().get() + $S)", IllegalStateException.class,
-                    "Tenant '", "' timed out earlier in this operation; its connection is never reused.")
-                .endControlFlow();
-        }
         entryForBuilder
             .addComment("A request rejection is remembered for the operation: once there is one, the carrier")
             .addComment("acquires nothing more and answers every later acquisition with it, after the")
@@ -1489,8 +1528,20 @@ public final class ConnectionRuntimeClassGenerator {
                 .addCode("        dsl.configuration().data($S, pinned.handle());\n", SessionIdentityRows.HANDLE_DATA_KEY)
                 .addCode("    }\n");
         }
+        if (multiTenant) {
+            entryForBuilder
+                .addCode("    $T minted = new Entry(pinned, dsl, provider, slot);\n", entryType)
+                .addCode("    if (slot != null && !slot.bind(minted)) {\n")
+                .addCode("        // The join timed the worker out while it pinned: nothing records the connection,\n")
+                .addCode("        // so a later ask of the key mints its own.\n")
+                .addCode("        pinned.abort();\n")
+                .addCode("        return null;\n")
+                .addCode("    }\n")
+                .addCode("    return minted;\n");
+        } else {
+            entryForBuilder.addCode("    return new Entry(pinned, dsl, provider);\n");
+        }
         entryForBuilder
-            .addCode("    return new Entry(pinned, dsl, provider);\n")
             .addCode("});\n")
             .nextControlFlow("catch ($T refused)", keyNotPermitted)
             .addComment("The source refused the key: the field that asked answers with an error, and the rest")
@@ -1502,26 +1553,34 @@ public final class ConnectionRuntimeClassGenerator {
             .nextControlFlow("catch ($T e)", acquisitionFailed)
             .addStatement("throw reject(e)")
             .endControlFlow();
+        if (multiTenant) {
+            entryForBuilder
+                .beginControlFlow("if (entry == null)")
+                .addComment("Only a worker the join timed out while it pinned gets none.")
+                .addStatement("return null")
+                .endControlFlow();
+        }
         entryForBuilder
-            .beginControlFlow(multiTenant
-                ? "if (closed || (key.tenant().isPresent() && timedOutTenants.contains(key.tenant().get())))"
-                : "if (closed)")
-            .addComment(multiTenant
-                ? "The operation moved on (released, or this key's join deadline passed) while the pin"
-                : "The operation released while the pin was in flight; never hand out a connection the")
-            .addComment(multiTenant
-                ? "was in flight; never hand out a connection the release path can no longer own."
-                : "release path can no longer own.")
+            .beginControlFlow("if (closed)")
+            .addComment("The operation released while the pin was in flight; never hand out a connection the")
+            .addComment("release path can no longer own.")
             .addComment("The entry was published before closed was read, and releaseAll sets closed before it")
             .addComment("drains, so either the drain removed and released this entry or the remove below wins")
             .addComment("it. Abort rather than release: another caller may hold the same entry and be running")
             .addComment("a statement on it.")
-            .addStatement("$T stale = entries.remove(key)", entryType)
-            .beginControlFlow("if (stale != null)")
-            .addStatement("stale.pinned.abort()")
+            .beginControlFlow("if (entries.remove(key, entry))")
+            .addStatement("entry.pinned.abort()")
             .endControlFlow()
             .addStatement("throw new $T($L)", IllegalStateException.class, closedRefusal(multiTenant, true))
             .endControlFlow();
+        if (multiTenant) {
+            entryForBuilder
+                .beginControlFlow("if (slot != null && entry.mintedBy != slot && !slot.bind(entry))")
+                .addComment("The entry was there before the scatter, and the join timed the worker out before")
+                .addComment("it bound to it: the worker runs nothing on it.")
+                .addStatement("return null")
+                .endControlFlow();
+        }
         var entryFor = entryForBuilder
             .addStatement("return entry")
             .addJavadoc("Resolves (minting on first demand) the carrier entry for {@code key}, leasing its\n"
@@ -1529,7 +1588,20 @@ public final class ConnectionRuntimeClassGenerator {
                 + "and the refusal is remembered, so the source is never asked for that key again in this\n"
                 + "request; any other failure to lease is remembered and rejects the request, and once the\n"
                 + "request is rejected nothing more is acquired. Every keyed acquisition in the carrier\n"
-                + "resolves through this method.\n")
+                + "resolves through this method.\n"
+                + (multiTenant
+                    ? "<p>A scatter worker passes its {@code slot}, which the entry it runs on is bound to, minted\n"
+                        + "or found; it gets {@code null} where the join timed it out before it bound, and then\n"
+                        + "runs nothing. Every other caller passes {@code null}.\n"
+                    : ""))
+            .build();
+        var entryForKey = MethodSpec.methodBuilder("entryFor")
+            .addModifiers(Modifier.PRIVATE)
+            .returns(entryType)
+            .addParameter(keyType, "key")
+            .addException(SQL_EXCEPTION)
+            .addStatement("return entryFor(key, null)")
+            .addJavadoc("Resolves {@code key}'s entry for a caller that is no scatter worker.\n")
             .build();
 
         var reject = MethodSpec.methodBuilder("reject")
@@ -1580,7 +1652,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addComment("Close before draining, so an acquisition that finishes pinning after this point")
             .addComment("aborts its own connection instead of leaking a fresh pin into a completed operation.")
             .addStatement("closed = true")
-            .addStatement("$T failure = null", RuntimeException.class)
+            .addStatement(multiTenant ? "$T failure = releaseFailures.peek()" : "$T failure = null",
+                RuntimeException.class)
             .beginControlFlow("for ($T key : entries.keySet())", keyType)
             .addComment("remove() hands each entry to exactly one processor, against a late acquisition's")
             .addComment("concurrent self-abort of the same entry.")
@@ -1588,17 +1661,6 @@ public final class ConnectionRuntimeClassGenerator {
             .beginControlFlow("if (entry == null)")
             .addStatement("continue")
             .endControlFlow();
-        if (multiTenant) {
-            releaseAllBuilder
-                .beginControlFlow("if (key.tenant().isPresent() && timedOutTenants.contains(key.tenant().get()))")
-                .addComment("A TimedOut outcome means the join stopped waiting, not that the worker stopped")
-                .addComment("working: the connection may still be mid-statement. A JDBC call cannot be safely")
-                .addComment("killed, so route the straggler through the abort seam; never close or return a")
-                .addComment("connection whose worker may still be executing on it.")
-                .addStatement("entry.pinned.abort()")
-                .addStatement("continue")
-                .endControlFlow();
-        }
         releaseAllBuilder
             .beginControlFlow("try")
             .addStatement("entry.pinned.release()")
@@ -1610,6 +1672,18 @@ public final class ConnectionRuntimeClassGenerator {
             .endControlFlow()
             .endControlFlow()
             .endControlFlow();
+        if (multiTenant) {
+            releaseAllBuilder
+                .beginControlFlow("for ($T straggler : stragglers)", entryType)
+                .addComment("A TimedOut outcome means the join stopped waiting, not that the worker stopped")
+                .addComment("working: the connection may still be mid-statement. A JDBC call cannot be safely")
+                .addComment("killed, so the straggler goes through the abort seam; a connection whose worker")
+                .addComment("may still be executing on it is never closed or returned.")
+                .beginControlFlow("if (stragglers.remove(straggler))")
+                .addStatement("straggler.pinned.abort()")
+                .endControlFlow()
+                .endControlFlow();
+        }
         var releaseAll = releaseAllBuilder
             .beginControlFlow("if (failure != null)")
             .addStatement("throw failure")
@@ -1619,10 +1693,11 @@ public final class ConnectionRuntimeClassGenerator {
                     + "cancellation): each {@code release()} unmounts identity and returns or evicts its own\n"
                     + "connection, and one entry's unmount failure does not orphan the others. Idempotent:\n"
                     + "the drain removes each entry exactly once, so a redundant call is a no-op. Rethrows the\n"
-                    + "first release failure after attempting them all. Closes the carrier first: any later\n"
-                    + "acquisition is refused. A tenant whose scatter worker missed the join deadline is\n"
-                    + "routed through {@code PinnedConnection.abort()}: its worker may still be executing, so\n"
-                    + "the connection is evicted, never closed under a live statement nor returned to the pool.\n"
+                    + "first release failure after attempting them all, a scatter worker's release of its own\n"
+                    + "connection among them. Closes the carrier first: any later acquisition is refused. A\n"
+                    + "connection whose scatter worker missed the join deadline is routed through\n"
+                    + "{@code PinnedConnection.abort()}: its worker may still be executing, so the connection is\n"
+                    + "evicted, never closed under a live statement nor returned to the pool.\n"
                 : "Releases every pinned connection on every completion path (success, error,\n"
                     + "cancellation): each {@code release()} unmounts identity and returns or evicts its own\n"
                     + "connection, and one entry's unmount failure does not orphan the others. Idempotent:\n"
@@ -1631,7 +1706,7 @@ public final class ConnectionRuntimeClassGenerator {
                     + "acquisition is refused.\n")
             .build();
 
-        var entryClass = TypeSpec.classBuilder("Entry")
+        var entryClassBuilder = TypeSpec.classBuilder("Entry")
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addJavadoc("One key's carrier entry: the pinned connection and its provider-bound\n"
                 + "{@code DSLContext}, minted together inside the one {@code computeIfAbsent} and\n"
@@ -1643,17 +1718,32 @@ public final class ConnectionRuntimeClassGenerator {
             .addField(FieldSpec.builder(provider, "provider", Modifier.PRIVATE, Modifier.FINAL)
                 .addJavadoc("The connection's one transaction provider, also bound into {@code dsl}: the carrier\n"
                     + "opens and ends a mutation field's scope on it directly.\n")
-                .build())
-            .addMethod(MethodSpec.constructorBuilder()
-                .addModifiers(Modifier.PRIVATE)
-                .addParameter(pinnedConnection, "pinned")
-                .addParameter(DSL_CONTEXT, "dsl")
-                .addParameter(provider, "provider")
-                .addStatement("this.pinned = pinned")
-                .addStatement("this.dsl = dsl")
-                .addStatement("this.provider = provider")
-                .build())
-            .build();
+                .build());
+        var entryConstructor = MethodSpec.constructorBuilder()
+            .addModifiers(Modifier.PRIVATE)
+            .addParameter(pinnedConnection, "pinned")
+            .addParameter(DSL_CONTEXT, "dsl")
+            .addParameter(provider, "provider")
+            .addStatement("this.pinned = pinned")
+            .addStatement("this.dsl = dsl")
+            .addStatement("this.provider = provider");
+        if (multiTenant) {
+            entryClassBuilder
+                .addField(FieldSpec.builder(slotType, "mintedBy", Modifier.PRIVATE, Modifier.FINAL)
+                    .addJavadoc("The scatter worker's slot that minted this entry, or {@code null} where no worker\n"
+                        + "did: a worker releases only what it minted itself.\n")
+                    .build())
+                .addField(FieldSpec.builder(boolean.class, "timedOut", Modifier.PRIVATE, Modifier.VOLATILE)
+                    .addJavadoc("Set by the scatter join when the worker running on this connection missed the\n"
+                        + "deadline: the connection may still be executing, so it is never handed out again,\n"
+                        + "a mutation field holding it rolls back, and it is aborted rather than released. The\n"
+                        + "one mark of a timed-out connection; the join takes the entry out of the map as it\n"
+                        + "sets it, so a later ask of the key mints a connection of its own.\n")
+                    .build());
+            entryConstructor.addParameter(slotType, "mintedBy")
+                .addStatement("this.mintedBy = mintedBy");
+        }
+        var entryClass = entryClassBuilder.addMethod(entryConstructor.build()).build();
 
         var carrier = TypeSpec.classBuilder(OWNED_CONNECTIONS_CLASS_NAME)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
@@ -1691,12 +1781,18 @@ public final class ConnectionRuntimeClassGenerator {
         }
         carrier.addField(acquisitionFailureField);
         if (multiTenant) {
-            carrier.addField(timedOutField);
+            carrier.addField(readersField)
+                .addField(mintersField)
+                .addField(stragglersField)
+                .addField(releaseFailuresField);
         }
         carrier.addField(closedField);
         carrier.addMethod(constructor)
             .addMethod(entryFor)
             .addMethod(reject);
+        if (multiTenant) {
+            carrier.addMethod(entryForKey);
+        }
         if (multiTenant) {
             carrier.addMethod(dslFor);
         }
@@ -1787,10 +1883,15 @@ public final class ConnectionRuntimeClassGenerator {
             .addMethod(MutationFieldScopeEmitter.warnAutocommitWrite(self));
         carrier.addType(entryClass)
             .addType(MutationFieldScopeEmitter.fieldScopeType(self, provider, keyType, failureMessages))
-            .addType(MutationFieldScopeEmitter.openingType(provider));
+            .addType(MutationFieldScopeEmitter.openingType(self, provider));
         if (multiTenant) {
-            carrier.addMethod(scatterMethod(self, tenantKey))
+            carrier.addMethod(scatterMethod(self, tenantKey, connectionKey))
                 .addMethod(scatterWorkerMethod(self, tenantKey))
+                .addMethod(timeOutMethod(self))
+                .addMethod(finishWorkerMethod(self))
+                .addMethod(readsAfterFanOut())
+                .addMethod(readsHandedDownKey())
+                .addType(slotType(self, connectionKey))
                 .addMethod(fanOutDomain(self, tenantKey))
                 .addMethod(readDomain(tenantKey))
                 .addMethod(narrowedFanOutDomain(tenantKey))
@@ -2184,8 +2285,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addParameter(ParameterizedTypeName.get(FUNCTION, DSL_CONTEXT, listOfR), "perTenant")
             .addParameter(Object[].class, "narrowing")
             .varargs()
-            .addStatement("$T<$T<$T>> outcomes = of(env).scatter(fanOutDomain(env, narrowing), perTenant)",
-                LIST, outcome, listOfR)
+            .addStatement("$T<$T<$T>> outcomes = of(env).scatter(fanOutDomain(env, narrowing), perTenant,"
+                + " readsAfterFanOut(env))", LIST, outcome, listOfR)
             .addStatement("$T<Object> elements = new $T<>()", LIST, ARRAY_LIST)
             .beginControlFlow("for ($T<$T> outcome : outcomes)", outcome, listOfR)
             .beginControlFlow("if (outcome instanceof Outcome.Success<$T> success)", listOfR)
@@ -2234,8 +2335,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addParameter(ParameterizedTypeName.get(FUNCTION, DSL_CONTEXT, listOfListOfR), "perTenant")
             .addParameter(Object[].class, "narrowing")
             .varargs()
-            .addStatement("$T<$T<$T>> outcomes = of(env).scatter(fanOutDomain(env, narrowing), perTenant)",
-                LIST, outcome, listOfListOfR)
+            .addStatement("$T<$T<$T>> outcomes = of(env).scatter(fanOutDomain(env, narrowing), perTenant,"
+                + " readsAfterFanOut(env))", LIST, outcome, listOfListOfR)
             .addStatement("$T<$T> merged = new $T<>(keyCount)", LIST, listOfObject, ARRAY_LIST)
             .beginControlFlow("for (int i = 0; i < keyCount; i++)")
             .addStatement("merged.add(new $T<>())", ARRAY_LIST)
@@ -2851,26 +2952,28 @@ public final class ConnectionRuntimeClassGenerator {
     }
 
     /**
-     * {@code <R> List<Outcome<R>> scatter(Collection<K> keys, Function<DSLContext, R> perTenant)}:
-     * the one place concurrency lives in the runtime. Every distinct key gets one worker on the
-     * runtime's bounded fan-out executor; each worker resolves its {@code DSLContext} through
-     * {@code dslFor(key)} so the pin-and-mount recipe stays single-sourced and per-tenant RLS
-     * composes unchanged. The calling dispatch thread blocks in the join until every worker
-     * completes or the deadline passes, then returns outcomes in key iteration order. Policy-neutral
-     * about partial failure: every tenant ends as exactly one {@code Outcome}, nothing is dropped or
-     * cancelled at this layer, and the caller decides what a {@code Failed} or {@code TimedOut}
-     * tenant means.
+     * {@code <R> List<Outcome<R>> scatter(Collection<K> keys, Function<DSLContext, R> perTenant,
+     * boolean readAfter)}: the one place concurrency lives in the runtime. Every distinct key gets one
+     * worker on the runtime's bounded fan-out executor, each with a {@code Slot} the join and the worker
+     * settle by compare-and-set; each worker resolves its {@code DSLContext} through {@code entryFor}
+     * so the pin-and-mount recipe stays single-sourced and per-tenant RLS composes unchanged. The
+     * calling dispatch thread blocks in the join until every worker completes or the deadline passes,
+     * then returns outcomes in key iteration order. Policy-neutral about partial failure: every tenant
+     * ends as exactly one {@code Outcome}, nothing is dropped or cancelled at this layer, and the caller
+     * decides what a {@code Failed} or {@code TimedOut} tenant means.
      */
-    private static MethodSpec scatterMethod(ClassName self, TypeName tenantKey) {
+    private static MethodSpec scatterMethod(ClassName self, TypeName tenantKey, ClassName connectionKey) {
         var r = com.palantir.javapoet.TypeVariableName.get("R");
         var outcome = self.nestedClass("Outcome");
         var outcomeOfR = ParameterizedTypeName.get(outcome, r);
+        var slot = self.nestedClass(SLOT_CLASS_NAME);
         return MethodSpec.methodBuilder("scatter")
             .addModifiers(Modifier.PUBLIC)
             .addTypeVariable(r)
             .returns(ParameterizedTypeName.get(LIST, outcomeOfR))
             .addParameter(ParameterizedTypeName.get(COLLECTION, tenantKey), "keys")
             .addParameter(ParameterizedTypeName.get(FUNCTION, DSL_CONTEXT, r), "perTenant")
+            .addParameter(boolean.class, "readAfter")
             .beginControlFlow("if ($T.TRUE.equals(SCATTER_WORKER.get()))", Boolean.class)
             .addStatement("throw new $T($S)", IllegalStateException.class,
                 "scatter is not re-entrant: a perTenant body must never call scatter (a bounded pool"
@@ -2881,24 +2984,31 @@ public final class ConnectionRuntimeClassGenerator {
             .addStatement("$T<$T> order = new $T<>(new $T<>(keys))", LIST, tenantKey, ARRAY_LIST, LINKED_HASH_SET)
             .addStatement("$T<$T<$T>> futures = new $T<>(order.size())",
                 LIST, COMPLETABLE_FUTURE, outcomeOfR, ARRAY_LIST)
+            .addStatement("$T<$T> slots = new $T<>(order.size())", LIST, slot, ARRAY_LIST)
             .addComment("Workers enlist on the mutation field that dispatched them, captured here on the")
             .addComment("dispatch thread, never on whatever field is active when a straggler resumes.")
             .addStatement("$T dispatching = activeField", self.nestedClass(MutationFieldScopeEmitter.FIELD_SCOPE_CLASS_NAME))
+            .addComment("A worker releases the connection it minted when it finishes, unless something the")
+            .addComment("request selects reads on it afterwards, or it carries a mutation field's transaction,")
+            .addComment("which the field's settle ends and, under ROLLBACK_ONLY, later fields read.")
+            .addStatement("boolean releaseEarly = !readAfter && dispatching == null")
             .addStatement("int submitted = 0")
             .beginControlFlow("try")
             .beginControlFlow("while (submitted < order.size())")
             .addStatement("$T key = order.get(submitted)", tenantKey)
-            .addStatement("futures.add($T.supplyAsync(() -> scatterWorker(key, perTenant, dispatching), runtime.fanOutExecutor()))",
-                COMPLETABLE_FUTURE)
+            .addStatement("$T slot = new $T($T.forTenant(key))", slot, slot, connectionKey)
+            .addStatement("futures.add($T.supplyAsync(() -> scatterWorker(key, perTenant, dispatching, slot,"
+                + " releaseEarly), runtime.fanOutExecutor()))", COMPLETABLE_FUTURE)
+            .addStatement("slots.add(slot)")
             .addStatement("submitted++")
             .endControlFlow()
             .nextControlFlow("catch ($T e)", ClassName.get("java.util.concurrent", "RejectedExecutionException"))
             .addComment("A consumer-supplied executor rejected mid-submit (the runtime's own bounded pool")
-            .addComment("never rejects); already-submitted workers may be running. Quarantine their keys so")
-            .addComment("dslFor never reuses them and releaseAll aborts rather than closes, then propagate:")
-            .addComment("the fanned field fails as one unit.")
-            .beginControlFlow("for (int i = 0; i < submitted; i++)")
-            .addStatement("timedOutTenants.add(order.get(i))")
+            .addComment("never rejects); already-submitted workers may be running. Time them out as the join")
+            .addComment("does, so no connection one of them may still run on is handed out again, then")
+            .addComment("propagate: the fanned field fails as one unit.")
+            .beginControlFlow("for ($T submittedSlot : slots)", slot)
+            .addStatement("timeOut(submittedSlot)")
             .endControlFlow()
             .addStatement("throw e")
             .endControlFlow()
@@ -2911,39 +3021,44 @@ public final class ConnectionRuntimeClassGenerator {
                 Math.class, System.class, TIME_UNIT)
             .nextControlFlow("catch ($T e)", TIMEOUT_EXCEPTION)
             .addComment("The join stops waiting; the worker is not interrupted (a JDBC call cannot be safely")
-            .addComment("killed). The key is quarantined: dslFor never reuses it and releaseAll aborts it.")
-            .addStatement("timedOutTenants.add(key)")
+            .addComment("killed). Its connection is marked, taken out of the map and aborted, never handed out again.")
+            .addStatement("timeOut(slots.get(i))")
             .addStatement("outcomes.add(new Outcome.TimedOut<>(key))")
             .nextControlFlow("catch ($T e)", EXECUTION_EXCEPTION)
             .addComment("Defensive: the worker catches Throwable itself; only an executor-level failure lands here.")
             .addStatement("outcomes.add(new Outcome.Failed<>(key, e.getCause()))")
             .nextControlFlow("catch ($T e)", InterruptedException.class)
             .addComment("The join stopped waiting (and the re-set interrupt makes every following get throw")
-            .addComment("immediately), but no worker is stopped: quarantine the key exactly like a timeout, so")
-            .addComment("its possibly-still-executing connection is never reused and releaseAll aborts rather")
-            .addComment("than closes. Failed-vs-TimedOut on the outcome is caller policy; the quarantine is")
-            .addComment("the load-bearing part.")
+            .addComment("immediately), but no worker is stopped: time the worker out exactly as the deadline")
+            .addComment("does. Failed-vs-TimedOut on the outcome is caller policy; the time-out is the")
+            .addComment("load-bearing part.")
             .addStatement("$T.currentThread().interrupt()", Thread.class)
-            .addStatement("timedOutTenants.add(key)")
+            .addStatement("timeOut(slots.get(i))")
             .addStatement("outcomes.add(new Outcome.Failed<>(key, e))")
             .endControlFlow()
             .endControlFlow()
             .addStatement("return outcomes")
             .addJavadoc("Runs {@code perTenant} once per distinct key on the runtime's bounded fan-out\n"
-                + "executor, each worker on its own tenant's pinned connection (resolved through\n"
-                + "{@link #dslFor}, so per-tenant session identity and RLS compose unchanged), and blocks\n"
+                + "executor, each worker on its own tenant's pinned connection (resolved through the carrier's\n"
+                + "one acquisition, so per-tenant session identity and RLS compose unchanged), and blocks\n"
                 + "until every worker completes or the deadline passes. Outcomes come back in the iteration\n"
                 + "order of {@code keys} (duplicates collapse to the first occurrence), one per key:\n"
                 + "{@code Success} (an empty result is a Success carrying an empty value, distinct from\n"
                 + "failure), {@code Failed} (the worker threw; the cause is carried, never swallowed), or\n"
                 + "{@code TimedOut} (the deadline passed first; the worker is not interrupted, its\n"
-                + "connection is quarantined and aborted at release). Policy-neutral about partial failure:\n"
-                + "nothing is dropped or cancelled here, and the caller decides what non-success means.\n"
+                + "connection is never handed out again and is aborted, and a later ask of the key gets a\n"
+                + "connection of its own). Policy-neutral about partial failure: nothing is dropped or\n"
+                + "cancelled here, and the caller decides what non-success means.\n"
+                + "<p>A worker releases the connection it minted when it finishes, where {@code readAfter} is\n"
+                + "false and no mutation field dispatched the scatter; a connection the operation held before\n"
+                + "the scatter is left for {@link #releaseAll}, as is every connection otherwise.\n"
                 + "Workers never touch the default connection, and the dispatch thread is blocked inside\n"
                 + "the join for the scatter's whole duration. Not re-entrant: a {@code perTenant} body\n"
                 + "calling scatter throws immediately rather than deadlocking the bounded pool.\n"
                 + "@param keys the fan-out domain, iterated in order; duplicates collapse\n"
-                + "@param perTenant the per-tenant unit of work, handed only the keyed {@code DSLContext}\n")
+                + "@param perTenant the per-tenant unit of work, handed only the keyed {@code DSLContext}\n"
+                + "@param readAfter whether something the request selects reads on a worker's connection after\n"
+                + "the scatter returns, so each is held to the operation's end\n")
             .build();
     }
 
@@ -2951,6 +3066,7 @@ public final class ConnectionRuntimeClassGenerator {
     private static MethodSpec scatterWorkerMethod(ClassName self, TypeName tenantKey) {
         var r = com.palantir.javapoet.TypeVariableName.get("R");
         var outcome = self.nestedClass("Outcome");
+        var slot = self.nestedClass(SLOT_CLASS_NAME);
         return MethodSpec.methodBuilder("scatterWorker")
             .addModifiers(Modifier.PRIVATE)
             .addTypeVariable(r)
@@ -2958,20 +3074,220 @@ public final class ConnectionRuntimeClassGenerator {
             .addParameter(tenantKey, "key")
             .addParameter(ParameterizedTypeName.get(FUNCTION, DSL_CONTEXT, r), "perTenant")
             .addParameter(self.nestedClass(MutationFieldScopeEmitter.FIELD_SCOPE_CLASS_NAME), "dispatching")
+            .addParameter(slot, "slot")
+            .addParameter(boolean.class, "releaseEarly")
             .addStatement("SCATTER_WORKER.set($T.TRUE)", Boolean.class)
             .addStatement("SCATTER_FIELD.set(dispatching)")
             .beginControlFlow("try")
-            .addStatement("return new Outcome.Success<>(key, perTenant.apply(dslFor(key)))")
+            .addStatement("$T entry = entryFor(slot.key, slot)", self.nestedClass("Entry"))
+            .beginControlFlow("if (entry == null || slot.state.get() == $T.TIMED_OUT)", slot)
+            .addComment("The join timed this worker out before or as it resolved: it runs nothing, and its")
+            .addComment("outcome is the join's.")
+            .addStatement("return new Outcome.TimedOut<>(key)")
+            .endControlFlow()
+            .addStatement("return new Outcome.Success<>(key, perTenant.apply(enlist(slot.key, entry)))")
             .nextControlFlow("catch ($T cause)", Throwable.class)
             .addStatement("return new Outcome.Failed<>(key, cause)")
             .nextControlFlow("finally")
             .addStatement("SCATTER_WORKER.remove()")
             .addStatement("SCATTER_FIELD.remove()")
+            .addStatement("finishWorker(slot, releaseEarly)")
             .endControlFlow()
-            .addJavadoc("One tenant's unit of work on a fan-out executor thread: pin-or-reuse the key's\n"
-                + "connection through {@link #dslFor}, apply {@code perTenant}, fold the result or any\n"
-                + "throwable into exactly one {@code Outcome}. Never throws; the cause travels on the\n"
-                + "{@code Failed} arm.\n")
+            .addJavadoc("One tenant's unit of work on a fan-out executor thread: resolve the key's entry\n"
+                + "bound to {@code slot}, apply {@code perTenant}, fold the result or any throwable into\n"
+                + "exactly one {@code Outcome}, and settle the slot as the worker returns. Never throws;\n"
+                + "the cause travels on the {@code Failed} arm.\n")
+            .build();
+    }
+
+    /**
+     * {@code private void timeOut(Slot slot)}: the join's side of a worker that missed its deadline.
+     * A slot not yet bound is marked so its worker never resolves an entry; a bound one has its
+     * entry marked, taken out of the map and owned by the straggler set until it is aborted.
+     */
+    private static MethodSpec timeOutMethod(ClassName self) {
+        var slot = self.nestedClass(SLOT_CLASS_NAME);
+        return MethodSpec.methodBuilder("timeOut")
+            .addModifiers(Modifier.PRIVATE)
+            .addParameter(slot, "slot")
+            .beginControlFlow("while (true)")
+            .addStatement("int state = slot.state.get()")
+            .beginControlFlow("if (state == $T.RUNNING)", slot)
+            .beginControlFlow("if (slot.state.compareAndSet($T.RUNNING, $T.TIMED_OUT))", slot, slot)
+            .addStatement("return")
+            .endControlFlow()
+            .nextControlFlow("else if (state == $T.BOUND)", slot)
+            .addStatement("$T entry = slot.entry", self.nestedClass("Entry"))
+            .beginControlFlow("if (slot.state.compareAndSet($T.BOUND, $T.TIMED_OUT))", slot, slot)
+            .addComment("The worker may still be executing on the connection: never hand it out again, and")
+            .addComment("let a later ask of the key mint its own. Its worker aborts it when it returns, and")
+            .addComment("releaseAll aborts it if that never happens.")
+            .addStatement("entry.timedOut = true")
+            .addStatement("entries.remove(slot.key, entry)")
+            .addStatement("stragglers.add(entry)")
+            .addStatement("return")
+            .endControlFlow()
+            .nextControlFlow("else")
+            .addComment("Already done, or already timed out.")
+            .addStatement("return")
+            .endControlFlow()
+            .endControlFlow()
+            .addJavadoc("Times out a scatter worker the join stopped waiting for. The entry's flag is the one\n"
+                + "mark of a timed-out connection; the slot's state covers only a worker that has not bound\n"
+                + "one yet.\n")
+            .build();
+    }
+
+    /**
+     * {@code private void finishWorker(Slot slot, boolean releaseEarly)}: the worker's side as it
+     * returns. A worker done in time releases the entry it minted where {@code releaseEarly}; a
+     * worker the join timed out after it bound aborts its entry.
+     */
+    private static MethodSpec finishWorkerMethod(ClassName self) {
+        var slot = self.nestedClass(SLOT_CLASS_NAME);
+        var entryType = self.nestedClass("Entry");
+        return MethodSpec.methodBuilder("finishWorker")
+            .addModifiers(Modifier.PRIVATE)
+            .addParameter(slot, "slot")
+            .addParameter(boolean.class, "releaseEarly")
+            .beginControlFlow("if (slot.state.compareAndSet($T.BOUND, $T.DONE))", slot, slot)
+            .addStatement("$T entry = slot.entry", entryType)
+            .addComment("Only an entry this worker minted: one the operation held before the scatter is")
+            .addComment("left for releaseAll. Out of the map first, so a later ask of the key mints afresh;")
+            .addComment("the remove hands the entry to exactly one releaser, against releaseAll's drain.")
+            .beginControlFlow("if (releaseEarly && entry.mintedBy == slot && entries.remove(slot.key, entry))")
+            .beginControlFlow("try")
+            .addStatement("entry.pinned.release()")
+            .nextControlFlow("catch ($T e)", RuntimeException.class)
+            .addComment("release() already evicted the connection; releaseAll surfaces the failure.")
+            .addStatement("releaseFailures.add(e)")
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return")
+            .endControlFlow()
+            .beginControlFlow("if (slot.state.compareAndSet($T.RUNNING, $T.DONE))", slot, slot)
+            .addComment("It bound no entry: it failed before resolving one.")
+            .addStatement("return")
+            .endControlFlow()
+            .addStatement("$T entry = slot.entry", entryType)
+            .beginControlFlow("if (entry != null)")
+            .addComment("Timed out after it bound: this worker no longer runs on the connection, so its abort")
+            .addComment("cuts nothing short.")
+            .addStatement("stragglers.remove(entry)")
+            .addStatement("entry.pinned.abort()")
+            .endControlFlow()
+            .addJavadoc("Settles a scatter worker's slot as the worker returns: releases the connection it\n"
+                + "minted where the scatter releases early, aborts the one it ran on where the join timed it\n"
+                + "out.\n")
+            .build();
+    }
+
+    /** {@code Slot}: one scatter worker's state, which the join and the worker settle by compare-and-set. */
+    private static TypeSpec slotType(ClassName self, ClassName connectionKey) {
+        var entryType = self.nestedClass("Entry");
+        return TypeSpec.classBuilder(SLOT_CLASS_NAME)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+            .addJavadoc("One scatter worker's state: running, bound to the entry it runs on, timed out by the\n"
+                + "join, or done. The join and the worker move it by compare-and-set, so exactly one of them\n"
+                + "decides what becomes of the worker's connection.\n")
+            .addField(FieldSpec.builder(int.class, "RUNNING", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                .initializer("0").build())
+            .addField(FieldSpec.builder(int.class, "BOUND", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                .initializer("1").build())
+            .addField(FieldSpec.builder(int.class, "TIMED_OUT", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                .initializer("2").build())
+            .addField(FieldSpec.builder(int.class, "DONE", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+                .initializer("3").build())
+            .addField(FieldSpec.builder(connectionKey, "key", Modifier.PRIVATE, Modifier.FINAL).build())
+            .addField(FieldSpec.builder(ATOMIC_INTEGER, "state", Modifier.PRIVATE, Modifier.FINAL)
+                .initializer("new $T(RUNNING)", ATOMIC_INTEGER).build())
+            .addField(FieldSpec.builder(entryType, "entry", Modifier.PRIVATE, Modifier.VOLATILE)
+                .addJavadoc("The entry the worker runs on, once bound; written before the state says so.\n")
+                .build())
+            .addMethod(MethodSpec.constructorBuilder()
+                .addModifiers(Modifier.PRIVATE)
+                .addParameter(connectionKey, "key")
+                .addStatement("this.key = key")
+                .build())
+            .addMethod(MethodSpec.methodBuilder("bind")
+                .addModifiers(Modifier.PRIVATE)
+                .returns(boolean.class)
+                .addParameter(entryType, "bound")
+                .addStatement("entry = bound")
+                .beginControlFlow("if (state.compareAndSet(RUNNING, BOUND))")
+                .addStatement("return true")
+                .endControlFlow()
+                .addComment("Timed out first: the worker runs on nothing, and owes no entry an abort.")
+                .addStatement("entry = null")
+                .addStatement("return false")
+                .addJavadoc("Binds the worker to the entry it runs on, unless the join timed it out first.\n")
+                .build())
+            .build();
+    }
+
+    /** A static set of {@code Type.field} coordinates on the carrier, written in sorted order. */
+    private static FieldSpec coordinateSet(String name, java.util.Set<String> coordinates, String javadoc) {
+        var sorted = new java.util.TreeSet<>(coordinates);
+        var initializer = CodeBlock.builder().add("$T.of(", SET);
+        boolean first = true;
+        for (String coordinate : sorted) {
+            initializer.add(first ? "$S" : ", $S", coordinate);
+            first = false;
+        }
+        return FieldSpec.builder(ParameterizedTypeName.get(SET, ClassName.get(String.class)), name,
+                Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
+            .initializer(initializer.add(")").build())
+            .addJavadoc(javadoc)
+            .build();
+    }
+
+    /**
+     * {@code public static boolean readsAfterFanOut(DataFetchingEnvironment env)}: whether a fanned
+     * field's selection reads on a tenant's connection after its scatter returns.
+     */
+    private static MethodSpec readsAfterFanOut() {
+        return MethodSpec.methodBuilder("readsAfterFanOut")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(boolean.class)
+            .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
+            .addStatement("return readsHandedDownKey(env.getSelectionSet().getImmediateFields())")
+            .addJavadoc("Whether the fanned field's selection reads on a tenant's connection after the scatter\n"
+                + "returns: whether it selects a producer that runs on the key its parent row hands down,\n"
+                + "other than below a producer whose rows carry a key of their own. It reads what is\n"
+                + "selected, {@code @skip} and {@code @include} already applied, not what will run, so it\n"
+                + "may hold a connection longer than needed and never lets a field read on a released one.\n"
+                + "@param env the fanned field's environment, a batch's under a batched fan-out\n")
+            .build();
+    }
+
+    /** The walk {@link #readsAfterFanOut} starts: one level of a selection, descending as it goes. */
+    private static MethodSpec readsHandedDownKey() {
+        var selectedField = ClassName.get("graphql.schema", "SelectedField");
+        return MethodSpec.methodBuilder("readsHandedDownKey")
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .returns(boolean.class)
+            .addParameter(ParameterizedTypeName.get(LIST, selectedField), "fields")
+            .beginControlFlow("for ($T field : fields)", selectedField)
+            .addStatement("$T<$T> types = field.getObjectTypeNames()", LIST, String.class)
+            .addComment("A field naming several object types reads on the key where any one is a reader, and")
+            .addComment("cuts the path off only where every one is a minter.")
+            .addStatement("boolean mintsUnderEvery = !types.isEmpty()")
+            .beginControlFlow("for ($T type : types)", String.class)
+            .addStatement("$T coordinate = type + $S + field.getName()", String.class, ".")
+            .beginControlFlow("if ($L.contains(coordinate))", FAN_OUT_READERS)
+            .addStatement("return true")
+            .endControlFlow()
+            .beginControlFlow("if (!$L.contains(coordinate))", FAN_OUT_MINTERS)
+            .addStatement("mintsUnderEvery = false")
+            .endControlFlow()
+            .endControlFlow()
+            .beginControlFlow("if (!mintsUnderEvery && readsHandedDownKey(field.getSelectionSet().getImmediateFields()))")
+            .addStatement("return true")
+            .endControlFlow()
+            .endControlFlow()
+            .addStatement("return false")
+            .addJavadoc("Whether {@code fields}, or what is selected below them short of a producer minting a\n"
+                + "key of its own, name a producer reading on the key handed down.\n")
             .build();
     }
 
@@ -3055,8 +3371,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addTypeVariable(r)
             .addSuperinterface(outcomeOfR)
             .addJavadoc("The scatter deadline passed before the worker completed. The join stopped waiting;\n"
-                + "the worker was not stopped, and its connection is quarantined for the rest of the\n"
-                + "operation and aborted at release.\n")
+                + "the worker was not stopped, and its connection is never handed out again and is aborted;\n"
+                + "a later ask of the key gets a connection of its own.\n")
             .addField(FieldSpec.builder(tenantKey, "key", Modifier.PRIVATE, Modifier.FINAL).build())
             .addMethod(MethodSpec.constructorBuilder()
                 .addModifiers(Modifier.PUBLIC)
@@ -3790,9 +4106,9 @@ public final class ConnectionRuntimeClassGenerator {
 
     /**
      * {@code ConnectionSource}: the consumer's side of the connection contract, given with each request
-     * to {@code Graphitron.newOwnedExecutionInput}. Graphitron calls {@code acquire} the first time a
-     * field needs the connection for a key, never twice for one key in one request, and releases the
-     * lease it returns exactly once. A source is built when the request is, so it captures what the
+     * to {@code Graphitron.newOwnedExecutionInput}. Graphitron calls {@code acquire} when a field needs
+     * the connection for a key and holds no lease for it, so at most one lease per key at a time, and
+     * releases the lease it returns exactly once. A source is built when the request is, so it captures what the
      * consumer needs of the request, and acquires nothing until called.
      *
      * <p>In a build with a tenant column ({@code tenantKey} present) the source also names its
@@ -3821,9 +4137,10 @@ public final class ConnectionRuntimeClassGenerator {
             .addJavadoc("Where a request's connections come from: one {@link $T} per distinct {@link $T}.\n"
                 + "Given with each request to {@code Graphitron.newOwnedExecutionInput(source, ...)}, so it\n"
                 + "captures what it needs of the request (a token, a principal) when it is built and acquires\n"
-                + "nothing until Graphitron calls it. Graphitron calls {@link #acquire} the first time a field\n"
-                + "needs a key's connection, never twice for one key in one request, and releases every lease\n"
-                + "exactly once on every path. It may call it for distinct keys from several threads at once,\n"
+                + "nothing until Graphitron calls it. Graphitron calls {@link #acquire} when a field needs a\n"
+                + "key's connection and it holds no lease for the key, so at most one lease per key at a time,\n"
+                + "and releases every lease exactly once on every path. A key needed again after its lease\n"
+                + "went back, as a tenant a fan-out released when its statement returned, is asked for again. It may call it for distinct keys from several threads at once,\n"
                 + "so a source must be safe to call concurrently. {@code $T.of} and\n"
                 + "{@code $T.mounting} build one over a pool.\n",
                 lease, connectionKey, self.peerClass(CONNECTION_SOURCES_CLASS_NAME),

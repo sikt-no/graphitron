@@ -74,6 +74,8 @@ public final class FrameConnections {
             case ROUTED -> routed(frame, row, tenantType, routing, fieldCoordinate);
             case INHERIT -> throw new IllegalStateException("Graphitron generator bug: the store states INHERIT"
                 + " for the read " + fieldCoordinate + " at a root, which has no parent to inherit a key from");
+            case SCATTER -> throw new IllegalStateException("Graphitron generator bug: the store states SCATTER"
+                + " for the read " + fieldCoordinate + ", which no frame runs; a fanned root is held back");
         };
     }
 
@@ -94,6 +96,8 @@ public final class FrameConnections {
             case INHERIT -> new FrameEmitter.Connection.Inherited(routing.ownedConnections());
             case UNSCOPED -> new FrameEmitter.Connection.Unscoped(routing.ownedConnections(), routing.connectionKey());
             case ROUTED -> routed(frame, row, tenantType, routing, fieldCoordinate);
+            case SCATTER -> throw new IllegalStateException("Graphitron generator bug: the store states SCATTER"
+                + " for @service " + fieldCoordinate + ", which it states only for a statement graphitron writes");
         };
     }
 
@@ -122,7 +126,7 @@ public final class FrameConnections {
         }
         return switch (row.get().outcome()) {
             case UNSCOPED -> new FrameEmitter.Connection.Unscoped(routing.ownedConnections(), routing.connectionKey());
-            case ROUTED, INHERIT -> throw new IllegalStateException(
+            case ROUTED, INHERIT, SCATTER -> throw new IllegalStateException(
                 "Graphitron generator bug (routine-write connection): the store states "
                 + row.get().outcome() + " for the routine write " + fieldCoordinate + ", which mints no"
                 + " tenant slot and inherits no key; it runs on the request's connection or the"

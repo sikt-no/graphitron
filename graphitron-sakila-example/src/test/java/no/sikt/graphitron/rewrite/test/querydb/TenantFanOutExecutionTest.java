@@ -16,13 +16,20 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.sql.DataSource;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -41,6 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * request; the authorization pre-filter never queries a hosted
  * tenant absent from the request set; and a {@code @splitQuery} child below the fanned field
  * batches per tenant through the loader-name partition, each batch routed to its own source.
+ * Each tenant's connection goes back on the worker that read it when nothing selected below the
+ * fanned field reads on the tenant's key, and is held to the operation's end when something does.
  */
 @ExecutionTier
 @SuppressWarnings("unchecked")
@@ -55,6 +64,11 @@ class TenantFanOutExecutionTest {
     static final AtomicBoolean TENANT_2_DOWN = new AtomicBoolean(false);
     static GraphQL graphql;
     static final Map<Integer, DataSource> BY_TENANT = new java.util.LinkedHashMap<>();
+    /** What happened to the connections the pools handed out, in order: "open:db", "close:db@thread", "abort:db". */
+    static final List<String> EVENTS = Collections.synchronizedList(new ArrayList<>());
+    /** How many of each pool's connections are out at once, and the most that ever were. */
+    static final Map<String, AtomicInteger> HELD = new ConcurrentHashMap<>();
+    static final Map<String, AtomicInteger> MOST_HELD = new ConcurrentHashMap<>();
 
     @BeforeAll
     static void startDatabase() {
@@ -132,6 +146,9 @@ class TenantFanOutExecutionTest {
         TENANT_2_DOWN.set(false);
         TENANT_1_OPENED.set(0);
         TENANT_2_OPENED.set(0);
+        EVENTS.clear();
+        HELD.clear();
+        MOST_HELD.clear();
     }
 
     private static ExecutionResult execute(String query, Collection<Integer> tenants) {
@@ -336,6 +353,90 @@ class TenantFanOutExecutionTest {
         assertThat(result.getErrors())
             .anyMatch(e -> e.getExtensions() != null
                 && "TenantFanOutTimedOut".equals(e.getExtensions().get("classification")));
+        // The answer went out without tenant 2; its connection, pinned once the hang ends, is
+        // aborted when its worker returns rather than kept for a request that is over.
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(15).toNanos();
+        while (!EVENTS.contains("abort:hanging") && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertThat(EVENTS).contains("abort:hanging");
+    }
+
+    @Test
+    void fannedRootField_nothingReadAfter_eachTenantsConnectionGoesBackOnItsWorker() {
+        // Film.actors rides inside each tenant's statement, so nothing reads on a tenant's key once
+        // its statement returns: each worker gives its connection back before the join returns,
+        // and so before Query.languages asks the default pool for one.
+        var result = execute("{ filmsEverywhere { title actors { actorId } } languages { name } }", List.of(1, 2));
+
+        assertThat(result.getErrors()).isEmpty();
+        for (String tenant : List.of("fanout_t1", "fanout_t2")) {
+            assertThat(closesOf(tenant)).as(tenant).singleElement()
+                .satisfies(close -> assertThat(close).contains("@graphitron-fanout-"));
+            assertThat(EVENTS.indexOf(closesOf(tenant).getFirst()))
+                .as(tenant + " released before the next root field ran")
+                .isLessThan(EVENTS.indexOf("open:default"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "inventories { inventoryId }",
+        "stock { inventories { inventoryId } }",
+        "mountedPrincipal"})
+    void fannedRootField_aReaderBelowIt_holdsEachTenantsConnectionToTheOperationsEnd(String selection) {
+        // A split query, one below a nesting type, and a child service each run on the key the
+        // film hands down after the tenant's statement returns, so the connection stays held.
+        var result = graphql.execute(Graphitron.newOwnedExecutionInput(source("{\"sub\":\"fanout-user\"}"))
+            .query("{ filmsEverywhere { title " + selection + " } languages { name } }")
+            .build());
+
+        assertThat(result.getErrors()).as("errors: " + result.getErrors()).isEmpty();
+        for (String tenant : List.of("fanout_t1", "fanout_t2")) {
+            assertThat(closesOf(tenant)).as(tenant).singleElement()
+                .satisfies(close -> assertThat(close).doesNotContain("@graphitron-fanout-"));
+            assertThat(EVENTS.indexOf(closesOf(tenant).getFirst()))
+                .as(tenant + " released after the next root field ran")
+                .isGreaterThan(EVENTS.indexOf("open:default"));
+        }
+    }
+
+    @Test
+    void fannedChildOfUntenantedParent_releasesOnItsWorkers_unlessAReaderIsSelectedBelowIt() {
+        var released = execute("{ languages { name films { title } } }", List.of(1, 2));
+        assertThat(released.getErrors()).isEmpty();
+        for (String tenant : List.of("fanout_t1", "fanout_t2")) {
+            assertThat(closesOf(tenant)).as(tenant).isNotEmpty()
+                .allSatisfy(close -> assertThat(close).contains("@graphitron-fanout-"));
+        }
+
+        EVENTS.clear();
+        var held = execute("{ languages { name films { title inventories { inventoryId } } } }", List.of(1, 2));
+        assertThat(held.getErrors()).isEmpty();
+        for (String tenant : List.of("fanout_t1", "fanout_t2")) {
+            assertThat(closesOf(tenant)).as(tenant).isNotEmpty()
+                .noneSatisfy(close -> assertThat(close).contains("@graphitron-fanout-"));
+        }
+    }
+
+    @Test
+    void twoFannedFields_askEachTenantTwice_neverHoldingTwoOfItsConnectionsAtOnce() {
+        // Each fanned field's workers give their connections back, so the second asks the pool
+        // again; the contract is one lease per key held at a time, not one per request.
+        var result = execute("{ a: filmsEverywhere { title } b: filmsEverywhere { title } }", List.of(1, 2));
+
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(TENANT_1_OPENED.get()).isEqualTo(2);
+        assertThat(TENANT_2_OPENED.get()).isEqualTo(2);
+        assertThat(MOST_HELD.get("fanout_t1").get()).isEqualTo(1);
+        assertThat(MOST_HELD.get("fanout_t2").get()).isEqualTo(1);
+    }
+
+    /** The close events of {@code pool}'s connections, each naming the thread that closed it. */
+    private static List<String> closesOf(String pool) {
+        synchronized (EVENTS) {
+            return EVENTS.stream().filter(e -> e.startsWith("close:" + pool + "@")).toList();
+        }
     }
 
     /** One {@link FetcherErrorLog#tenantFailed} call. */
@@ -588,11 +689,11 @@ class TenantFanOutExecutionTest {
     }
 
     private static DataSource defaultDataSource() {
-        return dataSource(jdbcUrl, null, null);
+        return dataSource("default", jdbcUrl, null, null);
     }
 
     private static DataSource tenantDataSource(String db, AtomicInteger opened, AtomicBoolean down) {
-        return dataSource(SakilaDatabase.tenantUrl(db), opened, down);
+        return dataSource(db, SakilaDatabase.tenantUrl(db), opened, down);
     }
 
     /** A DataSource whose acquisition hangs past the scatter deadline, then connects normally. */
@@ -604,7 +705,7 @@ class TenantFanOutExecutionTest {
             (proxy, method, args) -> {
                 if (method.getName().equals("getConnection")) {
                     Thread.sleep(hangMillis);
-                    return SakilaDatabase.connect(url, jdbcUser, jdbcPassword);
+                    return recording("hanging", SakilaDatabase.connect(url, jdbcUser, jdbcPassword));
                 }
                 return switch (method.getName()) {
                     case "hashCode" -> System.identityHashCode(proxy);
@@ -615,7 +716,7 @@ class TenantFanOutExecutionTest {
             });
     }
 
-    private static DataSource dataSource(String url, AtomicInteger opened, AtomicBoolean down) {
+    private static DataSource dataSource(String pool, String url, AtomicInteger opened, AtomicBoolean down) {
         return (DataSource) Proxy.newProxyInstance(
             TenantFanOutExecutionTest.class.getClassLoader(),
             new Class<?>[]{DataSource.class},
@@ -625,7 +726,7 @@ class TenantFanOutExecutionTest {
                         throw new SQLException("tenant 2 is down");
                     }
                     if (opened != null) opened.incrementAndGet();
-                    return SakilaDatabase.connect(url, jdbcUser, jdbcPassword);
+                    return recording(pool, SakilaDatabase.connect(url, jdbcUser, jdbcPassword));
                 }
                 return switch (method.getName()) {
                     case "hashCode" -> System.identityHashCode(proxy);
@@ -633,6 +734,36 @@ class TenantFanOutExecutionTest {
                     case "toString" -> "dataSource:" + url;
                     default -> throw new UnsupportedOperationException(method.getName());
                 };
+            });
+    }
+
+    /**
+     * {@code real}, recording in {@link #EVENTS} that {@code pool} handed it out, and its close, by
+     * the thread that closed it, or its abort; and counting it as held from the one to the other.
+     */
+    private static Connection recording(String pool, Connection real) {
+        EVENTS.add("open:" + pool);
+        int held = HELD.computeIfAbsent(pool, k -> new AtomicInteger()).incrementAndGet();
+        MOST_HELD.computeIfAbsent(pool, k -> new AtomicInteger()).accumulateAndGet(held, Math::max);
+        var done = new AtomicBoolean();
+        return (Connection) Proxy.newProxyInstance(
+            TenantFanOutExecutionTest.class.getClassLoader(),
+            new Class<?>[]{Connection.class},
+            (proxy, method, args) -> {
+                String name = method.getName();
+                if (name.equals("equals")) return proxy == args[0];
+                if (name.equals("hashCode")) return System.identityHashCode(proxy);
+                if ((name.equals("close") || name.equals("abort")) && done.compareAndSet(false, true)) {
+                    HELD.get(pool).decrementAndGet();
+                    EVENTS.add(name.equals("close")
+                        ? "close:" + pool + "@" + Thread.currentThread().getName()
+                        : "abort:" + pool);
+                }
+                try {
+                    return method.invoke(real, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
             });
     }
 }

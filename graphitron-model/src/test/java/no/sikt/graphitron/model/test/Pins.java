@@ -119,7 +119,8 @@ final class Pins {
      * voucher the entity it sits below was read on, and the occurrence alone says neither, so a
      * connection's pin adds the graph's basis as the connection rule reads it. The rule's branch is
      * the producer's start, a root's or a child's, so a child on a table-bound type, at depth 0 as a
-     * root is, pins as a child.
+     * root is, pins as a child. A read marked {@code @tenantFanOut} is a scatter rather than a route,
+     * so its pin adds the marker; an unmarked one's shape is as it was.
      */
     private static final Map<String, String> ARM_SHAPES = Map.of(
         "GRAPHITRON_OCCURRENCE_CONNECTION", """
@@ -130,7 +131,12 @@ final class Pins {
                                                          WHERE t.graph_name = k.graph_name) THEN 'TENANT'
                                            WHEN EXISTS (SELECT 1 FROM graphitron_accept_vouched_for av
                                                          WHERE av.graph_name = k.graph_name) THEN 'ACCEPT'
-                                           ELSE '-' END)
+                                           ELSE '-' END,
+                                      CASE WHEN EXISTS (SELECT 1 FROM graphitron_directive_application fo
+                                                         WHERE fo.graph_name = k.graph_name
+                                                           AND fo.coordinate = k.element_coordinate
+                                                           AND fo.directive_name = 'tenantFanOut')
+                                           THEN 'FANOUT' END)
               FROM graphitron_occurrence k
               LEFT JOIN graphitron_occurrence_producer p
                 ON p.graph_name = k.graph_name AND p.coordinate = k.coordinate
