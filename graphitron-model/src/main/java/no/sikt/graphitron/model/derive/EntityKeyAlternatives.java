@@ -2,11 +2,13 @@ package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
+import org.jooq.Field;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_REACH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_KEY_FIELD_BINDING;
 import static org.jooq.impl.DSL.noCondition;
@@ -22,7 +24,8 @@ import static org.jooq.impl.DSL.noCondition;
  * {@code graphitron_key_field_binding_rule}, each relation whole per graph and merged before the next
  * rule reads it, then its {@code graphitron_entity_key} rows from {@code graphitron_entity_key_rule},
  * which reads those bindings, and its {@code graphitron_accept_key} rows from
- * {@code graphitron_accept_key_rule}, which reads the entity keys, the same way, then writes its codes' rows through
+ * {@code graphitron_accept_key_rule}, which reads the entity keys, the same way, then
+ * {@code graphitron_accept_reach}, the types each accepting type reaches, a depth at a time, then writes its codes' rows through
  * {@link EntryDefects#derive} from {@code graphitron_entity_key_entry_defect_rule}, which reads the
  * bindings' absence, as its last statement, staged so the stage prunes its defects a reading no
  * longer finds.
@@ -50,7 +53,52 @@ public final class EntityKeyAlternatives {
             List.of(a.GRAPH_NAME, a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN, a.TYPE_NAME,
                 a.DIRECTIVE_NAME, a.ORDINAL), noCondition(),
             "graphitron", "entity-key-alternatives", "graphitron_accept_key_rule", graphName);
+        reach(dsl, graphName);
         EntryDefects.derive(dsl, graphName, EntryDefects.ENTITY_KEYS, EntryDefects.ENTITY_KEY_ACCEPTS,
             EntryDefects.ENTITY_KEY_VOUCHED_FOR);
+    }
+
+    /** The stage's folder, which holds its rule files. */
+    private static final String STAGE = "entity-key-alternatives";
+
+    /** Far more depths than any schema is deep; reaching it means the step stopped converging. */
+    private static final int DEPTH_LIMIT = 1000;
+
+    /**
+     * Fills {@code graphitron_accept_reach}, the types each accepting type reaches through the fields
+     * and members below it, a depth at a time: the start rule states the accepting types at depth 0,
+     * and the step rule what the types at the depth above reach, less what is already held at that
+     * depth or nearer, until a step states nothing. Each depth is staged, pruned and merged before the
+     * next step reads it, the depth being each prune's slice, so a step reads this reading's rows
+     * alone; the depth no step reaches is pruned with every depth past it.
+     */
+    private static void reach(DSLContext dsl, String graph) {
+        reachDepth(dsl, "graphitron_accept_reach_start_rule", graph, 0);
+        for (int depth = 1;
+             reachDepth(dsl, "graphitron_accept_reach_step_rule", graph, depth, depth - 1, depth) > 0;
+             depth++) {
+            if (depth == DEPTH_LIMIT) {
+                throw new IllegalStateException("graphitron_accept_reach did not converge for " + graph
+                    + " in " + DEPTH_LIMIT + " depths");
+            }
+        }
+    }
+
+    /**
+     * Stages {@code rule}'s types at {@code depth}, prunes that depth's rows the stage lacks, or every
+     * row from that depth on where the stage is empty, and merges the stage in; {@code depths} bind
+     * {@code ?2} and on. Answers the rows staged.
+     */
+    private static int reachDepth(DSLContext dsl, String rule, String graph, int depth, Object... depths) {
+        var r = GRAPHITRON_ACCEPT_REACH;
+        List<Field<?>> key = List.of(r.GRAPH_NAME, r.ACCEPT_TYPE, r.TYPE_NAME);
+        List<Field<?>> columns = List.of(r.GRAPH_NAME, r.ACCEPT_TYPE, r.TYPE_NAME, r.DEPTH);
+        var parameters = new Object[1 + depths.length];
+        parameters[0] = graph;
+        System.arraycopy(depths, 0, parameters, 1, depths.length);
+        int staged = RuleText.fill(dsl, r, key, columns, "graphitron", STAGE, rule, parameters);
+        RuleText.prune(dsl, r, key, staged == 0 ? r.DEPTH.ge(depth) : r.DEPTH.eq(depth), graph);
+        RuleText.merge(dsl, r, key, key, columns, graph);
+        return staged;
     }
 }

@@ -11560,6 +11560,27 @@ COMMENT ON COLUMN graphitron_accept_vouched_for.position IS 'the vouched-for fie
 COMMENT ON COLUMN graphitron_accept_vouched_for.type_name IS 'the accepting type';
 COMMENT ON COLUMN graphitron_accept_vouched_for.field_name IS 'the field the vouched-for field names; unique per application, a field named twice being refused';
 
+CREATE TABLE graphitron_accept_reach (
+  graph_name  VARCHAR   NOT NULL,
+  accept_type VARCHAR   NOT NULL,
+  type_name   VARCHAR   NOT NULL,
+  depth       INT       NOT NULL,
+  PRIMARY KEY (graph_name, accept_type, type_name),
+  -- The accepting type and the type reached, so either going takes the row with it; the stage's
+  -- prune removes one a reading no longer reaches.
+  FOREIGN KEY (graph_name, accept_type)
+    REFERENCES graphql_type_element (graph_name, type_name) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, type_name)
+    REFERENCES graphitron_type (graph_name, type_name) ON DELETE CASCADE,
+  CHECK (depth >= 0),
+  CHECK ((depth = 0) = (accept_type = type_name))
+);
+COMMENT ON TABLE graphitron_accept_reach IS 'A type an accepting type reaches through the fields and members below it, stopping at a connection: one row per accepting type and type reached, the accepting type itself among them. For example a VgsResultat carrying @accept whose field fag returns Fag, an interface with the member Programfag, reaches VgsResultat at depth 0, Fag at depth 1 and Programfag at depth 2; a field @asConnection expands, or one returning a connection type, hands nothing on.';
+COMMENT ON COLUMN graphitron_accept_reach.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_accept_reach.accept_type IS 'the type carrying @accept the reach starts from';
+COMMENT ON COLUMN graphitron_accept_reach.type_name IS 'the object, interface or union type reached: one a field of a reached type returns, unless the field is one @asConnection expands or the type a connection type, or a member of a reached interface or union; completing the key';
+COMMENT ON COLUMN graphitron_accept_reach.depth IS 'the fewest steps the type is from the accepting type, 0 for the accepting type itself: the stage states the reach a depth at a time. Not part of the key, a type being reached once from each accepting type';
+
 -- The defects of what an input object is built into and how its fields fill it, read off the built
 -- classes and member bindings occurrence-builds writes, by that stage: a rule of its own, as the
 -- outbox's and the entity keys' are.
@@ -14843,6 +14864,7 @@ INSERT INTO meta_stage_write VALUES
   ('entity-key-alternatives', 'graphitron_key_field_binding'),
   ('entity-key-alternatives', 'graphitron_entity_key'),
   ('entity-key-alternatives', 'graphitron_accept_key'),
+  ('entity-key-alternatives', 'graphitron_accept_reach'),
   ('nodes-served-by-id', 'graphitron_node_served_by_id'),
   ('outbox', 'graphitron_entry_defect'),
   ('outbox', 'graphitron_defect'),
@@ -15710,6 +15732,9 @@ INSERT INTO meta_grain VALUES
   ('accept-key',
    'one @accept and the authored key its vouchers decode to, in one graph',
    'graph_name, source_name, source_line, source_column', 'sdl'),
+  ('accept-reach',
+   'one type one accepting type reaches through the fields and members below it, in one graph',
+   'graph_name, accept_type, type_name', 'sdl'),
   ('synthesized-node-type-id',
    'one node type whose wire type id the emitted schema publishes, in one graph',
    'graph_name, type_name', 'sdl'),
@@ -18295,6 +18320,10 @@ INSERT INTO meta_relation VALUES
    'One federation key applied to a table-bound object type, authored or minted, with whether this subgraph resolves the entity by it and whether it binds in full.',
    'For example @key(fields: "filmId languageName", resolvable: false) on a film type whose languageName reads language''s column through a @reference path draws a row neither resolvable nor binding in full.',
    'Two facts every reader of a type''s keys asks, stated once: whether this subgraph resolves the entity by the key, resolved from what the author wrote or what the minting rule states, and whether every field it selects binds at the type''s table. The KEY_FIELD_NOT_A_COLUMN refusal, the entity dispatch''s query and the accept key rule each spelled both before, the first two never asking about resolvability together. Every key rather than the keys that bind, since the refusal reads the resolved flag of exactly the keys that do not; a key that does not bind in full is no alternative of the dispatch, and a resolvable one is refused. Keyed by the key''s directive application and cascading from it and from the type''s table binding; written by the entity key stage after graphitron_key_field_binding, which it reads, staged whole per graph, so a key the corpus no longer has is pruned.'),
+  ('graphitron_accept_reach', 'accept-reach', 'graphitron',
+   'A type an accepting type reaches through the fields and members below it, stopping at a connection: one row per accepting type and type reached, the accepting type itself among them.',
+   'For example a VgsResultat carrying @accept whose field fag returns Fag, an interface with the member Programfag, reaches VgsResultat at depth 0, Fag at depth 1 and Programfag at depth 2; a field @asConnection expands, or one returning a connection type, hands nothing on.',
+   'A closure the vouched-for defect rule spelled as a recursive common table expression with a path guarding cycles, to ask whether a connection lies below an accepting type at any depth. A closure is stepped a depth at a time, as the stepped relations are, and a type already reached at the depth above or nearer is not reached again, which ends a cycle as the path did. Written by entity-key-alternatives, a depth at a time from the accepting types at depth 0, each step reading the depth above alone, before the defects that read it.'),
   ('graphitron_accept_key', 'accept-key', 'graphitron',
    'The authored federation key one @accept''s vouchers decode to.',
    'For example voucher: String! @accept(scope: "results", vouchesFor: "ownerId") on a VgsResultat whose one authored key is @key(fields: "id") gives one row naming that key.',

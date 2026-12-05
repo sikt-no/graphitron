@@ -1,27 +1,4 @@
-WITH RECURSIVE accept_reach (graph_name, accept_type, type_name, path) AS (
-  SELECT DISTINCT d.graph_name, i.type_name, i.type_name, '/' || i.type_name || '/'
-    FROM graphql_directive_application d
-    JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-   WHERE d.graph_name = ?1 AND (d.directive_name = 'accept')
-  UNION ALL
-  SELECT r.graph_name, r.accept_type, e.target_type_name, r.path || e.target_type_name || '/'
-    FROM accept_reach r
-    JOIN (SELECT DISTINCT ft.graph_name, ft.type_name, ft.target_type_name
-            FROM graphitron_field_target ft
-            JOIN graphitron_type t
-              ON t.graph_name = ft.graph_name AND t.type_name = ft.target_type_name
-             AND t.kind IN ('OBJECT', 'INTERFACE', 'UNION')
-           WHERE ft.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_connection_carrier cc
-                              WHERE cc.graph_name = ft.graph_name AND cc.type_name = ft.type_name
-                                AND cc.field_name = ft.field_name)
-             AND NOT EXISTS (SELECT 1 FROM graphitron_connection c
-                              WHERE c.graph_name = ft.graph_name AND c.type_name = ft.target_type_name)
-          UNION
-          SELECT m.graph_name, m.container_name, m.member_type_name
-            FROM graphitron_type_member m WHERE m.graph_name = ?1) e
-      ON e.graph_name = r.graph_name AND e.type_name = r.type_name
-   WHERE r.graph_name = ?1 AND (POSITION('/' || e.target_type_name || '/' IN r.path) = 0)
-),
+WITH
 -- What each @accept vouches for, one row per vouched-for field: its name and the Java type of the
 -- column it reads at its type's table, null where it reads none (refused on its own above).
 accept_shape (graph_name, source_name, source_line, source_column, type_name, field_name, binding_type) AS (
@@ -98,7 +75,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_ACC
   JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
  WHERE d.graph_name = ?1 AND (d.directive_name = 'accept'
    -- A connection is a field @asConnection expands or one returning a connection type.
-   AND EXISTS (SELECT 1 FROM accept_reach r
+   AND EXISTS (SELECT 1 FROM graphitron_accept_reach r
                  JOIN graphitron_field_target ft ON ft.graph_name = r.graph_name AND ft.type_name = r.type_name
                 WHERE r.graph_name = d.graph_name AND r.accept_type = i.type_name
                   AND (EXISTS (SELECT 1 FROM graphitron_connection_carrier cc
