@@ -435,6 +435,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_tenant_column", Arm.DERIVED);
         registrations.put("graphitron_assert_type", Arm.DERIVED);
         registrations.put("graphitron_assert_type_node", Arm.DERIVED);
+        registrations.put("graphitron_assert_type_condition", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_empty", Arm.DERIVED);
         registrations.put("graphitron_occurrence_connection", Arm.DERIVED);
         registrations.put("graphitron_occurrence_connection_part", Arm.DERIVED);

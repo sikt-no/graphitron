@@ -7172,6 +7172,43 @@ COMMENT ON COLUMN graphitron_assert_type.coordinate IS 'the argument or input fi
 COMMENT ON COLUMN graphitron_assert_type.ordinal IS 'which of the element''s @assertType applications this is, numbered from zero in the order graphql_directive_application numbers them; the directive repeats, and every one must hold';
 COMMENT ON COLUMN graphitron_assert_type.component IS 'the component argument as written, the name of one component of the value whose type the condition judges. Whether the element''s scalar has such a component is the ASSERT_TYPE_COMPONENT_UNKNOWN rule''s question, not this column''s, so a misspelt one is a row and a defect rather than an absence';
 
+CREATE TABLE graphitron_assert_type_condition (
+  graph_name    VARCHAR   NOT NULL,
+  source_name   VARCHAR   NOT NULL,
+  source_line   INT       NOT NULL,
+  source_column INT       NOT NULL,
+  field_name    VARCHAR   NOT NULL,
+  field_line    INT       NOT NULL,
+  field_column  INT       NOT NULL,
+  field_kind    VARCHAR   NOT NULL,
+  field_text    VARCHAR,
+  operator      VARCHAR   GENERATED ALWAYS AS (CASE field_name WHEN 'is' THEN 'IS'
+                            WHEN 'implements' THEN 'IMPLEMENTS' WHEN 'anyOf' THEN 'ANY_OF'
+                            WHEN 'allOf' THEN 'ALL_OF' ELSE 'NOT' END) NOT NULL,
+  type_name     VARCHAR   GENERATED ALWAYS AS
+                  (CASE WHEN field_name IN ('is', 'implements') THEN field_text END),
+  PRIMARY KEY (graph_name, source_name, source_line, source_column),
+  -- The literal and the value of the field it sets, so an edit that takes either takes the row; the
+  -- stage's prune removes one a reading no longer finds a condition.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_value_entry (graph_name, source_name, source_line, source_column) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, source_name, field_line, field_column)
+    REFERENCES graphql_ast_value_entry (graph_name, source_name, source_line, source_column) ON DELETE CASCADE,
+  CHECK (field_name IN ('is', 'implements', 'anyOf', 'allOf', 'not'))
+);
+COMMENT ON TABLE graphitron_assert_type_condition IS 'One condition written under an @assertType''s type: argument, an object literal setting exactly one of TypeCondition''s fields, with that field''s value: one row per such literal. For example type: {anyOf: [{is: "Sak"}, {not: {implements: "Node"}}]} holds four conditions, the outer literal setting anyOf to a list, {is: "Sak"} setting is, {not: ...} setting not to an object and {implements: "Node"} setting implements.';
+COMMENT ON COLUMN graphitron_assert_type_condition.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_assert_type_condition.source_name IS 'the file the literal is written in; with the line and column, the literal''s value entry and the key';
+COMMENT ON COLUMN graphitron_assert_type_condition.source_line IS 'the line of the object literal, 1-based';
+COMMENT ON COLUMN graphitron_assert_type_condition.source_column IS 'its column, 1-based';
+COMMENT ON COLUMN graphitron_assert_type_condition.field_name IS 'the one TypeCondition field the literal sets, as written: is, implements, anyOf, allOf or not. A literal setting none or two is no condition and has no row';
+COMMENT ON COLUMN graphitron_assert_type_condition.field_line IS 'the line of that field''s value, the value entry a step down the tree starts from';
+COMMENT ON COLUMN graphitron_assert_type_condition.field_column IS 'its column';
+COMMENT ON COLUMN graphitron_assert_type_condition.field_kind IS 'the kind of that field''s value as the value entry gives it: OBJECT for a nested condition, LIST under anyOf or allOf, a string for an atom';
+COMMENT ON COLUMN graphitron_assert_type_condition.field_text IS 'that value''s written text, NULL on an object, a list or a null, as the value entry gives it';
+COMMENT ON COLUMN graphitron_assert_type_condition.operator IS 'the field set in the tree''s vocabulary, generated from the field name: IS, IMPLEMENTS, ANY_OF, ALL_OF or NOT, the operator a node of the tree carries';
+COMMENT ON COLUMN graphitron_assert_type_condition.type_name IS 'the type an atom names, generated: the written text under is or implements, NULL on a combinator and on {is: null}';
+
 CREATE TABLE graphitron_assert_type_node (
   graph_name    VARCHAR   NOT NULL,
   coordinate    VARCHAR   NOT NULL,
@@ -7183,26 +7220,33 @@ CREATE TABLE graphitron_assert_type_node (
   source_name   VARCHAR   NOT NULL,
   source_line   INT       NOT NULL,
   source_column INT       NOT NULL,
+  depth         INT       NOT NULL,
   PRIMARY KEY (graph_name, coordinate, ordinal, node_path),
   FOREIGN KEY (graph_name, coordinate, ordinal)
     REFERENCES graphitron_assert_type (graph_name, coordinate, ordinal) ON DELETE CASCADE,
+  -- The condition the node is, so a literal that stops being one takes its node with it.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphitron_assert_type_condition (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE,
   CHECK (operator IN ('IS', 'IMPLEMENTS', 'ANY_OF', 'ALL_OF', 'NOT')),
   -- Only an atom names a type; a combinator holds conditions, its children.
   CHECK (operator IN ('IS', 'IMPLEMENTS') OR type_name IS NULL),
   -- The root is the condition the type: argument holds, and every other node sits under one.
-  CHECK ((parent_path IS NULL) = (node_path = '0'))
+  CHECK ((parent_path IS NULL) = (node_path = '0')),
+  CHECK ((depth = 0) = (node_path = '0'))
 );
 COMMENT ON TABLE graphitron_assert_type_node IS 'One condition node of an @assertType''s requirement, with its operator and, for an atom, the type it names: one row per requirement and node. For example type: {anyOf: [{is: "Sak"}, {not: {implements: "Node"}}]} gives 0 ANY_OF, 0.anyOf.0 IS Sak, 0.anyOf.1 NOT and 0.anyOf.1.not IMPLEMENTS Node.';
 COMMENT ON COLUMN graphitron_assert_type_node.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_assert_type_node.coordinate IS 'the element the requirement is written on; with the ordinal, the requirement';
 COMMENT ON COLUMN graphitron_assert_type_node.ordinal IS 'which of the element''s @assertType applications the node belongs to';
 COMMENT ON COLUMN graphitron_assert_type_node.node_path IS 'the node''s place in its tree, by names: 0 for the root, then for each step down the TypeCondition field taken and, under anyOf or allOf, the element''s index, as in 0.anyOf.1.not. Keyed by name rather than by where the node was written, so the key holds across an edit that moves the text';
-COMMENT ON COLUMN graphitron_assert_type_node.parent_path IS 'the node_path of the combinator this node sits under, NULL exactly at the root. No foreign key back into this relation: the stage writes a tree in one statement, and the path itself already says which row is the parent';
+COMMENT ON COLUMN graphitron_assert_type_node.parent_path IS 'the node_path of the combinator this node sits under, NULL exactly at the root. No foreign key back into this relation: the path itself already says which row is the parent';
 COMMENT ON COLUMN graphitron_assert_type_node.operator IS 'which TypeCondition field the node sets: IS and IMPLEMENTS are atoms naming a type, ANY_OF, ALL_OF and NOT combine the nodes beneath. A condition setting no field or two is no node: graphql-java refuses such a @oneOf literal, which is the defect';
 COMMENT ON COLUMN graphitron_assert_type_node.type_name IS 'the type an atom names, as written; NULL on a combinator and on an atom written {is: null}, which names nothing and is refused as naming no type';
 COMMENT ON COLUMN graphitron_assert_type_node.source_name IS 'the file the node''s condition was written in, where a defect about it points; carried, not keyed';
 COMMENT ON COLUMN graphitron_assert_type_node.source_line IS 'the line of the condition''s object literal, 1-based';
 COMMENT ON COLUMN graphitron_assert_type_node.source_column IS 'its column, 1-based';
+COMMENT ON COLUMN graphitron_assert_type_node.depth IS 'how many steps below the root the node is, 0 for the root: the stage states the tree a depth at a time. Not part of the key, the path already naming the node';
 
 CREATE TABLE graphitron_occurrence_input_type (
   graph_name VARCHAR   NOT NULL,
@@ -14444,6 +14488,7 @@ INSERT INTO meta_stage_write VALUES
   ('stale-modules', 'graphitron_module_defect'),
   ('stale-modules', 'graphitron_defect'),
   ('assert-types', 'graphitron_assert_type'),
+  ('assert-types', 'graphitron_assert_type_condition'),
   ('assert-types', 'graphitron_assert_type_node'),
   ('assert-types', 'graphitron_entry_defect'),
   ('assert-types', 'graphitron_defect'),
@@ -15453,6 +15498,9 @@ INSERT INTO meta_grain VALUES
   ('assert-type-node',
    'one condition node of one @assertType''s requirement, named by its path from the root, in one graph',
    'graph_name, coordinate, ordinal, node_path', 'sdl'),
+  ('assert-type-condition',
+   'one object literal under one @assertType''s type: argument that sets exactly one TypeCondition field, in one graph',
+   'graph_name, source_name, source_line, source_column', 'sdl'),
   ('occurrence-taken',
    'one binder that takes one argument or input-field occurrence, in one graph',
    'graph_name, coordinate, taken_by', 'sdl'),
@@ -16835,10 +16883,14 @@ INSERT INTO meta_relation VALUES
    'One @assertType written on an argument or input field, with the component of the value it is about: one row per element and application.',
    'For example mottakersti: Path! @assertType(component: "endType", type: {is: "Soker"}) on an input field gives the row (OpprettUtsendingInput.mottakersti, 0, endType).',
    'A requirement is a statement about the argument, not about the scalar, so it is keyed on the declaration it is written on and holds for every occurrence of it; what the emitter renders as a check, and what the defects judge, read one row rather than the transcription. Keyed by the coordinate and the repeat rather than by where it was written, so an edit above it in the file changes no row.'),
+  ('graphitron_assert_type_condition', 'assert-type-condition', 'graphitron',
+   'One condition written under an @assertType''s type: argument, an object literal setting exactly one of TypeCondition''s fields, with that field''s value: one row per such literal.',
+   'For example type: {anyOf: [{is: "Sak"}, {not: {implements: "Node"}}]} holds four conditions, the outer literal setting anyOf to a list, {is: "Sak"} setting is, {not: ...} setting not to an object and {implements: "Node"} setting implements.',
+   'Which literal is a condition, and the field it sets, is read by both rules that write graphitron_assert_type_node: the start rule for each root and the step rule for the combinator it steps from and each condition beneath it. The node rule spelled it as a common table expression the rule files no longer hold, and two readers spelling it again would be two copies of one test. Written by assert-types from the value tree alone, before the nodes.'),
   ('graphitron_assert_type_node', 'assert-type-node', 'graphitron',
    'One condition node of an @assertType''s requirement, with its operator and, for an atom, the type it names: one row per requirement and node.',
    'For example type: {anyOf: [{is: "Sak"}, {not: {implements: "Node"}}]} gives 0 ANY_OF, 0.anyOf.0 IS Sak, 0.anyOf.1 NOT and 0.anyOf.1.not IMPLEMENTS Node.',
-   'The written TypeCondition is a @oneOf tree of atoms and combinators, and the transcription already holds it as values; decoded once into nodes named by their path, the emitter renders the predicate and the defects judge each atom without walking the value tree again. A new atom is a new operator here. Where the condition was written rides along, not keyed, so a defect about an atom points at it.'),
+   'The written TypeCondition is a @oneOf tree of atoms and combinators, and the transcription already holds it as values; decoded once into nodes named by their path, the emitter renders the predicate and the defects judge each atom without walking the value tree again. A new atom is a new operator here. Where the condition was written rides along, not keyed, so a defect about an atom points at it. Written by assert-types a depth at a time, as a closure is stepped: the roots at depth 0 and each step the conditions beneath the combinators at the depth above, each depth reading graphitron_assert_type_condition.'),
   ('graphitron_field_tenant_fan_out', 'field-tenant-fan-out', 'graphitron',
    'A field routed by its parent row''s tenant: one row per field and target type whose first key fans out by tenant, with the parent''s column naming it.',
    'For example under film_id FilmEndorsement.film fans out by film_endorsement.endorsed_film, and FilmBookmark.film by film_bookmark.bookmarked_film.',
