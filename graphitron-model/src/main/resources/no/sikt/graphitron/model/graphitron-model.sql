@@ -11387,6 +11387,26 @@ COMMENT ON COLUMN graphitron_occurrence_projection.graph_name IS 'the owning gra
 COMMENT ON COLUMN graphitron_occurrence_projection.coordinate IS 'the field occurrence, with the graph the whole key and a reference into graphitron_occurrence: an occurrence is read in one projection at most, the one its chain starts in, through nesting fields alone';
 COMMENT ON COLUMN graphitron_occurrence_projection.type_name IS 'the table-bound type whose projection reads it: the type declaring the top-level field its chain starts at. Stands beside graphitron_occurrence_nesting, which holds the nesting fields alone, and graphitron_occurrence_reader, which says how an occurrence reads and not in whose projection';
 
+-- Each inline call in a table-bound type's projection, read by the occurrence-bindings stage's session
+-- closure, whose seeds and steps both close over a projection's inline calls.
+CREATE TABLE graphitron_occurrence_inline_call (
+  graph_name       VARCHAR   NOT NULL,
+  coordinate       VARCHAR   NOT NULL,
+  callee_type_name VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  -- The occurrence as read in its projection, which says whose projection makes the call.
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_projection (graph_name, coordinate) ON DELETE CASCADE,
+  -- The type called into, by its table binding: a type that stops being bound is called inline by
+  -- nothing.
+  FOREIGN KEY (graph_name, callee_type_name)
+    REFERENCES graphitron_tabletype (graph_name, type_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_inline_call IS 'A field occurrence read in a table-bound type''s projection that reads a row nested in it from a table-bound object type, other than a nesting field: one row per such inline call. For example Film.actors is read in Film''s projection and calls into Actor.';
+COMMENT ON COLUMN graphitron_occurrence_inline_call.graph_name IS 'the owning graph''s partition, carried from the projection row';
+COMMENT ON COLUMN graphitron_occurrence_inline_call.coordinate IS 'the field occurrence making the call; with the graph the whole key and a reference into graphitron_occurrence_projection, whose type is the one whose projection makes it';
+COMMENT ON COLUMN graphitron_occurrence_inline_call.callee_type_name IS 'the table-bound object type the call reads a row of, the field''s target as graphitron_field_target states it';
+
 CREATE TABLE graphitron_tabletype_session (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
@@ -14845,6 +14865,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_field_cross_column'),
   ('occurrence-bindings', 'graphitron_interface_shared_field'),
   ('occurrence-bindings', 'graphitron_occurrence_projection'),
+  ('occurrence-bindings', 'graphitron_occurrence_inline_call'),
   ('occurrence-bindings', 'graphitron_tabletype_session'),
   ('occurrence-producers', 'graphitron_occurrence_call'),
   ('occurrence-producers', 'graphitron_entry_defect'),
@@ -17331,6 +17352,10 @@ INSERT INTO meta_relation VALUES
    'A field occurrence read in a table-bound type''s projection, and the type: one row per such occurrence.',
    'For example Film.title is read in Film''s projection, and so is Film.details.length, details being a nesting field read off the film row, while Film.actors.name is read in Actor''s.',
    'Which projection reads an occurrence, stated once per occurrence: the session projection rule reads the inline calls of each type off it in one plain join per pass, rather than climbing the nesting chain again. It stands beside graphitron_occurrence_nesting, which holds the nesting fields alone, and graphitron_occurrence_reader, which says how an occurrence reads and not in whose projection. Written by occurrence-bindings a depth at a time once the nesting fields are, each depth reading the one above.'),
+  ('graphitron_occurrence_inline_call', 'occurrence-projection', 'graphitron',
+   'A field occurrence read in a table-bound type''s projection that reads a row nested in it from a table-bound object type, other than a nesting field: one row per such inline call.',
+   'For example Film.actors is read in Film''s projection and calls into Actor.',
+   'Stated once because two rules build on it, the seeds and the steps of the session closure graphitron_tabletype_session holds, which each spelled it in a common table expression the rule files no longer hold. A derived fact the readers build on is stored at the earliest stage holding its inputs: the projection rows are occurrence-bindings'' own, so it writes these right after them and ahead of the closure. Carries the call''s target and nothing else; whose projection makes the call is read off graphitron_occurrence_projection.'),
   ('graphitron_tabletype_session', 'session-projection-type', 'graphitron',
    'One table-bound type whose projection reads the executing connection''s session: one row per such type.',
    'For example SessionStore, whose customersOfPrincipal list is filtered by a @condition binding $session.principal.',

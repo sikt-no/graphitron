@@ -21,9 +21,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE_SESSION;
  * past it.
  *
  * <p>A step of {@link OccurrenceBindings}, run once {@link OccurrenceConditions}, whose conditions and
- * fills seed it, and {@link OccurrenceProjections}, whose occurrences carry each type's inline calls,
- * are staged, so it reads this reading's rows alone; the readers it reads are the
- * occurrence-depths stage's.
+ * fills seed it, and {@link OccurrenceInlineCalls}, each type's inline calls, are staged, so it reads
+ * this reading's rows alone.
  */
 public final class ProjectionSessions {
 

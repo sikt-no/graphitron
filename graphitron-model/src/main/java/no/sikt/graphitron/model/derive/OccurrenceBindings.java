@@ -65,9 +65,10 @@ public final class OccurrenceBindings {
         // The participant fields a discriminated read scopes each participant by.
         ParticipantFields.derive(dsl, graph);
         // Which projection reads each field occurrence, once the nesting fields hold this reading's
-        // rows alone; then the types whose projection reads the session, closing over the inline calls
-        // of each projection and seeded by the conditions.
+        // rows alone; then the inline calls of each projection; then the types whose projection reads
+        // the session, closing over those calls and seeded by the conditions.
         OccurrenceProjections.derive(dsl, graph);
+        OccurrenceInlineCalls.derive(dsl, graph);
         ProjectionSessions.derive(dsl, graph);
         // When each nesting occurrence is absent, off the columns and the nesting fields above.
         OccurrenceAbsences.derive(dsl, graph);
