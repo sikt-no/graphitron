@@ -11688,6 +11688,41 @@ COMMENT ON COLUMN graphitron_occurrence_condition_reach.slot_coordinate IS 'the 
 COMMENT ON COLUMN graphitron_occurrence_condition_reach.coordinate IS 'the input object occurrence reached, not a list, every occurrence between it and the element being one too; completing the key';
 COMMENT ON COLUMN graphitron_occurrence_condition_reach.depth IS 'how many levels below the element the occurrence is, 0 for the element itself: the stage states the reach a depth at a time. Not part of the key, an occurrence being reached from an element along one chain';
 
+CREATE TABLE graphitron_occurrence_condition_open_parameter (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  call       VARCHAR   NOT NULL,
+  position   INT       NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, call, position),
+  -- The call whose pinned method declares the parameter, so a call that goes or pins another method
+  -- takes the row with it; the stage's prune removes one a reading no longer leaves open.
+  FOREIGN KEY (graph_name, coordinate, call)
+    REFERENCES graphitron_occurrence_call_method (graph_name, coordinate, call) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_condition_open_parameter IS 'A parameter of the method a @condition call pinned that the named rungs leave to pairing by type: one row per call and parameter position that is named, takes no table, and that no argMapping pair, contextArguments key or element of its name the call sees takes. For example a condition method byLength(Film film, Integer minutes) on a field whose only argument is length leaves minutes open, the film parameter taking the table and no element being named minutes.';
+COMMENT ON COLUMN graphitron_occurrence_condition_open_parameter.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_condition_open_parameter.coordinate IS 'the occurrence making the condition call, at its nested coordinate';
+COMMENT ON COLUMN graphitron_occurrence_condition_open_parameter.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call_method spells it; the pinned method declares the parameter';
+COMMENT ON COLUMN graphitron_occurrence_condition_open_parameter.position IS 'the parameter''s position in the pinned method, completing the key; its name and declared type are the method parameter''s own, read through the pinned method';
+
+CREATE TABLE graphitron_occurrence_condition_open_slot (
+  graph_name      VARCHAR   NOT NULL,
+  coordinate      VARCHAR   NOT NULL,
+  call            VARCHAR   NOT NULL,
+  slot_coordinate VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, call, slot_coordinate),
+  -- The call it is open for and the element it is, so either going takes the row with it; the
+  -- stage's prune removes one a reading no longer leaves open.
+  FOREIGN KEY (graph_name, coordinate, call)
+    REFERENCES graphitron_occurrence_call_method (graph_name, coordinate, call) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, coordinate, slot_coordinate)
+    REFERENCES graphitron_occurrence_condition_slot (graph_name, coordinate, slot_coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_condition_open_slot IS 'An element a @condition call sees that the named rungs leave to pairing by type: one row per call and element that has an input type, that no parameter of the pinned method other than a table one is named for, and that no argMapping pair of the call lands on or inside. For example a condition method byLength(Film film, Integer minutes) on a field whose only argument is length leaves the length argument open, no parameter being named length.';
+COMMENT ON COLUMN graphitron_occurrence_condition_open_slot.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_condition_open_slot.coordinate IS 'the occurrence making the condition call, at its nested coordinate';
+COMMENT ON COLUMN graphitron_occurrence_condition_open_slot.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call_method spells it; whether an element is open depends on the method the call pinned';
+COMMENT ON COLUMN graphitron_occurrence_condition_open_slot.slot_coordinate IS 'the element left open, an argument or input field graphitron_occurrence_condition_slot says the call sees; completing the key';
 CREATE TABLE graphitron_occurrence_read_scope (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -14416,6 +14451,8 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_condition'),
   ('occurrence-bindings', 'graphitron_occurrence_condition_slot'),
   ('occurrence-bindings', 'graphitron_occurrence_condition_reach'),
+  ('occurrence-bindings', 'graphitron_occurrence_condition_open_parameter'),
+  ('occurrence-bindings', 'graphitron_occurrence_condition_open_slot'),
   ('occurrence-bindings', 'graphitron_occurrence_condition_signature'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter'),
@@ -15513,6 +15550,12 @@ INSERT INTO meta_grain VALUES
   ('occurrence-condition-reach',
    'one input object occurrence one element a @condition call sees reaches without passing a list, in one graph',
    'graph_name, slot_coordinate, coordinate', 'sdl'),
+  ('occurrence-condition-open-parameter',
+   'one parameter position of the method one @condition call pinned that is left to pairing by type, in one graph',
+   'graph_name, coordinate, call, position', 'sdl'),
+  ('occurrence-condition-open-slot',
+   'one element one @condition call sees that is left to pairing by type, in one graph',
+   'graph_name, coordinate, call, slot_coordinate', 'sdl'),
   ('graph-occurrence-call-parameter',
    'one parameter position of one call one occurrence makes, in one graph',
    'graph_name, coordinate, call, position', 'sdl'),
@@ -16574,6 +16617,14 @@ INSERT INTO meta_relation VALUES
    'An input object occurrence an element a @condition call sees reaches without passing a list: one row per such element and input object occurrence, the element itself where it is one.',
    'For example where a condition sees Query.films(filter:), a FilmFilter whose field period is a Period input object, Query.films(filter:) reaches itself and Query.films(filter.period:), and nothing under a list of input objects.',
    'A closure the condition parameter rule spelled as a recursive common table expression, which its by-type steps read to ask whether a field inside an element, at any depth, has a parameter''s type. A closure is stepped a depth at a time, as the stepped relations are: written by occurrence-bindings after graphitron_occurrence_condition_slot, which seeds it at depth 0, each step reading the depth above alone, and before the fills that read it.'),
+  ('graphitron_occurrence_condition_open_parameter', 'occurrence-condition-open-parameter', 'graphitron',
+   'A parameter of the method a @condition call pinned that the named rungs leave to pairing by type: one row per call and parameter position that is named, takes no table, and that no argMapping pair, contextArguments key or element of its name the call sees takes.',
+   'For example a condition method byLength(Film film, Integer minutes) on a field whose only argument is length leaves minutes open, the film parameter taking the table and no element being named minutes.',
+   'The parameters the by-type steps of the condition parameter rule pair, which three steps read, by one, by type and by field, and which the rule spelled in a common table expression the rule files no longer hold. Written by occurrence-bindings once the condition calls have pinned their methods and before any fill: it reads no fill, being what the inputs leave to the by-type steps, and the fill statements prune by it, the named rungs every condition fill whose parameter is not here and the by-type steps those whose parameter is. The pin reads only service candidates'' fills, so a row needs no method beside the call.'),
+  ('graphitron_occurrence_condition_open_slot', 'occurrence-condition-open-slot', 'graphitron',
+   'An element a @condition call sees that the named rungs leave to pairing by type: one row per call and element that has an input type, that no parameter of the pinned method other than a table one is named for, and that no argMapping pair of the call lands on or inside.',
+   'For example a condition method byLength(Film film, Integer minutes) on a field whose only argument is length leaves the length argument open, no parameter being named length.',
+   'The elements the by-type steps of the condition parameter rule pair, which three steps read, by one, by type and by field, and which the rule spelled in a common table expression the rule files no longer hold. Not readable off the fills: a pair naming no parameter still lands and closes an element with no fill, and a parameter named for an element whose own pair takes it elsewhere closes it with none. Written by occurrence-bindings beside the open parameters, before any fill; the by-type steps'' statements prune by it, the step by one and by type owning the fills landing on an open element and the step by field those landing inside one.'),
   ('graphitron_occurrence_call_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'What fills one parameter of one call: one row per call and parameter position some fill reaches.',
    'For example Query.filmsByPath''s parameter ids takes Query.filmsByPath(input.ids:), and a DSLContext parameter takes the jOOQ context.',
