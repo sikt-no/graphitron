@@ -18,6 +18,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_FIRST_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TENANT_FAN_OUT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIM_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_KEY_MOVE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
@@ -59,7 +60,9 @@ import static org.jooq.impl.DSL.when;
  * file and position. Two {@code @referenceFor} on one declaration naming one type are also a defect,
  * which the entry-defect rule reads off the entries rather than off this.
  *
- * <p>Beside the claims, the key moves their written elements offer, {@code graphitron_join_path_key_move}:
+ * <p>Beside the claims, their written elements at the positions their steps take,
+ * {@code graphitron_join_path_claim_element}, which the walk's every move reads; and the key moves
+ * those elements offer, {@code graphitron_join_path_key_move}:
  * which way each written foreign key is ridden, judged once for every departure a walk may stand at;
  * and off those and the catalog, the key each output field's path starts with from its declaring type's
  * table, {@code graphitron_field_first_key}.
@@ -71,7 +74,7 @@ public final class PathClaims {
 
     private PathClaims() {}
 
-    /** Stages the graph's claims, then the key moves, first keys and fan-outs under them. */
+    /** Stages the graph's claims, then their elements, the key moves, first keys and fan-outs under them. */
     public static void derive(DSLContext dsl, String graphName, LocalDateTime touchedAt) {
         var a = GRAPHITRON_JOIN_PATH_CLAIM;
         var p = GRAPHITRON_AST_PATH_ENTRY;
@@ -175,6 +178,7 @@ public final class PathClaims {
         RuleText.prune(dsl, a, a.getPrimaryKey().getFields(), noCondition(), graphName);
         RuleText.merge(dsl, a, a.getPrimaryKey().getFields(), a.getPrimaryKey().getFields(), CLAIM_COLUMNS,
             graphName);
+        elements(dsl, graphName);
         keyMoves(dsl, graphName);
         firstKeys(dsl, graphName);
         tenantFanOuts(dsl, graphName);
@@ -209,6 +213,15 @@ public final class PathClaims {
             List.of(t.GRAPH_NAME, t.ELEMENT_COORDINATE, t.TARGET_TYPE, t.CONSTRAINT_SOURCE_NAME,
                 t.CONSTRAINT_SCHEMA, t.CONSTRAINT_TABLE, t.CONSTRAINT_NAME, t.PARENT_COLUMN),
             noCondition(), "graphitron", "path-claims", "graphitron_field_tenant_fan_out_rule", graphName);
+    }
+
+    /** Each claim's written elements at their positions, off {@code graphitron_join_path_claim_element_rule}, staged. */
+    private static void elements(DSLContext dsl, String graphName) {
+        var e = GRAPHITRON_JOIN_PATH_CLAIM_ELEMENT;
+        RuleText.stage(dsl, e, e.getPrimaryKey().getFields(),
+            List.of(e.GRAPH_NAME, e.CLAIM_COORDINATE, e.CLAIM_TARGET_TYPE, e.POSITION, e.PLACE, e.SOURCE_NAME,
+                e.ELEMENT_LINE, e.ELEMENT_COLUMN, e.AS_NAME, e.LAST_ELEMENT, e.SOLE, e.HAS_KEY, e.HAS_TABLE),
+            noCondition(), "graphitron", "path-claims", "graphitron_join_path_claim_element_rule", graphName);
     }
 
     /** The key moves each claim's written elements offer, off {@code graphitron_join_path_key_move_rule}, staged. */

@@ -8003,6 +8003,41 @@ COMMENT ON COLUMN graphitron_join_path_key_move.constraint_table IS 'the table h
 COMMENT ON COLUMN graphitron_join_path_key_move.constraint_name IS 'the key''s SQL name; with the three columns before it, sql_referential_constraint''s key';
 COMMENT ON COLUMN graphitron_join_path_key_move.fk_on_from IS 'TRUE where the move leaves the key''s declaring table for the table it references, FALSE where it arrives at the declaring table from the referenced one';
 
+CREATE TABLE graphitron_join_path_claim_element (
+  graph_name        VARCHAR   NOT NULL,
+  claim_coordinate  VARCHAR   NOT NULL,
+  claim_target_type VARCHAR   NOT NULL,
+  position          INT       NOT NULL,
+  place             INT       NOT NULL,
+  source_name       VARCHAR   NOT NULL,
+  element_line      INT       NOT NULL,
+  element_column    INT       NOT NULL,
+  as_name           VARCHAR,
+  last_element      BOOLEAN   NOT NULL,
+  sole              BOOLEAN   NOT NULL,
+  has_key           BOOLEAN   NOT NULL,
+  has_table         BOOLEAN   NOT NULL,
+  PRIMARY KEY (graph_name, claim_coordinate, claim_target_type, position),
+  FOREIGN KEY (graph_name, claim_coordinate, claim_target_type)
+    REFERENCES graphitron_join_path_claim (graph_name, element_coordinate, target_type) ON DELETE CASCADE,
+  CHECK (position >= 0),
+  CHECK (place >= position)
+);
+COMMENT ON TABLE graphitron_join_path_claim_element IS 'One written element of a claim, at the position its step takes: one row per claim whose element''s type the graph has and element it writes from its path''s first place on. For example Customer.city over @reference(path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}]) writes two, at positions 0 and 1, each naming a key, the second the last of its list.';
+COMMENT ON COLUMN graphitron_join_path_claim_element.graph_name IS 'the owning graph''s partition, carried from the claim';
+COMMENT ON COLUMN graphitron_join_path_claim_element.claim_coordinate IS 'the declared element the path is written on, as graphitron_join_path_claim.element_coordinate';
+COMMENT ON COLUMN graphitron_join_path_claim_element.claim_target_type IS 'the type the claim reaches; with the coordinate, the claim, and a reference into graphitron_join_path_claim, so the row goes with the claim';
+COMMENT ON COLUMN graphitron_join_path_claim_element.position IS 'the step the element takes: its place less the claim''s first place; with the three columns before it, the key';
+COMMENT ON COLUMN graphitron_join_path_claim_element.place IS 'the element''s place in the written list, as graphitron_ast_path_entry.place under the claim''s position';
+COMMENT ON COLUMN graphitron_join_path_claim_element.source_name IS 'the file the element was written in, the claim''s';
+COMMENT ON COLUMN graphitron_join_path_claim_element.element_line IS 'the element''s own source line, 1-based, within that file';
+COMMENT ON COLUMN graphitron_join_path_claim_element.element_column IS 'the element''s own source column; with the two columns before it, where the path element relations key what the element names';
+COMMENT ON COLUMN graphitron_join_path_claim_element.as_name IS 'the alias the element writes for the table it reaches, null where it writes none';
+COMMENT ON COLUMN graphitron_join_path_claim_element.last_element IS 'TRUE where no element follows it in its list';
+COMMENT ON COLUMN graphitron_join_path_claim_element.sole IS 'TRUE where it is the list''s only element, at place 0 with none at place 1';
+COMMENT ON COLUMN graphitron_join_path_claim_element.has_key IS 'TRUE where it names a key: a foreign key, as graphitron_path_element_key holds, or a table''s primary key, as graphitron_path_element_primary_key holds';
+COMMENT ON COLUMN graphitron_join_path_claim_element.has_table IS 'TRUE where it names a table, as graphitron_path_element_table holds';
+
 -- The foreign key an output field's path starts with from its declaring type's own table, judged
 -- once per field and target type ahead of the producers: what the depth loop rides at position 0 for
 -- an occurrence starting there, and what a fan-out by the row's tenant reads. An inherited path is
@@ -14445,6 +14480,7 @@ INSERT INTO meta_stage_write VALUES
   ('argmapping-landings', 'graphitron_defect'),
   ('argmapping-landings', 'graphitron_argmapping_pair_defect'),
   ('path-claims', 'graphitron_join_path_claim'),
+  ('path-claims', 'graphitron_join_path_claim_element'),
   ('path-claims', 'graphitron_join_path_key_move'),
   ('path-claims', 'graphitron_field_first_key'),
   ('path-claims', 'graphitron_field_tenant_fan_out'),
@@ -15369,6 +15405,9 @@ INSERT INTO meta_grain VALUES
   ('path-claim',
    'one place a path is written, by the declared element it is written on and the type it reaches, in one graph',
    'graph_name, element_coordinate, target_type', 'sdl'),
+  ('path-claim-element',
+   'one written element of one claim, at the position its step takes, in one graph',
+   'graph_name, claim_coordinate, claim_target_type, position', 'sdl'),
   ('path-key-move',
    'one way one written element''s foreign key may be ridden, in one graph',
    'graph_name, claim_coordinate, claim_target_type, position, constraint_source_name, constraint_schema, constraint_table, constraint_name, fk_on_from', 'sdl'),
@@ -16725,6 +16764,10 @@ INSERT INTO meta_relation VALUES
    'The foreign key a field''s path starts with from its declaring type''s own table: one row per field and target type whose path starts with a foreign key.',
    'For example Film.language rides film_language_id_fkey, inferred as the one key between film and language, and a {key:} written first on a Customer field rides that key where it is the one leaving customer.',
    'The depth loop and the fan-out both need the key a field''s path starts with from its declaring type''s table, and the fan-out needs it before the producers, which the loop runs after; judged once here, the loop rides it at position 0 for an occurrence starting at that table instead of inferring or walking it again. Only resolved keys are rows: a defect rule computes what is missing in a CTE of its own, and a reader reads absence. An inherited path is absent until the claim a field follows is stored per field and target type, which the occurrence-depths stage''s claimed rule decides per need today.'),
+  ('graphitron_join_path_claim_element', 'path-claim-element', 'graphitron',
+   'One written element of a claim, at the position its step takes: one row per claim whose element''s type the graph has and element it writes from its path''s first place on.',
+   'For example Customer.city over @reference(path: [{key: "customer_address_id_fkey"}, {key: "address_city_id_fkey"}]) writes two, at positions 0 and 1, each naming a key, the second the last of its list.',
+   'What a written element is at its claim, its position and whether it is the last, the only one, a key or a table, depends on the claim and the written list alone, never on where a walk stands; the step rule''s every move reads it, so it is stated once here, beside the key moves at the same claim and position, rather than derived again at every position of every depth.'),
   ('graphitron_join_path_key_move', 'path-key-move', 'graphitron',
    'One way a written element''s foreign key may be ridden: one row per claim, position and key move a written element offers.',
    'For example {key: "film_actor_film_id_fkey"} on Film.actors offers the key toward its declaring table film_actor, from film; a key from a table to itself offers one direction, by whether the field reads one row or many.',
