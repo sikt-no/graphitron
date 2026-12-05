@@ -1360,18 +1360,12 @@ someone to profile.
 * **A stage's time does not grow with the other graphs in the store** `open`. The same schema
   captured into a store holding one graph and into one holding many fails a stage whose time grows
   with the number of other graphs, since a rule reading across graphs is a regression caught early.
-  `GraphKeyedScanGateTest` holds the shape from the plans rather than from timings: no statement the
-  documents' captures ran scans a graph-keyed table, whole or through an index walked whole, unless
+  RulePlanGateTest holds the shape from the plans rather than from timings, over its scaled schema
+  captured under two graph names: no statement those captures run scans a graph-keyed table, whole or through an index walked whole, unless
   its block narrows that reference's `graph_name`. The upsert shape's gate was deleted as a performance-only check over the population. What
   is left is the full scans the plan gate reports and does not fail, those narrowed by `graph_name`
   after reading the whole table: twelve statements on nine tables at its landing, each a cost that
   grows with the other graphs.
-  * **A defect prune narrows to its graph by plan, not by statistics** `open`, E's. A stage prunes
-    its defects with `graph_name = ? AND stage = ?`, and on a store with no defect rows yet H2 runs
-    that delete on the stage's foreign-key index, walking every graph's rows of the stage. The entry
-    defect's prune, and the defect supertype's, pass `GraphKeyedScanGateTest` only because the
-    documents' captures leave their tables populated; the module defect met it on a fresh table. The
-    prune's plan reaches the graph from its shape, whatever the row counts.
   * **A stage's rows written count every row a batch writes** `open`. `store_graph_write.rows_written`
     undercounts writes that bind one row per batch entry: on sis it records 22 rows for
     `graphitron_ast_field_path_entry`, which holds 828, and 23 for `graphitron_ast_path_entry`, which
