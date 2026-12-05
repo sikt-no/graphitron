@@ -57,6 +57,6 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_column", rows: 
   FilmActor.row,       0,        1,       film_actor, film_id,     film_actor, film_id
   """)
 
-extend schema @assertEmpty(relation: "graphitron_join_path_step_key")
+extend schema @assertEmpty(relation: "graphitron_join_path_step_key", where: "kind = 'WRITTEN'")
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect")

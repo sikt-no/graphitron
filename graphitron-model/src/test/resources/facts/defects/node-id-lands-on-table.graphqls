@@ -205,9 +205,10 @@ extend schema @expectEquals(relation: "graphitron_path", where: """
   Query.inventoriesWhere(where.filmId:), Inventory,   INFERRED
   """)
 
-extend schema @expectEquals(relation: "graphitron_join_path_step_inferred_key", where: """
-  coordinate IN ('Query.inventories(filmId:)', 'Query.inventoriesWhere(where.filmId:)',
-                 'Query.filmsByInventoryId(inventoryId:)', 'Query.categoriesById(id:)')
+extend schema @expectEquals(relation: "graphitron_join_path_step_key", where: """
+  kind = 'INFERRED'
+  AND coordinate IN ('Query.inventories(filmId:)', 'Query.inventoriesWhere(where.filmId:)',
+                     'Query.filmsByInventoryId(inventoryId:)', 'Query.categoriesById(id:)')
   """, rows: """
   coordinate,                            target_type, position, constraint_name
   Query.filmsByInventoryId(inventoryId:), Film,       0,        inventory_film_id_fkey

@@ -308,8 +308,8 @@ extend schema @expectEquals(relation: "graphitron_join_path_step", where: """
   Query.filmsByLanguageName(name:),  Film,        0,        0,             film,       language
   """)
 
-extend schema @expectEquals(relation: "graphitron_join_path_step_inferred_key",
-    where: "coordinate = 'Query.customers(addressId:)'", rows: """
+extend schema @expectEquals(relation: "graphitron_join_path_step_key",
+    where: "kind = 'INFERRED' AND coordinate = 'Query.customers(addressId:)'", rows: """
   coordinate,                   target_type, position, constraint_name
   Query.customers(addressId:),  Customer,    0,        customer_address_id_fkey
   """)

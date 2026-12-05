@@ -12,7 +12,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
@@ -24,7 +23,6 @@ import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
-import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 
@@ -230,17 +228,16 @@ public final class LiftQuery {
     private static Field<List<Hop>> hops(no.sikt.graphitron.model.tables.GraphitronJoinPathStep anchor) {
         var s = GRAPHITRON_JOIN_PATH_STEP.as("hop_step");
         var sk = GRAPHITRON_JOIN_PATH_STEP_KEY;
-        var ik = GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
         var m = GRAPHITRON_JOIN_PATH_STEP_METHOD;
         var one = GRAPHITRON_JOIN_PATH_STEP_TO_ONE;
         var t = SQL_TABLE.as("hop_table");
         var ts = SQL_SCHEMA.as("hop_table_schema");
         var k = SQL_CONSTRAINT.as("hop_key");
         var ks = SQL_SCHEMA.as("hop_key_schema");
-        Field<String> keySource = coalesce(sk.CONSTRAINT_SOURCE_NAME, ik.CONSTRAINT_SOURCE_NAME);
-        Field<String> keySchema = coalesce(sk.CONSTRAINT_SCHEMA, ik.CONSTRAINT_SCHEMA);
-        Field<String> keyTable = coalesce(sk.CONSTRAINT_TABLE, ik.CONSTRAINT_TABLE);
-        Field<String> keyName = coalesce(sk.CONSTRAINT_NAME, ik.CONSTRAINT_NAME);
+        Field<String> keySource = sk.CONSTRAINT_SOURCE_NAME;
+        Field<String> keySchema = sk.CONSTRAINT_SCHEMA;
+        Field<String> keyTable = sk.CONSTRAINT_TABLE;
+        Field<String> keyName = sk.CONSTRAINT_NAME;
         return multiset(
             select(s.POSITION, t.TABLE_NAME, t.CLASS_FQN, ts.TABLES_CLASS_FQN, t.JOOQ_NAME, t.RECORD_CLASS_FQN,
                 key(t.SOURCE_NAME, t.TABLE_SCHEMA, t.TABLE_NAME), keyName, ks.KEYS_CLASS_FQN, k.JOOQ_NAME,
@@ -251,8 +248,6 @@ public final class LiftQuery {
                 .join(ts).on(ts.SOURCE_NAME.eq(t.SOURCE_NAME), ts.TABLE_SCHEMA.eq(t.TABLE_SCHEMA))
                 .leftJoin(sk).on(sk.GRAPH_NAME.eq(s.GRAPH_NAME), sk.COORDINATE.eq(s.COORDINATE),
                     sk.TARGET_TYPE.eq(s.TARGET_TYPE), sk.POSITION.eq(s.POSITION))
-                .leftJoin(ik).on(ik.GRAPH_NAME.eq(s.GRAPH_NAME), ik.COORDINATE.eq(s.COORDINATE),
-                    ik.TARGET_TYPE.eq(s.TARGET_TYPE), ik.POSITION.eq(s.POSITION))
                 .leftJoin(k).on(k.SOURCE_NAME.eq(keySource), k.TABLE_SCHEMA.eq(keySchema),
                     k.TABLE_NAME.eq(keyTable), k.CONSTRAINT_NAME.eq(keyName))
                 .leftJoin(ks).on(ks.SOURCE_NAME.eq(k.SOURCE_NAME), ks.TABLE_SCHEMA.eq(k.TABLE_SCHEMA))

@@ -22,7 +22,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIMED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PARAMETER_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
@@ -225,16 +224,12 @@ public final class ReferencePathFanout {
     private static org.jooq.Field<String> via(no.sikt.graphitron.model.tables.GraphitronJoinPathStep s) {
         var r = GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
         var k = GRAPHITRON_JOIN_PATH_STEP_KEY;
-        var ik = GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
         var sc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
         return when(exists(selectOne().from(r).where(r.GRAPH_NAME.eq(s.GRAPH_NAME),
                 r.COORDINATE.eq(s.COORDINATE), r.TARGET_TYPE.eq(s.TARGET_TYPE), r.POSITION.eq(s.POSITION))),
                 inline("ROUTINE"))
             .when(exists(selectOne().from(k).where(k.GRAPH_NAME.eq(s.GRAPH_NAME),
-                k.COORDINATE.eq(s.COORDINATE), k.TARGET_TYPE.eq(s.TARGET_TYPE), k.POSITION.eq(s.POSITION)))
-                .or(exists(selectOne().from(ik).where(ik.GRAPH_NAME.eq(s.GRAPH_NAME),
-                    ik.COORDINATE.eq(s.COORDINATE), ik.TARGET_TYPE.eq(s.TARGET_TYPE),
-                    ik.POSITION.eq(s.POSITION)))),
+                k.COORDINATE.eq(s.COORDINATE), k.TARGET_TYPE.eq(s.TARGET_TYPE), k.POSITION.eq(s.POSITION))),
                 inline("KEY"))
             .when(exists(selectOne().from(sc).where(sc.GRAPH_NAME.eq(s.GRAPH_NAME),
                 sc.COORDINATE.eq(s.COORDINATE), sc.TARGET_TYPE.eq(s.TARGET_TYPE), sc.POSITION.eq(s.POSITION))),

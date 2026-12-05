@@ -8453,6 +8453,7 @@ CREATE TABLE graphitron_join_path_step_key (
   coordinate             VARCHAR   NOT NULL,
   target_type            VARCHAR   NOT NULL,
   position               INT       NOT NULL,
+  kind                   VARCHAR   NOT NULL,
   constraint_source_name VARCHAR   NOT NULL,
   constraint_schema      VARCHAR   NOT NULL,
   constraint_table       VARCHAR   NOT NULL,
@@ -8470,16 +8471,18 @@ CREATE TABLE graphitron_join_path_step_key (
                constraint_name_ref)
     REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name)
     ON DELETE SET NULL,
+  CHECK (kind IN ('WRITTEN', 'INFERRED')),
   CHECK (constraint_source_ref IS NULL OR constraint_source_ref = constraint_source_name),
   CHECK (constraint_schema_ref IS NULL OR constraint_schema_ref = constraint_schema),
   CHECK (constraint_table_ref IS NULL OR constraint_table_ref = constraint_table),
   CHECK (constraint_name_ref IS NULL OR constraint_name_ref = constraint_name)
 );
-COMMENT ON TABLE graphitron_join_path_step_key IS 'The written foreign key a step of a join path rode: one row per step whose claim names its key. For example {key: "customer_address_id_fkey"} from customer rides customer_address_id_fkey; a key the step inferred is graphitron_join_path_step_inferred_key''s.';
+COMMENT ON TABLE graphitron_join_path_step_key IS 'The foreign key a step of a join path rode, written or inferred: one row per step riding a foreign key. For example {key: "customer_address_id_fkey"} from customer rides customer_address_id_fkey, written; the step from customer to address where nothing is written, or {table: "address"} is, rides the same key, inferred.';
 COMMENT ON COLUMN graphitron_join_path_step_key.graph_name IS 'the owning graph''s partition, carried from the step';
 COMMENT ON COLUMN graphitron_join_path_step_key.coordinate IS 'the occurrence, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_key.target_type IS 'the need''s target type, as on the step';
 COMMENT ON COLUMN graphitron_join_path_step_key.position IS 'the step''s position; with the columns before it, the step';
+COMMENT ON COLUMN graphitron_join_path_step_key.kind IS 'WRITTEN where the step''s claim names the key, INFERRED where nothing named one and the step rode the one foreign key between its two tables';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_source_name IS 'the catalog partition of the table holding the key';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_schema IS 'the SQL schema of the table holding the key';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_table IS 'the table holding the key, the referencing side, whichever way the step rode it';
@@ -8488,47 +8491,6 @@ COMMENT ON COLUMN graphitron_join_path_step_key.constraint_source_ref IS 'the ca
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_schema_ref IS 'the schema half of that key, equal to constraint_schema while the key stands';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_table_ref IS 'the table half of that key, equal to constraint_table while the key stands';
 COMMENT ON COLUMN graphitron_join_path_step_key.constraint_name_ref IS 'the name half of that key, equal to constraint_name while the key stands';
-
-CREATE TABLE graphitron_join_path_step_inferred_key (
-  graph_name             VARCHAR   NOT NULL,
-  coordinate             VARCHAR   NOT NULL,
-  target_type            VARCHAR   NOT NULL,
-  position               INT       NOT NULL,
-  constraint_source_name VARCHAR   NOT NULL,
-  constraint_schema      VARCHAR   NOT NULL,
-  constraint_table       VARCHAR   NOT NULL,
-  constraint_name        VARCHAR   NOT NULL,
-  constraint_source_ref  VARCHAR,
-  constraint_schema_ref  VARCHAR,
-  constraint_table_ref   VARCHAR,
-  constraint_name_ref    VARCHAR,
-  PRIMARY KEY (graph_name, coordinate, target_type, position),
-  FOREIGN KEY (graph_name, coordinate, target_type, position)
-    REFERENCES graphitron_join_path_step (graph_name, coordinate, target_type, position)
-    ON DELETE CASCADE,
-  -- The key, through the row's own copy of its key, on the step's terms.
-  FOREIGN KEY (constraint_source_ref, constraint_schema_ref, constraint_table_ref,
-               constraint_name_ref)
-    REFERENCES sql_referential_constraint (source_name, table_schema, table_name, constraint_name)
-    ON DELETE SET NULL,
-  CHECK (constraint_source_ref IS NULL OR constraint_source_ref = constraint_source_name),
-  CHECK (constraint_schema_ref IS NULL OR constraint_schema_ref = constraint_schema),
-  CHECK (constraint_table_ref IS NULL OR constraint_table_ref = constraint_table),
-  CHECK (constraint_name_ref IS NULL OR constraint_name_ref = constraint_name)
-);
-COMMENT ON TABLE graphitron_join_path_step_inferred_key IS 'The one foreign key between a step''s two tables, which the step rode where nothing named a key: one row per step whose key is inferred. For example the step from customer to address where nothing is written, or {table: "address"} is, rides customer_address_id_fkey, the one key joining them.';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.graph_name IS 'the owning graph''s partition, carried from the step';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.coordinate IS 'the occurrence, as on the step';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.target_type IS 'the need''s target type, as on the step';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.position IS 'the step''s position; with the columns before it, the step';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_source_name IS 'the catalog partition of the table holding the key';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_schema IS 'the SQL schema of the table holding the key';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_table IS 'the table holding the key, the referencing side, whichever way the step rode it';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_name IS 'the key''s SQL name, with the three columns before it sql_referential_constraint''s key';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_source_ref IS 'the catalog half of the key''s sql_referential_constraint key, nullable so the key''s removal sets the reference null rather than cascading';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_schema_ref IS 'the schema half of that key, equal to constraint_schema while the key stands';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_table_ref IS 'the table half of that key, equal to constraint_table while the key stands';
-COMMENT ON COLUMN graphitron_join_path_step_inferred_key.constraint_name_ref IS 'the name half of that key, equal to constraint_name while the key stands';
 
 CREATE TABLE graphitron_join_path_step_primary_key (
   graph_name        VARCHAR   NOT NULL,
@@ -14369,7 +14331,6 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depths', 'graphitron_join_path_claimed'),
   ('occurrence-depths', 'graphitron_join_path_step'),
   ('occurrence-depths', 'graphitron_join_path_step_column'),
-  ('occurrence-depths', 'graphitron_join_path_step_inferred_key'),
   ('occurrence-depths', 'graphitron_join_path_step_key'),
   ('occurrence-depths', 'graphitron_join_path_step_matched_key'),
   ('occurrence-depths', 'graphitron_join_path_step_method'),
@@ -16894,13 +16855,9 @@ INSERT INTO meta_relation VALUES
    'For example the step from customer to address joins customer.address_id to address.address_id, one pair.',
    'A join is column pairs, and the key the step rode is where they came from, so a foreign key ridden either way and a function''s result matched by name are one join form.'),
   ('graphitron_join_path_step_key', 'path-step-key', 'graphitron',
-   'The written foreign key a step of a join path rode: one row per step whose claim names its key.',
-   'For example {key: "customer_address_id_fkey"} from customer rides customer_address_id_fkey; a key the step inferred is graphitron_join_path_step_inferred_key''s.',
-   'Provenance for the editor and the messages, which name the key a step rode where the author wrote it; the columns are the join. A key the step inferred is its sibling''s, so a reader tells a written key from an inferred one by which relation holds it.'),
-  ('graphitron_join_path_step_inferred_key', 'path-step-key', 'graphitron',
-   'The one foreign key between a step''s two tables, which the step rode where nothing named a key: one row per step whose key is inferred.',
-   'For example the step from customer to address where nothing is written, or {table: "address"} is, rides customer_address_id_fkey, the one key joining them.',
-   'Inference is a step''s, never a path''s: where an element names only a table or nothing is written, the step rides the one foreign key between its two tables, and that key is this row. No shared key or several is a defect at the claim, so a step with an inferred key always has exactly one.'),
+   'The foreign key a step of a join path rode, written or inferred: one row per step riding a foreign key.',
+   'For example {key: "customer_address_id_fkey"} from customer rides customer_address_id_fkey, written; the step from customer to address where nothing is written, or {table: "address"} is, rides the same key, inferred.',
+   'Provenance for the editor and the messages, which name the key a step rode; the columns are the join. Inference is a step''s, never a path''s: where an element names only a table or nothing is written, the step rides the one foreign key between its two tables, and the row''s kind says so. No shared key or several is a defect at the claim, so an inferred step always has exactly one. A written key and an inferred one have one shape, so they are one relation and a reader that wants only the written key filters on kind.'),
   ('graphitron_join_path_step_primary_key', 'path-step-key', 'graphitron',
    'The primary key a step of a join path rode to join a row to itself: one row per step whose {key:} names its table''s own primary key.',
    'For example Film.sameRow over @reference(path: [{key: "film_pkey"}]) is one step from film back to film on film_pkey, reading the parent''s own row.',

@@ -337,7 +337,6 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_join_path_step", Arm.DERIVED);
         registrations.put("graphitron_join_path_step_column", Arm.DERIVED);
         registrations.put("graphitron_join_path_step_key", Arm.DERIVED);
-        registrations.put("graphitron_join_path_step_inferred_key", Arm.DERIVED);
         registrations.put("graphitron_join_path_step_primary_key", Arm.DERIVED);
         registrations.put("graphitron_join_path_step_matched_key", Arm.DERIVED);
         registrations.put("graphitron_join_path_step_method", Arm.DERIVED);

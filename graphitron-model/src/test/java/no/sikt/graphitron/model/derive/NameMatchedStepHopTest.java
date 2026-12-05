@@ -15,7 +15,6 @@ import java.util.function.Consumer;
 
 import no.sikt.graphitron.model.test.TestRunContext;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_MATCHED_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,10 +62,6 @@ class NameMatchedStepHopTest {
             assertThat(dsl.fetchCount(GRAPHITRON_JOIN_PATH_STEP_KEY,
                     GRAPHITRON_JOIN_PATH_STEP_KEY.GRAPH_NAME.eq(graph),
                     GRAPHITRON_JOIN_PATH_STEP_KEY.COORDINATE.eq("Query.recentFilms")))
-                .isZero();
-            assertThat(dsl.fetchCount(GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY,
-                    GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY.GRAPH_NAME.eq(graph),
-                    GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY.COORDINATE.eq("Query.recentFilms")))
                 .isZero();
         });
     }

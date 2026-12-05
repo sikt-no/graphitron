@@ -177,8 +177,8 @@ extend schema @expectEquals(relation: "graphitron_join_path_claimed",
 
 # Each rides category's one key, the single field from the declaring row to the one it points at, the
 # list from the parent's key to the rows declaring it, whatever the field reaches category for.
-extend schema @expectEquals(relation: "graphitron_join_path_step_inferred_key",
-    where: "coordinate LIKE 'Category.%' AND target_type IN ('Category', 'Genre')", rows: """
+extend schema @expectEquals(relation: "graphitron_join_path_step_key",
+    where: "kind = 'INFERRED' AND coordinate LIKE 'Category.%' AND target_type IN ('Category', 'Genre')", rows: """
   coordinate,           target_type, position, constraint_name
   Category.childKinds,  Genre,       0,        category_parent_category_id_fkey
   Category.children,    Category,    0,        category_parent_category_id_fkey

@@ -28,7 +28,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_ROOT_OPERATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_INTERFACE_SHARED_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
@@ -1362,8 +1361,8 @@ public final class RootQuery {
 
     /**
      * A participant type's cross columns, graphitron_field_cross_column's, each with its step's column
-     * pairs, the foreign key it rides (graphitron_join_path_step_key where written,
-     * graphitron_join_path_step_inferred_key where inferred) and the column it reads past it;
+     * pairs, the foreign key it rides, written or inferred (graphitron_join_path_step_key), and the
+     * column it reads past it;
      * {@code null} where one has no column bound past its step or rides no foreign key.
      */
     private static List<Cross> crossColumns(StoreHandle store, String type) {
@@ -1420,21 +1419,17 @@ public final class RootQuery {
      */
     private static ForeignKeyRef foreignKey(StoreHandle store, String coordinate) {
         var wk = GRAPHITRON_JOIN_PATH_STEP_KEY;
-        var ik = GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
         var k = SQL_CONSTRAINT;
         var s = SQL_SCHEMA;
         var graph = store.graphName();
-        var written = store.dsl()
+        var ridden = store.dsl()
             .select(wk.CONSTRAINT_SOURCE_NAME, wk.CONSTRAINT_SCHEMA, wk.CONSTRAINT_TABLE, wk.CONSTRAINT_NAME)
             .from(wk).where(wk.GRAPH_NAME.eq(graph), wk.COORDINATE.eq(coordinate), wk.POSITION.eq(0))
-            .unionAll(store.dsl()
-                .select(ik.CONSTRAINT_SOURCE_NAME, ik.CONSTRAINT_SCHEMA, ik.CONSTRAINT_TABLE, ik.CONSTRAINT_NAME)
-                .from(ik).where(ik.GRAPH_NAME.eq(graph), ik.COORDINATE.eq(coordinate), ik.POSITION.eq(0)))
             .fetch();
-        if (written.size() != 1) {
+        if (ridden.size() != 1) {
             return null;
         }
-        var fk = written.getFirst();
+        var fk = ridden.getFirst();
         return store.dsl()
             .select(k.CONSTRAINT_NAME, s.KEYS_CLASS_FQN, k.JOOQ_NAME)
             .from(k)
@@ -1673,7 +1668,6 @@ public final class RootQuery {
         var pn = GRAPHITRON_PATH_NEED_TABLE;
         var js = GRAPHITRON_JOIN_PATH_STEP;
         var wk = GRAPHITRON_JOIN_PATH_STEP_KEY;
-        var ik = GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
         var pk = GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
         var jm = GRAPHITRON_JOIN_PATH_STEP_METHOD;
         var k = SQL_CONSTRAINT;
@@ -1682,10 +1676,10 @@ public final class RootQuery {
         var jc = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
         var fc = SQL_COLUMN.as("fc");
         var tc = SQL_COLUMN.as("tc");
-        var keySource = coalesce(wk.CONSTRAINT_SOURCE_NAME, ik.CONSTRAINT_SOURCE_NAME);
-        var keySchema = coalesce(wk.CONSTRAINT_SCHEMA, ik.CONSTRAINT_SCHEMA);
-        var keyTable = coalesce(wk.CONSTRAINT_TABLE, ik.CONSTRAINT_TABLE);
-        var keyName = coalesce(wk.CONSTRAINT_NAME, ik.CONSTRAINT_NAME);
+        var keySource = wk.CONSTRAINT_SOURCE_NAME;
+        var keySchema = wk.CONSTRAINT_SCHEMA;
+        var keyTable = wk.CONSTRAINT_TABLE;
+        var keyName = wk.CONSTRAINT_NAME;
         var out = new LinkedHashMap<String, List<FacetStep>>();
         var rows = store.dsl()
             .select(js.COORDINATE, js.TARGET_TYPE, js.POSITION, js.FROM_SOURCE_NAME, js.FROM_SCHEMA, js.FROM_TABLE,
@@ -1697,8 +1691,6 @@ public final class RootQuery {
                 js.TARGET_TYPE.eq(pn.TARGET_TYPE))
             .leftJoin(wk).on(wk.GRAPH_NAME.eq(js.GRAPH_NAME), wk.COORDINATE.eq(js.COORDINATE),
                 wk.TARGET_TYPE.eq(js.TARGET_TYPE), wk.POSITION.eq(js.POSITION))
-            .leftJoin(ik).on(ik.GRAPH_NAME.eq(js.GRAPH_NAME), ik.COORDINATE.eq(js.COORDINATE),
-                ik.TARGET_TYPE.eq(js.TARGET_TYPE), ik.POSITION.eq(js.POSITION))
             .leftJoin(k).on(k.SOURCE_NAME.eq(keySource), k.TABLE_SCHEMA.eq(keySchema), k.TABLE_NAME.eq(keyTable),
                 k.CONSTRAINT_NAME.eq(keyName))
             .leftJoin(s).on(s.SOURCE_NAME.eq(k.SOURCE_NAME), s.TABLE_SCHEMA.eq(k.TABLE_SCHEMA))

@@ -210,13 +210,11 @@ class SupertypeSignatureGateTest {
         // Two arms of one tenant slot supertype, each naming the binding its slot rests on by an
         // occurrence and a bound: the authored arm a tenant binding, the column arm a column binding.
         Set.of("graphitron_occurrence_tenant_slot_authored", "graphitron_occurrence_tenant_slot_column"),
-        // How a join path's step joins, by which key it rode: a written foreign key and an inferred
-        // one, and a table's own primary key ridden as a self-join and one matched by name from a
-        // function's derived table. Siblings by decision, not a supertype owed: which relation holds
-        // the row is how a reader tells a written key from an inferred one, and a self-join from a
-        // name match. Each carries its key spelled and as the nullable copy the anchor rule asks
-        // for, so no one foreign key covers the payload and the gate sees them.
-        Set.of("graphitron_join_path_step_inferred_key", "graphitron_join_path_step_key"),
+        // How a join path's step joins by a table's own primary key: ridden as a self-join, or matched
+        // by name from a function's derived table. Siblings by decision, not a supertype owed: which
+        // relation holds the row is how a reader tells a self-join from a name match. Each carries its
+        // table spelled and as the nullable copy the anchor rule asks for, so no one foreign key covers
+        // the payload and the gate sees them.
         Set.of("graphitron_join_path_step_matched_key", "graphitron_join_path_step_primary_key"),
         // Whether a hop reaches one row, at two grains: a foreign key ridden one way, a catalog fact,
         // and a join path's step, a graph's. The step reads the key's answer where it rides one and
@@ -365,15 +363,9 @@ class SupertypeSignatureGateTest {
         // The same read for a choice's key per bound table, beside the order's until the order
         // relations are deleted, on the terms of the pairs at the end of the roster above.
         "graphitron_occurrence_ordering_key_column_rule|sql_constraint_column,sql_index_column",
-        // The key a step rode, written or inferred, read to ask its reach: the sibling pair above,
-        // kept apart by decision, so the rule reads both rather than a supertype nobody owes.
-        "graphitron_join_path_step_to_one_rule|graphitron_join_path_step_inferred_key,graphitron_join_path_step_key",
         // A result step reads the last depth's rows with what each hands on: a table's row its table, a
         // pivot's row its field, columns the supertype graphitron_result does not hold.
         "graphitron_result_step_rule|graphitron_result_pivot,graphitron_result_table",
-        // The same pair read to ask whether a detail-table participant's joining step rides one key the
-        // catalog generates a constant for, as RootQuery's joined read asks it.
-        "graphitron_occurrence_participant_detail_entry_defect_rule|graphitron_join_path_step_inferred_key,graphitron_join_path_step_key",
         // The voucher stage's refusals, which judge both markers' vouched-for fields by the rules they share,
         // an empty or repeated claim: the vouched-for fields' rule reads the two entry relations. The
         // supertype it reconstructs is the sibling pair recorded above, kept apart by decision.

@@ -35,7 +35,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIMED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_COLUMN_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_FIRST_HOP;
@@ -176,13 +175,15 @@ public final class Steps {
     /** A routine step, kept for its parameters. */
     private record RoutineStep(WrittenStep step, Tbl routine) {}
 
-    /** What one depth's walk and inferred paths took, each level's rows in its columns' order. */
-    private record Taken(List<Object[]> steps, List<Object[]> keys, List<Object[]> inferredKeys,
-                         List<Object[]> primaryKeys, List<Object[]> matchedKeys, List<Object[]> calls,
-                         List<Object[]> stops) {
+    /**
+     * What one depth's walk and inferred paths took, each level's rows in its columns' order; a foreign
+     * key a step rode carries whether it was written or inferred.
+     */
+    private record Taken(List<Object[]> steps, List<Object[]> keys, List<Object[]> primaryKeys,
+                         List<Object[]> matchedKeys, List<Object[]> calls, List<Object[]> stops) {
         Taken() {
             this(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
-                new ArrayList<>(), new ArrayList<>());
+                new ArrayList<>());
         }
     }
 
@@ -422,9 +423,9 @@ public final class Steps {
             switch (move.kind()) {
                 case "KEY", "INFERRED_KEY" -> {
                     var c = move.constraintTable();
-                    var target = move.kind().equals("KEY") ? taken.keys() : taken.inferredKeys();
-                    target.add(concat(stepKey, c.source(), c.schema(), c.name(), move.constraintName(),
-                        c.source(), c.schema(), c.name(), move.constraintName()));
+                    var kind = move.kind().equals("KEY") ? "WRITTEN" : "INFERRED";
+                    taken.keys().add(concat(stepKey, kind, c.source(), c.schema(), c.name(),
+                        move.constraintName(), c.source(), c.schema(), c.name(), move.constraintName()));
                 }
                 case "PRIMARY_KEY" -> taken.primaryKeys().add(concat(stepKey, from.source(), from.schema(),
                     from.name(), from.source(), from.schema(), from.name()));
@@ -480,8 +481,8 @@ public final class Steps {
         // The one foreign key between two tables, in whichever direction it is declared. A
         // self-referencing key meets both sides once; its columns orient by cardinality.
         var rc = SQL_REFERENTIAL_CONSTRAINT.as("rc");
-        Collections.addAll(taken.inferredKeys(), dsl.select(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, inline(0),
-                rc.SOURCE_NAME, rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.CONSTRAINT_NAME, rc.SOURCE_NAME,
+        Collections.addAll(taken.keys(), dsl.select(p.GRAPH_NAME, p.COORDINATE, p.TARGET_TYPE, inline(0),
+                inline("INFERRED"), rc.SOURCE_NAME, rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.CONSTRAINT_NAME, rc.SOURCE_NAME,
                 rc.TABLE_SCHEMA, rc.TABLE_NAME, rc.CONSTRAINT_NAME)
             .from(p)
             .join(j).on(j.GRAPH_NAME.eq(p.GRAPH_NAME), j.COORDINATE.eq(p.COORDINATE),
@@ -528,13 +529,11 @@ public final class Steps {
      */
     private static void steps(DSLContext dsl, String graph, int depth, Taken taken) {
         var k = GRAPHITRON_JOIN_PATH_STEP_KEY;
-        var kColumns = with(stepKey(k), k.CONSTRAINT_SOURCE_NAME, k.CONSTRAINT_SCHEMA, k.CONSTRAINT_TABLE,
-            k.CONSTRAINT_NAME, k.CONSTRAINT_SOURCE_REF, k.CONSTRAINT_SCHEMA_REF, k.CONSTRAINT_TABLE_REF,
-            k.CONSTRAINT_NAME_REF);
-        var ik = GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
-        var ikColumns = with(stepKey(ik), ik.CONSTRAINT_SOURCE_NAME, ik.CONSTRAINT_SCHEMA, ik.CONSTRAINT_TABLE,
-            ik.CONSTRAINT_NAME, ik.CONSTRAINT_SOURCE_REF, ik.CONSTRAINT_SCHEMA_REF, ik.CONSTRAINT_TABLE_REF,
-            ik.CONSTRAINT_NAME_REF);
+        // The kind is a column outside the identity, so a step that flips between a written and an
+        // inferred key is updated in place.
+        var kColumns = with(stepKey(k), k.KIND, k.CONSTRAINT_SOURCE_NAME, k.CONSTRAINT_SCHEMA,
+            k.CONSTRAINT_TABLE, k.CONSTRAINT_NAME, k.CONSTRAINT_SOURCE_REF, k.CONSTRAINT_SCHEMA_REF,
+            k.CONSTRAINT_TABLE_REF, k.CONSTRAINT_NAME_REF);
         var pk = GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
         var pkColumns = with(stepKey(pk), pk.TABLE_SOURCE_NAME, pk.TABLE_SCHEMA, pk.TABLE_NAME,
             pk.TABLE_SOURCE_REF, pk.TABLE_SCHEMA_REF, pk.TABLE_NAME_REF);
@@ -550,19 +549,17 @@ public final class Steps {
         var s = GRAPHITRON_JOIN_PATH_STEP;
 
         fill(dsl, k, stepKey(k), kColumns, taken.keys());
-        fill(dsl, ik, stepKey(ik), ikColumns, taken.inferredKeys());
         fill(dsl, pk, stepKey(pk), pkColumns, taken.primaryKeys());
         fill(dsl, mk, stepKey(mk), mkColumns, taken.matchedKeys());
         fill(dsl, rt, stepKey(rt), rtColumns, taken.calls());
         fill(dsl, s, STEP_KEY, STEP_COLUMNS, taken.steps());
         fill(dsl, st, stKey, stColumns, taken.stops());
-        for (Table<?> t : List.of(k, ik, pk, mk, rt, s)) {
+        for (Table<?> t : List.of(k, pk, mk, rt, s)) {
             RuleText.prune(dsl, t, stepKey(t), atDepth(t, depth), graph);
         }
         RuleText.prune(dsl, st, stKey, atDepth(st, depth), graph);
         RuleText.merge(dsl, s, STEP_KEY, STEP_KEY, STEP_COLUMNS, graph);
         RuleText.merge(dsl, k, stepKey(k), stepKey(k), kColumns, graph);
-        RuleText.merge(dsl, ik, stepKey(ik), stepKey(ik), ikColumns, graph);
         RuleText.merge(dsl, pk, stepKey(pk), stepKey(pk), pkColumns, graph);
         RuleText.merge(dsl, mk, stepKey(mk), stepKey(mk), mkColumns, graph);
         RuleText.merge(dsl, rt, stepKey(rt), stepKey(rt), rtColumns, graph);
@@ -608,8 +605,7 @@ public final class Steps {
             .where(s.GRAPH_NAME.eq(graph))
             .and(atDepth(s.GRAPH_NAME, s.COORDINATE, depth));
 
-        fillColumns(dsl, unionAll(keyColumns(dsl, graph, depth, GRAPHITRON_JOIN_PATH_STEP_KEY),
-            keyColumns(dsl, graph, depth, GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY), primaryKeys, matchedKeys));
+        fillColumns(dsl, unionAll(keyColumns(dsl, graph, depth), primaryKeys, matchedKeys));
         var c = GRAPHITRON_JOIN_PATH_STEP_COLUMN;
         RuleText.prune(dsl, c, COLUMN_KEY, atDepth(c, depth), graph);
         RuleText.merge(dsl, c, COLUMN_KEY, COLUMN_KEY, COLUMN_COLUMNS, graph);
@@ -662,13 +658,12 @@ public final class Steps {
     }
 
     /**
-     * The column pairs of the steps riding a foreign key, written or inferred, held in
-     * {@code keyTable}, for the occurrences at {@code depth}.
+     * The column pairs of the steps riding a foreign key, written or inferred, for the occurrences at
+     * {@code depth}.
      */
-    @SuppressWarnings("unchecked")
-    private static Select<?> keyColumns(DSLContext dsl, String graph, int depth, Table<?> keyTable) {
+    private static Select<?> keyColumns(DSLContext dsl, String graph, int depth) {
         var s = GRAPHITRON_JOIN_PATH_STEP.as("s");
-        var k = keyTable.as("k");
+        var k = GRAPHITRON_JOIN_PATH_STEP_KEY.as("k");
         var fc = SQL_CONSTRAINT_COLUMN.as("fc");
         var rcc = SQL_REFERENTIAL_CONSTRAINT_COLUMN.as("rcc");
         var pc = SQL_CONSTRAINT_COLUMN.as("pc");
@@ -678,10 +673,10 @@ public final class Steps {
         var nt = GRAPHITRON_TYPE.as("nt");
         var a = GRAPHITRON_ARGUMENT.as("a");
         var at = GRAPHITRON_TYPE.as("at");
-        Field<String> kSource = (Field<String>) k.field("CONSTRAINT_SOURCE_NAME");
-        Field<String> kSchema = (Field<String>) k.field("CONSTRAINT_SCHEMA");
-        Field<String> kTable = (Field<String>) k.field("CONSTRAINT_TABLE");
-        Field<String> kName = (Field<String>) k.field("CONSTRAINT_NAME");
+        Field<String> kSource = k.CONSTRAINT_SOURCE_NAME;
+        Field<String> kSchema = k.CONSTRAINT_SCHEMA;
+        Field<String> kTable = k.CONSTRAINT_TABLE;
+        Field<String> kName = k.CONSTRAINT_NAME;
         Condition selfReferencing = s.FROM_SOURCE_NAME.eq(s.TO_SOURCE_NAME)
             .and(s.FROM_SCHEMA.eq(s.TO_SCHEMA)).and(s.FROM_TABLE.eq(s.TO_TABLE));
         Condition departsDeclaring = s.FROM_SOURCE_NAME.eq(kSource).and(s.FROM_SCHEMA.eq(kSchema))
@@ -701,10 +696,8 @@ public final class Steps {
                 s.TO_SOURCE_NAME, s.TO_SCHEMA, s.TO_TABLE,
                 when(onFrom, pc.COLUMN_NAME).otherwise(fc.COLUMN_NAME))
             .from(s)
-            .join(k).on(((Field<String>) k.field("GRAPH_NAME")).eq(s.GRAPH_NAME),
-                ((Field<String>) k.field("COORDINATE")).eq(s.COORDINATE),
-                ((Field<String>) k.field("TARGET_TYPE")).eq(s.TARGET_TYPE),
-                ((Field<Integer>) k.field("POSITION")).eq(s.POSITION))
+            .join(k).on(k.GRAPH_NAME.eq(s.GRAPH_NAME), k.COORDINATE.eq(s.COORDINATE),
+                k.TARGET_TYPE.eq(s.TARGET_TYPE), k.POSITION.eq(s.POSITION))
             .join(fc).on(fc.SOURCE_NAME.eq(kSource), fc.TABLE_SCHEMA.eq(kSchema),
                 fc.TABLE_NAME.eq(kTable), fc.CONSTRAINT_NAME.eq(kName))
             .join(rcc).on(rcc.SOURCE_NAME.eq(fc.SOURCE_NAME), rcc.TABLE_SCHEMA.eq(fc.TABLE_SCHEMA),

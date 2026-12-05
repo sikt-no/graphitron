@@ -140,8 +140,8 @@ by accessor calls on an object, `ACCESSOR`. A path's origin says where it came f
 include::examples/_code-generation-triggers.adoc[tag=RunningExample-graphitron_path]
 
 A join path's steps are `graphitron_join_path_step`, one per table it moves through, with the
-column pairs it joins on in `graphitron_join_path_step_column` and the key it rode in
-`graphitron_join_path_step_key` where one was written, or `graphitron_join_path_step_inferred_key`
+column pairs it joins on in `graphitron_join_path_step_column` and the foreign key it rode in
+`graphitron_join_path_step_key`, whose `kind` is `WRITTEN` where the key was written and `INFERRED`
 where the step inferred it.
 
 include::examples/_code-generation-triggers.adoc[tag=RunningExample-graphitron_join_path_step]

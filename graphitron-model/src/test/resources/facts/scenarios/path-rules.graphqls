@@ -163,7 +163,7 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_key",
   Customer.city,  1,        address_city_id_fkey
   """)
 
-extend schema @assertContains(relation: "graphitron_join_path_step_inferred_key", rows: """
+extend schema @assertContains(relation: "graphitron_join_path_step_key", where: "kind = 'INFERRED'", rows: """
   coordinate,          target_type, position, constraint_name
   Category.childPage,  Category,    0,        category_parent_category_id_fkey
   Category.parent,     Category,    0,        category_parent_category_id_fkey
@@ -245,7 +245,7 @@ extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coord
   Query.addresses(storeId:),  Address,     0,        ,              address,    store
   """)
 
-extend schema @expectEquals(relation: "graphitron_join_path_step_inferred_key", where: "coordinate = 'Query.addresses(storeId:)'", rows: """
+extend schema @expectEquals(relation: "graphitron_join_path_step_key", where: "kind = 'INFERRED' AND coordinate = 'Query.addresses(storeId:)'", rows: """
   coordinate,                 target_type, position, constraint_table, constraint_name
   Query.addresses(storeId:),  Address,     0,        store,            store_address_id_fkey
   """)

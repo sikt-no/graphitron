@@ -42,22 +42,13 @@ SELECT x.graph_name, el.source_name, el.source_line, el.source_column,
                        AND sc.position = 0)
         AND 1 = (SELECT COUNT(*) FROM graphitron_join_path_step_key wk
                   WHERE wk.graph_name = g.graph_name AND wk.coordinate = g.coordinate AND wk.position = 0)
-              + (SELECT COUNT(*) FROM graphitron_join_path_step_inferred_key ik
-                  WHERE ik.graph_name = g.graph_name AND ik.coordinate = g.coordinate AND ik.position = 0)
-        AND (EXISTS (SELECT 1 FROM graphitron_join_path_step_key wk
-                       JOIN sql_constraint k
-                         ON k.source_name = wk.constraint_source_name AND k.table_schema = wk.constraint_schema
-                        AND k.table_name = wk.constraint_table AND k.constraint_name = wk.constraint_name
-                       JOIN sql_schema sch ON sch.source_name = k.source_name AND sch.table_schema = k.table_schema
-                      WHERE wk.graph_name = g.graph_name AND wk.coordinate = g.coordinate AND wk.position = 0
-                        AND sch.keys_class_fqn IS NOT NULL)
-             OR EXISTS (SELECT 1 FROM graphitron_join_path_step_inferred_key ik
-                          JOIN sql_constraint k
-                            ON k.source_name = ik.constraint_source_name AND k.table_schema = ik.constraint_schema
-                           AND k.table_name = ik.constraint_table AND k.constraint_name = ik.constraint_name
-                          JOIN sql_schema sch ON sch.source_name = k.source_name AND sch.table_schema = k.table_schema
-                         WHERE ik.graph_name = g.graph_name AND ik.coordinate = g.coordinate AND ik.position = 0
-                           AND sch.keys_class_fqn IS NOT NULL)))
+        AND EXISTS (SELECT 1 FROM graphitron_join_path_step_key wk
+                      JOIN sql_constraint k
+                        ON k.source_name = wk.constraint_source_name AND k.table_schema = wk.constraint_schema
+                       AND k.table_name = wk.constraint_table AND k.constraint_name = wk.constraint_name
+                      JOIN sql_schema sch ON sch.source_name = k.source_name AND sch.table_schema = k.table_schema
+                     WHERE wk.graph_name = g.graph_name AND wk.coordinate = g.coordinate AND wk.position = 0
+                       AND sch.keys_class_fqn IS NOT NULL))
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- The same participant with a field carrying a node id, at the participant type: the read projects

@@ -62,7 +62,7 @@ extend schema @expectEquals(relation: "graphitron_join_path_key_move", rows: """
   """)
 
 # The inferred step rides the stored key: the one key from film_endorsement to film.
-extend schema @expectEquals(relation: "graphitron_join_path_step_inferred_key", where: "coordinate LIKE 'FilmEndorsement.%'", rows: """
+extend schema @expectEquals(relation: "graphitron_join_path_step_key", where: "kind = 'INFERRED' AND coordinate LIKE 'FilmEndorsement.%'", rows: """
   coordinate,           target_type, position, constraint_name
   FilmEndorsement.film, Film,        0,        film_endorsement_endorsed_film_fkey
   """)

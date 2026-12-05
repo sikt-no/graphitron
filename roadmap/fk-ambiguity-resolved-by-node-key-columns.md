@@ -139,7 +139,7 @@ The `@nodeId(typeName:)` item in the same section ("inferred as between two outp
     - `graphitron_node_key_constraint` holds `OrgOwner` on `org_owner_pkey`;
     - `graphitron_inferred_key` holds both orders of `(org_app, org_owner)` on `org_app_org_fkey` with `basis = NODE_KEY`;
     - `graphitron_field_first_key` holds both fields as `INFERRED` on that key;
-    - `graphitron_join_path_step_inferred_key` holds the filter's step on that key;
+    - `graphitron_join_path_step_key` with kind `INFERRED` holds the filter's step on that key;
     - the document has no entry defect.
   - The minimal pair: the same tables with `@node(keyColumns: ["org_code", "synthetic"])`. It rides `org_app_org_synthetic_fkey`, which shows that the rule follows the node's declared key and not the primary key.
   - The narrow rule's guard: `OrgOwner` as a plain `@table` with no `@node`. `OrgApp.owner` is `ROUTE_AMBIGUOUS`, with no `graphitron_inferred_key` row for the pair.

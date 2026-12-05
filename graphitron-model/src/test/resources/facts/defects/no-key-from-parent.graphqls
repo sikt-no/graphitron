@@ -127,3 +127,32 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   code,               coordinate
   NO_KEY_FROM_PARENT, Film.castFilms
   """)
+
+# A plain type a service hands film records for is lifted off the record where its field's path leaves
+# film by a key written on its first step: FilmCarrier.language names film_language_id_fkey and draws
+# nothing. FilmCarrier.inventories names only the table, so its one step rides inventory_film_id_fkey
+# as an inferred key, not a written one, and nothing the record holds keys it.
+
+type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }
+type FilmCarrier {
+  language: [Language!]! @reference(path: [{key: "film_language_id_fkey"}])
+  inventories: [Inventory!]! @reference(path: [{table: "inventory"}])
+}
+
+extend type Query {
+  filmCarriers(ids: [Int!]!): [FilmCarrier!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
+}
+
+extend schema @expectEquals(relation: "graphitron_join_path_step_key",
+    where: "coordinate LIKE 'Query.filmCarriers.%'", rows: """
+  coordinate,                        position, kind,     constraint_name
+  Query.filmCarriers.inventories,    0,        INFERRED, inventory_film_id_fkey
+  Query.filmCarriers.language,       0,        WRITTEN,  film_language_id_fkey
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site",
+    where: "code = 'NO_KEY_FROM_PARENT' AND coordinate LIKE 'FilmCarrier.%'", rows: """
+  code,               coordinate
+  NO_KEY_FROM_PARENT, FilmCarrier.inventories
+  """)

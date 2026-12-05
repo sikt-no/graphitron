@@ -41,12 +41,12 @@ extend schema @expectEquals(relation: "graphitron_join_path_step", rows: """
 
 # The key each step rides: the key a name answers to, or a table element's one key, inferred. A
 # bare condition rides none.
-extend schema @expectEquals(relation: "graphitron_join_path_step_inferred_key", rows: """
+extend schema @expectEquals(relation: "graphitron_join_path_step_key", where: "kind = 'INFERRED'", rows: """
   coordinate,      position, constraint_name
   Film.titleTexts, 0,        film_translation_film_id_fkey
   """)
 
-extend schema @expectEquals(relation: "graphitron_join_path_step_key", rows: """
+extend schema @expectEquals(relation: "graphitron_join_path_step_key", where: "kind = 'WRITTEN'", rows: """
   coordinate,          position, constraint_name
   Film.actors,         0,        film_actor_film_id_fkey
   Film.actors,         1,        film_actor_actor_id_fkey

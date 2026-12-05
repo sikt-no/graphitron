@@ -63,7 +63,7 @@ extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coord
   Query.films(inCategory:),           1,        film_category, category
   """)
 
-extend schema @expectEquals(relation: "graphitron_join_path_step_inferred_key", where: "coordinate LIKE 'Query.%' OR coordinate LIKE 'Mutation.%'", rows: """
+extend schema @expectEquals(relation: "graphitron_join_path_step_key", where: "kind = 'INFERRED' AND (coordinate LIKE 'Query.%' OR coordinate LIKE 'Mutation.%')", rows: """
   coordinate,                         position, constraint_table, constraint_name
   Mutation.addCastEntry(in.actorId:), 0,        film_actor,       film_actor_actor_id_fkey
   Query.filmActors(actorId:),         0,        film_actor,       film_actor_actor_id_fkey

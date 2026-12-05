@@ -160,5 +160,6 @@ extend schema @expectEquals(relation: "graphitron_join_path", where: "coordinate
 
 # A primary-key element with no move rides no foreign key either: nothing is written for it.
 extend schema @assertEmpty(relation: "graphitron_join_path_step_key", where: """
-  (coordinate = 'Film.lang' AND position = 1) OR coordinate IN ('Film.langByOwnKeyFirst', 'Film.selfRows')
+  kind = 'WRITTEN'
+  AND ((coordinate = 'Film.lang' AND position = 1) OR coordinate IN ('Film.langByOwnKeyFirst', 'Film.selfRows'))
   """)

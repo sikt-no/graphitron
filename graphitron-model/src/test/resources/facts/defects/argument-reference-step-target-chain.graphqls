@@ -67,13 +67,14 @@ extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coord
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_step_key", where: "coordinate LIKE 'Query.%'", rows: """
-  coordinate, target_type, position, constraint_name
-  Query.films(conditionBesideKey:), Film, 0, film_actor_film_id_fkey
-  Query.films(inActor:), Film, 0, film_actor_film_id_fkey
-  Query.films(inActor:), Film, 1, film_actor_actor_id_fkey
-  Query.films(keyThenCondition:), Film, 0, film_actor_film_id_fkey
-  Query.films(viaJunction:), Film, 0, film_actor_film_id_fkey
-  Query.pagedFilms(inActor:), Film, 0, film_actor_film_id_fkey
+  coordinate, target_type, position, kind, constraint_name
+  Query.films(conditionBesideKey:), Film, 0, WRITTEN, film_actor_film_id_fkey
+  Query.films(inActor:), Film, 0, WRITTEN, film_actor_film_id_fkey
+  Query.films(inActor:), Film, 1, WRITTEN, film_actor_actor_id_fkey
+  Query.films(keyThenCondition:), Film, 0, WRITTEN, film_actor_film_id_fkey
+  Query.films(titled:), Film, 0, INFERRED, film_translation_film_id_fkey
+  Query.films(viaJunction:), Film, 0, WRITTEN, film_actor_film_id_fkey
+  Query.pagedFilms(inActor:), Film, 0, WRITTEN, film_actor_film_id_fkey
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_step_method", where: "coordinate LIKE 'Query.%'", rows: """

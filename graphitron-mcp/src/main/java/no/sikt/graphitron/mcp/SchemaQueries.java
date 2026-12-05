@@ -44,7 +44,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_CLAIMED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
@@ -792,7 +791,6 @@ final class SchemaQueries {
         var o = GRAPHITRON_OCCURRENCE;
         var s = GRAPHITRON_JOIN_PATH_STEP;
         var k = GRAPHITRON_JOIN_PATH_STEP_KEY;
-        var ik = GRAPHITRON_JOIN_PATH_STEP_INFERRED_KEY;
         var pk = GRAPHITRON_JOIN_PATH_STEP_PRIMARY_KEY;
         var m = GRAPHITRON_JOIN_PATH_STEP_METHOD;
         var rt = GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
@@ -802,8 +800,8 @@ final class SchemaQueries {
         var e = GRAPHITRON_PATH_ELEMENT_KEY;
         var pe = GRAPHITRON_PATH_ELEMENT_PRIMARY_KEY;
         var sp = SQL_PRIMARY_KEY;
-        Field<String> keySchema = coalesce(k.CONSTRAINT_SCHEMA, ik.CONSTRAINT_SCHEMA);
-        Field<String> keyTable = coalesce(k.CONSTRAINT_TABLE, ik.CONSTRAINT_TABLE);
+        Field<String> keySchema = k.CONSTRAINT_SCHEMA;
+        Field<String> keyTable = k.CONSTRAINT_TABLE;
         return multiset(
             selectDistinct(coalesce(s.ELEMENT_PLACE, s.POSITION),
                 when(s.ELEMENT_PLACE.isNull(), inline("INFERRED"))
@@ -817,7 +815,7 @@ final class SchemaQueries {
                 coalesce(e.MATCHED_BY, pe.MATCHED_BY),
                 qualified(s.FROM_SCHEMA, s.FROM_TABLE),
                 qualified(s.TO_SCHEMA, s.TO_TABLE),
-                coalesce(k.CONSTRAINT_NAME, ik.CONSTRAINT_NAME, sp.CONSTRAINT_NAME),
+                coalesce(k.CONSTRAINT_NAME, sp.CONSTRAINT_NAME),
                 keySchema.eq(s.FROM_SCHEMA).and(keyTable.eq(s.FROM_TABLE)))
                 .from(o)
                 .join(s).on(s.GRAPH_NAME.eq(o.GRAPH_NAME), s.COORDINATE.eq(o.COORDINATE))
@@ -825,8 +823,6 @@ final class SchemaQueries {
                     rt.TARGET_TYPE.eq(s.TARGET_TYPE), rt.POSITION.eq(s.POSITION))
                 .leftJoin(k).on(k.GRAPH_NAME.eq(s.GRAPH_NAME), k.COORDINATE.eq(s.COORDINATE),
                     k.TARGET_TYPE.eq(s.TARGET_TYPE), k.POSITION.eq(s.POSITION))
-                .leftJoin(ik).on(ik.GRAPH_NAME.eq(s.GRAPH_NAME), ik.COORDINATE.eq(s.COORDINATE),
-                    ik.TARGET_TYPE.eq(s.TARGET_TYPE), ik.POSITION.eq(s.POSITION))
                 .leftJoin(pk).on(pk.GRAPH_NAME.eq(s.GRAPH_NAME), pk.COORDINATE.eq(s.COORDINATE),
                     pk.TARGET_TYPE.eq(s.TARGET_TYPE), pk.POSITION.eq(s.POSITION))
                 .leftJoin(sp).on(sp.SOURCE_NAME.eq(pk.TABLE_SOURCE_NAME),
@@ -843,7 +839,7 @@ final class SchemaQueries {
                     ap.PLACE.eq(s.ELEMENT_PLACE))
                 .leftJoin(e).on(e.GRAPH_NAME.eq(ap.GRAPH_NAME), e.SOURCE_NAME.eq(ap.SOURCE_NAME),
                     e.SOURCE_LINE.eq(ap.ELEMENT_LINE), e.SOURCE_COLUMN.eq(ap.ELEMENT_COLUMN),
-                    e.CONSTRAINT_SOURCE_NAME.eq(k.CONSTRAINT_SOURCE_NAME),
+                    k.KIND.eq("WRITTEN"), e.CONSTRAINT_SOURCE_NAME.eq(k.CONSTRAINT_SOURCE_NAME),
                     e.CONSTRAINT_SCHEMA.eq(k.CONSTRAINT_SCHEMA),
                     e.CONSTRAINT_TABLE.eq(k.CONSTRAINT_TABLE),
                     e.CONSTRAINT_NAME.eq(k.CONSTRAINT_NAME))

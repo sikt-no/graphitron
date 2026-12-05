@@ -2750,8 +2750,9 @@ entry.
   hang off the need rather than the path: a met need has its path row and its steps, a stopped need
   its steps and its stop row.
 * What a step joins by, one subtype per way, each keyed by the step: `graphitron_join_path_step_key`,
-  a key the claim names; `_inferred_key`, the one foreign key between the step's two tables, where
-  an element names only a table or nothing is written; `_primary_key`, a `{key:}` naming its table's
+  the foreign key the step rode, its `kind` `WRITTEN` where the claim names the key and `INFERRED`
+  where it is the one foreign key between the step's two tables, an element naming only a table or
+  nothing being written; `_primary_key`, a `{key:}` naming its table's
   own primary key, joining a row to itself, the successor of `graphitron_field_path_primary_key`;
   `_method`, the one condition overload whose two table parameters take the step's from and to
   table; `_routine` and its `_parameter` rows; `_matched_key`, the landing's primary key a step from

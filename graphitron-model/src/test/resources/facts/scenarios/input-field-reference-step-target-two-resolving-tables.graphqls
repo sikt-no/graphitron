@@ -24,7 +24,7 @@ extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coord
   Query.staff(filter.inCity:), Staff, 1, 1, address, city
   """)
 
-extend schema @expectEquals(relation: "graphitron_join_path_step_inferred_key", where: "coordinate LIKE 'Query.%'", rows: """
+extend schema @expectEquals(relation: "graphitron_join_path_step_key", where: "kind = 'INFERRED' AND coordinate LIKE 'Query.%'", rows: """
   coordinate, target_type, position, constraint_name
   Query.customers(filter.inCity:), Customer, 0, customer_address_id_fkey
   Query.customers(filter.inCity:), Customer, 1, address_city_id_fkey

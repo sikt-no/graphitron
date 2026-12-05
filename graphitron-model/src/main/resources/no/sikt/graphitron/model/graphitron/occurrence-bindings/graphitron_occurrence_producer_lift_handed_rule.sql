@@ -122,7 +122,7 @@ SELECT p.graph_name,
                   AND (tt.kind IN ('INTERFACE', 'UNION')
                        OR EXISTS (SELECT 1 FROM graphitron_join_path_step_key sk
                                    WHERE sk.graph_name = p.graph_name AND sk.coordinate = p.coordinate
-                                     AND sk.position = 0)))
+                                     AND sk.position = 0 AND sk.kind = 'WRITTEN')))
 UNION ALL
 -- A re-read under a routine: the routine's result rows are its function's, not the target's, so the
 -- target's own key is matched out of them by name and the field re-reads its table, as many keys per

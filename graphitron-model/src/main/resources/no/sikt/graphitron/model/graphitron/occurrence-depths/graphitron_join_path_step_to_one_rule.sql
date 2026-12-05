@@ -6,15 +6,7 @@
 -- table, the matched columns being that table's whole primary key, and not where it arrives at the
 -- function's result. That arm goes with sql_name_matched_key_column.
 SELECT k.graph_name, k.coordinate, k.target_type, k.position, rr.to_one
-  FROM (SELECT graph_name, coordinate, target_type, position, constraint_source_name, constraint_schema,
-               constraint_table, constraint_name
-          FROM graphitron_join_path_step_key
-         WHERE graph_name = ?1
-        UNION ALL
-        SELECT graph_name, coordinate, target_type, position, constraint_source_name, constraint_schema,
-               constraint_table, constraint_name
-          FROM graphitron_join_path_step_inferred_key
-         WHERE graph_name = ?1) k
+  FROM graphitron_join_path_step_key k
   JOIN graphitron_join_path_step s
     ON s.graph_name = k.graph_name AND s.coordinate = k.coordinate AND s.target_type = k.target_type
    AND s.position = k.position
@@ -53,9 +45,6 @@ SELECT c.graph_name, c.coordinate, c.target_type, c.position,
    AND s.position = c.position
  WHERE c.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_key k
-                    WHERE k.graph_name = c.graph_name AND k.coordinate = c.coordinate
-                      AND k.target_type = c.target_type AND k.position = c.position)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step_inferred_key k
                     WHERE k.graph_name = c.graph_name AND k.coordinate = c.coordinate
                       AND k.target_type = c.target_type AND k.position = c.position)
    AND EXISTS (SELECT 1 FROM sql_name_matched_key_column nm
