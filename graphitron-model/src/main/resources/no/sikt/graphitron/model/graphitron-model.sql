@@ -8364,6 +8364,51 @@ COMMENT ON COLUMN graphitron_join_path_claimed.claim_graph_ref IS 'the graph hal
 COMMENT ON COLUMN graphitron_join_path_claimed.claim_coordinate_ref IS 'the element half of the claim''s key, equal to claim_coordinate while the claim stands';
 COMMENT ON COLUMN graphitron_join_path_claimed.claim_target_type_ref IS 'the type half of the claim''s key, equal to claim_target_type while the claim stands';
 
+CREATE TABLE graphitron_path_need_inherited_claim (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  target_type       VARCHAR   NOT NULL,
+  interface_name    VARCHAR   NOT NULL,
+  claim_coordinate  VARCHAR   NOT NULL,
+  claim_target_type VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, target_type, interface_name),
+  FOREIGN KEY (graph_name, coordinate, target_type)
+    REFERENCES graphitron_path_need (graph_name, coordinate, target_type) ON DELETE CASCADE,
+  -- The claim inherited, which exists only while the claim does.
+  FOREIGN KEY (graph_name, claim_coordinate, claim_target_type)
+    REFERENCES graphitron_join_path_claim (graph_name, element_coordinate, target_type) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_path_need_inherited_claim IS 'A claim an output field''s need could inherit from one interface its type implements: one row per need and interface whose same-named field has a claim covering the need''s type and walking to it, where the field''s own declaration claims nothing covering it. For example Staff.homeAddress, declaring no path, could inherit the claim (Person.homeAddress, Address) from Person.';
+COMMENT ON COLUMN graphitron_path_need_inherited_claim.graph_name IS 'the owning graph''s partition, carried from the need';
+COMMENT ON COLUMN graphitron_path_need_inherited_claim.coordinate IS 'the output field occurrence whose need this is';
+COMMENT ON COLUMN graphitron_path_need_inherited_claim.target_type IS 'the type the need reaches; with the graph and the coordinate, a reference into graphitron_path_need, so the row goes with the need';
+COMMENT ON COLUMN graphitron_path_need_inherited_claim.interface_name IS 'the interface the occurrence''s type implements whose same-named field makes the claim; with the three columns before it, the key';
+COMMENT ON COLUMN graphitron_path_need_inherited_claim.claim_coordinate IS 'the interface''s field the claim is written on, which may lie in another file';
+COMMENT ON COLUMN graphitron_path_need_inherited_claim.claim_target_type IS 'the claim''s target type: the need''s own where the interface''s field names it in a @referenceFor, else the type that field declares, the need''s type or a single-table interface it implements; with claim_coordinate, a reference into graphitron_join_path_claim';
+
+CREATE TABLE graphitron_path_need_followed_claim (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  target_type       VARCHAR   NOT NULL,
+  claim_coordinate  VARCHAR   NOT NULL,
+  claim_target_type VARCHAR   NOT NULL,
+  origin            VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, target_type),
+  FOREIGN KEY (graph_name, coordinate, target_type)
+    REFERENCES graphitron_path_need (graph_name, coordinate, target_type) ON DELETE CASCADE,
+  -- The claim followed, which the need follows only while the claim exists.
+  FOREIGN KEY (graph_name, claim_coordinate, claim_target_type)
+    REFERENCES graphitron_join_path_claim (graph_name, element_coordinate, target_type) ON DELETE CASCADE,
+  CHECK (origin IN ('WRITTEN', 'INHERITED'))
+);
+COMMENT ON TABLE graphitron_path_need_followed_claim IS 'The claim one need follows: one row per need a claim covers and walks to, whether or not the walk reaches the need''s type. For example Customer.address follows its own claim (Customer.address, Address), and Staff.homeAddress the claim (Person.homeAddress, Address) it inherits.';
+COMMENT ON COLUMN graphitron_path_need_followed_claim.graph_name IS 'the owning graph''s partition, carried from the need';
+COMMENT ON COLUMN graphitron_path_need_followed_claim.coordinate IS 'the occurrence whose need this is';
+COMMENT ON COLUMN graphitron_path_need_followed_claim.target_type IS 'the type the need reaches; with the graph and the coordinate, the need''s key and a reference into graphitron_path_need, so the row goes with the need';
+COMMENT ON COLUMN graphitron_path_need_followed_claim.claim_coordinate IS 'the declared element of the claim followed: the occurrence''s own element''s, or for an output field with none covering the need, the same-named field of the one interface it inherits from';
+COMMENT ON COLUMN graphitron_path_need_followed_claim.claim_target_type IS 'the target type of the claim followed; with claim_coordinate, a reference into graphitron_join_path_claim';
+COMMENT ON COLUMN graphitron_path_need_followed_claim.origin IS 'WRITTEN where the claim is the occurrence''s own element''s, INHERITED where it is an interface''s field''s: the origin a path meeting the need takes';
+
 CREATE TABLE graphitron_accessor_path (
   graph_name              VARCHAR   NOT NULL,
   coordinate              VARCHAR   NOT NULL,
@@ -14473,6 +14518,8 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-depths', 'graphitron_occurrence_lift'),
   ('occurrence-depths', 'graphitron_occurrence_reader'),
   ('occurrence-depths', 'graphitron_join_path_claimed'),
+  ('occurrence-depths', 'graphitron_path_need_inherited_claim'),
+  ('occurrence-depths', 'graphitron_path_need_followed_claim'),
   ('occurrence-depths', 'graphitron_join_path_step'),
   ('occurrence-depths', 'graphitron_join_path_step_column'),
   ('occurrence-depths', 'graphitron_join_path_step_key'),
@@ -15340,6 +15387,9 @@ INSERT INTO meta_grain VALUES
   ('path-need',
    'one type one occurrence must reach, in one graph',
    'graph_name, coordinate, target_type', 'sdl'),
+  ('path-need-interface',
+   'one interface whose same-named field may lend one type one occurrence must reach a claim, in one graph',
+   'graph_name, coordinate, target_type, interface_name', 'sdl'),
   ('accessor-path-step',
    'one member call one accessor path makes, in one graph',
    'graph_name, coordinate, target_type, position', 'sdl'),
@@ -16919,6 +16969,14 @@ INSERT INTO meta_relation VALUES
    'The claim a written or inherited join path follows: one row per join path of origin WRITTEN or INHERITED, the origin being the supertype''s and so out of reach of a check here.',
    'For example Staff.homeAddress, inherited from Person.homeAddress, follows the claim (Person.homeAddress, Address), which lies in another file.',
    'A written or inherited path names the claim it follows by its element and target type rather than by position, since an inherited path''s claim may lie in another file, and as a copy a swept claim sets null. An inherited path is a row per implementation, so no reader joins through implementations; an inferred one is claimed by nothing.'),
+  ('graphitron_path_need_inherited_claim', 'path-need-interface', 'graphitron',
+   'A claim an output field''s need could inherit from one interface its type implements: one row per need and interface whose same-named field has a claim covering the need''s type and walking to it, where the field''s own declaration claims nothing covering it.',
+   'For example Staff.homeAddress, declaring no path, could inherit the claim (Person.homeAddress, Address) from Person.',
+   'Which claim a need inherits is a winner among these rows: the one no row of an interface extending its interface overrides, where exactly one is left. Stored per need and interface by the occurrence-depths stage a depth at a time, ahead of the followed claims, so that decision reads the candidates twice as rows rather than deriving them twice. Keyed into the need and the claim, so a row goes with either.'),
+  ('graphitron_path_need_followed_claim', 'path-need', 'graphitron',
+   'The claim one need follows: one row per need a claim covers and walks to, whether or not the walk reaches the need''s type.',
+   'For example Customer.address follows its own claim (Customer.address, Address), and Staff.homeAddress the claim (Person.homeAddress, Address) it inherits.',
+   'Which claim a need follows is read by the walk twice, once for each need''s start and landing and once at every position for the moves its claim allows, which each derived it again before it was stored. Staged by the occurrence-depths stage a depth at a time, after the depth''s needs and before the walk; graphitron_join_path_claimed keeps the claim only for a need whose walk reached its type, keyed into the join path.'),
   ('graphitron_accessor_path', 'path-need', 'graphitron',
    'The class an accessor path reaches: one row per path of kind ACCESSOR.',
    'For example Query.filmBlurbHolder.blurb, read off a FilmBlurbHolder, reaches FilmBlurb by its blurb() accessor.',

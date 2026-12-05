@@ -55,6 +55,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_PRIMARY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_FOLLOWED_CLAIM;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_INHERITED_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
@@ -86,8 +88,9 @@ import static org.jooq.impl.DSL.when;
  * several; and the one step of every {@code INFERRED} path {@link Paths} wrote. Staged a depth at a
  * time.
  *
- * <p>Which claim a need follows is the stage's claimed rule file's, and what one element allows from
- * a table its step rule file's. A depth at a time, and within it a position at a time, one statement
+ * <p>Which claim a need follows is stored first, {@code graphitron_path_need_followed_claim}, which
+ * the stage's claimed rule file reads with where each need starts and lands, and what one element
+ * allows from a table is its step rule file's. A depth at a time, and within it a position at a time, one statement
  * with the graph, the depth and the position bound joins the two, from each need's start
  * at position 0 and from the step it took at the position before after that; the moves each need finds are counted here. Exactly one is the step, none or several the stop, a stopped need keeping
  * the steps it took. A move that no element writes, the step after a path ending on a routine, is
@@ -244,6 +247,7 @@ public final class Steps {
      * staging what the walks come to and adding their defects to {@code found}.
      */
     public static void writeDepth(DSLContext dsl, String graph, int depth, Defects found) {
+        followedClaims(dsl, graph, depth);
         var walks = claimed(dsl, graph, depth);
         var defects = new LinkedHashMap<DefectKey, String>();
         var written = new ArrayList<WrittenStep>();
@@ -317,6 +321,22 @@ public final class Steps {
     private static Condition atDepth(Table<?> table, int depth) {
         return OccurrenceProducers.atDepth(table.field("GRAPH_NAME", String.class),
             table.field("COORDINATE", String.class), depth);
+    }
+
+    /**
+     * The claim each need of an occurrence at {@code depth} follows, off the stage's followed claim
+     * rule file, staged after the claims each need could inherit from an interface, which that rule
+     * picks the one inherited from: what the claimed and step rule files both read.
+     */
+    private static void followedClaims(DSLContext dsl, String graph, int depth) {
+        var i = GRAPHITRON_PATH_NEED_INHERITED_CLAIM;
+        List<Field<?>> iKey = List.of(i.GRAPH_NAME, i.COORDINATE, i.TARGET_TYPE, i.INTERFACE_NAME);
+        RuleText.stage(dsl, i, iKey, with(iKey, i.CLAIM_COORDINATE, i.CLAIM_TARGET_TYPE), atDepth(i, depth),
+            "graphitron", STAGE, "graphitron_path_need_inherited_claim_rule", graph, depth);
+        var f = GRAPHITRON_PATH_NEED_FOLLOWED_CLAIM;
+        List<Field<?>> fKey = List.of(f.GRAPH_NAME, f.COORDINATE, f.TARGET_TYPE);
+        RuleText.stage(dsl, f, fKey, with(fKey, f.CLAIM_COORDINATE, f.CLAIM_TARGET_TYPE, f.ORIGIN),
+            atDepth(f, depth), "graphitron", STAGE, "graphitron_path_need_followed_claim_rule", graph, depth);
     }
 
     /**

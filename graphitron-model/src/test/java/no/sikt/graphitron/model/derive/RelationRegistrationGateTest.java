@@ -336,6 +336,8 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_binding_parameter", Arm.DERIVED);
         registrations.put("graphitron_occurrence_built_class", Arm.DERIVED);
         registrations.put("graphitron_path_need_object", Arm.DERIVED);
+        registrations.put("graphitron_path_need_inherited_claim", Arm.DERIVED);
+        registrations.put("graphitron_path_need_followed_claim", Arm.DERIVED);
         registrations.put("graphitron_join_path_step", Arm.DERIVED);
         registrations.put("graphitron_join_path_step_column", Arm.DERIVED);
         registrations.put("graphitron_join_path_step_key", Arm.DERIVED);
