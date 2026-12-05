@@ -1,32 +1,4 @@
-WITH written (graph_name, coordinate, ordinal, key_name, origin, position, bound_to) AS (
-  SELECT m.graph_name, m.coordinate, m.ordinal, p.target_name, 'MESSAGE', p.position, p.bound_to
-    FROM graphitron_outbox_message m
-    JOIN graphitron_argmapping_site s
-      ON s.graph_name = m.graph_name AND s.directive_name = 'outbox'
-     AND s.coordinate = m.coordinate AND s.ordinal = m.ordinal
-    JOIN graphitron_ast_argmapping_pair_entry p
-      ON p.graph_name = s.graph_name AND p.source_name = s.source_name
-     AND p.source_line = s.source_line AND p.source_column = s.source_column AND p.target_kind = 'NAME'
- WHERE m.graph_name = ?1
-  UNION ALL
-  SELECT m.graph_name, m.coordinate, m.ordinal, c.key_name, 'COMMON', c.position, c.bound_to
-    FROM graphitron_outbox_message m
-    -- Outer, so the message drives and each probes the handful of common entries; inner, the
-    -- planner drives from the entries and reads the graph's messages once for each.
-    LEFT JOIN store_graph_outbox_payload_entry c ON c.graph_name = m.graph_name
-   WHERE m.graph_name = ?1 AND (c.key_name IS NOT NULL)
-),
--- Each key once: the message's own entry before a common one, and of two the first written; an entry
--- none of the same key outranks.
-ranked (graph_name, coordinate, ordinal, key_name, origin, position, bound_to) AS (
-  SELECT w.graph_name, w.coordinate, w.ordinal, w.key_name, w.origin, w.position, w.bound_to
-    FROM written w
-   WHERE w.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM written b
-                      WHERE b.graph_name = w.graph_name AND b.coordinate = w.coordinate
-                        AND b.ordinal = w.ordinal AND b.key_name = w.key_name
-                        AND ((b.origin = 'MESSAGE' AND w.origin = 'COMMON')
-                          OR (b.origin = w.origin AND b.position < w.position))))
-),
+WITH
 -- The types a payload carries: text, the numbers, a boolean, a character, a BigDecimal, a
 -- BigInteger, a UUID or a java.time value, boxed or not.
 carriable (class_name) AS (
@@ -94,7 +66,7 @@ SELECT r.graph_name,
        dc.key_position,
        CAST(NULL AS VARCHAR) AS outcome_type_name,
        CAST(NULL AS VARCHAR) AS errors_field_name
-  FROM ranked r
+  FROM graphitron_outbox_written_key r
   JOIN graphitron_outbox_message m
     ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal
   LEFT JOIN graphitron_occurrence_producer_write w
@@ -185,7 +157,7 @@ SELECT r.graph_name,
        CAST(NULL AS INT) AS key_position,
        CAST(NULL AS VARCHAR) AS outcome_type_name,
        CAST(NULL AS VARCHAR) AS errors_field_name
-  FROM ranked r
+  FROM graphitron_outbox_written_key r
   JOIN graphitron_outbox_message m
     ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal
   JOIN graphitron_occurrence_producer op
@@ -310,7 +282,7 @@ SELECT r.graph_name,
        CAST(NULL AS INT) AS key_position,
        po.outcome_type_name,
        po.errors_field_name
-  FROM ranked r
+  FROM graphitron_outbox_written_key r
   JOIN graphitron_outbox_message m
     ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal
   JOIN graphitron_field f ON f.graph_name = m.graph_name AND f.coordinate = m.coordinate

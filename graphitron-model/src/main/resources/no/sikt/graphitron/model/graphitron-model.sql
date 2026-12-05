@@ -11031,6 +11031,33 @@ COMMENT ON COLUMN graphitron_occurrence_producer_write.table_name IS 'the table 
 
 
 
+-- Each key of each @outbox message's payload as written, with the entry that writes it, read by the
+-- three arms of the key rule, which resolve what fills it.
+CREATE TABLE graphitron_outbox_written_key (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  ordinal    INT     NOT NULL,
+  key_name   VARCHAR NOT NULL,
+  origin     VARCHAR NOT NULL,
+  position   INT     NOT NULL,
+  bound_to   VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, ordinal, key_name),
+  -- The message whose payload names the key, so a message that goes takes its keys; the stage's
+  -- prune removes one whose entry is no longer written.
+  FOREIGN KEY (graph_name, coordinate, ordinal)
+    REFERENCES graphitron_outbox_message (graph_name, coordinate, ordinal) ON DELETE CASCADE,
+  CHECK (origin IN ('MESSAGE', 'COMMON')),
+  CHECK (position >= 0)
+);
+COMMENT ON TABLE graphitron_outbox_written_key IS 'One key of one @outbox message''s payload as written, with the one entry that writes it: the message''s own mapping before the common payload, and of two entries in one mapping the first. For example @outbox(argMapping: "filmId: $result.id, filmId: in.id") under a common payload naming actor gives filmId written by $result.id at position 0 and actor by the common entry.';
+COMMENT ON COLUMN graphitron_outbox_written_key.graph_name IS 'the owning graph''s partition, carried from the message';
+COMMENT ON COLUMN graphitron_outbox_written_key.coordinate IS 'the field the message is written on';
+COMMENT ON COLUMN graphitron_outbox_written_key.ordinal IS 'which @outbox on the field; with the two columns before it, the message';
+COMMENT ON COLUMN graphitron_outbox_written_key.key_name IS 'the payload key as written; with the message, the key. A key the message and the common payload both name is the message''s';
+COMMENT ON COLUMN graphitron_outbox_written_key.origin IS 'MESSAGE where the @outbox''s own argMapping writes it, COMMON where the configured common payload does';
+COMMENT ON COLUMN graphitron_outbox_written_key.position IS 'the writing entry''s 0-based place in its mapping: the argMapping string''s for a MESSAGE key, the common payload''s for a COMMON one';
+COMMENT ON COLUMN graphitron_outbox_written_key.bound_to IS 'the writing entry''s right side as written: a sigil with its path, or an argument path';
+
 -- Each key of each @outbox message's payload, as the call it is fills a parameter: by an argument the
 -- path lands on, by what the call returns, by the error the call failed with, by the field's scope,
 -- or by a session member.
@@ -14727,6 +14754,7 @@ INSERT INTO meta_stage_write VALUES
   ('outbox', 'graphitron_outbox_named_table'),
   ('outbox', 'graphitron_outbox_routine_target'),
   ('outbox', 'graphitron_outbox_target'),
+  ('outbox', 'graphitron_outbox_written_key'),
   ('tenant-columns', 'graphitron_tenant_column'),
   ('tenant-columns', 'graphitron_tenant_fan_out_key'),
   ('graph-classes', 'code_graph_class'),
@@ -17570,6 +17598,10 @@ INSERT INTO meta_relation VALUES
    'One finding an author reads, with the element its position is about: one row per position and code over the stages that raised it, and the coordinate, type and field an editor or a report names it by.',
    'For example a READ_SURFACE_ON_WRITE row at the @orderBy written on Mutation.rentFilm reads Mutation.rentFilm, Mutation and rentFilm here.',
    'A view and not columns on the defect, the element being a fact of the position: a declaration is its own element, a directive application''s is its parent, and a value''s is reached through the node holding it, the climb graphitron_code_reference_site already takes. Every hop is a key the transcription declares, so the view states no decision of its own and a reader that wants the element joins it rather than the rule restating it per arm. It collapses the stage (Alf, 2026-11-13): an author sees one finding per position and code, two stages raising one rule wording it alike.'),
+  ('graphitron_outbox_written_key', 'outbox-message-key', 'graphitron',
+   'One key of one @outbox message''s payload as written, with the one entry that writes it: the message''s own mapping before the common payload, and of two entries in one mapping the first.',
+   'For example @outbox(argMapping: "filmId: $result.id, filmId: in.id") under a common payload naming actor gives filmId written by $result.id at position 0 and actor by the common entry.',
+   'Stated once because the key rule builds on it in each of its three arms, which together spelled it in two common table expressions the rule files no longer hold. Written by the outbox stage from its own rule after the messages it keys into and before graphitron_outbox_key, whose rows are the keys here some fill reaches, so every key written is here whether or not it resolves. The winner is a NOT EXISTS of a better entry: the message''s own mapping outranks the common payload, and within one mapping the lower position wins. A key the mapping binds twice, or the common payload also names, is the outbox defects'' to report, from the entries themselves.'),
   ('graphitron_outbox_key', 'outbox-message-key', 'graphitron',
    'One key of one @outbox message''s payload, as the parameter of the message''s call it is, by what fills it.',
    'For example @outbox(argMapping: "filmId: $result.id, title: in.title") on Mutation.createFilm gives two keys, filmId filled by the result''s node id and title by the argument path in.title, and a configured common payload entry adds its own key to every message.',
