@@ -1,5 +1,5 @@
 -- The arms of its union are bracketed as a balanced tree, about log2 n deep rather than one level
--- an arm: its arms share the WITH RECURSIVE they read, and H2 keeps a parsed copy of a union at every level of its nesting.
+-- an arm: its arms share the WITH they read, and H2 keeps a parsed copy of a union at every level of its nesting.
 -- The manual's @condition reference, How the method's parameters are bound: the table parameter
 -- takes the table the call is applied to; any other takes, first that applies, a $session pair, a
 -- pair's path, an element of its name, a contextArguments key of its name, then by type in three
@@ -7,21 +7,7 @@
 -- CONDITION calls, each at the occurrence it is made at. An element's Java type is a List of its class
 -- for a list, none for an enum or an input object, and it opens into an input object a search may
 -- enter where it is one and not a list.
-WITH RECURSIVE
--- Every input object reachable from an element without passing a list.
-reached (graph_name, slot_coordinate, coordinate) AS (
-  SELECT DISTINCT s.graph_name, s.slot_coordinate, s.slot_coordinate
-    FROM graphitron_occurrence_condition_slot s
-    JOIN graphitron_occurrence t ON t.graph_name = s.graph_name AND t.coordinate = s.slot_coordinate
-    JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
-   WHERE s.graph_name = ?1 AND ti.type_kind = 'INPUT_OBJECT' AND NOT ti.is_list
-  UNION ALL
-  SELECT r.graph_name, r.slot_coordinate, t.coordinate
-    FROM reached r
-    JOIN graphitron_occurrence t ON t.graph_name = r.graph_name AND t.parent_coordinate = r.coordinate
-    JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
-   WHERE ti.type_kind = 'INPUT_OBJECT' AND NOT ti.is_list
-),
+WITH
 -- Each candidate's parameters but its table ones.
 parameter (graph_name, coordinate, call, call_kind, method_descriptor, position, parameter_name,
            parameter_type) AS (
@@ -100,7 +86,7 @@ by_one (graph_name, coordinate, call, call_kind, method_descriptor, position, pa
      AND NOT EXISTS (SELECT 1 FROM graphitron_scalar_class j
                       WHERE j.graph_name = p.graph_name AND j.java_class = p.parameter_type)
      -- A field inside the element, at any depth, of the parameter's type.
-     AND NOT EXISTS (SELECT 1 FROM reached r
+     AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_condition_reach r
                        JOIN graphitron_occurrence t ON t.graph_name = r.graph_name AND t.parent_coordinate = r.coordinate
                        JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
                       WHERE r.graph_name = e.graph_name AND r.slot_coordinate = e.slot_coordinate
@@ -134,7 +120,7 @@ by_type (graph_name, coordinate, call, call_kind, method_descriptor, position, p
                         AND f.slot_coordinate <> e.slot_coordinate AND f.java_type = e.java_type)
      -- A field inside an element, at any depth, of the parameter's type.
      AND NOT EXISTS (SELECT 1 FROM open_slot f
-                       JOIN reached r ON r.graph_name = f.graph_name AND r.slot_coordinate = f.slot_coordinate
+                       JOIN graphitron_occurrence_condition_reach r ON r.graph_name = f.graph_name AND r.slot_coordinate = f.slot_coordinate
                        JOIN graphitron_occurrence t ON t.graph_name = r.graph_name AND t.parent_coordinate = r.coordinate
                        JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
                       WHERE f.graph_name = p.graph_name AND f.coordinate = p.coordinate

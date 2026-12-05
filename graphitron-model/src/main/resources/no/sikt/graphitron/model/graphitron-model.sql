@@ -11663,6 +11663,27 @@ COMMENT ON TABLE graphitron_occurrence_condition_slot IS 'An argument or input f
 COMMENT ON COLUMN graphitron_occurrence_condition_slot.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_condition_slot.coordinate IS 'the occurrence making the condition call, at its nested coordinate';
 COMMENT ON COLUMN graphitron_occurrence_condition_slot.slot_coordinate IS 'the argument or input field occurrence the call sees, completing the key: a field''s call sees the field''s arguments, a connection''s paging arguments left out, and an argument''s or input field''s call sees that element itself. Its name, which a parameter is matched on, is graphitron_occurrence''s';
+
+CREATE TABLE graphitron_occurrence_condition_reach (
+  graph_name      VARCHAR   NOT NULL,
+  slot_coordinate VARCHAR   NOT NULL,
+  coordinate      VARCHAR   NOT NULL,
+  depth           INT       NOT NULL,
+  PRIMARY KEY (graph_name, slot_coordinate, coordinate),
+  -- The element reached from and the input object reached, so either going takes the row with it;
+  -- the stage's prune removes one a reading no longer reaches.
+  FOREIGN KEY (graph_name, slot_coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  CHECK (depth >= 0)
+);
+COMMENT ON TABLE graphitron_occurrence_condition_reach IS 'An input object occurrence an element a @condition call sees reaches without passing a list: one row per such element and input object occurrence, the element itself where it is one. For example where a condition sees Query.films(filter:), a FilmFilter whose field period is a Period input object, Query.films(filter:) reaches itself and Query.films(filter.period:), and nothing under a list of input objects.';
+COMMENT ON COLUMN graphitron_occurrence_condition_reach.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_condition_reach.slot_coordinate IS 'the element reached from, an argument or input field some condition call sees, as graphitron_occurrence_condition_slot names it';
+COMMENT ON COLUMN graphitron_occurrence_condition_reach.coordinate IS 'the input object occurrence reached, not a list, every occurrence between it and the element being one too; completing the key';
+COMMENT ON COLUMN graphitron_occurrence_condition_reach.depth IS 'how many levels below the element the occurrence is, 0 for the element itself: the stage states the reach a depth at a time. Not part of the key, an occurrence being reached from an element along one chain';
+
 CREATE TABLE graphitron_occurrence_read_scope (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -14390,6 +14411,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_argmapping_landing_key_column'),
   ('occurrence-bindings', 'graphitron_occurrence_condition'),
   ('occurrence-bindings', 'graphitron_occurrence_condition_slot'),
+  ('occurrence-bindings', 'graphitron_occurrence_condition_reach'),
   ('occurrence-bindings', 'graphitron_occurrence_condition_signature'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter'),
@@ -15484,6 +15506,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-condition-slot',
    'one argument or input field one occurrence''s @condition call sees, in one graph',
    'graph_name, coordinate, slot_coordinate', 'sdl'),
+  ('occurrence-condition-reach',
+   'one input object occurrence one element a @condition call sees reaches without passing a list, in one graph',
+   'graph_name, slot_coordinate, coordinate', 'sdl'),
   ('graph-occurrence-call-parameter',
    'one parameter position of one call one occurrence makes, in one graph',
    'graph_name, coordinate, call, position', 'sdl'),
@@ -16541,6 +16566,10 @@ INSERT INTO meta_relation VALUES
    'An argument or input field one occurrence''s @condition call sees: one row per occurrence making a condition call and element it sees.',
    'For example a @condition on the field Query.films sees Query.films(filter:), and not Query.films(first:) where @asConnection expands the field; a @condition on Query.films(filter.title:) sees Query.films(filter.title:).',
    'Stated once because the condition parameter rule read it in several arms, by name, by type and the context key''s, and the element reach builds on it, all of which spelled it in a common table expression the rule files no longer hold. Written by occurrence-bindings once the condition candidates are, which say which occurrences make a condition call, and before the reach and the fills that read it.'),
+  ('graphitron_occurrence_condition_reach', 'occurrence-condition-reach', 'graphitron',
+   'An input object occurrence an element a @condition call sees reaches without passing a list: one row per such element and input object occurrence, the element itself where it is one.',
+   'For example where a condition sees Query.films(filter:), a FilmFilter whose field period is a Period input object, Query.films(filter:) reaches itself and Query.films(filter.period:), and nothing under a list of input objects.',
+   'A closure the condition parameter rule spelled as a recursive common table expression, which its by-type steps read to ask whether a field inside an element, at any depth, has a parameter''s type. A closure is stepped a depth at a time, as the stepped relations are: written by occurrence-bindings after graphitron_occurrence_condition_slot, which seeds it at depth 0, each step reading the depth above alone, and before the fills that read it.'),
   ('graphitron_occurrence_call_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'What fills one parameter of one call: one row per call and parameter position some fill reaches.',
    'For example Query.filmsByPath''s parameter ids takes Query.filmsByPath(input.ids:), and a DSLContext parameter takes the jOOQ context.',
