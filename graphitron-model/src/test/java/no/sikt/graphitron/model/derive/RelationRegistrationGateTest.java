@@ -283,6 +283,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_voucher_component", Arm.DERIVED);
         registrations.put("graphitron_voucher_vouched_for", Arm.DERIVED);
         registrations.put("graphitron_node_keycolumn", Arm.DERIVED);
+        registrations.put("graphitron_node_key_is_primary", Arm.DERIVED);
         // The legacy key shape each type id answers to and the rules a stated one breaks, both
         // written by one stage; GraphitronSchema has no word for either, and the node-legacy-key
         // fact documents pin them.

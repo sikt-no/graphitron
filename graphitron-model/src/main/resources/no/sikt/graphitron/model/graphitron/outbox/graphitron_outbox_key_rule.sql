@@ -8,36 +8,6 @@ carriable (class_name) AS (
          ('java.util.UUID'), ('java.time.LocalDate'), ('java.time.LocalDateTime'),
          ('java.time.LocalTime'), ('java.time.OffsetDateTime'), ('java.time.Instant'),
          ('boolean'), ('byte'), ('short'), ('int'), ('long'), ('float'), ('double'), ('char')
-),
--- The one node type bound to a table, and whether its node key is the table's primary key: what
--- a node id is encoded from without another read. Every reader asks for the table's only node.
-node_table (graph_name, table_source_name, table_schema, table_name, node_type_name, node_types,
-            key_is_primary) AS (
-  SELECT t.graph_name, t.table_source_name, t.table_schema, t.table_name,
-         t.node_type_name, t.node_count,
-         CASE WHEN (SELECT COUNT(*) FROM graphitron_node_keycolumn k
-                     WHERE k.graph_name = t.graph_name AND k.type_name = t.node_type_name)
-                 = (SELECT COUNT(*) FROM sql_primary_key pk
-                      JOIN sql_constraint_column cc
-                        ON cc.source_name = pk.source_name AND cc.table_schema = pk.table_schema
-                       AND cc.table_name = pk.table_name AND cc.constraint_name = pk.constraint_name
-                     WHERE pk.source_name = t.table_source_name AND pk.table_schema = t.table_schema
-                       AND pk.table_name = t.table_name)
-               AND NOT EXISTS (SELECT 1 FROM graphitron_node_keycolumn k
-                                WHERE k.graph_name = t.graph_name AND k.type_name = t.node_type_name
-                                  AND NOT EXISTS (SELECT 1 FROM sql_primary_key pk
-                                                   JOIN sql_constraint_column cc
-                                                     ON cc.source_name = pk.source_name
-                                                    AND cc.table_schema = pk.table_schema
-                                                    AND cc.table_name = pk.table_name
-                                                    AND cc.constraint_name = pk.constraint_name
-                                                  WHERE pk.source_name = t.table_source_name
-                                                    AND pk.table_schema = t.table_schema
-                                                    AND pk.table_name = t.table_name
-                                                    AND cc.column_name = k.column_name))
-              THEN TRUE ELSE FALSE END
-    FROM graphitron_node_table t
-   WHERE t.graph_name = ?1 AND (t.node_count = 1)
 )
 SELECT r.graph_name,
        r.coordinate,
@@ -71,9 +41,15 @@ SELECT r.graph_name,
     ON m.graph_name = r.graph_name AND m.coordinate = r.coordinate AND m.ordinal = r.ordinal
   LEFT JOIN graphitron_occurrence_producer_write w
     ON w.graph_name = m.graph_name AND w.coordinate = m.occurrence_coordinate_ref
-  LEFT JOIN node_table nt
+  -- The one node bound to the written table, where its key is the table's primary key: what a node
+  -- id is encoded from without another read.
+  LEFT JOIN (SELECT t.graph_name, t.table_source_name, t.table_schema, t.table_name, t.node_type_name
+               FROM graphitron_node_table t
+               JOIN graphitron_node_key_is_primary kp
+                 ON kp.graph_name = t.graph_name AND kp.type_name = t.node_type_name
+              WHERE t.graph_name = ?1 AND t.node_count = 1) nt
     ON nt.graph_name = r.graph_name AND nt.table_source_name = w.table_source_name
-   AND nt.table_schema = w.table_schema AND nt.table_name = w.table_name AND nt.node_types = 1
+   AND nt.table_schema = w.table_schema AND nt.table_name = w.table_name
   -- Where the key's path lands under the call, whole: every name consumed.
   LEFT JOIN (SELECT l.graph_name, l.coordinate, l.ordinal, l.target_name, MIN(l.call_coordinate),
                     MIN(l.landing_coordinate)
@@ -110,11 +86,11 @@ SELECT r.graph_name,
    AND tc.table_source_name = w.table_source_name AND tc.table_schema = w.table_schema
    AND tc.table_name = w.table_name
  WHERE r.graph_name = ?1 AND (((r.origin = 'MESSAGE' AND r.bound_to = '$result' AND w.kind IS NOT NULL AND m.written_in = 'FIELD_TRANSACTION'
-         AND nt.node_type_name IS NOT NULL AND nt.key_is_primary)
+         AND nt.node_type_name IS NOT NULL)
      OR (r.origin = 'MESSAGE' AND LEFT(r.bound_to, 8) = '$result.' AND w.kind IS NOT NULL
          AND m.written_in = 'FIELD_TRANSACTION'
          AND POSITION('.' IN SUBSTRING(r.bound_to, 9)) = 0
-         AND ((nid.coordinate IS NOT NULL AND nt.node_type_name IS NOT NULL AND nt.key_is_primary)
+         AND ((nid.coordinate IS NOT NULL AND nt.node_type_name IS NOT NULL)
               OR (nid.coordinate IS NULL AND tc.column_name IS NOT NULL AND w.kind <> 'DELETE')))
      OR (LEFT(r.bound_to, 7) = '$scope.'
          AND SUBSTRING(r.bound_to, 8) IN ('coordinate', 'operationName', 'alias'))
@@ -255,12 +231,14 @@ SELECT r.graph_name,
                                  OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_value pv
                                                  WHERE pv.graph_name = pr.graph_name
                                                    AND pv.coordinate = pr.step_coordinate)))
+         -- The one node bound to the id's table, whose key is the table's primary key.
          AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id oni
-                      JOIN node_table nt2
+                      JOIN graphitron_node_table nt2
                         ON nt2.graph_name = oni.graph_name AND nt2.table_source_name = oni.table_source_name
                        AND nt2.table_schema = oni.table_schema AND nt2.table_name = oni.table_name
-                       AND nt2.node_types = 1 AND nt2.key_is_primary
-                       AND nt2.node_type_name = oni.node_type_name
+                       AND nt2.node_count = 1 AND nt2.node_type_name = oni.node_type_name
+                      JOIN graphitron_node_key_is_primary kp
+                        ON kp.graph_name = nt2.graph_name AND kp.type_name = nt2.node_type_name
                      WHERE oni.graph_name = r.graph_name AND oni.coordinate = ld.landing_coordinate))))
 UNION ALL
 -- An $error path on an ERROR message, resolved against the errors field graphitron_producer_outcome

@@ -11,6 +11,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEY_IS_PRIMARY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
@@ -52,6 +53,9 @@ import static org.jooq.impl.DSL.val;
  * resolve, against the column's SQL name and against its generated field name alike. The third
  * needs no fold, reading catalog rows on both sides.
  *
+ * <p>Then, from the key columns just written, {@code graphitron_node_key_is_primary}: the nodes whose
+ * key is exactly their table's primary key, from its own rule.
+ *
  * <p>Runs as a stage of the graphitron gatherer after {@link Nodes}, whose rows every tier here
  * stands on. Stated here rather than inside the gatherer so the seeding harness makes the same call.
  */
@@ -76,7 +80,8 @@ public final class NodeKeyColumns {
 
     /**
      * Stages the graph's node key columns, each tier inserting into the stage in turn so the last
-     * reads which types an earlier one answered for; see the class javadoc.
+     * reads which types an earlier one answered for, then the nodes keyed by their table's primary
+     * key; see the class javadoc.
      */
     public static void derive(DSLContext dsl, String graphName) {
         var k = GRAPHITRON_NODE_KEYCOLUMN;
@@ -87,6 +92,10 @@ public final class NodeKeyColumns {
         primaryKey(dsl, graphName);
         RuleText.prune(dsl, k, IDENTITY, noCondition(), graphName);
         RuleText.merge(dsl, k, key, IDENTITY, COLUMNS, graphName);
+        var p = GRAPHITRON_NODE_KEY_IS_PRIMARY;
+        RuleText.stage(dsl, p, p.getPrimaryKey().getFields(), List.of(p.GRAPH_NAME, p.TYPE_NAME),
+            noCondition(), "graphitron", "node-key-columns", "graphitron_node_key_is_primary_rule",
+            graphName);
     }
 
     /**

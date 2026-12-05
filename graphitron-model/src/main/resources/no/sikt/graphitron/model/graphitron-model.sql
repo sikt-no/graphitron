@@ -5334,6 +5334,21 @@ COMMENT ON COLUMN graphitron_node_keycolumn.table_source_name IS 'the catalog so
 COMMENT ON COLUMN graphitron_node_keycolumn.table_schema IS 'the bound table''s schema, half of the reference that ties this column to the type''s own binding rather than to any table having such a column';
 COMMENT ON COLUMN graphitron_node_keycolumn.table_name IS 'the bound table, cascading with the catalog that declares it: a recrawled source takes its columns and these rows with it, which is the same lifetime rule graphitron_tabletype carries';
 
+-- The nodes a node id is encoded for straight from the table's primary key, read by the outbox key
+-- rule, which encodes a written row's id from it without another read.
+CREATE TABLE graphitron_node_key_is_primary (
+  graph_name VARCHAR NOT NULL,
+  type_name  VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, type_name),
+  -- The node it is about, so a node that goes takes its row; the stage's prune removes one whose key
+  -- no longer matches.
+  FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_node (graph_name, type_name)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_node_key_is_primary IS 'A node whose key is the primary key of the table it is bound to: one row per such node type, its key columns being exactly the primary key''s columns. For example a Film over a film table keyed by film_id, its id resolved from that key, gives one row, and a Customer pinning keyColumns: ["email"] gives none.';
+COMMENT ON COLUMN graphitron_node_key_is_primary.graph_name IS 'the owning graph''s partition, carried from the node';
+COMMENT ON COLUMN graphitron_node_key_is_primary.type_name IS 'the node type; with the graph, the key. A node with no key columns over a table with no primary key has a row, the two being alike empty';
+
 CREATE TABLE graphitron_node_legacy_keycolumn (
   graph_name        VARCHAR NOT NULL,
   type_id           VARCHAR NOT NULL,
@@ -14493,6 +14508,7 @@ INSERT INTO meta_stage_write VALUES
   ('federation-vocabulary', 'graphitron_defect'),
   ('argmapping-candidates', 'graphitron_argmapping_candidate'),
   ('node-key-columns', 'graphitron_node_keycolumn'),
+  ('node-key-columns', 'graphitron_node_key_is_primary'),
   ('node-legacy-key-shapes', 'graphitron_node_legacy_key_defect'),
   ('node-legacy-key-shapes', 'graphitron_node_legacy_keycolumn'),
   ('node-legacy-key-shapes', 'graphitron_entry_defect'),
@@ -14788,6 +14804,8 @@ INSERT INTO meta_stage_dependency VALUES
   ('minted-keys', 'table-types'),
   ('minted-keys', 'voucher-members'),
   ('nodes', 'table-types'),
+  ('node-key-columns', 'nodes'),
+  ('node-key-columns', 'table-types'),
   ('nodes-served-by-id', 'nodes'),
   ('nodes-served-by-id', 'occurrence-bindings'),
   ('nodes-served-by-id', 'occurrence-builds'),
@@ -18192,6 +18210,10 @@ INSERT INTO meta_relation VALUES
    'One federation key a graph mints on one of its table-bound types, with the rule that minted it.',
    'For example a node type of a federation-linked graph whose author wrote no id key carries one NODE row, fields id and resolvable.',
    'Which keys a macro adds was a membership rule inside the minted application view, and the argument view read that view and hardcoded what every minted key said, because the entity rule was the only one. A relation of its own lets more than one rule mint a key, each a role with its own field set and resolvability, and lets both sets that render the application read the same row, so no view reads another and no argument is assumed. Decided upstream of the emitted population, from graphitron_node, the federation link and the authored keys, so the stage that writes it runs before emitted; the application sets join graphitron_element as they did, so a key is rendered only on a type the graph emits. The ordinal is stated here for the same reason: the application and its arguments name one @key between them.'),
+  ('graphitron_node_key_is_primary', 'node-type', 'graphitron',
+   'A node whose key is the primary key of the table it is bound to: one row per such node type, its key columns being exactly the primary key''s columns.',
+   'For example a Film over a film table keyed by film_id, its id resolved from that key, gives one row, and a Customer pinning keyColumns: ["email"] gives none.',
+   'Stated once because the outbox key rule builds on it in two arms, a written row''s node id and a returned record''s, which spelled it in a common table expression the rule files no longer hold. A fact of the node, so it keeps the node''s grain; a reader asking for the one node over a table joins graphitron_node_table for that. Written by the node-key-columns stage after the key columns it compares, the earliest stage holding them, from the node''s binding and the catalog''s primary key: as many key columns as the primary key has, each of them one of its columns.'),
   ('graphitron_node_keycolumn', 'node-key-position', 'graphitron',
    'A node type''s key columns, in key order and resolved against the table it is bound to: one row per position, naming a column the catalog has.',
    'For example a Customer over the customer table draws its primary key columns, an author pinning keyColumns: ["email"] draws that column instead, and a pinned name the table does not have draws nothing at all.',
