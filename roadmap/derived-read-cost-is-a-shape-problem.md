@@ -1594,10 +1594,6 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
     * **A stage that leaves the roster keeps its defects** `open`. Each stage prunes only its own
       defects, so a stage no longer run leaves its last rows; the gatherer-wide sweep used to clear
       them.
-    * **A defect's key columns are stated twice** `open`. The pair and member details are written
-      before their defects and raise them; `graphitron_entry_defect_key_column` still hangs off its
-      defect by foreign key, so its raising rule copies it and `DetailRuleAgreementTest` holds the two
-      together.
     * **Hidden hierarchies wait for the subtype marking** `open`. Producer kind, `call_kind`, the call
       parameter fill, `graphitron_occurrence_source_table.basis`, the built class's `declared_via`,
       the value slot's `stated_by`, the node id decision's rule, join path steps told apart only by
