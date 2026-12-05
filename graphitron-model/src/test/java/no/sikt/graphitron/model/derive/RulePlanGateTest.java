@@ -1,12 +1,17 @@
 package no.sikt.graphitron.model.derive;
 
+import no.sikt.graphitron.model.derive.GraphScans.Scan;
 import no.sikt.graphitron.model.derive.RulePlans.PartitionRead;
 import no.sikt.graphitron.model.test.CapturedStore;
 import no.sikt.graphitron.model.test.CatalogInput;
 import no.sikt.graphitron.model.test.ClasspathCorpus;
+import no.sikt.graphitron.model.test.FactStores;
 import no.sikt.graphitron.model.test.ScaledSchemaFixture;
 import no.sikt.graphitron.model.test.TestRunContext;
 import org.jooq.DSLContext;
+import org.jooq.ExecuteContext;
+import org.jooq.ExecuteListener;
+import org.jooq.impl.DefaultExecuteListenerProvider;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -14,16 +19,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Every rule a stage stores looks a row up through an index, so its cost follows its answer rather
- * than its input.
+ * than its input; and no statement a capture runs reads another graph's rows.
  *
  * <p>Each capture-time regression on sis has been one lookup reading a whole partition per row of
  * what drives it, which a small fixture hides and a large schema turns into minutes. The plan says
@@ -32,6 +42,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * nothing and is exempt by name; one known when this gate landed is listed with where it sits, and
  * the list only shrinks.
  *
+ * <p>A capture reading another graph's rows of a graph-keyed table costs more with every graph the
+ * store holds, which in a long-lived store is every module a developer has built. The store this
+ * class reads holds a second graph of the same schema, captured after the first, and every statement
+ * that capture ran, and a second reading of it with one unit fewer ran, is planned as it ran, one
+ * plan per statement shape, and read by {@link GraphScans}. Two graphs are enough: a store of few
+ * graphs makes the graph name the least selective column the planner knows, so it takes any other
+ * index it can, which is the read this names.
+ *
  * <p>Over a capture of {@link ScaledSchemaFixture} rather than a hand-seeded store, because H2 plans
  * from the row counts it sees and a store of a dozen rows plans differently from sis; at this size
  * its plans match a sis capture's.
@@ -39,20 +57,44 @@ import static org.assertj.core.api.Assertions.assertThat;
 @org.junit.jupiter.api.TestMethodOrder(org.junit.jupiter.api.MethodOrderer.OrderAnnotation.class)
 class RulePlanGateTest {
 
+    /** The units each graph's schema repeats. */
+    private static final int UNITS = 20;
+
+    /** The second graph, whose captures' statements are planned. */
+    private static final String OTHER = "other";
+
     /**
-     * The capture every case reads; the case that drops indexes runs last and drops them here, the
-     * store being this class's alone and read by no case after it.
+     * The store every case reads, holding {@link CapturedStore#GRAPH} and {@link #OTHER}; the case
+     * that drops indexes runs last and drops them here, the store being this class's alone and read
+     * by no case after it.
      */
-    private static CapturedStore shared;
+    private static AutoCloseable store;
+
+    /** The store's connection, which every case reads. */
+    private static DSLContext dsl;
+
+    /** Each statement text {@link #OTHER}'s captures ran, with the binds it first ran with, in the order each first ran. */
+    private static final Map<String, List<Object>> STATEMENTS = Collections.synchronizedMap(new LinkedHashMap<>());
 
     @BeforeAll
     static void capture(@TempDir Path directory) {
-        shared = scaled(directory);
+        var opened = FactStores.inMemory();
+        store = opened;
+        dsl = opened.dsl();
+        capture(dsl, directory, CapturedStore.GRAPH, UNITS);
+        var recording = recording(dsl);
+        capture(recording, directory, OTHER, UNITS);
+        capture(recording, directory, OTHER, UNITS - 1);
     }
 
     @AfterAll
     static void release() {
-        shared.close();
+        STATEMENTS.clear();
+        try {
+            store.close();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Tables a partition read is free on, each with why. */
@@ -79,10 +121,17 @@ class RulePlanGateTest {
     /** Partition reads on trunk when this gate landed, each to be indexed or exempted. */
     private static final Set<String> KNOWN = Set.of();
 
+    /**
+     * The reads a capture makes across graphs by what it means, as {@code TABLE in TARGET}, the table
+     * read and the relation the statement writes, with why it reads every graph. Each is still
+     * planned, and a listed read no statement makes any longer fails the gate, as an unlisted one does.
+     */
+    private static final Map<String, String> ACROSS_GRAPHS = Map.of();
+
     @Test
     @DisplayName("no rule reads a partition per row outside the small tables and the known list")
     void everyRuleProbesAnIndexWhereItLooksARowUp() {
-        assertThat(unexplained(shared.dsl()))
+        assertThat(unexplained(dsl))
             .as("a lookup reading a whole partition per row: index the columns it looks up by")
             .isEmpty();
     }
@@ -92,7 +141,107 @@ class RulePlanGateTest {
     void theKnownListHoldsNothingFixed() {
         assertThat(KNOWN)
             .as("a known read that no longer reads a partition: take it off the list")
-            .isSubsetOf(keys(reads(shared.dsl())));
+            .isSubsetOf(keys(reads(dsl)));
+    }
+
+    @Test
+    @DisplayName("no statement a capture runs reads another graph's rows of a graph-keyed table")
+    void noCaptureStatementReadsAnotherGraphsRows() {
+        var graphKeyed = GraphScans.graphKeyed();
+        var statements = new LinkedHashMap<>(STATEMENTS);
+        var findings = new TreeMap<String, String>();
+        var unplannable = new TreeMap<String, String>();
+        int[] counts = new int[4]; // planned, lifted, bare, unplannable
+        var planned = new HashSet<String>();
+        dsl.connection(conn -> {
+            boolean auto = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                new TreeMap<>(statements).forEach((sql, binds) -> {
+                    if (!GraphScans.readsRows(sql) || !planned.add(GraphScans.shape(sql))) {
+                        return;
+                    }
+                    GraphScans.staged(conn, sql, statements, unplannable);
+                    for (var scan : GraphScans.read(GraphScans.plan(conn, sql, binds, counts, unplannable), graphKeyed)) {
+                        if (!scan.filtered()) {
+                            findings.merge(scan.table() + " in " + GraphScans.target(sql),
+                                (scan.acrossGraphs() ? "index " : "scan ") + scan.alias() + " "
+                                    + scan.access().replaceAll("\\s+", " ") + " :: " + GraphScans.brief(sql),
+                                (a, b) -> a + "\n      " + b);
+                        }
+                    }
+                });
+            } finally {
+                conn.rollback();
+                conn.setAutoCommit(auto);
+            }
+        });
+
+        assertThat(counts[0]).as("the capture's statements reached the check at all").isPositive();
+        var unlisted = new TreeMap<>(findings);
+        unlisted.keySet().removeAll(ACROSS_GRAPHS.keySet());
+        assertThat(unlisted)
+            .as("reads of a graph-keyed table confined to no one graph: full scans no condition in"
+                + " their block and arm narrows to a bound graph, and index reads whose condition names"
+                + " no graph; carry the graph into the statement, or into the index, or list a read"
+                + " across graphs by meaning in ACROSS_GRAPHS with its reason")
+            .isEmpty();
+        assertThat(ACROSS_GRAPHS.keySet())
+            .as("reads listed as across graphs that no statement makes any longer")
+            .isSubsetOf(findings.keySet());
+        assertThat(unplannable).as("statements neither executed, lifted nor explained, with why").isEmpty();
+    }
+
+    @Test
+    @DisplayName("an unfiltered read of a graph-keyed table is a finding, and the same read filtered is not")
+    void theReadingTellsAFilteredScanFromAnUnfilteredOne() {
+        var graphKeyed = GraphScans.graphKeyed();
+        String unfiltered = "SELECT * FROM graphitron_field";
+        // The hint keeps the index out of the plan, so the read is a full scan the condition narrows.
+        String filtered = "SELECT * FROM graphitron_field f USE INDEX () WHERE f.graph_name = ?";
+        String other = "SELECT * FROM graphitron_field f USE INDEX () WHERE f.graph_name <> ?";
+        // A disjunction over two columns walks the primary key whole rather than scanning the table.
+        String walked = "SELECT * FROM graphitron_field f WHERE f.graph_name = ? OR f.field_name = ?";
+        // A join equality on the graph narrows nothing unless one side is bound to a graph.
+        String joined = "SELECT * FROM graphitron_field f USE INDEX ()"
+            + " JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.type_name";
+        String joinedToBound = joined + " WHERE t.graph_name = ?";
+        // The claim's foreign key to its precedence row is an index led by the rule, not the graph.
+        String acrossGraphs = "SELECT * FROM graphitron_occurrence_source_claim c WHERE c.rule = ?";
+        var readings = new ArrayList<List<Scan>>();
+        var unplannable = new TreeMap<String, String>();
+        dsl.connection(conn -> {
+            conn.setAutoCommit(false);
+            try {
+                readings.add(GraphScans.read(GraphScans.plan(conn, unfiltered, List.of(), new int[4], unplannable), graphKeyed));
+                readings.add(GraphScans.read(GraphScans.plan(conn, filtered, List.of("g"), new int[4], unplannable), graphKeyed));
+                readings.add(GraphScans.read(GraphScans.plan(conn, other, List.of("g"), new int[4], unplannable), graphKeyed));
+                readings.add(GraphScans.read(GraphScans.plan(conn, walked, List.of("g", "f"), new int[4], unplannable), graphKeyed));
+                readings.add(GraphScans.read(GraphScans.plan(conn, joined, List.of(), new int[4], unplannable), graphKeyed));
+                readings.add(GraphScans.read(GraphScans.plan(conn, joinedToBound, List.of("g"), new int[4], unplannable), graphKeyed));
+                readings.add(GraphScans.read(GraphScans.plan(conn, acrossGraphs, List.of("r"), new int[4], unplannable), graphKeyed));
+            } finally {
+                conn.rollback();
+                conn.setAutoCommit(true);
+            }
+        });
+        assertThat(unplannable).as("the controls planned").isEmpty();
+        assertThat(readings.get(0)).as("an unfiltered read")
+            .singleElement().isEqualTo(new Scan("GRAPHITRON_FIELD", "GRAPHITRON_FIELD", false, false));
+        assertThat(readings.get(1)).as("the same read narrowed to one graph")
+            .singleElement().isEqualTo(new Scan("GRAPHITRON_FIELD", "F", true, false));
+        assertThat(readings.get(2)).as("and narrowed to every graph but one")
+            .singleElement().isEqualTo(new Scan("GRAPHITRON_FIELD", "F", false, false));
+        assertThat(readings.get(3)).as("an index walked whole is a full scan too")
+            .singleElement().extracting(Scan::table).isEqualTo("GRAPHITRON_FIELD");
+        assertThat(readings.get(4)).as("a scan joined on the graph to a table bound to none")
+            .filteredOn(scan -> scan.alias().equals("F"))
+            .singleElement().extracting(Scan::filtered).isEqualTo(false);
+        assertThat(readings.get(5)).as("the same scan joined to a table bound to one graph")
+            .filteredOn(scan -> scan.alias().equals("F"))
+            .singleElement().extracting(Scan::filtered).isEqualTo(true);
+        assertThat(readings.get(6)).as("an index read whose condition names no graph")
+            .singleElement().isEqualTo(new Scan("GRAPHITRON_OCCURRENCE_SOURCE_CLAIM", "C", false, true));
     }
 
     /**
@@ -105,7 +254,6 @@ class RulePlanGateTest {
     @org.junit.jupiter.api.Order(Integer.MAX_VALUE)
     @DisplayName("a lookup index dropped is a partition read the gate names")
     void aMissingLookupIndexFails() {
-        var dsl = shared.dsl();
         dsl.execute("DROP INDEX graphql_ast_element_entry_coordinate_ix");
         assertThat(keys(unexplainedReads(dsl)))
             .as("a field's declaration looked up by coordinate")
@@ -146,9 +294,24 @@ class RulePlanGateTest {
         return read.rule() + " reads " + read.table() + ", " + read.how();
     }
 
-    private static CapturedStore scaled(Path directory) {
-        return CapturedStore.ownStoreOfCatalogWith(directory, CapturedStore.GRAPH,
-            ScaledSchemaFixture.scaledSdl(20), CatalogInput.of(TestRunContext.of()),
+    /** {@link ScaledSchemaFixture} of {@code units} captured under {@code graph}, its schema file keyed by the graph. */
+    private static void capture(DSLContext dsl, Path directory, String graph, int units) {
+        var file = CapturedStore.writeSource(directory, graph, ScaledSchemaFixture.scaledSdl(units));
+        CapturedStore.capture(dsl, CapturedStore.graph(directory, graph),
+            CapturedStore.corpusOf(List.of(file), directory), CatalogInput.of(TestRunContext.of()),
             ClasspathCorpus.entries());
+    }
+
+    /** {@code dsl}, recording into {@link #STATEMENTS} what it executes. */
+    private static DSLContext recording(DSLContext dsl) {
+        var listener = new ExecuteListener() {
+            @Override
+            public void executeEnd(ExecuteContext ctx) {
+                if (ctx.sql() != null && ctx.query() != null) {
+                    STATEMENTS.computeIfAbsent(ctx.sql(), sql -> new ArrayList<>(ctx.query().getBindValues()));
+                }
+            }
+        };
+        return dsl.configuration().deriveAppending(new DefaultExecuteListenerProvider(listener)).dsl();
     }
 }

@@ -532,6 +532,50 @@ class FactSchemaGateTest {
         assertThat(offenders).as("relations keyed without their partition dimension").isEmpty();
     }
 
+    /**
+     * An index on a graph-keyed relation that does not hold {@code graph_name} reads every graph's
+     * rows of what it matches, and the planner takes it whenever it looks more selective than the
+     * graph, which on a store of few graphs is whenever it can. So the only such index is a foreign
+     * key's own, over exactly the key's columns: it serves the key's checks and cascades, which come
+     * from a parent every graph may reference. A key of the relation's own, or an index written to
+     * serve a read, holds the graph. Whether a capture's statement reads through a foreign key's
+     * index is a question about the statement, and {@code RulePlanGateTest} asks it of the plans.
+     */
+    @Test
+    @DisplayName("every index on a graph-keyed relation holds the graph, or is a foreign key's own")
+    void everyIndexOnAGraphKeyedRelationHoldsTheGraph() {
+        var offenders = STORE.handle().dsl().fetch("""
+                SELECT i.table_name, i.index_name FROM information_schema.indexes i
+                  JOIN information_schema.tables t
+                    ON t.table_schema = i.table_schema AND t.table_name = i.table_name
+                   AND t.table_type = 'BASE TABLE'
+                 WHERE i.index_schema = 'PUBLIC'
+                   AND EXISTS (SELECT 1 FROM information_schema.columns c
+                                WHERE c.table_schema = 'PUBLIC' AND c.table_name = i.table_name
+                                  AND c.column_name = 'GRAPH_NAME')
+                   AND NOT EXISTS (SELECT 1 FROM information_schema.index_columns x
+                                    WHERE x.index_schema = 'PUBLIC' AND x.table_name = i.table_name
+                                      AND x.index_name = i.index_name AND x.column_name = 'GRAPH_NAME')
+                   AND NOT EXISTS (
+                         SELECT 1 FROM information_schema.table_constraints fk
+                          WHERE fk.table_schema = 'PUBLIC' AND fk.table_name = i.table_name
+                            AND fk.constraint_type = 'FOREIGN KEY'
+                            AND (SELECT LISTAGG(k.column_name, ',') WITHIN GROUP (ORDER BY k.column_name)
+                                   FROM information_schema.key_column_usage k
+                                  WHERE k.constraint_schema = 'PUBLIC' AND k.constraint_name = fk.constraint_name)
+                              = (SELECT LISTAGG(x.column_name, ',') WITHIN GROUP (ORDER BY x.column_name)
+                                   FROM information_schema.index_columns x
+                                  WHERE x.index_schema = 'PUBLIC' AND x.table_name = i.table_name
+                                    AND x.index_name = i.index_name))
+                 ORDER BY i.table_name, i.index_name""")
+            .map(row -> row.get(0, String.class).toLowerCase(Locale.ROOT) + "."
+                + row.get(1, String.class).toLowerCase(Locale.ROOT));
+        assertThat(offenders)
+            .as("indexes on graph-keyed relations that hold no graph and are no foreign key's own;"
+                + " lead the index with graph_name")
+            .isEmpty();
+    }
+
     /** The relations the schema supplies the rows of, which carry no graph partition. */
     private static java.util.Set<String> statedRelations(GraphitronModelStore store) {
         return new java.util.HashSet<>(store.dsl()

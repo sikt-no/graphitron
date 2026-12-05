@@ -1,44 +1,33 @@
-package no.sikt.graphitron.model.sink;
+package no.sikt.graphitron.model.derive;
 
 import no.sikt.graphitron.model.Public;
-import no.sikt.graphitron.model.test.FactGraphs;
-import no.sikt.graphitron.model.test.ReadsWholePopulation;
 import org.jooq.TableOptions;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
-import static org.assertj.core.api.Assertions.assertThat;
-
 /**
- * No statement a capture runs scans a graph-keyed table without comparing that table's graph name:
- * one graph's capture reads its own rows, whatever else the store holds.
+ * Which reads of a graph-keyed table a statement's executed plan leaves unconfined to one graph.
  *
- * <p>Read from plans, not timed. Every statement the fact documents' captures ran is planned with
- * {@code EXPLAIN ANALYZE} and the binds it first ran with there, on the store of most graphs that ran
- * it, each rolled back before the next: a store of a few graphs rightly plans a read by a key it alone
- * holds as cheap, so only a store of many shows a read crossing graphs. Texts differing only in how
- * many values an IN list binds are one statement there. A statement reading a graph-keyed table that
- * no store of {@link #FLOOR} graphs or more ran is planned and judged in the store that ran it, and
- * named in the report. Each finding names its store and
- * how many graphs it held; executed rather than only explained, because H2 optimises a view per set of
- * index conditions when it runs, so a bare {@code EXPLAIN} over a view can show a plan the
- * statement never ran. A statement that meets a key in the warm store, an insert whose rows are
- * already there or a delete whose dependents still are, cannot be executed again, so for one of
- * those the query it reads from, the {@code SELECT} of an {@code INSERT ... SELECT}, the source of a
+ * <p>A statement is planned with {@code EXPLAIN ANALYZE} and the binds it ran with, rolled back
+ * after: executed rather than only explained, because H2 optimises a view per set of index
+ * conditions when it runs, so a bare {@code EXPLAIN} over a view can show a plan the statement never
+ * ran. A statement that meets a key in the store, an insert whose rows are already there or a
+ * delete whose dependents still are, cannot be executed again, so for one of those the query it
+ * reads from, the {@code SELECT} of an {@code INSERT ... SELECT}, the source of a
  * {@code MERGE ... USING} or a delete's own {@code FROM ... WHERE}, is planned on its own with its
- * share of the binds, which executes without writing. Only a statement with no such query to lift out, and so no executed
- * plan to read, is explained bare, and counted.
+ * share of the binds, which executes without writing. Only a statement with no such query to lift
+ * out is explained bare.
  *
  * <p>A plan is read one table reference at a time, within its own query block and arm: a block is a
  * parenthesis opening a {@code SELECT} or {@code WITH}, or the whole plan, and an arm what lies
@@ -48,15 +37,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * alias is narrowed where its graph name is compared by equality or {@code IN} to a bind or a
  * literal, or equal to the graph name of an alias narrowed in the same arm or in a block enclosing
  * it; a join equality to an alias bound to no graph narrows nothing. A filtered full scan is the
- * planner passing over an index, a cost rather than a leak, and is not this gate's to fail. An index
- * read whose condition names no graph, an index led by another column, is a finding however its arm
- * narrows the alias: it reads the rows of every graph the condition matches before the graph is
- * compared.
- *
- * <p>As wide as the documents: a branch no document's binds take is a plan nobody ran.
+ * planner passing over an index, a cost rather than a leak. An index read whose condition names no
+ * graph, an index led by another column, is a finding however its arm narrows the alias: it reads
+ * the rows of every graph the condition matches before the graph is compared.
  */
-@ReadsWholePopulation
-class GraphKeyedScanGateTest {
+final class GraphScans {
+
+    private GraphScans() {}
 
     /**
      * A table reference in a plan: the table, its alias if any, an index hint if any, and the access
@@ -66,12 +53,13 @@ class GraphKeyedScanGateTest {
         "\"?PUBLIC\"?\\.\"?(\\w+)\"?(?:\\s+(?!USE\\b)\"?(\\w+)\"?)?(?:\\s+USE\\s+INDEX\\s*\\([^)]*\\))?"
             + "\\s*/\\*\\s*PUBLIC\\.([^*]*?)\\s*\\*/");
 
+    /** The statements that read rows, and so have a plan worth reading. */
     private static final Set<String> PLANNED = Set.of("SELECT", "WITH", "INSERT", "MERGE", "UPDATE", "DELETE");
 
     /**
      * H2's SQL states for a unique or primary key violation and for the two foreign key ones: what a
-     * statement meets when the warm store already holds the rows it wrote, still holds rows its
-     * capture had removed first, or no longer holds a parent a later capture of its graph removed.
+     * statement meets when the store already holds the rows it wrote, still holds rows its capture
+     * had removed first, or no longer holds a parent a later capture of its graph removed.
      */
     private static final Set<String> KEY_CONFLICTS = Set.of("23505", "23503", "23506");
 
@@ -98,183 +86,57 @@ class GraphKeyedScanGateTest {
         }
     }
 
-    /**
-     * The reads a capture makes across graphs by what it means, as {@code TABLE in TARGET}, the table
-     * read and the relation the statement writes, with why it reads every graph. Each is still
-     * planned, and a listed read no statement makes any longer fails the gate, as an unlisted one does.
-     */
-    private static final Map<String, String> ACROSS_GRAPHS = Map.of(
-        "STORE_GRAPH_SOURCE in STORE_SOURCE",
-        "a source row is deleted only when no graph still holds it, so the delete asks every graph",
-        "STORE_GRAPH_SESSION_HANDLE in SELECT",
-        "a classpath entry's rows are every graph's, so the reading that opens one reads every graph's"
-            + " session handle from it, or its prune takes a handle another graph reads there");
-
-
     /** The relation a statement writes, or {@code SELECT} for a read. */
     private static final Pattern TARGET = Pattern.compile(
         "(?is)^\\s*(?:insert\\s+into|merge\\s+into|delete\\s+from|update)\\s+(?:\"?PUBLIC\"?\\.)?\"?(\\w+)");
 
-
-    @Test
-    @DisplayName("no statement a capture runs scans a graph-keyed table without comparing its graph name")
-    void noCaptureStatementScansAnotherGraphsRows() {
-        var graphKeyed = graphKeyed();
-        var findings = new java.util.TreeMap<String, String>();
-        var passedOver = new TreeSet<String>();
-        int[] counts = new int[4]; // planned, lifted, bare, unplannable
-        long[] rowsRead = new long[1];
-        var unplannable = new java.util.TreeMap<String, String>();
-        var held = new ArrayList<String>();
-        // Each statement is planned once, in the store of most graphs that ran it, its texts differing
-        // only in how many values an IN list binds being one statement: a store of a few graphs plans a
-        // read by a key it alone holds as cheap, and only a store of many shows a read crossing them.
-        var plannedIn = new java.util.HashMap<String, String>();
-        var graphsOf = new java.util.HashMap<String, Integer>();
-        FactGraphs.eachStoreCaptureStatements((dsl, store, graphs, statements) -> {
-            graphsOf.put(store, graphs);
-            statements.keySet().forEach(sql -> plannedIn.merge(shape(sql), store,
-                (kept, offered) -> graphsOf.get(offered) > graphsOf.get(kept) ? offered : kept));
-        });
-        var planned = new java.util.HashSet<String>();
-        var belowFloor = new java.util.TreeMap<String, String>();
-        FactGraphs.eachStoreCaptureStatements((dsl, store, graphs, statements) -> dsl.connection(conn -> {
-            // What the recording keeps: two bytes a character of text, and a rough sixteen a bind.
-            long bytes = statements.entrySet().stream()
-                .mapToLong(e -> 2L * e.getKey().length() + 16L * e.getValue().size()).sum();
-            held.add(store + ": " + graphs + " graphs, " + statements.size() + " texts ~" + bytes / 1024 + " KiB");
-            boolean auto = conn.getAutoCommit();
-            conn.setAutoCommit(false);
-            try {
-                new java.util.TreeMap<>(statements).forEach((sql, binds) -> {
-                    if (!store.equals(plannedIn.get(shape(sql))) || !planned.add(shape(sql))
-                        || !PLANNED.contains(firstWord(sql)) || FactGraphs.isShapeCheck(sql)) {
-                        return;
-                    }
-                    staged(conn, sql, statements, unplannable);
-                    String plan = plan(conn, sql, binds, counts, unplannable);
-                    if (plan == null) {
-                        return;
-                    }
-                    // A statement only a store of few graphs ran is judged there all the same, and named:
-                    // one binding its graph and passing in its own store hides no read crossing graphs.
-                    // Only a read of a graph-keyed table could; the catalog's and classpath's relations
-                    // are no graph's.
-                    if (graphs < FLOOR && readsGraphKeyed(plan, graphKeyed)) {
-                        belowFloor.put(brief(sql), store + ", " + graphs + " graphs");
-                    }
-                    rowsRead[0] += scanned(plan);
-                    for (var scan : read(plan, graphKeyed)) {
-                        if (scan.filtered()) {
-                            passedOver.add(scan.table() + " in " + brief(sql));
-                        } else {
-                            findings.merge(scan.table() + " in " + target(sql),
-                                (scan.acrossGraphs() ? "index " : "scan ") + scan.alias() + " "
-                                    + scan.access().replaceAll("\\s+", " ") + " in " + store + " of " + graphs
-                                    + " graphs :: " + brief(sql),
-                                (a, b) -> a + "\n      " + b);
-                        }
-                    }
-                });
-            } finally {
-                conn.rollback();
-                conn.setAutoCommit(auto);
-            }
-        }));
-        System.out.println("graph-keyed scans: planned " + counts[0] + ", lifted " + counts[1] + ", bare "
-            + counts[2] + ", unplannable " + counts[3] + "; rows the plans read " + rowsRead[0]
-            + "; filtered full scans " + passedOver.size() + "; below the floor " + belowFloor.size()
-            + "; recorded per store: " + held);
-        belowFloor.forEach((sql, store) -> System.out.println("  judged below the floor, in " + store + ": " + sql));
-
-        assertThat(counts[0]).as("the captures' statements reached the gate at all").isPositive();
-        var unlisted = new java.util.TreeMap<>(findings);
-        unlisted.keySet().removeAll(ACROSS_GRAPHS.keySet());
-        assertThat(unlisted)
-            .as("reads of a graph-keyed table confined to no one graph: full scans no condition in"
-                + " their block and arm narrows to a bound graph, and index reads whose condition names"
-                + " no graph; carry the graph into the statement, or into the index, or list a read"
-                + " across graphs by meaning in ACROSS_GRAPHS with its reason")
-            .isEmpty();
-        assertThat(ACROSS_GRAPHS.keySet())
-            .as("reads listed as across graphs that no statement makes any longer")
-            .isSubsetOf(findings.keySet());
-        assertThat(unplannable).as("statements neither executed, lifted nor explained, with why").isEmpty();
-    }
-
-    /**
-     * The fewest graphs a store must hold for its plan of a statement to show a read crossing graphs:
-     * the population keeps the corpus's graphs in stores of hundreds and a classpath fixture's in
-     * stores of a handful, and only the former is the store a build grows.
-     */
-    private static final int FLOOR = 50;
-
-    @Test
-    @DisplayName("an unfiltered read of a graph-keyed table is a finding, and the same read filtered is not")
-    void theReadingTellsAFilteredScanFromAnUnfilteredOne() {
-        var graphKeyed = graphKeyed();
-        String unfiltered = "SELECT * FROM graphitron_field";
-        // The hint keeps the index out of the plan, so the read is a full scan the condition narrows.
-        String filtered = "SELECT * FROM graphitron_field f USE INDEX () WHERE f.graph_name = ?";
-        String other = "SELECT * FROM graphitron_field f USE INDEX () WHERE f.graph_name <> ?";
-        // A disjunction over two columns walks the primary key whole rather than scanning the table.
-        String walked = "SELECT * FROM graphitron_field f WHERE f.graph_name = ? OR f.field_name = ?";
-        // A join equality on the graph narrows nothing unless one side is bound to a graph.
-        String joined = "SELECT * FROM graphitron_field f USE INDEX ()"
-            + " JOIN graphitron_type t ON t.graph_name = f.graph_name AND t.type_name = f.type_name";
-        String joinedToBound = joined + " WHERE t.graph_name = ?";
-        // The claim's foreign key to its precedence row is an index led by the rule, not the graph.
-        String acrossGraphs = "SELECT * FROM graphitron_occurrence_source_claim c WHERE c.rule = ?";
-        var readings = new ArrayList<List<Scan>>();
-        var unplannable = new java.util.TreeMap<String, String>();
-        FactGraphs.eachCaptureStatement((dsl, statements) -> {
-            if (readings.isEmpty()) {
-                dsl.connection(conn -> {
-                    conn.setAutoCommit(false);
-                    readings.add(read(plan(conn, unfiltered, List.of(), new int[4], unplannable), graphKeyed));
-                    readings.add(read(plan(conn, filtered, List.of("g"), new int[4], unplannable), graphKeyed));
-                    readings.add(read(plan(conn, other, List.of("g"), new int[4], unplannable), graphKeyed));
-                    readings.add(read(plan(conn, walked, List.of("g", "f"), new int[4], unplannable), graphKeyed));
-                    readings.add(read(plan(conn, joined, List.of(), new int[4], unplannable), graphKeyed));
-                    readings.add(read(plan(conn, joinedToBound, List.of("g"), new int[4], unplannable), graphKeyed));
-                    readings.add(read(plan(conn, acrossGraphs, List.of("r"), new int[4], unplannable), graphKeyed));
-                    conn.rollback();
-                    conn.setAutoCommit(true);
-                });
-            }
-        });
-        assertThat(unplannable).as("the controls planned").isEmpty();
-        assertThat(readings.get(0)).as("an unfiltered read")
-            .singleElement().isEqualTo(new Scan("GRAPHITRON_FIELD", "GRAPHITRON_FIELD", false, false));
-        assertThat(readings.get(1)).as("the same read narrowed to one graph")
-            .singleElement().isEqualTo(new Scan("GRAPHITRON_FIELD", "F", true, false));
-        assertThat(readings.get(2)).as("and narrowed to every graph but one")
-            .singleElement().isEqualTo(new Scan("GRAPHITRON_FIELD", "F", false, false));
-        assertThat(readings.get(3)).as("an index walked whole is a full scan too")
-            .singleElement().extracting(Scan::table).isEqualTo("GRAPHITRON_FIELD");
-        assertThat(readings.get(4)).as("a scan joined on the graph to a table bound to none")
-            .filteredOn(scan -> scan.alias().equals("F"))
-            .singleElement().extracting(Scan::filtered).isEqualTo(false);
-        assertThat(readings.get(5)).as("the same scan joined to a table bound to one graph")
-            .filteredOn(scan -> scan.alias().equals("F"))
-            .singleElement().extracting(Scan::filtered).isEqualTo(true);
-        assertThat(readings.get(6)).as("an index read whose condition names no graph")
-            .singleElement().isEqualTo(new Scan("GRAPHITRON_OCCURRENCE_SOURCE_CLAIM", "C", false, true));
-    }
-
     /** A stage table a statement names, {@code RuleText}'s per-session staging of a relation. */
     private static final Pattern STAGE = Pattern.compile("\"?(STAGE_\\w+)\"?", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * A rule's shape check, {@code select * from (rule) q where 1 = 0}: run by the tests' stores
+     * alone, once a JVM, to read a rule's columns, it returns no row and is no statement of a
+     * capture.
+     */
+    private static final Pattern SHAPE_CHECK = Pattern.compile("(?is).*\\)\\s*q\\s+where\\s+1\\s*=\\s*0\\s*");
+
+    /** Whether {@code sql} is a capture's statement that reads rows, and so one to plan. */
+    static boolean readsRows(String sql) {
+        return PLANNED.contains(firstWord(sql)) && !SHAPE_CHECK.matcher(sql).matches();
+    }
 
     /**
      * Puts each stage table {@code sql} names into this session as the capture had it before running
      * {@code sql}: created, emptied and filled by the capture's own statements, with the binds they
      * ran with and in the order they first ran, since a stage filled in tiers has each tier read what
      * the earlier ones staged. A stage table is local to the session that wrote it, so a replay in
-     * another session has none until its write is replayed too.
+     * another session has none until its write is replayed too, and a stage's fill that reads another
+     * stage has that one replayed first, or it reads whatever the capture left there last.
+     *
+     * <p>Each text is replayed once, with the binds it first ran with, where the capture ran a tiered
+     * fill once a tier and emptied the stage between. So a fill meeting a row an earlier fill staged
+     * keeps that row and stages the rest: the replay is there to give the plan a stage holding rows,
+     * and a row staged twice is the replay's, not the capture's.
      */
-    private static void staged(Connection conn, String sql, Map<String, List<Object>> statements,
-                               Map<String, String> unplannable) {
-        // A name counts where the capture created a stage table of it; a column may be named alike.
+    static void staged(Connection conn, String sql, Map<String, List<Object>> statements,
+                       Map<String, String> unplannable) {
+        var replayed = new HashSet<String>();
+        for (String name : stagesNamed(sql, statements)) {
+            String quoted = "\"" + name + "\"";
+            try {
+                create(conn, quoted, statements);
+                // The stage the statement fills is the capture's to fill; only what it reads is staged.
+                if (!sql.startsWith("insert into " + quoted)) {
+                    replay(conn, name, statements, replayed);
+                }
+            } catch (SQLException e) {
+                unplannable.put(brief(sql), "stage " + name + " not replayed: " + e.getMessage());
+            }
+        }
+    }
+
+    /** The stage tables {@code sql} names that the capture created; a column may be named alike. */
+    private static Set<String> stagesNamed(String sql, Map<String, List<Object>> statements) {
         var names = new TreeSet<String>();
         var m = STAGE.matcher(sql);
         while (m.find()) {
@@ -283,41 +145,65 @@ class GraphKeyedScanGateTest {
                 names.add(m.group(1).toUpperCase());
             }
         }
-        for (String name : names) {
-            String quoted = "\"" + name + "\"";
-            try {
-                for (var e : statements.entrySet()) {
-                    if (e.getKey().startsWith("create local temporary table if not exists " + quoted)) {
-                        try (var s = conn.createStatement()) {
-                            s.execute(e.getKey());
-                        }
-                    }
-                }
-                if (sql.startsWith("insert into " + quoted)) {
-                    continue;
-                }
+        return names;
+    }
+
+    private static void create(Connection conn, String quoted, Map<String, List<Object>> statements)
+        throws SQLException {
+        for (var e : statements.entrySet()) {
+            if (e.getKey().startsWith("create local temporary table if not exists " + quoted)) {
                 try (var s = conn.createStatement()) {
-                    s.execute("delete from " + quoted);
+                    s.execute(e.getKey());
                 }
-                for (var e : statements.entrySet()) {
-                    if (e.getKey().startsWith("insert into " + quoted)) {
-                        try (var fill = conn.prepareStatement(e.getKey())) {
-                            for (int i = 0; i < e.getValue().size(); i++) {
-                                Object value = e.getValue().get(i);
-                                fill.setObject(i + 1, value instanceof Enum<?> en ? en.name() : value);
-                            }
-                            fill.execute();
-                        }
-                    }
-                }
-            } catch (SQLException e) {
-                unplannable.put(brief(sql), "stage " + name + " not replayed: " + e.getMessage());
             }
         }
     }
 
+    /**
+     * Empties stage {@code name} and fills it by the capture's own fills, each stage a fill reads
+     * replayed before it, each stage once per {@link #staged} call.
+     */
+    private static void replay(Connection conn, String name, Map<String, List<Object>> statements,
+                               Set<String> replayed) throws SQLException {
+        if (!replayed.add(name)) {
+            return;
+        }
+        String quoted = "\"" + name + "\"";
+        create(conn, quoted, statements);
+        var fills = statements.entrySet().stream()
+            .filter(e -> e.getKey().startsWith("insert into " + quoted)).toList();
+        for (var fill : fills) {
+            for (String read : stagesNamed(fill.getKey(), statements)) {
+                if (!read.equals(name)) {
+                    replay(conn, read, statements, replayed);
+                }
+            }
+        }
+        try (var s = conn.createStatement()) {
+            s.execute("delete from " + quoted);
+        }
+        for (var e : fills) {
+            var savepoint = conn.setSavepoint();
+            try (var fill = conn.prepareStatement(e.getKey())) {
+                for (int i = 0; i < e.getValue().size(); i++) {
+                    Object value = e.getValue().get(i);
+                    fill.setObject(i + 1, value instanceof Enum<?> en ? en.name() : value);
+                }
+                fill.execute();
+            } catch (SQLException conflict) {
+                if (!KEY_CONFLICTS.contains(conflict.getSQLState())) {
+                    throw conflict;
+                }
+                // A row staged twice: the fill is rolled back whole, the rows already staged kept.
+                conn.rollback(savepoint);
+                continue;
+            }
+            conn.releaseSavepoint(savepoint);
+        }
+    }
+
     /** The base tables keyed by graph name. */
-    private static Set<String> graphKeyed() {
+    static Set<String> graphKeyed() {
         var tables = new TreeSet<String>();
         for (var table : Public.PUBLIC.getTables()) {
             if (table.field("GRAPH_NAME") != null && table.getOptions().type() != TableOptions.TableType.VIEW) {
@@ -331,10 +217,11 @@ class GraphKeyedScanGateTest {
      * {@code sql}'s executed plan, rolled back after: the whole statement, or the query an insert
      * reads from where the statement's own rows are already in the store, or failing that the bare
      * plan. Null where none of the three could be had, counted in {@code counts[3]} and said why in
-     * {@code unplannable}.
+     * {@code unplannable}; {@code counts} holds the statements planned, lifted, explained bare and
+     * left unplanned.
      */
-    private static String plan(Connection conn, String sql, List<Object> binds, int[] counts,
-                               Map<String, String> unplannable) {
+    static String plan(Connection conn, String sql, List<Object> binds, int[] counts,
+                       Map<String, String> unplannable) {
         try {
             String plan = explain(conn, "EXPLAIN ANALYZE ", sql, binds);
             counts[0]++;
@@ -478,7 +365,7 @@ class GraphKeyedScanGateTest {
         // Each character's block and arm: a block opens at a parenthesis opening a SELECT or WITH,
         // and an arm at each set operator inside it.
         String[] part = new String[plan.length()];
-        var own = new java.util.LinkedHashMap<String, StringBuilder>();
+        var own = new LinkedHashMap<String, StringBuilder>();
         var parent = new HashMap<String, String>();
         var open = new ArrayDeque<int[]>(); // each block's id, its unclosed plain parentheses, its arm
         open.push(new int[] {0, 0, 0});
@@ -526,7 +413,7 @@ class GraphKeyedScanGateTest {
         // equal to one narrowed there or in a block enclosing it, until nothing more is added.
         var narrowed = new HashMap<String, Set<String>>();
         for (var entry : own.entrySet()) {
-            var aliases = new java.util.HashSet<String>(
+            var aliases = new HashSet<String>(
                 narrowed.getOrDefault(parent.get(entry.getKey()), Set.of()));
             String text = entry.getValue().toString();
             var seeded = SEEDED.matcher(text);
@@ -604,34 +491,11 @@ class GraphKeyedScanGateTest {
     private static final Pattern BOUND_LIST = Pattern.compile(
         "(?i)\\(\\s*(?:cast\\(\\?\\s+as\\s+[\\w ]+\\)|\\?)(?:\\s*,\\s*(?:cast\\(\\?\\s+as\\s+[\\w ]+\\)|\\?))*\\s*\\)");
 
-    /** Whether {@code plan} reads any graph-keyed table, by whatever access. */
-    static boolean readsGraphKeyed(String plan, Set<String> graphKeyed) {
-        var m = REFERENCE.matcher(plan);
-        while (m.find()) {
-            if (graphKeyed.contains(m.group(1).toUpperCase())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     /** The relation {@code sql} writes, upper-cased, or {@code SELECT} for a read. */
     static String target(String sql) {
         var m = TARGET.matcher(sql);
         return m.find() ? m.group(1).toUpperCase() : "SELECT";
     }
-
-    /** The rows an executed plan read, summed over its table references; a bare plan reads none. */
-    static long scanned(String plan) {
-        long rows = 0;
-        var m = SCAN_COUNT.matcher(plan);
-        while (m.find()) {
-            rows += Long.parseLong(m.group(1));
-        }
-        return rows;
-    }
-
-    private static final Pattern SCAN_COUNT = Pattern.compile("scanCount:\\s*(\\d+)");
 
     private static String firstWord(String sql) {
         String upper = sql.stripLeading().toUpperCase();
@@ -642,7 +506,8 @@ class GraphKeyedScanGateTest {
         return upper.substring(0, end);
     }
 
-    private static String brief(String sql) {
+    /** {@code sql} on one line and cut short, for a message. */
+    static String brief(String sql) {
         String flat = sql.replaceAll("\\s+", " ");
         return flat.substring(0, Math.min(160, flat.length()));
     }
