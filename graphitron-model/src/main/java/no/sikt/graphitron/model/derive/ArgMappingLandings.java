@@ -6,16 +6,19 @@ import org.jooq.DSLContext;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_ENTRY_CALL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_STEP;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * The writer of {@code graphitron_argmapping_step} and {@code graphitron_argmapping_landing}: each
- * step a written argMapping entry's argument path takes, and where it lands, under each occurrence of
- * its call, for one graph.
+ * The writer of {@code graphitron_argmapping_entry_call}, {@code graphitron_argmapping_step} and
+ * {@code graphitron_argmapping_landing}: each written argMapping entry under each occurrence of its
+ * call, each step its argument path takes there, and where it lands, for one graph.
  *
- * <p>A step of the graphitron assembly, right after the occurrences it walks. The steps are staged a
+ * <p>A step of the graphitron assembly, right after the occurrences it walks. The entries under their
+ * calls are staged first, from {@code graphitron_argmapping_entry_call_rule}: the step heads start
+ * from them, and so does the stage's refusal of a path that lands nowhere. The steps are staged a
  * count at a time, the heads from {@code graphitron_argmapping_step_head_rule} and each later count
  * from {@code graphitron_argmapping_step_next_rule} over the steps one count down, each count pruned
  * and merged before the next reads it, so every statement is over one graph's rows; a path ends
@@ -28,6 +31,11 @@ public final class ArgMappingLandings {
     private ArgMappingLandings() {}
 
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+        var e = GRAPHITRON_ARGMAPPING_ENTRY_CALL;
+        RuleText.stage(dsl, e, e.getPrimaryKey().getFields(),
+            List.of(e.GRAPH_NAME, e.COORDINATE, e.DIRECTIVE_NAME, e.ORDINAL, e.OWNER, e.TARGET_KIND,
+                e.TARGET_NAME, e.CALL_COORDINATE),
+            noCondition(), "graphitron", "argmapping-landings", "graphitron_argmapping_entry_call_rule", graph);
         steps(dsl, graph);
         var t = GRAPHITRON_ARGMAPPING_LANDING;
         RuleText.stage(dsl, t, List.of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.TARGET_KIND,

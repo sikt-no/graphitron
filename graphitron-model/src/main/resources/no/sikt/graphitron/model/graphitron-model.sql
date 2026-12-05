@@ -4317,6 +4317,37 @@ COMMENT ON COLUMN graphitron_argmapping_pair.source_column IS 'source column of 
 COMMENT ON COLUMN graphitron_argmapping_pair.position IS 'the pair''s position in its mapping';
 
 
+-- Each written argMapping entry binding a parameter to an argument path, under each occurrence of its
+-- call, which the argmapping-landings stage's step heads and its unresolved-path refusal both start from.
+CREATE TABLE graphitron_argmapping_entry_call (
+  graph_name      VARCHAR   NOT NULL,
+  coordinate      VARCHAR   NOT NULL,
+  directive_name  VARCHAR   NOT NULL,
+  ordinal         INT       NOT NULL,
+  owner           VARCHAR   NOT NULL,
+  target_kind     VARCHAR   NOT NULL,
+  target_name     VARCHAR   NOT NULL,
+  call_coordinate VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate),
+  -- The pair, so the row cannot outlive what an author wrote.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
+    REFERENCES graphitron_argmapping_pair (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
+    ON DELETE CASCADE,
+  -- The call's occurrence, so a place the corpus no longer reaches takes its rows.
+  FOREIGN KEY (graph_name, call_coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_argmapping_entry_call IS 'One written argMapping entry binding a parameter to an argument path, under one occurrence of its call: one row per entry and call occurrence, whether the path resolves there or not. For example input.ids on @service at Query.filmsByPath is taken under Query.filmsByPath, and so would a misspelt input.idz be.';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.coordinate IS 'the element the mapping''s application is on; with the directive, the ordinal, the owner and the parameter, its graphitron_argmapping_pair';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.directive_name IS 'the mapping''s directive, one of service, routine, condition and outbox, a mapping of any other binding no argument path';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.ordinal IS 'its application''s ordinal';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.owner IS 'what the mapping is written under in its application, always its root: a path element''s mapping binds a table';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.target_name IS 'the pair''s left side, completing the pair''s key. Only a pair whose right-hand side is an argument path, or an @outbox''s $result path, has rows: any other sigil binds something else';
+COMMENT ON COLUMN graphitron_argmapping_entry_call.call_coordinate IS 'the occurrence of the field, argument or input field the directive is written on that the path is taken under, completing the key: an element reached once per parent has one row per occurrence';
+
 -- Each step a written argMapping path takes through the occurrences under its call, stored so a
 -- graph's steps are taken over its own rows: a recursive view is evaluated whole, every graph's
 -- paths with it, before a reader's graph reaches it.
@@ -14665,6 +14696,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrences', 'graphitron_occurrence'),
   ('occurrences', 'graphitron_occurrence_chain'),
   ('occurrences', 'graphitron_occurrence_input_type'),
+  ('argmapping-landings', 'graphitron_argmapping_entry_call'),
   ('argmapping-landings', 'graphitron_argmapping_landing'),
   ('argmapping-landings', 'graphitron_argmapping_step'),
   ('argmapping-landings', 'graphitron_entry_defect'),
@@ -17696,6 +17728,10 @@ INSERT INTO meta_relation VALUES
    'The written argMapping pair a fill came from: one row per fill a pair wrote.',
    'For example the filmId parameter of Query.filmsByOptionalLanguage''s condition takes the pair filmId: pick.languageRef.language_id, and a parameter its name or its type filled has no row.',
    'The provenance of a fill, stated on the derived fact: whether a written pair answered decides whether the fill can project a node id''s key column, and a reader reaches the pair''s landing by keys rather than joining back on a nullable parameter name. Written with the fills of each call kind, by the stage owning it.'),
+  ('graphitron_argmapping_entry_call', 'graph-argmapping-pair-call', 'graphitron',
+   'One written argMapping entry binding a parameter to an argument path, under one occurrence of its call: one row per entry and call occurrence, whether the path resolves there or not.',
+   'For example input.ids on @service at Query.filmsByPath is taken under Query.filmsByPath, and so would a misspelt input.idz be.',
+   'Stated once because two rules build on it, the step heads and the refusal of a path that lands nowhere, both of the argmapping-landings stage, which each spelled it in a common table expression the rule files no longer hold. The landings and steps cannot stand in for it: they hold only the paths that resolve, and the refusal is about the ones that do not. Written by argmapping-landings ahead of its steps: the stage runs right after the one writing the occurrences, the last of its inputs to be written, and holds both readers. Carries the key alone: the path and where it was written are read off the pair, the call''s name and kind off its occurrence.'),
   ('graphitron_argmapping_landing', 'graph-argmapping-pair-call', 'graphitron',
    'Where one written argMapping entry''s argument path lands under one occurrence of its call: one row per entry and call occurrence whose path resolves.',
    'For example input.ids on @service at Query.filmsByPath lands on Query.filmsByPath(input.ids:).',

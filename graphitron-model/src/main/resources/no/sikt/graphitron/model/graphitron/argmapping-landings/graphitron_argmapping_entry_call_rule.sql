@@ -1,0 +1,22 @@
+-- A written argMapping entry binding a parameter to a path, under each occurrence of the field,
+-- argument or input field its directive is written on. A path names arguments and input fields, or,
+-- after an @outbox's $result, the fields of what the call returns. Any other sigil binds something
+-- else, and a path element's mapping binds a table.
+SELECT p.graph_name,
+       p.coordinate,
+       p.directive_name,
+       p.ordinal,
+       p.owner,
+       p.target_kind,
+       p.target_name,
+       c.coordinate AS call_coordinate
+  FROM graphitron_argmapping_pair p
+  JOIN graphitron_argmapping_site s
+    ON s.graph_name = p.graph_name AND s.coordinate = p.coordinate
+   AND s.directive_name = p.directive_name AND s.ordinal = p.ordinal AND s.owner = p.owner
+  JOIN graphitron_occurrence c
+    ON c.graph_name = s.graph_name AND c.element_coordinate = s.coordinate
+ WHERE p.graph_name = ?1 AND ((LEFT(p.bound_to, 1) <> '$'
+        OR (s.directive_name = 'outbox' AND LEFT(p.bound_to, 8) = '$result.'))
+   AND s.directive_name IN ('service', 'routine', 'condition', 'outbox')
+   AND s.kind = 'ROOT')

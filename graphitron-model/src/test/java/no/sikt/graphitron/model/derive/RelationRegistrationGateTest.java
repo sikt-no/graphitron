@@ -293,6 +293,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_node_legacy_key_defect", Arm.DERIVED);
         registrations.put("graphitron_code_reference_site", Arm.DERIVED);
         registrations.put("graphitron_argmapping_site", Arm.DERIVED);
+        registrations.put("graphitron_argmapping_entry_call", Arm.DERIVED);
         registrations.put("graphitron_argmapping_step", Arm.DERIVED);
         registrations.put("graphitron_argmapping_pair", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing", Arm.DERIVED);
