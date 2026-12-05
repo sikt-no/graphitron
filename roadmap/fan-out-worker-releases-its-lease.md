@@ -1,13 +1,13 @@
 ---
 id: R1192
 title: "A fan-out worker releases its connection lease when it finishes"
-status: Ready
+status: In Progress
 bucket: architecture
 priority: 4
 theme: runtime-connection
 depends-on: [derived-read-cost-is-a-shape-problem]
 created: 2026-11-16
-last-updated: 2026-12-04
+last-updated: 2026-12-05
 ---
 
 # A fan-out worker releases its connection lease when it finishes
