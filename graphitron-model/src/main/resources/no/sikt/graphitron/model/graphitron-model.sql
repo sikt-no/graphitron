@@ -3616,6 +3616,30 @@ COMMENT ON COLUMN graphitron_voucher_field.source_name IS 'the marker''s file, t
 COMMENT ON COLUMN graphitron_voucher_field.source_line IS 'the marker''s line';
 COMMENT ON COLUMN graphitron_voucher_field.source_column IS 'the marker''s column';
 
+-- The voucher markers: each @issue or @accept applied to a type, read by the voucher stage's two
+-- refusal rules, which judge a marker at the application it names.
+CREATE TABLE graphitron_voucher_marker (
+  graph_name     VARCHAR NOT NULL,
+  coordinate     VARCHAR NOT NULL,
+  directive_name VARCHAR NOT NULL,
+  ordinal        INT     NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal),
+  -- The application the marker is, so a marker goes with it; the stage's prune removes one a
+  -- reading no longer finds.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal)
+    REFERENCES graphql_directive_application (graph_name, coordinate, directive_name, ordinal)
+    ON DELETE CASCADE,
+  -- The marked type, which is what makes the application a marker.
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphql_type_element (graph_name, type_name) ON DELETE CASCADE,
+  CHECK (directive_name IN ('issue', 'accept'))
+);
+COMMENT ON TABLE graphitron_voucher_marker IS 'One @issue or @accept applied to a type: one row per such application. For example type VgsResultat @issue(scope: "results", vouchesFor: "eierId") gives one row, at VgsResultat; an @issue applied anywhere but a type gives none.';
+COMMENT ON COLUMN graphitron_voucher_marker.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_voucher_marker.coordinate IS 'the marked type''s name, which as a coordinate is the type itself';
+COMMENT ON COLUMN graphitron_voucher_marker.directive_name IS 'issue or accept, which marker it is';
+COMMENT ON COLUMN graphitron_voucher_marker.ordinal IS 'the application''s ordinal; with the three before it, the application''s key, where the readers find where it was written';
+
 -- ==== The sets the three emitted part relations are the unions of =================================
 -- Each of graphitron_type, graphitron_field and graphitron_argument is an authored set and a minted
 -- set, named here for the reasons the element sets above are. The element is derived from them, so
@@ -14173,6 +14197,7 @@ INSERT INTO meta_stage_write VALUES
   ('minted-keys', 'graphitron_defect'),
   ('voucher-members', 'graphitron_voucher_member'),
   ('voucher-members', 'graphitron_voucher_field'),
+  ('voucher-members', 'graphitron_voucher_marker'),
   ('vouchers', 'graphitron_voucher_component'),
   ('vouchers', 'graphitron_voucher_vouched_for'),
   ('vouchers', 'graphitron_accept_vouched_for'),
@@ -17551,6 +17576,10 @@ INSERT INTO meta_relation VALUES
    'The voucher field Graphitron mints on one type marked @issue or @accept.',
    'For example type VgsResultat @issue(...) gives one row, VgsResultat.internalGraphitronVoucher in the ISSUE role.',
    'The voucher field is minted rather than written so the issuing and accepting subgraphs cannot disagree on its name or type, which neither build can check against the other. Stored rather than an arm of the connection field mint, whose position and carrier columns are the connection''s and whose rows stand down to an authored field; this one is withheld where the name is taken, with a defect at the marker. Written by the voucher-members stage beside the membership, from the transcription alone, ahead of macro expansion, which unions it into the minted field set; the binding claim, the minted keys and the emitters read it.'),
+  ('graphitron_voucher_marker', 'directive-application', 'graphitron',
+   'One @issue or @accept applied to a type: one row per such application.',
+   'For example type VgsResultat @issue(scope: "results", vouchesFor: "eierId") gives one row, at VgsResultat; an @issue applied anywhere but a type gives none.',
+   'Stated once because two rules build on it, the voucher stage''s refusals and its vouched-for refusals, which each spelled the set in a common table expression the rule files no longer hold. A derived fact the readers build on is stored by the stage that owns it, so it is written in voucher-members, the voucher family''s first stage, beside the voucher field it mints: its inputs, the directive applications and the type anchors, are the graphql gatherer''s, and the stage runs long before the voucher stage that reads it. Carries the application''s key and nothing else; where a marker was written is read off its application.'),
   ('graphitron_ast_outbox_entry', 'sdl-declaration-site', 'graphitron',
    'What an @outbox application says: the event it names, the outcome it is written on and the mapping that builds its payload, as written.',
    'For example createFilm(in: FilmCreateInput!): Film @outbox(event: "FilmCreated", argMapping: "filmId: $result.id") gives one row.',

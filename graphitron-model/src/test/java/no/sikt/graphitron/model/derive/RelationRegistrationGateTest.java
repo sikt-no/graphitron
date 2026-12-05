@@ -277,6 +277,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_minted_key", Arm.DERIVED);
         registrations.put("graphitron_voucher_member", Arm.DERIVED);
         registrations.put("graphitron_voucher_field", Arm.DERIVED);
+        registrations.put("graphitron_voucher_marker", Arm.DERIVED);
         registrations.put("graphitron_accept_vouched_for", Arm.DERIVED);
         registrations.put("graphitron_accept_key", Arm.DERIVED);
         registrations.put("graphitron_voucher_component", Arm.DERIVED);

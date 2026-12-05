@@ -1,15 +1,11 @@
-WITH marker (graph_name, source_name, source_line, source_column, directive_name, type_name,
-             coordinate) AS (
-  SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.directive_name, i.type_name,
-         d.coordinate
-    FROM graphql_directive_application d
-    JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
-   WHERE d.graph_name = ?1 AND (d.directive_name IN ('issue', 'accept'))
-)
--- A marker whose vouchesFor names no field: neither parse has a first selection at it.
+-- A marker whose vouchesFor names no field: neither parse has a first selection at it. A marker is a
+-- graphitron_voucher_marker row, read at its application for where it was written.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_VOUCHES_FOR_EMPTY' AS code, s.coordinate AS detail, 'vouchers' AS stage
-  FROM marker s
- WHERE s.graph_name = ?1
+  FROM graphitron_voucher_marker m
+  JOIN graphql_directive_application s
+    ON s.graph_name = m.graph_name AND s.coordinate = m.coordinate
+   AND s.directive_name = m.directive_name AND s.ordinal = m.ordinal
+ WHERE m.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM graphitron_ast_issue_vouched_for_entry c
                     WHERE c.graph_name = s.graph_name AND c.source_name = s.source_name
                       AND c.source_line = s.source_line AND c.source_column = s.source_column
