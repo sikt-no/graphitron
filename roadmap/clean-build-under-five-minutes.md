@@ -680,8 +680,9 @@ parallelises a module's tests is priced against that before it is tried.
     R1218 and folded in here). `store_graph_write`, `store_graph_write_stage` and the read rows were
     keyed by capture and never cleared, so every recapture added a capture's worth of rows: after 31
     recaptures of one document they were 28% of the store, live data growing with every dev round.
-    `WriteTimes.finish` now replaces the graph's rows in one transaction; `StageWriteGateTest` reads
-    the union of a scenario's steps, gathered by the population (`FactGraphs.Reader.stageWrites`).
+    `WriteTimes.finish` now replaces the graph's rows in one transaction. A gate later read the union of
+    a scenario's steps for undeclared writes; a foreign key to `meta_stage_write` replaced it, so the
+    capture itself refuses one.
 
 29. **A test JVM that deadlocks fails the build in minutes, and the deadlock CI hit is gone.** Done
     2026-11-30. CI runs 8569 and 8574 (1391bba9, 986e179c) held `graphitron`'s fork silent for 4 h
