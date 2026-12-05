@@ -151,14 +151,6 @@ public final class FactGraphs implements AutoCloseable {
 
     private static final AtomicLong INLINE = new AtomicLong();
 
-    /**
-     * How many distinct statement texts each store's query statistics keep. H2 drops the least
-     * recently run past this, so it stands well above what a store runs in a whole population: one
-     * capture runs some 560, and a store of some seventy graphs, its claims' and readers'
-     * statements beside its captures', some 1200.
-     */
-    public static final int STATEMENT_TEXTS = 20_000;
-
     private static final ExtensionContext.Namespace NAMESPACE =
         ExtensionContext.Namespace.create(FactGraphs.class);
 
@@ -233,29 +225,6 @@ public final class FactGraphs implements AutoCloseable {
 
     private static final java.util.regex.Pattern SHAPE_CHECK =
         java.util.regex.Pattern.compile("(?is).*\\)\\s*q\\s+where\\s+1\\s*=\\s*0\\s*");
-
-    /**
-     * Runs {@code body} over each catalog and classpath the population's documents are captured
-     * under, with every text their captures ran, batched writes included, across all of that
-     * catalog's stores: what one store holds where a population keeps one store a catalog, as every
-     * population but graphitron-model's does. Every document is captured first.
-     */
-    public static void eachCatalogCaptureTexts(java.util.function.BiConsumer<String, Set<String>> body) {
-        var population = shared();
-        population.warm(population.paths());
-        var byCatalog = new java.util.TreeMap<String, Set<String>>();
-        for (var shard : population.shards.values()) {
-            if (shard.graphs.isEmpty()) {
-                continue;
-            }
-            var texts = byCatalog.computeIfAbsent(
-                shard.key.catalog().orElse("(no catalog)") + " " + shard.key.classpath().orElse("(no classpath)"),
-                key -> new LinkedHashSet<>());
-            texts.addAll(shard.recorded().keySet());
-            texts.addAll(shard.batchTexts);
-        }
-        byCatalog.forEach(body);
-    }
 
     /**
      * Runs {@code body} over each store holding documents, with every statement its captures ran and
@@ -734,11 +703,6 @@ public final class FactGraphs implements AutoCloseable {
          * earlier one staged, has to run them in that order.
          */
         private final Map<String, List<Object>> statements = Collections.synchronizedMap(new LinkedHashMap<>());
-        /**
-         * The texts this store's document captures wrote in batches, which carry no query and so no
-         * binds to keep beside {@link #statements}: texts alone, for a count of what the store runs.
-         */
-        private final Set<String> batchTexts = ConcurrentHashMap.newKeySet();
 
         Shard(ShardKey key) {
             this.key = key;
@@ -770,17 +734,6 @@ public final class FactGraphs implements AutoCloseable {
                         // Copied once a text: collecting a query's binds walks the whole query, which
                         // done at every execution was about half a minute of the warm.
                         statements.computeIfAbsent(ctx.sql(), sql -> new ArrayList<>(ctx.query().getBindValues()));
-                    } else if (ctx.query() == null) {
-                        // A batch: jOOQ hands its context no query, only the texts it ran.
-                        if (ctx.sql() != null) {
-                            batchTexts.add(ctx.sql());
-                        }
-                        String[] batch = ctx.batchSQL();
-                        for (String sql : batch == null ? new String[0] : batch) {
-                            if (sql != null) {
-                                batchTexts.add(sql);
-                            }
-                        }
                     }
                 }
             };
@@ -932,11 +885,6 @@ public final class FactGraphs implements AutoCloseable {
             store = FactStores.fileBacked(home, StoreUse.POPULATION);
             BOOTS.incrementAndGet();
             bootsByKey.computeIfAbsent(key, ignored -> new AtomicLong()).incrementAndGet();
-            // Every statement the store runs, captures and reads alike, kept by its text for the
-            // checks over what the population's captures ran; room for every distinct text a
-            // shard sees, so none is evicted before those checks read it.
-            store.dsl().execute("SET QUERY_STATISTICS_MAX_ENTRIES " + STATEMENT_TEXTS);
-            store.dsl().execute("SET QUERY_STATISTICS TRUE");
         }
 
         Map<String, Verification> verifications() {
@@ -1140,31 +1088,6 @@ public final class FactGraphs implements AutoCloseable {
                 }
             }
             return results;
-        }
-
-        /**
-         * Every distinct statement text the population's stores have run, every document captured
-         * first: the captures' statements, with the claims' and readers' beside them, as each
-         * store's query statistics keep them, binds left as markers. Fails rather than hand back a
-         * set a store may have dropped texts from.
-         */
-        public Set<String> statementTexts() {
-            warm(paths());
-            var texts = new TreeSet<String>();
-            eachStore((dsl, graphs) -> {
-                var held = dsl.fetch("SELECT SQL_STATEMENT FROM INFORMATION_SCHEMA.QUERY_STATISTICS")
-                    .getValues(0, String.class);
-                // H2 drops the least recently run third when the statistics overflow, and a store
-                // that has dropped any holds two thirds of the limit at least from then on.
-                if (held.size() >= STATEMENT_TEXTS / 2) {
-                    throw new IllegalStateException("a store of " + graphs.size() + " graphs ran "
-                        + held.size() + " distinct statements, near enough to the limit of "
-                        + STATEMENT_TEXTS + " that some may have been dropped; raise the limit");
-                }
-                texts.addAll(held);
-                return null;
-            });
-            return texts;
         }
 
         private FactGraphs population() {

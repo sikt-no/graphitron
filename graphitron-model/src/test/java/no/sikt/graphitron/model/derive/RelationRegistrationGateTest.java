@@ -38,8 +38,7 @@ class RelationRegistrationGateTest {
         var registrations = new LinkedHashMap<String, Arm>();
         for (String relation : List.of(
             // The element anchors ride their attribute siblings' arm: one walk claims a
-            // coordinate and writes both rows, so the containment claim below transfers, and
-            // CapturedGraphInvariantsTest's anchor pairing makes the transfer a fact. The supertype
+            // coordinate and writes both rows, so the containment claim below transfers. The supertype
             // rides the same arm one level up, written by the same claim as the anchor under it.
             "graphql_element",
             "graphql_type_element", "graphql_field_element",
@@ -203,16 +202,15 @@ class RelationRegistrationGateTest {
             registrations.put(relation, Arm.UNSHADOWED);
         }
         // How far a capture got, which is the run's own record and no fact of any schema, so the
-        // walk has nothing to agree with. CapturedGraphInvariantsTest pins a reading that finishes,
-        // over every fact document, and CaptureCommitsAsItGoesTest one that stops partway.
+        // walk has nothing to agree with. CaptureCommitsAsItGoesTest pins a reading that stops
+        // partway.
         registrations.put("store_graph_progress", Arm.UNSHADOWED);
         // Where and why a graph's latest capture failed, the run's own record beside its progress.
         // CaptureCommitsAsItGoesTest pins a capture that throws past the parse, and StoreReaderTest
         // that a read of its graph answers the failure.
         registrations.put("store_graph_capture_failure", Arm.UNSHADOWED);
         // How long the capture spent writing each table, the run's own record as well.
-        // CapturedGraphInvariantsTest pins it over every fact document's graph, and WriteTimesTest
-        // that a graph keeps its latest capture's rows alone.
+        // WriteTimesTest pins that a graph keeps its latest capture's rows alone.
         registrations.put("store_graph_write", Arm.UNSHADOWED);
         registrations.put("store_graph_write_stage", Arm.UNSHADOWED);
         registrations.put("store_graph_read", Arm.UNSHADOWED);

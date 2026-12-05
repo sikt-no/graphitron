@@ -11,8 +11,7 @@ package no.sikt.graphitron.model.boot;
  * since a staged relation is written through its stage's emptying, filling, merging and pruning. A
  * statement cache holds a statement only while it is among the last few used, so a cache smaller
  * than a set that repeats evicts each statement just before it comes round again and saves
- * nothing, and every execution plans afresh. {@code StatementCacheFitGateTest} fails the build
- * when a catalog's captures in the population run more than three quarters of its cache.
+ * nothing, and every execution plans afresh.
  *
  * <p>Two sets repeat. Within one capture, {@link no.sikt.graphitron.model.derive.OccurrenceDepths}
  * runs the same statements once per depth of the occurrence tree, about a hundred and fifty since

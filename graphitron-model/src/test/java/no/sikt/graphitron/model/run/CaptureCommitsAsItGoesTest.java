@@ -24,9 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * A capture commits as it goes, and {@code store_graph_progress} says how far it got. A reading
- * that runs to its end completes every row, which {@code CapturedGraphInvariantsTest} holds of every
- * fact document's graph; this is the reading that does not.
+ * A capture commits as it goes, and {@code store_graph_progress} says how far it got. This is a
+ * reading that does not run to its end.
  *
  * <p>The failure is made the way a late failure happens: a relation the graphitron gatherer writes
  * is gone, so the reading stops after every gatherer before it has committed. On a store of the

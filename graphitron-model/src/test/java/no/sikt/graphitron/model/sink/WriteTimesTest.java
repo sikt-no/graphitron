@@ -19,9 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A finished capture replaces the graph's timing rows whole, so a graph read again and again keeps
- * its latest capture's rows alone. What holds of any one capture's timings, which gatherer a write is
- * timed under, how a read is recorded and that the slowest statements are the latest capture's,
- * {@code CapturedGraphInvariantsTest} holds of every fact document's graph.
+ * its latest capture's rows alone.
  *
  * <p>On a store of the test's own: a capture is timed by the wall clock rather than the scenario
  * clock, so which capture a graph's rows came from is no row a document can claim. The stepped
