@@ -8,35 +8,13 @@
 -- for a list, none for an enum or an input object, and it opens into an input object a search may
 -- enter where it is one and not a list.
 WITH RECURSIVE
--- The elements a condition sees: a field's arguments, or the argument or input field it is on. A
--- connection's paging arguments, which the connection mints for the page rather than the author for
--- the condition, are none of them, as the tenant rule leaves them out.
-slot (graph_name, coordinate, slot_coordinate, name) AS (
-  SELECT DISTINCT c.graph_name, c.coordinate, a.coordinate, a.name
-    FROM graphitron_occurrence_call_candidate c
-    JOIN graphitron_occurrence o ON o.graph_name = c.graph_name AND o.coordinate = c.coordinate
-    JOIN graphitron_occurrence a
-      ON a.graph_name = o.graph_name AND a.parent_coordinate = o.coordinate AND a.kind = 'FIELD_ARGUMENT'
-   WHERE c.graph_name = ?1 AND c.call_kind = 'CONDITION' AND o.kind = 'FIELD'
-     AND NOT (a.name IN ('first', 'last', 'after', 'before')
-              AND EXISTS (SELECT 1 FROM graphitron_field f
-                            JOIN graphitron_connection_carrier cc
-                              ON cc.graph_name = f.graph_name AND cc.type_name = f.type_name
-                             AND cc.field_name = f.field_name
-                           WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate))
-  UNION
-  SELECT DISTINCT c.graph_name, c.coordinate, o.coordinate, o.name
-    FROM graphitron_occurrence_call_candidate c
-    JOIN graphitron_occurrence o ON o.graph_name = c.graph_name AND o.coordinate = c.coordinate
-   WHERE c.graph_name = ?1 AND c.call_kind = 'CONDITION' AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
-),
 -- Every input object reachable from an element without passing a list.
 reached (graph_name, slot_coordinate, coordinate) AS (
   SELECT DISTINCT s.graph_name, s.slot_coordinate, s.slot_coordinate
-    FROM slot s
+    FROM graphitron_occurrence_condition_slot s
     JOIN graphitron_occurrence t ON t.graph_name = s.graph_name AND t.coordinate = s.slot_coordinate
     JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
-   WHERE ti.type_kind = 'INPUT_OBJECT' AND NOT ti.is_list
+   WHERE s.graph_name = ?1 AND ti.type_kind = 'INPUT_OBJECT' AND NOT ti.is_list
   UNION ALL
   SELECT r.graph_name, r.slot_coordinate, t.coordinate
     FROM reached r
@@ -79,8 +57,10 @@ open_parameter (graph_name, coordinate, call, call_kind, method_descriptor, posi
                       WHERE ko.graph_name = p.graph_name AND ko.coordinate = p.coordinate
                         AND k.directive_name = 'condition' AND k.owner = 'condition' AND k.written_once
                         AND k.parameter_name = p.parameter_name)
-     AND NOT EXISTS (SELECT 1 FROM slot e WHERE e.graph_name = p.graph_name
-                        AND e.coordinate = p.coordinate AND e.name = p.parameter_name)
+     AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_condition_slot e
+                       JOIN graphitron_occurrence eo ON eo.graph_name = e.graph_name AND eo.coordinate = e.slot_coordinate
+                      WHERE e.graph_name = p.graph_name AND e.coordinate = p.coordinate
+                        AND eo.name = p.parameter_name)
 ),
 -- The elements by type may pair: no parameter of the candidate is named for them, and no pair's
 -- path lands on them or inside them.
@@ -90,13 +70,13 @@ open_slot (graph_name, coordinate, call, method_descriptor, slot_coordinate, jav
          ti.type_kind
     FROM graphitron_occurrence_call_candidate c
     JOIN graphitron_occurrence co ON co.graph_name = c.graph_name AND co.coordinate = c.coordinate
-    JOIN slot s ON s.graph_name = c.graph_name AND s.coordinate = c.coordinate
+    JOIN graphitron_occurrence_condition_slot s ON s.graph_name = c.graph_name AND s.coordinate = c.coordinate
     JOIN graphitron_occurrence t ON t.graph_name = s.graph_name AND t.coordinate = s.slot_coordinate
     JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
    WHERE c.graph_name = ?1 AND c.call_kind = 'CONDITION' AND NOT EXISTS (SELECT 1 FROM parameter p
                       WHERE p.graph_name = c.graph_name AND p.coordinate = c.coordinate
                         AND p.call = c.call AND p.method_descriptor = c.method_descriptor
-                        AND p.parameter_name = s.name)
+                        AND p.parameter_name = t.name)
      AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
                        JOIN graphitron_occurrence lo
                          ON lo.graph_name = l.graph_name AND lo.coordinate = l.landing_coordinate
@@ -252,7 +232,9 @@ UNION ALL
 SELECT p.graph_name, p.coordinate, p.call, p.call_kind, p.method_descriptor, p.position,
        p.parameter_name, 'ARGUMENT', e.slot_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
   FROM parameter p
-  JOIN slot e ON e.graph_name = p.graph_name AND e.coordinate = p.coordinate AND e.name = p.parameter_name
+  JOIN graphitron_occurrence_condition_slot e ON e.graph_name = p.graph_name AND e.coordinate = p.coordinate
+  JOIN graphitron_occurrence eo
+    ON eo.graph_name = e.graph_name AND eo.coordinate = e.slot_coordinate AND eo.name = p.parameter_name
  WHERE NOT EXISTS (SELECT 1 FROM graphitron_occurrence wo
                     JOIN graphitron_argmapping_pair w
                       ON w.graph_name = wo.graph_name AND w.coordinate = wo.element_coordinate
@@ -279,8 +261,10 @@ SELECT p.graph_name, p.coordinate, p.call, p.call_kind, p.method_descriptor, p.p
                    WHERE wo.graph_name = p.graph_name AND wo.coordinate = p.coordinate
                      AND w.directive_name = 'condition' AND w.owner = 'condition'
                      AND w.target_kind = 'NAME' AND w.target_name = p.parameter_name)
-   AND NOT EXISTS (SELECT 1 FROM slot e WHERE e.graph_name = p.graph_name
-                      AND e.coordinate = p.coordinate AND e.name = p.parameter_name)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_condition_slot e
+                     JOIN graphitron_occurrence eo ON eo.graph_name = e.graph_name AND eo.coordinate = e.slot_coordinate
+                    WHERE e.graph_name = p.graph_name AND e.coordinate = p.coordinate
+                      AND eo.name = p.parameter_name)
 UNION ALL
 SELECT graph_name, coordinate, call, call_kind, method_descriptor, position, parameter_name,
        'ARGUMENT', slot_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)

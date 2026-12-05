@@ -11647,6 +11647,22 @@ COMMENT ON COLUMN graphitron_occurrence_applied_table.applied_source_name IS 'th
 COMMENT ON COLUMN graphitron_occurrence_applied_table.applied_schema IS 'the applied table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_applied_table.applied_table IS 'the applied table, completing the key';
 
+CREATE TABLE graphitron_occurrence_condition_slot (
+  graph_name      VARCHAR   NOT NULL,
+  coordinate      VARCHAR   NOT NULL,
+  slot_coordinate VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, slot_coordinate),
+  -- The occurrence making the condition call and the element it sees, so either going takes the row
+  -- with it; the stage's prune removes one a reading no longer finds.
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, slot_coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_condition_slot IS 'An argument or input field one occurrence''s @condition call sees: one row per occurrence making a condition call and element it sees. For example a @condition on the field Query.films sees Query.films(filter:), and not Query.films(first:) where @asConnection expands the field; a @condition on Query.films(filter.title:) sees Query.films(filter.title:).';
+COMMENT ON COLUMN graphitron_occurrence_condition_slot.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_condition_slot.coordinate IS 'the occurrence making the condition call, at its nested coordinate';
+COMMENT ON COLUMN graphitron_occurrence_condition_slot.slot_coordinate IS 'the argument or input field occurrence the call sees, completing the key: a field''s call sees the field''s arguments, a connection''s paging arguments left out, and an argument''s or input field''s call sees that element itself. Its name, which a parameter is matched on, is graphitron_occurrence''s';
 CREATE TABLE graphitron_occurrence_read_scope (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -14373,6 +14389,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter_pair'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_key_column'),
   ('occurrence-bindings', 'graphitron_occurrence_condition'),
+  ('occurrence-bindings', 'graphitron_occurrence_condition_slot'),
   ('occurrence-bindings', 'graphitron_occurrence_condition_signature'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter'),
@@ -15464,6 +15481,9 @@ INSERT INTO meta_grain VALUES
   ('graph-occurrence-call-candidate',
    'one method one call of one occurrence could be, in one graph',
    'graph_name, coordinate, call, method_source_name, method_class_name, method_name, method_descriptor', 'sdl'),
+  ('occurrence-condition-slot',
+   'one argument or input field one occurrence''s @condition call sees, in one graph',
+   'graph_name, coordinate, slot_coordinate', 'sdl'),
   ('graph-occurrence-call-parameter',
    'one parameter position of one call one occurrence makes, in one graph',
    'graph_name, coordinate, call, position', 'sdl'),
@@ -16517,6 +16537,10 @@ INSERT INTO meta_relation VALUES
    'One type an occurrence''s rows may be, and how a row is told apart as it: one row per occurrence whose target is polymorphic and per participant.',
    'For example Query.search, returning Searchable, has Film told apart by its table film and Actor by actor, and Query.content, returning Content, has FilmContent told apart by content_type holding FILM.',
    'Stored because the polymorphic re-read and the generated type resolver both ask it, and a foreign key can reference the discriminating column only where it is written down. Keyed at the occurrence rather than the type, since a polymorphic parent is spelled by its participant and no child of the occurrence states them; derived from the type''s directives, so two occurrences of one container agree.'),
+  ('graphitron_occurrence_condition_slot', 'occurrence-condition-slot', 'graphitron',
+   'An argument or input field one occurrence''s @condition call sees: one row per occurrence making a condition call and element it sees.',
+   'For example a @condition on the field Query.films sees Query.films(filter:), and not Query.films(first:) where @asConnection expands the field; a @condition on Query.films(filter.title:) sees Query.films(filter.title:).',
+   'Stated once because the condition parameter rule read it in several arms, by name, by type and the context key''s, and the element reach builds on it, all of which spelled it in a common table expression the rule files no longer hold. Written by occurrence-bindings once the condition candidates are, which say which occurrences make a condition call, and before the reach and the fills that read it.'),
   ('graphitron_occurrence_call_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'What fills one parameter of one call: one row per call and parameter position some fill reaches.',
    'For example Query.filmsByPath''s parameter ids takes Query.filmsByPath(input.ids:), and a DSLContext parameter takes the jOOQ context.',

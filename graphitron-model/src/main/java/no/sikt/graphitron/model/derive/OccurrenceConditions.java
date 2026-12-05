@@ -7,6 +7,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_APPLIED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_SLOT;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
@@ -14,6 +15,7 @@ import static org.jooq.impl.DSL.noCondition;
  * {@code graphitron_occurrence_applied_table}, the table a call made at each table binding is applied
  * to, which the candidates and {@link OccurrenceFilterConditions} both read; then the candidate
  * overloads into {@code graphitron_occurrence_call_candidate}, the call and the method it pins,
+ * the elements each condition call sees into {@code graphitron_occurrence_condition_slot},
  * {@code graphitron_occurrence_condition} and the call's fills, each from the stage's rule file of
  * its name, each staged. The call and its method are written from the files the expressions share,
  * {@code graphitron_occurrence_binding_call_rule} and
@@ -51,6 +53,12 @@ public final class OccurrenceConditions {
         OccurrenceProducers.calls(dsl, graph, CONDITION, STAGE, "graphitron_occurrence_binding_call_rule", CONDITION);
         OccurrenceProducers.methods(dsl, graph, CONDITION, STAGE, "graphitron_occurrence_binding_call_method_rule",
             CONDITION);
+        // The elements each condition call sees, once the candidates say which occurrences make one;
+        // the fills read them.
+        var s = GRAPHITRON_OCCURRENCE_CONDITION_SLOT;
+        RuleText.stage(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT_COORDINATE),
+            List.of(s.GRAPH_NAME, s.COORDINATE, s.SLOT_COORDINATE), noCondition(), "graphitron", STAGE,
+            "graphitron_occurrence_condition_slot_rule", graph);
         var o = GRAPHITRON_OCCURRENCE_CONDITION;
         RuleText.stage(dsl, o, List.of(o.GRAPH_NAME, o.COORDINATE, o.BOUND),
             List.of(o.GRAPH_NAME, o.COORDINATE, o.BOUND, o.CALL_KIND, o.OVERRIDE_WRITTEN), noCondition(),
