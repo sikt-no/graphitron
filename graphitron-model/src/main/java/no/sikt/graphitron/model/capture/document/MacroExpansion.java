@@ -156,7 +156,7 @@ public final class MacroExpansion {
             GRAPHITRON_FIELD_MINTED_CANDIDATE.CARRIER_COORDINATE, GRAPHITRON_FIELD_MINTED_CANDIDATE.ARM,
             GRAPHITRON_FIELD_MINTED_CANDIDATE.POSITION, GRAPHITRON_FIELD_MINTED_CANDIDATE.ORDINAL,
             GRAPHITRON_FIELD_MINTED_CANDIDATE.TYPE_SDL, GRAPHITRON_FIELD_MINTED_CANDIDATE.NAMED_TYPE,
-            GRAPHITRON_FIELD_MINTED_CANDIDATE.NON_NULL, GRAPHITRON_FIELD_MINTED_CANDIDATE.LIST_DEPTH,
+            GRAPHITRON_FIELD_MINTED_CANDIDATE.LIST_DEPTH,
             GRAPHITRON_FIELD_MINTED_CANDIDATE.ITEM_NON_NULL, GRAPHITRON_FIELD_MINTED_CANDIDATE.DESCRIPTION);
         store(dsl, graphName, GRAPHITRON_ARGUMENT_MINTED_CANDIDATE,
             "graphitron_argument_minted_candidate_rule",
@@ -164,7 +164,7 @@ public final class MacroExpansion {
             GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.FIELD_NAME,
             GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.ARGUMENT_NAME, GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.ORDINAL,
             GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.TYPE_SDL, GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.NAMED_TYPE,
-            GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.NON_NULL, GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.LIST_DEPTH,
+            GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.LIST_DEPTH,
             GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.ITEM_NON_NULL,
             GRAPHITRON_ARGUMENT_MINTED_CANDIDATE.DEFAULT_VALUE_SDL);
         // Then the conflicts, because every arm below withholds what this finds.
@@ -419,7 +419,7 @@ public final class MacroExpansion {
 
     private static final List<Field<?>> FIELD_COLUMNS = List.of(GRAPHITRON_FIELD.GRAPH_NAME,
         GRAPHITRON_FIELD.TYPE_NAME, GRAPHITRON_FIELD.FIELD_NAME, GRAPHITRON_FIELD.ORDINAL,
-        GRAPHITRON_FIELD.TYPE_SDL, GRAPHITRON_FIELD.NAMED_TYPE, GRAPHITRON_FIELD.NON_NULL,
+        GRAPHITRON_FIELD.TYPE_SDL, GRAPHITRON_FIELD.NAMED_TYPE,
         GRAPHITRON_FIELD.LIST_DEPTH, GRAPHITRON_FIELD.ITEM_NON_NULL, GRAPHITRON_FIELD.DEFAULT_VALUE_SDL,
         GRAPHITRON_FIELD.DESCRIPTION, GRAPHITRON_FIELD.BOUND_NAME);
 
@@ -427,7 +427,7 @@ public final class MacroExpansion {
     private static final List<Field<?>> FIELD_STAGE = List.of(GRAPHITRON_FIELD.GRAPH_NAME,
         GRAPHITRON_FIELD.TYPE_NAME, GRAPHITRON_FIELD.FIELD_NAME, GRAPHITRON_ELEMENT.ORIGIN,
         GRAPHITRON_FIELD.ORDINAL, GRAPHITRON_FIELD.TYPE_SDL, GRAPHITRON_FIELD.NAMED_TYPE,
-        GRAPHITRON_FIELD.NON_NULL, GRAPHITRON_FIELD.LIST_DEPTH, GRAPHITRON_FIELD.ITEM_NON_NULL,
+        GRAPHITRON_FIELD.LIST_DEPTH, GRAPHITRON_FIELD.ITEM_NON_NULL,
         GRAPHITRON_FIELD.DEFAULT_VALUE_SDL, GRAPHITRON_FIELD.DESCRIPTION, GRAPHITRON_FIELD.BOUND_NAME);
 
     private static final List<Field<?>> ARGUMENT_KEY = List.of(GRAPHITRON_ARGUMENT.GRAPH_NAME,
@@ -436,14 +436,14 @@ public final class MacroExpansion {
     private static final List<Field<?>> ARGUMENT_COLUMNS = List.of(GRAPHITRON_ARGUMENT.GRAPH_NAME,
         GRAPHITRON_ARGUMENT.TYPE_NAME, GRAPHITRON_ARGUMENT.FIELD_NAME, GRAPHITRON_ARGUMENT.ARGUMENT_NAME,
         GRAPHITRON_ARGUMENT.ORDINAL, GRAPHITRON_ARGUMENT.TYPE_SDL, GRAPHITRON_ARGUMENT.NAMED_TYPE,
-        GRAPHITRON_ARGUMENT.NON_NULL, GRAPHITRON_ARGUMENT.LIST_DEPTH, GRAPHITRON_ARGUMENT.ITEM_NON_NULL,
+        GRAPHITRON_ARGUMENT.LIST_DEPTH, GRAPHITRON_ARGUMENT.ITEM_NON_NULL,
         GRAPHITRON_ARGUMENT.DEFAULT_VALUE_SDL, GRAPHITRON_ARGUMENT.DESCRIPTION);
 
     /** The argument stage's columns: the argument's, with the origin its element takes after the key. */
     private static final List<Field<?>> ARGUMENT_STAGE = List.of(GRAPHITRON_ARGUMENT.GRAPH_NAME,
         GRAPHITRON_ARGUMENT.TYPE_NAME, GRAPHITRON_ARGUMENT.FIELD_NAME, GRAPHITRON_ARGUMENT.ARGUMENT_NAME,
         GRAPHITRON_ELEMENT.ORIGIN, GRAPHITRON_ARGUMENT.ORDINAL, GRAPHITRON_ARGUMENT.TYPE_SDL,
-        GRAPHITRON_ARGUMENT.NAMED_TYPE, GRAPHITRON_ARGUMENT.NON_NULL, GRAPHITRON_ARGUMENT.LIST_DEPTH,
+        GRAPHITRON_ARGUMENT.NAMED_TYPE, GRAPHITRON_ARGUMENT.LIST_DEPTH,
         GRAPHITRON_ARGUMENT.ITEM_NON_NULL, GRAPHITRON_ARGUMENT.DEFAULT_VALUE_SDL,
         GRAPHITRON_ARGUMENT.DESCRIPTION);
 
@@ -632,7 +632,7 @@ public final class MacroExpansion {
         RuleText.fill(dsl, GRAPHITRON_FIELD, FIELD_KEY, FIELD_STAGE, dsl
             .select(authored.GRAPH_NAME, authored.TYPE_NAME, authored.FIELD_NAME, inline(AUTHORED),
                 authored.ORDINAL, authored.TYPE_SDL, authored.NAMED_TYPE,
-                authored.NON_NULL, authored.LIST_DEPTH, authored.ITEM_NON_NULL,
+                authored.LIST_DEPTH, authored.ITEM_NON_NULL,
                 authored.DEFAULT_VALUE_SDL, mintedDescription(authored.DESCRIPTION, authored.NOTE),
                 coalesce(bName, authored.FIELD_NAME))
             .from(authored)
@@ -642,7 +642,7 @@ public final class MacroExpansion {
             .unionAll(dsl
                 .select(minted.GRAPH_NAME, minted.TYPE_NAME, minted.FIELD_NAME, inline(MINTED),
                     minted.ORDINAL, minted.TYPE_SDL, minted.NAMED_TYPE,
-                    minted.NON_NULL, minted.LIST_DEPTH, minted.ITEM_NON_NULL,
+                    minted.LIST_DEPTH, minted.ITEM_NON_NULL,
                     minted.DEFAULT_VALUE_SDL, mintedDescription(minted.DESCRIPTION, minted.NOTE),
                     coalesce(bName, minted.FIELD_NAME))
                 .from(minted)
@@ -686,7 +686,7 @@ public final class MacroExpansion {
         RuleText.fill(dsl, GRAPHITRON_ARGUMENT, ARGUMENT_KEY, ARGUMENT_STAGE, dsl
             .select(authored.GRAPH_NAME, authored.TYPE_NAME, authored.FIELD_NAME,
                 authored.ARGUMENT_NAME, inline(AUTHORED), authored.ORDINAL,
-                authored.TYPE_SDL, authored.NAMED_TYPE, authored.NON_NULL, authored.LIST_DEPTH,
+                authored.TYPE_SDL, authored.NAMED_TYPE, authored.LIST_DEPTH,
                 authored.ITEM_NON_NULL, authored.DEFAULT_VALUE_SDL,
                 mintedDescription(authored.DESCRIPTION, authored.NOTE))
             .from(authored)
@@ -694,7 +694,7 @@ public final class MacroExpansion {
             .unionAll(dsl
                 .select(minted.GRAPH_NAME, minted.TYPE_NAME, minted.FIELD_NAME,
                     minted.ARGUMENT_NAME, inline(MINTED), minted.ORDINAL,
-                    minted.TYPE_SDL, minted.NAMED_TYPE, minted.NON_NULL, minted.LIST_DEPTH,
+                    minted.TYPE_SDL, minted.NAMED_TYPE, minted.LIST_DEPTH,
                     minted.ITEM_NON_NULL, minted.DEFAULT_VALUE_SDL, minted.DESCRIPTION)
                 .from(minted)
                 .where(minted.GRAPH_NAME.eq(graphName))));

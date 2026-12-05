@@ -53,9 +53,10 @@ class DirectiveAnchorKeyTest {
                     t.ARGUMENT_NAME.eq("size")).fetchOne();
             assertThat(row).isNotNull();
             row.setArgumentName("unanchored");
-            // The row as written, without is_list, which the store generates from list_depth.
+            // The row as written, without is_list and non_null, which the store generates.
             var written = row.intoMap();
             written.remove(t.IS_LIST.getName());
+            written.remove(t.NON_NULL.getName());
             assertRefused(() -> dsl.insertInto(t).set(written).execute());
         });
     }

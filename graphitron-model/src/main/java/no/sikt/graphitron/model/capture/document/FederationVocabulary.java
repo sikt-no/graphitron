@@ -78,7 +78,7 @@ final class FederationVocabulary {
         var t = GRAPHITRON_DIRECTIVE_ARGUMENT;
         RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
             List.of(t.GRAPH_NAME, t.DIRECTIVE_NAME, t.ARGUMENT_NAME, t.ORDINAL, t.TYPE_SDL, t.NAMED_TYPE,
-                t.NON_NULL, t.IS_LIST, t.ITEM_NON_NULL, t.DEFAULT_VALUE_SDL, t.DESCRIPTION),
+                t.IS_LIST, t.ITEM_NON_NULL, t.DEFAULT_VALUE_SDL, t.DESCRIPTION),
             noCondition(), "graphitron", "federation-vocabulary", "graphitron_directive_argument_rule", graph);
     }
 

@@ -151,7 +151,7 @@ public final class FederationCapture {
             .flatMap(p -> p.item().arguments().stream()
                 .map(argument -> new Object[] {SOURCE_NAME, p.version(), p.definition().name(),
                     argument.name(), argument.ordinal(), argument.typeSdl(), argument.namedType(),
-                    argument.nonNull(), argument.isList(), argument.itemNonNull(),
+                    argument.isList(), argument.itemNonNull(),
                     argument.defaultValueSdl(), argument.description()}))
             .toList());
         fill(dsl, IMPORT, definitions.stream().filter(p -> p.item().importable())
@@ -197,7 +197,7 @@ public final class FederationCapture {
         FEDERATION_VERSION_DIRECTIVE_ARGUMENT.SOURCE_NAME, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.VERSION,
         FEDERATION_VERSION_DIRECTIVE_ARGUMENT.NAME, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.ARGUMENT_NAME,
         FEDERATION_VERSION_DIRECTIVE_ARGUMENT.ORDINAL, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.TYPE_SDL,
-        FEDERATION_VERSION_DIRECTIVE_ARGUMENT.NAMED_TYPE, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.NON_NULL,
+        FEDERATION_VERSION_DIRECTIVE_ARGUMENT.NAMED_TYPE,
         FEDERATION_VERSION_DIRECTIVE_ARGUMENT.IS_LIST, FEDERATION_VERSION_DIRECTIVE_ARGUMENT.ITEM_NON_NULL,
         FEDERATION_VERSION_DIRECTIVE_ARGUMENT.DEFAULT_VALUE_SDL,
         FEDERATION_VERSION_DIRECTIVE_ARGUMENT.DESCRIPTION);
@@ -230,7 +230,7 @@ public final class FederationCapture {
                       boolean importable) {}
 
     /** One argument of a directive, its type under the specification's names. */
-    record Argument(String name, int ordinal, String typeSdl, String namedType, boolean nonNull,
+    record Argument(String name, int ordinal, String typeSdl, String namedType,
                     boolean isList, Boolean itemNonNull, String defaultValueSdl, String description) {}
 
     /** Every version the library supports, in order, with what each brings in. */
@@ -311,7 +311,7 @@ public final class FederationCapture {
             named = named instanceof NonNullType wrapped ? wrapped.getType() : ((ListType) named).getType();
         }
         return new Argument(input.getName(), ordinal, AstPrinter.printAstCompact(type),
-            ((TypeName) named).getName(), nonNull, isList, itemNonNull,
+            ((TypeName) named).getName(), isList, itemNonNull,
             input.getDefaultValue() == null ? null : AstPrinter.printAstCompact(input.getDefaultValue()),
             description(input.getDescription()));
     }

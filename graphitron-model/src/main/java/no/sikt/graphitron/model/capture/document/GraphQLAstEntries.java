@@ -202,7 +202,7 @@ public final class GraphQLAstEntries {
         GRAPHQL_AST_FIELD_DEFINITION_ENTRY.PARENT_LINE, GRAPHQL_AST_FIELD_DEFINITION_ENTRY.PARENT_COLUMN,
         GRAPHQL_AST_FIELD_DEFINITION_ENTRY.TYPE_NAME, GRAPHQL_AST_FIELD_DEFINITION_ENTRY.NAME,
         GRAPHQL_AST_FIELD_DEFINITION_ENTRY.TYPE_SDL, GRAPHQL_AST_FIELD_DEFINITION_ENTRY.NAMED_TYPE,
-        GRAPHQL_AST_FIELD_DEFINITION_ENTRY.NON_NULL, GRAPHQL_AST_FIELD_DEFINITION_ENTRY.ITEM_NON_NULL,
+        GRAPHQL_AST_FIELD_DEFINITION_ENTRY.ITEM_NON_NULL,
         GRAPHQL_AST_FIELD_DEFINITION_ENTRY.LIST_DEPTH, GRAPHQL_AST_FIELD_DEFINITION_ENTRY.DESCRIPTION);
 
     private static final Level ENUM_VALUE_DEFINITION = level(GRAPHQL_AST_ENUM_VALUE_DEFINITION_ENTRY,
@@ -245,8 +245,8 @@ public final class GraphQLAstEntries {
         GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.PARENT_LINE, GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.PARENT_COLUMN,
         GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.TYPE_NAME, GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.FIELD_NAME,
         GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.NAME, GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.TYPE_SDL,
-        GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.NAMED_TYPE, GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.NON_NULL,
-        GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.ITEM_NON_NULL, GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.LIST_DEPTH,
+        GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.NAMED_TYPE, GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.ITEM_NON_NULL,
+        GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.LIST_DEPTH,
         GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.DEFAULT_VALUE_SDL, GRAPHQL_AST_FIELD_ARGUMENT_ENTRY.DESCRIPTION);
 
     private static final Level INPUT_FIELD = level(GRAPHQL_AST_INPUT_FIELD_ENTRY,
@@ -255,7 +255,7 @@ public final class GraphQLAstEntries {
         GRAPHQL_AST_INPUT_FIELD_ENTRY.PARENT_LINE, GRAPHQL_AST_INPUT_FIELD_ENTRY.PARENT_COLUMN,
         GRAPHQL_AST_INPUT_FIELD_ENTRY.TYPE_NAME, GRAPHQL_AST_INPUT_FIELD_ENTRY.NAME,
         GRAPHQL_AST_INPUT_FIELD_ENTRY.TYPE_SDL, GRAPHQL_AST_INPUT_FIELD_ENTRY.NAMED_TYPE,
-        GRAPHQL_AST_INPUT_FIELD_ENTRY.NON_NULL, GRAPHQL_AST_INPUT_FIELD_ENTRY.ITEM_NON_NULL,
+        GRAPHQL_AST_INPUT_FIELD_ENTRY.ITEM_NON_NULL,
         GRAPHQL_AST_INPUT_FIELD_ENTRY.LIST_DEPTH, GRAPHQL_AST_INPUT_FIELD_ENTRY.DEFAULT_VALUE_SDL,
         GRAPHQL_AST_INPUT_FIELD_ENTRY.DESCRIPTION);
 
@@ -264,8 +264,8 @@ public final class GraphQLAstEntries {
         GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.SOURCE_LINE, GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.SOURCE_COLUMN,
         GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.PARENT_LINE, GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.PARENT_COLUMN,
         GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.NAME, GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.TYPE_SDL,
-        GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.NAMED_TYPE, GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.NON_NULL,
-        GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.ITEM_NON_NULL, GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.LIST_DEPTH,
+        GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.NAMED_TYPE, GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.ITEM_NON_NULL,
+        GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.LIST_DEPTH,
         GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.DEFAULT_VALUE_SDL, GRAPHQL_AST_DIRECTIVE_ARGUMENT_ENTRY.DESCRIPTION);
 
     private static final Level APPLIED_ARGUMENT = level(GRAPHQL_AST_APPLIED_ARGUMENT_ENTRY,
@@ -580,7 +580,6 @@ public final class GraphQLAstEntries {
             nested -> val(nested.node().getName(), t.NAME),
             nested -> val(printAstCompact(nested.node().getType()), t.TYPE_SDL),
             nested -> val(namedType(nested.node().getType()), t.NAMED_TYPE),
-            nested -> val(nonNull(nested.node().getType()), t.NON_NULL),
             nested -> val(itemNonNull(nested.node().getType()), t.ITEM_NON_NULL),
             nested -> val(listDepth(nested.node().getType()), t.LIST_DEPTH),
             nested -> val(text(nested.node()), t.DESCRIPTION))));
@@ -605,7 +604,6 @@ public final class GraphQLAstEntries {
             nested -> val(nested.node().getName(), t.NAME),
             nested -> val(printAstCompact(nested.node().getType()), t.TYPE_SDL),
             nested -> val(namedType(nested.node().getType()), t.NAMED_TYPE),
-            nested -> val(nonNull(nested.node().getType()), t.NON_NULL),
             nested -> val(itemNonNull(nested.node().getType()), t.ITEM_NON_NULL),
             nested -> val(listDepth(nested.node().getType()), t.LIST_DEPTH),
             nested -> val(writtenSdl(nested.node().getDefaultValue()), t.DEFAULT_VALUE_SDL),
@@ -628,7 +626,6 @@ public final class GraphQLAstEntries {
             nested -> val(nested.node().getName(), t.NAME),
             nested -> val(printAstCompact(nested.node().getType()), t.TYPE_SDL),
             nested -> val(namedType(nested.node().getType()), t.NAMED_TYPE),
-            nested -> val(nonNull(nested.node().getType()), t.NON_NULL),
             nested -> val(itemNonNull(nested.node().getType()), t.ITEM_NON_NULL),
             nested -> val(listDepth(nested.node().getType()), t.LIST_DEPTH),
             nested -> val(writtenSdl(nested.node().getDefaultValue()), t.DEFAULT_VALUE_SDL),
@@ -652,7 +649,6 @@ public final class GraphQLAstEntries {
             nested -> val(nested.node().getName(), t.NAME),
             nested -> val(printAstCompact(nested.node().getType()), t.TYPE_SDL),
             nested -> val(namedType(nested.node().getType()), t.NAMED_TYPE),
-            nested -> val(nonNull(nested.node().getType()), t.NON_NULL),
             nested -> val(itemNonNull(nested.node().getType()), t.ITEM_NON_NULL),
             nested -> val(listDepth(nested.node().getType()), t.LIST_DEPTH),
             nested -> val(writtenSdl(nested.node().getDefaultValue()), t.DEFAULT_VALUE_SDL),
@@ -1339,10 +1335,6 @@ public final class GraphQLAstEntries {
             case TypeName named -> named.getName();
             default -> null;
         };
-    }
-
-    private static boolean nonNull(Type<?> type) {
-        return type instanceof NonNullType;
     }
 
     private static Boolean itemNonNull(Type<?> type) {

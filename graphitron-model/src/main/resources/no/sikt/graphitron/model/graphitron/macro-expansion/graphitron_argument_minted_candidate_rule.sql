@@ -9,7 +9,7 @@
 -- through as written; graphitron_entry_defect judges it.
 SELECT c.graph_name, c.type_name, c.field_name, 'first' AS argument_name,
        c.argument_count AS ordinal, 'Int' AS type_sdl, 'Int' AS named_type,
-       FALSE AS non_null, 0 AS list_depth, CAST(NULL AS BOOLEAN) AS item_non_null,
+       0 AS list_depth, CAST(NULL AS BOOLEAN) AS item_non_null,
        CAST(COALESCE(c.default_first_value,
                      CASE WHEN mx.max_page_size < 100 THEN mx.max_page_size ELSE 100 END)
             AS VARCHAR) AS default_value_sdl
@@ -19,6 +19,6 @@ SELECT c.graph_name, c.type_name, c.field_name, 'first' AS argument_name,
  UNION ALL
 SELECT graph_name, type_name, field_name, 'after',
        argument_count + 1, 'String', 'String',
-       FALSE, 0, NULL, NULL
+       0, NULL, NULL
   FROM graphitron_connection_carrier
  WHERE graph_name = ?1

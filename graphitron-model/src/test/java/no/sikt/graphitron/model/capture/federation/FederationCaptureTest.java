@@ -113,8 +113,8 @@ class FederationCaptureTest {
                 .execute();
             var a = FEDERATION_VERSION_DIRECTIVE_ARGUMENT;
             dsl.insertInto(a, a.SOURCE_NAME, a.VERSION, a.NAME, a.ARGUMENT_NAME, a.ORDINAL,
-                    a.TYPE_SDL, a.NAMED_TYPE, a.NON_NULL, a.IS_LIST)
-                .values(source, "v2.10", "@dropped", "reason", 0, "String", "String", false, false)
+                    a.TYPE_SDL, a.NAMED_TYPE, a.IS_LIST)
+                .values(source, "v2.10", "@dropped", "reason", 0, "String", "String", false)
                 .execute();
             var link = GRAPHITRON_FEDERATION_LINK;
             dsl.insertInto(link, link.GRAPH_NAME, link.ORIGIN, link.VERSION)

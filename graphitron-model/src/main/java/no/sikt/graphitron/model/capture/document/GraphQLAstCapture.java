@@ -484,7 +484,6 @@ public final class GraphQLAstCapture {
     private static final Field<String> FIELD_NAME = field(name("field_name"), String.class);
     private static final Field<String> TYPE_SDL = field(name("type_sdl"), String.class);
     private static final Field<String> NAMED_TYPE = field(name("named_type"), String.class);
-    private static final Field<Boolean> NON_NULL = field(name("non_null"), Boolean.class);
     private static final Field<Boolean> ITEM_NON_NULL = field(name("item_non_null"), Boolean.class);
     private static final Field<Integer> LIST_DEPTH = field(name("list_depth"), Integer.class);
     private static final Field<String> DEFAULT_VALUE_SDL = field(name("default_value_sdl"), String.class);
@@ -609,7 +608,7 @@ public final class GraphQLAstCapture {
         var candidates = DSL
             .select(f.TYPE_NAME.as(TYPE_NAME), f.NAME.as(FIELD_NAME),
                 f.PARENT_LINE.as(DECLARATION_LINE), f.PARENT_COLUMN.as(DECLARATION_COLUMN),
-                f.TYPE_SDL.as(TYPE_SDL), f.NAMED_TYPE.as(NAMED_TYPE), f.NON_NULL.as(NON_NULL),
+                f.TYPE_SDL.as(TYPE_SDL), f.NAMED_TYPE.as(NAMED_TYPE),
                 f.ITEM_NON_NULL.as(ITEM_NON_NULL), f.LIST_DEPTH.as(LIST_DEPTH),
                 castNull(t.DEFAULT_VALUE_SDL).as(DEFAULT_VALUE_SDL), f.DESCRIPTION.as(DESCRIPTION),
                 f.SOURCE_NAME.as(SITE_NAME), f.SOURCE_LINE.as(SITE_LINE),
@@ -622,7 +621,7 @@ public final class GraphQLAstCapture {
             .where(f.GRAPH_NAME.eq(graph))
             .unionAll(DSL
                 .select(i.TYPE_NAME, i.NAME, i.PARENT_LINE, i.PARENT_COLUMN, i.TYPE_SDL,
-                    i.NAMED_TYPE, i.NON_NULL, i.ITEM_NON_NULL, i.LIST_DEPTH, i.DEFAULT_VALUE_SDL,
+                    i.NAMED_TYPE, i.ITEM_NON_NULL, i.LIST_DEPTH, i.DEFAULT_VALUE_SDL,
                     i.DESCRIPTION, i.SOURCE_NAME, i.SOURCE_LINE, i.SOURCE_COLUMN,
                     at("m", m.MERGE_ORDINAL))
                 .from(i)
@@ -646,7 +645,7 @@ public final class GraphQLAstCapture {
         return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(TYPE_NAME), ranked.field(FIELD_NAME),
                 ranked.field(ORDINAL), ranked.field(DECLARATION_LINE),
                 ranked.field(DECLARATION_COLUMN), ranked.field(TYPE_SDL),
-                ranked.field(NAMED_TYPE), ranked.field(NON_NULL),
+                ranked.field(NAMED_TYPE),
                 ranked.field(ITEM_NON_NULL), ranked.field(LIST_DEPTH), ranked.field(DEFAULT_VALUE_SDL),
                 ranked.field(DESCRIPTION), ranked.field(SITE_NAME), ranked.field(SITE_LINE),
                 ranked.field(SITE_COLUMN),
@@ -703,7 +702,7 @@ public final class GraphQLAstCapture {
         var m = GRAPHQL_TYPE_DECLARATION;
         var t = GRAPHQL_ARGUMENT;
         var ranked = DSL
-            .select(a.TYPE_NAME, a.FIELD_NAME, a.NAME, a.TYPE_SDL, a.NAMED_TYPE, a.NON_NULL,
+            .select(a.TYPE_NAME, a.FIELD_NAME, a.NAME, a.TYPE_SDL, a.NAMED_TYPE,
                 a.ITEM_NON_NULL, a.LIST_DEPTH, a.DEFAULT_VALUE_SDL, a.DESCRIPTION, a.SOURCE_NAME,
                 a.SOURCE_LINE, a.SOURCE_COLUMN,
                 rowNumber().over(partitionBy(a.TYPE_NAME, a.FIELD_NAME, a.NAME).orderBy(
@@ -724,7 +723,7 @@ public final class GraphQLAstCapture {
             .asTable("ranked");
         return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(a.TYPE_NAME),
                 ranked.field(a.FIELD_NAME), ranked.field(a.NAME), ranked.field(ORDINAL),
-                ranked.field(a.TYPE_SDL), ranked.field(a.NAMED_TYPE), ranked.field(a.NON_NULL),
+                ranked.field(a.TYPE_SDL), ranked.field(a.NAMED_TYPE),
                 ranked.field(a.ITEM_NON_NULL),
                 ranked.field(a.LIST_DEPTH),
                 ranked.field(a.DEFAULT_VALUE_SDL), ranked.field(a.DESCRIPTION),
@@ -904,7 +903,7 @@ public final class GraphQLAstCapture {
         var t = GRAPHQL_DIRECTIVE_ARGUMENT;
         var ranked = DSL
             .select(at("w", w.DIRECTIVE_NAME).as(DIRECTIVE_NAME), a.NAME.as(ARGUMENT_NAME), a.TYPE_SDL,
-                a.NAMED_TYPE, a.NON_NULL, a.ITEM_NON_NULL, a.LIST_DEPTH, a.DEFAULT_VALUE_SDL,
+                a.NAMED_TYPE, a.ITEM_NON_NULL, a.LIST_DEPTH, a.DEFAULT_VALUE_SDL,
                 a.DESCRIPTION, a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN,
                 rowNumber().over(partitionBy(at("w", w.DIRECTIVE_NAME), a.NAME).orderBy(
                     a.SOURCE_LINE.asc(), a.SOURCE_COLUMN.asc())).as(RANK),
@@ -918,7 +917,7 @@ public final class GraphQLAstCapture {
             .asTable("ranked");
         return DSL.select(val(graph, t.GRAPH_NAME), ranked.field(DIRECTIVE_NAME),
                 ranked.field(ARGUMENT_NAME), ranked.field(ORDINAL),
-                ranked.field(a.TYPE_SDL), ranked.field(a.NAMED_TYPE), ranked.field(a.NON_NULL),
+                ranked.field(a.TYPE_SDL), ranked.field(a.NAMED_TYPE),
                 ranked.field(a.ITEM_NON_NULL),
                 ranked.field(a.LIST_DEPTH), ranked.field(a.DEFAULT_VALUE_SDL), ranked.field(a.DESCRIPTION),
                 ranked.field(a.SOURCE_NAME), ranked.field(a.SOURCE_LINE),
@@ -1195,7 +1194,7 @@ public final class GraphQLAstCapture {
                 GRAPHQL_FIELD.FIELD_NAME),
             List.of(GRAPHQL_FIELD.GRAPH_NAME, GRAPHQL_FIELD.TYPE_NAME, GRAPHQL_FIELD.FIELD_NAME,
                 GRAPHQL_FIELD.ORDINAL, GRAPHQL_FIELD.DECLARATION_LINE, GRAPHQL_FIELD.DECLARATION_COLUMN,
-                GRAPHQL_FIELD.TYPE_SDL, GRAPHQL_FIELD.NAMED_TYPE, GRAPHQL_FIELD.NON_NULL,
+                GRAPHQL_FIELD.TYPE_SDL, GRAPHQL_FIELD.NAMED_TYPE,
                 GRAPHQL_FIELD.ITEM_NON_NULL, GRAPHQL_FIELD.LIST_DEPTH, GRAPHQL_FIELD.DEFAULT_VALUE_SDL,
                 GRAPHQL_FIELD.DESCRIPTION, GRAPHQL_FIELD.SOURCE_NAME, GRAPHQL_FIELD.SOURCE_LINE,
                 GRAPHQL_FIELD.SOURCE_COLUMN,
@@ -1221,7 +1220,7 @@ public final class GraphQLAstCapture {
                 GRAPHQL_ARGUMENT.FIELD_NAME, GRAPHQL_ARGUMENT.ARGUMENT_NAME),
             List.of(GRAPHQL_ARGUMENT.GRAPH_NAME, GRAPHQL_ARGUMENT.TYPE_NAME, GRAPHQL_ARGUMENT.FIELD_NAME,
                 GRAPHQL_ARGUMENT.ARGUMENT_NAME, GRAPHQL_ARGUMENT.ORDINAL, GRAPHQL_ARGUMENT.TYPE_SDL,
-                GRAPHQL_ARGUMENT.NAMED_TYPE, GRAPHQL_ARGUMENT.NON_NULL, GRAPHQL_ARGUMENT.ITEM_NON_NULL,
+                GRAPHQL_ARGUMENT.NAMED_TYPE, GRAPHQL_ARGUMENT.ITEM_NON_NULL,
                 GRAPHQL_ARGUMENT.LIST_DEPTH, GRAPHQL_ARGUMENT.DEFAULT_VALUE_SDL, GRAPHQL_ARGUMENT.DESCRIPTION,
                 GRAPHQL_ARGUMENT.SOURCE_NAME, GRAPHQL_ARGUMENT.SOURCE_LINE, GRAPHQL_ARGUMENT.SOURCE_COLUMN,
                 GRAPHQL_ARGUMENT.SITE_GRAPH_REF, GRAPHQL_ARGUMENT.SITE_SOURCE_REF,
@@ -1271,7 +1270,7 @@ public final class GraphQLAstCapture {
             List.of(GRAPHQL_DIRECTIVE_ARGUMENT.GRAPH_NAME, GRAPHQL_DIRECTIVE_ARGUMENT.DIRECTIVE_NAME,
                 GRAPHQL_DIRECTIVE_ARGUMENT.ARGUMENT_NAME, GRAPHQL_DIRECTIVE_ARGUMENT.ORDINAL,
                 GRAPHQL_DIRECTIVE_ARGUMENT.TYPE_SDL, GRAPHQL_DIRECTIVE_ARGUMENT.NAMED_TYPE,
-                GRAPHQL_DIRECTIVE_ARGUMENT.NON_NULL, GRAPHQL_DIRECTIVE_ARGUMENT.ITEM_NON_NULL,
+                GRAPHQL_DIRECTIVE_ARGUMENT.ITEM_NON_NULL,
                 GRAPHQL_DIRECTIVE_ARGUMENT.LIST_DEPTH, GRAPHQL_DIRECTIVE_ARGUMENT.DEFAULT_VALUE_SDL,
                 GRAPHQL_DIRECTIVE_ARGUMENT.DESCRIPTION, GRAPHQL_DIRECTIVE_ARGUMENT.SOURCE_NAME,
                 GRAPHQL_DIRECTIVE_ARGUMENT.SOURCE_LINE, GRAPHQL_DIRECTIVE_ARGUMENT.SOURCE_COLUMN,

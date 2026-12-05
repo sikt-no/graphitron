@@ -12,7 +12,6 @@ import java.util.TreeSet;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_LINK_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_DEFINITION;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD;
@@ -29,8 +28,8 @@ import static org.jooq.impl.DSL.selectOne;
 /**
  * What holds of any captured graph, whatever it states, checked over every fact document's graph
  * ({@link FactGraphs}): every file the reading declared from is recorded as a source, its ordinals
- * and its non-null decode agree with what was written, every directive application resolves to a
- * definition, and every field hangs off a declaration site of its own type.
+ * agree with what was written, every directive application resolves to a definition, and every
+ * field hangs off a declaration site of its own type.
  *
  * <p>Each case compares one graph at a time, graphs being the inner loop, so one statement's text
  * repeats with only the graph bound and stays planned; a comparison over a whole store at once holds
@@ -68,36 +67,6 @@ class CapturedGraphInvariantsTest {
         });
         assertThat(declaring[0]).as("the documents declare types, so this pins something").isPositive();
         assertThat(unrecorded).as("declaring files with no SCHEMA_FILE source row").isEmpty();
-    }
-
-    /**
-     * The non-null decode agrees with the type expression it was read from, on a field and an
-     * argument alike: an outermost {@code !} is {@code non_null}. The list depth and the named type
-     * are the tables' own checks; this one waits on {@code non_null} becoming a column generated from
-     * the expression, which is what a column equal to a rendering of its row is.
-     */
-    @Test
-    @DisplayName("the non-null decode agrees with the captured type expression, on fields and arguments")
-    void nonNullDecodeAgreesWithTypeSdl() {
-        var f = GRAPHQL_FIELD;
-        var a = GRAPHQL_ARGUMENT;
-        var disagreeing = new ArrayList<String>();
-        int[] decoded = {0, 0};
-        eachStore(dsl -> {
-            decoded[0] += dsl.fetchCount(f);
-            decoded[1] += dsl.fetchCount(a);
-            dsl.select(f.GRAPH_NAME, f.TYPE_NAME, f.FIELD_NAME, f.TYPE_SDL).from(f)
-                .where(f.NON_NULL.ne(f.TYPE_SDL.like("%!")))
-                .fetch()
-                .forEach(row -> disagreeing.add("field " + row.intoList()));
-            dsl.select(a.GRAPH_NAME, a.TYPE_NAME, a.FIELD_NAME, a.ARGUMENT_NAME, a.TYPE_SDL).from(a)
-                .where(a.NON_NULL.ne(a.TYPE_SDL.like("%!")))
-                .fetch()
-                .forEach(row -> disagreeing.add("argument " + row.intoList()));
-        });
-        assertThat(decoded[0]).as("the documents declare fields, so this pins something").isPositive();
-        assertThat(decoded[1]).as("the documents declare arguments, so this pins something").isPositive();
-        assertThat(disagreeing).as("fields and arguments whose non_null contradicts type_sdl").isEmpty();
     }
 
     /** A type's declaration sites number densely from zero, its extensions after its definition. */
@@ -258,15 +227,6 @@ class CapturedGraphInvariantsTest {
         });
         assertThat(fields[0]).as("the documents declare fields, so this pins something").isPositive();
         assertThat(orphans).as("fields with no declaration site").isEmpty();
-    }
-
-    /** Runs {@code body} over each store of the population, every document captured first. */
-    private static void eachStore(java.util.function.Consumer<DSLContext> body) {
-        FACTS.warm(FACTS.paths());
-        FACTS.eachStore((dsl, graphs) -> {
-            body.accept(dsl);
-            return null;
-        });
     }
 
     /** Runs {@code body} over each graph of the population, every document captured first. */

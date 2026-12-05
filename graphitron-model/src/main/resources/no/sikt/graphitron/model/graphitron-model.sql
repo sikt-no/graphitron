@@ -815,7 +815,7 @@ CREATE TABLE graphql_ast_field_definition_entry (
   name           VARCHAR NOT NULL,
   type_sdl       VARCHAR NOT NULL,
   named_type     VARCHAR NOT NULL,
-  non_null       BOOLEAN NOT NULL,
+  non_null       BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   is_list        BOOLEAN GENERATED ALWAYS AS (list_depth > 0) NOT NULL,
   item_non_null  BOOLEAN,
   list_depth     INT     NOT NULL,
@@ -839,7 +839,7 @@ COMMENT ON COLUMN graphql_ast_field_definition_entry.parent_column IS 'source co
 COMMENT ON COLUMN graphql_ast_field_definition_entry.name IS 'the name written here, which is the node''s own getName(). Deliberately not unique: two positions naming one thing is the state this family exists to hold';
 COMMENT ON COLUMN graphql_ast_field_definition_entry.type_sdl IS 'the type expression exactly as written, wrappers and all, so nothing about what the author typed is lost to the four columns beside it';
 COMMENT ON COLUMN graphql_ast_field_definition_entry.named_type IS 'the type name at the bottom of the expression, the wrappers stripped. Unwrapped here because it is the graphql-java Type node read down its own spine, which is three lines in Java and a parser in SQL; nothing about the corpus is consulted, so this stays a transcription';
-COMMENT ON COLUMN graphql_ast_field_definition_entry.non_null IS 'whether the outermost wrapper is a non-null, which for a list is about the list and not its items';
+COMMENT ON COLUMN graphql_ast_field_definition_entry.non_null IS 'whether the outermost wrapper is a non-null, which for a list is about the list and not its items. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphql_ast_field_definition_entry.is_list IS 'whether the expression is a list at its outermost non-null. Generated from list_depth, so nothing writes it';
 COMMENT ON COLUMN graphql_ast_field_definition_entry.item_non_null IS 'whether the outermost list''s items are non-null, NULL when the expression is not a list at all. At list_depth 1 that is the named type''s own nullability; deeper, it is the nullability of the list one level in';
 COMMENT ON COLUMN graphql_ast_field_definition_entry.list_depth IS 'how many list wrappers the expression has: 0 for a named type, 1 for a list of one, 2 for a list of lists. Here so the four columns beside it are complete rather than nearly: they describe a type expression exactly when this is 0 or 1, and a reader that needs to tell those cases from a deeper one asks this column instead of parsing type_sdl. Recording the depth rather than refusing the document, because a transcription records what the author wrote; that graphitron''s own wrapper algebra stops at one list is a fact about the generator and belongs in a detection over this column';
@@ -997,7 +997,7 @@ CREATE TABLE graphql_ast_field_argument_entry (
   name               VARCHAR NOT NULL,
   type_sdl           VARCHAR NOT NULL,
   named_type         VARCHAR NOT NULL,
-  non_null           BOOLEAN NOT NULL,
+  non_null           BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   is_list            BOOLEAN GENERATED ALWAYS AS (list_depth > 0) NOT NULL,
   item_non_null      BOOLEAN,
   list_depth         INT     NOT NULL,
@@ -1022,7 +1022,7 @@ COMMENT ON COLUMN graphql_ast_field_argument_entry.parent_column IS 'source colu
 COMMENT ON COLUMN graphql_ast_field_argument_entry.name IS 'the name written here, which is the node''s own getName(). Deliberately not unique: two positions naming one thing is the state this family exists to hold';
 COMMENT ON COLUMN graphql_ast_field_argument_entry.type_sdl IS 'the type expression exactly as written, wrappers and all, so nothing about what the author typed is lost to the four columns beside it';
 COMMENT ON COLUMN graphql_ast_field_argument_entry.named_type IS 'the type name at the bottom of the expression, the wrappers stripped. Unwrapped here because it is the graphql-java Type node read down its own spine, which is three lines in Java and a parser in SQL; nothing about the corpus is consulted, so this stays a transcription';
-COMMENT ON COLUMN graphql_ast_field_argument_entry.non_null IS 'whether the outermost wrapper is a non-null, which for a list is about the list and not its items';
+COMMENT ON COLUMN graphql_ast_field_argument_entry.non_null IS 'whether the outermost wrapper is a non-null, which for a list is about the list and not its items. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphql_ast_field_argument_entry.is_list IS 'whether the expression is a list at its outermost non-null. Generated from list_depth, so nothing writes it';
 COMMENT ON COLUMN graphql_ast_field_argument_entry.item_non_null IS 'whether the outermost list''s items are non-null, NULL when the expression is not a list at all. At list_depth 1 that is the named type''s own nullability; deeper, it is the nullability of the list one level in';
 COMMENT ON COLUMN graphql_ast_field_argument_entry.list_depth IS 'how many list wrappers the expression has: 0 for a named type, 1 for a list of one, 2 for a list of lists. Here so the four columns beside it are complete rather than nearly: they describe a type expression exactly when this is 0 or 1, and a reader that needs to tell those cases from a deeper one asks this column instead of parsing type_sdl. Recording the depth rather than refusing the document, because a transcription records what the author wrote; that graphitron''s own wrapper algebra stops at one list is a fact about the generator and belongs in a detection over this column';
@@ -1042,7 +1042,7 @@ CREATE TABLE graphql_ast_input_field_entry (
   name               VARCHAR NOT NULL,
   type_sdl           VARCHAR NOT NULL,
   named_type         VARCHAR NOT NULL,
-  non_null           BOOLEAN NOT NULL,
+  non_null           BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   is_list            BOOLEAN GENERATED ALWAYS AS (list_depth > 0) NOT NULL,
   item_non_null      BOOLEAN,
   list_depth         INT     NOT NULL,
@@ -1067,7 +1067,7 @@ COMMENT ON COLUMN graphql_ast_input_field_entry.parent_column IS 'source column 
 COMMENT ON COLUMN graphql_ast_input_field_entry.name IS 'the name written here, which is the node''s own getName(). Deliberately not unique: two positions naming one thing is the state this family exists to hold';
 COMMENT ON COLUMN graphql_ast_input_field_entry.type_sdl IS 'the type expression exactly as written, wrappers and all, so nothing about what the author typed is lost to the four columns beside it';
 COMMENT ON COLUMN graphql_ast_input_field_entry.named_type IS 'the type name at the bottom of the expression, the wrappers stripped. Unwrapped here because it is the graphql-java Type node read down its own spine, which is three lines in Java and a parser in SQL; nothing about the corpus is consulted, so this stays a transcription';
-COMMENT ON COLUMN graphql_ast_input_field_entry.non_null IS 'whether the outermost wrapper is a non-null, which for a list is about the list and not its items';
+COMMENT ON COLUMN graphql_ast_input_field_entry.non_null IS 'whether the outermost wrapper is a non-null, which for a list is about the list and not its items. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphql_ast_input_field_entry.is_list IS 'whether the expression is a list at its outermost non-null. Generated from list_depth, so nothing writes it';
 COMMENT ON COLUMN graphql_ast_input_field_entry.item_non_null IS 'whether the outermost list''s items are non-null, NULL when the expression is not a list at all. At list_depth 1 that is the named type''s own nullability; deeper, it is the nullability of the list one level in';
 COMMENT ON COLUMN graphql_ast_input_field_entry.list_depth IS 'how many list wrappers the expression has: 0 for a named type, 1 for a list of one, 2 for a list of lists. Here so the four columns beside it are complete rather than nearly: they describe a type expression exactly when this is 0 or 1, and a reader that needs to tell those cases from a deeper one asks this column instead of parsing type_sdl. Recording the depth rather than refusing the document, because a transcription records what the author wrote; that graphitron''s own wrapper algebra stops at one list is a fact about the generator and belongs in a detection over this column';
@@ -1085,7 +1085,7 @@ CREATE TABLE graphql_ast_directive_argument_entry (
   name               VARCHAR NOT NULL,
   type_sdl           VARCHAR NOT NULL,
   named_type         VARCHAR NOT NULL,
-  non_null           BOOLEAN NOT NULL,
+  non_null           BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   is_list            BOOLEAN GENERATED ALWAYS AS (list_depth > 0) NOT NULL,
   item_non_null      BOOLEAN,
   list_depth         INT     NOT NULL,
@@ -1110,7 +1110,7 @@ COMMENT ON COLUMN graphql_ast_directive_argument_entry.parent_column IS 'source 
 COMMENT ON COLUMN graphql_ast_directive_argument_entry.name IS 'the name written here, which is the node''s own getName(). Deliberately not unique: two positions naming one thing is the state this family exists to hold';
 COMMENT ON COLUMN graphql_ast_directive_argument_entry.type_sdl IS 'the type expression exactly as written, wrappers and all, so nothing about what the author typed is lost to the four columns beside it';
 COMMENT ON COLUMN graphql_ast_directive_argument_entry.named_type IS 'the type name at the bottom of the expression, the wrappers stripped. Unwrapped here because it is the graphql-java Type node read down its own spine, which is three lines in Java and a parser in SQL; nothing about the corpus is consulted, so this stays a transcription';
-COMMENT ON COLUMN graphql_ast_directive_argument_entry.non_null IS 'whether the outermost wrapper is a non-null, which for a list is about the list and not its items';
+COMMENT ON COLUMN graphql_ast_directive_argument_entry.non_null IS 'whether the outermost wrapper is a non-null, which for a list is about the list and not its items. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphql_ast_directive_argument_entry.is_list IS 'whether the expression is a list at its outermost non-null. Generated from list_depth, so nothing writes it';
 COMMENT ON COLUMN graphql_ast_directive_argument_entry.item_non_null IS 'whether the outermost list''s items are non-null, NULL when the expression is not a list at all. At list_depth 1 that is the named type''s own nullability; deeper, it is the nullability of the list one level in';
 COMMENT ON COLUMN graphql_ast_directive_argument_entry.list_depth IS 'how many list wrappers the expression has: 0 for a named type, 1 for a list of one, 2 for a list of lists. Here so the four columns beside it are complete rather than nearly: they describe a type expression exactly when this is 0 or 1, and a reader that needs to tell those cases from a deeper one asks this column instead of parsing type_sdl. Recording the depth rather than refusing the document, because a transcription records what the author wrote; that graphitron''s own wrapper algebra stops at one list is a fact about the generator and belongs in a detection over this column';
@@ -1200,7 +1200,7 @@ CREATE TABLE graphql_field (
   declaration_column  INT     NOT NULL,
   type_sdl          VARCHAR NOT NULL,
   named_type        VARCHAR NOT NULL,
-  non_null          BOOLEAN NOT NULL,
+  non_null          BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   is_list           BOOLEAN GENERATED ALWAYS AS (list_depth > 0) NOT NULL,
   item_non_null     BOOLEAN,
   list_depth        INT     NOT NULL,
@@ -1253,7 +1253,7 @@ COMMENT ON COLUMN graphql_field.declaration_line IS 'the contributing declaratio
 COMMENT ON COLUMN graphql_field.declaration_column IS 'the site key''s fourth part, as on graphql_type_declaration';
 COMMENT ON COLUMN graphql_field.type_sdl IS 'the rendered type expression, e.g. ''[Film!]!''; authoritative for wrapping fidelity';
 COMMENT ON COLUMN graphql_field.named_type IS 'the named type the expression bottoms out in; author-spelled, no FK, integrity is a detection';
-COMMENT ON COLUMN graphql_field.non_null IS 'outermost non-null wrapper present';
+COMMENT ON COLUMN graphql_field.non_null IS 'outermost non-null wrapper present. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphql_field.is_list IS 'a list wrapper is present. Generated from list_depth, so nothing writes it';
 COMMENT ON COLUMN graphql_field.item_non_null IS 'item-level non-null when is_list; NULL otherwise';
 COMMENT ON COLUMN graphql_field.list_depth IS 'how many list wrappers the expression has: 0 for a named type, 1 for a list of one, 2 for a list of lists. Carried from the entry rather than left behind by the anchoring, because the four columns beside it describe a type expression exactly when this is 0 or 1 and a reader that must tell those from a deeper one has nothing else to ask. A reader without it parses type_sdl, which is what the macro expansion did to find the carriers it may expand';
@@ -1281,7 +1281,7 @@ CREATE TABLE graphql_argument (
   ordinal           INT     NOT NULL,
   type_sdl          VARCHAR NOT NULL,
   named_type        VARCHAR NOT NULL,
-  non_null          BOOLEAN NOT NULL,
+  non_null          BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   is_list           BOOLEAN GENERATED ALWAYS AS (list_depth > 0) NOT NULL,
   item_non_null     BOOLEAN,
   list_depth        INT     NOT NULL,
@@ -1319,7 +1319,7 @@ COMMENT ON COLUMN graphql_argument.argument_name IS 'the argument name within th
 COMMENT ON COLUMN graphql_argument.ordinal IS 'declaration order within the field';
 COMMENT ON COLUMN graphql_argument.type_sdl IS 'rendered type expression, as on graphql_field';
 COMMENT ON COLUMN graphql_argument.named_type IS 'the named type the expression bottoms out in; author-spelled, no FK';
-COMMENT ON COLUMN graphql_argument.non_null IS 'outermost non-null wrapper present';
+COMMENT ON COLUMN graphql_argument.non_null IS 'outermost non-null wrapper present. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphql_argument.is_list IS 'a list wrapper is present. Generated from list_depth, so nothing writes it';
 COMMENT ON COLUMN graphql_argument.item_non_null IS 'item-level non-null when is_list; NULL otherwise';
 COMMENT ON COLUMN graphql_argument.list_depth IS 'how many list wrappers the expression has: 0 for a named type, 1 for a list of one, 2 for a list of lists. Carried from the entry rather than left behind by the anchoring, because the four columns beside it describe a type expression exactly when this is 0 or 1 and a reader that must tell those from a deeper one has nothing else to ask. A reader without it parses type_sdl, which is what the macro expansion did to find the carriers it may expand';
@@ -1617,7 +1617,7 @@ CREATE TABLE graphql_directive_argument (
   ordinal           INT     NOT NULL,
   type_sdl          VARCHAR NOT NULL,
   named_type        VARCHAR NOT NULL,
-  non_null          BOOLEAN NOT NULL,
+  non_null          BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   is_list           BOOLEAN GENERATED ALWAYS AS (list_depth > 0) NOT NULL,
   item_non_null     BOOLEAN,
   list_depth        INT     NOT NULL,
@@ -1650,7 +1650,7 @@ COMMENT ON COLUMN graphql_directive_argument.argument_name IS 'the formal argume
 COMMENT ON COLUMN graphql_directive_argument.ordinal IS 'declaration order in the definition';
 COMMENT ON COLUMN graphql_directive_argument.type_sdl IS 'rendered argument type, e.g. ''[ReferenceElement!]!''';
 COMMENT ON COLUMN graphql_directive_argument.named_type IS 'the named type the expression bottoms out in; author-spelled, no FK';
-COMMENT ON COLUMN graphql_directive_argument.non_null IS 'outermost non-null wrapper present';
+COMMENT ON COLUMN graphql_directive_argument.non_null IS 'outermost non-null wrapper present. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphql_directive_argument.is_list IS 'a list wrapper is present. Generated from list_depth, so nothing writes it';
 COMMENT ON COLUMN graphql_directive_argument.item_non_null IS 'item-level non-null when is_list; NULL otherwise';
 COMMENT ON COLUMN graphql_directive_argument.list_depth IS 'how many list wrappers the expression has: 0 for a named type, 1 for a list of one, 2 for a list of lists. Carried from the entry rather than left behind by the anchoring, because the four columns beside it describe a type expression exactly when this is 0 or 1 and a reader that must tell those from a deeper one has nothing else to ask';
@@ -3339,7 +3339,7 @@ CREATE TABLE graphitron_field (
   ordinal           INT     NOT NULL,
   type_sdl          VARCHAR NOT NULL,
   named_type        VARCHAR NOT NULL,
-  non_null          BOOLEAN NOT NULL,
+  non_null          BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   list_depth        INT     NOT NULL,
   is_list           BOOLEAN GENERATED ALWAYS AS (list_depth > 0) NOT NULL,
   item_non_null     BOOLEAN,
@@ -3361,7 +3361,7 @@ COMMENT ON COLUMN graphitron_field.coordinate IS 'this row as graphitron_element
 COMMENT ON COLUMN graphitron_field.ordinal IS 'the field''s position within its type, merge-ordered across declaration sites exactly as graphql_field numbers it, and the order the macro wrote them in on a minted type';
 COMMENT ON COLUMN graphitron_field.type_sdl IS 'the type expression as the generator reads it: the authored literal on an ordinary field, and the macro''s rewrite where one happened';
 COMMENT ON COLUMN graphitron_field.named_type IS 'that expression''s named type with its list and non-null wrappers stripped, which is the column readers actually join on';
-COMMENT ON COLUMN graphitron_field.non_null IS 'whether the outermost wrapper is non-null';
+COMMENT ON COLUMN graphitron_field.non_null IS 'whether the outermost wrapper is non-null. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphitron_field.list_depth IS 'how many list wrappers the expression has: 0 for a named type, 1 for a list of one, 2 for a list of lists, as graphql_ states it for what the author wrote and the macro expansion for what it mints';
 COMMENT ON COLUMN graphitron_field.is_list IS 'whether the expression is a list. Generated from list_depth, so nothing writes it';
 COMMENT ON COLUMN graphitron_field.item_non_null IS 'whether a list''s item is non-null; NULL where the expression is not a list, which the CHECK holds';
@@ -3405,7 +3405,7 @@ CREATE TABLE graphitron_argument (
   ordinal           INT     NOT NULL,
   type_sdl          VARCHAR NOT NULL,
   named_type        VARCHAR NOT NULL,
-  non_null          BOOLEAN NOT NULL,
+  non_null          BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   list_depth        INT     NOT NULL,
   is_list           BOOLEAN GENERATED ALWAYS AS (list_depth > 0) NOT NULL,
   item_non_null     BOOLEAN,
@@ -3427,7 +3427,7 @@ COMMENT ON COLUMN graphitron_argument.coordinate IS 'this row as graphitron_elem
 COMMENT ON COLUMN graphitron_argument.ordinal IS 'the argument''s position within its field, declaration order on an authored one and the order the macro appended on a minted one, which is after every authored argument';
 COMMENT ON COLUMN graphitron_argument.type_sdl IS 'the type expression as the generator reads it';
 COMMENT ON COLUMN graphitron_argument.named_type IS 'that expression''s named type with its list and non-null wrappers stripped, which is the column readers actually join on';
-COMMENT ON COLUMN graphitron_argument.non_null IS 'whether the outermost wrapper is non-null';
+COMMENT ON COLUMN graphitron_argument.non_null IS 'whether the outermost wrapper is non-null. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphitron_argument.list_depth IS 'how many list wrappers the expression has: 0 for a named type, 1 for a list of one, 2 for a list of lists, as graphql_ states it for what the author wrote and the macro expansion for what it mints';
 COMMENT ON COLUMN graphitron_argument.is_list IS 'whether the expression is a list. Generated from list_depth, so nothing writes it';
 COMMENT ON COLUMN graphitron_argument.item_non_null IS 'whether a list''s item is non-null; NULL where the expression is not a list, which the CHECK holds';
@@ -3903,7 +3903,7 @@ CREATE TABLE graphitron_field_minted_candidate (
   ordinal            INT       NOT NULL,
   type_sdl           VARCHAR   NOT NULL,
   named_type         VARCHAR   NOT NULL,
-  non_null           BOOLEAN   NOT NULL,
+  non_null           BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   list_depth         INT       NOT NULL,
   item_non_null      BOOLEAN,
   description        VARCHAR,
@@ -3926,7 +3926,7 @@ COMMENT ON COLUMN graphitron_field_minted_candidate.position IS 'the position of
 COMMENT ON COLUMN graphitron_field_minted_candidate.ordinal IS 'where the arm puts it among the type''s fields; the carrier''s own position on the rewrite';
 COMMENT ON COLUMN graphitron_field_minted_candidate.type_sdl IS 'the type expression the arm writes, wrappers included';
 COMMENT ON COLUMN graphitron_field_minted_candidate.named_type IS 'the name at the bottom of that expression';
-COMMENT ON COLUMN graphitron_field_minted_candidate.non_null IS 'whether the outermost wrapper is non-null';
+COMMENT ON COLUMN graphitron_field_minted_candidate.non_null IS 'whether the outermost wrapper is non-null. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphitron_field_minted_candidate.list_depth IS 'how many list wrappers the expression has';
 COMMENT ON COLUMN graphitron_field_minted_candidate.item_non_null IS 'whether a list''s items are non-null, and nothing where it is not a list';
 COMMENT ON COLUMN graphitron_field_minted_candidate.description IS 'the docstring the arm writes, or the carrier''s own on the rewrite, which may be none';
@@ -4052,7 +4052,7 @@ CREATE TABLE graphitron_argument_minted_candidate (
   ordinal           INT       NOT NULL,
   type_sdl          VARCHAR   NOT NULL,
   named_type        VARCHAR   NOT NULL,
-  non_null          BOOLEAN   NOT NULL,
+  non_null          BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   list_depth        INT       NOT NULL,
   item_non_null     BOOLEAN,
   default_value_sdl VARCHAR,
@@ -4068,7 +4068,7 @@ COMMENT ON COLUMN graphitron_argument_minted_candidate.coordinate IS 'Type.field
 COMMENT ON COLUMN graphitron_argument_minted_candidate.ordinal IS 'where the arm puts it among the field''s arguments, after every authored one';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.type_sdl IS 'the type expression the arm writes, wrappers included';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.named_type IS 'the name at the bottom of that expression';
-COMMENT ON COLUMN graphitron_argument_minted_candidate.non_null IS 'whether the outermost wrapper is non-null';
+COMMENT ON COLUMN graphitron_argument_minted_candidate.non_null IS 'whether the outermost wrapper is non-null. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.list_depth IS 'how many list wrappers the expression has';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.item_non_null IS 'whether a list''s items are non-null, and nothing where it is not a list';
 COMMENT ON COLUMN graphitron_argument_minted_candidate.default_value_sdl IS 'the default the arm writes: the page size on first, nothing on after';
@@ -6430,7 +6430,7 @@ CREATE TABLE federation_version_directive_argument (
   ordinal           INT     NOT NULL,
   type_sdl          VARCHAR NOT NULL,
   named_type        VARCHAR NOT NULL,
-  non_null          BOOLEAN NOT NULL,
+  non_null          BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   is_list           BOOLEAN NOT NULL,
   item_non_null     BOOLEAN,
   default_value_sdl VARCHAR,
@@ -6447,7 +6447,7 @@ COMMENT ON COLUMN federation_version_directive_argument.argument_name IS 'the ar
 COMMENT ON COLUMN federation_version_directive_argument.ordinal IS 'the argument''s position in the definition, from 0';
 COMMENT ON COLUMN federation_version_directive_argument.type_sdl IS 'the argument''s type as the specification writes it, its named type under the specification''s name';
 COMMENT ON COLUMN federation_version_directive_argument.named_type IS 'the type the argument''s wrapping bottoms out in, under the specification''s name, which a schema may see under another';
-COMMENT ON COLUMN federation_version_directive_argument.non_null IS 'whether the outermost type is non-null';
+COMMENT ON COLUMN federation_version_directive_argument.non_null IS 'whether the outermost type is non-null. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN federation_version_directive_argument.is_list IS 'whether the type, under its outermost non-null, is a list';
 COMMENT ON COLUMN federation_version_directive_argument.item_non_null IS 'whether the innermost item of a list is non-null; NULL where the type is no list';
 COMMENT ON COLUMN federation_version_directive_argument.default_value_sdl IS 'the default as the specification writes it, NULL where it declares none';
@@ -6553,7 +6553,7 @@ CREATE TABLE graphitron_directive_argument (
   ordinal           INT       NOT NULL,
   type_sdl          VARCHAR   NOT NULL,
   named_type        VARCHAR   NOT NULL,
-  non_null          BOOLEAN   NOT NULL,
+  non_null          BOOLEAN GENERATED ALWAYS AS (type_sdl LIKE '%!') NOT NULL,
   is_list           BOOLEAN   NOT NULL,
   item_non_null     BOOLEAN,
   default_value_sdl VARCHAR,
@@ -6569,7 +6569,7 @@ COMMENT ON COLUMN graphitron_directive_argument.argument_name IS 'the argument''
 COMMENT ON COLUMN graphitron_directive_argument.ordinal IS 'its position in the definition, from 0';
 COMMENT ON COLUMN graphitron_directive_argument.type_sdl IS 'its type, the named type spelled as the graph sees it';
 COMMENT ON COLUMN graphitron_directive_argument.named_type IS 'the type its wrapping bottoms out in, as the graph names it';
-COMMENT ON COLUMN graphitron_directive_argument.non_null IS 'whether the outermost type is non-null';
+COMMENT ON COLUMN graphitron_directive_argument.non_null IS 'whether the outermost type is non-null. Generated from type_sdl, true where the expression ends in !, so nothing writes it and it cannot disagree with the expression';
 COMMENT ON COLUMN graphitron_directive_argument.is_list IS 'whether the type is a list';
 COMMENT ON COLUMN graphitron_directive_argument.item_non_null IS 'whether a list''s innermost item is non-null; NULL where the type is no list';
 COMMENT ON COLUMN graphitron_directive_argument.default_value_sdl IS 'its default as written, NULL where none is declared';
