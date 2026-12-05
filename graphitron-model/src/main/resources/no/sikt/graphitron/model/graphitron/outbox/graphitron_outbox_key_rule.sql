@@ -1,14 +1,3 @@
-WITH
--- The types a payload carries: text, the numbers, a boolean, a character, a BigDecimal, a
--- BigInteger, a UUID or a java.time value, boxed or not.
-carriable (class_name) AS (
-  VALUES ('java.lang.String'), ('java.lang.Boolean'), ('java.lang.Byte'), ('java.lang.Short'),
-         ('java.lang.Integer'), ('java.lang.Long'), ('java.lang.Float'), ('java.lang.Double'),
-         ('java.lang.Character'), ('java.math.BigDecimal'), ('java.math.BigInteger'),
-         ('java.util.UUID'), ('java.time.LocalDate'), ('java.time.LocalDateTime'),
-         ('java.time.LocalTime'), ('java.time.OffsetDateTime'), ('java.time.Instant'),
-         ('boolean'), ('byte'), ('short'), ('int'), ('long'), ('float'), ('double'), ('char')
-)
 SELECT r.graph_name,
        r.coordinate,
        r.ordinal,
@@ -104,7 +93,7 @@ SELECT r.graph_name,
                          ON cs.source_name = hm.source_name AND cs.class_name = hm.class_name
                         AND cs.method_name = hm.method_name AND cs.descriptor = hm.descriptor
                       WHERE hm.graph_name = r.graph_name AND hm.member_name = SUBSTRING(r.bound_to, 10)
-                        AND cs.slot_type IN (SELECT class_name FROM carriable)))
+                        AND cs.slot_type IN (SELECT class_name FROM graphitron_outbox_carriable_class)))
      OR (r.origin = 'MESSAGE' AND LEFT(r.bound_to, 1) <> '$'
          AND (ld.landing_coordinate IS NOT NULL OR dc.landing_coordinate IS NOT NULL))))
 UNION ALL
@@ -183,7 +172,7 @@ SELECT r.graph_name,
                         AND mm.method_name = rr.method_name AND mm.descriptor = rr.method_descriptor
                       WHERE rr.graph_name = r.graph_name AND rr.type_name = rf.type_name
                         AND rr.field_name = rf.field_name AND rr.directive_name = 'service'
-                        AND mm.result_erased_class IN (SELECT class_name FROM carriable)))
+                        AND mm.result_erased_class IN (SELECT class_name FROM graphitron_outbox_carriable_class)))
      OR (LEFT(r.bound_to, 8) = '$result.' AND last.coordinate IS NOT NULL
          -- A service path read whole: every step before the last reads a value off its object and
          -- holds one, so the last is reached through members and objects passed through; and the
@@ -215,7 +204,7 @@ SELECT r.graph_name,
                       WHERE cs.source_name = last.slot_source_name AND cs.class_name = last.slot_class_name
                         AND cs.method_name = last.slot_method_name AND cs.descriptor = last.slot_descriptor
                         AND COALESCE(cs.delivery, 'DIRECT') <> 'MANY'
-                        AND cs.slot_type IN (SELECT class_name FROM carriable)))
+                        AND cs.slot_type IN (SELECT class_name FROM graphitron_outbox_carriable_class)))
      OR (LEFT(r.bound_to, 8) = '$result.' AND rec.step_coordinate IS NOT NULL
          -- Every step before that one reads a value off its object and holds one.
          AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_step pr

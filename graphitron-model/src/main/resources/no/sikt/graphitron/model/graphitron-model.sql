@@ -11073,6 +11073,22 @@ COMMENT ON COLUMN graphitron_outbox_written_key.origin IS 'MESSAGE where the @ou
 COMMENT ON COLUMN graphitron_outbox_written_key.position IS 'the writing entry''s 0-based place in its mapping: the argMapping string''s for a MESSAGE key, the common payload''s for a COMMON one';
 COMMENT ON COLUMN graphitron_outbox_written_key.bound_to IS 'the writing entry''s right side as written: a sigil with its path, or an argument path';
 
+-- The classes a value an outbox payload carries may have, which the key rule asks a session member's,
+-- a service result's and a returned member's class against.
+CREATE TABLE graphitron_outbox_carriable_class (
+  class_name VARCHAR NOT NULL,
+  PRIMARY KEY (class_name)
+);
+COMMENT ON TABLE graphitron_outbox_carriable_class IS 'One Java class a value an outbox payload carries may have. For example java.time.LocalDate is one and int another, and java.util.List is none.';
+COMMENT ON COLUMN graphitron_outbox_carriable_class.class_name IS 'the class''s fully-qualified binary name, or a primitive''s keyword, spelled as the code capture spells a slot''s type and a method''s erased result';
+INSERT INTO graphitron_outbox_carriable_class VALUES
+  ('java.lang.String'), ('java.lang.Boolean'), ('java.lang.Byte'), ('java.lang.Short'),
+  ('java.lang.Integer'), ('java.lang.Long'), ('java.lang.Float'), ('java.lang.Double'),
+  ('java.lang.Character'), ('java.math.BigDecimal'), ('java.math.BigInteger'),
+  ('java.util.UUID'), ('java.time.LocalDate'), ('java.time.LocalDateTime'),
+  ('java.time.LocalTime'), ('java.time.OffsetDateTime'), ('java.time.Instant'),
+  ('boolean'), ('byte'), ('short'), ('int'), ('long'), ('float'), ('double'), ('char');
+
 -- Each key of each @outbox message's payload, as the call it is fills a parameter: by an argument the
 -- path lands on, by what the call returns, by the error the call failed with, by the field's scope,
 -- or by a session member.
@@ -13626,6 +13642,10 @@ INSERT INTO meta_stated_relation VALUES
    'One of jOOQ''s own types a declaration may name for a table or a record, with which of the two it accepts.',
    'For example org.jooq.Table accepts any table, and org.jooq.UpdatableRecord any table''s record where the table has a primary key.',
    'The vocabulary whether a parameter fits a table is decided with: above a generated table class and its generated record jOOQ''s public hierarchy is fixed, so the catalog states the two generated classes and these rows state the rest, and fitting is a join rather than a walk over supertypes. jOOQ''s internal org.jooq.impl classes are not rows, being no public contract, and neither is a consumer''s own class between them, nor Object and QueryPart, which name no table type.'),
+  ('graphitron_outbox_carriable_class',
+   'One Java class a value an outbox payload carries may have.',
+   'For example java.time.LocalDate is one and int another, and java.util.List is none.',
+   'The payload is JSON written in the field''s transaction, so what it carries is text, the numbers, a boolean, a character, a BigDecimal, a BigInteger, a UUID or a java.time value, boxed or not: a choice of this generator and not of anybody''s schema, so the rows are stated here. The outbox key rule asks three classes against it, a session member''s, a service result''s and a returned member''s, which it spelled in a common table expression the rule files no longer hold; a new class is a row here, not a rule.'),
   ('code_tuple_class',
    'One class jOOQ types a tuple of values with, by its degree.',
    'For example org.jooq.Row3 holds three values, typed by its three type arguments in order.',
