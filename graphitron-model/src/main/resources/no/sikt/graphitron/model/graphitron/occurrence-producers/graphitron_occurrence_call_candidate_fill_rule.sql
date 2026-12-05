@@ -42,7 +42,6 @@ SELECT s.graph_name,
        CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_candidate s
-  JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
   JOIN code_method_parameter p
     ON p.source_name = s.method_source_name AND p.class_name = s.method_class_name
    AND p.method_name = s.method_name AND p.descriptor = s.method_descriptor
@@ -52,12 +51,14 @@ SELECT s.graph_name,
    AND a.name = p.parameter_name AND a.kind = 'FIELD_ARGUMENT'
  WHERE s.graph_name = ?1 AND s.call_kind = 'SERVICE'
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
-                    WHERE pr.graph_name = s.graph_name AND pr.coordinate = o.element_coordinate
-                      AND pr.directive_name = 'service' AND pr.owner = 'service'
+                    WHERE pr.graph_name = s.graph_name AND pr.coordinate = s.application_coordinate
+                      AND pr.directive_name = s.application_directive AND pr.ordinal = s.application_ordinal
+                      AND pr.owner = s.application_owner
                       AND pr.target_name = p.parameter_name AND pr.target_kind = 'NAME')
    AND NOT EXISTS (SELECT 1 FROM graphitron_call_context_key k
-                    WHERE k.graph_name = s.graph_name AND k.coordinate = o.element_coordinate
-                      AND k.directive_name = 'service' AND k.owner = 'service'
+                    WHERE k.graph_name = s.graph_name AND k.coordinate = s.application_coordinate
+                      AND k.directive_name = s.application_directive AND k.ordinal = s.application_ordinal
+                      AND k.owner = s.application_owner
                       AND k.parameter_name = p.parameter_name AND k.written_once)
    AND (p.role IN ('DSL_CONTEXT', 'CONFIGURATION') OR a.coordinate IS NOT NULL
         -- A child producer's call has a source, whose keys fill a collection: one delivering many, or

@@ -1,7 +1,7 @@
--- The written argMapping pair a @condition call's fill came from: an ARGUMENT fill
--- whose landing is the pair's under the call's occurrence, the pair of the @condition that wrote the
--- call. A fill a name or a type inferred has none. The occurrence-producers stage writes its own
--- calls' pairs from a rule file of its own.
+-- The written argMapping pair a @condition call's fill came from: an ARGUMENT fill whose landing is
+-- the pair's under the call's occurrence, the pair of the @condition that wrote the call, joined by
+-- the key the call carries. A fill a name or a type inferred has none. The occurrence-producers stage
+-- writes its own calls' pairs from a rule file of its own.
 SELECT c.graph_name,
        c.coordinate,
        c.call,
@@ -13,8 +13,12 @@ SELECT c.graph_name,
        l.target_kind,
        l.target_name
   FROM graphitron_occurrence_call_parameter c
+  JOIN graphitron_occurrence_call oc
+    ON oc.graph_name = c.graph_name AND oc.coordinate = c.coordinate AND oc.call = c.call
   JOIN graphitron_argmapping_landing l
-    ON l.graph_name = c.graph_name AND l.call_coordinate = c.coordinate
-   AND l.landing_coordinate = c.landing_coordinate AND l.target_name = c.parameter_name AND l.target_kind = 'NAME'
-   AND l.directive_name = 'condition' AND l.owner = 'condition'
+    ON l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
+   AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
+   AND l.owner = oc.application_owner
+   AND l.target_kind = 'NAME' AND l.target_name = c.parameter_name AND l.call_coordinate = c.coordinate
+   AND l.landing_coordinate = c.landing_coordinate
  WHERE c.graph_name = ?1 AND c.call_kind = 'CONDITION' AND c.fill = 'ARGUMENT'

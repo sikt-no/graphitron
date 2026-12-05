@@ -5,7 +5,8 @@
 -- contextArguments key does, and no element the call sees has its name.
 SELECT m.graph_name, m.coordinate, m.call, p.position
   FROM graphitron_occurrence_call_method m
-  JOIN graphitron_occurrence o ON o.graph_name = m.graph_name AND o.coordinate = m.coordinate
+  JOIN graphitron_occurrence_call oc
+    ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN code_method_parameter p
     ON p.source_name = m.method_source_name AND p.class_name = m.method_class_name
    AND p.method_name = m.method_name AND p.descriptor = m.method_descriptor
@@ -16,12 +17,14 @@ SELECT m.graph_name, m.coordinate, m.call, p.position
                       AND pt.method_name = p.method_name AND pt.descriptor = p.descriptor
                       AND pt.position = p.position)
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair w
-                    WHERE w.graph_name = o.graph_name AND w.coordinate = o.element_coordinate
-                      AND w.directive_name = 'condition' AND w.owner = 'condition'
+                    WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
+                      AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
+                      AND w.owner = oc.application_owner
                       AND w.target_kind = 'NAME' AND w.target_name = p.parameter_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_call_context_key k
-                    WHERE k.graph_name = o.graph_name AND k.coordinate = o.element_coordinate
-                      AND k.directive_name = 'condition' AND k.owner = 'condition' AND k.written_once
+                    WHERE k.graph_name = oc.graph_name AND k.coordinate = oc.application_coordinate
+                      AND k.directive_name = oc.application_directive AND k.ordinal = oc.application_ordinal
+                      AND k.owner = oc.application_owner AND k.written_once
                       AND k.parameter_name = p.parameter_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_condition_slot e
                      JOIN graphitron_occurrence eo ON eo.graph_name = e.graph_name AND eo.coordinate = e.slot_coordinate

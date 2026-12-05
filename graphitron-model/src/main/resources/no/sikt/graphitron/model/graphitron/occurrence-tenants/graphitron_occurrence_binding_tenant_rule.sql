@@ -10,6 +10,8 @@ WITH argmapping (graph_name, coordinate, call_coordinate, call, key_position) AS
     FROM graphitron_argmapping_landing l
     JOIN graphitron_occurrence_call c
       ON c.graph_name = l.graph_name AND c.coordinate = l.call_coordinate AND c.call_kind = 'SERVICE'
+     AND l.coordinate = c.application_coordinate AND l.directive_name = c.application_directive
+     AND l.ordinal = c.application_ordinal AND l.owner = c.application_owner
     LEFT JOIN (SELECT graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
                       call_coordinate, MIN(position) AS position
                  FROM graphitron_argmapping_landing_key_column
@@ -21,7 +23,7 @@ WITH argmapping (graph_name, coordinate, call_coordinate, call, key_position) AS
      AND kc.target_kind = l.target_kind AND kc.target_name = l.target_name
      AND kc.call_coordinate = l.call_coordinate
    WHERE l.graph_name = ?1
-     AND l.target_kind = 'TENANT' AND l.directive_name = 'service' AND l.owner = 'service'
+     AND l.target_kind = 'TENANT'
 ),
 -- An argument or input field written @tenant, under the root @service call of the field it is read
 -- by. One also written @nodeId binds nothing: its decoded id names the tenant, and the marker is

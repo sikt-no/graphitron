@@ -563,18 +563,15 @@ its own adding only what is its own (a condition's table, a service's `DSLContex
 parameters, a child routine's column), and no rule branches on the call kind. Found by a survey of
 the call relations on 2026-12-05; the facts come first, the rules after.
 
-* **A call carries the code reference it came from** `open`. Its directive application and the
-  reference's owner, so the pair, context-key and written-fill rules join by key and no rule spells
-  `'service'`, `'condition'` or `'routine'` as a literal.
 * **The methods a written reference names are stored once** `open`. One row per written reference
   and each method its name denotes on the class the graph resolves, read by every candidate rule,
   the path condition's included; "exactly one" is a count off it, and the condition candidate rule's
   own walk of the parse tree goes. Shares its subject with "A reference resolves where its directive
   is decoded".
-* **A call's parameter list and the arguments it sees are stored for every call** `open`, blocked on "A call carries the code reference it came from".
-  One row per pinned call and position, from the
-  Java method's or the SQL routine's declaration; and `graphitron_occurrence_condition_slot`
-  generalised to every call, so no rule spells which arguments a call sees inline.
+* **A call's parameter list and the arguments it sees are stored for every call** `open`. One row
+  per pinned call and position, from the Java method's or the SQL routine's declaration; and
+  `graphitron_occurrence_condition_slot` generalised to every call, so no rule spells which
+  arguments a call sees inline.
 * **The method a call takes is chosen once** `open`, blocked on "The methods a written reference names are stored once". The candidate rule
   decides the pin and the call and its method are written from it, instead of the same choice in
   four rules across two stages; the service's parameters are then bound after the pin, as the

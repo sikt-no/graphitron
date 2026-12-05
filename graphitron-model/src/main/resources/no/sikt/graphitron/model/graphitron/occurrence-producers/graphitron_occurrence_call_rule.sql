@@ -9,7 +9,8 @@ SELECT c.graph_name,
        c.call_kind,
        c.application_coordinate,
        c.application_directive,
-       c.application_ordinal
+       c.application_ordinal,
+       c.application_owner
   FROM graphitron_occurrence_call_candidate c
  WHERE c.graph_name = ?1 AND c.call_kind = 'SERVICE'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_candidate o
@@ -23,7 +24,8 @@ SELECT c.graph_name,
        c.call_kind,
        c.application_coordinate,
        c.application_directive,
-       c.application_ordinal
+       c.application_ordinal,
+       c.application_owner
   FROM graphitron_occurrence_call_candidate c
  WHERE c.graph_name = ?1 AND c.call_kind = 'SERVICE'
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_candidate o

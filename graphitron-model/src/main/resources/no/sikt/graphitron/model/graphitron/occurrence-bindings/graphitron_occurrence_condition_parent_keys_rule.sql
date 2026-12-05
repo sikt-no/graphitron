@@ -25,9 +25,12 @@ SELECT DISTINCT m.graph_name,
        CAST(NULL AS VARCHAR) AS value_class
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence o ON o.graph_name = m.graph_name AND o.coordinate = m.coordinate
+  JOIN graphitron_occurrence_call oc
+    ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN graphitron_argmapping_pair pr
-    ON pr.graph_name = o.graph_name AND pr.coordinate = o.element_coordinate
-   AND pr.directive_name = 'condition' AND pr.owner = 'condition' AND pr.target_kind = 'NAME'
+    ON pr.graph_name = oc.graph_name AND pr.coordinate = oc.application_coordinate
+   AND pr.directive_name = oc.application_directive AND pr.ordinal = oc.application_ordinal
+   AND pr.owner = oc.application_owner AND pr.target_kind = 'NAME'
    AND pr.bound_to = '$parentKeys'
   JOIN code_method_parameter mp
     ON mp.source_name = m.method_source_name AND mp.class_name = m.method_class_name

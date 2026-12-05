@@ -10310,6 +10310,7 @@ CREATE TABLE graphitron_occurrence_call_candidate (
   application_coordinate VARCHAR NOT NULL,
   application_directive  VARCHAR NOT NULL,
   application_ordinal    INT     NOT NULL,
+  application_owner      VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
                method_descriptor),
   FOREIGN KEY (graph_name, coordinate)
@@ -10317,6 +10318,11 @@ CREATE TABLE graphitron_occurrence_call_candidate (
   -- The directive application the call came from, so a call an author no longer writes goes with it.
   FOREIGN KEY (graph_name, application_coordinate, application_directive, application_ordinal)
     REFERENCES graphitron_directive_application (graph_name, coordinate, directive_name, ordinal)
+    ON DELETE CASCADE,
+  -- The code reference naming the method, so a candidate cannot outlive the writing it is offered for.
+  FOREIGN KEY (graph_name, application_coordinate, application_directive, application_ordinal,
+               application_owner)
+    REFERENCES graphitron_code_reference (graph_name, coordinate, directive_name, ordinal, owner)
     ON DELETE CASCADE,
   FOREIGN KEY (method_source_name, method_class_name, method_name, method_descriptor)
     REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE,
@@ -10337,6 +10343,7 @@ COMMENT ON COLUMN graphitron_occurrence_call_candidate.method_descriptor IS 'the
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_coordinate IS 'the element the directive the call came from is written on: the field for a producer''s call, the field, argument or input field for a @condition''s; with the directive and the ordinal, its graphitron_directive_application';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_directive IS 'the directive the call came from, without the at sign';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_ordinal IS 'which application of it, the repeat at that element numbered from zero';
+COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_owner IS 'what the reference naming the method is written under in that application, completing its key in graphitron_code_reference: service for a @service, condition for a @condition, reference for an @externalField';
 
 CREATE TABLE graphitron_occurrence_call_parameter_written (
   graph_name         VARCHAR   NOT NULL,
@@ -10467,6 +10474,7 @@ CREATE TABLE graphitron_occurrence_call (
   application_coordinate VARCHAR NOT NULL,
   application_directive  VARCHAR NOT NULL,
   application_ordinal    INT     NOT NULL,
+  application_owner      VARCHAR,
   PRIMARY KEY (graph_name, coordinate, call),
   -- The directive application the call came from, its provenance, so a defect of the call is
   -- reported where it was written and a call an author no longer writes goes with it.
@@ -10492,6 +10500,7 @@ COMMENT ON COLUMN graphitron_occurrence_call.call_kind IS 'SERVICE, a service pr
 COMMENT ON COLUMN graphitron_occurrence_call.application_coordinate IS 'the element the directive the call came from is written on; with the directive and the ordinal, its graphitron_directive_application, where a defect of the call is reported';
 COMMENT ON COLUMN graphitron_occurrence_call.application_directive IS 'the directive the call came from: service, mutation, routine, condition or externalField';
 COMMENT ON COLUMN graphitron_occurrence_call.application_ordinal IS 'which application of it, a field''s first @routine for a root routine''s call';
+COMMENT ON COLUMN graphitron_occurrence_call.application_owner IS 'what the call''s code reference is written under in its application, spelled as graphitron_code_reference spells its owner: service for a @service, condition for a @condition, reference for an @externalField; argMapping for a root routine''s call, whose application takes its mapping as its own and names no reference; NULL for a write''s, whose application writes neither. With the three before it, the key a rule joins the call''s written pairs, their landings and its context keys by, and for a call that pinned a method, the key of its reference in graphitron_code_reference';
 
 CREATE TABLE graphitron_occurrence_call_method (
   graph_name         VARCHAR   NOT NULL,

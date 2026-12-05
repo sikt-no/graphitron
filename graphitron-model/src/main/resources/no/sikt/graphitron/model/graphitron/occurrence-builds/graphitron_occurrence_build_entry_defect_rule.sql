@@ -272,17 +272,16 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
          COALESCE(site.source_column, ra.source_column) AS source_column,
          ca.code AS code, MIN(ca.detail) AS detail, 'occurrence-builds' AS stage
     FROM call_absent ca
-    JOIN graphitron_occurrence co ON co.graph_name = ca.graph_name AND co.coordinate = ca.call_coordinate
+    JOIN graphitron_occurrence_call oc
+      ON oc.graph_name = ca.graph_name AND oc.coordinate = ca.call_coordinate AND oc.call = ca.call
+    -- The call's code reference, by the key the call carries.
     LEFT JOIN graphitron_code_reference site
-      ON site.graph_name = co.graph_name AND site.coordinate = co.element_coordinate
-     AND ((ca.call_kind = 'SERVICE' AND site.directive_name = 'service' AND site.owner = 'service')
-          OR (ca.call_kind = 'CONDITION' AND site.directive_name = 'condition' AND site.owner = 'condition'))
-    -- A routine's call, at the application it came from.
-    LEFT JOIN graphitron_occurrence_call oc
-      ON ca.call_kind = 'ROUTINE' AND oc.graph_name = ca.graph_name AND oc.coordinate = ca.call_coordinate
-     AND oc.call = ca.call
+      ON site.graph_name = oc.graph_name AND site.coordinate = oc.application_coordinate
+     AND site.directive_name = oc.application_directive AND site.ordinal = oc.application_ordinal
+     AND site.owner = oc.application_owner
+    -- A call naming no reference, a routine's, at the application it came from.
     LEFT JOIN graphitron_directive_application ra
-      ON ra.graph_name = oc.graph_name AND ra.coordinate = oc.application_coordinate
+      ON site.graph_name IS NULL AND ra.graph_name = oc.graph_name AND ra.coordinate = oc.application_coordinate
      AND ra.directive_name = oc.application_directive AND ra.ordinal = oc.application_ordinal
    WHERE ca.graph_name = ?1 AND ca.code IN ('NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT', 'NODE_ID_COLUMN_UNNAMED')
      AND COALESCE(site.source_line, ra.source_line) IS NOT NULL

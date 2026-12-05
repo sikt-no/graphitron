@@ -1,6 +1,7 @@
 -- The written argMapping pair a service's or root routine's call of the kind ?2 filled a parameter
--- from: an ARGUMENT fill whose landing is the pair's under the call's occurrence,
--- the pair of the directive that wrote the call. A fill a name or a type inferred has none.
+-- from: an ARGUMENT fill whose landing is the pair's under the call's occurrence, the pair of the
+-- application the call came from, joined by the key the call carries. A fill a name or a type
+-- inferred has none.
 SELECT c.graph_name,
        c.coordinate,
        c.call,
@@ -12,13 +13,12 @@ SELECT c.graph_name,
        l.target_kind,
        l.target_name
   FROM graphitron_occurrence_call_parameter c
+  JOIN graphitron_occurrence_call oc
+    ON oc.graph_name = c.graph_name AND oc.coordinate = c.coordinate AND oc.call = c.call
   JOIN graphitron_argmapping_landing l
-    ON l.graph_name = c.graph_name AND l.call_coordinate = c.coordinate
-   AND l.landing_coordinate = c.landing_coordinate AND l.target_name = c.parameter_name AND l.target_kind = 'NAME'
-   AND ((c.call_kind = 'SERVICE' AND l.directive_name = 'service' AND l.owner = 'service')
-        -- A root routine's pairs are those of the application its call came from.
-        OR (c.call_kind = 'ROUTINE' AND l.directive_name = 'routine' AND l.owner = 'argMapping'
-            AND EXISTS (SELECT 1 FROM graphitron_occurrence_call oc
-                         WHERE oc.graph_name = c.graph_name AND oc.coordinate = c.coordinate
-                           AND oc.call = c.call AND oc.application_ordinal = l.ordinal)))
+    ON l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
+   AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
+   AND l.owner = oc.application_owner
+   AND l.target_kind = 'NAME' AND l.target_name = c.parameter_name AND l.call_coordinate = c.coordinate
+   AND l.landing_coordinate = c.landing_coordinate
  WHERE c.graph_name = ?1 AND c.call_kind = ?2 AND c.fill = 'ARGUMENT'

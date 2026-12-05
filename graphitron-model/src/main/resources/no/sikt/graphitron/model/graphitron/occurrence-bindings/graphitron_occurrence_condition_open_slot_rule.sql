@@ -5,6 +5,8 @@
 -- inside, a pair at an argument's or input field's own @condition closing the element it is on.
 SELECT m.graph_name, m.coordinate, m.call, s.slot_coordinate
   FROM graphitron_occurrence_call_method m
+  JOIN graphitron_occurrence_call oc
+    ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN graphitron_occurrence_condition_slot s ON s.graph_name = m.graph_name AND s.coordinate = m.coordinate
   JOIN graphitron_occurrence t ON t.graph_name = s.graph_name AND t.coordinate = s.slot_coordinate
   JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
@@ -21,8 +23,9 @@ SELECT m.graph_name, m.coordinate, m.call, s.slot_coordinate
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
                      JOIN graphitron_occurrence lo
                        ON lo.graph_name = l.graph_name AND lo.coordinate = l.landing_coordinate
-                    WHERE l.graph_name = m.graph_name AND l.call_coordinate = m.coordinate
-                      AND l.directive_name = 'condition' AND l.owner = 'condition'
+                    WHERE l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
+                      AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
+                      AND l.owner = oc.application_owner AND l.call_coordinate = oc.coordinate
                       AND (s.slot_coordinate = m.coordinate
                            OR lo.argument_coordinate = s.slot_coordinate
                            OR lo.coordinate = s.slot_coordinate))

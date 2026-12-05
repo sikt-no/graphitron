@@ -15,8 +15,10 @@ WITH argmapping (graph_name, coordinate, call_coordinate, call, source_name, sou
      AND pr.target_kind = l.target_kind AND pr.target_name = l.target_name
     JOIN graphitron_occurrence_call c
       ON c.graph_name = l.graph_name AND c.coordinate = l.call_coordinate AND c.call_kind = 'SERVICE'
+     AND l.coordinate = c.application_coordinate AND l.directive_name = c.application_directive
+     AND l.ordinal = c.application_ordinal AND l.owner = c.application_owner
    WHERE l.graph_name = ?1
-     AND l.target_kind = 'TENANT' AND l.directive_name = 'service' AND l.owner = 'service'
+     AND l.target_kind = 'TENANT'
 ),
 directive (graph_name, coordinate, element_coordinate, call_coordinate, call, source_name, source_line,
            source_column) AS (

@@ -6,6 +6,8 @@
 -- overload is offered for each table an occurrence binds where the class and method a @condition's
 -- condition: names, by the application it is written in, has a table parameter taking the bound
 -- table, and it takes it exactly where it takes it by the table's own class rather than as any table.
+-- The argument the reference is written under is its owner, completing its key in
+-- graphitron_code_reference, which a written reference at the application's root is spelled as.
 SELECT f.graph_name,
        f.coordinate,
        'condition:' || f.bound AS call,
@@ -16,10 +18,12 @@ SELECT f.graph_name,
        f.method_descriptor,
        f.application_coordinate,
        'condition' AS application_directive,
-       f.application_ordinal
+       f.application_ordinal,
+       f.application_owner
   FROM (SELECT b.graph_name, b.coordinate, b.bound, cm.source_name AS method_source_name,
                cm.class_name AS method_class_name, cm.method_name, cm.descriptor AS method_descriptor,
                app.coordinate AS application_coordinate, app.ordinal AS application_ordinal,
+               r.argument_name AS application_owner,
                MAX(CASE WHEN pt.fit = 'CLASS' THEN 1 ELSE 0 END) AS exact
           FROM graphitron_occurrence_applied_table b
           JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
@@ -47,7 +51,7 @@ SELECT f.graph_name,
            AND pt.table_name = b.applied_table
          WHERE b.graph_name = ?1
          GROUP BY b.graph_name, b.coordinate, b.bound, cm.source_name, cm.class_name, cm.method_name,
-                  cm.descriptor, app.coordinate, app.ordinal) f
+                  cm.descriptor, app.coordinate, app.ordinal, r.argument_name) f
  WHERE f.graph_name = ?1 AND (NOT EXISTS (
          SELECT 1
            FROM (SELECT b.graph_name, b.coordinate, b.bound, cm.source_name AS method_source_name,

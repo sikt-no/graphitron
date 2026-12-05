@@ -41,10 +41,11 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_parameter_argum
   Film.castRecentFilmsByLength, 1,                  Film.castRecentFilmsByLength(length:)
   """)
 
-# The root routine is the call; its parameters are its call-surface list, in position order.
+# The root routine is the call; its parameters are its call-surface list, in position order. It
+# names no code reference: its pairs are written under the application's own argMapping.
 extend schema @expectEquals(relation: "graphitron_occurrence_call", where: "call_kind = 'ROUTINE'", rows: """
-  coordinate,        call,     call_kind
-  Query.filmsWithId, producer, ROUTINE
+  coordinate,        call,     call_kind, application_owner
+  Query.filmsWithId, producer, ROUTINE,   argMapping
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_binding_parameter", rows: """

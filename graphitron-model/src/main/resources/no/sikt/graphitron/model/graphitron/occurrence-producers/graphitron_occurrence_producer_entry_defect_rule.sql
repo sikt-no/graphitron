@@ -170,7 +170,7 @@ SELECT pe.graph_name,
   JOIN graphitron_argmapping_site site
     ON site.graph_name = oc.graph_name AND site.coordinate = oc.application_coordinate
    AND site.directive_name = oc.application_directive AND site.ordinal = oc.application_ordinal
-   AND site.owner = 'argMapping'
+   AND site.owner = oc.application_owner
   JOIN graphitron_ast_argmapping_pair_entry pe
     ON pe.graph_name = site.graph_name AND pe.source_name = site.source_name
    AND pe.source_line = site.source_line AND pe.source_column = site.source_column

@@ -11,7 +11,8 @@ SELECT DISTINCT o.graph_name,
        r.method_descriptor,
        r.coordinate AS application_coordinate,
        r.directive_name AS application_directive,
-       r.ordinal AS application_ordinal
+       r.ordinal AS application_ordinal,
+       r.owner AS application_owner
   FROM graphitron_occurrence o
   JOIN graphitron_binding_claim x
     ON x.graph_name = o.graph_name AND x.coordinate = o.element_coordinate AND x.kind = 'EXPRESSION'

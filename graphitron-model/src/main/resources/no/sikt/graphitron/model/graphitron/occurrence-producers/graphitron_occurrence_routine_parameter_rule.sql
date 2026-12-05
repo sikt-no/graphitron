@@ -31,7 +31,6 @@ SELECT pr.graph_name,
   FROM graphitron_occurrence_producer_routine pr
   JOIN graphitron_occurrence_producer p
     ON p.graph_name = pr.graph_name AND p.coordinate = pr.coordinate AND p.start = 'ROOT'
-  JOIN graphitron_occurrence o ON o.graph_name = pr.graph_name AND o.coordinate = pr.coordinate
   -- The call, stated before its fills, carries the application it came from.
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = pr.graph_name AND oc.coordinate = pr.coordinate AND oc.call = 'producer'
@@ -39,14 +38,15 @@ SELECT pr.graph_name,
     ON sp.source_name = pr.routine_source_name AND sp.table_schema = pr.table_schema
    AND sp.routine_name = pr.routine_name
   LEFT JOIN graphitron_argmapping_landing l
-    ON l.graph_name = pr.graph_name AND l.call_coordinate = pr.coordinate
+    ON l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
    AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
-   AND l.target_kind = 'NAME' AND l.target_name = sp.jooq_name
+   AND l.owner = oc.application_owner
+   AND l.target_kind = 'NAME' AND l.target_name = sp.jooq_name AND l.call_coordinate = oc.coordinate
   LEFT JOIN graphitron_occurrence a
     ON a.graph_name = pr.graph_name AND a.parent_coordinate = pr.coordinate
    AND a.kind = 'FIELD_ARGUMENT' AND a.name = sp.jooq_name
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pp
-                    WHERE pp.graph_name = o.graph_name AND pp.coordinate = o.element_coordinate
-                      AND pp.directive_name = 'routine' AND pp.target_kind = 'NAME'
-                      AND pp.target_name = sp.jooq_name)
+                    WHERE pp.graph_name = oc.graph_name AND pp.coordinate = oc.application_coordinate
+                      AND pp.directive_name = oc.application_directive AND pp.owner = oc.application_owner
+                      AND pp.target_kind = 'NAME' AND pp.target_name = sp.jooq_name)
  WHERE pr.graph_name = ?1 AND COALESCE(l.landing_coordinate, a.coordinate) IS NOT NULL

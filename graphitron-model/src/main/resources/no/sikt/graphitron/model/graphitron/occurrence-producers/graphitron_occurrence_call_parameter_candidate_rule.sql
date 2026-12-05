@@ -19,7 +19,6 @@ SELECT s.graph_name,
        p.parameter_name,
        a.coordinate AS argument_coordinate
   FROM graphitron_occurrence_call_candidate s
-  JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
   JOIN code_method_parameter p
     ON p.source_name = s.method_source_name AND p.class_name = s.method_class_name
    AND p.method_name = s.method_name AND p.descriptor = s.method_descriptor
@@ -34,12 +33,14 @@ SELECT s.graph_name,
  WHERE s.graph_name = ?1 AND s.call_kind = 'SERVICE' AND p.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION')
    -- The parameter is open: no pair, context key or argument named after it fills it.
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
-                    WHERE pr.graph_name = s.graph_name AND pr.coordinate = o.element_coordinate
-                      AND pr.directive_name = 'service' AND pr.owner = 'service'
+                    WHERE pr.graph_name = s.graph_name AND pr.coordinate = s.application_coordinate
+                      AND pr.directive_name = s.application_directive AND pr.ordinal = s.application_ordinal
+                      AND pr.owner = s.application_owner
                       AND pr.target_name = p.parameter_name AND pr.target_kind = 'NAME')
    AND NOT EXISTS (SELECT 1 FROM graphitron_call_context_key k
-                    WHERE k.graph_name = s.graph_name AND k.coordinate = o.element_coordinate
-                      AND k.directive_name = 'service' AND k.owner = 'service'
+                    WHERE k.graph_name = s.graph_name AND k.coordinate = s.application_coordinate
+                      AND k.directive_name = s.application_directive AND k.ordinal = s.application_ordinal
+                      AND k.owner = s.application_owner
                       AND k.parameter_name = p.parameter_name AND k.written_once)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence na
                     WHERE na.graph_name = s.graph_name AND na.parent_coordinate = s.coordinate
@@ -58,8 +59,9 @@ SELECT s.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
                     JOIN graphitron_occurrence lo
                       ON lo.graph_name = l.graph_name AND lo.coordinate = l.landing_coordinate
-                   WHERE l.graph_name = a.graph_name AND l.call_coordinate = a.parent_coordinate
-                     AND l.directive_name = 'service' AND l.owner = 'service'
+                   WHERE l.graph_name = sa.graph_name AND l.coordinate = sa.application_coordinate
+                     AND l.directive_name = sa.application_directive AND l.ordinal = sa.application_ordinal
+                     AND l.owner = sa.application_owner AND l.call_coordinate = a.parent_coordinate
                      AND lo.argument_coordinate = a.coordinate)
    AND i.is_list = (COALESCE(p.delivery, '') = 'MANY')
    AND (EXISTS (SELECT 1 FROM graphitron_type_arrival ar
@@ -74,8 +76,6 @@ SELECT s.graph_name,
                  OR (i.type_kind = 'SCALAR' AND i.java_class IS NULL))
             -- No other open, named parameter of the call.
             AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_candidate s2
-                              JOIN graphitron_occurrence o2
-                                ON o2.graph_name = s2.graph_name AND o2.coordinate = s2.coordinate
                               JOIN code_method_parameter p2
                                 ON p2.source_name = s2.method_source_name AND p2.class_name = s2.method_class_name
                                AND p2.method_name = s2.method_name AND p2.descriptor = s2.method_descriptor
@@ -88,14 +88,18 @@ SELECT s.graph_name,
                                AND s2.call_kind = 'SERVICE' AND p2.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION')
                                AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
                                                 WHERE pr.graph_name = s2.graph_name
-                                                  AND pr.coordinate = o2.element_coordinate
-                                                  AND pr.directive_name = 'service' AND pr.owner = 'service'
+                                                  AND pr.coordinate = s2.application_coordinate
+                                                  AND pr.directive_name = s2.application_directive
+                                                  AND pr.ordinal = s2.application_ordinal
+                                                  AND pr.owner = s2.application_owner
                                                   AND pr.target_name = p2.parameter_name
                                                   AND pr.target_kind = 'NAME')
                                AND NOT EXISTS (SELECT 1 FROM graphitron_call_context_key k
                                                 WHERE k.graph_name = s2.graph_name
-                                                  AND k.coordinate = o2.element_coordinate
-                                                  AND k.directive_name = 'service' AND k.owner = 'service'
+                                                  AND k.coordinate = s2.application_coordinate
+                                                  AND k.directive_name = s2.application_directive
+                                                  AND k.ordinal = s2.application_ordinal
+                                                  AND k.owner = s2.application_owner
                                                   AND k.parameter_name = p2.parameter_name AND k.written_once)
                                AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence na
                                                 WHERE na.graph_name = s2.graph_name
@@ -130,7 +134,10 @@ SELECT s.graph_name,
                                                  JOIN graphitron_occurrence lo
                                                    ON lo.graph_name = l.graph_name
                                                   AND lo.coordinate = l.landing_coordinate
-                                                WHERE l.graph_name = a2.graph_name
+                                                WHERE l.graph_name = s3.graph_name
+                                                  AND l.coordinate = s3.application_coordinate
+                                                  AND l.directive_name = s3.application_directive
+                                                  AND l.ordinal = s3.application_ordinal
+                                                  AND l.owner = s3.application_owner
                                                   AND l.call_coordinate = a2.parent_coordinate
-                                                  AND l.directive_name = 'service' AND l.owner = 'service'
                                                   AND lo.argument_coordinate = a2.coordinate))))
