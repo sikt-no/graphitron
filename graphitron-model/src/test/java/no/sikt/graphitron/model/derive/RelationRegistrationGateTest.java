@@ -428,6 +428,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_type_schema_reach", Arm.DERIVED);
         registrations.put("graphitron_reader", Arm.DERIVED);
         registrations.put("graphitron_producer_write", Arm.DERIVED);
+        registrations.put("graphitron_outbox_named_table", Arm.DERIVED);
         registrations.put("graphitron_outbox_target", Arm.DERIVED);
         registrations.put("graphitron_outbox_routine_target", Arm.DERIVED);
         registrations.put("graphitron_tenant_column", Arm.DERIVED);

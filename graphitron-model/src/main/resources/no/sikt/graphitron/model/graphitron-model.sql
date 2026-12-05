@@ -9369,6 +9369,26 @@ COMMENT ON COLUMN graphitron_outbox_target.type_column IS 'the column the event 
 COMMENT ON COLUMN graphitron_outbox_target.payload_column IS 'the column the JSON payload is written to: the one the configuration binds to the role payload, else the one named payload';
 COMMENT ON COLUMN graphitron_outbox_target.payload_kind IS 'JSON where the payload column holds JSON or JSONB and takes the JSON value, TEXT where it holds text and takes the JSON rendered as text';
 
+-- The table the <outbox> block names, resolved by name alone: read by the target rule, which judges
+-- whether it can take a message, and by the outbox defects, which say why it cannot.
+CREATE TABLE graphitron_outbox_named_table (
+  graph_name        VARCHAR   NOT NULL,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name),
+  -- The configuration naming it, so a block that goes takes its table with it; the stage's prune
+  -- removes one whose name no longer meets one table.
+  FOREIGN KEY (graph_name) REFERENCES store_graph_outbox (graph_name) ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_outbox_named_table IS 'The one catalog table the <table> of one graph''s <outbox> block names, through the graph''s own sources. For example <outbox><table>outbox</table></outbox> over a catalog with one table named outbox gives one row naming it, and a name that two tables answer to, or none, gives no row.';
+COMMENT ON COLUMN graphitron_outbox_named_table.graph_name IS 'the configuring graph''s partition, anchored by store_graph_outbox; the whole key';
+COMMENT ON COLUMN graphitron_outbox_named_table.table_source_name IS 'the catalog partition the table was read from, one of the graph''s own sources; the first column of the sql_table key this row names';
+COMMENT ON COLUMN graphitron_outbox_named_table.table_schema IS 'the table''s SQL schema, which a name written with a qualifier must meet with case folded';
+COMMENT ON COLUMN graphitron_outbox_named_table.table_name IS 'the table''s SQL name, which the written name, past its qualifier, meets with case folded';
+
 CREATE TABLE graphitron_session_handle (
   graph_name  VARCHAR NOT NULL,
   source_name VARCHAR NOT NULL,
@@ -14704,6 +14724,7 @@ INSERT INTO meta_stage_write VALUES
   ('outbox', 'graphitron_argmapping_pair_defect'),
   ('outbox', 'graphitron_outbox_key'),
   ('outbox', 'graphitron_outbox_message'),
+  ('outbox', 'graphitron_outbox_named_table'),
   ('outbox', 'graphitron_outbox_routine_target'),
   ('outbox', 'graphitron_outbox_target'),
   ('tenant-columns', 'graphitron_tenant_column'),
@@ -17565,6 +17586,10 @@ INSERT INTO meta_relation VALUES
    'The outbox table of one graph, resolved: the table the configuration names and the columns its two roles land in, the event''s type and its payload.',
    'For example <outbox><table>outbox</table></outbox> over a table with a primary key, a type and a payload column, and defaults for its other columns gives one row naming it and the two columns; a configuration that resolves to no one such table has no row and is a defect at each @outbox.',
    'Stored by the outbox stage from graphitron_outbox_target''s rule, one row per graph, so its readers, the outbox defects and OutboxQuery, read a row rather than resolving the configuration against the catalog again. A view over the configuration and the catalog, both read before the graphitron gatherer anchors, so the rule is stated once and nothing stores its answer: one row per graph, the key the configuration already has. The table resolves through the graph''s own sources, so a sibling graph''s tables never answer, and an unqualified name must be unambiguous. A role the configuration does not bind takes its own name. A message is a business event, so graphitron fills its type and its payload and nothing else: the table needs a primary key, which is the id a consumer drops a second delivery by, and every other NOT NULL column needs a default, the event''s id and timestamp being the database''s to fill. Routing and keying are the relay''s.'),
+  ('graphitron_outbox_named_table', 'graph-outbox', 'graphitron',
+   'The one catalog table the <table> of one graph''s <outbox> block names, through the graph''s own sources.',
+   'For example <outbox><table>outbox</table></outbox> over a catalog with one table named outbox gives one row naming it, and a name that two tables answer to, or none, gives no row.',
+   'Stated once because two rules build on it: the target rule, which judges whether the table can take a message, and the outbox defects, which say why it cannot. Each resolved the name in a common table expression the rule files no longer hold. Derived from the configuration and the catalog, both read before the graphitron gatherer anchors, so it is written first in the outbox stage, ahead of both readers. The name is split at its first dot into a schema and a table, each folded, and must meet exactly one table of the graph''s own sources. The row is stated whether or not the block also names a <function>, which both readers judge for themselves.'),
   ('graphitron_outbox_routine_target', 'graph-outbox', 'graphitron',
    'The outbox routine of one graph, resolved: the procedure or function the configuration names and the parameter each role lands in.',
    'For example <outbox><function>outbox_emit</function></outbox> over a routine taking type and payload gives one row naming it and the two positions; a configuration that resolves to no one such routine has no row and is a defect at each @outbox.',

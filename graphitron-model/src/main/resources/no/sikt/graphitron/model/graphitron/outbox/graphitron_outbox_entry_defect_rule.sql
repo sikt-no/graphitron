@@ -1,14 +1,4 @@
--- The configured table name split into its parts and folded, as the target rule splits it, so the
--- table it names is found through the catalog's folded-name index.
-WITH named (graph_name, name_upper, schema_upper) AS (
-  SELECT b.graph_name,
-         UPPER(CASE WHEN POSITION('.' IN b.table_name) = 0 THEN b.table_name
-                    ELSE REGEXP_REPLACE(b.table_name, '^[^.]*\.', '') END),
-         CASE WHEN POSITION('.' IN b.table_name) = 0 THEN CAST(NULL AS VARCHAR)
-              ELSE UPPER(REGEXP_REPLACE(b.table_name, '\..*$', '')) END
-    FROM store_graph_outbox b
-   WHERE b.table_name IS NOT NULL
-),
+WITH
 -- An entry of an @outbox's own mapping whose key it binds twice, or the common payload also names,
 -- with where its mapping string sits so the first one as written is found by position, then site.
 key_conflict (graph_name, source_name, source_line, source_column, site_source_name, site_line,
@@ -69,8 +59,8 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_NO_T
 UNION ALL
 -- A configured target that does not resolve, reported at every @outbox it serves, the detail naming
 -- why: a role graphitron does not fill, a table with no id or with a column no one fills, or a name
--- that matches no one such table or routine. The table is looked up as the target rule looks it up,
--- by name through the graph's own sources, so the reason can name what the rule refused.
+-- that matches no one such table or routine. The table is the one graphitron_outbox_named_table
+-- states, which the target rule judges, so the reason can name what the rule refused.
 SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_TARGET_INVALID',
        CASE WHEN b.table_name IS NOT NULL AND b.function_name IS NOT NULL
               THEN 'both <table> and <function> are named, name one'
@@ -84,13 +74,13 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_TARG
                    || ' JSONB or text'
             -- A table that is not one, or lacks a role's column, is named as such before any finer reason.
             WHEN tn.table_name IS NULL OR NOT EXISTS (SELECT 1 FROM sql_column c
-                             WHERE c.source_name = tn.source_name AND c.table_schema = tn.table_schema
+                             WHERE c.source_name = tn.table_source_name AND c.table_schema = tn.table_schema
                                AND c.table_name = tn.table_name
                                AND c.column_name_upper = UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
                                      WHERE x.graph_name = m.graph_name AND x.kind = 'COLUMN'
                                        AND x.role = 'type'), 'type')))
                  OR NOT EXISTS (SELECT 1 FROM sql_column c
-                             WHERE c.source_name = tn.source_name AND c.table_schema = tn.table_schema
+                             WHERE c.source_name = tn.table_source_name AND c.table_schema = tn.table_schema
                                AND c.table_name = tn.table_name
                                AND c.column_name_upper = UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
                                      WHERE x.graph_name = m.graph_name AND x.kind = 'COLUMN'
@@ -99,13 +89,13 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_TARG
                    || ' and a payload column that is JSON, JSONB or text'
             WHEN NOT EXISTS (
                    SELECT 1 FROM sql_primary_key pk
-                    WHERE pk.source_name = tn.source_name AND pk.table_schema = tn.table_schema
+                    WHERE pk.source_name = tn.table_source_name AND pk.table_schema = tn.table_schema
                       AND pk.table_name = tn.table_name)
               THEN '<table> ' || b.table_name || ' has no primary key, so a consumer cannot tell a'
                    || ' message delivered twice from two messages'
             -- The first NOT NULL column of the table with no default that is no role's column.
             WHEN (SELECT MIN(c.column_name) FROM sql_column c
-                   WHERE c.source_name = tn.source_name AND c.table_schema = tn.table_schema
+                   WHERE c.source_name = tn.table_source_name AND c.table_schema = tn.table_schema
                      AND c.table_name = tn.table_name AND NOT c.nullable AND NOT c.defaulted
                      AND c.column_name_upper NOT IN (
                            UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
@@ -115,7 +105,7 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_TARG
                                             WHERE x.graph_name = m.graph_name AND x.kind = 'COLUMN'
                                               AND x.role = 'payload'), 'payload')))) IS NOT NULL
               THEN '<table> ' || b.table_name || '''s column ' || (SELECT MIN(c.column_name) FROM sql_column c
-                   WHERE c.source_name = tn.source_name AND c.table_schema = tn.table_schema
+                   WHERE c.source_name = tn.table_source_name AND c.table_schema = tn.table_schema
                      AND c.table_name = tn.table_name AND NOT c.nullable AND NOT c.defaulted
                      AND c.column_name_upper NOT IN (
                            UPPER(COALESCE((SELECT x.name FROM store_graph_outbox_role x
@@ -135,15 +125,7 @@ SELECT m.graph_name, m.source_name, m.source_line, m.source_column, 'OUTBOX_TARG
               WHERE r.role NOT IN ('type', 'payload')
               GROUP BY r.graph_name) ro ON ro.graph_name = m.graph_name
   -- The one table the name matches, where it matches one.
-  LEFT JOIN (SELECT n.graph_name, MIN(st.source_name) AS source_name,
-                    MIN(st.table_schema) AS table_schema, MIN(st.table_name) AS table_name
-               FROM named n
-               JOIN store_graph_source gs ON gs.graph_name = n.graph_name
-               JOIN sql_table st
-                 ON st.source_name = gs.source_name AND st.table_name_upper = n.name_upper
-                AND (n.schema_upper IS NULL OR st.table_schema_upper = n.schema_upper)
-              GROUP BY n.graph_name
-             HAVING COUNT(*) = 1) tn ON tn.graph_name = m.graph_name
+  LEFT JOIN graphitron_outbox_named_table tn ON tn.graph_name = m.graph_name
  WHERE m.graph_name = ?1 AND ((b.table_name IS NOT NULL OR b.function_name IS NOT NULL)
    AND ((b.table_name IS NOT NULL AND b.function_name IS NOT NULL)
         OR ro.role IS NOT NULL

@@ -11,14 +11,16 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_MESSAGE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_NAMED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_ROUTINE_TARGET;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OUTBOX_TARGET;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * The outbox stage of the graphitron anchor phase: the outbox targets the configuration resolves to
- * in the catalog, and each {@code @outbox} as the message its field's call writes, then the defects
- * those break.
+ * The outbox stage of the graphitron anchor phase: the table the configuration names, which the
+ * target and the defects both read, the outbox targets the configuration resolves to in the
+ * catalog, and each {@code @outbox} as the message its field's call writes, then the defects those
+ * break.
  *
  * <p>Then each message's keys, the parameters of its call, each read off its landing's binding. Each
  * relation is staged from its {@code _rule}, a message before its keys so a message that goes takes
@@ -31,10 +33,11 @@ public final class Outboxes {
     private Outboxes() {}
 
     /**
-     * Writes {@code graph}'s targets and messages, then the argMapping entries whose source misfits
+     * Writes {@code graph}'s named table, targets and messages, then the argMapping entries whose source misfits
      * a payload key, then the defects, a string's raised from its entries.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+        copy(dsl, graph, GRAPHITRON_OUTBOX_NAMED_TABLE, "graphitron_outbox_named_table_rule");
         copy(dsl, graph, GRAPHITRON_OUTBOX_TARGET, "graphitron_outbox_target_rule");
         copy(dsl, graph, GRAPHITRON_OUTBOX_ROUTINE_TARGET, "graphitron_outbox_routine_target_rule");
         messages(dsl, graph);
