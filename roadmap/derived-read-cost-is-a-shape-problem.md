@@ -1618,6 +1618,13 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       same row's `*_ref`, and `federation_link_entry.version`, `order_entry.fields_written` and the
       vouched-for and accept key entries' `nested` restate the link's url, an applied argument row
       and the parsed segment count.
+    * **A value slot reads its class off its place** `open`. `graphitron_occurrence_value_slot`
+      keeps its own element class and takes-many columns beside `graphitron_occurrence_value_place`,
+      which now states them; the copies go and the slot's readers join the place.
+    * **A claim's step moves read its stored elements** `open`. The key move rule spells the
+      claim-to-entry join `graphitron_join_path_claim_element` now stores, and
+      `graphitron_join_path_claimed` holds a subset of `graphitron_path_need_followed_claim`; both
+      read or fold into the stored claim.
     * **A binding's table is stated once, on its supertype** `open`. `graphitron_occurrence_binding_table`,
       `_column` and `_node_id` each carry the bound table, so a reader wanting a binding's table
       unions the three; the condition filter rule still does, in a derived table.
