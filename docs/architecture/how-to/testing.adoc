@@ -131,7 +131,7 @@ Each takes an optional `where:`, SQL over the relation's own columns, narrowing 
 
 A test reads a document through `FactGraphs.reader()`, registered as an extension, as `FACTS.read("scenarios/field-key-row", graph -> ...)`: the graph is captured once for the run, whoever asks first, and handed over through a connection that can only select. An expectation that is not a store row, or that a module adds without editing the document, goes in an assertion file under that module's `src/test/resources/fact-assertions/`, naming its document with `@factDocument(path:)`; it only adds to what the document states.
 
-`-Dfacts=<prefix>[,<prefix>...]` narrows `FactExpectationTest` to the documents whose path starts with one, as `-Dfacts=defects/entry-defect`, for iterating on a document without capturing the rest. The whole-corpus gates skip themselves under it.
+`-Dfacts=<prefix>[,<prefix>...]` narrows `FactExpectationTest` to the documents whose path starts with one, as `-Dfacts=defects/entry-defect`, for iterating on a document without capturing the rest. Each document is a case of its own, named by its path: a document is self-contained, its scenario one reading of one graph with the building blocks it pulls in and every step it takes, so its case asserts its own claims from its own reading and nothing about any other document, and the cases run concurrently.
 
 [#what-a-test-is-built-out-of]
 == What a test is built out of
@@ -157,8 +157,8 @@ rows serves one assertion and disappears with it.
 === Where an example goes
 
 The folder states what the store does with a document's scenario at its end: under `scenarios` it
-generates and stores no defect, under `defects` it stores one, and `undecided` only shrinks, under a
-ceiling `FactExpectationTest` lowers and never raises, so a new document never goes there. `shapes`
+generates and stores no defect, under `defects` it stores one, and `undecided` makes no claim and
+only shrinks, so a new document never goes there. `shapes`
 and `layouts` hold building blocks other documents pull in, which no folder claim applies to. A
 shape that meets neither `scenarios` nor `defects` is a gap to close, not to park: a refusal the
 store does not state yet is a defect to add, and one raised on a valid schema is a regression to
@@ -166,9 +166,8 @@ fix.
 
 One exception, by ruling only: a document whose schema is valid and whose facts the store states, but
 which the generator refuses because the emitter does not yet handle the shape, may wait in
-`undecided` rather than lose its claims. The ceiling is then raised by one, its javadoc saying why,
-and a graph node brings the document back to `scenarios` and the ceiling back down when the emitter
-follows. Nothing else raises the ceiling.
+`undecided` rather than lose its claims, and a graph node brings the document back to `scenarios`
+when the emitter follows. Nothing else adds a document to `undecided`.
 
 Within the folder, choose by subject. A document has one subject, what one page example would show,
 is named for it (`field-key-row`, `node-id-decode-unresolved-type`), and opens with a header saying
@@ -200,8 +199,7 @@ assertion file in the module that answers them.
 
 === Improve as you go
 
-Split a document that pins two subjects; merge documents that state the same example, which the
-same-example gate finds; move a document out of `undecided` into the folder whose claim it meets;
+Split a document that pins two subjects; merge documents that state the same example; move a document out of `undecided` into the folder whose claim it meets;
 never weaken a claim to make room for a case, give the case its own document instead. A document's
 path is referenced by the manual and by assertion files, and a move updates them in the same commit.
 
@@ -283,8 +281,8 @@ A family is the relations `meta_relation` declares at its anchor's grain that sp
 as the anchor does, so a relation stating more about the same thing joins its family by being
 declared. A relation keying something finer is an anchor of its own and pins nothing until it has a
 family: a path need and a path's step are such grains, and path claims pin no behaviour for now.
-Whether paths are a fourth family is decided once the keystone report shows whether path documents
-repeat one another (Alf, 2026-11-10).
+Whether paths are a fourth family is decided once it is known whether path documents repeat one
+another (Alf, 2026-11-10).
 
 A document *pins* a behaviour when one of its claims, `@expectEquals` or `@assertContains`, matches
 rows of a family relation: the pin is read from the rows the claim matched, at the step the claim
@@ -298,17 +296,9 @@ is the behaviour's authoritative test. Every other document pinning the behaviou
 of it, which its header names, or it merges into the keystone, usually by pulling the keystone in
 with `@withFacts` and stating only its variation.
 
-`FactExpectationTest` holds two counts that only fall, both over the whole corpus and skipped when
-`-Dfacts` narrows it:
-
-* *duplicate pins:* the pins documents make of a behaviour another document already pins, its failure
-  naming each behaviour and the documents pinning it;
-* *the same example:* two documents whose graphs hold the same declared shape.
-
-The *keystone report* is written to `graphitron-model/target/facts-report/keystones.txt` and gates
-nothing: the behaviours a page shows, the behaviours none does ranked by how many documents pin each,
-so documentation work goes where examples pile up without a page, and the documents that pin no
-family at all.
+No test compares one document with another: each document is checked on its own reading, so a
+second document pinning a behaviour, or stating an example another already states, is found by
+looking before adding rather than by a gate.
 
 Every other test that touches a behaviour relies on its authoritative test rather than restating it.
 A test whose assertions are all pinned elsewhere is deleted, naming the authoritative test that

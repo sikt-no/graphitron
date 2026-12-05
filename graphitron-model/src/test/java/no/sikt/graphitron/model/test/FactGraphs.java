@@ -77,8 +77,9 @@ import static org.jooq.impl.DSL.lower;
  * a graph's rows on disk cost the heap nothing beyond H2's page cache; what an open store does cost
  * the heap, its schema and its statement cache, is why there are few of them.
  *
- * <p><b>Shards.</b> A store has one writing connection, and a capture holds it for its whole
- * transaction, so the captures into one store run one at a time. Each store also keeps a statement
+ * <p><b>Shards.</b> A store has one writing connection, which every gatherer of a capture shares,
+ * each committing its own transactions on it, so a capture holds the store's lock from its first
+ * gatherer to its last and the captures into one store run one at a time. Each store also keeps a statement
  * cache with room for a whole capture's statements, which lets a capture reuse what the store's
  * earlier captures prepared, most of what a capture costs, and that cache is paid on the heap per
  * store. Each catalog and classpath gets one store unless the system property
@@ -669,15 +670,11 @@ public final class FactGraphs implements AutoCloseable {
         return directory.resolve("inline").resolve(graphName);
     }
 
-    /**
-     * What running a scenario found: each claim's block, how the store disagreed with it then, and
-     * the behaviours the rows it matched then pin.
-     */
-    record Verification(String scenario, List<CorpusExpectations.Block> blocks, List<String> divergences,
-                        Map<String, java.util.Set<Pins.Pin>> pins) {
+    /** What running a scenario found: each claim's block, and how the store disagreed with it then. */
+    record Verification(String scenario, List<CorpusExpectations.Block> blocks, List<String> divergences) {
 
         Verification(String scenario) {
-            this(scenario, new ArrayList<>(), new ArrayList<>(), new java.util.TreeMap<>());
+            this(scenario, new ArrayList<>(), new ArrayList<>());
         }
 
         /** Checks {@code claim} against the store {@code dsl} writes, as the last capture left it. */
@@ -688,7 +685,6 @@ public final class FactGraphs implements AutoCloseable {
             CorpusExpectations.divergences(dsl, claimed).stream()
                 .map(divergence -> "line " + claim.line() + " " + divergence)
                 .forEach(divergences::add);
-            Pins.merge(pins, Pins.of(dsl, claimed));
         }
     }
 
