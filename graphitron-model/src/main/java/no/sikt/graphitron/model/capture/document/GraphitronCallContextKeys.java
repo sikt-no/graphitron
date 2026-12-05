@@ -7,12 +7,15 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_CONTEXT_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_CONTEXT_KEY_TYPE;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The writer of {@code graphitron_call_context_key}: every context key written for a parameter of
  * a call, each marked whether it is the parameter's only one, staged from
- * {@code graphitron_call_context_key_rule} for one graph.
+ * {@code graphitron_call_context_key_rule} for one graph; then of
+ * {@code graphitron_call_context_key_type}, the declared type of the parameter each filling key
+ * fills, which the stage's type-disagreement refusals read.
  *
  * <p>A step of the graphitron anchor, after the argMapping sites, which the rule reads to find the
  * call a {@code $context} pair belongs to. Staged: a key the reading no longer finds is pruned, and
@@ -29,5 +32,10 @@ final class GraphitronCallContextKeys {
                 t.CONTEXT_KEY, t.ORIGIN, t.SOURCE_NAME, t.ORIGIN_LINE, t.ORIGIN_COLUMN,
                 t.ORIGIN_POSITION, t.WRITTEN_ONCE),
             noCondition(), "graphitron", "call-context-keys", "graphitron_call_context_key_rule", graph);
+        var k = GRAPHITRON_CALL_CONTEXT_KEY_TYPE;
+        RuleText.stage(dsl, k, k.getPrimaryKey().getFields(),
+            List.of(k.GRAPH_NAME, k.COORDINATE, k.DIRECTIVE_NAME, k.ORDINAL, k.OWNER, k.PARAMETER_NAME,
+                k.ORIGIN_LINE, k.ORIGIN_COLUMN, k.ORIGIN_POSITION, k.PARAMETER_TYPE),
+            noCondition(), "graphitron", "call-context-keys", "graphitron_call_context_key_type_rule", graph);
     }
 }
