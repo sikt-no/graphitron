@@ -10107,6 +10107,22 @@ COMMENT ON COLUMN graphitron_occurrence_absence_column.table_name IS 'the parent
 COMMENT ON COLUMN graphitron_occurrence_absence_column.column_name IS 'the column: a column field''s own, or a column of its first step''s key on the parent''s side, each of a key''s columns its own row, any of them null making the field absent';
 
 -- Whether a nesting occurrence can be absent, and by any or all of its fields being so.
+CREATE TABLE graphitron_occurrence_absence_reach (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  depth      INT       NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  -- The nesting occurrence reached, so its going takes the row with it; the stage's prune removes one
+  -- a reading no longer reaches.
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_nesting (graph_name, coordinate) ON DELETE CASCADE,
+  CHECK (depth >= 0)
+);
+COMMENT ON TABLE graphitron_occurrence_absence_reach IS 'A nesting occurrence that holds a field with absence columns, or a nesting field that does, at any depth through nesting fields alone: one row per such occurrence. For example where Film.extras holds the nesting field facts, whose length is absent where film.length is null, Film.extras.facts is reached at depth 0 and Film.extras at depth 1.';
+COMMENT ON COLUMN graphitron_occurrence_absence_reach.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_absence_reach.coordinate IS 'the nesting occurrence reached; with the graph, the key and a reference into graphitron_occurrence_nesting';
+COMMENT ON COLUMN graphitron_occurrence_absence_reach.depth IS 'the fewest steps up the nesting chain the occurrence is from one holding a field with absence columns, 0 for such an occurrence itself: the stage states the reach a depth at a time. Not part of the key, an occurrence being reached once';
+
 CREATE TABLE graphitron_occurrence_nesting_absence (
   graph_name VARCHAR   NOT NULL,
   coordinate VARCHAR   NOT NULL,
@@ -14734,6 +14750,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_column_conversion'),
   ('occurrence-bindings', 'graphitron_occurrence_nesting'),
   ('occurrence-bindings', 'graphitron_occurrence_absence_column'),
+  ('occurrence-bindings', 'graphitron_occurrence_absence_reach'),
   ('occurrence-bindings', 'graphitron_occurrence_nesting_absence'),
   ('occurrence-bindings', 'graphitron_occurrence_expression'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id'),
@@ -17215,6 +17232,10 @@ INSERT INTO meta_relation VALUES
    'One parent-row column whose null makes a field occurrence under a nesting field absent: one row per occurrence and column.',
    'For example Film.facts.length is absent where film.length is null, and ProjectNote.about.project where either of project_note.org_id and project_note.project_id is, the two columns of its first step''s key.',
    'What makes each field of a nesting type absent at one occurrence, stated once for the projection, which reads a nesting occurrence''s absence off the parent''s row, rather than each reader telling a column field, a keyed reference and the fields that take no part apart again. Keyed at the field''s occurrence, since a nesting type''s fields read its parent''s row differently at each parent. Written by occurrence-bindings once the column bindings and the nesting fields are, the join paths it reads being occurrence-depths''.'),
+  ('graphitron_occurrence_absence_reach', 'graph-occurrence', 'graphitron',
+   'A nesting occurrence that holds a field with absence columns, or a nesting field that does, at any depth through nesting fields alone: one row per such occurrence.',
+   'For example where Film.extras holds the nesting field facts, whose length is absent where film.length is null, Film.extras.facts is reached at depth 0 and Film.extras at depth 1.',
+   'A closure the nesting absence rule spelled as a recursive common table expression, which it read twice, for the occurrences that can be absent and for the nesting fields among their column-mapped fields. A closure is stepped a depth at a time, as the stepped relations are: written by occurrence-bindings after graphitron_occurrence_absence_column, which seeds it at depth 0, each step reading the depth above alone, and before graphitron_occurrence_nesting_absence, which reads it.'),
   ('graphitron_occurrence_nesting_absence', 'graph-occurrence', 'graphitron',
    'A nesting occurrence that can be absent, and whether any or all of its column-mapped fields being absent makes it so: one row per such occurrence.',
    'For example Film.facts, whose FilmFacts has the non-null length, is ANY, and Film.extras, whose fields are all nullable, is ALL.',

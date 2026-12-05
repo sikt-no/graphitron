@@ -318,14 +318,14 @@ class SupertypeSignatureGateTest {
         // spell a coordinate, and the grammar already tells them apart, so the collapsed relation
         // keys on the coordinate with neither a nullable column nor a discriminator.
         Set.of("graphitron_ast_input_value_deprecated_entry", "graphitron_deprecated"),
-        // Five closures stepped a depth at a time, sharing only the depth each row was reached at:
+        // Six closures stepped a depth at a time, sharing only the depth each row was reached at:
         // the types the schema reaches, the types a session projects, the classes backing a type, the
-        // results a type holds, and the input objects a condition's element reaches. Each closes over
-        // its own relation from its own seeds, and the depth is how its stage slices each step's prune,
-        // so a supertype would fold five unrelated closures into one by the one column that says how
-        // far a row is from its own seed.
-        Set.of("graphitron_occurrence_condition_reach", "graphitron_result", "graphitron_tabletype_session",
-            "graphitron_type_backing", "graphitron_type_schema_reach"),
+        // results a type holds, the input objects a condition's element reaches, and the nesting
+        // occurrences that can be absent. Each closes over its own relation from its own seeds, and the
+        // depth is how its stage slices each step's prune, so a supertype would fold six unrelated
+        // closures into one by the one column that says how far a row is from its own seed.
+        Set.of("graphitron_occurrence_absence_reach", "graphitron_occurrence_condition_reach", "graphitron_result",
+            "graphitron_tabletype_session", "graphitron_type_backing", "graphitron_type_schema_reach"),
         // The two row levels of the results, each with the depth its own row was reached at and the
         // ROW its foreign key pins. Their supertype is written, graphitron_result, and holds the
         // least of its subtypes' depths, which is another fact than either level's, so it does not
