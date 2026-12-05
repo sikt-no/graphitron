@@ -1,7 +1,7 @@
 ---
 id: R1192
 title: "A fan-out worker releases its connection lease when it finishes"
-status: In Progress
+status: In Review
 bucket: architecture
 priority: 4
 theme: runtime-connection
