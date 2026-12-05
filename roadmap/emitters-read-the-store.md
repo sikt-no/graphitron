@@ -669,7 +669,7 @@ consider an sql query a private thing and each emitter should have its own").
     (`graphitron_occurrence_result_shape_entry_defect_rule.sql`), the Mutation-root stand-in in
     `graphitron_occurrence_ordering_choice_rule.sql`, and `CONNECTION_UNDER_HANDED_RESULT`. No
     relation changes.
-  * **L11. A path step's written and inferred keys are one relation** `open`.
+  * **L11. A path step's written and inferred keys are one relation** `done` (`b4802fbf64`).
     `graphitron_join_path_step_key` and `graphitron_join_path_step_inferred_key` have one key and one
     payload and every reader coalesces them, so they become one relation with a kind column, written or
     inferred. Its writer is `Steps`; its readers are the to-one and participant-detail rules,
