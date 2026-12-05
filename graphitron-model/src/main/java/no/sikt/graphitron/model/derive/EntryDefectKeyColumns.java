@@ -8,19 +8,21 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN;
 
 /**
- * The key columns an unresolved projection could have meant, written under its defect in
+ * The key columns an unresolved projection could have meant, written in
  * {@code graphitron_entry_defect_key_column} from the rule file {@code graphitron_entry_defect_key_column_rule}
- * in the raising stage's folder. The defect itself is a row of {@link EntryDefects#BINDINGS}, which
- * {@link EntryDefects} stages just before this runs in {@link OccurrenceBindings}; this reads the
- * defects whole and stages its own rows the same way, the stage being the slice it prunes.
+ * in the raising stage's folder. {@link OccurrenceBindings} runs this before {@link EntryDefects#derive},
+ * and the defect rule of {@link EntryDefects#BINDINGS} raises the defect at the string from the key
+ * columns stored here, so the two cannot disagree. This stages its rows the way the defects are staged,
+ * the stage being the slice it prunes.
  */
 public final class EntryDefectKeyColumns {
 
     private EntryDefectKeyColumns() {}
 
     /**
-     * Stages the key columns under each of the graph's unresolved projections {@code stage} raised,
-     * the stage that runs this, bound as {@code ?2}.
+     * Stages the key columns each of the graph's unresolved projections could have meant, with
+     * {@code stage}, the stage that runs this, bound as {@code ?2}, and prunes that stage's rows the
+     * reading no longer states.
      */
     public static void derive(DSLContext dsl, String graph, String stage) {
         var t = GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN;

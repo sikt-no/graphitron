@@ -235,8 +235,8 @@ SELECT pw.graph_name,
                   AND nt.node_count > 1))
 UNION ALL
 -- A written argMapping path projecting out of a node id that resolves to no one key column, where the
--- pair is written: once per string, the key columns it could have meant being
--- graphitron_entry_defect_key_column's under it.
+-- pair is written: once per string, raised from the key columns it could have meant, which
+-- graphitron_entry_defect_key_column_rule states and the stage stores first.
 SELECT u.graph_name,
        u.source_name,
        u.source_line,
@@ -251,24 +251,8 @@ SELECT u.graph_name,
                     THEN '''' || MIN(l.trailing_name) || ''', which is not a key column of '''
                          || MIN(n.node_type_name) || ''''
                     ELSE MIN(n.node_type_name) || ', whose key is ' || COUNT(*) || ' columns' END AS detail
-          -- The key columns each unresolved projection could have meant, as the stage's
-          -- graphitron_entry_defect_key_column_rule states them for the rows written under each defect.
-          FROM (SELECT DISTINCT pr.graph_name, pr.source_name, pr.source_line, pr.source_column,
-                       'ARGMAPPING_KEY_COLUMN_UNRESOLVED' AS code, l.landing_coordinate, n.bound, n.position
-                  FROM graphitron_argmapping_landing l
-                  JOIN graphitron_argmapping_pair pr
-                    ON pr.graph_name = l.graph_name AND pr.coordinate = l.coordinate
-                   AND pr.directive_name = l.directive_name AND pr.ordinal = l.ordinal AND pr.owner = l.owner
-                   AND pr.target_name = l.target_name AND pr.target_kind = l.target_kind
-                  JOIN graphitron_occurrence_node_id n
-                    ON n.graph_name = l.graph_name AND n.coordinate = l.landing_coordinate
-                 WHERE l.graph_name = ?1 AND l.receives = 'COLUMN'
-                   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing_key_column kc
-                                    WHERE kc.graph_name = l.graph_name AND kc.coordinate = l.coordinate
-                                      AND kc.directive_name = l.directive_name AND kc.ordinal = l.ordinal
-                                      AND kc.owner = l.owner AND kc.target_name = l.target_name
-                                      AND kc.target_kind = l.target_kind
-                                      AND kc.call_coordinate = l.call_coordinate)) k
+          -- The key columns each unresolved projection could have meant, as the stage stored them.
+          FROM graphitron_entry_defect_key_column k
           JOIN graphitron_occurrence_node_id n
             ON n.graph_name = k.graph_name AND n.coordinate = k.landing_coordinate AND n.bound = k.bound
            AND n.position = k.position
@@ -280,6 +264,7 @@ SELECT u.graph_name,
            AND pr.directive_name = l.directive_name AND pr.ordinal = l.ordinal AND pr.owner = l.owner
            AND pr.target_kind = l.target_kind AND pr.target_name = l.target_name AND pr.source_name = k.source_name
            AND pr.source_line = k.source_line AND pr.source_column = k.source_column
+         WHERE k.graph_name = ?1 AND k.stage = 'occurrence-bindings'
          GROUP BY k.graph_name, k.source_name, k.source_line, k.source_column, k.code, k.landing_coordinate) u
  WHERE u.graph_name = ?1
  GROUP BY u.graph_name, u.source_name, u.source_line, u.source_column, u.code

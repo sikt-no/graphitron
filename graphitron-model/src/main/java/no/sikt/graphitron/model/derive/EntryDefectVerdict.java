@@ -114,7 +114,7 @@ public final class EntryDefectVerdict {
 
     /**
      * What an unresolved projection's message adds: the key columns it could have meant, the rows of
-     * {@code graphitron_entry_defect_key_column} under the defect, in key order.
+     * {@code graphitron_entry_defect_key_column} the defect was raised from, in key order.
      */
     public static String keyColumns(DSLContext dsl, String graphName, Row row) {
         var k = no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_KEY_COLUMN;

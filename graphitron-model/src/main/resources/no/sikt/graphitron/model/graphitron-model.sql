@@ -10014,21 +10014,24 @@ CREATE TABLE graphitron_entry_defect_key_column (
   position           INT       NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, code, stage, landing_coordinate, bound,
                position),
-  -- The defect it details, so a pruned defect takes its key columns with it.
-  FOREIGN KEY (graph_name, source_name, source_line, source_column, code, stage)
-    REFERENCES graphitron_entry_defect (graph_name, source_name, source_line, source_column, code, stage)
+  -- The argMapping string it is about, so a string the reading no longer writes takes its rows with
+  -- it. The defect is raised from these rows, so it names none of them.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_value_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
   -- The key column it names, of the node binding at the landing.
   FOREIGN KEY (graph_name, landing_coordinate, bound, position)
-    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE
+    REFERENCES graphitron_occurrence_node_id (graph_name, coordinate, bound, position) ON DELETE CASCADE,
+  -- The code the stage names key columns under, which its defect rule raises at the string.
+  CHECK (stage = 'occurrence-bindings' AND code = 'ARGMAPPING_KEY_COLUMN_UNRESOLVED')
 );
-COMMENT ON TABLE graphitron_entry_defect_key_column IS 'One key column an unresolved projection could have meant, under its defect: one row per defect, landing, node binding and key position. For example filmId: pick.filmActor onto a FilmActor id names nothing past it, and its ARGMAPPING_KEY_COLUMN_UNRESOLVED defect has a row for each of the two key columns, actor_id and film_id.';
-COMMENT ON COLUMN graphitron_entry_defect_key_column.graph_name IS 'the owning graph''s partition, carried from the defect';
-COMMENT ON COLUMN graphitron_entry_defect_key_column.source_name IS 'the defect''s file';
-COMMENT ON COLUMN graphitron_entry_defect_key_column.source_line IS 'the defect''s line, 1-based';
-COMMENT ON COLUMN graphitron_entry_defect_key_column.source_column IS 'the defect''s column, 1-based';
-COMMENT ON COLUMN graphitron_entry_defect_key_column.code IS 'the defect''s code, ARGMAPPING_KEY_COLUMN_UNRESOLVED; with the four columns before it, the defect''s key';
-COMMENT ON COLUMN graphitron_entry_defect_key_column.stage IS 'the stage that raised the defect it details, which stages this row and prunes its own; with the defect''s other key columns, the defect. The column identifying the subtype, as on graphitron_entry_defect';
+COMMENT ON TABLE graphitron_entry_defect_key_column IS 'One key column an unresolved projection could have meant: one row per defect, landing, node binding and key position, the defect raised from these rows. For example filmId: pick.filmActor onto a FilmActor id names nothing past it, and draws a row for each of the two key columns, actor_id and film_id, from which its ARGMAPPING_KEY_COLUMN_UNRESOLVED defect is raised.';
+COMMENT ON COLUMN graphitron_entry_defect_key_column.graph_name IS 'the owning graph''s partition, carried from the argMapping string';
+COMMENT ON COLUMN graphitron_entry_defect_key_column.source_name IS 'the file of the argMapping string, the first of the four columns that are its key in graphql_ast_value_entry';
+COMMENT ON COLUMN graphitron_entry_defect_key_column.source_line IS 'the string''s line, 1-based';
+COMMENT ON COLUMN graphitron_entry_defect_key_column.source_column IS 'the string''s column, 1-based, completing its key and, with the two above, the position of the defect raised from this row';
+COMMENT ON COLUMN graphitron_entry_defect_key_column.code IS 'the defect''s code, ARGMAPPING_KEY_COLUMN_UNRESOLVED; with the four columns before it and the stage, the defect''s key';
+COMMENT ON COLUMN graphitron_entry_defect_key_column.stage IS 'the stage that names the key column, which stages this row and prunes its own and raises the defect from it; with the position and the code, that defect''s key. The column identifying the subtype, as on graphitron_entry_defect';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.landing_coordinate IS 'the node id occurrence the projecting path lands on';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.bound IS 'the node binding at the landing whose key the column is of';
 COMMENT ON COLUMN graphitron_entry_defect_key_column.position IS 'the key column''s position in that binding''s key, completing the key';
@@ -17801,9 +17804,9 @@ INSERT INTO meta_relation VALUES
    'For example a union of Film and Actor whose @nodeId lands on a parameter taking FilmRecord draws an Actor row reading NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER, and the NODE_ID_SLOT_NOT_SUPERTYPE_OF_MEMBER defect at the @nodeId is raised from it.',
    'One defect per directive, its members a relation of their own: a verdict about each member of a container is one defect at the @nodeId the author edits, and the members it names are a set. Keyed by the defect''s key and the member. The stage writes these rows first and raises the defect from them, so the defect and its members are one statement of the rule rather than two kept equal; the foreign key is to the directive application the rows are about, so an application the reading no longer writes takes them with it, and the stage prunes its own.'),
   ('graphitron_entry_defect_key_column', 'entry-defect-key-column', 'graphitron',
-   'One key column an unresolved projection could have meant, under its defect: one row per defect, landing, node binding and key position.',
-   'For example filmId: pick.filmActor onto a FilmActor id names nothing past it, and its ARGMAPPING_KEY_COLUMN_UNRESOLVED defect has a row for each of the two key columns, actor_id and film_id.',
-   'One defect per written argMapping string, the key columns it could have meant a relation beneath it rather than a detail string, keyed to the node binding at the landing so a reader names them without parsing. With a foreign key to the defect, so a pruned defect takes the rows with it.'),
+   'One key column an unresolved projection could have meant: one row per defect, landing, node binding and key position, the defect raised from these rows.',
+   'For example filmId: pick.filmActor onto a FilmActor id names nothing past it, and draws a row for each of the two key columns, actor_id and film_id, from which its ARGMAPPING_KEY_COLUMN_UNRESOLVED defect is raised.',
+   'One defect per written argMapping string, the key columns it could have meant a relation of their own rather than a detail string, keyed to the node binding at the landing so a reader names them without parsing. The stage writes these rows first and raises the defect from them, so the defect and its key columns are one statement of the rule rather than two kept equal; the foreign key is to the argMapping string the rows are about, so a string the reading no longer writes takes them with it, and the stage prunes its own.'),
   ('graphitron_occurrence_list_element_defect', 'occurrence-list-element-defect', 'graphitron',
    'A list of input objects a filter compares as rows that cannot be compared so, at one occurrence: one row per occurrence and rule it breaks there, an element field that cannot be one cell of its row or a @condition taking a value read per element.',
    'For example Query.filmsByCells(cells.filmId:), a node id read per element of cells, draws a LIST_ELEMENT_NODE_ID row.',
