@@ -29,13 +29,11 @@ SELECT o.graph_name,
    AND w.slot_name = CASE WHEN pr.member_names = 'GRAPHQL' THEN o.name ELSE f.bound_name END
   -- The table whose generated record the member takes, itself or as its element, among the graph's
   -- catalog sources.
-  LEFT JOIN (SELECT gs.graph_name, st.record_class_fqn, MIN(st.source_name) AS source_name,
-                    MIN(st.table_schema) AS table_schema, MIN(st.table_name) AS table_name
-               FROM store_graph_source gs
-               JOIN sql_table st ON st.source_name = gs.source_name
-              WHERE gs.graph_name = ?1 AND st.record_class_fqn <> 'org.jooq.Record'
-              GROUP BY gs.graph_name, st.record_class_fqn) rc
-    ON rc.graph_name = o.graph_name AND rc.record_class_fqn = COALESCE(w.element_class, w.erased_class)
+  LEFT JOIN sql_table rc
+    ON rc.record_class_fqn = COALESCE(w.element_class, w.erased_class)
+   AND rc.record_class_fqn <> 'org.jooq.Record'
+   AND EXISTS (SELECT 1 FROM store_graph_source gs
+                WHERE gs.graph_name = o.graph_name AND gs.source_name = rc.source_name)
 -- The input fields of the depth ?2 under a class only a condition or expression call builds.
  WHERE o.graph_name = ?1 AND o.depth = ?2 AND pr.stated_by = 'CONDITION'
    AND o.kind = 'INPUT_FIELD' AND pr.record_table IS NULL
