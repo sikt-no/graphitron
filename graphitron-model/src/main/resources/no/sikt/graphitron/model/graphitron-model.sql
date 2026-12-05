@@ -717,6 +717,8 @@ CREATE TABLE graphql_ast_type_declaration_entry (
     ON DELETE CASCADE,
   CHECK (kind IN ('OBJECT', 'INTERFACE', 'UNION', 'ENUM', 'INPUT_OBJECT', 'SCALAR'))
 );
+CREATE INDEX graphql_ast_type_declaration_entry_graph_name_ix ON graphql_ast_type_declaration_entry (graph_name, name);
+COMMENT ON INDEX graphql_ast_type_declaration_entry_graph_name_ix IS 'Serves the path claims'' defect rule, which finds one graph''s declarations of a type by its name: led by the graph, so a lookup by name reads that graph''s declarations of the name rather than every declaration of every graph.';
 COMMENT ON TABLE graphql_ast_type_declaration_entry IS 'A type declaration as one document wrote it: this position in this file declares or extends a named type of this kind and this name. For example type Film { title: String } is one row saying OBJECT, and extend type Film { rating: Rating } is another saying OBJECT and an extension.';
 COMMENT ON COLUMN graphql_ast_type_declaration_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphql_ast_type_declaration_entry.source_name IS 'the file this node was written in. No foreign key here, deliberately: source_ref beside it carries the reference. A node is in the file it was written in by definition, so the attribution holds whether or not the registry still vouches for the reading';
@@ -6897,11 +6899,6 @@ CREATE TABLE graphitron_call_parameter_table (
   PRIMARY KEY (graph_name, source_name, class_name, method_name, descriptor, position,
                table_source_name, table_schema, table_name, fit),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
-  -- A derivation goes with what it was derived from: a reread method or a recrawled table takes the
-  -- row with it, and the next reading writes it again.
-  FOREIGN KEY (source_name, class_name, method_name, descriptor, position)
-    REFERENCES code_method_parameter (source_name, class_name, method_name, descriptor, position)
-    ON DELETE CASCADE,
   CHECK (fit IN ('CLASS', 'JOOQ_TYPE', 'RECORD')),
   CHECK (delivery IS NULL OR delivery IN ('DIRECT', 'WRAPPED', 'MANY'))
 );
@@ -6922,8 +6919,16 @@ CREATE INDEX graphitron_call_parameter_table_method_ix
 COMMENT ON INDEX graphitron_call_parameter_table_method_ix IS 'A reader holding a method asks for its parameters'' fits, and the engine otherwise takes the foreign key index on the graph alone over the primary key, reading every fit of the graph: the service arm of the occurrence-depth-defects stage''s keys and lift rule asks it of every service under a parent.';
 CREATE INDEX graphitron_call_parameter_table_graph_table_ix ON graphitron_call_parameter_table (table_source_name, table_schema, table_name, graph_name);
 COMMENT ON INDEX graphitron_call_parameter_table_graph_table_ix IS 'Serves the condition and expression candidates, which read a graph''s parameters that take a given table''s records.';
--- Declared after its index: H2 gives the key an index of exactly its own columns as well, and the
--- planner keeps the first of two indexes that cost the same, so declared first, this one serves a graph's read.
+CREATE INDEX graphitron_call_parameter_table_graph_parameter_ix
+  ON graphitron_call_parameter_table (source_name, class_name, method_name, descriptor, position, graph_name);
+COMMENT ON INDEX graphitron_call_parameter_table_graph_parameter_ix IS 'Serves the producer lift candidates, which read a graph''s fits of one parameter of a service: with the graph, so no plan reaches the rows through the parameter alone and reads every graph''s.';
+-- Both keys are declared after their indexes: H2 gives a key an index of exactly its own columns as
+-- well, and the planner keeps the first of two indexes that cost the same, so declared first, the
+-- one carrying the graph serves a graph's read. A derivation goes with what it was derived from: a
+-- reread method or a recrawled table takes the row with it, and the next reading writes it again.
+ALTER TABLE graphitron_call_parameter_table ADD FOREIGN KEY (source_name, class_name, method_name, descriptor, position)
+  REFERENCES code_method_parameter (source_name, class_name, method_name, descriptor, position)
+  ON DELETE CASCADE;
 ALTER TABLE graphitron_call_parameter_table ADD FOREIGN KEY (table_source_name, table_schema, table_name)
   REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE;
 
@@ -7354,9 +7359,12 @@ CREATE TABLE graphitron_field_position (
   -- A type fills a position once.
   UNIQUE (graph_name, type_name, position),
   FOREIGN KEY (graph_name, type_name, field_name)
-    REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE,
-  FOREIGN KEY (position) REFERENCES graphitron_connection_position (position)
+    REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE
 );
+CREATE INDEX graphitron_field_position_graph_position_ix ON graphitron_field_position (graph_name, position);
+COMMENT ON INDEX graphitron_field_position_graph_position_ix IS 'Serves the macro expansion''s defect rule, which reads one graph''s fields filling one position: led by the graph, so no plan reaches the rows through the position alone and reads every graph''s.';
+-- Declared after its index, for the reason graphitron_call_parameter_table gives.
+ALTER TABLE graphitron_field_position ADD FOREIGN KEY (position) REFERENCES graphitron_connection_position (position);
 COMMENT ON TABLE graphitron_field_position IS 'A field that fills a position of the connection shape: one row per field. For example FilmsConnection.totalCount fills TOTAL_COUNT, and PageInfo.endCursor fills END_CURSOR however many connections share PageInfo; a field filling no position has no row.';
 COMMENT ON COLUMN graphitron_field_position.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_field_position.type_name IS 'the connection, edge or page info type declaring the field';
@@ -7380,6 +7388,9 @@ CREATE TABLE graphitron_defect (
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (code) REFERENCES graphitron_defect_type (code)
 );
+-- Declared ahead of the key to the stage roster, below, for the reason graphitron_call_parameter_table gives.
+CREATE INDEX graphitron_defect_graph_stage_ix ON graphitron_defect (graph_name, stage);
+COMMENT ON INDEX graphitron_defect_graph_stage_ix IS 'Serves a stage''s prune, which deletes one graph''s defects of the stage: led by the graph, so on any statistics, a table with no rows yet among them, no plan reaches the rows through the stage alone and reads every graph''s.';
 COMMENT ON TABLE graphitron_defect IS 'One defect a graph has, at the place its subtype names, under the rule and the stage that raised it. For example an @orderBy on a @routine mutation field draws one row whose place is the @orderBy''s file, line and column, under READ_SURFACE_ON_WRITE, with the graphitron_entry_defect row that renders that place under it.';
 COMMENT ON COLUMN graphitron_defect.graph_name IS 'the owning graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN graphitron_defect.place IS 'where the defect is, as its subtype renders it from its own key: a written position as file, line and column for graphitron_entry_defect, a workspace module''s coordinate for graphitron_module_defect. A rendering and never parsed back, the subtype holding the columns it is spelled from';
@@ -7413,6 +7424,9 @@ CREATE TABLE graphitron_entry_defect (
 );
 CREATE INDEX graphitron_entry_defect_graph_code_ix ON graphitron_entry_defect (graph_name, code);
 COMMENT ON INDEX graphitron_entry_defect_graph_code_ix IS 'Serves the defect detail writers and the key-column rule, which read one graph''s defects of a code.';
+-- Declared ahead of the key to the stage roster, below, for the reason graphitron_call_parameter_table gives.
+CREATE INDEX graphitron_entry_defect_graph_stage_ix ON graphitron_entry_defect (graph_name, stage);
+COMMENT ON INDEX graphitron_entry_defect_graph_stage_ix IS 'Serves a stage''s prune, which deletes one graph''s defects of the stage: led by the graph, so on any statistics, a table with no rows yet among them, no plan reaches the rows through the stage alone and reads every graph''s.';
 
 COMMENT ON TABLE graphitron_entry_defect IS 'A defect a schema has at the written position an author edits to fix it, under the code naming the rule and the stage raising it: the subtype of graphitron_defect at a written position, which a gatherer extends with detail relations where a defect has more to say than its code and detail. For example an @orderBy on a @routine mutation field draws one row at the @orderBy''s line, reading READ_SURFACE_ON_WRITE; a detail relation such as graphitron_entry_defect_claim is keyed by this key, with a foreign key to it ON DELETE CASCADE, so a pruned defect takes its details with it.';
 COMMENT ON COLUMN graphitron_entry_defect.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
@@ -10052,14 +10066,18 @@ CREATE TABLE graphitron_occurrence_column (
   PRIMARY KEY (graph_name, coordinate, bound),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
-  -- A derivation goes with what it was derived from: a recrawled catalog takes the binding with
-  -- its column, and the next reading writes it again.
-  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
-    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
   CHECK (kind = 'COLUMN'),
   CHECK (bound = table_schema || '.' || table_name),
   CHECK (matched_by IN ('SQL_NAME', 'JOOQ_NAME'))
 );
+CREATE INDEX graphitron_occurrence_column_graph_column_ix
+  ON graphitron_occurrence_column (table_source_name, table_schema, table_name, column_name, graph_name);
+COMMENT ON INDEX graphitron_occurrence_column_graph_column_ix IS 'Serves the member fill defect rule, which asks which of one graph''s occurrences read a given column: with the graph, so no plan reaches the rows through the column alone and reads every graph''s.';
+-- Declared after its index, for the reason graphitron_call_parameter_table gives. A derivation goes
+-- with what it was derived from: a recrawled catalog takes the binding with its column, and the next
+-- reading writes it again.
+ALTER TABLE graphitron_occurrence_column ADD FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+  REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE;
 COMMENT ON TABLE graphitron_occurrence_column IS 'The column a scalar occurrence reads or binds where its path lands: one row per occurrence and landing table. For example Film.title reads title at public.film, Film.details.lastUpdate reads last_update at public.film, and Query.films(title:) binds title at public.film.';
 COMMENT ON COLUMN graphitron_occurrence_column.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_column.coordinate IS 'the scalar occurrence, at its nested coordinate';
@@ -12706,10 +12724,14 @@ CREATE TABLE graphitron_order_sort_key_column (
   FOREIGN KEY (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
     REFERENCES graphitron_order_sort_key (graph_name, order_kind, choice, read_source_name, read_schema, read_table, position, kind)
     ON DELETE CASCADE,
-  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
-    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE,
   CHECK (kind IN ('COLUMN', 'PATH'))
 );
+CREATE INDEX graphitron_order_sort_key_column_graph_column_ix
+  ON graphitron_order_sort_key_column (table_source_name, table_schema, table_name, column_name, graph_name);
+COMMENT ON INDEX graphitron_order_sort_key_column_graph_column_ix IS 'Serves the order completion rule, which asks whether one graph''s order already sorts by a given column: with the graph, so no plan reaches the rows through the column alone and reads every graph''s.';
+-- Declared after its index, for the reason graphitron_call_parameter_table gives.
+ALTER TABLE graphitron_order_sort_key_column ADD FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
+  REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE;
 COMMENT ON TABLE graphitron_order_sort_key_column IS 'The column a sort key reads: one row per COLUMN key, a column of the list''s own table, and per PATH key whose path resolves, the column where it lands. For example Query.films ordered by its default reads film_id of public.film at position 0.';
 COMMENT ON COLUMN graphitron_order_sort_key_column.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_order_sort_key_column.order_kind IS 'WRITTEN or PRIMARY_KEY, as graphitron_order keys the order';

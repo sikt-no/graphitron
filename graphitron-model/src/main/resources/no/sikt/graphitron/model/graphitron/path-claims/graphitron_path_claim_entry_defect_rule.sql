@@ -117,4 +117,4 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, x.code, CAST
        x (graph_name, coordinate, code)
   JOIN graphql_ast_type_declaration_entry d
     ON d.graph_name = x.graph_name AND d.name = x.coordinate AND NOT d.is_extension
- WHERE x.graph_name = ?1
+ WHERE x.graph_name = ?1 AND d.graph_name = ?1
