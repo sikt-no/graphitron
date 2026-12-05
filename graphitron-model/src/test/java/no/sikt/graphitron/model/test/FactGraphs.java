@@ -46,8 +46,6 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH_WRITE_STAGE;
-import static org.jooq.impl.DSL.lower;
 
 /**
  * The fact documents' graphs, each captured once per test run and read by every class that names
@@ -657,22 +655,12 @@ public final class FactGraphs implements AutoCloseable {
         }
     }
 
-    /** Every stage write any step of the documents captured so far made. */
-    Set<StageWrite> stageWrites() {
-        var all = new LinkedHashSet<StageWrite>();
-        shards.values().forEach(shard -> all.addAll(shard.stageWrites()));
-        return all;
-    }
-
     /** What running each scenario captured so far found, by its path. */
     Map<String, Verification> verifications() {
         var all = new java.util.TreeMap<String, Verification>();
         shards.values().forEach(shard -> all.putAll(shard.verifications()));
         return all;
     }
-
-    /** A relation one stage wrote, its name in lower case as meta_stage_write spells it. */
-    public record StageWrite(String stage, String relation) {}
 
     /**
      * One store and the graphs captured into it, every write under its fair lock. A read of a graph
@@ -695,7 +683,6 @@ public final class FactGraphs implements AutoCloseable {
         private final Map<String, Verification> verifications =
             Collections.synchronizedMap(new LinkedHashMap<>());
         private final Map<String, Integer> captures = Collections.synchronizedMap(new LinkedHashMap<>());
-        private final Set<StageWrite> stageWrites = Collections.synchronizedSet(new LinkedHashSet<>());
 
         /**
          * Each statement text this store's document captures ran, with the binds it first ran with,
@@ -770,13 +757,6 @@ public final class FactGraphs implements AutoCloseable {
                             FactDocuments.classpath(path, keyedClasspath, stated, classpath),
                             FactDocuments.StatedConfiguration.of(texts),
                             FactDocuments.StatedConfiguration.fileAnnotations(texts), at, !first);
-                        // The graph keeps its latest capture's stage writes alone, so each step's are
-                        // gathered as it finishes.
-                        var w = STORE_GRAPH_WRITE_STAGE;
-                        store.dsl().selectDistinct(w.STAGE_NAME, lower(w.TABLE_NAME)).from(w)
-                            .where(w.GRAPH_NAME.eq(path))
-                            .fetch(row -> new StageWrite(row.value1(), row.value2()))
-                            .forEach(stageWrites::add);
                     },
                     // A claim's own statements are the check's rather than the capture's, so they
                     // go unrecorded.
@@ -895,12 +875,6 @@ public final class FactGraphs implements AutoCloseable {
 
         int captures(String path) {
             return captures.getOrDefault(path, 0);
-        }
-
-        Set<StageWrite> stageWrites() {
-            synchronized (stageWrites) {
-                return new LinkedHashSet<>(stageWrites);
-            }
         }
 
         Set<String> graphs() {
@@ -1058,15 +1032,6 @@ public final class FactGraphs implements AutoCloseable {
         /** Every plain document's path, in folder then name order. */
         public Set<String> paths() {
             return population().paths();
-        }
-
-        /**
-         * Every relation a stage wrote, by stage, in any step of the documents captured so far: a
-         * graph keeps its latest capture's timings alone, so a stepped scenario's earlier steps are
-         * gathered here as they finish.
-         */
-        public Set<StageWrite> stageWrites() {
-            return population().stageWrites();
         }
 
         /** What running each scenario captured so far found, by its path. */

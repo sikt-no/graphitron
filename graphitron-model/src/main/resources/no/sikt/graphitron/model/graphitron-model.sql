@@ -13771,7 +13771,7 @@ INSERT INTO meta_stated_relation VALUES
   ('meta_stage_write',
    'One relation a stage writes rows into: an insert, a merge, an update or a delete the stage issues, a sweep of its own relations included.',
    'For example occurrence-depths writes graphitron_path_need.',
-   'What lets a gate order a gatherer''s stages without reading their code: a stage whose rule reads a relation a later stage writes reads the previous reading''s rows, and these rows with meta_stage''s positions say which relations are later. Stated rather than observed because it is a property of the generator''s code, and held to the code by a gate that reads store_graph_write_stage over every fact document''s captures and refuses a write no row here declares; a write no document exercises is not caught.'),
+   'What lets a gate order a gatherer''s stages without reading their code: a stage whose rule reads a relation a later stage writes reads the previous reading''s rows, and these rows with meta_stage''s positions say which relations are later. Stated rather than observed because it is a property of the generator''s code, and held to the code by the store itself: store_graph_write_stage references these rows, so a capture whose stage writes a relation no row here declares fails as it records the write, wherever that capture runs.'),
   ('meta_stage',
    'One stage of a gatherer''s anchor phase, with the gatherer that runs it, its place in that gatherer''s order and its class.',
    'For example occurrence-depths is the graphitron gatherer''s stage whose class is OccurrenceDepths, and owns the route defects its walk writes.',
@@ -14559,7 +14559,7 @@ CREATE TABLE meta_stage_write (
 );
 COMMENT ON TABLE meta_stage_write IS 'One relation a stage writes rows into: an insert, a merge, an update or a delete the stage issues, a sweep of its own relations included. For example occurrence-depths writes graphitron_path_need.';
 COMMENT ON COLUMN meta_stage_write.stage_name IS 'the writing stage, a meta_stage key';
-COMMENT ON COLUMN meta_stage_write.relation_name IS 'the base table written, lower case as declared; a gate in this module reads the stage writes the fact documents'' captures recorded and refuses one its stage does not declare here';
+COMMENT ON COLUMN meta_stage_write.relation_name IS 'the base table written, lower case as declared; store_graph_write_stage references the row, so a capture recording a write its stage does not declare here fails';
 
 CREATE TABLE meta_stage_dependency (
   stage_name          VARCHAR NOT NULL,
@@ -15433,6 +15433,7 @@ CREATE TABLE store_graph_write_stage (
   gatherer_name VARCHAR   NOT NULL,
   table_name    VARCHAR   NOT NULL,
   stage_name    VARCHAR   NOT NULL,
+  relation_name VARCHAR   GENERATED ALWAYS AS (LOWER(table_name)) NOT NULL,
   statements    INT       NOT NULL,
   rows_written  BIGINT    NOT NULL,
   time_spent_ms BIGINT    NOT NULL,
@@ -15440,7 +15441,8 @@ CREATE TABLE store_graph_write_stage (
   PRIMARY KEY (graph_name, gatherer_name, table_name, stage_name),
   FOREIGN KEY (graph_name, gatherer_name, table_name)
     REFERENCES store_graph_write (graph_name, gatherer_name, table_name) ON DELETE CASCADE,
-  FOREIGN KEY (stage_name) REFERENCES meta_stage (stage_name) ON DELETE CASCADE,
+  FOREIGN KEY (stage_name, relation_name)
+    REFERENCES meta_stage_write (stage_name, relation_name) ON DELETE CASCADE,
   CHECK (statements > 0),
   CHECK (rows_written >= 0),
   CHECK (time_spent_ms >= 0),
@@ -15452,6 +15454,7 @@ COMMENT ON COLUMN store_graph_write_stage.captured_at IS 'when the capture began
 COMMENT ON COLUMN store_graph_write_stage.gatherer_name IS 'the gatherer whose anchor phase ran the stage; with the graph and the table, the store_graph_write row this details';
 COMMENT ON COLUMN store_graph_write_stage.table_name IS 'the table written, as the statement names it, in upper case';
 COMMENT ON COLUMN store_graph_write_stage.stage_name IS 'the stage running when the table was written, a meta_stage key';
+COMMENT ON COLUMN store_graph_write_stage.relation_name IS 'the table written in lower case, as meta_stage_write spells it; with the stage, the meta_stage_write row declaring the write, so a capture whose stage writes a relation it does not declare fails as it records the write';
 COMMENT ON COLUMN store_graph_write_stage.statements IS 'how many insert, merge, update and delete statements the stage wrote it with, a batch counting once';
 COMMENT ON COLUMN store_graph_write_stage.rows_written IS 'the rows those statements reported changing';
 COMMENT ON COLUMN store_graph_write_stage.time_spent_ms IS 'the milliseconds those statements took to execute between them';
@@ -17483,7 +17486,7 @@ INSERT INTO meta_relation VALUES
   ('store_graph_write_stage', 'stage-table-write', 'capture',
    'One table one stage of a gatherer''s anchor phase wrote in the latest finished capture of a graph, and how long that stage spent on it.',
    'For example graphitron_path_need written by the occurrence-depths stage of the graphitron gatherer, once per depth.',
-   'store_graph_write says which table a capture''s time went to and which gatherer wrote it, and a gatherer''s anchor phase is a sequence of stages, so this says which stage. Written by WriteTimes beside the row it details, from the stage AnchorStage names while it runs, and only for writes inside a stage. Two readers: the gate holding each stage to the relations meta_stage_write declares for it, which gathers every fact document''s captures as the test population takes them, and whoever prices a stage, the per-stage time being what a split of one stage''s work is measured by. No sweep: it goes with its store_graph_write row.'),
+   'store_graph_write says which table a capture''s time went to and which gatherer wrote it, and a gatherer''s anchor phase is a sequence of stages, so this says which stage. Written by WriteTimes beside the row it details, from the stage AnchorStage names while it runs, and only for writes inside a stage. Its reference to meta_stage_write holds each stage to the relations declared for it, a write no row declares failing the capture that records it. Read by whoever prices a stage, the per-stage time being what a split of one stage''s work is measured by. No sweep: it goes with its store_graph_write row.'),
   ('store_graph_read', 'gatherer-relation-read', 'capture',
    'How long the latest finished capture of a graph spent reading one relation: one row per relation each gatherer spent a millisecond or more preparing and reading in it.',
    'For example a rule view read by a stage that fetches it into Java and inserts the rows, the view evaluated in the read.',

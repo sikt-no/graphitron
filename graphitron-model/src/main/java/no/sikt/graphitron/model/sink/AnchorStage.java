@@ -28,7 +28,9 @@ public record AnchorStage(String name, Class<?> owner, Body body) {
 
     /**
      * Runs {@code stages} in order, each named to the writer's {@link WriteTimes} while it runs, so
-     * {@code store_graph_write_stage} says which stage wrote what.
+     * {@code store_graph_write_stage} says which stage wrote what. That relation references
+     * {@code meta_stage_write}, so a stage writing a relation it does not declare fails the capture
+     * when its writes are recorded.
      */
     public static void runAll(DSLContext dsl, String graph, LocalDateTime readAt, List<AnchorStage> stages) {
         try {

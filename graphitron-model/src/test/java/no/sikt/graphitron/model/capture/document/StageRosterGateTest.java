@@ -23,6 +23,9 @@ import static no.sikt.graphitron.model.Tables.META_STAGE_DEPENDENCY;
 import static no.sikt.graphitron.model.Tables.META_STAGE_WRITE;
 import static no.sikt.graphitron.model.Tables.META_STAGE_WRITE_KIND;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.name;
+import static org.jooq.impl.DSL.table;
 
 /**
  * A gatherer's anchor phase runs its stages in the order {@code meta_stage} states, each stage
@@ -30,8 +33,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * relation a later stage writes, which would read the previous reading's rows.
  *
  * <p>The order is data: {@link GraphitronAstCapture#STAGES} is the list the gatherer runs, held equal
- * to the roster here. The declared writes are held to what the stages write by
- * {@code StageWriteGateTest}, over every fact document's captures.
+ * to the roster here. The declared writes are held to what the stages write by the store itself:
+ * {@code store_graph_write_stage} references {@code meta_stage_write}, so a capture whose stage
+ * writes a relation no row declares for it fails as it records the write.
  *
  * <p>The rules checked are the owner stages' defect rule files, read from each stage's folder; a
  * stage whose rule is Java code states no read set this gate can see.
@@ -234,6 +238,29 @@ class StageRosterGateTest {
                 .as("reads no declaration allows: name the earlier stage in meta_stage_dependency, or the"
                     + " gatherer in meta_gatherer_dependency")
                 .isEmpty();
+        });
+    }
+
+    /**
+     * A declared write naming no base table could never be recorded, so it would declare nothing:
+     * a renamed or dropped relation leaves its row behind here.
+     */
+    @Test
+    @DisplayName("every declared write names a base table")
+    void everyDeclaredWriteIsATable() {
+        ThreadConfinedStore.run(dsl -> {
+            var tables = new TreeSet<String>(dsl.select(field(name("TABLE_NAME"), String.class))
+                .from(table(name("INFORMATION_SCHEMA", "TABLES")))
+                .where(field(name("TABLE_SCHEMA"), String.class).eq("PUBLIC"))
+                .and(field(name("TABLE_TYPE"), String.class).eq("BASE TABLE"))
+                .fetch(r -> r.value1().toLowerCase(Locale.ROOT)));
+            var missing = new TreeSet<String>();
+            dsl.selectFrom(META_STAGE_WRITE).fetch().forEach(r -> {
+                if (!tables.contains(r.getRelationName())) {
+                    missing.add(r.getStageName() + " writes " + r.getRelationName());
+                }
+            });
+            assertThat(missing).as("meta_stage_write rows naming no base table").isEmpty();
         });
     }
 

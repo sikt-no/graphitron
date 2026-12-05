@@ -172,9 +172,10 @@ threaded through several rules so a refused element draws no second defect is th
 `@nodeId` refused on an argument also draws the filter's `COLUMN_UNRESOLVED`, rather than six
 filter arms and their table companions each naming the claim kind they step around.
 `StageRosterGateTest` holds the order: the gatherer runs the stages its roster states, and no
-stage's defect rule reaches a relation a later stage writes. `StageWriteGateTest` holds the writes:
-every relation a stage wrote in any step of a fact document's scenario, as each step's
-`store_graph_write_stage` rows record it, is one `meta_stage_write` declares.
+stage's defect rule reaches a relation a later stage writes. The store holds the writes:
+`store_graph_write_stage` has a foreign key to `meta_stage_write`, so a capture whose stage writes
+a relation no row declares for it fails as it records the write, in any capture and not only a
+fact document's.
 
 == Detail and subtype relations
 
