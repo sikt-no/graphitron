@@ -11560,6 +11560,32 @@ COMMENT ON COLUMN graphitron_accept_vouched_for.position IS 'the vouched-for fie
 COMMENT ON COLUMN graphitron_accept_vouched_for.type_name IS 'the accepting type';
 COMMENT ON COLUMN graphitron_accept_vouched_for.field_name IS 'the field the vouched-for field names; unique per application, a field named twice being refused';
 
+CREATE TABLE graphitron_accept_shape (
+  graph_name    VARCHAR NOT NULL,
+  source_name   VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
+  field_name    VARCHAR NOT NULL,
+  type_name     VARCHAR NOT NULL,
+  binding_type  VARCHAR,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column, field_name),
+  -- The vouched-for field and the table binding of its type, so either going takes the row with it;
+  -- the stage's prune removes one a reading no longer states.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column, field_name)
+    REFERENCES graphitron_accept_vouched_for (graph_name, source_name, source_line, source_column, field_name)
+    ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, type_name)
+    REFERENCES graphitron_tabletype (graph_name, type_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_accept_shape IS 'One field of the shape an @accept on a table-bound type vouches for, with the Java type of the column it reads at that type''s table: one row per such @accept and vouched-for field, the type NULL where the field reads no one column there. For example vouchesFor: "eierId" on a VgsResultat''s voucher, where eierId reads the column eier_id bound to java.lang.Long, gives the row (eierId, VgsResultat, java.lang.Long).';
+COMMENT ON COLUMN graphitron_accept_shape.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_accept_shape.source_name IS 'the @accept''s file';
+COMMENT ON COLUMN graphitron_accept_shape.source_line IS 'the @accept''s line';
+COMMENT ON COLUMN graphitron_accept_shape.source_column IS 'the @accept''s column';
+COMMENT ON COLUMN graphitron_accept_shape.field_name IS 'the field the vouched-for field names, by which two shapes are compared; completing the key';
+COMMENT ON COLUMN graphitron_accept_shape.type_name IS 'the accepting type, carried from the vouched-for field so the shape of the type every @accept is held to is found by its name';
+COMMENT ON COLUMN graphitron_accept_shape.binding_type IS 'the Java type jOOQ binds the column the field reads at its type''s table to, as sql_column.binding_type gives it; NULL where the field reads no one column there, which is refused on its own';
+
 CREATE TABLE graphitron_accept_reach (
   graph_name  VARCHAR   NOT NULL,
   accept_type VARCHAR   NOT NULL,
@@ -14865,6 +14891,7 @@ INSERT INTO meta_stage_write VALUES
   ('entity-key-alternatives', 'graphitron_entity_key'),
   ('entity-key-alternatives', 'graphitron_accept_key'),
   ('entity-key-alternatives', 'graphitron_accept_reach'),
+  ('entity-key-alternatives', 'graphitron_accept_shape'),
   ('nodes-served-by-id', 'graphitron_node_served_by_id'),
   ('outbox', 'graphitron_entry_defect'),
   ('outbox', 'graphitron_defect'),
@@ -15732,6 +15759,9 @@ INSERT INTO meta_grain VALUES
   ('accept-key',
    'one @accept and the authored key its vouchers decode to, in one graph',
    'graph_name, source_name, source_line, source_column', 'sdl'),
+  ('accept-shape',
+   'one vouched-for field of one @accept on a table-bound type, by the field''s name, in one graph',
+   'graph_name, source_name, source_line, source_column, field_name', 'sdl'),
   ('accept-reach',
    'one type one accepting type reaches through the fields and members below it, in one graph',
    'graph_name, accept_type, type_name', 'sdl'),
@@ -18320,6 +18350,10 @@ INSERT INTO meta_relation VALUES
    'One federation key applied to a table-bound object type, authored or minted, with whether this subgraph resolves the entity by it and whether it binds in full.',
    'For example @key(fields: "filmId languageName", resolvable: false) on a film type whose languageName reads language''s column through a @reference path draws a row neither resolvable nor binding in full.',
    'Two facts every reader of a type''s keys asks, stated once: whether this subgraph resolves the entity by the key, resolved from what the author wrote or what the minting rule states, and whether every field it selects binds at the type''s table. The KEY_FIELD_NOT_A_COLUMN refusal, the entity dispatch''s query and the accept key rule each spelled both before, the first two never asking about resolvability together. Every key rather than the keys that bind, since the refusal reads the resolved flag of exactly the keys that do not; a key that does not bind in full is no alternative of the dispatch, and a resolvable one is refused. Keyed by the key''s directive application and cascading from it and from the type''s table binding; written by the entity key stage after graphitron_key_field_binding, which it reads, staged whole per graph, so a key the corpus no longer has is pruned.'),
+  ('graphitron_accept_shape', 'accept-shape', 'graphitron',
+   'One field of the shape an @accept on a table-bound type vouches for, with the Java type of the column it reads at that type''s table: one row per such @accept and vouched-for field, the type NULL where the field reads no one column there.',
+   'For example vouchesFor: "eierId" on a VgsResultat''s voucher, where eierId reads the column eier_id bound to java.lang.Long, gives the row (eierId, VgsResultat, java.lang.Long).',
+   'The vouched-for defect rule asks it four times in one arm, an @accept''s fields against the first accepting type''s and back, and spelled it as a common table expression the rule files no longer hold. Written by entity-key-alternatives once the occurrence columns are, before the defects that read it. Keyed by the field''s name rather than its place in the field set, since two shapes are compared field by field by name.'),
   ('graphitron_accept_reach', 'accept-reach', 'graphitron',
    'A type an accepting type reaches through the fields and members below it, stopping at a connection: one row per accepting type and type reached, the accepting type itself among them.',
    'For example a VgsResultat carrying @accept whose field fag returns Fag, an interface with the member Programfag, reaches VgsResultat at depth 0, Fag at depth 1 and Programfag at depth 2; a field @asConnection expands, or one returning a connection type, hands nothing on.',

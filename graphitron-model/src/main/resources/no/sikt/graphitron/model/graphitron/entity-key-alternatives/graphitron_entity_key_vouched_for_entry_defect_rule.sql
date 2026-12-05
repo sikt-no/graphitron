@@ -1,21 +1,3 @@
-WITH
--- What each @accept vouches for, one row per vouched-for field: its name and the Java type of the
--- column it reads at its type's table, null where it reads none (refused on its own above).
-accept_shape (graph_name, source_name, source_line, source_column, type_name, field_name, binding_type) AS (
-  SELECT c.graph_name, c.source_name, c.source_line, c.source_column, c.type_name, c.field_name,
-         col.binding_type
-    FROM graphitron_accept_vouched_for c
-    JOIN graphitron_field f
-      ON f.graph_name = c.graph_name AND f.type_name = c.type_name AND f.field_name = c.field_name
-    JOIN graphitron_tabletype tt ON tt.graph_name = c.graph_name AND tt.type_name = c.type_name
-    LEFT JOIN graphitron_occurrence_column oc
-      ON oc.graph_name = f.graph_name AND oc.coordinate = f.coordinate
-     AND oc.bound = tt.table_schema || '.' || tt.table_name
-    LEFT JOIN sql_column col
-      ON col.source_name = oc.table_source_name AND col.table_schema = oc.table_schema
-     AND col.table_name = oc.table_name AND col.column_name = oc.column_name
- WHERE c.graph_name = ?1
-)
 -- An @accept's vouchers decode to an authored key this subgraph resolves the type by, and a type with
 -- none has nothing for the lookup part to fill. Reported at the @accept.
 -- A vouched-for field that does not read one column of the accepting type's own table, the test a key
@@ -49,16 +31,16 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACC
          WHERE v.graph_name = ?1
          GROUP BY v.graph_name) fa
     ON fa.graph_name = e.graph_name AND fa.type_name <> i.type_name
- WHERE e.graph_name = ?1 AND (EXISTS (SELECT 1 FROM accept_shape x
+ WHERE e.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_accept_shape x
                 WHERE x.graph_name = e.graph_name AND x.source_name = e.source_name
                   AND x.source_line = e.source_line AND x.source_column = e.source_column
-                  AND NOT EXISTS (SELECT 1 FROM accept_shape y
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_accept_shape y
                                    WHERE y.graph_name = fa.graph_name AND y.type_name = fa.type_name
                                      AND y.field_name = x.field_name
                                      AND y.binding_type IS NOT DISTINCT FROM x.binding_type))
-    OR EXISTS (SELECT 1 FROM accept_shape y
+    OR EXISTS (SELECT 1 FROM graphitron_accept_shape y
                 WHERE y.graph_name = fa.graph_name AND y.type_name = fa.type_name
-                  AND NOT EXISTS (SELECT 1 FROM accept_shape x
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_accept_shape x
                                    WHERE x.graph_name = e.graph_name AND x.source_name = e.source_name
                                      AND x.source_line = e.source_line AND x.source_column = e.source_column
                                      AND x.field_name = y.field_name

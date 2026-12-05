@@ -9,6 +9,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_REACH;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_SHAPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_KEY_FIELD_BINDING;
 import static org.jooq.impl.DSL.noCondition;
@@ -25,6 +26,7 @@ import static org.jooq.impl.DSL.noCondition;
  * rule reads it, then its {@code graphitron_entity_key} rows from {@code graphitron_entity_key_rule},
  * which reads those bindings, and its {@code graphitron_accept_key} rows from
  * {@code graphitron_accept_key_rule}, which reads the entity keys, the same way, then
+ * {@code graphitron_accept_shape}, the column type each vouched-for field reads, the same way, and
  * {@code graphitron_accept_reach}, the types each accepting type reaches, a depth at a time, then writes its codes' rows through
  * {@link EntryDefects#derive} from {@code graphitron_entity_key_entry_defect_rule}, which reads the
  * bindings' absence, as its last statement, staged so the stage prunes its defects a reading no
@@ -53,6 +55,11 @@ public final class EntityKeyAlternatives {
             List.of(a.GRAPH_NAME, a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN, a.TYPE_NAME,
                 a.DIRECTIVE_NAME, a.ORDINAL), noCondition(),
             "graphitron", "entity-key-alternatives", "graphitron_accept_key_rule", graphName);
+        var s = GRAPHITRON_ACCEPT_SHAPE;
+        RuleText.stage(dsl, s, s.getPrimaryKey().getFields(),
+            List.of(s.GRAPH_NAME, s.SOURCE_NAME, s.SOURCE_LINE, s.SOURCE_COLUMN, s.FIELD_NAME, s.TYPE_NAME,
+                s.BINDING_TYPE), noCondition(),
+            "graphitron", "entity-key-alternatives", "graphitron_accept_shape_rule", graphName);
         reach(dsl, graphName);
         EntryDefects.derive(dsl, graphName, EntryDefects.ENTITY_KEYS, EntryDefects.ENTITY_KEY_ACCEPTS,
             EntryDefects.ENTITY_KEY_VOUCHED_FOR);
