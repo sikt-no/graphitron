@@ -1,33 +1,15 @@
--- The @routine that heads a chain: the last one written at a query- or mutation-root field, with the
--- root's operation. An application counts where it names a routine, which is where it has a
--- graphitron_ast_routine_entry.
-WITH head (graph_name, type_name, field_name, coordinate, source_name, source_line, source_column,
-           operation) AS (
-  SELECT r.graph_name, fe.type_name, fe.field_name, r.coordinate, r.source_name, r.source_line,
-         r.source_column, ro.operation
-    FROM graphql_directive_application r
-    JOIN graphitron_ast_routine_entry re
-      ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-     AND re.source_line = r.source_line AND re.source_column = r.source_column
-    JOIN graphql_field_element fe
-      ON fe.graph_name = r.graph_name AND fe.coordinate = r.coordinate
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
-     AND ro.operation IN ('QUERY', 'MUTATION')
-   WHERE r.graph_name = ?1 AND (r.directive_name = 'routine'
-     AND r.ordinal = (SELECT MAX(r2.ordinal) FROM graphql_directive_application r2
-                        JOIN graphitron_ast_routine_entry re2
-                          ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
-                         AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
-                       WHERE r2.graph_name = r.graph_name AND r2.coordinate = r.coordinate
-                         AND r2.directive_name = 'routine'))
-)
+-- The root-field and write defects the anchor stage decides from the transcription. The @routine
+-- heading a root field's chain is its graphitron_root_routine_head row, read at its application for
+-- where it was written.
 -- More than one routine on one root field: a write writes more than once, and a read calls a second
 -- routine on the first one's result. The row sits at the head, the individual applications being
 -- legal each on their own and the plurality being what has no emitter.
-SELECT h.graph_name, h.source_name, h.source_line, h.source_column,
+SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
        'MULTIPLE_ROUTINE_NODES' AS code, NULL AS detail, 'anchor' AS stage
-  FROM head h
+  FROM graphitron_root_routine_head h
+  JOIN graphql_directive_application d
+    ON d.graph_name = h.graph_name AND d.coordinate = h.coordinate
+   AND d.directive_name = h.directive_name AND d.ordinal = h.ordinal
  WHERE h.graph_name = ?1 AND (1 < (SELECT COUNT(*) FROM graphql_directive_application r2
                JOIN graphitron_ast_routine_entry re2
                  ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
@@ -42,9 +24,10 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
   FROM graphql_directive_application dc
   JOIN graphql_field_element ef
     ON ef.graph_name = dc.graph_name AND ef.coordinate = dc.coordinate
-  JOIN head h
+  JOIN graphitron_root_routine_head h
     ON h.graph_name = ef.graph_name AND h.type_name = ef.type_name AND h.field_name = ef.field_name
-   AND h.operation = 'MUTATION'
+  JOIN graphql_root_operation ro
+    ON ro.graph_name = h.graph_name AND ro.type_name = h.type_name AND ro.operation = 'MUTATION'
  WHERE dc.graph_name = ?1 AND (dc.directive_name = 'condition' AND dc.source_name IS NOT NULL)
 UNION ALL
 SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
@@ -52,9 +35,10 @@ SELECT dc.graph_name, dc.source_name, dc.source_line, dc.source_column,
   FROM graphql_directive_application dc
   JOIN graphql_argument_element ef
     ON ef.graph_name = dc.graph_name AND ef.coordinate = dc.coordinate
-  JOIN head h
+  JOIN graphitron_root_routine_head h
     ON h.graph_name = ef.graph_name AND h.type_name = ef.type_name AND h.field_name = ef.field_name
-   AND h.operation = 'MUTATION'
+  JOIN graphql_root_operation ro
+    ON ro.graph_name = h.graph_name AND ro.type_name = h.type_name AND ro.operation = 'MUTATION'
  WHERE dc.graph_name = ?1 AND (dc.directive_name = 'condition' AND dc.source_name IS NOT NULL)
 UNION ALL
 -- An @orderBy on an argument of a write, at the @orderBy: a routine write, headed by @routine, or a
@@ -68,9 +52,9 @@ SELECT ob.graph_name, ob.source_name, ob.source_line, ob.source_column,
   JOIN graphql_root_operation ro
     ON ro.graph_name = ae.graph_name AND ro.type_name = ae.type_name AND ro.operation = 'MUTATION'
  WHERE ob.graph_name = ?1 AND (ob.directive_name = 'orderBy' AND ob.ordinal = 0
-   AND (EXISTS (SELECT 1 FROM head h
+   AND (EXISTS (SELECT 1 FROM graphitron_root_routine_head h
                  WHERE h.graph_name = ae.graph_name AND h.type_name = ae.type_name
-                   AND h.field_name = ae.field_name AND h.operation = 'MUTATION')
+                   AND h.field_name = ae.field_name)
         OR EXISTS (SELECT 1 FROM graphql_directive_application mu
                      JOIN graphitron_ast_mutation_entry me
                        ON me.graph_name = mu.graph_name AND me.source_name = mu.source_name

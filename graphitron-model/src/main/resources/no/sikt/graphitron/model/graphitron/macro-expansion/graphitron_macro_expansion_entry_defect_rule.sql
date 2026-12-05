@@ -1,27 +1,5 @@
 -- The defects the macro-expansion stage raises, off the expanded schema it has just written: its
 -- fields, connections, connection carriers and arguments, beside the transcription.
--- The @routine that heads a chain: the last one written at a mutation-root field.
--- An application counts where it names a routine, which is where it has a graphitron_ast_routine_entry.
-WITH head (graph_name, type_name, field_name, coordinate, source_name, source_line, source_column) AS (
-  SELECT r.graph_name, fe.type_name, fe.field_name, r.coordinate, r.source_name, r.source_line,
-         r.source_column
-    FROM graphql_directive_application r
-    JOIN graphitron_ast_routine_entry re
-      ON re.graph_name = r.graph_name AND re.source_name = r.source_name
-     AND re.source_line = r.source_line AND re.source_column = r.source_column
-    JOIN graphql_field_element fe
-      ON fe.graph_name = r.graph_name AND fe.coordinate = r.coordinate
-    JOIN graphql_root_operation ro
-      ON ro.graph_name = fe.graph_name AND ro.type_name = fe.type_name
-     AND ro.operation = 'MUTATION'
-   WHERE r.graph_name = ?1 AND (r.directive_name = 'routine'
-     AND r.ordinal = (SELECT MAX(r2.ordinal) FROM graphql_directive_application r2
-                        JOIN graphitron_ast_routine_entry re2
-                          ON re2.graph_name = r2.graph_name AND re2.source_name = r2.source_name
-                         AND re2.source_line = r2.source_line AND re2.source_column = r2.source_column
-                       WHERE r2.graph_name = r.graph_name AND r2.coordinate = r.coordinate
-                         AND r2.directive_name = 'routine'))
-)
 -- A condition on the step out of a @routine write's result, at the element that writes it. The
 -- write's statement holds its locks and joins nothing onward, so what it returns is re-read by its
 -- key in a statement of its own, which the function's result is not part of for a condition to
@@ -48,12 +26,18 @@ SELECT ce.graph_name, ce.source_name, ce.source_line, ce.source_column,
    AND ce.source_line = first_step.element_line AND ce.source_column = first_step.element_column
  WHERE gf.graph_name = ?1
 UNION ALL
--- A paginated return on a write. Stated for every write and not only for the chain shape:
+-- A paginated return on a write, at the @routine heading a mutation-root field's chain, its
+-- graphitron_root_routine_head row. Stated for every write and not only for the chain shape:
 -- the wrapper and the write are both seat-independent facts, and this relation ranks nothing,
 -- so a coordinate the seat would have answered about its carrier says this as well.
-SELECT h.graph_name, h.source_name, h.source_line, h.source_column,
+SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
        'CONNECTION_RETURN' AS code, NULL AS detail, 'macro-expansion' AS stage
-  FROM head h
+  FROM graphitron_root_routine_head h
+  JOIN graphql_root_operation ro
+    ON ro.graph_name = h.graph_name AND ro.type_name = h.type_name AND ro.operation = 'MUTATION'
+  JOIN graphql_directive_application d
+    ON d.graph_name = h.graph_name AND d.coordinate = h.coordinate
+   AND d.directive_name = h.directive_name AND d.ordinal = h.ordinal
   JOIN graphitron_field cf
     ON cf.graph_name = h.graph_name AND cf.type_name = h.type_name
    AND cf.field_name = h.field_name

@@ -135,11 +135,13 @@ public final class GraphitronAstCapture {
      * stages that resolve against everything above and the catalog and classpath.
      */
     public static final List<AnchorStage> STAGES = Stream.concat(Stream.of(
-        // The anchors and the session handle the classpath resolves, then the defects the documents
-        // and the gatherers ahead of this one decide alone.
+        // The anchors, the session handle the classpath resolves and the @routine heading each root
+        // field's chain, then the defects the documents and the gatherers ahead of this one decide
+        // alone.
         new AnchorStage("anchor", GraphitronAnchor.class, (dsl, graph, readAt) -> {
             GraphitronAnchor.write(dsl, graph);
             GraphitronSessionHandles.write(dsl, graph);
+            GraphitronRootRoutineHeads.write(dsl, graph);
             EntryDefects.derive(dsl, graph, EntryDefects.ANCHOR, EntryDefects.ROOT_FIELDS, EntryDefects.DISCRIMINATORS);
         }),
         // The fields each @issue absorbs into its voucher, from the transcription alone, ahead of the

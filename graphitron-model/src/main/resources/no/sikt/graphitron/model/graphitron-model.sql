@@ -3201,6 +3201,34 @@ COMMENT ON COLUMN graphitron_deprecated.graph_name IS 'the owning graph''s parti
 COMMENT ON COLUMN graphitron_deprecated.coordinate IS 'the element that was deprecated, in the specification''s grammar. No foreign key into graphql_element, and the reason is a producer rather than the model: that relation still has two writers, and the older one predates the two directive coordinate kinds, so a row here naming a retired directive would resolve under one producer and dangle under the other. The key becomes a reference the day the second writer goes. One relation rather than three, which is what a coordinate buys: this was a relation per shape of key, a directive under its name, an argument of one under two names, an input field under a type and a field, each carrying the same reason under a differently spelled key. A reader asking whether something is deprecated asks once and does not sort out which of three relations to ask';
 COMMENT ON COLUMN graphitron_deprecated.reason IS 'the replacement hint, as the author wrote it. Empty where the marker carried none, which is a marker without advice rather than no marker: absence of a row is what says a thing is not deprecated. Which of the two markers said so is not recorded and not asked. GraphQL forces them apart, the native marker being illegal on a directive definition, so a retired directive says so with a token in its description instead; unifying the two is what this family is for';
 
+-- The @routine heading each query- or mutation-root field's chain, read by the anchor stage's root
+-- field refusals and by the macro-expansion stage's paginated-write refusal.
+CREATE TABLE graphitron_root_routine_head (
+  graph_name     VARCHAR NOT NULL,
+  type_name      VARCHAR NOT NULL,
+  field_name     VARCHAR NOT NULL,
+  coordinate     VARCHAR GENERATED ALWAYS AS (type_name || '.' || field_name) NOT NULL,
+  directive_name VARCHAR NOT NULL,
+  ordinal        INT     NOT NULL,
+  PRIMARY KEY (graph_name, type_name, field_name),
+  -- The root field the chain is on, so the head goes with it.
+  FOREIGN KEY (graph_name, type_name, field_name)
+    REFERENCES graphql_field_element (graph_name, type_name, field_name) ON DELETE CASCADE,
+  -- The application that heads it; the stage's prune removes a head a reading no longer finds, and
+  -- moves it to the last @routine written when one is added.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal)
+    REFERENCES graphql_directive_application (graph_name, coordinate, directive_name, ordinal)
+    ON DELETE CASCADE,
+  CHECK (directive_name = 'routine')
+);
+COMMENT ON TABLE graphitron_root_routine_head IS 'The @routine heading the chain of one query- or mutation-root field, the last one written there that names a routine: one row per such field. For example Mutation.rentFilms @routine(name: "rent_films") gives one row naming that application, and a root field carrying no @routine gives none.';
+COMMENT ON COLUMN graphitron_root_routine_head.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_root_routine_head.type_name IS 'the root operation type the field is on';
+COMMENT ON COLUMN graphitron_root_routine_head.field_name IS 'the root field; with the two before it, the key';
+COMMENT ON COLUMN graphitron_root_routine_head.coordinate IS 'Type.field, generated from the two columns above, so nothing writes it; the head application''s coordinate';
+COMMENT ON COLUMN graphitron_root_routine_head.directive_name IS 'always routine; carried so the row references the head application whole';
+COMMENT ON COLUMN graphitron_root_routine_head.ordinal IS 'the head application''s ordinal, the greatest among the field''s @routine applications that name a routine';
+
 -- @experimental_constructType has no relation, and unlike every other name in this section it
 -- is not a graphitron directive: its declaration in directives.graphqls is a bug (the census
 -- found no consumer anywhere; the declaration's only effect is that emission strips
@@ -14173,6 +14201,7 @@ INSERT INTO meta_stage_write VALUES
   ('anchor', 'graphitron_defect'),
   ('anchor', 'graphitron_session_handle'),
   ('anchor', 'graphitron_session_handle_member'),
+  ('anchor', 'graphitron_root_routine_head'),
   ('code-references', 'graphitron_code_reference'),
   ('code-references', 'graphitron_error_handler_source'),
   ('code-references', 'graphitron_entry_defect'),
@@ -14570,6 +14599,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('argmapping-landings', 'macro-expansion'),
   ('argmapping-landings', 'occurrences'),
   ('argmapping-pairs', 'anchor'),
+  ('macro-expansion', 'anchor'),
   ('argmapping-pairs', 'argmapping-sites'),
   ('argmapping-pairs', 'code-references'),
   ('binding-claims', 'code-references'),
@@ -17015,6 +17045,10 @@ INSERT INTO meta_relation VALUES
    'The class a graph''s session mount returns, as its build named it in <sessionState><handle>.',
    'For example a build naming com.example.Identity is one row reading that name, and a build whose mount returns nothing has none.',
    'Configuration rather than a reading: only the authored name lands here, and what the class offers is derived from the classpath corpus, so the members a $session binding may name are rows that cite the class files and not a value only the generator holds. A child of store_graph_session_supplied rather than a nullable column on it, after the unmount relation it replaces: row presence is the fact, and a handle without the switch is unwritable by the foreign key.'),
+  ('graphitron_root_routine_head', 'graph-field', 'graphitron',
+   'The @routine heading the chain of one query- or mutation-root field, the last one written there that names a routine: one row per such field.',
+   'For example Mutation.rentFilms @routine(name: "rent_films") gives one row naming that application, and a root field carrying no @routine gives none.',
+   'Stated once because two rules build on it, the anchor stage''s root field refusals and the macro-expansion stage''s paginated-write refusal, which each spelled it in a common table expression the rule files no longer hold, the second cut to mutations. A derived fact the readers build on is stored at the earliest stage holding its inputs, so the anchor stage writes it ahead of its own refusals: the directive applications, field anchors and root operations are the graphql gatherer''s, and the routine entries are this gatherer''s capture. Carries the head application''s key and nothing else; where it was written is read off the application, and which root operation the field is on off graphql_root_operation.'),
   ('graphitron_session_handle', 'session-handle', 'graphitron',
    'The class a graph names as its session handle, as its classpath resolves the name.',
    'For example a build naming com.example.Identity, which the consumer''s own output declares, is one row naming that class and that output, and a build naming a class its classpath lacks has none.',
