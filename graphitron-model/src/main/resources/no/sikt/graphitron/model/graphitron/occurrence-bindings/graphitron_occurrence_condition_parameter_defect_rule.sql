@@ -1,4 +1,4 @@
--- A @condition call's parameter nothing binds, where no pair names it. Written by
+-- A @condition call's parameter nothing binds, where nothing is written for it. Written by
 -- occurrence-bindings once the condition calls' fills are.
 -- A parameter of a @condition's call no fill reaches, where no pair names it, on the same terms:
 -- by type pairs only where nothing else could be meant, so a parameter it leaves is unfilled, or,
@@ -19,11 +19,10 @@ SELECT s.graph_name,
  WHERE s.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
                     WHERE c.graph_name = s.graph_name AND c.coordinate = s.coordinate
                       AND c.call = s.call AND c.position = p.position)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
-                    WHERE pr.graph_name = oc.graph_name AND pr.coordinate = oc.application_coordinate
-                      AND pr.directive_name = oc.application_directive AND pr.ordinal = oc.application_ordinal
-                      AND pr.owner = oc.application_owner
-                      AND pr.target_name = p.parameter_name AND pr.target_kind = 'NAME'))
+   AND NOT EXISTS (SELECT 1 FROM graphitron_call_written_parameter w
+                    WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
+                      AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
+                      AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name))
 UNION ALL
 -- A parameter whose declared type is a member of a parameterised class, Outer<A>.Inner, which the
 -- condition's local cannot be spelled as yet.

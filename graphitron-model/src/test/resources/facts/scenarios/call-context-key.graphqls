@@ -31,3 +31,12 @@ extend schema @assertContains(relation: "graphitron_occurrence_call_parameter", 
   coordinate,             position, fill,        context_key
   Query.greetingByViewer, 0,        CONTEXT_KEY, viewerId
   """)
+
+# What is written for each parameter by name, which every call kind's parameter rules read: a key
+# from contextArguments, and a $context pair, which is both a pair and a key.
+extend schema @expectEquals(relation: "graphitron_call_written_parameter", rows: """
+  coordinate,                directive_name, ordinal, owner,     parameter_name, bound_to,          context_key
+  Query.greetingByUser,      service,        0,       service,   userId,         ,                  userId
+  Query.customersSeenByUser, condition,      0,       condition, userId,         ,                  userId
+  Query.greetingByViewer,    service,        0,       service,   userId,         $context.viewerId, viewerId
+  """)

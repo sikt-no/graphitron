@@ -1,8 +1,8 @@
 -- Open parameter rule: the rows the occurrence-bindings stage writes into
 -- graphitron_occurrence_condition_open_parameter, once the condition calls have pinned their methods
 -- and before any fill. A declared parameter of the call by type may pair: named, taking no table, and
--- nothing written, named or keyed for it: no argMapping pair under its @condition names it, no
--- contextArguments key does, and no element the call sees has its name.
+-- nothing written or named for it: no graphitron_call_written_parameter row, a pair or a
+-- contextArguments key under its @condition, and no element the call sees of its name.
 SELECT m.graph_name, m.coordinate, m.call, p.position
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
@@ -11,16 +11,10 @@ SELECT m.graph_name, m.coordinate, m.call, p.position
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION' AND p.parameter_name IS NOT NULL
    AND NOT p.takes_table
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair w
+   AND NOT EXISTS (SELECT 1 FROM graphitron_call_written_parameter w
                     WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
                       AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
-                      AND w.owner = oc.application_owner
-                      AND w.target_kind = 'NAME' AND w.target_name = p.parameter_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_call_context_key k
-                    WHERE k.graph_name = oc.graph_name AND k.coordinate = oc.application_coordinate
-                      AND k.directive_name = oc.application_directive AND k.ordinal = oc.application_ordinal
-                      AND k.owner = oc.application_owner AND k.written_once
-                      AND k.parameter_name = p.parameter_name)
+                      AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_argument e
                      JOIN graphitron_occurrence eo
                        ON eo.graph_name = e.graph_name AND eo.coordinate = e.argument_coordinate

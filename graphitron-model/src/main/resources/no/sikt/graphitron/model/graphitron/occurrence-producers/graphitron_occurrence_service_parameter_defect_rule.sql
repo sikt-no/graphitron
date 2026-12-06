@@ -69,9 +69,9 @@ SELECT DISTINCT c.graph_name,
                     WHERE s.graph_name = c.graph_name AND s.coordinate = c.coordinate
                       AND s.call = 'producer' AND s.position = c.position)
 UNION ALL
--- A parameter of a service's call no fill reaches and no argument could fill by type, where no
--- pair names it: a pair that fills nothing is the pair's defect, already reported where it is
--- written. One whose class was compiled without -parameters has no name anything could have bound,
+-- A parameter of a service's call no fill reaches and no argument could fill by type, where nothing
+-- is written for it: a pair that fills nothing is the pair's defect, already reported where it is
+-- written, and a context key written once always fills. One whose class was compiled without -parameters has no name anything could have bound,
 -- so it is the build's to fix, not the binding's.
 SELECT s.graph_name,
        s.coordinate,
@@ -89,11 +89,10 @@ SELECT s.graph_name,
  WHERE s.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
                     WHERE c.graph_name = s.graph_name AND c.coordinate = s.coordinate
                       AND c.call = s.call AND c.position = p.position)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
-                    WHERE pr.graph_name = oc.graph_name AND pr.coordinate = oc.application_coordinate
-                      AND pr.directive_name = oc.application_directive AND pr.ordinal = oc.application_ordinal
-                      AND pr.owner = oc.application_owner
-                      AND pr.target_name = p.parameter_name AND pr.target_kind = 'NAME')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_call_written_parameter w
+                    WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
+                      AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
+                      AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_candidate c
                     WHERE c.graph_name = s.graph_name AND c.coordinate = s.coordinate
                       AND c.call = s.call AND c.method_source_name = s.method_source_name

@@ -6,7 +6,8 @@
 -- fills. Each arm reads the method each CONDITION call pinned, m, the call itself, oc, whose
 -- application's key finds what the author wrote, and the call's declared parameters, p; an
 -- argument's fill carries the table whose generated record the parameter takes,
--- graphitron_call_parameter_table's RECORD fit, and how the argument is coerced.
+-- graphitron_call_parameter_table's RECORD fit, and how the argument is coerced. What is written for
+-- a parameter, by name, is graphitron_call_written_parameter's, w.
 -- The arms of its union are bracketed as a balanced tree, about log2 n deep rather than one level
 -- an arm: H2 keeps a parsed copy of a union at every level of its nesting.
 (
@@ -37,10 +38,10 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
-  JOIN graphitron_argmapping_pair w
+  JOIN graphitron_call_written_parameter w
     ON w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
    AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
-   AND w.owner = oc.application_owner AND w.target_kind = 'NAME' AND w.target_name = p.parameter_name
+   AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
    AND (w.bound_to = '$session' OR w.bound_to LIKE '$session.%')
    AND NOT p.takes_table
@@ -89,11 +90,11 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
    AND rt.method_name = m.method_name AND rt.descriptor = m.method_descriptor AND rt.position = p.position
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
    AND NOT p.takes_table
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair w
+   AND NOT EXISTS (SELECT 1 FROM graphitron_call_written_parameter w
                     WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
                       AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
-                      AND w.owner = oc.application_owner
-                      AND w.target_kind = 'NAME' AND w.target_name = p.parameter_name)
+                      AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name
+                      AND w.bound_to IS NOT NULL)
 )
 )
 UNION ALL
@@ -108,18 +109,12 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
-  JOIN graphitron_call_context_key k
+  JOIN graphitron_call_written_parameter k
     ON k.graph_name = oc.graph_name AND k.coordinate = oc.application_coordinate
    AND k.directive_name = oc.application_directive AND k.ordinal = oc.application_ordinal
-   AND k.owner = oc.application_owner AND k.written_once
-   AND k.parameter_name = p.parameter_name
+   AND k.owner = oc.application_owner AND k.parameter_name = p.parameter_name
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
-   AND NOT p.takes_table
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair w
-                    WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
-                      AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
-                      AND w.owner = oc.application_owner
-                      AND w.target_kind = 'NAME' AND w.target_name = p.parameter_name)
+   AND NOT p.takes_table AND k.context_key IS NOT NULL AND k.bound_to IS NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_argument e
                      JOIN graphitron_occurrence eo
                        ON eo.graph_name = e.graph_name AND eo.coordinate = e.argument_coordinate

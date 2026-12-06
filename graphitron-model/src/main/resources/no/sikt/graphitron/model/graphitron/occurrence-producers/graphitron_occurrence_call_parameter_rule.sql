@@ -6,6 +6,7 @@
 -- fit, and how the argument is coerced.
 -- What an author writes for a parameter fills it where it is the one thing written for it: a
 -- parameter written twice is PARAMETER_FILLED_TWICE, stored before the fills, and filled by neither.
+-- What is written for a parameter, by name, is graphitron_call_written_parameter's, w.
 -- $session, or one member of it, named by a pair.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name,
        CASE WHEN w.bound_to = '$session' THEN 'SESSION' ELSE 'SESSION_MEMBER' END AS fill,
@@ -20,10 +21,10 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
-  JOIN graphitron_argmapping_pair w
+  JOIN graphitron_call_written_parameter w
     ON w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
    AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
-   AND w.owner = oc.application_owner AND w.target_kind = 'NAME' AND w.target_name = p.parameter_name
+   AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name
  WHERE m.graph_name = ?1 AND m.call_kind = 'SERVICE'
    AND (w.bound_to = '$session' OR w.bound_to LIKE '$session.%')
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_defect d
@@ -64,11 +65,11 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
-  JOIN graphitron_call_context_key k
+  JOIN graphitron_call_written_parameter k
     ON k.graph_name = oc.graph_name AND k.coordinate = oc.application_coordinate
    AND k.directive_name = oc.application_directive AND k.ordinal = oc.application_ordinal
-   AND k.owner = oc.application_owner AND k.parameter_name = p.parameter_name AND k.written_once
- WHERE m.graph_name = ?1 AND m.call_kind = 'SERVICE'
+   AND k.owner = oc.application_owner AND k.parameter_name = p.parameter_name
+ WHERE m.graph_name = ?1 AND m.call_kind = 'SERVICE' AND k.context_key IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_defect d
                     WHERE d.graph_name = m.graph_name AND d.coordinate = m.coordinate AND d.call = m.call
                       AND d.position = p.position AND d.code = 'PARAMETER_FILLED_TWICE')
@@ -110,16 +111,10 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
    AND rt.method_name = m.method_name AND rt.descriptor = m.method_descriptor AND rt.position = p.position
    AND p.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION') AND a.argument_coordinate IS NOT NULL
  WHERE m.graph_name = ?1 AND m.call_kind = 'SERVICE'
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
-                    WHERE pr.graph_name = oc.graph_name AND pr.coordinate = oc.application_coordinate
-                      AND pr.directive_name = oc.application_directive AND pr.ordinal = oc.application_ordinal
-                      AND pr.owner = oc.application_owner
-                      AND pr.target_name = p.parameter_name AND pr.target_kind = 'NAME')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_call_context_key k
-                    WHERE k.graph_name = oc.graph_name AND k.coordinate = oc.application_coordinate
-                      AND k.directive_name = oc.application_directive AND k.ordinal = oc.application_ordinal
-                      AND k.owner = oc.application_owner
-                      AND k.parameter_name = p.parameter_name AND k.written_once)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_call_written_parameter w
+                    WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
+                      AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
+                      AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name)
    AND (p.role IN ('DSL_CONTEXT', 'CONFIGURATION') OR a.argument_coordinate IS NOT NULL
         -- A child producer's call has a source, whose keys fill a collection: one delivering many, or
         -- a collection whose element is left unbounded or raw, which the capture delivers as the

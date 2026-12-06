@@ -298,6 +298,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_argmapping_landing_deferral", Arm.DERIVED);
         registrations.put("graphitron_call_context_key", Arm.DERIVED);
         registrations.put("graphitron_call_context_key_type", Arm.DERIVED);
+        registrations.put("graphitron_call_written_parameter", Arm.DERIVED);
         registrations.put("graphitron_federation_link", Arm.DERIVED);
         registrations.put("graphitron_federation_link_authored_import", Arm.DERIVED);
         registrations.put("graphitron_federation_link_import", Arm.DERIVED);

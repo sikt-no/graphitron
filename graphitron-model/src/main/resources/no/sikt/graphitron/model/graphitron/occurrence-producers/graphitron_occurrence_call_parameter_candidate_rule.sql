@@ -32,17 +32,11 @@ SELECT s.graph_name,
   JOIN graphitron_occurrence a ON a.graph_name = ca.graph_name AND a.coordinate = ca.argument_coordinate
   JOIN graphitron_occurrence_input_type i ON i.graph_name = a.graph_name AND i.coordinate = a.coordinate
  WHERE s.graph_name = ?1 AND s.call_kind = 'SERVICE' AND p.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION')
-   -- The parameter is open: no pair, context key or argument the call sees named after it fills it.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
-                    WHERE pr.graph_name = s.graph_name AND pr.coordinate = s.application_coordinate
-                      AND pr.directive_name = s.application_directive AND pr.ordinal = s.application_ordinal
-                      AND pr.owner = s.application_owner
-                      AND pr.target_name = p.parameter_name AND pr.target_kind = 'NAME')
-   AND NOT EXISTS (SELECT 1 FROM graphitron_call_context_key k
-                    WHERE k.graph_name = s.graph_name AND k.coordinate = s.application_coordinate
-                      AND k.directive_name = s.application_directive AND k.ordinal = s.application_ordinal
-                      AND k.owner = s.application_owner
-                      AND k.parameter_name = p.parameter_name AND k.written_once)
+   -- The parameter is open: nothing written for it and no argument the call sees named after it.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_call_written_parameter w
+                    WHERE w.graph_name = s.graph_name AND w.coordinate = s.application_coordinate
+                      AND w.directive_name = s.application_directive AND w.ordinal = s.application_ordinal
+                      AND w.owner = s.application_owner AND w.parameter_name = p.parameter_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_argument nca
                      JOIN graphitron_occurrence na
                        ON na.graph_name = nca.graph_name AND na.coordinate = nca.argument_coordinate
@@ -83,21 +77,13 @@ SELECT s.graph_name,
                                AND s2.method_descriptor = s.method_descriptor
                                AND p2.position <> p.position AND p2.parameter_name IS NOT NULL
                                AND s2.call_kind = 'SERVICE' AND p2.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION')
-                               AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
-                                                WHERE pr.graph_name = s2.graph_name
-                                                  AND pr.coordinate = s2.application_coordinate
-                                                  AND pr.directive_name = s2.application_directive
-                                                  AND pr.ordinal = s2.application_ordinal
-                                                  AND pr.owner = s2.application_owner
-                                                  AND pr.target_name = p2.parameter_name
-                                                  AND pr.target_kind = 'NAME')
-                               AND NOT EXISTS (SELECT 1 FROM graphitron_call_context_key k
-                                                WHERE k.graph_name = s2.graph_name
-                                                  AND k.coordinate = s2.application_coordinate
-                                                  AND k.directive_name = s2.application_directive
-                                                  AND k.ordinal = s2.application_ordinal
-                                                  AND k.owner = s2.application_owner
-                                                  AND k.parameter_name = p2.parameter_name AND k.written_once)
+                               AND NOT EXISTS (SELECT 1 FROM graphitron_call_written_parameter w
+                                                WHERE w.graph_name = s2.graph_name
+                                                  AND w.coordinate = s2.application_coordinate
+                                                  AND w.directive_name = s2.application_directive
+                                                  AND w.ordinal = s2.application_ordinal
+                                                  AND w.owner = s2.application_owner
+                                                  AND w.parameter_name = p2.parameter_name)
                                AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_argument nca
                                                  JOIN graphitron_occurrence na
                                                    ON na.graph_name = nca.graph_name

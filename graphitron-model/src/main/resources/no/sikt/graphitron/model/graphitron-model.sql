@@ -7120,6 +7120,38 @@ COMMENT ON COLUMN graphitron_call_context_key_type.origin_column IS 'source colu
 COMMENT ON COLUMN graphitron_call_context_key_type.origin_position IS 'the pair''s position in its mapping, or the element''s in its list; with the eight before it, the writing''s key in graphitron_call_context_key';
 COMMENT ON COLUMN graphitron_call_context_key_type.parameter_type IS 'the parameter''s declared type, as the code gatherer records a method parameter''s type';
 
+-- What an author wrote for a parameter of a call, by its name, which every call kind's parameter
+-- rules read: whether anything is written for it, so nothing is inferred, and the $session pair or
+-- context key that fills it.
+CREATE TABLE graphitron_call_written_parameter (
+  graph_name     VARCHAR NOT NULL,
+  coordinate     VARCHAR NOT NULL,
+  directive_name VARCHAR NOT NULL,
+  ordinal        INT     NOT NULL,
+  owner          VARCHAR NOT NULL,
+  parameter_name VARCHAR NOT NULL,
+  bound_to       VARCHAR,
+  context_key    VARCHAR,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, parameter_name),
+  -- The code reference the call is until its method resolves, so what was written for its
+  -- parameters goes with it; the stage's prune removes a name nothing is written for any longer.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner)
+    REFERENCES graphitron_code_reference (graph_name, coordinate, directive_name, ordinal, owner)
+    ON DELETE CASCADE,
+  CHECK (bound_to IS NOT NULL OR context_key IS NOT NULL)
+);
+-- A name with no row has nothing written for it that could fill it: nothing at all, or only a
+-- context key written twice, which CONTEXT_KEY_DUPLICATE refuses where each was written.
+COMMENT ON TABLE graphitron_call_written_parameter IS 'One parameter name an author wrote a binding for under one call''s code reference: an argMapping pair naming it, a context key written for it once, or both. For example contextArguments: ["userId"] on a @condition gives one row for userId carrying the key userId, and argMapping: "titlePrefix: filter.titlePrefix" one for titlePrefix carrying the path.';
+COMMENT ON COLUMN graphitron_call_written_parameter.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_call_written_parameter.coordinate IS 'the element the call''s application is on';
+COMMENT ON COLUMN graphitron_call_written_parameter.directive_name IS 'the call''s directive';
+COMMENT ON COLUMN graphitron_call_written_parameter.ordinal IS 'the application''s ordinal';
+COMMENT ON COLUMN graphitron_call_written_parameter.owner IS 'what the call''s code reference is written under in its application; with the three before it, the reference''s key in graphitron_code_reference';
+COMMENT ON COLUMN graphitron_call_written_parameter.parameter_name IS 'the parameter written for, by name: a pair''s left side or the parameter a context key fills';
+COMMENT ON COLUMN graphitron_call_written_parameter.bound_to IS 'the right side of the pair naming the parameter, as graphitron_argmapping_pair states it; null where no pair names it';
+COMMENT ON COLUMN graphitron_call_written_parameter.context_key IS 'the key written for the parameter once, as graphitron_call_context_key states it; null where none is, or where it is written twice and so fills nothing';
+
 -- The defects judging the written code references, written by the code-references stage beside
 -- graphitron_code_reference: a reference resolving to no one method, a @condition whose overloads
 -- disagree in shape, an instance @service method whose class nothing can build, and, first, a method
@@ -14919,6 +14951,7 @@ INSERT INTO meta_stage_write VALUES
   ('argmapping-pairs', 'graphitron_argmapping_pair_defect'),
   ('call-context-keys', 'graphitron_call_context_key'),
   ('call-context-keys', 'graphitron_call_context_key_type'),
+  ('call-context-keys', 'graphitron_call_written_parameter'),
   ('call-context-keys', 'graphitron_entry_defect'),
   ('call-context-keys', 'graphitron_defect'),
   ('call-context-keys', 'graphitron_argmapping_pair_defect'),
@@ -15289,6 +15322,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('type-claims', 'federation-vocabulary'),
   ('type-claims', 'macro-expansion'),
   ('argmapping-landings', 'binding-claims'),
+  ('call-context-keys', 'argmapping-pairs'),
   ('call-context-keys', 'argmapping-sites'),
   ('call-parameter-tables', 'code-references'),
   ('federation-imports', 'directive-applications'),
@@ -16427,6 +16461,9 @@ INSERT INTO meta_grain VALUES
   ('graph-code-reference',
    'one Java code reference, named by its application and what it was written under there, in one graph',
    'graph_name, coordinate, directive_name, ordinal, owner', 'sdl'),
+  ('graph-call-written-parameter',
+   'one parameter name an author wrote a binding for under one call''s code reference, named by the reference''s application, what it is written under there and the name, in one graph',
+   'graph_name, coordinate, directive_name, ordinal, owner, parameter_name', 'sdl'),
   ('sdl-context-key-writing',
    'one context key written in one SDL document for a parameter of a call, at the place it was written',
    'graph_name, coordinate, directive_name, ordinal, owner, parameter_name, origin_line, origin_column, origin_position', 'sdl'),
@@ -18100,6 +18137,10 @@ INSERT INTO meta_relation VALUES
    'One context key filling a parameter of a call, with the type that parameter is declared as on the method the call''s reference resolved to: one row per filling key whose parameter the method declares by name.',
    'For example contextArguments: ["tenantId"] on a @service whose method declares String tenantId gives one row typed java.lang.String; a parameter written twice, which fills nothing, gives none.',
    'Stated once because two rules build on it, the call-context-keys stage''s refusal of a contextArguments element and its refusal of a $context pair whose key fills a parameter of another type elsewhere, which each spelled it in a common table expression the rule files no longer hold. A derived fact the readers build on is stored by the stage that owns it, so the call-context-keys stage writes it right after the keys and ahead of both refusals: the code references are the code-references stage''s and the method parameters the code gatherer''s. Keyed by the writing and carrying the type alone; the key, its origin and where it was written are read off graphitron_call_context_key.'),
+  ('graphitron_call_written_parameter', 'graph-call-written-parameter', 'graphitron',
+   'One parameter name an author wrote a binding for under one call''s code reference: an argMapping pair naming it, a context key written for it once, or both.',
+   'For example contextArguments: ["userId"] on a @condition gives one row for userId carrying the key userId, and argMapping: "titlePrefix: filter.titlePrefix" one for titlePrefix carrying the path.',
+   'Stated once because every call kind''s parameter rules ask it: whether anything is written for a parameter, which keeps inference off it, and the $session pair or context key filling it. The rules of two stages spelled it as two NOT EXISTS, over the pairs and over the keys written once, in about ten places, and one copy had already drifted. Keyed by the code reference as written rather than by the method or the call, since a pair and a key are written whether or not the method resolves and the calls are split between two stages by kind: the call-context-keys stage holds both inputs first and writes it ahead of both. A name with no row has nothing written that could fill it; a key written twice gives no key here, CONTEXT_KEY_DUPLICATE refusing it.'),
   ('graphitron_argmapping_step', 'graph-argmapping-pair-call-step', 'graphitron',
    'One segment a written argMapping path consumes under one occurrence of its call, and the occurrence it reaches.',
    'For example filter.minLength on @routine at Actor.filmsNested reaches Actor.filmsNested(filter:) at 1 and Actor.filmsNested(filter.minLength:) at 2.',
