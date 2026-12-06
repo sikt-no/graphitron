@@ -1,8 +1,8 @@
 -- The call parameters a value that is no node id may land on, and the class arriving at each: the
--- class a parameter takes one value as and whether it takes many, as its method states it for a
--- @condition's parameter, beside the class of the generated scalar's component the parameter's pair
--- names past it. A node id has no place here, and neither has an array parameter, whose element the
--- code family does not state yet.
+-- class a parameter takes one value as and whether it takes many, as the call's declared parameter
+-- states it for a @condition's parameter, beside the class of the generated scalar's component the
+-- parameter's pair names past it. A node id has no place here, and neither has a parameter whose
+-- declaration does not state its element, an array parameter.
 -- The stage's PARAMETER rows of graphitron_occurrence_value_place: the places a @condition's call
 -- states, its CONDITION rows, whose service and root routine places the occurrence-producers stage
 -- writes from a file of its own.
@@ -14,8 +14,8 @@ SELECT cp.graph_name,
        cp.call,
        cp.position,
        CAST(NULL AS VARCHAR) AS bound,
-       COALESCE(mp.element_class, mp.erased_class, mp.parameter_type) AS element_class,
-       COALESCE(mp.delivery, '') = 'MANY' AS takes_many,
+       d.element_class,
+       d.takes_many,
        -- One pair fills a parameter; two are the parameter's own defect, and the class is then either.
        (SELECT MAX(gc.java_class)
           FROM graphitron_occurrence_call_parameter_pair pp
@@ -29,16 +29,13 @@ SELECT cp.graph_name,
          WHERE pp.graph_name = cp.graph_name AND pp.coordinate = cp.coordinate AND pp.call = cp.call
            AND pp.position = cp.position) AS component_class
   FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence_call_method cm
-    ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call
-  JOIN code_method_parameter mp
-    ON mp.source_name = cm.method_source_name AND mp.class_name = cm.method_class_name
-   AND mp.method_name = cm.method_name AND mp.descriptor = cm.method_descriptor
-   AND mp.position = cp.position
+  JOIN graphitron_occurrence_call_declared_parameter d
+    ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
+   AND d.position = cp.position
   JOIN graphitron_occurrence lo ON lo.graph_name = cp.graph_name AND lo.coordinate = cp.landing_coordinate
   JOIN graphitron_occurrence_input_type it ON it.graph_name = lo.graph_name AND it.coordinate = lo.coordinate
  WHERE cp.graph_name = ?1 AND cp.call_kind = 'CONDITION'
-   AND cp.fill = 'ARGUMENT' AND mp.parameter_type NOT LIKE '%[]'
+   AND cp.fill = 'ARGUMENT' AND d.element_stated
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = lo.graph_name AND x.coordinate = lo.element_coordinate
                       AND x.kind = 'NODE_ID')

@@ -1,5 +1,5 @@
 -- Write parameter rule: the rows the occurrence-producers stage writes into graphitron_occurrence_call_parameter.
--- What a write binds: each argument of its field, whole, as a method extracted from its body would.
+-- What a write binds: each argument its call sees, its field's, whole, as a method extracted from its body would.
 -- An input object is bound as a record of the table written; which column each of its fields lands
 -- on is graphitron_occurrence_column's, not restated here.
 SELECT w.graph_name,
@@ -21,8 +21,9 @@ SELECT w.graph_name,
        CAST(NULL AS VARCHAR) AS extraction,
        CAST(NULL AS VARCHAR) AS value_class
   FROM graphitron_occurrence_producer_write w
-  JOIN graphitron_occurrence o
-    ON o.graph_name = w.graph_name AND o.parent_coordinate = w.coordinate AND o.kind = 'FIELD_ARGUMENT'
+  JOIN graphitron_occurrence_call_argument ca
+    ON ca.graph_name = w.graph_name AND ca.coordinate = w.coordinate AND ca.call_kind = 'WRITE'
+  JOIN graphitron_occurrence o ON o.graph_name = ca.graph_name AND o.coordinate = ca.argument_coordinate
   JOIN graphitron_argument a ON a.graph_name = o.graph_name AND a.coordinate = o.element_coordinate
   LEFT JOIN graphitron_occurrence_input_type it
     ON it.graph_name = o.graph_name AND it.coordinate = o.coordinate

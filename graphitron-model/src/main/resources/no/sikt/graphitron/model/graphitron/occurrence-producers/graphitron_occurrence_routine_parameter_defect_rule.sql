@@ -9,25 +9,22 @@ SELECT oc.graph_name,
        oc.coordinate,
        oc.call,
        oc.call_kind,
-       sp.position,
-       sp.jooq_name AS parameter_name,
+       d.position,
+       d.parameter_name,
        'PARAMETER_UNFILLED' AS code
   FROM graphitron_occurrence_call oc
-  JOIN graphitron_occurrence_producer_routine pr
-    ON pr.graph_name = oc.graph_name AND pr.coordinate = oc.coordinate
-  JOIN sql_routine_parameter sp
-    ON sp.source_name = pr.routine_source_name AND sp.table_schema = pr.table_schema
-   AND sp.routine_name = pr.routine_name
+  JOIN graphitron_occurrence_call_declared_parameter d
+    ON d.graph_name = oc.graph_name AND d.coordinate = oc.coordinate AND d.call = oc.call
  WHERE oc.graph_name = ?1 AND oc.call_kind = 'ROUTINE'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
                     WHERE c.graph_name = oc.graph_name AND c.coordinate = oc.coordinate
-                      AND c.call = oc.call AND c.position = sp.position)
+                      AND c.call = oc.call AND c.position = d.position)
    -- A parameter the call's own argMapping names is the entry's to judge, where it lands nowhere.
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pp
                     WHERE pp.graph_name = oc.graph_name AND pp.coordinate = oc.application_coordinate
                       AND pp.directive_name = oc.application_directive
                       AND pp.ordinal = oc.application_ordinal
-                      AND pp.target_kind = 'NAME' AND pp.target_name = sp.jooq_name)
+                      AND pp.target_kind = 'NAME' AND pp.target_name = d.parameter_name)
 UNION ALL
 -- A root routine call's parameter its argMapping binds to $source: a root has no row to read a column
 -- off, so the call has nothing to pass it.
@@ -35,19 +32,16 @@ SELECT DISTINCT oc.graph_name,
        oc.coordinate,
        oc.call,
        oc.call_kind,
-       sp.position,
-       sp.jooq_name,
+       d.position,
+       d.parameter_name,
        'ROUTINE_SOURCE_AT_ROOT'
   FROM graphitron_occurrence_call oc
-  JOIN graphitron_occurrence_producer_routine pr
-    ON pr.graph_name = oc.graph_name AND pr.coordinate = oc.coordinate
-  JOIN sql_routine_parameter sp
-    ON sp.source_name = pr.routine_source_name AND sp.table_schema = pr.table_schema
-   AND sp.routine_name = pr.routine_name
+  JOIN graphitron_occurrence_call_declared_parameter d
+    ON d.graph_name = oc.graph_name AND d.coordinate = oc.coordinate AND d.call = oc.call
   JOIN graphitron_argmapping_pair pp
     ON pp.graph_name = oc.graph_name AND pp.coordinate = oc.application_coordinate
    AND pp.directive_name = oc.application_directive AND pp.ordinal = oc.application_ordinal
-   AND pp.target_kind = 'NAME' AND pp.target_name = sp.jooq_name
+   AND pp.target_kind = 'NAME' AND pp.target_name = d.parameter_name
  WHERE oc.graph_name = ?1 AND oc.call_kind = 'ROUTINE'
    AND (pp.bound_to = '$source' OR pp.bound_to LIKE '$source.%')
 UNION ALL
@@ -82,15 +76,13 @@ SELECT DISTINCT cp.graph_name,
        cp.parameter_name,
        'ROUTINE_ENUM_ARRAY_UNSUPPORTED'
   FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence_producer_routine pr
-    ON pr.graph_name = cp.graph_name AND pr.coordinate = cp.coordinate
-  JOIN sql_routine_parameter sp
-    ON sp.source_name = pr.routine_source_name AND sp.table_schema = pr.table_schema
-   AND sp.routine_name = pr.routine_name AND sp.position = cp.position
- WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.fill = 'ARGUMENT' AND sp.delivery = 'MANY'
+  JOIN graphitron_occurrence_call_declared_parameter d
+    ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
+   AND d.position = cp.position
+ WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.fill = 'ARGUMENT' AND d.takes_many
    AND EXISTS (SELECT 1 FROM code_graph_class g
                  JOIN code_enum_constant k ON k.source_name = g.source_name AND k.class_name = g.class_name
-                WHERE g.graph_name = cp.graph_name AND g.class_name = sp.element_class)
+                WHERE g.graph_name = cp.graph_name AND g.class_name = d.element_class)
 UNION ALL
 -- A root routine call's array parameter an argument fills along a path reading through a list above
 -- its last step: the call copies the list the path ends on into the array, and no other.
@@ -102,12 +94,10 @@ SELECT DISTINCT cp.graph_name,
        cp.parameter_name,
        'ROUTINE_ARGUMENT_PATH_UNSUPPORTED'
   FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence_producer_routine pr
-    ON pr.graph_name = cp.graph_name AND pr.coordinate = cp.coordinate
-  JOIN sql_routine_parameter sp
-    ON sp.source_name = pr.routine_source_name AND sp.table_schema = pr.table_schema
-   AND sp.routine_name = pr.routine_name AND sp.position = cp.position
- WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.fill = 'ARGUMENT' AND sp.delivery = 'MANY'
+  JOIN graphitron_occurrence_call_declared_parameter d
+    ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
+   AND d.position = cp.position
+ WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.fill = 'ARGUMENT' AND d.takes_many
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
                 WHERE st.graph_name = cp.graph_name AND st.coordinate = cp.landing_coordinate AND st.is_list
                   AND st.depth < (SELECT MAX(st2.depth) FROM graphitron_occurrence_argument_step st2

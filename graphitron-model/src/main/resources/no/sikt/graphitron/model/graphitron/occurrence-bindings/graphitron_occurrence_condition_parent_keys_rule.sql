@@ -32,9 +32,8 @@ SELECT DISTINCT m.graph_name,
    AND pr.directive_name = oc.application_directive AND pr.ordinal = oc.application_ordinal
    AND pr.owner = oc.application_owner AND pr.target_kind = 'NAME'
    AND pr.bound_to = '$parentKeys'
-  JOIN code_method_parameter mp
-    ON mp.source_name = m.method_source_name AND mp.class_name = m.method_class_name
-   AND mp.method_name = m.method_name AND mp.descriptor = m.method_descriptor
+  JOIN graphitron_occurrence_call_declared_parameter mp
+    ON mp.graph_name = m.graph_name AND mp.coordinate = m.coordinate AND mp.call = m.call
    AND mp.parameter_name = pr.target_name
   -- The producer the call folds into, which batches its parents.
   JOIN graphitron_occurrence_producer p

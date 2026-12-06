@@ -19,8 +19,10 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RES
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_FILL;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_WRITTEN;
@@ -95,6 +97,9 @@ public final class OccurrenceProducers {
         RuleText.merge(dsl, p, producerKey, producerIdentity, producerColumns, graph);
         // The calls' candidates, stored before the pin and the fills read them.
         candidates(dsl, graph, SERVICE, STAGE, "graphitron_occurrence_call_candidate_rule");
+        // The arguments each service call sees, once its candidates say which occurrences make one,
+        // before the fills weigh them.
+        arguments(dsl, graph, SERVICE, STAGE, "graphitron_occurrence_call_argument_rule", SERVICE);
         // What fills each candidate's parameters, stored before the pin weighs it: the fills an author
         // wrote, the arguments a parameter could take by type, then each position's fill, which reads
         // the two.
@@ -142,6 +147,14 @@ public final class OccurrenceProducers {
         // A write's call and a root routine's, read off the producer, since neither pins a method.
         calls(dsl, graph, "WRITE", STAGE, "graphitron_occurrence_write_call_rule");
         calls(dsl, graph, "ROUTINE", STAGE, "graphitron_occurrence_routine_call_rule");
+        // The arguments those calls see, read off the calls just stated.
+        arguments(dsl, graph, "WRITE", STAGE, "graphitron_occurrence_producer_call_argument_rule", "WRITE");
+        arguments(dsl, graph, "ROUTINE", STAGE, "graphitron_occurrence_producer_call_argument_rule", "ROUTINE");
+        // The parameter list of what each service and root routine call makes, once both are pinned,
+        // before any of their fills reads it.
+        declaredParameters(dsl, graph, SERVICE, STAGE, "graphitron_occurrence_call_declared_parameter_rule", SERVICE);
+        declaredParameters(dsl, graph, "ROUTINE", STAGE, "graphitron_occurrence_call_declared_parameter_rule",
+            "ROUTINE");
     }
 
     /** The call kind of a service producer's call, and of its candidates and method. */
@@ -214,6 +227,56 @@ public final class OccurrenceProducers {
         var m = GRAPHITRON_OCCURRENCE_CALL_METHOD;
         RuleText.stage(dsl, m, METHOD_KEY, METHOD_COLUMNS, m.CALL_KIND.eq(callKind), "graphitron", stage, rule,
             withGraph(graph, parameters));
+    }
+
+    private static final List<Field<?>> ARGUMENT_KEY = List.of(GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.COORDINATE, GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.CALL_KIND,
+        GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.ARGUMENT_COORDINATE);
+
+    /** The columns every call argument rule names, in order. */
+    private static final List<Field<?>> ARGUMENT_COLUMNS = List.of(GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.COORDINATE, GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.CALL_KIND,
+        GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.ARGUMENT_COORDINATE, GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.LANDED);
+
+    /**
+     * Stages the arguments the calls of {@code callKind} see, from {@code stage}'s rule file
+     * {@code rule}, the kind's slice, so the rules binding those calls read this reading's set.
+     * {@code parameters} bind {@code ?2} and on.
+     */
+    static void arguments(DSLContext dsl, String graph, String callKind, String stage, String rule,
+                          Object... parameters) {
+        var a = GRAPHITRON_OCCURRENCE_CALL_ARGUMENT;
+        RuleText.stage(dsl, a, ARGUMENT_KEY, ARGUMENT_COLUMNS, a.CALL_KIND.eq(callKind), "graphitron", stage, rule,
+            withGraph(graph, parameters));
+    }
+
+    private static final List<Field<?>> DECLARED_PARAMETER_KEY = List.of(
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.GRAPH_NAME, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.COORDINATE,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.CALL, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.POSITION);
+
+    /** The columns every declared parameter rule names, in order. */
+    private static final List<Field<?>> DECLARED_PARAMETER_COLUMNS = List.of(
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.GRAPH_NAME, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.COORDINATE,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.CALL, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.CALL_KIND,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.POSITION, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.DECLARED_IN,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.PARAMETER_NAME,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.DECLARED_CLASS,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.ELEMENT_CLASS, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.TAKES_MANY,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.ELEMENT_STATED,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.TAKES_INPUT_OBJECT,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.ROLE, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.EXTRACTION,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.TAKES_TABLE);
+
+    /**
+     * Stages the parameter lists of the calls of {@code callKind}, what each pinned, from
+     * {@code stage}'s rule file {@code rule}, the kind's slice, so the rules binding those calls read
+     * this reading's list. {@code parameters} bind {@code ?2} and on.
+     */
+    static void declaredParameters(DSLContext dsl, String graph, String callKind, String stage, String rule,
+                                   Object... parameters) {
+        var d = GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
+        RuleText.stage(dsl, d, DECLARED_PARAMETER_KEY, DECLARED_PARAMETER_COLUMNS, d.CALL_KIND.eq(callKind),
+            "graphitron", stage, rule, withGraph(graph, parameters));
     }
 
     private static Object[] withGraph(String graph, Object... parameters) {

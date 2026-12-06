@@ -24,9 +24,9 @@ SELECT DISTINCT vp.graph_name,
  WHERE vp.graph_name = ?1 AND vp.stated_by = 'SERVICE' AND NOT vs.fits
 UNION ALL
 -- A parameter of a service's call taking a Java array that a pair fills with a generated scalar's
--- component: the component is one value, and an array parameter has no place in
--- graphitron_occurrence_value_slot until the code family states an array's component, so the fit
--- cannot say it fits and nothing renders it.
+-- component: the component is one value, and an array parameter, whose declaration states no
+-- element, has no place in graphitron_occurrence_value_slot until the code family states an array's
+-- component, so the fit cannot say it fits and nothing renders it.
 SELECT DISTINCT cp.graph_name,
        cp.coordinate,
        cp.call,
@@ -35,11 +35,9 @@ SELECT DISTINCT cp.graph_name,
        cp.parameter_name,
        'PARAMETER_MISMATCH'
   FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence_call_method cm
-    ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call
-  JOIN code_method_parameter mp
-    ON mp.source_name = cm.method_source_name AND mp.class_name = cm.method_class_name
-   AND mp.method_name = cm.method_name AND mp.descriptor = cm.method_descriptor AND mp.position = cp.position
+  JOIN graphitron_occurrence_call_declared_parameter d
+    ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
+   AND d.position = cp.position
   JOIN graphitron_occurrence_call_parameter_pair pp
     ON pp.graph_name = cp.graph_name AND pp.coordinate = cp.coordinate AND pp.call = cp.call
    AND pp.position = cp.position
@@ -48,7 +46,7 @@ SELECT DISTINCT cp.graph_name,
    AND l.directive_name = pp.directive_name AND l.ordinal = pp.ordinal AND l.owner = pp.owner
    AND l.target_kind = pp.target_kind AND l.target_name = pp.target_name
    AND l.call_coordinate = pp.coordinate AND l.receives = 'COMPONENT'
- WHERE cp.graph_name = ?1 AND cp.call_kind = 'SERVICE' AND cp.fill = 'ARGUMENT' AND mp.parameter_type LIKE '%[]'
+ WHERE cp.graph_name = ?1 AND cp.call_kind = 'SERVICE' AND cp.fill = 'ARGUMENT' AND NOT d.element_stated
 UNION ALL
 -- Two written fills for one parameter of a service's call: nothing says which, so the rule takes
 -- neither.
@@ -104,9 +102,8 @@ SELECT s.graph_name,
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = s.graph_name AND oc.coordinate = s.coordinate AND oc.call = s.call
    AND s.call_kind = 'SERVICE'
-  JOIN code_method_parameter p
-    ON p.source_name = s.method_source_name AND p.class_name = s.method_class_name
-   AND p.method_name = s.method_name AND p.descriptor = s.method_descriptor
+  JOIN graphitron_occurrence_call_declared_parameter p
+    ON p.graph_name = s.graph_name AND p.coordinate = s.coordinate AND p.call = s.call
  WHERE s.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
                     WHERE c.graph_name = s.graph_name AND c.coordinate = s.coordinate
                       AND c.call = s.call AND c.position = p.position)

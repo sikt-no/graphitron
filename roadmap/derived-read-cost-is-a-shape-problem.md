@@ -568,10 +568,6 @@ the call relations on 2026-12-05; the facts come first, the rules after.
   `graphitron_code_reference_overload` states; `graphitron_join_path_step_rule` and the walk's
   `Steps` read them by the reference's key with `code_condition_method`, and
   `graphitron_path_element_method`, the same overload set keyed on the element's position, goes.
-* **A call's parameter list and the arguments it sees are stored for every call** `open`. One row
-  per pinned call and position, from the Java method's or the SQL routine's declaration; and
-  `graphitron_occurrence_condition_slot` generalised to every call, so no rule spells which
-  arguments a call sees inline.
 * **The method a call takes is chosen once** `open`. The candidate rule
   decides the pin and the call and its method are written from it, instead of the same choice in
   four rules across two stages; the service's parameters are then bound after the pin, as the
@@ -584,12 +580,16 @@ the call relations on 2026-12-05; the facts come first, the rules after.
   `SET NULL` as an anchor's is; its resolved-method columns, filled where exactly one method has the
   written name, are a derivation over it and the classpath, so they dissolve into the stored overloads
   (a count off them) and the call's pinned method, with the writer's resolution step.
-* **Each kind's parameter rule reads the shared facts** `open`, blocked on "A call's parameter list and the arguments it sees are stored for every call". The service,
+* **Each kind's parameter rule reads the shared facts** `open`. The service,
   condition and routine binding rules shrink to their own steps; `contextArguments` ranks as a
   written binding for a `@condition` as for a service, as `condition.adoc` § "How the method's
   parameters are bound" says where it calls `contextArguments: ["k"]` the entry `k: $context.k`, and
   the line ranking it after an element of the same name is corrected, with a test of the changed
-  ranking.
+  ranking. The parameter list (`graphitron_occurrence_call_declared_parameter`) and the arguments a
+  call sees (`graphitron_occurrence_call_argument`) are stored; each fill arm still joins the record
+  table a parameter takes, `graphitron_call_parameter_table`'s RECORD fit, through the pinned
+  method, and the node id and build rules of occurrence-builds read the method's parameters
+  themselves.
 * **A value place and slot have one owner** `open`. Written after every kind's bindings, so the twin
   producer and condition rules and `stated_by` go; with "A value slot reads its class off its place".
 * **A child routine, a path condition and an outbox message are calls** `open`, blocked on "Each kind's parameter rule reads the shared facts". A child routine is a
@@ -597,7 +597,8 @@ the call relations on 2026-12-05; the facts come first, the rules after.
   `graphitron_join_path_step_parameter` and its subtypes go, the step keeping its place in the path.
 * **A field's routine, constructor and written table are read at the field's grain** `open`, after
   R1228's emitters move. `graphitron_occurrence_producer_routine` and the copies on the occurrence
-  service and write subtypes go.
+  service and write subtypes go. The routine's readers include the declared parameter rule of
+  occurrence-producers, which reads a root routine call's parameter list off it.
 
 ### A service call is resolved in the store and emitted from it `open`
 

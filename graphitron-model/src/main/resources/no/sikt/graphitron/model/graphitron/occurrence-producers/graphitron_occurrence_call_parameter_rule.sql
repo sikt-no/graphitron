@@ -4,7 +4,8 @@
 -- and the parameters no fill or two fills reach.
 -- What fills each parameter of each service call, the method it pinned: the candidate fill of that
 -- method, and, on ARGUMENT, the table in the graph's catalog whose generated jOOQ record the
--- parameter takes, itself or as its element type.
+-- parameter takes, itself or as its element type, and how the argument is coerced, the declared
+-- parameter's.
 SELECT f.graph_name,
        f.coordinate,
        f.call,
@@ -21,20 +22,19 @@ SELECT f.graph_name,
        rt.table_source_name AS record_source_ref,
        rt.table_schema AS record_schema_ref,
        rt.table_name AS record_table_ref,
-       mp.extraction,
-       COALESCE(mp.element_class, mp.erased_class, mp.parameter_type) AS value_class
+       d.extraction,
+       d.element_class AS value_class
   FROM graphitron_occurrence_call_candidate_fill f
   JOIN graphitron_occurrence_call_method m
     ON m.graph_name = f.graph_name AND m.coordinate = f.coordinate AND m.call = f.call
    AND m.method_source_name = f.method_source_name AND m.method_class_name = f.method_class_name
    AND m.method_name = f.method_name AND m.method_descriptor = f.method_descriptor
-  LEFT JOIN code_method_parameter mp
-    ON mp.source_name = f.method_source_name AND mp.class_name = f.method_class_name
-   AND mp.method_name = f.method_name AND mp.descriptor = f.method_descriptor
-   AND mp.position = f.position AND f.fill = 'ARGUMENT'
+  LEFT JOIN graphitron_occurrence_call_declared_parameter d
+    ON d.graph_name = f.graph_name AND d.coordinate = f.coordinate AND d.call = f.call
+   AND d.position = f.position AND f.fill = 'ARGUMENT'
   LEFT JOIN graphitron_call_parameter_table rt
     ON rt.graph_name = f.graph_name AND rt.fit = 'RECORD'
-   AND rt.source_name = mp.source_name AND rt.class_name = mp.class_name
-   AND rt.method_name = mp.method_name AND rt.descriptor = mp.descriptor
-   AND rt.position = mp.position
+   AND rt.source_name = m.method_source_name AND rt.class_name = m.method_class_name
+   AND rt.method_name = m.method_name AND rt.descriptor = m.method_descriptor
+   AND rt.position = d.position
  WHERE f.graph_name = ?1

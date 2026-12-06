@@ -49,6 +49,8 @@ public final class OccurrenceExpressions {
             EXPRESSION);
         OccurrenceProducers.methods(dsl, graph, EXPRESSION, STAGE, "graphitron_occurrence_binding_call_method_rule",
             EXPRESSION);
+        OccurrenceProducers.declaredParameters(dsl, graph, EXPRESSION, STAGE,
+            "graphitron_occurrence_binding_call_declared_parameter_rule", EXPRESSION);
         var e = GRAPHITRON_OCCURRENCE_EXPRESSION;
         RuleText.stage(dsl, e, List.of(e.GRAPH_NAME, e.COORDINATE, e.BOUND),
             List.of(e.GRAPH_NAME, e.COORDINATE, e.BOUND, e.KIND, e.CALL_KIND), noCondition(),

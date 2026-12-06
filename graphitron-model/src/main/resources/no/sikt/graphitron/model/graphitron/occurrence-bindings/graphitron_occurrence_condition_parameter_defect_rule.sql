@@ -14,9 +14,8 @@ SELECT s.graph_name,
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = s.graph_name AND oc.coordinate = s.coordinate AND oc.call = s.call
    AND s.call_kind = 'CONDITION'
-  JOIN code_method_parameter p
-    ON p.source_name = s.method_source_name AND p.class_name = s.method_class_name
-   AND p.method_name = s.method_name AND p.descriptor = s.method_descriptor
+  JOIN graphitron_occurrence_call_declared_parameter p
+    ON p.graph_name = s.graph_name AND p.coordinate = s.coordinate AND p.call = s.call
  WHERE s.graph_name = ?1 AND (NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
                     WHERE c.graph_name = s.graph_name AND c.coordinate = s.coordinate
                       AND c.call = s.call AND c.position = p.position)
@@ -36,9 +35,7 @@ SELECT DISTINCT cp.graph_name,
        cp.parameter_name,
        'PARAMETER_TYPE_UNSPELLED' AS code
   FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence_call_method cm
-    ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call
-  JOIN code_method_parameter mp
-    ON mp.source_name = cm.method_source_name AND mp.class_name = cm.method_class_name
-   AND mp.method_name = cm.method_name AND mp.descriptor = cm.method_descriptor AND mp.position = cp.position
- WHERE cp.graph_name = ?1 AND (cp.call_kind = 'CONDITION' AND (mp.parameter_type LIKE '%>$%' OR mp.parameter_type LIKE '%>.%'))
+  JOIN graphitron_occurrence_call_declared_parameter d
+    ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
+   AND d.position = cp.position
+ WHERE cp.graph_name = ?1 AND (cp.call_kind = 'CONDITION' AND (d.declared_class LIKE '%>$%' OR d.declared_class LIKE '%>.%'))

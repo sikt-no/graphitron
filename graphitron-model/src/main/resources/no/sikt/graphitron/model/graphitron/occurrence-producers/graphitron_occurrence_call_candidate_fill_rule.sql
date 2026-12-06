@@ -36,19 +36,21 @@ SELECT s.graph_name,
        p.position,
        p.parameter_name,
        CASE WHEN p.role IN ('DSL_CONTEXT', 'CONFIGURATION') THEN 'DSL_CONTEXT'
-            WHEN a.coordinate IS NOT NULL THEN 'ARGUMENT'
+            WHEN a.argument_coordinate IS NOT NULL THEN 'ARGUMENT'
             ELSE 'SOURCE' END,
-       CASE WHEN p.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION') THEN a.coordinate END,
+       CASE WHEN p.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION') THEN a.argument_coordinate END,
        CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_candidate s
   JOIN code_method_parameter p
     ON p.source_name = s.method_source_name AND p.class_name = s.method_class_name
    AND p.method_name = s.method_name AND p.descriptor = s.method_descriptor
-  -- The call's own argument of the parameter's name, one step below the call.
-  LEFT JOIN graphitron_occurrence a
-    ON a.graph_name = s.graph_name AND a.parent_coordinate = s.coordinate
-   AND a.name = p.parameter_name AND a.kind = 'FIELD_ARGUMENT'
+  -- The argument of the parameter's name the call sees.
+  LEFT JOIN graphitron_occurrence_call_argument a
+    ON a.graph_name = s.graph_name AND a.coordinate = s.coordinate AND a.call_kind = s.call_kind
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence ao
+                WHERE ao.graph_name = a.graph_name AND ao.coordinate = a.argument_coordinate
+                  AND ao.name = p.parameter_name)
  WHERE s.graph_name = ?1 AND s.call_kind = 'SERVICE'
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
                     WHERE pr.graph_name = s.graph_name AND pr.coordinate = s.application_coordinate
@@ -60,7 +62,7 @@ SELECT s.graph_name,
                       AND k.directive_name = s.application_directive AND k.ordinal = s.application_ordinal
                       AND k.owner = s.application_owner
                       AND k.parameter_name = p.parameter_name AND k.written_once)
-   AND (p.role IN ('DSL_CONTEXT', 'CONFIGURATION') OR a.coordinate IS NOT NULL
+   AND (p.role IN ('DSL_CONTEXT', 'CONFIGURATION') OR a.argument_coordinate IS NOT NULL
         -- A child producer's call has a source, whose keys fill a collection: one delivering many, or
         -- a collection whose element is left unbounded or raw, which the capture delivers as the
         -- collection itself, a container delivering many, and SERVICE_SOURCES_NOT_KEYS then refuses
