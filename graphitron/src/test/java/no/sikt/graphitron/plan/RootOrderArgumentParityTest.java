@@ -8,6 +8,8 @@ import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -25,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * reads, so a cursor handed out before the store emitted the root reads its next page after.
  */
 @PipelineTier
+@Execution(ExecutionMode.CONCURRENT)
 class RootOrderArgumentParityTest {
 
     private static final String SCHEMA = """

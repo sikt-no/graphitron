@@ -19,9 +19,11 @@ import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -45,10 +47,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <h3>What it costs</h3>
  *
- * <p>One capture per document, so about a minute. That is the price of the comparison and it is
- * deliberately paid once rather than sampled: this gate exists to be run while there are two
- * producers and to be deleted with the second one, a standing comparison between two producers
- * being a standing acceptance that there are two.
+ * <p>One capture per document, each document a case of its own that runs concurrently with the
+ * others and with other classes: a document's comparison is self-contained, its own walk, its own
+ * capture and its own verdict, so nothing orders it after another document's. The capture is paid for
+ * every document rather than sampled: this gate exists to be run while there are two producers and
+ * to be deleted with the second one, a standing comparison between two producers being a standing
+ * acceptance that there are two.
+ *
+ * <p>The captures read the corpus inline rather than as fact documents, because the corpus is not
+ * one: its documents carry a classification verdict and their own prelude, and they are read over
+ * this module's own test classes ({@link TestSchemaHelper#testClasspath()}), which no fact document
+ * states. A classpath no document states takes one store of the population, so the cases' captures
+ * take that store's lock one capture at a time; what runs concurrently is each case's walk and
+ * comparison, and the other classes' work beside them.
  *
  * <h3>The two producers agree, over every document</h3>
  *
@@ -123,73 +134,85 @@ class EmittedRegistryAgreementTest {
     private static final Set<String> KNOWN_DISAGREEMENTS =
         Set.of("authored-pagination-argument", "node-type-id");
 
-    @Test
-    @DisplayName("the store-derived schema and the incumbent agree on every corpus document but the recorded ones")
-    void theProducersAgreeExceptWhereRecorded() {
+    /** The corpus documents, one case each. */
+    static List<CorpusDocuments.Document> documents() {
+        return CorpusDocuments.documents();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("documents")
+    @Execution(ExecutionMode.CONCURRENT)
+    @DisplayName("the store-derived schema and the incumbent agree on the document, or differ where recorded")
+    void theProducersAgreeExceptWhereRecorded(CorpusDocuments.Document document) {
         var ctx = TestConfiguration.testContext();
         var jooq = CatalogInput.of(ctx);
         var classpath = TestSchemaHelper.testClasspath();
         var printer = new SchemaPrinter(SchemaPrinter.Options.defaultOptions()
             .includeDirectives(true)
             .includeSchemaDefinition(true));
+        String sdl = CorpusDocuments.prelude() + document.sdl();
 
-        var documents = CorpusDocuments.documents();
-        var differed = new LinkedHashSet<String>();
-        var detail = new ArrayList<String>();
-        var unusable = new ArrayList<String>();
-
-        for (var document : documents) {
-            String sdl = CorpusDocuments.prelude() + document.sdl();
-
-            GraphQLSchema incumbent;
-            GraphitronSchema model;
-            try {
-                // The walk's own synthesis, reached directly. TestSchemaHelper.buildBundle
-                // hands back the store-derived schema now, so going through it would
-                // compare the derivation with itself and agree vacuously.
-                var bundle = GraphitronSchemaBuilder.buildBundle(
-                    TestSchemaHelper.parseRegistryWithPrelude(sdl), ctx);
-                incumbent = bundle.assembled();
-                model = bundle.model();
-            } catch (RuntimeException e) {
-                unusable.add(document.id() + ": the incumbent refused the document: " + brief(e));
-                continue;
-            }
-
-            var assembly = FACTS.readInline("fixture", sdl, jooq, classpath,
-                graph -> SchemaAssembly.of(EmittedRegistry.derive(graph.registry(), graph.handle())
-                    .registry()));
-            if (!(assembly instanceof SchemaAssembly.Assembled assembled)) {
-                var rejected = (SchemaAssembly.Rejected) assembly;
-                unusable.add(document.id() + ": the derived registry did not assemble: "
-                    + rejected.errors().stream().limit(3)
-                        .map(e -> e.errorClass() + " " + e.message()).toList());
-                continue;
-            }
-            GraphQLSchema derived = assembled.schema();
-
-            String left = published(model).print(incumbent);
-            String right = printer.print(derived);
-            if (!left.equals(right)) {
-                differed.add(document.id());
-                // An id says that a document disagrees and not about what, which is the first
-                // thing a reader needs and the one thing a set of ids cannot carry. The first
-                // differing line is usually the whole answer: both sides are printed by one
-                // printer in a stable order, so they diverge at the element that differs.
-                detail.add(document.id() + ": " + firstDifference(left, right));
-            }
+        GraphQLSchema incumbent;
+        GraphitronSchema model;
+        try {
+            // The walk's own synthesis, reached directly. TestSchemaHelper.buildBundle
+            // hands back the store-derived schema now, so going through it would
+            // compare the derivation with itself and agree vacuously.
+            var bundle = GraphitronSchemaBuilder.buildBundle(
+                TestSchemaHelper.parseRegistryWithPrelude(sdl), ctx);
+            incumbent = bundle.assembled();
+            model = bundle.model();
+        } catch (RuntimeException e) {
+            throw new AssertionError(UNUSABLE + document.id() + ": the incumbent refused the document: "
+                + brief(e), e);
         }
 
-        assertThat(unusable)
-            .as("a document neither producer could answer for is a failure of this gate, not a "
-                + "disagreement: the comparison never ran for it")
-            .isEmpty();
-        assertThat(documents).as("the corpus loaded").isNotEmpty();
-        assertThat(differed)
-            .as("the two producers' printed schemas, over %d corpus documents. %s",
-                documents.size(), detail)
-            .isEqualTo(KNOWN_DISAGREEMENTS);
+        var assembly = FACTS.readInline("fixture", sdl, jooq, classpath,
+            graph -> SchemaAssembly.of(EmittedRegistry.derive(graph.registry(), graph.handle())
+                .registry()));
+        if (!(assembly instanceof SchemaAssembly.Assembled assembled)) {
+            var rejected = (SchemaAssembly.Rejected) assembly;
+            throw new AssertionError(UNUSABLE + document.id() + ": the derived registry did not assemble: "
+                + rejected.errors().stream().limit(3)
+                    .map(e -> e.errorClass() + " " + e.message()).toList());
+        }
+        GraphQLSchema derived = assembled.schema();
+
+        String left = published(model).print(incumbent);
+        String right = printer.print(derived);
+        if (KNOWN_DISAGREEMENTS.contains(document.id())) {
+            assertThat(left)
+                .as("%s is recorded as a disagreement and the two producers now agree on it: strike it "
+                    + "off the recorded set", document.id())
+                .isNotEqualTo(right);
+        } else {
+            // An id says that a document disagrees and not about what, which is the first
+            // thing a reader needs and the one thing an id cannot carry. The first
+            // differing line is usually the whole answer: both sides are printed by one
+            // printer in a stable order, so they diverge at the element that differs.
+            assertThat(left.equals(right))
+                .as("the two producers' printed schemas of %s differ: %s", document.id(),
+                    left.equals(right) ? "" : firstDifference(left, right))
+                .isTrue();
+        }
     }
+
+    /**
+     * The recorded set stays a statement about the corpus: an entry whose document has left it can
+     * no longer be checked by any case, so it fails here rather than lingering unread.
+     */
+    @Test
+    @DisplayName("every recorded disagreement names a corpus document")
+    void theRecordedDisagreementsAreCorpusDocuments() {
+        var ids = documents().stream().map(CorpusDocuments.Document::id).toList();
+        assertThat(ids).as("the corpus loaded").isNotEmpty();
+        assertThat(ids)
+            .as("a recorded disagreement whose document left the corpus is struck off with it")
+            .containsAll(KNOWN_DISAGREEMENTS);
+    }
+
+    private static final String UNUSABLE = "a document neither producer could answer for is a failure "
+        + "of this gate, not a disagreement: the comparison never ran for it. ";
 
     /**
      * The incumbent as it publishes: the store-derived schema holds only what is published, so the
