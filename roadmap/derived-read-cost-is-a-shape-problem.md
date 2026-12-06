@@ -578,6 +578,12 @@ the call relations on 2026-12-05; the facts come first, the rules after.
   condition's are, and `graphitron_occurrence_call_candidate_fill` and
   `graphitron_occurrence_call_parameter_written` go. A fact document first shows the part choosing
   among several candidates is unreachable.
+* **`graphitron_code_reference` is the code reference's anchor, stating what was written by name** `open`, blocked on "The method a call takes is chosen once".
+  It is the written reference keyed by name, the application and the owner it was written under, so
+  everything downstream hangs off a key an edit above it does not move, and its link to the entry is
+  `SET NULL` as an anchor's is; its resolved-method columns, filled where exactly one method has the
+  written name, are a derivation over it and the classpath, so they dissolve into the stored overloads
+  (a count off them) and the call's pinned method, with the writer's resolution step.
 * **Each kind's parameter rule reads the shared facts** `open`, blocked on "A call's parameter list and the arguments it sees are stored for every call". The service,
   condition and routine binding rules shrink to their own steps; `contextArguments` ranks as a
   written binding for a `@condition` as for a service, as `condition.adoc` § "How the method's
