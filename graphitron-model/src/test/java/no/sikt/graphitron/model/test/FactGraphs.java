@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -111,7 +112,10 @@ import java.util.stream.Stream;
  * graph and nothing about any other: there is no read over every graph, and no document is captured
  * before a test asks for it. A check that holds of every document is a case per document, as
  * {@code FactExpectationTest} is, over {@link FactDocuments#paths()}, so {@code -Dfacts} narrows it
- * and its cases run concurrently.
+ * and its cases run concurrently. That order puts neighbouring documents in different stores
+ * ({@link #acrossStores}), so the concurrent cases capture into every store at once; a class
+ * checking several things of every document checks them in one case per document, so that its
+ * concurrent cases ask for different documents rather than the same one.
  *
  * <p><b>Lifetime.</b> One population per test JVM, so a static helper with no extension context of
  * its own reaches the same stores a class does, through {@link #inline()}. The first class that
@@ -259,9 +263,38 @@ public final class FactGraphs implements AutoCloseable {
     }
 
     private Shard shardOf(String path, CorpusDocuments.Document document) {
-        var key = new ShardKey(FactDocuments.catalogPackage(document, fixture),
+        return shards.computeIfAbsent(keyOf(path, document, fixture), Shard::new);
+    }
+
+    /** The store {@code path}'s graph is captured into: its catalog's and classpath's, then its name's. */
+    private static ShardKey keyOf(String path, CorpusDocuments.Document document, CatalogInput fixture) {
+        return new ShardKey(FactDocuments.catalogPackage(document, fixture),
             FactDocuments.classpathFixture(document), Math.floorMod(path.hashCode(), SHARDS_PER_CATALOG));
-        return shards.computeIfAbsent(key, Shard::new);
+    }
+
+    /**
+     * {@code documents}' paths ordered so that neighbours are captured into different stores: one
+     * path from each store in turn, each store's own in the order given. Concurrent cases over this
+     * order start on neighbouring paths, so they capture into different stores at once rather than
+     * queue on one store's lock while the others idle.
+     */
+    static List<String> acrossStores(Map<String, CorpusDocuments.Document> documents) {
+        var fixture = CatalogInput.of(TestRunContext.of());
+        var byStore = new LinkedHashMap<ShardKey, ArrayDeque<String>>();
+        documents.forEach((path, document) -> byStore
+            .computeIfAbsent(keyOf(path, document, fixture), key -> new ArrayDeque<>()).add(path));
+        var queues = new ArrayList<>(byStore.values());
+        var ordered = new ArrayList<String>(documents.size());
+        while (!queues.isEmpty()) {
+            for (var turn = queues.iterator(); turn.hasNext(); ) {
+                var queue = turn.next();
+                ordered.add(queue.poll());
+                if (queue.isEmpty()) {
+                    turn.remove();
+                }
+            }
+        }
+        return ordered;
     }
 
     /** How many times {@code path}'s graph has been captured in this population: none, then one. */

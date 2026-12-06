@@ -118,21 +118,24 @@ public final class FactDocuments {
     }
 
     /**
-     * Every plain document's path this run reads, in path order: the cases of a test that checks
-     * each document on its own graph. {@code -Dfacts=<prefix>[,<prefix>...]} reads only the
-     * documents whose path starts with one, as {@code -Dfacts=defects/entry-defect} or
-     * {@code -Dfacts=scenarios/}, for iterating on a document without capturing the rest. A build
-     * sets nothing and reads them all.
+     * Every plain document's path this run reads: the cases of a test that checks each document on
+     * its own graph. {@code -Dfacts=<prefix>[,<prefix>...]} reads only the documents whose path
+     * starts with one, as {@code -Dfacts=defects/entry-defect} or {@code -Dfacts=scenarios/}, for
+     * iterating on a document without capturing the rest. A build sets nothing and reads them all.
+     * The order is the stores' turns rather than the paths' ({@link FactGraphs#acrossStores}):
+     * neighbouring paths are captured into different stores, so concurrent cases capture side by
+     * side. Within one store the paths keep path order.
      */
     public static java.util.stream.Stream<String> paths() {
-        var all = new java.util.TreeSet<String>();
-        claimed().forEach((document, claim) -> all.add(path(claim, document)));
-        var only = System.getProperty("facts");
-        if (only == null) {
-            return all.stream();
-        }
-        var prefixes = List.of(only.split(","));
-        return all.stream().filter(path -> prefixes.stream().anyMatch(path::startsWith));
+        var only = Optional.ofNullable(System.getProperty("facts")).map(facts -> List.of(facts.split(",")));
+        var chosen = new java.util.TreeMap<String, CorpusDocuments.Document>();
+        claimed().forEach((document, claim) -> {
+            var path = path(claim, document);
+            if (only.map(prefixes -> prefixes.stream().anyMatch(path::startsWith)).orElse(true)) {
+                chosen.put(path, document);
+            }
+        });
+        return FactGraphs.acrossStores(chosen).stream();
     }
 
     /** The document a path names, a scenario or a building block, if one does. */
