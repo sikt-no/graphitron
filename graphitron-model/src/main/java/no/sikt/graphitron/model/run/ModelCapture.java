@@ -7,6 +7,7 @@ import no.sikt.graphitron.model.capture.code.CodeCapture;
 import no.sikt.graphitron.model.capture.document.GraphQLAssemblyCapture;
 import no.sikt.graphitron.model.capture.document.GraphQLAssemblyCapture.AssemblyReading;
 import no.sikt.graphitron.model.read.StoreHandle;
+import no.sikt.graphitron.model.rules.RuleText;
 import no.sikt.graphitron.model.schema.EmittedRegistry;
 import no.sikt.graphitron.model.schema.SchemaAssembly;
 import no.sikt.graphitron.model.schema.SchemaLoader;
@@ -74,37 +75,43 @@ public final class ModelCapture {
         if (!parsed.failures().isEmpty()) {
             refuseUnparsed(dsl, graph, parsed.failures(), readAt);
         }
+        // A graph the store holds no row of has nothing for a stage to prune or merge with, every
+        // relation keying its rows by graph hanging a foreign key on the graph's row: its reading
+        // inserts where a later one stages.
+        boolean first = !Boolean.TRUE.equals(dsl.configuration().data(RuleText.ALWAYS_STAGE))
+            && !dsl.fetchExists(STORE_GRAPH, STORE_GRAPH.GRAPH_NAME.eq(graph.name()));
         writeGraph(dsl, graph, readAt);
+        var writing = first ? RuleText.firstReading(dsl, graph.name()) : dsl;
         Progress.started(dsl, graph.name(), Progress.CAPTURE);
         // A capture that throws records where and why before the failure goes on. What the
         // gatherers, the failing one included, committed before the throw stands; the record names
         // the gatherer, and tells a reader the graph is unfinished because it broke rather than
         // because it is under way.
         try {
-            boolean configured = StoreEntries.write(dsl, graph.name(), config, classpath);
+            boolean configured = StoreEntries.write(writing, graph.name(), config, classpath);
 
-            boolean catalogued = JooqFactCapture.capture(dsl, graph.name(),
+            boolean catalogued = JooqFactCapture.capture(writing, graph.name(),
                 config.jooqPackage().orElse(null), loader, classpath, observation);
-            var classes = ClasspathSourceCapture.capture(dsl, graph.name(), classpath, readAt,
+            var classes = ClasspathSourceCapture.capture(writing, graph.name(), classpath, readAt,
                 observation);
-            CodeCapture.capture(dsl, classes, loader, readAt);
+            CodeCapture.capture(writing, classes, loader, readAt);
             // Each stamp after the rows it vouches for: a capture stopped before this leaves the
             // entries unvouched, and the next one reads them again rather than skipping on their word.
-            ClasspathSourceCapture.vouch(dsl, classes);
+            ClasspathSourceCapture.vouch(writing, classes);
             // The workspace modules read stale, once the classes the reading found are written.
-            ClasspathSourceCapture.anchor(dsl, graph.name(), readAt);
+            ClasspathSourceCapture.anchor(writing, graph.name(), readAt);
 
-            var reading = GraphQLSourceCapture.capture(dsl, graph, readAt, parsed);
+            var reading = GraphQLSourceCapture.capture(writing, graph, readAt, parsed);
             var documents = reading.documents();
-            GraphQLAstCapture.capture(dsl, graph, documents);
-            FederationCapture.capture(dsl, graph.name(), readAt);
+            GraphQLAstCapture.capture(writing, graph, documents);
+            FederationCapture.capture(writing, graph.name(), readAt);
 
-            GraphitronAstCapture.capture(dsl, graph, documents, readAt);
+            GraphitronAstCapture.capture(writing, graph, documents, readAt);
             // The last gatherer that transcribes one document at a time has committed.
-            GraphQLSourceCapture.vouch(dsl, graph.name(), documents);
+            GraphQLSourceCapture.vouch(writing, graph.name(), documents);
             // The composition hands federation-jvm the link the anchor just settled.
-            var assembled = GraphQLAssemblyCapture.capture(dsl, graph, reading, readAt);
-            GraphQLSourceCapture.reclaim(dsl, documents);
+            var assembled = GraphQLAssemblyCapture.capture(writing, graph, reading, readAt);
+            GraphQLSourceCapture.reclaim(writing, documents);
             // The post-synthesis schema, as soon as the anchor has resolved what the macros mint.
             var schemas = schemas(dsl, graph, assembled);
             // The store does not analyse itself, and ANALYZE commits: it runs once every gatherer has

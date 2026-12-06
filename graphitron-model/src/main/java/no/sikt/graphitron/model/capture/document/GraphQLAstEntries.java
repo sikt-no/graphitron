@@ -347,7 +347,7 @@ public final class GraphQLAstEntries {
         // names, and its keys cascade, so the positions deleted here take everything written at or
         // under them, and a subtype row the stage lacks is one whose position goes too.
         var e = GRAPHQL_AST_ENTRY;
-        RuleText.prune(dsl, e, ENTRY_IDENTITY, e.GRAPH_NAME.eq(graph).and(e.SOURCE_NAME.in(sources)));
+        RuleText.prune(dsl, e, ENTRY_IDENTITY, e.SOURCE_NAME.in(sources), graph);
         mergeByRound(dsl, e, ENTRY_IDENTITY, ENTRY_COLUMNS, graph, ROUND);
         for (Level level : LEVELS) {
             if (level == VALUE) {

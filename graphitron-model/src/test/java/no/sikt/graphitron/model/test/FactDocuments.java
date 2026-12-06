@@ -313,6 +313,24 @@ public final class FactDocuments {
     }
 
     /**
+     * Runs the plain document at {@code path} into the store {@code dsl} writes, under
+     * {@code graphName} and in {@code folder}, every capture its script asks for as the population
+     * makes it and no claim checked: for a test whose subject is the capture rather than the
+     * document's facts.
+     */
+    public static void capture(DSLContext dsl, String graphName, String path, Path folder,
+                               CatalogInput fixture, List<ClasspathEntry> corpus) {
+        var document = at(path).orElseThrow(() -> new IllegalArgumentException("no fact document " + path));
+        var keyed = classpathFixture(document);
+        Scenario.load(path).run(folder, (rendered, instant, first, stated) -> {
+            var texts = stated.isEmpty() ? List.<String>of() : List.of(stated);
+            CapturedStore.captureFolder(dsl, rendered, graphName, StatedConfiguration.catalog(texts, fixture),
+                classpath(path, keyed, stated, corpus), StatedConfiguration.of(texts),
+                StatedConfiguration.fileAnnotations(texts), instant, !first);
+        }, claim -> { });
+    }
+
+    /**
      * The configuration a graph's documents state with {@code @withConfiguration}, as the run
      * configuration a build would have handed the reading. At most one of the texts may carry it; none
      * is a run that declared nothing. The recipe is the harness's own whatever this says: its file

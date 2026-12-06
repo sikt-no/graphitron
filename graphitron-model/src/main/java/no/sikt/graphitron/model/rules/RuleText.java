@@ -46,6 +46,16 @@ public final class RuleText {
      */
     public static final String VERIFY_SHAPES = "graphitron.verifyRuleShapes";
 
+    /**
+     * The configuration key a store's handle sets to have a graph's first reading write through its
+     * stage tables as every later reading does, rather than as {@link #firstReading} lets it: what a
+     * test comparing the two ways sets on one of its stores.
+     */
+    public static final String ALWAYS_STAGE = "graphitron.alwaysStage";
+
+    /** The configuration key {@link #firstReading} sets, to the reading's {@link FirstReading}. */
+    private static final String FIRST_READING = "graphitron.firstReading";
+
     private static final ConcurrentHashMap<String, String> TEXTS = new ConcurrentHashMap<>();
 
     private static final Set<String> VERIFIED = ConcurrentHashMap.newKeySet();
@@ -55,6 +65,69 @@ public final class RuleText {
     private static final ConcurrentHashMap<String, String> GENERATED = new ConcurrentHashMap<>();
 
     private RuleText() {}
+
+    /**
+     * {@code dsl} for the first reading of {@code graph}, a graph the store holds no row of: a
+     * relation no write of this reading has reached yet holds no row of the graph, so the
+     * graph-sliced {@link #prune} would delete nothing and {@link #merge} would insert every staged
+     * row, and they are skipped and written as one {@code INSERT} instead. {@link #stage} inserts
+     * the rule's rows straight into the target, with no stage table; a relation whose rows a later
+     * step reads from its stage, a supertype derived from it or a level the next step of a stepped
+     * relation reads, is still filled through {@link #fill}, and its merge inserts from the stage.
+     *
+     * <p>Only the first write of a relation in the reading takes that path. A relation the reading
+     * writes again, the next depth of a stepped relation, a second owner's slice, a pass updating
+     * rows an earlier pass wrote, prunes and merges as every later reading does, since what it holds
+     * by then is this reading's own rows. The slices keyed by no graph, a classpath entry's, a
+     * catalog source's, write through the overloads that take no graph and are never affected.
+     */
+    public static DSLContext firstReading(DSLContext dsl, String graph) {
+        var configuration = dsl.configuration().derive();
+        configuration.data(FIRST_READING, new FirstReading(graph));
+        return DSL.using(configuration);
+    }
+
+    /**
+     * What a first reading has written: every relation a write of it reached, and those whose stage
+     * table the first write of the relation opened and whose prune and merge are still to come.
+     */
+    private record FirstReading(String graph, Set<String> written, Set<String> inserting) {
+
+        FirstReading(String graph) {
+            this(graph, ConcurrentHashMap.newKeySet(), ConcurrentHashMap.newKeySet());
+        }
+
+        /** Notes a stage table opened for {@code relation}: inserting only where nothing wrote it before. */
+        void opened(String relation) {
+            if (written.add(relation)) {
+                inserting.add(relation);
+            } else {
+                inserting.remove(relation);
+            }
+        }
+
+        /** Notes a write of {@code relation} other than through its stage table. */
+        void wrote(String relation) {
+            written.add(relation);
+            inserting.remove(relation);
+        }
+    }
+
+    /** The first reading {@code dsl} writes for {@code graph}, or null where it is not one. */
+    private static FirstReading reading(DSLContext dsl, String graph) {
+        return dsl.configuration().data(FIRST_READING) instanceof FirstReading reading
+            && reading.graph().equals(graph) ? reading : null;
+    }
+
+    /** Whether {@code target}'s staged rows go in by a plain insert, its prune and merge skipped. */
+    private static boolean inserting(DSLContext dsl, org.jooq.Table<?> target, String graph) {
+        var reading = reading(dsl, graph);
+        return reading != null && reading.inserting().contains(relation(target));
+    }
+
+    private static String relation(org.jooq.Table<?> target) {
+        return target.getName().toUpperCase(Locale.ROOT);
+    }
 
     /**
      * The rule's text, from its stage's folder.
@@ -89,6 +162,9 @@ public final class RuleText {
         if (Boolean.TRUE.equals(dsl.configuration().data(VERIFY_SHAPES))
                 && VERIFIED.add(path + " " + names(columns))) {
             verify(dsl, path, text, columns, values);
+        }
+        if (dsl.configuration().data(FIRST_READING) instanceof FirstReading reading) {
+            reading.wrote(relation(target));
         }
         String head = (key.isEmpty() ? "insert into " : "merge into ") + dsl.render(target)
             + " (" + quoted(dsl, columns) + ")"
@@ -152,6 +228,9 @@ public final class RuleText {
     public static int add(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                           List<? extends Field<?>> columns, String gatherer, String stage, String rule,
                           Object... parameters) {
+        if (dsl.configuration().data(FIRST_READING) instanceof FirstReading reading) {
+            reading.wrote(relation(target));
+        }
         var present = target.as("present");
         return dsl.insertInto(target).columns(columns)
             .select(DSL.select(columns(columns, "r")).from(table(gatherer, stage, rule, parameters).as("r"))
@@ -198,15 +277,21 @@ public final class RuleText {
      * {@code parameters} bind {@code ?1} and on as {@link #write} binds them.
      *
      * <p>The one-relation case. A supertype with subtypes keyed into it calls the three apart, every
-     * level filled first, then pruned leaf to root, then merged root to leaf.
+     * level filled first, then pruned leaf to root, then merged root to leaf. In a
+     * {@linkplain #firstReading first reading} that has not yet written {@code target}, the rule's
+     * rows are inserted into it directly, since no step reads this stage table.
      *
      * @return the rows deleted, updated and inserted
      */
     public static int stage(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                             List<? extends Field<?>> columns, org.jooq.Condition only, String gatherer,
                             String stage, String rule, Object... parameters) {
-        fill(dsl, target, key, columns, gatherer, stage, rule, parameters);
         String graph = (String) parameters[0];
+        var reading = reading(dsl, graph);
+        if (reading != null && reading.written().add(relation(target))) {
+            return write(dsl, target, List.of(), columns, gatherer, stage, rule, parameters);
+        }
+        fill(dsl, target, key, columns, gatherer, stage, rule, parameters);
         return prune(dsl, target, key, only, graph) + merge(dsl, target, key, key, columns, graph);
     }
 
@@ -349,12 +434,16 @@ public final class RuleText {
      * of its stage table matches on {@code identity}: the rows of this owner's slice the reading no
      * longer states. {@code identity} is the key, or the key and the columns a row cannot change in
      * place, so a row whose kind changed is deleted here, its dependents with it, and inserted again by
-     * {@link #merge}.
+     * {@link #merge}. Nothing, in a {@linkplain #firstReading first reading} whose first write of
+     * {@code target} this is, the target holding no row of the graph.
      *
      * @return the rows deleted
      */
     public static int prune(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> identity,
                             org.jooq.Condition only, String graph) {
+        if (inserting(dsl, target, graph)) {
+            return 0;
+        }
         return prune(dsl, target, identity, target.field("GRAPH_NAME", String.class).eq(graph).and(only));
     }
 
@@ -384,10 +473,18 @@ public final class RuleText {
      * condition. A column in {@code identity} is never updated, {@link #prune} having deleted the
      * row where it changed. {@code columns} are the target's, by name, a subset of the stage's.
      *
+     * <p>In a {@linkplain #firstReading first reading} whose first write of {@code target} this is,
+     * every staged row is inserted, the target holding none of the graph's; a later merge of the
+     * target in the reading merges.
+     *
      * @return the rows updated and inserted
      */
     public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns, String graph) {
+        if (inserting(dsl, target, graph)) {
+            reading(dsl, graph).wrote(relation(target));
+            return insertStaged(dsl, target, columns, "");
+        }
         return mergeWithin(dsl, target, key, identity, columns,
             "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and ", "", DSL.val(graph));
     }
@@ -397,13 +494,18 @@ public final class RuleText {
      * {@code round}, a column of the stage beside the target's, is {@code at}: a relation whose rows
      * key into its own, or into a level merged with it, merged a round at a time, the outermost
      * first. H2 checks a foreign key row by row, so a row inserted before the row it names is refused
-     * however the statement ends.
+     * however the statement ends. In a {@linkplain #firstReading first reading} whose first write of
+     * {@code target} this stage is, each round is inserted, the rounds being disjoint.
      *
      * @return the rows updated and inserted
      */
     public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns, String graph,
                             Field<Integer> round, int at) {
+        if (inserting(dsl, target, graph)) {
+            return insertStaged(dsl, target, columns,
+                " where s." + dsl.render(DSL.name(round.getName())) + " = {0}", DSL.val(at));
+        }
         return mergeWithin(dsl, target, key, identity, columns,
             "t." + dsl.render(DSL.name("GRAPH_NAME")) + " = {0} and ",
             "s." + dsl.render(DSL.name(round.getName())) + " = {1} and ", DSL.val(graph), DSL.val(at));
@@ -420,6 +522,15 @@ public final class RuleText {
     public static int merge(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                             List<? extends Field<?>> identity, List<? extends Field<?>> columns) {
         return mergeWithin(dsl, target, key, identity, columns, "", "");
+    }
+
+    /** Inserts {@code target}'s staged rows that {@code where} admits, {@code columns} by name. */
+    private static int insertStaged(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> columns,
+                                    String where, org.jooq.QueryPart... bindings) {
+        return dsl.query("insert into " + dsl.render(target) + " (" + quoted(dsl, columns) + ") select "
+                + columns.stream().map(c -> "s." + dsl.render(DSL.name(c.getName()))).collect(Collectors.joining(", "))
+                + " from " + dsl.render(DSL.name(STAGE_PREFIX + relation(target))) + " s" + where,
+            bindings).execute();
     }
 
     private static int mergeWithin(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
@@ -458,6 +569,9 @@ public final class RuleText {
      */
     private static String open(DSLContext dsl, org.jooq.Table<?> target, List<? extends Field<?>> key,
                                List<? extends Field<?>> columns) {
+        if (dsl.configuration().data(FIRST_READING) instanceof FirstReading reading) {
+            reading.opened(relation(target));
+        }
         String name = STAGE_PREFIX + target.getName().toUpperCase(Locale.ROOT);
         String staged = dsl.render(DSL.name(name));
         var declared = new ArrayList<String>();

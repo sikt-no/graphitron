@@ -176,20 +176,21 @@ final class GraphitronEntryStage {
             }
         }
         for (Table<?> relation : RELATIONS.reversed()) {
-            var slice = relation.field(GRAPHITRON_AST_TABLE_ENTRY.GRAPH_NAME).eq(graph)
-                .and(relation.field(GRAPHITRON_AST_TABLE_ENTRY.SOURCE_NAME).in(sources));
+            var opened = relation.field(GRAPHITRON_AST_TABLE_ENTRY.SOURCE_NAME).in(sources);
             var at = staged.get(relation);
             if (at == null) {
-                dsl.deleteFrom(relation).where(slice).execute();
+                dsl.deleteFrom(relation)
+                    .where(relation.field(GRAPHITRON_AST_TABLE_ENTRY.GRAPH_NAME).eq(graph).and(opened))
+                    .execute();
             } else {
-                RuleText.prune(dsl, relation, identity(relation, at.columns()), slice);
+                RuleText.prune(dsl, relation, identity(relation, at.columns()), opened, graph);
             }
         }
         for (Table<?> relation : RELATIONS) {
             var at = staged.get(relation);
             if (at != null) {
                 var key = relation.getPrimaryKey().getFields();
-                RuleText.merge(dsl, relation, key, identity(relation, at.columns()), at.columns());
+                RuleText.merge(dsl, relation, key, identity(relation, at.columns()), at.columns(), graph);
             }
         }
     }
