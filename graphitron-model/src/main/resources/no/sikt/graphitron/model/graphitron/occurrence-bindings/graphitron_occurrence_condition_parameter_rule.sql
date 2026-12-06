@@ -1,11 +1,11 @@
 -- The named rungs of the manual's @condition reference, How the method's parameters are bound: the
 -- table parameter takes the table the call is applied to; any other takes, first that applies, a
--- $session pair, a pair's path, an element of its name, then a contextArguments key of its name. The
--- by-type steps that follow are rule files of their own, staged after this one into the same relation
--- for the parameters graphitron_occurrence_condition_open_parameter leaves open, which no arm here
--- fills. Each arm reads the method each CONDITION call pinned, m, the call itself, oc, whose
--- application's key finds what the author wrote, and the call's declared parameters, p; an
--- argument's fill carries the table whose generated record the parameter takes,
+-- $session pair, a pair's path or a contextArguments key of its name, all three written, then an
+-- element of its name. The by-type steps that follow are rule files of their own, staged after this
+-- one into the same relation for the parameters graphitron_occurrence_condition_open_parameter leaves
+-- open, which no arm here fills. Each arm reads the method each CONDITION call pinned, m, the call
+-- itself, oc, whose application's key finds what the author wrote, and the call's declared
+-- parameters, p; an argument's fill carries the table whose generated record the parameter takes,
 -- graphitron_call_parameter_table's RECORD fit, and how the argument is coerced. What is written for
 -- a parameter, by name, is graphitron_call_written_parameter's, w.
 -- The arms of its union are bracketed as a balanced tree, about log2 n deep rather than one level
@@ -93,13 +93,13 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
    AND NOT EXISTS (SELECT 1 FROM graphitron_call_written_parameter w
                     WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
                       AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
-                      AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name
-                      AND w.bound_to IS NOT NULL)
+                      AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name)
 )
 )
 UNION ALL
 (
--- A contextArguments key of its name, where nothing is written for it and no element has its name.
+-- A contextArguments key of its name, where no pair is written for it: written, it outranks an
+-- element of its name.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'CONTEXT_KEY',
        CAST(NULL AS VARCHAR), k.context_key, CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
@@ -115,9 +115,4 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
    AND k.owner = oc.application_owner AND k.parameter_name = p.parameter_name
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
    AND NOT p.takes_table AND k.context_key IS NOT NULL AND k.bound_to IS NULL
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_argument e
-                     JOIN graphitron_occurrence eo
-                       ON eo.graph_name = e.graph_name AND eo.coordinate = e.argument_coordinate
-                    WHERE e.graph_name = m.graph_name AND e.coordinate = m.coordinate
-                      AND e.call_kind = m.call_kind AND eo.name = p.parameter_name)
 )

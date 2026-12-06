@@ -574,21 +574,18 @@ the call relations on 2026-12-05; the facts come first, the rules after.
   `SET NULL` as an anchor's is; its resolved-method columns, filled where exactly one method has the
   written name, are a derivation over it and the classpath, so they dissolve into the stored overloads
   (a count off them) and the call's pinned method, with the writer's resolution step.
-* **Each kind's parameter rule reads the shared facts** `open`. The service,
-  condition and routine binding rules shrink to their own steps; `contextArguments` ranks as a
-  written binding for a `@condition` as for a service, as `condition.adoc` § "How the method's
-  parameters are bound" says where it calls `contextArguments: ["k"]` the entry `k: $context.k`, and
-  the line ranking it after an element of the same name is corrected, with a test of the changed
-  ranking. The parameter list (`graphitron_occurrence_call_declared_parameter`) and the arguments a
-  call sees (`graphitron_occurrence_call_argument`) are stored; each fill arm still joins the record
-  table a parameter takes, `graphitron_call_parameter_table`'s RECORD fit, through the pinned
-  method, and the node id and build rules of occurrence-builds read the method's parameters
-  themselves.
 * **A value place and slot have one owner** `open`. Written after every kind's bindings, so the twin
   producer and condition rules and `stated_by` go; with "A value slot reads its class off its place".
-* **A child routine, a path condition and an outbox message are calls** `open`, blocked on "Each kind's parameter rule reads the shared facts". A child routine is a
+  The call relations' other twins wait on the same single owner: the two pair rules
+  (`graphitron_occurrence_call_parameter_pair_rule` and the condition's), alike but for the kind,
+  and the written fills the service and condition parameter rules both spell (a `$session` pair, a
+  pair's landing, a context key), each now one join on `graphitron_call_written_parameter` or the
+  landing; a service's pairs are read inside occurrence-producers, before a condition's fills exist.
+* **A child routine, a path condition and an outbox message are calls** `open`. A child routine is a
   call and a path step: its parameter binding moves onto the call relations and
   `graphitron_join_path_step_parameter` and its subtypes go, the step keeping its place in the path.
+  What is written for its parameters is `graphitron_call_written_parameter`, keyed by the code
+  reference, a path condition's `path.N` owner included.
 * **A field's routine, constructor and written table are read at the field's grain** `open`, after
   R1228's emitters move. `graphitron_occurrence_producer_routine` and the copies on the occurrence
   service and write subtypes go. The routine's readers include the declared parameter rule of
@@ -889,7 +886,7 @@ static method needs no holder.
   path. A tenant-routed build is owned connections only (`runtime-extension-points.adoc`, Alf,
   2026-11-14), so a request entered with `newExecutionInput(dsl, ...)` fails there, clearly, rather
   than at whichever routed or unscoped field first acquires a key and finds no carrier.
-* **A $context pair on @condition fills its parameter** `open`: the walk's `@condition` parse (`ArgMappingSigil.scan` at `Site.CONDITION`, read by `BuildContext.readConditionDirective`) rejects every `$context` pair, its errors on a condition are not silenced, and where `ConditionEmitter` defers the walk emits the condition with a context argument read by parameter name, so a pair keyed apart from its parameter has no walk equivalent. Once the walk stops judging and emitting conditions the node is one commit of two store changes. First, in `graphitron_occurrence_condition_parameter_rule` the `CONTEXT_KEY` rule's `NOT EXISTS paired` passes over a pair bound to `$context.%`, and its "no element has its name" condition holds only for `contextArguments` keys (`graphitron_call_context_key.origin` `CONTEXT_ARGUMENTS`), a written pair outranking an element of its name as `$session` does; `paired` keeps the pair, so the element and by-type rules stay off that parameter. Second, `CONTEXT_SITE_UNSUPPORTED`, in both rules that raise it, exempts `directive_name` `condition` with `owner` `condition` beside `@service`, a reference step's condition staying refused; its statement and the manual follow. `ConditionEmitter` already emits a `CONTEXT_KEY` fill.
+* **A $context pair on @condition fills its parameter** `open`: the walk's `@condition` parse (`ArgMappingSigil.scan` at `Site.CONDITION`, read by `BuildContext.readConditionDirective`) rejects every `$context` pair, its errors on a condition are not silenced, and where `ConditionEmitter` defers the walk emits the condition with a context argument read by parameter name, so a pair keyed apart from its parameter has no walk equivalent. Once the walk stops judging and emitting conditions the node is one commit of two store changes. First, in `graphitron_occurrence_condition_parameter_rule` the `CONTEXT_KEY` rule's test that no pair is written for the parameter (`graphitron_call_written_parameter.bound_to` null) passes over a pair bound to `$context.%`; a key already ranks as written, ahead of an element of its name, and the written row keeps the element and by-type rules off that parameter. Second, `CONTEXT_SITE_UNSUPPORTED`, in both rules that raise it, exempts `directive_name` `condition` with `owner` `condition` beside `@service`, a reference step's condition staying refused; its statement and the manual follow. `ConditionEmitter` already emits a `CONTEXT_KEY` fill. Where the walk still emits a condition, its `ServiceCatalog` ranks an element of a parameter's name ahead of a `contextArguments` key, which the store no longer does; no field of FS main or the sakila example has both.
 * **A @reference written beside a child @service is refused under a code of its own** `open`, off
   the critical path. `Film.language: Language @service(...) @reference(path: [{key: "film_language_id_fkey"}])`,
   the service handing back language records, was accepted by the walk, which walked the key from

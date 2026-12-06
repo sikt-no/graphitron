@@ -1,0 +1,21 @@
+# A @condition's contextArguments key is written, as an argMapping entry k: $context.k would be, so it
+# fills its parameter ahead of an element of the parameter's name. customersSeenAs's condition sits on
+# its argument userId, which it sees, and its method customerSeenByUser declares a parameter userId,
+# which the key also names: the key fills it, and the argument fills nothing. The argument's own
+# override: true lets it name no column of customer. Kept apart from occurrence-condition, whose
+# context keys generator tests read whole.
+
+type Customer @table(name: "customer") { firstName: String @field(name: "first_name") }
+
+type Query {
+  customersSeenAs(userId: String @condition(condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures",
+      method: "customerSeenByUser"}, contextArguments: ["userId"], override: true)): [Customer!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
+    where: "call_kind = 'CONDITION'", rows: """
+  coordinate,                     call,                      position, fill,        landing_coordinate, context_key
+  Query.customersSeenAs(userId:), condition:public.customer, 0,        TABLE,       ,
+  Query.customersSeenAs(userId:), condition:public.customer, 1,        CONTEXT_KEY, ,                   userId
+  """)
