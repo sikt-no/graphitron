@@ -1586,6 +1586,16 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       origin, `graphitron_deprecated`'s three kinds with no column, and the ordering, tenant,
       connection, participant and extraction families; `graphitron_node_legacy_key_defect` sits
       outside the defect supertype, and a vouched-for supertype is unstated.
+    * **`store_class_file` splits by reader** `open`. Its stage table is declared by the store gatherer
+      so the classpath census and the code gatherer can both fill it, each its own `read_by` slice.
+      A subtype per reader (census, named) gives each gatherer a relation of its own.
+    * **`graphql_schema_problem` splits by origin** `open`. The graphql AST gatherer declares its stage
+      table, and the parse and assembly stages both fill it. A subtype per origin gives each stage its
+      own relation.
+    * **`graphitron_defect` is a subtype of `store_defect`** `open`. Its stage table is declared by the
+      store gatherer for now, since the classpath census (stale modules) and the graphitron gatherer
+      (entry defects) both write it through `DefectSupertype`. A `store_defect` supertype with
+      `graphitron_defect` as one subtype gives each gatherer one writer path.
     * **Rederivations to weigh** `open`. The occurrence producer restates `graphitron_producer`;
       `graphitron_producer` duplicates candidate rows for reached types; `graphitron_field_many`,
       the condition signature and `graphitron_result_class` are plain filters or joins a reader
