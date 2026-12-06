@@ -4,6 +4,7 @@ import no.sikt.graphitron.model.rules.RuleText;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
+import org.jooq.impl.DSL;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -21,11 +22,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROU
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDATE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_FILL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_WRITTEN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_WRITE;
 import static org.jooq.impl.DSL.noCondition;
@@ -79,8 +78,8 @@ public final class OccurrenceProducers {
     }
 
     /**
-     * States the producers, then their calls' candidates, what fills each candidate's parameters, the
-     * calls and methods they pin and the producers' subtypes; {@link #writeResults} states what they
+     * States the producers, then their calls' candidates, the calls and methods they take and the
+     * producers' subtypes; {@link #writeResults} states what they
      * produce once the calls are filled. Each relation is staged and merged before the next rule
      * reads it, so no rule reads a row this reading no longer states.
      */
@@ -100,32 +99,18 @@ public final class OccurrenceProducers {
         // The arguments each service call sees, once its candidates say which occurrences make one,
         // before the fills weigh them.
         arguments(dsl, graph, SERVICE, STAGE, "graphitron_occurrence_call_argument_rule", SERVICE);
-        // What fills each candidate's parameters, stored before the pin weighs it: the fills an author
-        // wrote, the arguments a parameter could take by type, then each position's fill, which reads
-        // the two.
-        var w = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_WRITTEN;
-        stage(dsl, w, List.of(w.GRAPH_NAME, w.COORDINATE, w.CALL, w.METHOD_SOURCE_NAME, w.METHOD_CLASS_NAME,
-                w.METHOD_NAME, w.METHOD_DESCRIPTOR, w.POSITION, w.FILL, w.FILL_VALUE),
-            List.of(w.GRAPH_NAME, w.COORDINATE, w.CALL, w.METHOD_SOURCE_NAME, w.METHOD_CLASS_NAME, w.METHOD_NAME,
-                w.METHOD_DESCRIPTOR, w.POSITION, w.PARAMETER_NAME, w.FILL, w.FILL_VALUE),
-            "graphitron_occurrence_call_parameter_written_rule", graph);
+        // The arguments a service call's open parameters could take by type, at each candidate, which
+        // the parameter rule reads at the method the call takes.
         var a = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE;
         stage(dsl, a, List.of(a.GRAPH_NAME, a.COORDINATE, a.CALL, a.METHOD_SOURCE_NAME, a.METHOD_CLASS_NAME,
                 a.METHOD_NAME, a.METHOD_DESCRIPTOR, a.POSITION, a.ARGUMENT_COORDINATE),
             List.of(a.GRAPH_NAME, a.COORDINATE, a.CALL, a.METHOD_SOURCE_NAME, a.METHOD_CLASS_NAME, a.METHOD_NAME,
                 a.METHOD_DESCRIPTOR, a.POSITION, a.PARAMETER_NAME, a.ARGUMENT_COORDINATE),
             "graphitron_occurrence_call_parameter_candidate_rule", graph);
-        var f = GRAPHITRON_OCCURRENCE_CALL_CANDIDATE_FILL;
-        stage(dsl, f, List.of(f.GRAPH_NAME, f.COORDINATE, f.CALL, f.METHOD_SOURCE_NAME, f.METHOD_CLASS_NAME,
-                f.METHOD_NAME, f.METHOD_DESCRIPTOR, f.POSITION),
-            List.of(f.GRAPH_NAME, f.COORDINATE, f.CALL, f.METHOD_SOURCE_NAME, f.METHOD_CLASS_NAME, f.METHOD_NAME,
-                f.METHOD_DESCRIPTOR, f.POSITION, f.PARAMETER_NAME, f.FILL, f.LANDING_COORDINATE, f.CONTEXT_KEY,
-                f.SESSION_MEMBER),
-            "graphitron_occurrence_call_candidate_fill_rule", graph);
-        // The calls and the methods they pin, before the subtypes that are calls as well as producers;
-        // a service's only, a condition's call waiting on the bindings.
-        calls(dsl, graph, SERVICE, STAGE, "graphitron_occurrence_call_rule");
-        methods(dsl, graph, SERVICE, STAGE, "graphitron_occurrence_call_method_rule");
+        // The calls and the methods they take, before the subtypes that are calls as well as producers;
+        // a service's only, a condition's call waiting on the bindings. A service call has the one
+        // candidate its reference resolves to, and takes it.
+        takeOnly(dsl, graph, SERVICE);
         var s = GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
         stage(dsl, s, List.of(s.GRAPH_NAME, s.COORDINATE),
             List.of(s.GRAPH_NAME, s.COORDINATE, s.KIND, s.CALL, s.CALL_KIND, s.CONSTRUCTOR_SOURCE_NAME,
@@ -219,14 +204,60 @@ public final class OccurrenceProducers {
     }
 
     /**
-     * Stages the methods the calls of {@code callKind} pin, from {@code stage}'s rule file
-     * {@code rule}, the kind's slice. {@code parameters} bind {@code ?2} and on.
+     * Writes the calls of {@code callKind} and the methods they take where every candidate of the kind
+     * is the one its call takes, the kind's candidate rule offering a call no more than one: each
+     * candidate is a method row, and its call the supertype row. The kind's slice of both.
      */
-    static void methods(DSLContext dsl, String graph, String callKind, String stage, String rule,
-                        Object... parameters) {
+    static void takeOnly(DSLContext dsl, String graph, String callKind) {
+        var k = GRAPHITRON_OCCURRENCE_CALL_CANDIDATE;
+        RuleText.fill(dsl, GRAPHITRON_OCCURRENCE_CALL_METHOD, METHOD_KEY, METHOD_COLUMNS,
+            dsl.select(k.GRAPH_NAME, k.COORDINATE, k.CALL, k.CALL_KIND, k.METHOD_SOURCE_NAME, k.METHOD_CLASS_NAME,
+                    k.METHOD_NAME, k.METHOD_DESCRIPTOR)
+                .from(k)
+                .where(k.GRAPH_NAME.eq(graph), k.CALL_KIND.eq(callKind)));
+        take(dsl, graph, callKind);
+    }
+
+    /**
+     * Writes the calls of {@code callKind} and the methods they take where the kind chooses among its
+     * candidates: {@code stage}'s rule file {@code rule} states the method each call takes, a candidate,
+     * and the call is its supertype row. The kind's slice of both.
+     */
+    static void take(DSLContext dsl, String graph, String callKind, String stage, String rule) {
+        RuleText.fill(dsl, GRAPHITRON_OCCURRENCE_CALL_METHOD, METHOD_KEY, METHOD_COLUMNS, "graphitron", stage, rule,
+            graph);
+        take(dsl, graph, callKind);
+    }
+
+    /**
+     * Derives the staged methods' calls from the candidates they are, with the application each came
+     * from; prunes the kind's methods, then its calls, that the reading no longer states, so a call
+     * that goes takes what hangs off it; and merges the calls, then the methods.
+     */
+    private static void take(DSLContext dsl, String graph, String callKind) {
+        var k = GRAPHITRON_OCCURRENCE_CALL_CANDIDATE;
+        var c = GRAPHITRON_OCCURRENCE_CALL;
         var m = GRAPHITRON_OCCURRENCE_CALL_METHOD;
-        RuleText.stage(dsl, m, METHOD_KEY, METHOD_COLUMNS, m.CALL_KIND.eq(callKind), "graphitron", stage, rule,
-            withGraph(graph, parameters));
+        var s = RuleText.staged(m).as("s");
+        RuleText.fill(dsl, c, CALL_KEY, CALL_COLUMNS,
+            dsl.select(k.GRAPH_NAME, k.COORDINATE, k.CALL, k.CALL_KIND, k.APPLICATION_COORDINATE,
+                    k.APPLICATION_DIRECTIVE, k.APPLICATION_ORDINAL, k.APPLICATION_OWNER)
+                .from(s)
+                .join(k).on(k.GRAPH_NAME.eq(staged("GRAPH_NAME")), k.COORDINATE.eq(staged("COORDINATE")),
+                    k.CALL.eq(staged("CALL")),
+                    k.METHOD_SOURCE_NAME.eq(staged("METHOD_SOURCE_NAME")),
+                    k.METHOD_CLASS_NAME.eq(staged("METHOD_CLASS_NAME")),
+                    k.METHOD_NAME.eq(staged("METHOD_NAME")),
+                    k.METHOD_DESCRIPTOR.eq(staged("METHOD_DESCRIPTOR"))));
+        RuleText.prune(dsl, m, METHOD_KEY, m.CALL_KIND.eq(callKind), graph);
+        RuleText.prune(dsl, c, CALL_KEY, c.CALL_KIND.eq(callKind), graph);
+        RuleText.merge(dsl, c, CALL_KEY, CALL_KEY, CALL_COLUMNS, graph);
+        RuleText.merge(dsl, m, METHOD_KEY, METHOD_KEY, METHOD_COLUMNS, graph);
+    }
+
+    /** A column of the staged methods, under the alias {@link #take(DSLContext, String, String)} gives them. */
+    private static Field<String> staged(String column) {
+        return DSL.field(DSL.name("s", column), String.class);
     }
 
     private static final List<Field<?>> ARGUMENT_KEY = List.of(GRAPHITRON_OCCURRENCE_CALL_ARGUMENT.GRAPH_NAME,

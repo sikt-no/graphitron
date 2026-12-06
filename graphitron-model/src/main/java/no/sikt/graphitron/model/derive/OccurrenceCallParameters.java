@@ -107,16 +107,21 @@ public final class OccurrenceCallParameters {
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER_DEFECT.PARAMETER_NAME, GRAPHITRON_OCCURRENCE_CALL_PARAMETER_DEFECT.CODE);
 
     /**
-     * States what fills each parameter of the service calls, the method each pinned, from the stage's
-     * rule file {@code graphitron_occurrence_call_parameter_rule}, which states the pinned method's
-     * fills and the record table each takes.
+     * States what fills each parameter of the service calls, the method each took, from the stage's
+     * rule file {@code graphitron_occurrence_call_parameter_rule}, which states the method's fills and
+     * the record table each takes. Two statements write the service calls' defects: the parameters
+     * an author wrote two fills for first, which the fills leave unfilled, then the rest once the fills
+     * are merged, each pruning its own codes.
      */
     public static void writeServices(DSLContext dsl, String graph) {
+        var d = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_DEFECT;
+        var twice = d.CODE.eq("PARAMETER_FILLED_TWICE");
+        defects(dsl, graph, "SERVICE", twice, PRODUCERS, "graphitron_occurrence_service_parameter_filled_twice_rule");
         fills(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_call_parameter_rule");
         pairs(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_call_parameter_pair_rule", "SERVICE");
         bindings(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_binding_parameter_rule", "SERVICE");
         OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.PARAMETER, "SERVICE");
-        defects(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_service_parameter_defect_rule");
+        defects(dsl, graph, "SERVICE", not(twice), PRODUCERS, "graphitron_occurrence_service_parameter_defect_rule");
     }
 
     /**
@@ -291,9 +296,19 @@ public final class OccurrenceCallParameters {
      * the facts the stage's own defect rule raises them from.
      */
     private static void defects(DSLContext dsl, String graph, String callKind, String stage, String rule) {
+        defects(dsl, graph, callKind, noCondition(), stage, rule);
+    }
+
+    /**
+     * {@link #defects(DSLContext, String, String, String, String)} for one statement of several writing
+     * the kind's defects, {@code only} saying which of them, by a condition on
+     * {@code graphitron_occurrence_call_parameter_defect}, this statement states and prunes.
+     */
+    private static void defects(DSLContext dsl, String graph, String callKind, Condition only, String stage,
+                                String rule) {
         var d = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_DEFECT;
-        RuleText.stage(dsl, d, DEFECT_KEY, DEFECT_COLUMNS, d.CALL_KIND.eq(callKind), "graphitron", stage, rule,
-            graph);
+        RuleText.stage(dsl, d, DEFECT_KEY, DEFECT_COLUMNS, d.CALL_KIND.eq(callKind).and(only), "graphitron", stage,
+            rule, graph);
     }
 
 }

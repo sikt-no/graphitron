@@ -1,7 +1,8 @@
 -- Service parameter defect rule: the rows the occurrence-producers stage writes into graphitron_occurrence_call_parameter_defect.
--- A service call's parameter defects: two written fills for one parameter, candidates by type that
--- did not bind, and a parameter nothing binds where no pair names it, the pair's defect being its
--- own. Written by occurrence-producers once the service calls' fills are.
+-- A service call's parameter defects: candidates by type that did not bind, and a parameter nothing
+-- binds where no pair names it, the pair's defect being its own. Written by occurrence-producers once
+-- the service calls' fills are; two written fills for one parameter are raised before the fills, from
+-- graphitron_occurrence_service_parameter_filled_twice_rule, and the fills read them.
 -- A parameter of a service's call an argument fills, by name or by a pair's path, that what the
 -- argument delivers does not fit, as graphitron_occurrence_value_slot states it: a list where the
 -- parameter takes one value or one where it takes a list, or a value, or a generated scalar's
@@ -48,25 +49,6 @@ SELECT DISTINCT cp.graph_name,
    AND l.call_coordinate = pp.coordinate AND l.receives = 'COMPONENT'
  WHERE cp.graph_name = ?1 AND cp.call_kind = 'SERVICE' AND cp.fill = 'ARGUMENT' AND NOT d.element_stated
 UNION ALL
--- Two written fills for one parameter of a service's call: nothing says which, so the rule takes
--- neither.
-SELECT DISTINCT w.graph_name,
-       w.coordinate,
-       w.call,
-       ps.call_kind,
-       w.position,
-       w.parameter_name,
-       'PARAMETER_FILLED_TWICE'
-  FROM graphitron_occurrence_call_parameter_written w
-  JOIN graphitron_occurrence_call_method ps
-    ON ps.graph_name = w.graph_name AND ps.coordinate = w.coordinate AND ps.call = w.call
-   AND ps.call_kind = 'SERVICE' AND ps.method_source_name = w.method_source_name
-   AND ps.method_class_name = w.method_class_name AND ps.method_name = w.method_name
-   AND ps.method_descriptor = w.method_descriptor
- WHERE w.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
-                    WHERE c.graph_name = w.graph_name AND c.coordinate = w.coordinate
-                      AND c.call = 'producer' AND c.position = w.position)
-UNION ALL
 -- A parameter of a service's call with candidates by type that did not bind: it could take more
 -- than one argument, or an argument it could take could go to another parameter, so nothing says
 -- which.
@@ -107,11 +89,6 @@ SELECT s.graph_name,
  WHERE s.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
                     WHERE c.graph_name = s.graph_name AND c.coordinate = s.coordinate
                       AND c.call = s.call AND c.position = p.position)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter_written w
-                    WHERE w.graph_name = s.graph_name AND w.coordinate = s.coordinate
-                      AND w.call = s.call AND w.method_source_name = s.method_source_name
-                      AND w.method_class_name = s.method_class_name AND w.method_name = s.method_name
-                      AND w.method_descriptor = s.method_descriptor AND w.position = p.position)
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pr
                     WHERE pr.graph_name = oc.graph_name AND pr.coordinate = oc.application_coordinate
                       AND pr.directive_name = oc.application_directive AND pr.ordinal = oc.application_ordinal

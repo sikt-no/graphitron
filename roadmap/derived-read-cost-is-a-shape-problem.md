@@ -568,13 +568,7 @@ the call relations on 2026-12-05; the facts come first, the rules after.
   `graphitron_code_reference_overload` states; `graphitron_join_path_step_rule` and the walk's
   `Steps` read them by the reference's key with `code_condition_method`, and
   `graphitron_path_element_method`, the same overload set keyed on the element's position, goes.
-* **The method a call takes is chosen once** `open`. The candidate rule
-  decides the pin and the call and its method are written from it, instead of the same choice in
-  four rules across two stages; the service's parameters are then bound after the pin, as the
-  condition's are, and `graphitron_occurrence_call_candidate_fill` and
-  `graphitron_occurrence_call_parameter_written` go. A fact document first shows the part choosing
-  among several candidates is unreachable.
-* **`graphitron_code_reference` is the code reference's anchor, stating what was written by name** `open`, blocked on "The method a call takes is chosen once".
+* **`graphitron_code_reference` is the code reference's anchor, stating what was written by name** `open`.
   It is the written reference keyed by name, the application and the owner it was written under, so
   everything downstream hangs off a key an edit above it does not move, and its link to the entry is
   `SET NULL` as an anchor's is; its resolved-method columns, filled where exactly one method has the
@@ -1414,10 +1408,9 @@ someone to profile.
   the rule reads the stored closure.
 * **No view reads a view, and every rule view is simple, claimed by B** `open`. The store's rulings
   (`fact-model.adoc` § Every relation has a grain) are not yet met: on 2026-11-15, 6 views read
-  another view, 1 of them a rule view. A service call's parameter fills are stored at the candidate
-  method's grain (`graphitron_occurrence_call_parameter_written`, `_candidate` and
-  `graphitron_occurrence_call_candidate_fill`), so the call and call method rules each pin from stored
-  rows, and the parameter rule reads the pinned method's fills with the record table each takes; a
+  another view, 1 of them a rule view. A call takes its method from its stored candidates, and a
+  service call's parameter rule reads the method it took, its declared parameters and the by-type
+  candidates stored at the candidate method's grain (`graphitron_occurrence_call_parameter_candidate`); a
   condition call's fills are still filtered to the pinned method in Java. The rules that read
   `graphitron_producer_claim` and `graphitron_synthesized_node_type_id`, filters of stored relations,
   state the filter themselves, and an argMapping pair stores its path's parts as generated columns,

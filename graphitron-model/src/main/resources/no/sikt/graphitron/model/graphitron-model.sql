@@ -10404,49 +10404,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_directive IS 
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_ordinal IS 'which application of it, the repeat at that element numbered from zero';
 COMMENT ON COLUMN graphitron_occurrence_call_candidate.application_owner IS 'what the reference naming the method is written under in that application, completing its key in graphitron_code_reference: service for a @service, condition for a @condition, reference for an @externalField';
 
-CREATE TABLE graphitron_occurrence_call_parameter_written (
-  graph_name         VARCHAR   NOT NULL,
-  coordinate         VARCHAR   NOT NULL,
-  call               VARCHAR   NOT NULL,
-  method_source_name VARCHAR   NOT NULL,
-  method_class_name  VARCHAR   NOT NULL,
-  method_name        VARCHAR   NOT NULL,
-  method_descriptor  VARCHAR   NOT NULL,
-  position           INT       NOT NULL,
-  parameter_name     VARCHAR,
-  fill               VARCHAR   NOT NULL,
-  fill_value         VARCHAR   NOT NULL,
-  landing_coordinate VARCHAR GENERATED ALWAYS AS (CASE WHEN fill = 'ARGUMENT' THEN fill_value END),
-  context_key        VARCHAR GENERATED ALWAYS AS (CASE WHEN fill = 'CONTEXT_KEY' THEN fill_value END),
-  session_member     VARCHAR GENERATED ALWAYS AS (CASE WHEN fill = 'SESSION_MEMBER' THEN fill_value END),
-  -- Keyed by what the fill names as well as where, so two fills an author wrote for one parameter
-  -- are two rows, which is the defect.
-  PRIMARY KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
-               method_descriptor, position, fill, fill_value),
-  FOREIGN KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
-               method_descriptor)
-    REFERENCES graphitron_occurrence_call_candidate (graph_name, coordinate, call, method_source_name,
-                                                     method_class_name, method_name, method_descriptor)
-    ON DELETE CASCADE,
-  CHECK (fill IN ('SESSION', 'SESSION_MEMBER', 'ARGUMENT', 'CONTEXT_KEY')),
-  CHECK (fill <> 'SESSION' OR fill_value = '$session')
-);
-COMMENT ON TABLE graphitron_occurrence_call_parameter_written IS 'A fill an author wrote for one parameter of one candidate method of one service call: a $session pair, an argument path a pair lands, or a context key. For example argMapping: "ids: input.ids" on @service at Query.filmsByPath draws an ARGUMENT row landing on Query.filmsByPath(input.ids:).';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.coordinate IS 'the producer occurrence making the call';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call_candidate spells it';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.method_source_name IS 'the classpath entry the candidate method was read from; with the class, the name and the descriptor, the candidate';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.method_class_name IS 'the class declaring the candidate method';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.method_name IS 'the candidate method';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.method_descriptor IS 'the candidate method''s descriptor, which tells overloads apart';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.position IS 'the parameter''s position in the candidate method';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.parameter_name IS 'the parameter''s name, which the written fill names';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.fill IS 'SESSION, SESSION_MEMBER, ARGUMENT or CONTEXT_KEY';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.fill_value IS 'what the fill names: $session on SESSION, the member on SESSION_MEMBER, the occurrence the pair''s path lands on on ARGUMENT, the key on CONTEXT_KEY; completing the key, so two fills differing in it are two rows';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.landing_coordinate IS 'on ARGUMENT, the argument or input-field occurrence the pair''s path lands on, read off fill_value';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.context_key IS 'on CONTEXT_KEY, the key the request context carries the value under, read off fill_value';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter_written.session_member IS 'on SESSION_MEMBER, the member of the session handle, read off fill_value';
-
 CREATE TABLE graphitron_occurrence_call_parameter_candidate (
   graph_name          VARCHAR   NOT NULL,
   coordinate          VARCHAR   NOT NULL,
@@ -10480,50 +10437,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.method_descript
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.position IS 'the open parameter''s position';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.parameter_name IS 'the open parameter''s name, what a message names; NULL where the class was compiled without -parameters';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter_candidate.argument_coordinate IS 'the argument occurrence it could take, one step below the call; completing the key';
-
-CREATE TABLE graphitron_occurrence_call_candidate_fill (
-  graph_name         VARCHAR   NOT NULL,
-  coordinate         VARCHAR   NOT NULL,
-  call               VARCHAR   NOT NULL,
-  method_source_name VARCHAR   NOT NULL,
-  method_class_name  VARCHAR   NOT NULL,
-  method_name        VARCHAR   NOT NULL,
-  method_descriptor  VARCHAR   NOT NULL,
-  position           INT       NOT NULL,
-  parameter_name     VARCHAR,
-  fill               VARCHAR   NOT NULL,
-  landing_coordinate VARCHAR,
-  context_key        VARCHAR,
-  session_member     VARCHAR,
-  PRIMARY KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
-               method_descriptor, position),
-  FOREIGN KEY (graph_name, coordinate, call, method_source_name, method_class_name, method_name,
-               method_descriptor)
-    REFERENCES graphitron_occurrence_call_candidate (graph_name, coordinate, call, method_source_name,
-                                                     method_class_name, method_name, method_descriptor)
-    ON DELETE CASCADE,
-  -- The argument it takes, so a place the corpus no longer reaches takes the fill with it.
-  FOREIGN KEY (graph_name, landing_coordinate)
-    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  CHECK (fill IN ('DSL_CONTEXT', 'SESSION', 'SESSION_MEMBER', 'CONTEXT_KEY', 'ARGUMENT', 'SOURCE')),
-  CHECK ((landing_coordinate IS NOT NULL) = (fill = 'ARGUMENT')),
-  CHECK ((context_key IS NOT NULL) = (fill = 'CONTEXT_KEY')),
-  CHECK ((session_member IS NOT NULL) = (fill = 'SESSION_MEMBER'))
-);
-COMMENT ON TABLE graphitron_occurrence_call_candidate_fill IS 'What fills one parameter of one candidate method of one service call: one row per call, candidate method and parameter position some fill reaches. For example Query.filmsByPath''s candidate FilmService#filmsByIds has its parameter ids filled by Query.filmsByPath(input.ids:), and a DSLContext parameter by the jOOQ context.';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.coordinate IS 'the producer occurrence making the call';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call_candidate spells it';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.method_source_name IS 'the classpath entry the candidate method was read from; with the class, the name and the descriptor, the candidate';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.method_class_name IS 'the class declaring the candidate method';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.method_name IS 'the candidate method';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.method_descriptor IS 'the candidate method''s descriptor, which tells overloads apart';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.position IS 'the parameter''s position in the candidate method, completing the key';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.parameter_name IS 'the parameter''s name, NULL where the class was compiled without -parameters';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.fill IS 'what supplies the value, as graphitron_occurrence_call_parameter.fill states it: DSL_CONTEXT, SESSION, SESSION_MEMBER, CONTEXT_KEY, ARGUMENT or SOURCE';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.landing_coordinate IS 'on ARGUMENT, the argument or input-field occurrence taken';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.context_key IS 'on CONTEXT_KEY, the key the request context carries the value under';
-COMMENT ON COLUMN graphitron_occurrence_call_candidate_fill.session_member IS 'on SESSION_MEMBER, the member of the session handle';
 
 CREATE TABLE graphitron_occurrence_call (
   graph_name VARCHAR   NOT NULL,
@@ -15266,9 +15179,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-producers', 'graphitron_defect'),
   ('occurrence-bindings', 'graphitron_occurrence_call'),
   ('occurrence-producers', 'graphitron_occurrence_call_candidate'),
-  ('occurrence-producers', 'graphitron_occurrence_call_parameter_written'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_candidate'),
-  ('occurrence-producers', 'graphitron_occurrence_call_candidate_fill'),
   ('occurrence-bindings', 'graphitron_occurrence_call_candidate'),
   ('occurrence-producers', 'graphitron_occurrence_call_method'),
   ('occurrence-bindings', 'graphitron_occurrence_call_method'),
@@ -16443,15 +16354,9 @@ INSERT INTO meta_grain VALUES
   ('graph-occurrence-call-parameter',
    'one parameter position of one call one occurrence makes, in one graph',
    'graph_name, coordinate, call, position', 'sdl'),
-  ('graph-occurrence-call-parameter-fill',
-   'one fill an author wrote for one parameter position of one candidate method of one producer occurrence''s call, in one graph',
-   'graph_name, coordinate, call, method_source_name, method_class_name, method_name, method_descriptor, position, fill, fill_value', 'sdl'),
   ('graph-occurrence-call-parameter-candidate',
    'one argument one open parameter of one candidate method of one producer occurrence''s call could take by type, in one graph',
    'graph_name, coordinate, call, method_source_name, method_class_name, method_name, method_descriptor, position, argument_coordinate', 'sdl'),
-  ('graph-occurrence-call-candidate-fill',
-   'one parameter position of one candidate method of one call one occurrence makes, in one graph',
-   'graph_name, coordinate, call, method_source_name, method_class_name, method_name, method_descriptor, position', 'sdl'),
   ('graph-occurrence-call-parameter-defect',
    'one parameter position of one call of one occurrence that one rule refuses, in one graph',
    'graph_name, coordinate, call, position, code', 'sdl'),
@@ -17506,10 +17411,6 @@ INSERT INTO meta_relation VALUES
    'How the value an argument or input field supplies reaches the call parameter it binds: one row per occurrence and parameter it binds.',
    'For example Query.filmsByService(ids:) reaches its ids parameter as it arrives, AS_SENT, pCustomerId: customerId.customer_id is a NODE_ID_RECORD taking the decoded record''s customer_id, and pStart: input.sti.startType a SCALAR_COMPONENT, the startType component of the generated scalar input.sti.',
    'Worked out once, ruled 2026-11-26, and read by every reader of a call''s parameters, a service''s fill, a condition''s, a routine write''s argument and a root routine''s, none deriving it from the binding''s flags. Stored beside graphitron_occurrence_binding_parameter rather than on it: that relation is written by occurrence-producers and occurrence-bindings, and whether a node id lands decoded and what an input object is built into are stated only by occurrence-builds, which writes this whole, every input upstream.'),
-  ('graphitron_occurrence_call_parameter_written', 'graph-occurrence-call-parameter-fill', 'graphitron',
-   'A fill an author wrote for one parameter of one candidate method of one service call: a $session pair, an argument path a pair lands, or a context key.',
-   'For example argMapping: "ids: input.ids" on @service at Query.filmsByPath draws an ARGUMENT row landing on Query.filmsByPath(input.ids:).',
-   'Stored because both the candidate fill rule and the defect read it: the rule takes a parameter''s one written fill, and two written fills are the defect''s, so the written fills are stated once beneath both. Keyed by what each fill names, so two fills for one parameter are two rows; landing_coordinate, context_key and session_member are generated off fill_value.'),
   ('graphitron_occurrence_call_parameter_candidate', 'graph-occurrence-call-parameter-candidate', 'graphitron',
    'An argument of a service call a parameter nothing else fills could take by type: one row per producer occurrence, candidate method, open parameter and argument whose list-ness and element type agree, or that are the call''s last open parameter and argument where type cannot tell them apart.',
    'For example a root call whose one argument input is a list of an input object and whose one parameter inputs is a List of a record class pairs the two, and a child call whose source fills its Set of records pairs its one Date argument with its one LocalDate parameter, whatever the two are named.',
@@ -17645,15 +17546,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_candidate', 'graph-occurrence-call-candidate', 'graphitron',
    'One method one call of one occurrence could be: one row per call and candidate method.',
    'For example Query.filmsByPath''s producer call has one candidate, the FilmService#filmsByIds its @service reference names.',
-   'The methods the fills are stated for before a call is pinned, so whether a parameter is fillable is decided once, by the fill rule, and the pin reads it. A service call has the one method its reference names; a condition has each overload of its name. Stored before any fill, a service call''s by occurrence-producers and a condition''s by occurrence-bindings, so no fill or pin rule reads a view for its candidates.'),
-  ('graphitron_occurrence_call_candidate_fill', 'graph-occurrence-call-candidate-fill', 'graphitron',
-   'What fills one parameter of one candidate method of one service call: one row per call, candidate method and parameter position some fill reaches.',
-   'For example Query.filmsByPath''s candidate FilmService#filmsByIds has its parameter ids filled by Query.filmsByPath(input.ids:), and a DSLContext parameter by the jOOQ context.',
-   'Stored because the pin and the call-parameter rule both read it: a call with several candidates pins the one every position of which a fill reaches, and the pinned candidate''s fills are the call''s. Stated for every candidate before the pin, so neither reader reads a view for them.'),
+   'What a call could take, stated before it takes one: a service call has the one method its reference resolves to and an @externalField''s the one fitting the table, so each takes it; a condition has the overloads of its name taking the call''s table at the best fit, and takes the one where there is one. The call and its method are written from it, and the arguments a call sees and the by-type pairing read it. Stored by the stage owning each kind, a service call''s by occurrence-producers and a condition''s and an expression''s by occurrence-bindings.'),
   ('graphitron_occurrence_call_method', 'graph-occurrence-call', 'graphitron',
    'The method one call of one occurrence makes: one row per call that pinned a method.',
    'For example Query.filmsByPath''s producer call makes FilmService#filmsByIds, its one candidate.',
-   'A fact of every call that makes a method, a @service producer''s or a @condition''s, stated once at the call''s grain rather than on each kind''s subtype, where two relations would carry one payload. Written after the call it names, from the pin: a service call''s by occurrence-producers, a condition''s by occurrence-bindings.'),
+   'A fact of every call that makes a method, a @service producer''s or a @condition''s, stated once at the call''s grain rather than on each kind''s subtype, where two relations would carry one payload. Written from the call''s candidate, the one a call takes, with the call derived from it as its supertype row: a service call''s by occurrence-producers, a condition''s and an expression''s by occurrence-bindings.'),
   ('graphitron_occurrence_producer_service', 'graph-occurrence', 'graphitron',
    'The call a SERVICE producer makes, its method in graphitron_occurrence_call_method, and, for an instance method, the constructor its object is made with; one row per service producer whose method resolved.',
    'For example Query.titleByFilmIdViaInstance calls SampleInstanceService.titleByFilmId on an object SampleInstanceService(DSLContext) makes.',

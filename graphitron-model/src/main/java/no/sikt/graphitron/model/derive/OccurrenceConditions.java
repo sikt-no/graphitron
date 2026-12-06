@@ -15,13 +15,12 @@ import static org.jooq.impl.DSL.noCondition;
  * Writes the {@code @condition} calls the occurrences make, one per table each binds: first
  * {@code graphitron_occurrence_applied_table}, the table a call made at each table binding is applied
  * to, which the candidates and {@link OccurrenceFilterConditions} both read; then the candidate
- * overloads into {@code graphitron_occurrence_call_candidate}, the call and the method it pins,
+ * overloads into {@code graphitron_occurrence_call_candidate}, the call and the method it takes,
  * the elements each condition call sees into {@code graphitron_occurrence_call_argument} and the
  * input objects they reach into {@code graphitron_occurrence_condition_reach},
  * {@code graphitron_occurrence_condition} and the call's fills, each from the stage's rule file of
- * its name, each staged. The call and its method are written from the files the expressions share,
- * {@code graphitron_occurrence_binding_call_rule} and
- * {@code graphitron_occurrence_binding_call_method_rule}, the call kind bound as {@code ?2}.
+ * its name, each staged. The method a call takes is the one candidate a tie does not leave it with,
+ * {@code graphitron_occurrence_condition_call_method_rule}, and the call is derived from it.
  *
  * <p>The last step of {@link OccurrenceBindings}, after {@link OccurrenceTables}: which tables a
  * condition is applied to is the bindings, so its call waits on them. Of the call relations it owns
@@ -50,11 +49,9 @@ public final class OccurrenceConditions {
         // A candidate this reading no longer states goes before the pin reads them.
         OccurrenceProducers.candidates(dsl, graph, CONDITION, STAGE,
             "graphitron_occurrence_condition_candidate_rule");
-        // A condition call this reading no longer states goes before the conditions and the fills read
-        // the method it pinned last time.
-        OccurrenceProducers.calls(dsl, graph, CONDITION, STAGE, "graphitron_occurrence_binding_call_rule", CONDITION);
-        OccurrenceProducers.methods(dsl, graph, CONDITION, STAGE, "graphitron_occurrence_binding_call_method_rule",
-            CONDITION);
+        // The call takes its candidate where it is the only one; a call this reading no longer states
+        // goes before the conditions and the fills read the method it took last time.
+        OccurrenceProducers.take(dsl, graph, CONDITION, STAGE, "graphitron_occurrence_condition_call_method_rule");
         OccurrenceProducers.declaredParameters(dsl, graph, CONDITION, STAGE,
             "graphitron_occurrence_binding_call_declared_parameter_rule", CONDITION);
         // The elements each condition call sees, once the candidates say which occurrences make one,

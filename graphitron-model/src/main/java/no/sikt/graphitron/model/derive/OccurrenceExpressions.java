@@ -13,11 +13,9 @@ import static org.jooq.impl.DSL.noCondition;
  * {@code graphitron_occurrence_binding} at each table the occurrence's values are rows of, the call on
  * it, its candidate, the method it pins and the table fill, then
  * {@code graphitron_occurrence_expression}, which ties the binding to its call. Each from the
- * stage's rule file of its name and staged, the binding first and alone, since the call rules read it
- * and an expression whose call pinned no method has none; the call and its method from the files the
- * conditions share,
- * {@code graphitron_occurrence_binding_call_rule} and
- * {@code graphitron_occurrence_binding_call_method_rule}, the call kind bound as {@code ?2}.
+ * stage's rule file of its name and staged, the binding first and alone, since the candidate rule
+ * reads it and an expression whose call takes no method has none; the call and its method are the one
+ * candidate, {@link OccurrenceProducers#takeOnly}.
  *
  * <p>A step of {@link OccurrenceBindings}, after the source tables {@link OccurrenceDepths} reads are
  * written. The binding is written whether or not a method could be pinned, so a table the method does
@@ -43,12 +41,9 @@ public final class OccurrenceExpressions {
         // A candidate this reading no longer states goes before the pin reads them.
         OccurrenceProducers.candidates(dsl, graph, EXPRESSION, STAGE,
             "graphitron_occurrence_expression_candidate_rule");
-        // An expression call this reading no longer states goes before the expressions and the fills
-        // read the method it pinned last time.
-        OccurrenceProducers.calls(dsl, graph, EXPRESSION, STAGE, "graphitron_occurrence_binding_call_rule",
-            EXPRESSION);
-        OccurrenceProducers.methods(dsl, graph, EXPRESSION, STAGE, "graphitron_occurrence_binding_call_method_rule",
-            EXPRESSION);
+        // An expression call has the one candidate its reference resolves to, and takes it; a call this
+        // reading no longer states goes before the expressions and the fills read the method it took.
+        OccurrenceProducers.takeOnly(dsl, graph, EXPRESSION);
         OccurrenceProducers.declaredParameters(dsl, graph, EXPRESSION, STAGE,
             "graphitron_occurrence_binding_call_declared_parameter_rule", EXPRESSION);
         var e = GRAPHITRON_OCCURRENCE_EXPRESSION;
