@@ -172,24 +172,14 @@ SELECT DISTINCT o.graph_name, el.source_name, el.source_line, el.source_column,
  WHERE o.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
                     WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate AND s.is_list)
    -- Not a component landing where a call is still rendered without the store: a @condition's, and a
-   -- @routine's that is not a mutation root's write.
+   -- @routine's that is not a mutation root's write, as graphitron_argmapping_landing_deferral states.
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
-                    WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.coordinate
-                      AND l.receives = 'COMPONENT'
-                      AND (l.directive_name = 'condition'
-                           OR l.directive_name = 'routine'
-                              AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call c
-                                                JOIN graphitron_occurrence co
-                                                  ON co.graph_name = c.graph_name AND co.coordinate = c.coordinate
-                                                JOIN graphitron_field cf
-                                                  ON cf.graph_name = co.graph_name
-                                                 AND cf.coordinate = co.element_coordinate
-                                                JOIN graphql_root_operation ro
-                                                  ON ro.graph_name = cf.graph_name AND ro.type_name = cf.type_name
-                                                 AND ro.operation = 'MUTATION'
-                                               WHERE c.graph_name = l.graph_name
-                                                 AND c.coordinate = l.call_coordinate
-                                                 AND c.call_kind = 'ROUTINE')))
+                     JOIN graphitron_argmapping_landing_deferral d
+                       ON d.graph_name = l.graph_name AND d.coordinate = l.coordinate
+                      AND d.directive_name = l.directive_name AND d.ordinal = l.ordinal AND d.owner = l.owner
+                      AND d.target_kind = l.target_kind AND d.target_name = l.target_name
+                      AND d.call_coordinate = l.call_coordinate
+                    WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.coordinate)
    -- Nothing takes it (graphitron_occurrence_taken).
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_taken t
                     WHERE t.graph_name = o.graph_name AND t.coordinate = o.coordinate)

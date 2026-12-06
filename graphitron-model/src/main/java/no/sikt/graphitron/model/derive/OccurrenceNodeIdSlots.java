@@ -14,6 +14,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_RECORD_COLUMN;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_SERVICE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_STEP_PARAMETER;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -22,7 +23,8 @@ import static org.jooq.impl.DSL.noCondition;
  * in Java, from the stage's rule files, two per subtype: its supertype rows and its own. Every level is
  * staged, then pruned leaf to root and merged root to leaf, a slot pruned on its key and its kind,
  * which its subtype's key holds it to; then the projections and record columns under the parameters
- * and records just merged, each staged. This stage is the family's one writer, so no prune is sliced.
+ * and records just merged, and the {@code @service} parameter each slot is reached through, each
+ * staged. This stage is the family's one writer, so no prune is sliced.
  *
  * <p>A step of {@link OccurrenceBuilds}' stage, after its own built classes and member bindings, which
  * the member and record rules read, and before {@link OccurrenceNodeIdShapes}, which reads the slots.
@@ -97,5 +99,10 @@ public final class OccurrenceNodeIdSlots {
             List.of(rc.GRAPH_NAME, rc.COORDINATE, rc.CLASS_NAME, rc.BOUND, rc.KEY_POSITION,
                 rc.COLUMN_SOURCE_NAME, rc.COLUMN_SCHEMA, rc.COLUMN_TABLE, rc.COLUMN_NAME),
             noCondition(), "graphitron", STAGE, "graphitron_occurrence_node_id_slot_record_column_rule", graph);
+        // Read off the slots and parameters just merged, for the build defects judging them.
+        var ss = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_SERVICE;
+        var serviceKey = List.of(ss.GRAPH_NAME, ss.COORDINATE, ss.SLOT, ss.CALL_COORDINATE, ss.CALL, ss.POSITION);
+        RuleText.stage(dsl, ss, serviceKey, serviceKey, noCondition(), "graphitron", STAGE,
+            "graphitron_occurrence_node_id_slot_service_rule", graph);
     }
 }

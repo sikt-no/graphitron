@@ -2,50 +2,17 @@
 -- component, through a list, or at a call not generated yet, the rows the occurrence-tenants stage writes
 -- into graphitron_entry_defect. For example a generated scalar's argument read through a list gives one
 -- GENERATED_SCALAR_LIST_UNSUPPORTED row at its declaration.
--- Each argument or input-field occurrence of a generated scalar, with where its element is written.
-WITH generated (graph_name, coordinate, element_coordinate, kind, type_name, source_name, source_line,
-           source_column) AS (
-  SELECT o.graph_name, o.coordinate, o.element_coordinate, o.kind, it.type_name, el.source_name,
-         el.source_line, el.source_column
-    FROM graphitron_occurrence o
-    JOIN graphitron_occurrence_input_type it ON it.graph_name = o.graph_name AND it.coordinate = o.coordinate
-    JOIN graphitron_scalar_class sc
-      ON sc.graph_name = it.graph_name AND sc.type_name = it.type_name AND sc.source = 'GENERATED'
-    JOIN graphql_ast_element_entry el
-      ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
-   WHERE o.graph_name = ?1
-),
--- A generated scalar's component landing where a call is still rendered without the store, at the
--- argMapping string naming it: a @condition's, and a @routine's that is not a mutation root's write,
--- a child routine's step or a query's call. The detail is the directive.
-deferred_site (graph_name, coordinate, directive_name, source_name, source_line, source_column) AS (
-  SELECT l.graph_name, l.landing_coordinate, l.directive_name, pr.source_name, pr.source_line,
-         pr.source_column
-    FROM graphitron_argmapping_landing l
-    JOIN graphitron_argmapping_pair pr
-      ON pr.graph_name = l.graph_name AND pr.coordinate = l.coordinate
-     AND pr.directive_name = l.directive_name AND pr.ordinal = l.ordinal AND pr.owner = l.owner
-     AND pr.target_kind = l.target_kind AND pr.target_name = l.target_name
-   WHERE l.graph_name = ?1 AND l.receives = 'COMPONENT'
-     AND (l.directive_name = 'condition'
-          OR l.directive_name = 'routine'
-             AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call c
-                               JOIN graphitron_occurrence co
-                                 ON co.graph_name = c.graph_name AND co.coordinate = c.coordinate
-                               JOIN graphitron_field cf
-                                 ON cf.graph_name = co.graph_name AND cf.coordinate = co.element_coordinate
-                               JOIN graphql_root_operation ro
-                                 ON ro.graph_name = cf.graph_name AND ro.type_name = cf.type_name
-                                AND ro.operation = 'MUTATION'
-                              WHERE c.graph_name = l.graph_name AND c.coordinate = l.call_coordinate
-                                AND c.call_kind = 'ROUTINE'))
-)
 -- A generated scalar's value reaches a call only as a component an argMapping names, which the call
 -- decodes and checks: an argument or input field of one bound any other way, at its declaration. The
 -- detail is the kind of binder, the first where several bind it.
-SELECT j.graph_name, j.source_name, j.source_line, j.source_column, 'GENERATED_SCALAR_BOUND_WHOLE' AS code,
+SELECT el.graph_name, el.source_name, el.source_line, el.source_column, 'GENERATED_SCALAR_BOUND_WHOLE' AS code,
        MIN(w.binder) AS detail, 'occurrence-tenants' AS stage
-  FROM generated j
+  FROM graphitron_occurrence o
+  JOIN graphitron_occurrence_input_type it ON it.graph_name = o.graph_name AND it.coordinate = o.coordinate
+  JOIN graphitron_scalar_class sc
+    ON sc.graph_name = it.graph_name AND sc.type_name = it.type_name AND sc.source = 'GENERATED'
+  JOIN graphql_ast_element_entry el
+    ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
   -- What binds the occurrence other than a call parameter handed one of its components, by the
   -- kind of binder: whatever else takes it (graphitron_occurrence_taken), a call parameter whose fill
   -- came from no pair landing on a component, a routine's pair landing on it whole, or a parameter, a
@@ -79,32 +46,46 @@ SELECT j.graph_name, j.source_name, j.source_line, j.source_column, 'GENERATED_S
            AND t.taken_by IN ('PARAMETER', 'MEMBER', 'CONDITION')
          WHERE s.graph_name = ?1 AND s.step_coordinate <> s.coordinate)
        w (graph_name, coordinate, binder)
-    ON w.graph_name = j.graph_name AND w.coordinate = j.coordinate
- WHERE j.graph_name = ?1
-   -- Judged only where neither read through a list nor taken at a deferred site, each of which is
-   -- its own deferral and wins over it.
+    ON w.graph_name = o.graph_name AND w.coordinate = o.coordinate
+ WHERE o.graph_name = ?1
+   -- Judged only where neither read through a list nor taken at a deferred site
+   -- (graphitron_argmapping_landing_deferral), each of which is its own deferral and wins over it.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
-                    WHERE s.graph_name = j.graph_name AND s.coordinate = j.coordinate AND s.is_list)
-   AND NOT EXISTS (SELECT 1 FROM deferred_site d
-                    WHERE d.graph_name = j.graph_name AND d.coordinate = j.coordinate)
- GROUP BY j.graph_name, j.source_name, j.source_line, j.source_column
+                    WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate AND s.is_list)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_landing l
+                     JOIN graphitron_argmapping_landing_deferral d
+                       ON d.graph_name = l.graph_name AND d.coordinate = l.coordinate
+                      AND d.directive_name = l.directive_name AND d.ordinal = l.ordinal AND d.owner = l.owner
+                      AND d.target_kind = l.target_kind AND d.target_name = l.target_name
+                      AND d.call_coordinate = l.call_coordinate
+                    WHERE l.graph_name = o.graph_name AND l.landing_coordinate = o.coordinate)
+ GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- An argument or input field of a generated scalar read through a list, its own or an input
 -- object's above it, at its declaration: each element would be decoded and checked on its own,
 -- which is not supported yet. The detail is the scalar.
-SELECT g.graph_name, g.source_name, g.source_line, g.source_column, 'GENERATED_SCALAR_LIST_UNSUPPORTED',
-       MIN(g.type_name), 'occurrence-tenants'
-  FROM generated g
- WHERE g.graph_name = ?1
+SELECT el.graph_name, el.source_name, el.source_line, el.source_column, 'GENERATED_SCALAR_LIST_UNSUPPORTED',
+       MIN(it.type_name), 'occurrence-tenants'
+  FROM graphitron_occurrence o
+  JOIN graphitron_occurrence_input_type it ON it.graph_name = o.graph_name AND it.coordinate = o.coordinate
+  JOIN graphitron_scalar_class sc
+    ON sc.graph_name = it.graph_name AND sc.type_name = it.type_name AND sc.source = 'GENERATED'
+  JOIN graphql_ast_element_entry el
+    ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
+ WHERE o.graph_name = ?1
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step s
-                WHERE s.graph_name = g.graph_name AND s.coordinate = g.coordinate AND s.is_list)
- GROUP BY g.graph_name, g.source_name, g.source_line, g.source_column
+                WHERE s.graph_name = o.graph_name AND s.coordinate = o.coordinate AND s.is_list)
+ GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- A generated scalar's component bound at a call the store does not emit yet, at the argMapping
 -- string: a @condition's, or a @routine's that is no mutation root's write. The detail is the
 -- directive.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'GENERATED_SCALAR_SITE_UNSUPPORTED',
+SELECT pr.graph_name, pr.source_name, pr.source_line, pr.source_column, 'GENERATED_SCALAR_SITE_UNSUPPORTED',
        MIN(d.directive_name), 'occurrence-tenants'
-  FROM deferred_site d
+  FROM graphitron_argmapping_landing_deferral d
+  JOIN graphitron_argmapping_pair pr
+    ON pr.graph_name = d.graph_name AND pr.coordinate = d.coordinate
+   AND pr.directive_name = d.directive_name AND pr.ordinal = d.ordinal AND pr.owner = d.owner
+   AND pr.target_kind = d.target_kind AND pr.target_name = d.target_name
  WHERE d.graph_name = ?1
- GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column
+ GROUP BY pr.graph_name, pr.source_name, pr.source_line, pr.source_column

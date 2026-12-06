@@ -295,6 +295,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_argmapping_step", Arm.DERIVED);
         registrations.put("graphitron_argmapping_pair", Arm.DERIVED);
         registrations.put("graphitron_argmapping_landing", Arm.DERIVED);
+        registrations.put("graphitron_argmapping_landing_deferral", Arm.DERIVED);
         registrations.put("graphitron_call_context_key", Arm.DERIVED);
         registrations.put("graphitron_call_context_key_type", Arm.DERIVED);
         registrations.put("graphitron_federation_link", Arm.DERIVED);
@@ -327,6 +328,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_applied_table", Arm.DERIVED);
         registrations.put("graphitron_occurrence_read_scope", Arm.DERIVED);
         registrations.put("graphitron_occurrence_row_input", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_row_element", Arm.DERIVED);
         registrations.put("graphitron_occurrence_filter_term", Arm.DERIVED);
         registrations.put("graphitron_occurrence_filter_condition", Arm.DERIVED);
         registrations.put("graphitron_occurrence_condition_signature", Arm.DERIVED);
@@ -526,6 +528,8 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_value_slot_parameter", Arm.DERIVED);
         registrations.put("graphitron_occurrence_value_slot_member", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_slot_record_column", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_node_id_slot_service", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_node_id_parameter_defect", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_shape", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_lift", Arm.DERIVED);

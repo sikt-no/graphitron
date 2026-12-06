@@ -1,30 +1,20 @@
 -- List element defect rule: the rows the occurrence-depth-defects stage writes into
 -- graphitron_occurrence_list_element_defect, which its defect rule groups to the declaration.
--- An input-field occurrence read per element of a list a filter compares: it is a row input, and its
--- argument is not a @lookupKey, whose fields are the lookup's key.
-WITH element (graph_name, coordinate, element_coordinate) AS (
-  SELECT DISTINCT o.graph_name, o.coordinate, o.element_coordinate
-    FROM graphitron_occurrence_list_element le
-    JOIN graphitron_occurrence o ON o.graph_name = le.graph_name AND o.coordinate = le.coordinate
-    JOIN graphitron_occurrence_row_input ri ON ri.graph_name = o.graph_name AND ri.coordinate = o.coordinate
-    JOIN graphitron_occurrence ao ON ao.graph_name = o.graph_name AND ao.coordinate = o.argument_coordinate
-   WHERE le.graph_name = ?1
-     AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application k
-                      WHERE k.graph_name = ao.graph_name AND k.coordinate = ao.element_coordinate
-                        AND k.directive_name = 'lookupKey')
-)
+-- Each element field is an input-field occurrence graphitron_occurrence_row_element states: a row input
+-- read per element of a list, under an argument that is not a @lookupKey.
 -- It carries @condition, whose value would be read through the list as one object.
 SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_CONDITION' AS code
-  FROM element e
+  FROM graphitron_occurrence_row_element e
+  JOIN graphitron_occurrence o ON o.graph_name = e.graph_name AND o.coordinate = e.coordinate
  WHERE e.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_directive_application c
-                WHERE c.graph_name = e.graph_name AND c.coordinate = e.element_coordinate
+                WHERE c.graph_name = o.graph_name AND c.coordinate = o.element_coordinate
                   AND c.directive_name = 'condition')
 UNION ALL
 -- It is a node id, whose decoded key a cell of plain values cannot hold.
 -- Under an override on the list or above it the condition owns the list, which is then not
 -- compared as rows; only a @condition inside an element is still refused there.
 SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_NODE_ID'
-  FROM element e
+  FROM graphitron_occurrence_row_element e
  WHERE e.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_list_element ol
                     JOIN graphitron_occurrence_overridden ov
                       ON ov.graph_name = ol.graph_name AND ov.coordinate = ol.list_coordinate
@@ -34,13 +24,14 @@ SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_NODE_ID'
 UNION ALL
 -- It is itself a list, and one cell holds one value.
 SELECT e.graph_name, e.coordinate, 'LIST_ELEMENT_NOT_ONE_VALUE'
-  FROM element e
+  FROM graphitron_occurrence_row_element e
+  JOIN graphitron_occurrence o ON o.graph_name = e.graph_name AND o.coordinate = e.coordinate
  WHERE e.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_list_element ol
                     JOIN graphitron_occurrence_overridden ov
                       ON ov.graph_name = ol.graph_name AND ov.coordinate = ol.list_coordinate
                    WHERE ol.graph_name = e.graph_name AND ol.coordinate = e.coordinate)
    AND EXISTS (SELECT 1 FROM graphitron_field f
-                WHERE f.graph_name = e.graph_name AND f.coordinate = e.element_coordinate AND f.is_list)
+                WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate AND f.is_list)
 UNION ALL
 -- Two fields of one list's element reaching their columns over different paths, at each: the element
 -- is compared as one row inside one EXISTS over the path its fields share, so fields landing on other
@@ -49,7 +40,7 @@ UNION ALL
 -- each element field reaching what its parent reaches, so a list under a field over several tables
 -- compares its fields on each table apart. A field under an override is not compared.
 SELECT DISTINCT e.graph_name, e.coordinate, 'LIST_ELEMENT_PATHS_DIFFER'
-  FROM element e
+  FROM graphitron_occurrence_row_element e
   JOIN graphitron_occurrence_list_element l1 ON l1.graph_name = e.graph_name AND l1.coordinate = e.coordinate
   JOIN graphitron_occurrence_list_element l2
     ON l2.graph_name = l1.graph_name AND l2.list_coordinate = l1.list_coordinate AND l2.coordinate <> l1.coordinate

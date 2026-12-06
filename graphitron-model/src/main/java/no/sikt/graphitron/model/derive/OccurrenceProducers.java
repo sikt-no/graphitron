@@ -8,6 +8,7 @@ import org.jooq.Table;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_DEFERRAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
@@ -52,7 +53,8 @@ public final class OccurrenceProducers {
     /**
      * The stage: the producers and their service, write and root routine calls, the calls' fills,
      * what they produce, the classes those calls build their input objects into and where each
-     * member's value lands, then the defects its facts break.
+     * member's value lands, then the generated scalar components landing at a call not rendered from
+     * the store yet, then the defects its facts break.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
         write(dsl, graph);
@@ -64,6 +66,12 @@ public final class OccurrenceProducers {
         // the depth loop, which reads a record's table off them for its fields.
         OccurrenceBuilds.write(dsl, graph, OccurrenceBuilds.SERVICE);
         OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.MEMBER, OccurrenceBuilds.SERVICE);
+        // The generated scalar components landing at a call not rendered from the store yet, off the
+        // routine calls this stage now holds, for the later stages' generated scalar defects.
+        var d = GRAPHITRON_ARGMAPPING_LANDING_DEFERRAL;
+        var deferralKey = List.of(d.GRAPH_NAME, d.COORDINATE, d.DIRECTIVE_NAME, d.ORDINAL, d.OWNER, d.TARGET_KIND,
+            d.TARGET_NAME, d.CALL_COORDINATE);
+        stage(dsl, d, deferralKey, deferralKey, "graphitron_argmapping_landing_deferral_rule", graph);
         EntryDefects.derive(dsl, graph, EntryDefects.PRODUCERS, EntryDefects.SERVICE_SHAPES,
             EntryDefects.SERVICE_SOURCES, EntryDefects.SERVICE_RETURNS, EntryDefects.FACETS);
     }

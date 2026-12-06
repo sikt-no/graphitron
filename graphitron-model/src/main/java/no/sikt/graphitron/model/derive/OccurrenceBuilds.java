@@ -10,7 +10,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_PARAMETER_DEFECT;
 import static org.jooq.impl.DSL.max;
+import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
@@ -48,7 +50,8 @@ public final class OccurrenceBuilds {
     /**
      * The stage: the conditions' built classes and member bindings and where each of their members' and
      * parameters' values lands, then where each node id lands and the shape it lands in, then how each
-     * binding's value reaches its parameter, each staged, then the defects judging them.
+     * binding's value reaches its parameter, each staged, then the node id parameters no extraction
+     * reaches and the defects judging them.
      */
     public static void derive(DSLContext dsl, String graph, LocalDateTime readAt) {
         write(dsl, graph, CONDITION);
@@ -59,9 +62,14 @@ public final class OccurrenceBuilds {
         OccurrenceNodeIdSlots.write(dsl, graph);
         OccurrenceNodeIdShapes.write(dsl, graph);
         OccurrenceBindingExtractions.write(dsl, graph);
-        // The build defect rule refuses a node id's call parameter by its missing extraction, so the
-        // extraction is staged first: a row an older reading left would hide the refusal. It raises a
-        // polymorphic id's per-member defects from the members it names, so those are staged first too.
+        // A node id's call parameter is refused by its missing extraction, so the extraction is staged
+        // first: a row an older reading left would hide the refusal. The build defect rule raises those
+        // refusals, and a polymorphic id's per-member defects, from the rows staged here first.
+        var d = GRAPHITRON_OCCURRENCE_NODE_ID_PARAMETER_DEFECT;
+        var parameterKey = List.of(d.GRAPH_NAME, d.CALL_COORDINATE, d.CALL, d.POSITION);
+        RuleText.stage(dsl, d, parameterKey,
+            List.of(d.GRAPH_NAME, d.CALL_COORDINATE, d.CALL, d.POSITION, d.CODE, d.DETAIL), noCondition(),
+            "graphitron", BUILDS, "graphitron_occurrence_node_id_parameter_defect_rule", graph);
         EntryDefectMembers.derive(dsl, graph, EntryDefectMembers.BUILDS, EntryDefects.BUILDS.stage());
         EntryDefects.derive(dsl, graph, EntryDefects.BUILDS, EntryDefects.MEMBER_FILLS, EntryDefects.PARAMETER_BUILDS,
             EntryDefects.NODE_ID_LANDINGS);

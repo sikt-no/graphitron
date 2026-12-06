@@ -1,92 +1,6 @@
 -- Build defect rule: the rows the occurrence-builds stage writes into graphitron_entry_defect. For
 -- example a class an input object is built into that has no constructor graphitron can call gives one
 -- BUILT_CLASS_UNBUILDABLE row at the input object.
-WITH
--- A node id's places under a @service: a parameter of its call, or a member or record its input
--- object is built into where the root argument goes to one; the parameter is the call's, or the
--- root argument's for a member or record.
-service_slot (graph_name, element_coordinate, parameter_name, slot_shape) AS (
-  SELECT s.graph_name, o.element_coordinate, COALESCE(cp.parameter_name, rp.parameter_name),
-         s.slot_shape
-    FROM graphitron_occurrence_node_id_slot s
-    JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
-    LEFT JOIN graphitron_occurrence_node_id_slot_parameter sp
-      ON sp.graph_name = s.graph_name AND sp.coordinate = s.coordinate AND sp.slot = s.slot
-    LEFT JOIN graphitron_occurrence_call_parameter cp
-      ON cp.graph_name = sp.graph_name AND cp.coordinate = sp.call_coordinate AND cp.call = sp.call
-     AND cp.position = sp.position
-    LEFT JOIN graphitron_occurrence_call_parameter rp
-      ON s.kind IN ('MEMBER', 'RECORD') AND rp.graph_name = o.graph_name AND rp.fill = 'ARGUMENT'
-     AND rp.landing_coordinate = o.argument_coordinate AND rp.call_kind = 'SERVICE'
-   WHERE s.graph_name = ?1 AND (cp.call_kind = 'SERVICE' OR rp.call_kind IS NOT NULL)
-),
--- A call parameter a single node's id lands on that the id reaches no way: a parameter binding on the
--- slot with no graphitron_occurrence_binding_extraction row, which occurrence-builds writes and sweeps
--- before this rule runs. Which way it fails is the code, chosen from the stored facts beside it: a key
--- column the pair names whose value the parameter cannot take; a pair naming no column at a parameter
--- of one value; a place not in the id's shape; a tuple of the key's degree typed otherwise; any other
--- class, a whole key landing only on its record or a tuple of it. A named column that is no key
--- column is ARGMAPPING_KEY_COLUMN_UNRESOLVED's, and a list at a routine is deferred, below.
-call_absent (graph_name, element_coordinate, call_coordinate, call_kind, call, code, detail) AS (
-  SELECT sp.graph_name, o.element_coordinate, cp.coordinate, cp.call_kind, cp.call,
-         CASE WHEN pj.position IS NOT NULL THEN 'NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT'
-              WHEN l.receives = 'WHOLE' AND s.slot_shape <> 'MISMATCH' AND tc.class_name IS NULL
-              THEN 'NODE_ID_COLUMN_UNNAMED'
-              WHEN s.slot_shape = 'MISMATCH' THEN 'NODE_ID_SLOT_SHAPE_MISMATCH'
-              WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
-                            WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                              AND x.bound = k.bound AND x.position = tc.degree - 1)
-               AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id x
-                                WHERE x.graph_name = k.graph_name AND x.coordinate = k.coordinate
-                                  AND x.bound = k.bound AND x.position >= tc.degree)
-              THEN 'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT'
-              ELSE 'NODE_ID_KEY_ARITY_EXCEEDS_SLOT' END,
-         CASE WHEN pj.position IS NOT NULL
-              THEN 'key column ' || c.column_name || ' is ' || c.binding_type
-                   || ', and the parameter it binds to is declared ' || COALESCE(s.declared_type, s.erased_class)
-                   || ': Declare it '
-                   || CASE WHEN s.list_depth > 0 THEN 'List<' || REGEXP_REPLACE(c.binding_type, '^.*[.]', '') || '>'
-                           ELSE REGEXP_REPLACE(c.binding_type, '^.*[.]', '') END
-              ELSE cp.parameter_name END
-    FROM graphitron_occurrence_node_id_slot_parameter sp
-    JOIN graphitron_occurrence_node_id_slot s
-      ON s.graph_name = sp.graph_name AND s.coordinate = sp.coordinate AND s.slot = sp.slot
-    JOIN graphitron_occurrence_call_parameter cp
-      ON cp.graph_name = sp.graph_name AND cp.coordinate = sp.call_coordinate AND cp.call = sp.call
-     AND cp.position = sp.position
-    JOIN graphitron_occurrence_binding_parameter b
-      ON b.graph_name = sp.graph_name AND b.call_coordinate = sp.call_coordinate AND b.call = sp.call
-     AND b.position = sp.position
-    JOIN graphitron_occurrence o ON o.graph_name = s.graph_name AND o.coordinate = s.coordinate
-    -- A single node's id, binding one table; a container's is judged as a container.
-    JOIN graphitron_occurrence_node_id k
-      ON k.graph_name = s.graph_name AND k.coordinate = s.coordinate AND k.position = 0
-     AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id k2
-                      WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
-                        AND k2.bound <> k.bound)
-    LEFT JOIN graphitron_occurrence_call_parameter_pair pp
-      ON pp.graph_name = cp.graph_name AND pp.coordinate = cp.coordinate AND pp.call = cp.call
-     AND pp.position = cp.position
-    LEFT JOIN graphitron_argmapping_landing l
-      ON l.graph_name = pp.graph_name AND l.coordinate = pp.pair_coordinate
-     AND l.directive_name = pp.directive_name AND l.ordinal = pp.ordinal AND l.owner = pp.owner
-     AND l.target_kind = pp.target_kind AND l.target_name = pp.target_name AND l.call_coordinate = pp.coordinate
-     AND l.landing_coordinate = s.coordinate
-    LEFT JOIN graphitron_occurrence_node_id_slot_projection pj
-      ON pj.graph_name = sp.graph_name AND pj.call_coordinate = sp.call_coordinate AND pj.call = sp.call
-     AND pj.position = sp.position
-    LEFT JOIN graphitron_occurrence_node_id n
-      ON n.graph_name = pj.graph_name AND n.coordinate = pj.coordinate AND n.bound = pj.bound
-     AND n.position = pj.key_position
-    LEFT JOIN sql_column c
-      ON c.source_name = n.table_source_name AND c.table_schema = n.table_schema
-     AND c.table_name = n.table_name AND c.column_name = n.column_name
-    LEFT JOIN code_tuple_class tc ON tc.class_name = s.landing_class
-   WHERE sp.graph_name = ?1 AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_extraction e
-                      WHERE e.graph_name = b.graph_name AND e.coordinate = b.coordinate AND e.bound = b.bound)
-     AND NOT (cp.call_kind = 'ROUTINE' AND s.list_depth > 0)
-     AND (l.receives IS DISTINCT FROM 'COLUMN' OR pj.position IS NOT NULL)
-)
 -- The class an input object is built into, where nothing says how to make one: no public
 -- constructor the code census can call, or a class no entry of the graph declares. At the argument or
 -- input field built into it, the detail the class. A jOOQ record is built on the column axis instead.
@@ -106,7 +20,8 @@ SELECT el.graph_name,
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- A single node's decoded id handed whole to a place that cannot take it, at the @nodeId: a bean
--- member no decode shape fits, judged here, or a call parameter call_absent judges. Which it is
+-- member no decode shape fits, judged here, or a call parameter
+-- graphitron_occurrence_node_id_parameter_defect states, which the stage stores first. Which it is
 -- follows the key: a place whose shape is not the id's, a jOOQ tuple of the key's degree whose type
 -- arguments disagree with it, or any other class, a whole key landing only on its record or a tuple
 -- of it. The parameter or member is the detail, the least where uses differ.
@@ -139,14 +54,18 @@ SELECT v.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
                             WHERE k2.graph_name = k.graph_name AND k2.coordinate = k.coordinate
                               AND k2.bound <> k.bound)
           LEFT JOIN code_tuple_class tc ON tc.class_name = s.landing_class
-         -- A member of a built class taking the whole key; a call parameter is call_absent's.
+         -- A member of a built class taking the whole key; a call parameter is the stored verdict's, below.
          WHERE s.graph_name = ?1
            AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim_container k
                             WHERE k.graph_name = o.graph_name AND k.coordinate = o.element_coordinate)
         UNION ALL
-        SELECT graph_name, element_coordinate, detail, code
-          FROM call_absent
-         WHERE graph_name = ?1 AND code IN ('NODE_ID_SLOT_SHAPE_MISMATCH', 'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT',
+        SELECT so.graph_name, so.element_coordinate, pd.detail, pd.code
+          FROM graphitron_occurrence_node_id_parameter_defect pd
+          JOIN graphitron_occurrence_node_id_slot_parameter sp
+            ON sp.graph_name = pd.graph_name AND sp.call_coordinate = pd.call_coordinate AND sp.call = pd.call
+           AND sp.position = pd.position
+          JOIN graphitron_occurrence so ON so.graph_name = sp.graph_name AND so.coordinate = sp.coordinate
+         WHERE pd.graph_name = ?1 AND pd.code IN ('NODE_ID_SLOT_SHAPE_MISMATCH', 'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT',
                         'NODE_ID_KEY_ARITY_EXCEEDS_SLOT')) v
   LEFT JOIN graphitron_directive_application da
     ON da.graph_name = v.graph_name AND da.coordinate = v.element_coordinate
@@ -204,8 +123,10 @@ SELECT DISTINCT da.graph_name, da.source_name, da.source_line, da.source_column,
     ON da.graph_name = k.graph_name AND da.coordinate = k.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE k.graph_name = ?1 AND da.source_line IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM service_slot s
-                    WHERE s.graph_name = k.graph_name AND s.element_coordinate = k.coordinate)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence so
+                     JOIN graphitron_occurrence_node_id_slot_service ss
+                       ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate
+                    WHERE so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = fo.graph_name AND p.coordinate = fo.element_coordinate
                       AND p.directive_name IN ('externalField', 'routine'))
@@ -224,7 +145,7 @@ UNION ALL
 -- whose members binds a table, or a parameter whose shape is not the argument's.
 SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
        MIN(v.parameter_name), 'occurrence-builds'
-  FROM (SELECT cl.graph_name, cl.coordinate AS element_coordinate, s.parameter_name,
+  FROM (SELECT cl.graph_name, cl.coordinate AS element_coordinate, cp.parameter_name,
                CASE WHEN EXISTS (SELECT 1 FROM graphitron_tabletype ct
                                   WHERE ct.graph_name = cl.graph_name AND ct.type_name = cl.named)
                     THEN 'NODE_ID_SINGLE_TABLE_CONTAINER'
@@ -239,12 +160,24 @@ SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
           JOIN graphitron_binding_claim cl
             ON cl.graph_name = k.graph_name AND cl.coordinate = k.coordinate AND cl.kind = k.kind
            AND cl.claimer = k.claimer
-          JOIN service_slot s ON s.graph_name = k.graph_name AND s.element_coordinate = k.coordinate
+          JOIN graphitron_occurrence so ON so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate
+          JOIN graphitron_occurrence_node_id_slot_service ss
+            ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate
+          JOIN graphitron_occurrence_call_parameter cp
+            ON cp.graph_name = ss.graph_name AND cp.coordinate = ss.call_coordinate AND cp.call = ss.call
+           AND cp.position = ss.position
          WHERE k.graph_name = ?1
         UNION ALL
-        SELECT k.graph_name, k.coordinate, s.parameter_name, 'NODE_ID_SLOT_SHAPE_MISMATCH'
+        SELECT k.graph_name, k.coordinate, cp.parameter_name, 'NODE_ID_SLOT_SHAPE_MISMATCH'
           FROM graphitron_binding_claim_container k
-          JOIN service_slot s ON s.graph_name = k.graph_name AND s.element_coordinate = k.coordinate
+          JOIN graphitron_occurrence so ON so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate
+          JOIN graphitron_occurrence_node_id_slot_service ss
+            ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate
+          JOIN graphitron_occurrence_node_id_slot s
+            ON s.graph_name = ss.graph_name AND s.coordinate = ss.coordinate AND s.slot = ss.slot
+          JOIN graphitron_occurrence_call_parameter cp
+            ON cp.graph_name = ss.graph_name AND cp.coordinate = ss.call_coordinate AND cp.call = ss.call
+           AND cp.position = ss.position
          WHERE k.graph_name = ?1 AND s.slot_shape = 'MISMATCH') v
   JOIN graphitron_directive_application da
     ON da.graph_name = v.graph_name AND da.coordinate = v.element_coordinate
@@ -262,7 +195,7 @@ SELECT DISTINCT m.graph_name, m.source_name, m.source_line, m.source_column, m.c
 UNION ALL
 -- The written pair's refusals at a node id, under some occurrence of the call, at the reference, or at
 -- the @routine application, which names no method, once per site and code: a call parameter's as
--- call_absent chooses them, a key column the parameter cannot take or a pair naming no column; a
+-- graphitron_occurrence_node_id_parameter_defect states them, a key column the parameter cannot take or a pair naming no column; a
 -- routine step's, the second and third arms, as their own slot states them; and a $tenant pair's. One
 -- family kept as one so the union stays balanced.
 SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code, kt.detail, kt.stage
@@ -271,7 +204,7 @@ SELECT kt.graph_name, kt.source_name, kt.source_line, kt.source_column, kt.code,
          COALESCE(site.source_line, ra.source_line) AS source_line,
          COALESCE(site.source_column, ra.source_column) AS source_column,
          ca.code AS code, MIN(ca.detail) AS detail, 'occurrence-builds' AS stage
-    FROM call_absent ca
+    FROM graphitron_occurrence_node_id_parameter_defect ca
     JOIN graphitron_occurrence_call oc
       ON oc.graph_name = ca.graph_name AND oc.coordinate = ca.call_coordinate AND oc.call = ca.call
     -- The call's code reference, by the key the call carries.

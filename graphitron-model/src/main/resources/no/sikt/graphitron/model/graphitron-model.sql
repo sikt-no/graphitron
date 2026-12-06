@@ -4450,6 +4450,37 @@ CREATE INDEX graphitron_argmapping_landing_landing_ix
   ON graphitron_argmapping_landing (graph_name, landing_coordinate);
 COMMENT ON INDEX graphitron_argmapping_landing_landing_ix IS 'A reader holding an occurrence asks whether an argMapping entry hands it to a call, by the occurrence''s coordinate, and the primary key, led by the entry, serves none of that.';
 
+-- A generated scalar's component landing where its call is still rendered without the store: stated
+-- once by occurrence-producers, which writes the routine calls it reads, for the generated scalar
+-- defects of occurrence-tenants and occurrence-routes, which each defer to it.
+CREATE TABLE graphitron_argmapping_landing_deferral (
+  graph_name      VARCHAR   NOT NULL,
+  coordinate      VARCHAR   NOT NULL,
+  directive_name  VARCHAR   NOT NULL,
+  ordinal         INT       NOT NULL,
+  owner           VARCHAR   NOT NULL,
+  target_kind     VARCHAR   NOT NULL,
+  target_name     VARCHAR   NOT NULL,
+  call_coordinate VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate),
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name,
+               call_coordinate)
+    REFERENCES graphitron_argmapping_landing (graph_name, coordinate, directive_name, ordinal, owner,
+                                              target_kind, target_name, call_coordinate)
+    ON DELETE CASCADE,
+  CHECK (directive_name IN ('condition', 'routine'))
+);
+COMMENT ON TABLE graphitron_argmapping_landing_deferral IS 'A generated scalar''s component an argMapping entry lands where its call is still rendered without the store: one row per landing receiving a component under a @condition, or under a @routine that is no mutation root''s. For example t: filter.sti.startType in the @condition on Query.filteredFilms(filter:) is one, and a pair of a mutation root''s @routine none.';
+COMMENT ON COLUMN graphitron_argmapping_landing_deferral.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_argmapping_landing_deferral.coordinate IS 'the element the mapping''s application is on; with the next six columns, the landing';
+COMMENT ON COLUMN graphitron_argmapping_landing_deferral.directive_name IS 'the mapping''s directive, condition or routine';
+COMMENT ON COLUMN graphitron_argmapping_landing_deferral.ordinal IS 'its application''s ordinal';
+COMMENT ON COLUMN graphitron_argmapping_landing_deferral.owner IS 'what the mapping is written under in its application';
+COMMENT ON COLUMN graphitron_argmapping_landing_deferral.target_kind IS 'what the pair''s left side is';
+COMMENT ON COLUMN graphitron_argmapping_landing_deferral.target_name IS 'the pair''s left side';
+COMMENT ON COLUMN graphitron_argmapping_landing_deferral.call_coordinate IS 'the call''s occurrence, completing the landing''s key';
+
 CREATE TABLE graphitron_fetcher (
   graph_name VARCHAR   NOT NULL,
   type_name  VARCHAR   NOT NULL,
@@ -11120,6 +11151,60 @@ COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_schema
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_table IS 'the record''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id_slot_record_column.column_name IS 'the record column the key position lands in';
 
+-- The @service parameter each node id's place is reached through: the call parameter a PARAMETER
+-- slot is, or the parameter a MEMBER or RECORD slot's root argument fills. Stated once, so the build
+-- defects judging a polymorphic id and an id at no place read it rather than joining the fills again.
+CREATE TABLE graphitron_occurrence_node_id_slot_service (
+  graph_name      VARCHAR   NOT NULL,
+  coordinate      VARCHAR   NOT NULL,
+  slot            VARCHAR   NOT NULL,
+  call_coordinate VARCHAR   NOT NULL,
+  call            VARCHAR   NOT NULL,
+  position        INT       NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, slot, call_coordinate, call, position),
+  FOREIGN KEY (graph_name, coordinate, slot)
+    REFERENCES graphitron_occurrence_node_id_slot (graph_name, coordinate, slot) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, call_coordinate, call, position)
+    REFERENCES graphitron_occurrence_call_parameter (graph_name, coordinate, call, position)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_node_id_slot_service IS 'A @service call parameter a node id''s place is reached through: one row per node id slot and service parameter. For example Query.greetings(userId:) lands on the userId parameter of UserGreetingService.greet, its own, and Query.assignOccupantRecord(in.occupant:) fills a bean member under the parameter its root argument in fills.';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.coordinate IS 'the node id occurrence; with the slot, the place';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.slot IS 'the place, as the slot spells it';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.call_coordinate IS 'the occurrence making the service call; with call and position, the parameter';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.call IS 'which of its calls';
+COMMENT ON COLUMN graphitron_occurrence_node_id_slot_service.position IS 'the parameter''s position: the slot''s own for a parameter, the one its root argument fills for a member or a record';
+
+-- A call parameter a single node's id lands on that no extraction reaches, and the code it is refused
+-- by: written by occurrence-builds before its build defect rule, which raises each at the @nodeId or
+-- at the call, so the verdict is spelled once for both sites.
+CREATE TABLE graphitron_occurrence_node_id_parameter_defect (
+  graph_name      VARCHAR   NOT NULL,
+  call_coordinate VARCHAR   NOT NULL,
+  call            VARCHAR   NOT NULL,
+  position        INT       NOT NULL,
+  code            VARCHAR   NOT NULL,
+  detail          VARCHAR,
+  PRIMARY KEY (graph_name, call_coordinate, call, position),
+  FOREIGN KEY (graph_name, call_coordinate, call, position)
+    REFERENCES graphitron_occurrence_node_id_slot_parameter (graph_name, call_coordinate, call, position)
+    ON DELETE CASCADE,
+  FOREIGN KEY (code) REFERENCES graphitron_defect_type (code),
+  CHECK (code IN ('NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT', 'NODE_ID_COLUMN_UNNAMED', 'NODE_ID_SLOT_SHAPE_MISMATCH',
+                  'NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT', 'NODE_ID_KEY_ARITY_EXCEEDS_SLOT'))
+);
+COMMENT ON TABLE graphitron_occurrence_node_id_parameter_defect IS 'A call parameter a single node''s id lands on that the id reaches no way: one row per such parameter, with the code it is refused by. For example Query.greetings(userId:), a Film id handed to the String userId parameter of UserGreetingService.greet, draws NODE_ID_KEY_ARITY_EXCEEDS_SLOT naming userId.';
+COMMENT ON COLUMN graphitron_occurrence_node_id_parameter_defect.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_node_id_parameter_defect.call_coordinate IS 'the occurrence making the call; with call and position, the parameter';
+COMMENT ON COLUMN graphitron_occurrence_node_id_parameter_defect.call IS 'which of its calls';
+COMMENT ON COLUMN graphitron_occurrence_node_id_parameter_defect.position IS 'the parameter''s position';
+COMMENT ON COLUMN graphitron_occurrence_node_id_parameter_defect.code IS 'why the id reaches it no way: NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT, a key column a pair projects whose type the parameter is not; NODE_ID_COLUMN_UNNAMED, a pair handing the whole key to a parameter of one value; NODE_ID_SLOT_SHAPE_MISMATCH, a place not in the id''s list shape; NODE_ID_KEY_TUPLE_TYPE_DISAGREEMENT, a tuple of the key''s degree typed otherwise; NODE_ID_KEY_ARITY_EXCEEDS_SLOT, any other class';
+COMMENT ON COLUMN graphitron_occurrence_node_id_parameter_defect.detail IS 'what a message names: for NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT the key column, its type and the declaration that would take it; otherwise the parameter''s name, NULL where the class was compiled without its names';
+CREATE INDEX graphitron_occurrence_node_id_parameter_defect_graph_code_ix
+  ON graphitron_occurrence_node_id_parameter_defect (graph_name, code);
+COMMENT ON INDEX graphitron_occurrence_node_id_parameter_defect_graph_code_ix IS 'Serves the build defect rule, which reads one graph''s verdicts of some codes at the @nodeId and the others at the call: led by the graph, so no plan reaches the rows through the code alone and reads every graph''s.';
+
 -- How a node id lands at each place it is handed to, per node table, where a shape fits.
 CREATE TABLE graphitron_occurrence_node_id_shape (
   graph_name   VARCHAR   NOT NULL,
@@ -12036,6 +12121,19 @@ COMMENT ON COLUMN graphitron_occurrence_filter_term.coordinate IS 'the argument 
 COMMENT ON COLUMN graphitron_occurrence_filter_term.table_source_name IS 'the catalog entry of the table the filter compares it on, its row input''s; with the schema and the name a sql_table key';
 COMMENT ON COLUMN graphitron_occurrence_filter_term.table_schema IS 'the table''s schema';
 COMMENT ON COLUMN graphitron_occurrence_filter_term.table_name IS 'the table';
+
+-- An input field read per element of a list its field compares as rows, at its occurrence: the set the
+-- list element defects of occurrence-depth-defects each judge, stated once rather than in every rule.
+CREATE TABLE graphitron_occurrence_row_element (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_row_element IS 'An input field read per element of a list its field compares as rows: one row per input-field occurrence that is a row input read through a list, under an argument that is no @lookupKey. For example Query.filmsByCells(cells.filmId:) is read per element of Query.filmsByCells(cells:), and Query.filmsByFilter(filter.title:) draws no row.';
+COMMENT ON COLUMN graphitron_occurrence_row_element.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_row_element.coordinate IS 'the input-field occurrence read per element';
 
 -- The defects judging the facts occurrence-bindings and occurrence-builds write, by the stage after them:
 -- a child producer's load or lift and the key it takes, and the column a field reads or writes.
@@ -14973,6 +15071,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-builds', 'graphitron_defect'),
   ('occurrence-builds', 'graphitron_entry_defect_column'),
   ('occurrence-builds', 'graphitron_entry_defect_member'),
+  ('occurrence-producers', 'graphitron_argmapping_landing_deferral'),
   ('occurrence-producers', 'graphitron_occurrence_binding_member'),
   ('occurrence-producers', 'graphitron_occurrence_built_class'),
   ('occurrence-builds', 'graphitron_occurrence_binding'),
@@ -14987,6 +15086,8 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-builds', 'graphitron_occurrence_node_id_slot_projection'),
   ('occurrence-builds', 'graphitron_occurrence_node_id_slot_record'),
   ('occurrence-builds', 'graphitron_occurrence_node_id_slot_record_column'),
+  ('occurrence-builds', 'graphitron_occurrence_node_id_slot_service'),
+  ('occurrence-builds', 'graphitron_occurrence_node_id_parameter_defect'),
   ('occurrence-depth-defects', 'graphitron_entry_defect'),
   ('occurrence-depth-defects', 'graphitron_defect'),
   ('occurrence-depth-defects', 'graphitron_occurrence_list_element_defect'),
@@ -15058,6 +15159,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_applied_table'),
   ('occurrence-bindings', 'graphitron_occurrence_read_scope'),
   ('occurrence-bindings', 'graphitron_occurrence_row_input'),
+  ('occurrence-bindings', 'graphitron_occurrence_row_element'),
   ('occurrence-bindings', 'graphitron_occurrence_filter_term'),
   ('occurrence-bindings', 'graphitron_occurrence_filter_condition'),
   ('occurrence-bindings', 'graphitron_field_cross_column'),
@@ -16122,6 +16224,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-node-id-slot-record-column',
    'one key position of one node table a node id lands in a built record''s column at, in one graph',
    'graph_name, coordinate, class_name, bound, key_position', 'sdl'),
+  ('occurrence-node-id-slot-service',
+   'one @service parameter one node id''s place is reached through, in one graph',
+   'graph_name, coordinate, slot, call_coordinate, call, position', 'sdl'),
   ('occurrence-node-id-shape',
    'one place one occurrence''s node id lands at, for one node table, in one graph',
    'graph_name, coordinate, slot, bound', 'sdl'),
@@ -17389,6 +17494,14 @@ INSERT INTO meta_relation VALUES
    'The column of a built jOOQ record a key position of a node id lands in: one row per record landing, node table and key position.',
    'For example Query.countFilmRecordDatedDrafts(in.filmId:) lands film_id in the FilmRecord its input object is built into, and an actor id inside an input built into a FilmActorRecord lands in film_actor.actor_id, which film_actor_actor_id_fkey carries back from actor.actor_id.',
    'What a record landing receives of the id, position by position, a fact of the landing as a projection is (Alf, 2026-11-12): the decode shape and the record''s defect read it, where each would otherwise follow the path again. One step only, none of FS-plattform''s record landings writing a longer one (Alf, 2026-11-13).'),
+  ('graphitron_occurrence_node_id_slot_service', 'occurrence-node-id-slot-service', 'graphitron',
+   'A @service call parameter a node id''s place is reached through: one row per node id slot and service parameter.',
+   'For example Query.greetings(userId:) lands on the userId parameter of UserGreetingService.greet, its own, and Query.assignOccupantRecord(in.occupant:) fills a bean member under the parameter its root argument in fills.',
+   'Which node id places sit under a @service, stated once for the build defects: a polymorphic id''s container verdicts, its members'' verdicts and an id at no place each asked it, joining the slot to its own call parameter or to its root argument''s fill again. Keyed by the slot and the parameter, with a foreign key to each, so a slot or a fill the reading no longer states takes the row with it. Written by occurrence-builds after the slots it reads, and staged.'),
+  ('graphitron_occurrence_node_id_parameter_defect', 'occurrence-node-id-slot-parameter', 'graphitron',
+   'A call parameter a single node''s id lands on that the id reaches no way: one row per such parameter, with the code it is refused by.',
+   'For example Query.greetings(userId:), a Film id handed to the String userId parameter of UserGreetingService.greet, draws NODE_ID_KEY_ARITY_EXCEEDS_SLOT naming userId.',
+   'The build defect rule raises one verdict at two sites, the shape and arity codes at the @nodeId and the key column codes at the call, and each arm spelled the verdict''s joins again. Stored once at the parameter, the stage''s defect rule reads it at both. Keyed by the parameter slot it judges, with a foreign key to it, so a parameter the reading no longer states takes its verdict with it. Written by occurrence-builds after the binding extractions it reads and before its defect rule, and staged.'),
   ('graphitron_occurrence_node_id_shape', 'occurrence-node-id-shape', 'graphitron',
    'How a node id lands at a place it is handed to, where it fits: one row per slot and node table.',
    'For example Query.filmByTuple(key:) lands on a Record1<Integer> parameter as a tuple of the key''s one column, RECORD_N, and a pair projecting film_id into an Integer parameter lands as that column''s value, KEY_VALUE.',
@@ -17545,6 +17658,10 @@ INSERT INTO meta_relation VALUES
    'The table an occurrence''s rows or value land on: one row per TABLE binding.',
    'For example Query.films binds public.film, its rows, and Query.films(filter:), an input object whose fields filter film, binds public.film where its need lands.',
    'The table side of a binding beside COLUMN and NODE_ID, so every occurrence that filters or is filtered binds a table and a @condition call is keyed by the binding rather than by a view re-deriving the table. Written by occurrence-bindings by a writer of its own after the node id and column bindings, reading stored rows only: the landing is the join path''s target where a path was walked, else the need''s.'),
+  ('graphitron_occurrence_row_element', 'graph-occurrence', 'graphitron',
+   'An input field read per element of a list its field compares as rows: one row per input-field occurrence that is a row input read through a list, under an argument that is no @lookupKey.',
+   'For example Query.filmsByCells(cells.filmId:) is read per element of Query.filmsByCells(cells:), and Query.filmsByFilter(filter.title:) draws no row.',
+   'The occurrences every list element defect judges: four arms of occurrence-depth-defects'' list element rule each read the set, joining the lists above an input field to its row inputs and its argument''s @lookupKey again. Keyed by the occurrence, with a foreign key to it, so an occurrence the corpus no longer reaches takes the row with it. Written by occurrence-bindings right after the row inputs it reads, the first stage holding them, and staged.'),
   ('graphitron_occurrence_row_input', 'occurrence-row-input', 'graphitron',
    'An argument or input field read under a field''s rows that the field''s own call does not take, per table the field''s rows are on.',
    'For example Query.films(filter:) and Query.films(orderBy:) are each one on film, and Mutation.addFilm(in.title:), which the insert takes, and Query.node(id:), which the node fetcher decodes, none.',
@@ -17986,6 +18103,10 @@ INSERT INTO meta_relation VALUES
    'One written argMapping entry binding a parameter to an argument path, under one occurrence of its call: one row per entry and call occurrence, whether the path resolves there or not.',
    'For example input.ids on @service at Query.filmsByPath is taken under Query.filmsByPath, and so would a misspelt input.idz be.',
    'Stated once because two rules build on it, the step heads and the refusal of a path that lands nowhere, both of the argmapping-landings stage, which each spelled it in a common table expression the rule files no longer hold. The landings and steps cannot stand in for it: they hold only the paths that resolve, and the refusal is about the ones that do not. Written by argmapping-landings ahead of its steps: the stage runs right after the one writing the occurrences, the last of its inputs to be written, and holds both readers. Carries the key alone: the path and where it was written are read off the pair, the call''s name and kind off its occurrence.'),
+  ('graphitron_argmapping_landing_deferral', 'graph-argmapping-pair-call', 'graphitron',
+   'A generated scalar''s component an argMapping entry lands where its call is still rendered without the store: one row per landing receiving a component under a @condition, or under a @routine that is no mutation root''s.',
+   'For example t: filter.sti.startType in the @condition on Query.filteredFilms(filter:) is one, and a pair of a mutation root''s @routine none.',
+   'Three readers in two stages asked which component landings are deferred: the generated scalar defects of occurrence-tenants, which raise GENERATED_SCALAR_SITE_UNSUPPORTED at them and let them win over a scalar bound whole, and the undecoded check of occurrence-routes, which stands aside for them. Each spelled the routine call and its mutation root again. Keyed by the landing, with a foreign key to it, so a landing the reading no longer states takes the row with it. Written by occurrence-producers, the first stage holding the routine calls, and staged.'),
   ('graphitron_argmapping_landing', 'graph-argmapping-pair-call', 'graphitron',
    'Where one written argMapping entry''s argument path lands under one occurrence of its call: one row per entry and call occurrence whose path resolves.',
    'For example input.ids on @service at Query.filmsByPath lands on Query.filmsByPath(input.ids:).',
