@@ -6,9 +6,12 @@ import org.jooq.Field;
 
 import java.util.Objects;
 
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.field;
+import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
@@ -63,7 +66,7 @@ public record StoreHandle(DSLContext dsl, String graphName) {
     /**
      * The predicate a {@code code_} row about a named class is scoped by: this graph resolves the
      * class name to that row's entry. Where two entries on the graph's classpath declare one name,
-     * {@link #reads} admits both copies; this admits only the one {@code code_graph_class} names, the
+     * {@link #reads} admits both copies; this admits only the one {@code code_classpath_class} names, the
      * first in classpath order, which is the copy the generator resolves the name to. A semi-join, as
      * {@link #reads} is, so a query keeps one row per fact.
      *
@@ -75,9 +78,21 @@ public record StoreHandle(DSLContext dsl, String graphName) {
      */
     public Condition resolves(Field<String> sourceName, Field<String> className) {
         return exists(selectOne()
-            .from(CODE_GRAPH_CLASS)
-            .where(CODE_GRAPH_CLASS.GRAPH_NAME.eq(graphName))
-            .and(CODE_GRAPH_CLASS.CLASS_NAME.eq(className))
-            .and(CODE_GRAPH_CLASS.SOURCE_NAME.eq(sourceName)));
+            .from(CODE_CLASSPATH_CLASS)
+            .where(CODE_CLASSPATH_CLASS.CLASSPATH_ID.eq(classpath()))
+            .and(CODE_CLASSPATH_CLASS.CLASS_NAME.eq(className))
+            .and(CODE_CLASSPATH_CLASS.SOURCE_NAME.eq(sourceName)));
+    }
+
+    /**
+     * The ordered classpath this graph reads, as a scalar subquery over {@code code_graph_classpath}:
+     * what a read of {@code code_classpath_class}, the class each name resolves to, is scoped by.
+     * Graphs reading the same entries in the same order share those rows, so the classpath rather
+     * than the graph is their key.
+     */
+    public Field<String> classpath() {
+        return field(select(CODE_GRAPH_CLASSPATH.CLASSPATH_ID)
+            .from(CODE_GRAPH_CLASSPATH)
+            .where(CODE_GRAPH_CLASSPATH.GRAPH_NAME.eq(graphName)));
     }
 }

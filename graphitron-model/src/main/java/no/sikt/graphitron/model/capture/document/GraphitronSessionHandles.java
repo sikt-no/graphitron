@@ -27,7 +27,7 @@ final class GraphitronSessionHandles {
 
     static void write(DSLContext dsl, String graph) {
         var h = GRAPHITRON_SESSION_HANDLE;
-        List<Field<?>> handle = List.of(h.GRAPH_NAME, h.SOURCE_NAME, h.CLASS_NAME);
+        List<Field<?>> handle = List.of(h.GRAPH_NAME, h.CLASSPATH_ID, h.SOURCE_NAME, h.CLASS_NAME);
         RuleText.fill(dsl, h, h.getPrimaryKey().getFields(), handle, "graphitron", "anchor",
             "graphitron_session_handle_rule", graph);
         RuleText.prune(dsl, h, handle, noCondition(), graph);

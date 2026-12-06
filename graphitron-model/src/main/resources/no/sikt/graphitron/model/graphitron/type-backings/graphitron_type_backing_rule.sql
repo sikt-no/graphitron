@@ -56,11 +56,11 @@ SELECT s.graph_name, d.target_type_name, m.result_element_class, 'PRODUCER', 0
                     WHERE o2.graph_name = o.graph_name AND o2.type_name = o.type_name
                       AND o2.kind = 'OBJECT' AND o2.field_name <> o.field_name)
    -- The class the graph resolves the name to, as graphitron_type_backing_accessor_rule reads it.
-   AND NOT EXISTS (SELECT 1 FROM code_graph_class v
+   AND NOT EXISTS (SELECT 1 FROM code_classpath_class v
                      JOIN code_read_slot sl
                        ON sl.source_name = v.source_name AND sl.class_name = v.class_name
                       AND sl.slot_name = df.bound_name
-                    WHERE v.graph_name = s.graph_name AND v.class_name = m.result_element_class))
+                    WHERE v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = m.result_element_class))
 UNION
 SELECT s.graph_name, a.named_type, mp.element_class, 'PRODUCER', 0
   FROM graphitron_code_reference s

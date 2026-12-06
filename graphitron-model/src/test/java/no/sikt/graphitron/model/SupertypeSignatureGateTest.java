@@ -194,19 +194,14 @@ class SupertypeSignatureGateTest {
         Set.of("graphitron_occurrence_call", "graphitron_occurrence_call_candidate"),
         // Three payloads named version that are three things: the federation specification version a
         // link's URL names, the count of writes an entry's code rows have had, and that count as a
-        // graph's class derivation last read it. The last two are one fact at two grains, the reading
+        // classpath's class derivation last read it. The last two are one fact at two grains, the reading
         // recording what it compared; the first shares only the word.
-        Set.of("code_entry_version", "code_graph_class_reading_entry", "graphitron_ast_federation_link_entry"),
+        Set.of("code_entry_version", "code_classpath_reading_entry", "graphitron_ast_federation_link_entry"),
         // A routine step's argument parameter and a node fetcher's decoded argument, each naming one
         // argument occurrence: the step parameter the argument a routine on a path is called with, the
         // node producer the id it decodes. Two facts about two places that happen to point at an
         // argument, the one shape such a pointer has; no supertype would say anything either does not.
         Set.of("graphitron_join_path_step_parameter_argument", "graphitron_occurrence_producer_node"),
-        // The class a field's service or external field hands back, and the class a graph's session
-        // handle resolves to on its classpath: two relations that each name a class, at a field and at
-        // a graph, the one shape such a pointer has. Neither is a kind of the other, and no supertype
-        // would say anything either does not.
-        Set.of("graphitron_field_handed_class", "graphitron_session_handle"),
         // Two arms of one tenant slot supertype, each naming the binding its slot rests on by an
         // occurrence and a bound: the authored arm a tenant binding, the column arm a column binding.
         Set.of("graphitron_occurrence_tenant_slot_authored", "graphitron_occurrence_tenant_slot_column"),

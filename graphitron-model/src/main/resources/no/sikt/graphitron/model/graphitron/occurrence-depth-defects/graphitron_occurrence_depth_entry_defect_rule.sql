@@ -50,12 +50,12 @@ SELECT p.graph_name, el.source_name, el.source_line, el.source_column,
    -- The class as the graph resolves its name, the copy on the first entry of its classpath, as
    -- the lift's candidates read it: another entry's class of that name holds nothing of this one.
    AND EXISTS (SELECT 1 FROM graphitron_result_class rc
-                  JOIN code_graph_class gc ON gc.graph_name = rc.graph_name AND gc.class_name = rc.class_name
+                  JOIN code_classpath_class gc ON gc.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND gc.class_name = rc.class_name
                   JOIN code_read_slot known
                     ON known.source_name = gc.source_name AND known.class_name = gc.class_name
                 WHERE rc.graph_name = p.graph_name AND rc.type_name = p.type_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
-                     JOIN code_graph_class gc ON gc.graph_name = rc.graph_name AND gc.class_name = rc.class_name
+                     JOIN code_classpath_class gc ON gc.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND gc.class_name = rc.class_name
                      JOIN code_read_slot cs
                        ON cs.source_name = gc.source_name AND cs.class_name = gc.class_name
                       AND cs.slot_name = f.bound_name
@@ -115,7 +115,7 @@ SELECT c.graph_name, d.source_name, d.source_line, d.source_column,
           JOIN graphitron_result r
             ON r.graph_name = p.graph_name AND r.type_name = p.type_name AND r.shape = 'OBJECT'
           JOIN graphitron_result_class rc ON rc.graph_name = r.graph_name AND rc.type_name = r.type_name
-          JOIN code_graph_class gc ON gc.graph_name = rc.graph_name AND gc.class_name = rc.class_name
+          JOIN code_classpath_class gc ON gc.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND gc.class_name = rc.class_name
          WHERE p.graph_name = ?1 AND (SELECT COUNT(*) FROM graphitron_result_class c2
                  WHERE c2.graph_name = r.graph_name AND c2.type_name = r.type_name) = 1
            -- Judged only where the store has read the class and its members, what it holds being
@@ -270,11 +270,11 @@ SELECT x.graph_name, d.source_name, d.source_line, d.source_column,
              OR x.parent_class IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
                                  WHERE rc.graph_name = x.graph_name AND rc.type_name = x.type_name
-                                   AND EXISTS (SELECT 1 FROM code_graph_class gc
+                                   AND EXISTS (SELECT 1 FROM code_classpath_class gc
                                                  JOIN code_read_slot known
                                                    ON known.source_name = gc.source_name
                                                   AND known.class_name = gc.class_name
-                                                WHERE gc.graph_name = rc.graph_name
+                                                WHERE gc.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
                                                   AND gc.class_name = rc.class_name)
                                    AND (SELECT COUNT(*) FROM graphitron_result_class c2
                                          WHERE c2.graph_name = rc.graph_name

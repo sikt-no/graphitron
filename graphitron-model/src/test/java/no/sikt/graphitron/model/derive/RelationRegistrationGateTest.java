@@ -219,11 +219,15 @@ class RelationRegistrationGateTest {
         // from, so there is nothing to agree with. StoreEmittedFederationSchemaPipelineTest pins
         // it through the tags its configured inputs reach the emitted schema with.
         registrations.put("store_graph_source_input", Arm.UNSHADOWED);
-        // The reading a graph's classes were last derived under, and the entry versions it read, the
-        // run's own record of when it need not derive them again. WarmStartRefreshTest pins that an
-        // unchanged recapture leaves them and a written entry, a claim or an order rewrites them.
-        registrations.put("code_graph_class_reading", Arm.UNSHADOWED);
-        registrations.put("code_graph_class_reading_entry", Arm.UNSHADOWED);
+        // The ordered classpaths graphs read, their entries in order and which one each graph reads,
+        // and the entry versions a classpath's classes were last derived from: the run's own record
+        // of what its classes are shared under and when it need not derive them again.
+        // WarmStartRefreshTest pins that an unchanged recapture leaves them and a written entry or an
+        // order rewrites them, TypeBackingPartitionTest that one order is one classpath.
+        registrations.put("code_classpath", Arm.UNSHADOWED);
+        registrations.put("code_classpath_entry", Arm.UNSHADOWED);
+        registrations.put("code_classpath_reading_entry", Arm.UNSHADOWED);
+        registrations.put("code_graph_classpath", Arm.UNSHADOWED);
         // The reading an entry's class exits were last derived from, on the same terms.
         registrations.put("code_entry_exit_reading", Arm.UNSHADOWED);
         // The version of an entry's classes those readings compare, moved by every write of them:
@@ -415,7 +419,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_payload_type", Arm.DERIVED);
         registrations.put("graphitron_payload_data_field", Arm.DERIVED);
         registrations.put("graphitron_type_backing", Arm.DERIVED);
-        registrations.put("code_graph_class", Arm.DERIVED);
+        registrations.put("code_classpath_class", Arm.DERIVED);
         registrations.put("code_class_exit", Arm.DERIVED);
         registrations.put("intent_resolved_node_key_shape", Arm.DERIVED);
         registrations.put("graphitron_argmapping_match", Arm.DERIVED);

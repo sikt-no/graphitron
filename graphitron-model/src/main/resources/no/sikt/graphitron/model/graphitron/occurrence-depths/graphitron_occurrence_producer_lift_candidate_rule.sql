@@ -43,7 +43,7 @@ SELECT DISTINCT p.graph_name, p.coordinate, s.source_name, s.class_name, s.metho
   JOIN graphitron_occurrence_source_claim_object so
     ON so.graph_name = oc.graph_name AND so.coordinate = oc.coordinate AND so.rule = oc.rule
   -- The class as the graph resolves its name: the copy on the first entry of its classpath.
-  JOIN code_graph_class gc ON gc.graph_name = so.graph_name AND gc.class_name = so.class_name
+  JOIN code_classpath_class gc ON gc.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND gc.class_name = so.class_name
   JOIN graphitron_occurrence_call_method cm
     ON cm.graph_name = p.graph_name AND cm.coordinate = p.coordinate AND cm.call = 'producer'
   JOIN graphitron_occurrence_call_parameter cp

@@ -70,7 +70,7 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
    AND NOT EXISTS (SELECT 1 FROM store_graph_source g
                      JOIN code_class k ON k.source_name = g.source_name
                     WHERE g.graph_name = e.graph_name AND k.class_name = e.scalar_ref_class_part)
-   AND EXISTS (SELECT 1 FROM code_graph_class k WHERE k.graph_name = ?1))
+   AND EXISTS (SELECT 1 FROM code_classpath_class k WHERE k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)))
 UNION ALL
 -- A @scalarType naming a class the reading read and a constant it does not declare as a public
 -- static GraphQLScalarType, which code_scalar_constant is exactly: absent, not public static, or
@@ -86,10 +86,10 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column,
    AND EXISTS (SELECT 1 FROM store_graph_source g
                  JOIN code_class k ON k.source_name = g.source_name
                 WHERE g.graph_name = e.graph_name AND k.class_name = e.scalar_ref_class_part)
-   AND NOT EXISTS (SELECT 1 FROM code_graph_class k
+   AND NOT EXISTS (SELECT 1 FROM code_classpath_class k
                      JOIN code_scalar_constant c
                        ON c.source_name = k.source_name AND c.class_name = k.class_name
-                    WHERE k.graph_name = e.graph_name
+                    WHERE k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
                       AND k.class_name = e.scalar_ref_class_part
                       AND c.field_name = e.scalar_ref_field_part))
 UNION ALL

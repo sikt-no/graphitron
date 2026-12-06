@@ -17,8 +17,8 @@ SELECT b.graph_name, f.named_type AS type_name, sl.element_class AS class_name,
     ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
   -- A class name two of the graph's entries declare is the copy the graph sees, as a classloader
   -- would load it: a slot read off another entry's copy is no edge.
-  JOIN code_graph_class v
-    ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
+  JOIN code_classpath_class v
+    ON v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = sl.class_name AND v.source_name = sl.source_name
   JOIN graphitron_type_backing b
     ON b.graph_name = f.graph_name AND b.type_name = f.type_name AND b.class_name = sl.class_name
    AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')
@@ -52,8 +52,8 @@ SELECT b.graph_name, f.named_type, sl.element_class, 'ACCESSOR', CAST(?3 AS INT)
   JOIN store_graph_source g ON g.graph_name = f.graph_name
   JOIN code_write_slot sl
     ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
-  JOIN code_graph_class v
-    ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
+  JOIN code_classpath_class v
+    ON v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = sl.class_name AND v.source_name = sl.source_name
   JOIN graphitron_type_backing b
     ON b.graph_name = f.graph_name AND b.type_name = f.type_name AND b.class_name = sl.class_name
    AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')
@@ -83,8 +83,8 @@ SELECT b.graph_name, c.element_type, sl.element_class, 'ACCESSOR', CAST(?3 AS IN
   JOIN store_graph_source g ON g.graph_name = c.graph_name
   JOIN code_read_slot sl
     ON sl.source_name = g.source_name AND sl.slot_name = f.bound_name
-  JOIN code_graph_class v
-    ON v.graph_name = g.graph_name AND v.class_name = sl.class_name AND v.source_name = sl.source_name
+  JOIN code_classpath_class v
+    ON v.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND v.class_name = sl.class_name AND v.source_name = sl.source_name
   JOIN graphitron_type_backing b
     ON b.graph_name = c.graph_name AND b.type_name = c.type_name AND b.class_name = sl.class_name
    AND b.depth = ?2 AND b.declared_via IN ('PRODUCER', 'ACCESSOR')

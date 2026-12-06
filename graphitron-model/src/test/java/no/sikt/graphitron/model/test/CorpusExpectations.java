@@ -106,6 +106,9 @@ public final class CorpusExpectations {
     /** The column every expectation carries and no document spells: the document's own identity. */
     public static final String GRAPH_COLUMN = "graph_name";
 
+    /** The column a relation keyed by an ordered classpath leads with in place of a graph. */
+    private static final String CLASSPATH_COLUMN = "classpath_id";
+
     /**
      * The store's identifiers are unquoted DDL, so the engine folds them upward and a quoted
      * lower-case name finds nothing. Every name a document writes goes through here, which is also
@@ -339,12 +342,44 @@ public final class CorpusExpectations {
      * every document shares. Stating such a claim is the point, a document naming a class being
      * the only way to assert what a reading of that class found. Such a claim can only add to or
      * subtract from that store: a document owns its graph, and no document owns the store.
+     *
+     * <p>A relation keyed by an ordered classpath rather than by a graph carries the document's
+     * identity too, through the classpath its graph reads: what it holds for that classpath is what
+     * the document's graph resolves, and it is compared on those rows alone.
      */
     public static boolean partitioned(DSLContext dsl, String relation) {
         return dsl.fetchCount(
             DSL.table(id("INFORMATION_SCHEMA", "COLUMNS")),
             DSL.field(id("TABLE_NAME"), String.class).equalIgnoreCase(relation)
-                .and(DSL.field(id("COLUMN_NAME"), String.class).equalIgnoreCase(GRAPH_COLUMN))) > 0;
+                .and(DSL.field(id("COLUMN_NAME"), String.class).equalIgnoreCase(GRAPH_COLUMN))) > 0
+            || throughClasspath(relation);
+    }
+
+    /**
+     * Whether {@code relation} is keyed by an ordered classpath and carries no graph of its own, so
+     * a graph reaches its rows through the classpath {@code code_graph_classpath} names for it.
+     */
+    private static boolean throughClasspath(String relation) {
+        for (var table : no.sikt.graphitron.model.Public.PUBLIC.getTables()) {
+            if (table.getName().equalsIgnoreCase(relation)) {
+                return table.field(CLASSPATH_COLUMN.toUpperCase(java.util.Locale.ROOT)) != null
+                    && table.field(GRAPH_COLUMN.toUpperCase(java.util.Locale.ROOT)) == null;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The rows of a classpath-keyed relation, each beside every graph reading its classpath, so
+     * the document's identity is a column of them as it is of a graph-keyed relation.
+     */
+    private static Table<?> withGraphs(String relation) {
+        var r = DSL.table(id(relation)).as("R");
+        var g = DSL.table(id("code_graph_classpath")).as("G");
+        return DSL.select(r.asterisk(), DSL.field(id("G", GRAPH_COLUMN)))
+            .from(r)
+            .join(g).on(DSL.field(id("G", CLASSPATH_COLUMN)).eq(DSL.field(id("R", CLASSPATH_COLUMN))))
+            .asTable("BY_GRAPH");
     }
 
     private static List<Divergence> compare(DSLContext dsl, String relation, List<String> columns,
@@ -517,11 +552,12 @@ public final class CorpusExpectations {
      * store holds.
      */
     private static Table<Record> produced(String relation, String where, Set<String> graphs) {
-        if (where == null && graphs.isEmpty()) {
+        boolean viaClasspath = throughClasspath(relation);
+        if (where == null && graphs.isEmpty() && !viaClasspath) {
             return DSL.table(id(relation)).as("PRODUCED");
         }
         var condition = graphs.isEmpty() ? DSL.noCondition() : DSL.field(id(GRAPH_COLUMN), String.class).in(graphs);
-        return DSL.select(DSL.asterisk()).from(DSL.table(id(relation)))
+        return DSL.select(DSL.asterisk()).from(viaClasspath ? withGraphs(relation) : DSL.table(id(relation)))
             .where(where == null ? condition : condition.and(DSL.condition(where)))
             .asTable("PRODUCED");
     }

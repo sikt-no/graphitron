@@ -11,7 +11,7 @@ import org.jooq.Field;
 import java.util.ArrayList;
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.when;
@@ -68,13 +68,13 @@ public final class ClassNameCompletions {
         // One row per name, read off the graph's resolution rather than grouped out of every entry's
         // copy: one FQN two entries declare is one candidate, ranked by where the copy the graph
         // resolves it to lives, which is the first entry in classpath order and the one that loads.
-        var c = CODE_GRAPH_CLASS;
+        var c = CODE_CLASSPATH_CLASS;
         Field<Integer> rank = when(STORE_SOURCE.SOURCE_KIND.eq(JAR), inline(1)).otherwise(inline(0));
         var rows = store.dsl()
             .select(c.CLASS_NAME, rank)
             .from(c)
             .join(STORE_SOURCE).on(STORE_SOURCE.SOURCE_NAME.eq(c.SOURCE_NAME))
-            .where(c.GRAPH_NAME.eq(store.graphName()))
+            .where(c.CLASSPATH_ID.eq(store.classpath()))
             .and(STORE_SOURCE.SOURCE_KIND.ne(PLATFORM))
             .orderBy(rank, c.CLASS_NAME)
             .fetch();

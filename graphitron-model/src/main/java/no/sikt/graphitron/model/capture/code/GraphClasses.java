@@ -1,60 +1,74 @@
 package no.sikt.graphitron.model.capture.code;
 
 import no.sikt.graphitron.model.rules.RuleText;
-import no.sikt.graphitron.model.tables.records.CodeGraphClassRecord;
+import no.sikt.graphitron.model.tables.records.CodeClasspathClassRecord;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.MergeMatchedThenStep;
+import org.jooq.exception.DataAccessException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_ENTRY;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_READING_ENTRY;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_DECLARED_SUPERTYPE;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_EXIT;
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_ENTRY_VERSION;
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS_READING;
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS_READING_ENTRY;
-import static no.sikt.graphitron.model.Tables.STORE_GRAPH;
+import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
+import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.jooq.impl.DSL.any;
+import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.count;
-import static org.jooq.impl.DSL.excluded;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.noCondition;
+import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectDistinct;
+import static org.jooq.impl.DSL.selectOne;
 import static org.jooq.impl.DSL.unnest;
 import static org.jooq.impl.DSL.val;
 import static org.jooq.impl.DSL.when;
 
 /**
- * The writer of {@code code_graph_class}: the class each name on a graph's classpath resolves to,
- * the copy on the first of the graph's entries declaring it.
+ * The writer of {@code code_classpath_class}: the class each name on an ordered classpath resolves
+ * to, the copy on the first of the classpath's entries declaring it; and of the ordered classpath a
+ * graph reads, {@code code_classpath}, its entries and the graph's {@code code_graph_classpath}.
  *
  * <p>The code gatherer's anchor stage. Its reading writes every entry's classes keyed by the entry,
- * whatever else was read beside it, so a name two entries declare is two classes; which one the
- * graph sees is a question about the graph, answered here once from the graph's entries and their
- * positions, which the gatherers this one depends on have already written.
+ * whatever else was read beside it, so a name two entries declare is two classes. Which one a graph
+ * sees is decided by its entries and their order and by nothing else about the graph, so it is
+ * answered once per ordered classpath, from the entries and positions the gatherers this one
+ * depends on have already written: graphs reading the same entries in the same order name one
+ * classpath and share its rows.
  *
- * <p>Run on every capture of the graph whose configuration, its classpath in order among it, is not
- * the one {@code code_graph_class_reading} says the rows were derived under, or whose claimed
- * entries and their {@code code_entry_version} are not the ones it recorded beside it, by this
- * graph's capture or another's: the order is the graph's, and a winning entry leaving hands its
- * names to the next entry declaring them, which no reading of the remaining entries would notice.
- * Any other capture leaves the rows as they are, an entry opened again with its classes as they
- * were among them. Staged: the rule's rows and both
- * reachabilities are computed in the stage table, the merge writes only a row whose declaring entry
- * or whose answer moved, and the prune deletes the names no entry declares any longer.
+ * <p>Run on every capture of a graph. The graph's classpath is stated again from its entries and
+ * their positions, a graph whose order moved naming another; the classpath's classes are derived
+ * again where the versions of its entries' code rows are not the ones
+ * {@code code_classpath_reading_entry} says they were derived from, by this graph's capture or
+ * another's, since a winning entry written since may hand its names on, which no reading of the
+ * other entries would notice. Any other capture leaves the rows as they are, an entry opened again
+ * with its classes as they were among them. Staged: the rule's rows and both reachabilities are
+ * computed in the stage table, the merge writes only a row whose declaring entry or whose answer
+ * moved, and the prune deletes the names no entry declares any longer. Last, a classpath no graph
+ * names any longer is deleted, its rows going with it.
  *
- * <p>Then whether each class is a jOOQ record, which is a question about the graph for the same
- * reason: the chain above a class runs through whichever copy of each supertype name the graph
+ * <p>Then whether each class is a jOOQ record, which is a question about the classpath for the same
+ * reason: the chain above a class runs through whichever copy of each supertype name the classpath
  * sees. Decided over the edges the reading stated, {@code code_class_declared_supertype}, and the
  * names {@link ClassExits} derived from them per entry, and never by reading a class the reading did
  * not read.
@@ -66,97 +80,189 @@ public final class GraphClasses {
     /** The type every jOOQ record is, and the anchor the reachability grows down from. */
     private static final String JOOQ_RECORD = "org.jooq.Record";
 
-    /** The graph's classes as this derivation stages them, which the reachabilities read and raise. */
-    private static final no.sikt.graphitron.model.tables.CodeGraphClass STAGED = CODE_GRAPH_CLASS.rename(
-        org.jooq.impl.DSL.name(RuleText.STAGE_PREFIX + CODE_GRAPH_CLASS.getName().toUpperCase(java.util.Locale.ROOT)));
+    /** The source kinds a classpath is made of, as {@link ClassExits} reads them. */
+    private static final List<String> CLASSPATH_KINDS = List.of("JAR", "DIRECTORY", "PLATFORM");
+
+    /** The classpath's classes as this derivation stages them, which the reachabilities read and raise. */
+    private static final no.sikt.graphitron.model.tables.CodeClasspathClass STAGED = CODE_CLASSPATH_CLASS.rename(
+        org.jooq.impl.DSL.name(RuleText.STAGE_PREFIX + CODE_CLASSPATH_CLASS.getName().toUpperCase(java.util.Locale.ROOT)));
 
     /** Far more rounds than any hierarchy is deep; reaching it means a round stopped converging. */
     private static final int ROUND_LIMIT = 1000;
 
-    /** Stages every name the graph's classpath declares and what each is, then merges what moved. */
+    /**
+     * States the graph's ordered classpath and, where its entries' code rows moved since its classes
+     * were derived, stages every name the classpath declares and what each is, then merges what
+     * moved; then deletes the classpaths no graph names.
+     */
     public static void write(DSLContext dsl, String graph, LocalDateTime touchedAt) {
-        // A reading for no graph is the classpath census alone: there is no graph whose classes to
-        // state, and no reading of them to record.
+        // A reading for no graph is the classpath census alone: there is no graph whose classpath to
+        // state.
         if (graph == null) {
             return;
         }
-        var g = STORE_GRAPH;
-        String configuration = dsl.select(g.CONFIGURATION_STAMP).from(g)
-            .where(g.GRAPH_NAME.eq(graph)).fetchOne(g.CONFIGURATION_STAMP);
-        if (derivedFrom(dsl, graph, configuration)) {
-            return;
+        List<String> entries = entries(dsl, graph);
+        String classpath = idOf(entries);
+        enter(dsl, classpath, entries);
+        var gc = CODE_GRAPH_CLASSPATH;
+        String named = dsl.select(gc.CLASSPATH_ID).from(gc).where(gc.GRAPH_NAME.eq(graph))
+            .fetchOne(gc.CLASSPATH_ID);
+        if (!classpath.equals(named)) {
+            dsl.insertInto(gc, gc.GRAPH_NAME, gc.CLASSPATH_ID)
+                .values(graph, classpath)
+                .onDuplicateKeyUpdate()
+                .set(gc.CLASSPATH_ID, classpath)
+                .execute();
         }
-        var target = CODE_GRAPH_CLASS;
+        if (!derivedFrom(dsl, classpath)) {
+            derive(dsl, classpath);
+        }
+        forget(dsl);
+    }
+
+    /**
+     * The graph's classpath entries in the order a classloader searches them: by
+     * {@code store_graph_dependency.position}, an entry with none after every entry with one, and
+     * two with none by name.
+     */
+    private static List<String> entries(DSLContext dsl, String graph) {
+        var m = STORE_GRAPH_SOURCE;
+        var s = STORE_SOURCE;
+        var d = STORE_GRAPH_DEPENDENCY;
+        return dsl.select(m.SOURCE_NAME).from(m)
+            .join(s).on(s.SOURCE_NAME.eq(m.SOURCE_NAME))
+            .leftJoin(d).on(d.GRAPH_NAME.eq(m.GRAPH_NAME)).and(d.SOURCE_NAME.eq(m.SOURCE_NAME))
+            .where(m.GRAPH_NAME.eq(graph))
+            .and(s.SOURCE_KIND.in(CLASSPATH_KINDS))
+            .orderBy(coalesce(d.POSITION, inline(Integer.MAX_VALUE)), m.SOURCE_NAME)
+            .fetch(m.SOURCE_NAME);
+    }
+
+    /**
+     * The key of an ordered list of entries: the SHA-256 of each entry's rank and name, a line each,
+     * so the same entries in the same order are one key whichever graph states them.
+     */
+    static String idOf(List<String> entries) {
+        var text = new StringBuilder();
+        for (int rank = 0; rank < entries.size(); rank++) {
+            text.append(rank).append('|').append(entries.get(rank)).append('\n');
+        }
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(text.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * The classpath's row and its entries, where no capture wrote them yet, and the row locked for
+     * the rest of the gatherer's transaction: a capture of another graph on the same classpath waits
+     * here until this one has derived and committed, and then finds the classes derived.
+     */
+    private static void enter(DSLContext dsl, String classpath, List<String> entries) {
+        var c = CODE_CLASSPATH;
+        if (!dsl.fetchExists(c, c.CLASSPATH_ID.eq(classpath))) {
+            try {
+                dsl.insertInto(c, c.CLASSPATH_ID).values(classpath).onDuplicateKeyIgnore().execute();
+            } catch (DataAccessException raced) {
+                // Another capture inserted the row between this one's look and its insert, and
+                // committed: the row is there, which is all the insert was for.
+                if (!"23505".equals(raced.sqlState())) {
+                    throw raced;
+                }
+            }
+        }
+        dsl.selectFrom(c).where(c.CLASSPATH_ID.eq(classpath)).forUpdate().fetch();
+        var e = CODE_CLASSPATH_ENTRY;
+        if (!entries.isEmpty() && !dsl.fetchExists(e, e.CLASSPATH_ID.eq(classpath))) {
+            var insert = dsl.insertInto(e, e.CLASSPATH_ID, e.RANK, e.SOURCE_NAME);
+            for (int rank = 0; rank < entries.size(); rank++) {
+                insert = insert.values(classpath, rank, entries.get(rank));
+            }
+            insert.execute();
+        }
+    }
+
+    /** Stages every name the classpath declares and what each is, then prunes and merges what moved. */
+    private static void derive(DSLContext dsl, String classpath) {
+        var target = CODE_CLASSPATH_CLASS;
         // Each row staged once, as no record: the reachabilities below raise the records and the
         // classes reaching an unread name in the stage, and the merge writes only what moved.
         var key = target.getPrimaryKey().getFields();
-        List<Field<?>> columns = List.of(target.GRAPH_NAME, target.CLASS_NAME, target.SOURCE_NAME,
+        List<Field<?>> columns = List.of(target.CLASSPATH_ID, target.CLASS_NAME, target.SOURCE_NAME,
             target.IS_JOOQ_RECORD, target.UNREAD_SUPERTYPE_NAME);
-        RuleText.fill(dsl, target, key, columns, "code", "graph-classes", "code_graph_class_rule", graph);
-        jooqRecords(dsl, graph, Entries.of(dsl, graph));
-        RuleText.prune(dsl, target, key, noCondition(), graph);
-        RuleText.merge(dsl, target, key, key, columns, graph);
-        var r = CODE_GRAPH_CLASS_READING;
-        var e = CODE_GRAPH_CLASS_READING_ENTRY;
-        dsl.deleteFrom(r).where(r.GRAPH_NAME.eq(graph)).execute();
-        dsl.insertInto(r, r.GRAPH_NAME, r.CONFIGURATION_STAMP)
-            .values(graph, configuration)
-            .execute();
-        dsl.insertInto(e, e.GRAPH_NAME, e.SOURCE_NAME, e.RELATION_NAME, e.VERSION)
-            .select(versions(dsl, graph))
+        RuleText.fill(dsl, target, key, columns, "code", "graph-classes", "code_classpath_class_rule", classpath);
+        jooqRecords(dsl, classpath, Entries.of(dsl, classpath));
+        RuleText.prune(dsl, target, key, target.CLASSPATH_ID.eq(classpath));
+        RuleText.merge(dsl, target, key, key, columns);
+        var r = CODE_CLASSPATH_READING_ENTRY;
+        dsl.deleteFrom(r).where(r.CLASSPATH_ID.eq(classpath)).execute();
+        dsl.insertInto(r, r.CLASSPATH_ID, r.SOURCE_NAME, r.RELATION_NAME, r.VERSION)
+            .select(versions(dsl, classpath))
             .execute();
     }
 
     /**
-     * Whether the graph's rows were derived under {@code configuration} from the versions of the
-     * classes the graph's entries now hold. Each entry's {@code code_entry_version} moves whenever its
-     * classes or their supertypes are written, by whichever graph's capture, so the set of claimed
-     * entries and their versions equal to the set the derivation recorded says nothing it read has
-     * moved: an entry the graph stopped claiming leaves the set, one it newly claims joins it, and
-     * an entry opened or verified with its classes as they were leaves it as it is. Compared as equal
-     * values, never one capture's instant against another's. The configuration's stamp is committed
-     * before this gatherer runs, so a capture stopped in between leaves a stamp the record does not
-     * hold, and the next one derives.
+     * Whether the classpath's rows were derived from the versions of the classes its entries now
+     * hold. Each entry's {@code code_entry_version} moves whenever its classes or their supertypes
+     * are written, by whichever graph's capture, so the set of the entries' versions equal to the set
+     * the derivation recorded says nothing it read has moved, and an entry opened or verified with its
+     * classes as they were leaves it as it is. Compared as equal values, never one capture's instant
+     * against another's. The entries cannot have moved, being what the classpath's key hashes; and a
+     * classpath none of whose entries holds a versioned row has no class to derive.
      */
-    private static boolean derivedFrom(DSLContext dsl, String graph, String configuration) {
-        var r = CODE_GRAPH_CLASS_READING;
-        var record = dsl.selectFrom(r).where(r.GRAPH_NAME.eq(graph)).fetchOne();
-        if (configuration == null || record == null
-                || !configuration.equals(record.getConfigurationStamp())) {
-            return false;
-        }
-        var e = CODE_GRAPH_CLASS_READING_ENTRY;
-        var recorded = dsl.select(e.SOURCE_NAME, e.RELATION_NAME, e.VERSION).from(e)
-            .where(e.GRAPH_NAME.eq(graph))
+    private static boolean derivedFrom(DSLContext dsl, String classpath) {
+        var r = CODE_CLASSPATH_READING_ENTRY;
+        var recorded = dsl.select(r.SOURCE_NAME, r.RELATION_NAME, r.VERSION).from(r)
+            .where(r.CLASSPATH_ID.eq(classpath))
             .fetchSet(row -> List.<Object>of(row.value1(), row.value2(), row.value3()));
-        var current = dsl.fetch(versions(dsl, graph))
+        var current = dsl.fetch(versions(dsl, classpath))
             .intoSet(row -> List.<Object>of(row.value2(), row.value3(), row.value4()));
         return recorded.equals(current);
     }
 
-    /** The version of each versioned relation's rows of every entry the graph claims, under the graph. */
+    /** The version of each versioned relation's rows of every entry on the classpath, under the classpath. */
     private static org.jooq.Select<org.jooq.Record4<String, String, String, Long>> versions(DSLContext dsl,
-                                                                                         String graph) {
-        var m = STORE_GRAPH_SOURCE;
+                                                                                         String classpath) {
+        var e = CODE_CLASSPATH_ENTRY;
         var v = CODE_ENTRY_VERSION;
-        return dsl.select(m.GRAPH_NAME, v.SOURCE_NAME, v.RELATION_NAME, v.VERSION).from(m)
-            .join(v).on(v.SOURCE_NAME.eq(m.SOURCE_NAME))
-            .where(m.GRAPH_NAME.eq(graph));
+        return dsl.select(e.CLASSPATH_ID, v.SOURCE_NAME, v.RELATION_NAME, v.VERSION).from(e)
+            .join(v).on(v.SOURCE_NAME.eq(e.SOURCE_NAME))
+            .where(e.CLASSPATH_ID.eq(classpath));
     }
 
     /**
-     * The graph's entries split by whether the graph sees the entry's own copy of every class it
+     * Deletes every classpath no graph names, its entries, classes and reading going with it by
+     * cascade. Each is locked first, so a capture that has just named one and holds its row is waited
+     * for; the delete then reads the graphs' names as they stand, and keeps a classpath that capture
+     * named.
+     */
+    private static void forget(DSLContext dsl) {
+        var c = CODE_CLASSPATH;
+        var gc = CODE_GRAPH_CLASSPATH;
+        var unnamed = notExists(selectOne().from(gc).where(gc.CLASSPATH_ID.eq(c.CLASSPATH_ID)));
+        List<String> orphans = dsl.select(c.CLASSPATH_ID).from(c).where(unnamed).fetch(c.CLASSPATH_ID);
+        if (orphans.isEmpty()) {
+            return;
+        }
+        dsl.selectFrom(c).where(c.CLASSPATH_ID.in(orphans)).forUpdate().fetch();
+        dsl.deleteFrom(c).where(c.CLASSPATH_ID.in(orphans)).and(unnamed).execute();
+    }
+
+    /**
+     * The classpath's entries split by whether the classpath sees the entry's own copy of every class it
      * declares. A clean entry's chains run through the entry's copies until they leave it, so its
      * {@code code_class_exit} rows say what each chain reaches there; the rest are read edge by edge.
      */
     private record Entries(List<String> clean, List<String> unclean) {
 
-        static Entries of(DSLContext dsl, String graph) {
+        static Entries of(DSLContext dsl, String classpath) {
             var c = STAGED;
             var k = CODE_CLASS;
             Field<Integer> n = count();
             Map<String, Integer> seen = dsl.select(c.SOURCE_NAME, n).from(c)
-                .where(c.GRAPH_NAME.eq(graph))
+                .where(c.CLASSPATH_ID.eq(classpath))
                 .groupBy(c.SOURCE_NAME)
                 .fetchMap(c.SOURCE_NAME, n);
             Map<String, Integer> declared = seen.isEmpty() ? Map.of() : dsl.select(k.SOURCE_NAME, n).from(k)
@@ -171,46 +277,46 @@ public final class GraphClasses {
     }
 
     /**
-     * Whether each of the graph's classes is a jOOQ record: TRUE where its chain reaches
-     * {@code org.jooq.Record}, NULL with the least unread name where it reaches a name the graph
+     * Whether each of the classpath's classes is a jOOQ record: TRUE where its chain reaches
+     * {@code org.jooq.Record}, NULL with the least unread name where it reaches a name the classpath
      * reads no class of, FALSE otherwise.
      *
      * <p>Two anchored reachabilities, each grown downward one hop per round until a round changes
      * nothing, and never an all-pairs closure: the classes reaching the record, then, among the rest,
-     * the classes reaching a name the graph does not read. A hop is an edge of an unclean entry's
+     * the classes reaching a name the classpath does not read. A hop is an edge of an unclean entry's
      * class, or a clean entry's class to a name its chain leaves the entry at: inside a clean entry
-     * every name is one the graph reads as the entry's, so the record and the unread names lie at
+     * every name is one the classpath reads as the entry's, so the record and the unread names lie at
      * those names or beyond them. Each round reaches only the classes naming what the round before
-     * settled, so the work follows the records and the unread chains rather than the graph's
+     * settled, so the work follows the records and the unread chains rather than the classpath's
      * classes. Every row arrives written FALSE, with no unread name, so a class neither reachability
      * reaches is never written again. A round only ever raises a FALSE or lowers a name, so it
      * terminates on any edge set, a cycle a broken classpath could hold included; the round limit is
      * the guard should that ever fail. Recomputed whole on every capture, as the names it reads are.
      */
-    private static void jooqRecords(DSLContext dsl, String graph, Entries entries) {
+    private static void jooqRecords(DSLContext dsl, String classpath, Entries entries) {
         var c = STAGED;
         dsl.update(c)
             .set(c.IS_JOOQ_RECORD, inline(true))
-            .where(c.GRAPH_NAME.eq(graph))
+            .where(c.CLASSPATH_ID.eq(classpath))
             .and(c.CLASS_NAME.eq(JOOQ_RECORD))
             .execute();
-        // A class naming a record, or naming a class this graph already knows to be one, grown from
+        // A class naming a record, or naming a class this classpath already knows to be one, grown from
         // the names a round settled to the classes naming them and no further. The name is the anchor
-        // rather than its row, so a class naming org.jooq.Record is one even where the graph reads no
+        // rather than its row, so a class naming org.jooq.Record is one even where the classpath reads no
         // jOOQ jar.
         var frontier = List.of(JOOQ_RECORD);
         for (int rounds = 0; !frontier.isEmpty(); rounds++) {
             guard("is_jooq_record", rounds);
-            var reached = naming(dsl, graph, entries, frontier, c.IS_JOOQ_RECORD.isFalse());
+            var reached = naming(dsl, classpath, entries, frontier, c.IS_JOOQ_RECORD.isFalse());
             if (!reached.isEmpty()) {
-                named(dsl, graph, reached, noCondition())
+                named(dsl, classpath, reached, noCondition())
                     .thenUpdate()
                     .set(c.IS_JOOQ_RECORD, inline(true))
                     .execute();
             }
             frontier = reached;
         }
-        // Among the rest, the least name the chain reaches that the graph reads no class of: a name
+        // Among the rest, the least name the chain reaches that the classpath reads no class of: a name
         // with no row here is that name itself, one with a row hands on what it reached.
         var unsettled = c.IS_JOOQ_RECORD.isFalse().or(c.IS_JOOQ_RECORD.isNull());
         // One pass settles every class naming an unread name itself, over a clean entry's classes
@@ -223,26 +329,26 @@ public final class GraphClasses {
                 .where(x.SOURCE_NAME.eq(any(val(entries.clean().toArray(String[]::new)))))
                 .and(x.EXIT_NAME.ne(inline(JOOQ_RECORD)))
                 .fetch(x.CLASS_NAME);
-            lower(dsl, graph, entries, leaving, true, unsettled);
+            lower(dsl, classpath, entries, leaving, true, unsettled);
         }
         if (!entries.unclean().isEmpty()) {
             dsl.update(c)
                 .set(c.IS_JOOQ_RECORD, (Boolean) null)
                 .set(c.UNREAD_SUPERTYPE_NAME, leastDeclared())
-                .where(c.GRAPH_NAME.eq(graph))
+                .where(c.CLASSPATH_ID.eq(classpath))
                 .and(c.SOURCE_NAME.eq(any(val(entries.unclean().toArray(String[]::new)))))
                 .and(lowerable(leastDeclared(), unsettled))
                 .execute();
         }
         List<String> touched = dsl.select(c.CLASS_NAME).from(c)
-            .where(c.GRAPH_NAME.eq(graph))
+            .where(c.CLASSPATH_ID.eq(classpath))
             .and(c.UNREAD_SUPERTYPE_NAME.isNotNull())
             .fetch(c.CLASS_NAME);
         for (int rounds = 0; !touched.isEmpty(); rounds++) {
             guard("unread_supertype_name", rounds);
-            var reached = naming(dsl, graph, entries, touched, unsettled);
-            int lowered = lower(dsl, graph, entries, reached, true, unsettled)
-                + lower(dsl, graph, entries, reached, false, unsettled);
+            var reached = naming(dsl, classpath, entries, touched, unsettled);
+            int lowered = lower(dsl, classpath, entries, reached, true, unsettled)
+                + lower(dsl, classpath, entries, reached, false, unsettled);
             touched = lowered == 0 ? List.of() : reached;
         }
     }
@@ -251,7 +357,7 @@ public final class GraphClasses {
      * Gives {@code classes} of the clean entries, or of the unclean ones, the least unread name
      * their hops reach, where that lowers what they hold.
      */
-    private static int lower(DSLContext dsl, String graph, Entries entries, List<String> classes,
+    private static int lower(DSLContext dsl, String classpath, Entries entries, List<String> classes,
                              boolean clean, org.jooq.Condition unsettled) {
         var sources = clean ? entries.clean() : entries.unclean();
         if (classes.isEmpty() || sources.isEmpty()) {
@@ -259,7 +365,7 @@ public final class GraphClasses {
         }
         var c = STAGED;
         Field<String> least = clean ? leastExit() : leastDeclared();
-        return named(dsl, graph, classes,
+        return named(dsl, classpath, classes,
                 c.SOURCE_NAME.eq(any(val(sources.toArray(String[]::new)))).and(lowerable(least, unsettled)))
             .thenUpdate()
             .set(c.IS_JOOQ_RECORD, (Boolean) null)
@@ -268,13 +374,13 @@ public final class GraphClasses {
     }
 
     /**
-     * The graph's staged classes among {@code classes} that meet {@code condition}, as the target of
+     * The classpath's staged classes among {@code classes} that meet {@code condition}, as the target of
      * an update. Driven from the names, so each is one lookup on the stage's key: the key leads with
-     * the graph, so a list of names compared against the class name in an update's filter is checked
-     * row by row over every class the graph holds, a scan each round pays whatever its frontier. The
+     * the classpath, so a list of names compared against the class name in an update's filter is checked
+     * row by row over every class the classpath holds, a scan each round pays whatever its frontier. The
      * names are distinct, so no staged row is matched twice.
      */
-    private static MergeMatchedThenStep<CodeGraphClassRecord> named(DSLContext dsl, String graph,
+    private static MergeMatchedThenStep<CodeClasspathClassRecord> named(DSLContext dsl, String classpath,
                                                                      List<String> classes,
                                                                      org.jooq.Condition condition) {
         var c = STAGED;
@@ -284,7 +390,7 @@ public final class GraphClasses {
             .asTable("s", "n");
         return dsl.mergeInto(c)
             .using(names)
-            .on(c.GRAPH_NAME.eq(graph)).and(c.CLASS_NAME.eq(names.field("n", String.class)))
+            .on(c.CLASSPATH_ID.eq(classpath)).and(c.CLASS_NAME.eq(names.field("n", String.class)))
             .whenMatchedAnd(condition);
     }
 
@@ -303,7 +409,7 @@ public final class GraphClasses {
         return field(select(min(
                 when(p.CLASS_NAME.isNull(), e.SUPERTYPE_NAME).otherwise(p.UNREAD_SUPERTYPE_NAME)))
             .from(e)
-            .leftJoin(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME)).and(p.CLASS_NAME.eq(e.SUPERTYPE_NAME))
+            .leftJoin(p).on(p.CLASSPATH_ID.eq(c.CLASSPATH_ID)).and(p.CLASS_NAME.eq(e.SUPERTYPE_NAME))
             .where(e.SOURCE_NAME.eq(c.SOURCE_NAME))
             .and(e.CLASS_NAME.eq(c.CLASS_NAME))
             .and(ClassExits.notPlatform(e.SUPERTYPE_NAME)));
@@ -317,18 +423,18 @@ public final class GraphClasses {
         return field(select(min(
                 when(p.CLASS_NAME.isNull(), x.EXIT_NAME).otherwise(p.UNREAD_SUPERTYPE_NAME)))
             .from(x)
-            .leftJoin(p).on(p.GRAPH_NAME.eq(c.GRAPH_NAME)).and(p.CLASS_NAME.eq(x.EXIT_NAME))
+            .leftJoin(p).on(p.CLASSPATH_ID.eq(c.CLASSPATH_ID)).and(p.CLASS_NAME.eq(x.EXIT_NAME))
             .where(x.SOURCE_NAME.eq(c.SOURCE_NAME))
             .and(x.CLASS_NAME.eq(c.CLASS_NAME)));
     }
 
     /**
-     * The graph's classes meeting {@code condition} that name one of {@code names}: an unclean
+     * The classpath's classes meeting {@code condition} that name one of {@code names}: an unclean
      * entry's class by its own edges, a clean entry's by the names its chain leaves the entry at.
-     * Read by name, so a round costs what its frontier reaches rather than a pass over the graph's
+     * Read by name, so a round costs what its frontier reaches rather than a pass over the classpath's
      * classes; the names bind as one array, so each side of a round runs one statement.
      */
-    private static List<String> naming(DSLContext dsl, String graph, Entries entries, List<String> names,
+    private static List<String> naming(DSLContext dsl, String classpath, Entries entries, List<String> names,
                                        org.jooq.Condition condition) {
         var c = STAGED;
         var bound = val(names.toArray(String[]::new));
@@ -336,7 +442,7 @@ public final class GraphClasses {
         if (!entries.unclean().isEmpty()) {
             var e = CODE_CLASS_DECLARED_SUPERTYPE;
             reached.addAll(dsl.selectDistinct(c.CLASS_NAME).from(e)
-                .join(c).on(c.GRAPH_NAME.eq(graph)).and(c.SOURCE_NAME.eq(e.SOURCE_NAME))
+                .join(c).on(c.CLASSPATH_ID.eq(classpath)).and(c.SOURCE_NAME.eq(e.SOURCE_NAME))
                     .and(c.CLASS_NAME.eq(e.CLASS_NAME))
                 .where(e.SUPERTYPE_NAME.eq(any(bound)))
                 .and(e.SOURCE_NAME.eq(any(val(entries.unclean().toArray(String[]::new)))))
@@ -346,7 +452,7 @@ public final class GraphClasses {
         if (!entries.clean().isEmpty()) {
             var x = CODE_CLASS_EXIT;
             reached.addAll(dsl.selectDistinct(c.CLASS_NAME).from(x)
-                .join(c).on(c.GRAPH_NAME.eq(graph)).and(c.SOURCE_NAME.eq(x.SOURCE_NAME))
+                .join(c).on(c.CLASSPATH_ID.eq(classpath)).and(c.SOURCE_NAME.eq(x.SOURCE_NAME))
                     .and(c.CLASS_NAME.eq(x.CLASS_NAME))
                 .where(x.EXIT_NAME.eq(any(bound)))
                 .and(x.SOURCE_NAME.eq(any(val(entries.clean().toArray(String[]::new)))))
@@ -359,7 +465,7 @@ public final class GraphClasses {
     /** Fails a reachability that has run more rounds than any hierarchy is deep. */
     private static void guard(String column, int rounds) {
         if (rounds == ROUND_LIMIT) {
-            throw new IllegalStateException("code_graph_class." + column + " did not converge in "
+            throw new IllegalStateException("code_classpath_class." + column + " did not converge in "
                 + ROUND_LIMIT + " rounds");
         }
     }

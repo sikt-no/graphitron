@@ -65,7 +65,7 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
 
 # The name FilmKeyHolder is the corpus's class, the first entry declaring it, and the library's
 # class, which offers film, is in the store beside it.
-extend schema @assertEmpty(relation: "code_graph_class",
+extend schema @assertEmpty(relation: "code_classpath_class",
     where: "class_name = 'no.sikt.graphitron.rewrite.test.services.FilmKeyHolder' AND source_name LIKE '%library-named%'")
 extend schema @assertContains(relation: "code_read_slot", where: "source_name LIKE '%library-named%'", rows: """
   class_name,                                            slot_name

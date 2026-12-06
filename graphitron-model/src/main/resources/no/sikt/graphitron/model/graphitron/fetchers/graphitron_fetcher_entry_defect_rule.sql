@@ -65,7 +65,7 @@ UNION ALL
 -- rule, and every field of the type would be fetched both ways. A row beside an object of classes
 -- graphitron reads by accessor is the one mix it serves, each field dispatching on which it was
 -- handed; an object of no class is not, and neither is an object whose class is a jOOQ record of any
--- catalog (code_graph_class.is_jooq_record), the graph's own tables' records among them, since the
+-- catalog (code_classpath_class.is_jooq_record), the graph's own tables' records among them, since the
 -- fetcher takes any Record it is handed for the row. A class whose chain leaves what the graph reads
 -- is CLASS_SUPERTYPE_NOT_READ's below. Two objects break it too: a write's payload, which graphitron
 -- builds and holds no class, returned by a @service as well, whose object is a class of its own, so
@@ -82,8 +82,8 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
         AND NOT (EXISTS (SELECT 1 FROM graphitron_result_class rc
                           WHERE rc.graph_name = d.graph_name AND rc.type_name = d.name)
                  AND NOT EXISTS (SELECT 1 FROM graphitron_result_class rc
-                                   JOIN code_graph_class k
-                                     ON k.graph_name = rc.graph_name AND k.class_name = rc.class_name
+                                   JOIN code_classpath_class k
+                                     ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND k.class_name = rc.class_name
                                   WHERE rc.graph_name = d.graph_name AND rc.type_name = d.name
                                     AND k.is_jooq_record = TRUE)))
     OR (EXISTS (SELECT 1 FROM graphitron_field wf
@@ -103,7 +103,7 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
 UNION ALL
 -- A producer handing over an object of a class whose supertype chain reaches a class the graph reads
 -- no copy of, at the field: whether the object's fields are read through the Record API or by its
--- getters turns on whether the class is a jOOQ record, which code_graph_class cannot say for it. The
+-- getters turns on whether the class is a jOOQ record, which code_classpath_class cannot say for it. The
 -- detail is the least such supertype name, the one the classpath lacks. A class the graph reads no
 -- copy of at all has no row there and is not judged here. One row per field, however many classes
 -- its type holds.
@@ -114,8 +114,8 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
     ON ft.graph_name = p.graph_name AND ft.type_name = p.type_name AND ft.field_name = p.field_name
   JOIN graphitron_result_class rc
     ON rc.graph_name = ft.graph_name AND rc.type_name = ft.target_type_name
-  JOIN code_graph_class k
-    ON k.graph_name = rc.graph_name AND k.class_name = rc.class_name
+  JOIN code_classpath_class k
+    ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND k.class_name = rc.class_name
   JOIN graphitron_field f
     ON f.graph_name = p.graph_name AND f.type_name = p.type_name AND f.field_name = p.field_name
   JOIN graphql_ast_element_entry el

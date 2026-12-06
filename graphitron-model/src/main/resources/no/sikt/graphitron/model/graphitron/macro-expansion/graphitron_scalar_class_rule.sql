@@ -18,8 +18,8 @@ SELECT graph_name, type_name, 'SCALAR' AS kind, MIN(java_class) AS java_class, M
            AND e.source_line = da.source_line AND e.source_column = da.source_column
           JOIN graphitron_type t
             ON t.graph_name = da.graph_name AND t.type_name = da.coordinate AND t.kind = 'SCALAR'
-          JOIN code_graph_class g
-            ON g.graph_name = da.graph_name AND g.class_name = e.scalar_ref_class_part
+          JOIN code_classpath_class g
+            ON g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND g.class_name = e.scalar_ref_class_part
           JOIN code_scalar_constant k
             ON k.source_name = g.source_name AND k.class_name = g.class_name
            AND k.field_name = e.scalar_ref_field_part

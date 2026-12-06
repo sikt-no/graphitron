@@ -91,7 +91,7 @@ SELECT el.graph_name,
   FROM graphitron_occurrence_call_parameter cp
   JOIN graphitron_occurrence_input_type it
     ON it.graph_name = cp.graph_name AND it.coordinate = cp.landing_coordinate AND it.type_kind = 'ENUM'
-  JOIN code_graph_class g ON g.graph_name = cp.graph_name AND g.class_name = cp.value_class
+  JOIN code_classpath_class g ON g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND g.class_name = cp.value_class
   JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
   JOIN graphitron_occurrence co ON co.graph_name = cp.graph_name AND co.coordinate = cp.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = co.graph_name AND el.coordinate = co.element_coordinate
@@ -122,9 +122,9 @@ SELECT el.graph_name,
   JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE m.graph_name = ?1 AND m.stated_by = 'SERVICE'
-   AND EXISTS (SELECT 1 FROM code_graph_class g
+   AND EXISTS (SELECT 1 FROM code_classpath_class g
                  JOIN code_enum_constant k0 ON k0.source_name = g.source_name AND k0.class_name = g.class_name
-                WHERE g.graph_name = m.graph_name AND g.class_name = COALESCE(ws.element_class, ws.erased_class)
+                WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND g.class_name = COALESCE(ws.element_class, ws.erased_class)
                   AND NOT EXISTS (SELECT 1 FROM code_enum_constant k
                                    WHERE k.source_name = g.source_name AND k.class_name = g.class_name
                                      AND k.constant_name = v.runtime_name))

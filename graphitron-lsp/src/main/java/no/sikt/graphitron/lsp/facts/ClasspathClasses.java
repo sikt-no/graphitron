@@ -2,11 +2,11 @@ package no.sikt.graphitron.lsp.facts;
 
 import no.sikt.graphitron.model.read.StoreHandle;
 
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
 
 /**
  * Whether the classpath census holds a class under the FQN an author wrote: one read of
- * {@code code_graph_class}, the name the graph resolves to the first entry on its classpath
+ * {@code code_classpath_class}, the name the graph resolves to the first entry on its classpath
  * declaring it, which is the guard every arm resolving a consumer's class name stands behind.
  *
  * <p>The census's scope is the consumer's module, its reactor siblings, and the dependencies the
@@ -53,12 +53,12 @@ public final class ClasspathClasses {
      * read here that is not case-insensitive.
      */
     public static Presence presenceOf(StoreHandle store, String classFqn) {
-        var c = CODE_GRAPH_CLASS;
+        var c = CODE_CLASSPATH_CLASS;
         if (store.dsl().fetchExists(c,
-                c.GRAPH_NAME.eq(store.graphName()).and(c.CLASS_NAME.eq(classFqn)))) {
+                c.CLASSPATH_ID.eq(store.classpath()).and(c.CLASS_NAME.eq(classFqn)))) {
             return Presence.KNOWN;
         }
-        return store.dsl().fetchExists(c, c.GRAPH_NAME.eq(store.graphName()))
+        return store.dsl().fetchExists(c, c.CLASSPATH_ID.eq(store.classpath()))
             ? Presence.UNKNOWN
             : Presence.NO_CENSUS;
     }

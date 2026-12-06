@@ -50,7 +50,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_NEED_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -716,14 +716,14 @@ final class DiagnosticFacts {
                 foreignKeySpellings(store, questions.foreignKeyNames),
                 censusHolds(selectOne().from(SQL_REFERENTIAL_CONSTRAINT)
                     .where(store.reads(SQL_REFERENTIAL_CONSTRAINT.SOURCE_NAME))),
-                multiset(select(CODE_GRAPH_CLASS.CLASS_NAME)
-                    .from(CODE_GRAPH_CLASS)
-                    .where(CODE_GRAPH_CLASS.GRAPH_NAME.eq(store.graphName()))
-                    .and(CODE_GRAPH_CLASS.CLASS_NAME.in(questions.classNames))
-                    .orderBy(CODE_GRAPH_CLASS.CLASS_NAME))
+                multiset(select(CODE_CLASSPATH_CLASS.CLASS_NAME)
+                    .from(CODE_CLASSPATH_CLASS)
+                    .where(CODE_CLASSPATH_CLASS.CLASSPATH_ID.eq(store.classpath()))
+                    .and(CODE_CLASSPATH_CLASS.CLASS_NAME.in(questions.classNames))
+                    .orderBy(CODE_CLASSPATH_CLASS.CLASS_NAME))
                     .convertFrom(rows -> rows.map(Record1::value1)),
-                censusHolds(selectOne().from(CODE_GRAPH_CLASS)
-                    .where(CODE_GRAPH_CLASS.GRAPH_NAME.eq(store.graphName()))),
+                censusHolds(selectOne().from(CODE_CLASSPATH_CLASS)
+                    .where(CODE_CLASSPATH_CLASS.CLASSPATH_ID.eq(store.classpath()))),
                 parameterArm(store, questions.methods),
                 nodeTypeBindingArm(store, questions.nodeTypeNames),
                 siteArm(store, questions.memberSites),

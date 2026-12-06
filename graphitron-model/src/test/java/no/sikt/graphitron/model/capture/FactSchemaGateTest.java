@@ -451,12 +451,11 @@ class FactSchemaGateTest {
      * key-freedom. For {@code code_} the argument is the sharing itself: what a classpath entry
      * declares is true of the entry whoever reads it, so a second graph reading the same entry
      * reads the same rows rather than a copy of them, and a reading replaces the rows of the
-     * entries it read and no others. The graph-keyed relations in the family are
-     * {@code code_graph_class}, which class a graph's name resolves to: a question about the graph's
-     * classpath order rather than about any entry, so it leads with {@code graph_name}, written by
-     * the code gatherer's anchor stage over the entry rows; and {@code code_graph_class_reading}
-     * and {@code code_graph_class_reading_entry}, the reading those rows were derived under and the
-     * entry versions it read, on the same terms.
+     * entries it read and no others. Which class a name resolves to is a question about an ordered
+     * classpath rather than about any entry, so {@code code_classpath}, its entries, its classes
+     * {@code code_classpath_class} and the entry versions they were derived from lead with
+     * {@code classpath_id}, written by the code gatherer's anchor stage over the entry rows; and
+     * {@code code_graph_classpath}, which classpath a graph reads, leads with {@code graph_name}.
      * {@code federation_} leads with {@code source_name} on the same terms: the federation library
      * is one source every graph claims, and what it supports is true of it whoever reads it.
      * {@code java_} partitions by source too, at the grain its refresh runs at, and its dimension
@@ -495,9 +494,10 @@ class FactSchemaGateTest {
                 }
                 continue;
             }
-            if ("code_graph_class".equals(table) || "code_graph_class_reading".equals(table)
-                || "code_graph_class_reading_entry".equals(table)) {
+            if ("code_graph_classpath".equals(table)) {
                 expected = "graph_name";
+            } else if (table.startsWith("code_classpath")) {
+                expected = "classpath_id";
             } else if (table.startsWith("sql_")
                 || table.startsWith("code_")
                 || table.startsWith("federation_")) {
@@ -723,6 +723,7 @@ class FactSchemaGateTest {
                     + " has no stage rows to disturb")
                 .isPositive();
             var before = partitionSnapshot(dsl, sibling);
+            var classes = no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
             var siblingGraph = graphRow(dsl, sibling);
             var siblingRecipe = recipeRows(dsl, sibling);
             assertThat(siblingRecipe).as("the sibling's recipe rows, which the refresh must leave")
@@ -788,6 +789,15 @@ class FactSchemaGateTest {
                         .as("graph names present in %s, beyond the ones the store held", table.getName())
                         .isSubsetOf(union(held.getOrDefault(table.getName(), java.util.Set.of()), sibling, own));
                 }
+                // A classpath's rows are a graph's through the graph naming it, so a run writes them
+                // only under a classpath some graph names: its own, or one it shares.
+                var named = no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
+                assertThat(dsl.selectDistinct(classes.CLASSPATH_ID).from(classes)
+                        .whereNotExists(org.jooq.impl.DSL.selectOne().from(named)
+                            .where(named.CLASSPATH_ID.eq(classes.CLASSPATH_ID)))
+                        .fetch(classes.CLASSPATH_ID))
+                    .as("classpaths holding classes that no graph reads")
+                    .isEmpty();
             } finally {
                 dsl.deleteFrom(SQL_ROUTINE).where(SQL_ROUTINE.SOURCE_NAME.eq(foreign)).execute();
                 dsl.deleteFrom(SQL_SCHEMA).where(SQL_SCHEMA.SOURCE_NAME.eq(foreign)).execute();
@@ -911,17 +921,31 @@ class FactSchemaGateTest {
     /** Every graph-keyed relation's rows for {@code graphName}, rendered stably for comparison. */
     private static java.util.List<String> partitionSnapshot(DSLContext dsl, String graphName) {
         var rows = new java.util.ArrayList<String>();
+        var classpath = classpathOf(graphName);
         for (org.jooq.Table<?> table : no.sikt.graphitron.model.Public.PUBLIC.getTables()) {
-            var graphField = table.field("GRAPH_NAME", String.class);
-            if (graphField == null
-                || table.getOptions().type() == org.jooq.TableOptions.TableType.VIEW) {
+            if (table.getOptions().type() == org.jooq.TableOptions.TableType.VIEW) {
                 continue;
             }
-            dsl.selectFrom(table).where(graphField.eq(graphName)).fetch()
+            var graphField = table.field("GRAPH_NAME", String.class);
+            var classpathField = table.field("CLASSPATH_ID", String.class);
+            // A relation keyed by the ordered classpath the graph reads is the graph's too, shared
+            // with every graph reading the same entries in the same order.
+            var partition = graphField != null ? graphField.eq(graphName)
+                : classpathField != null ? classpathField.eq(classpath) : null;
+            if (partition == null) {
+                continue;
+            }
+            dsl.selectFrom(table).where(partition).fetch()
                 .forEach(record -> rows.add(table.getName() + "|" + record));
         }
         java.util.Collections.sort(rows);
         return rows;
+    }
+
+    /** The ordered classpath {@code graphName} reads, as a scalar subquery. */
+    private static org.jooq.Field<String> classpathOf(String graphName) {
+        var g = no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
+        return field(org.jooq.impl.DSL.select(g.CLASSPATH_ID).from(g).where(g.GRAPH_NAME.eq(graphName)));
     }
 
     /** The first primary-key column of every base relation, from the booted store's metadata. */

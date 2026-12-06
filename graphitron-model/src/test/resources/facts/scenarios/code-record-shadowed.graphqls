@@ -24,7 +24,7 @@ extend schema @assertContains(relation: "code_class_exit",
   """)
 
 # The graph's answers: the shadowing copy decides FilmRecord, and TableRecordImpl is untouched.
-extend schema @assertContains(relation: "code_graph_class",
+extend schema @assertContains(relation: "code_classpath_class",
     where: "class_name IN ('no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord', 'org.jooq.impl.UpdatableRecordImpl', 'org.jooq.impl.TableRecordImpl')", rows: """
   class_name,                                                              unread_supertype_name, is_jooq_record
   no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,  ,                      FALSE
@@ -33,7 +33,7 @@ extend schema @assertContains(relation: "code_graph_class",
   """)
 
 # The near miss: the runtime's own answer for its copy does not reach this graph.
-extend schema @assertAbsent(relation: "code_graph_class",
+extend schema @assertAbsent(relation: "code_classpath_class",
     where: "class_name IN ('no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord', 'org.jooq.impl.UpdatableRecordImpl')", rows: """
   class_name,                                                              is_jooq_record
   no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,  TRUE

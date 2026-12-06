@@ -25,7 +25,7 @@ type Mutation {
 }
 
 # The graph's copy of FilmRecord is undecided, and names the supertype the reading did not read.
-extend schema @assertContains(relation: "code_graph_class",
+extend schema @assertContains(relation: "code_classpath_class",
     where: "class_name = 'no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord'", rows: """
   class_name,                                                              unread_supertype_name,             is_jooq_record
   no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.FilmRecord,  org.jooq.impl.UpdatableRecordImpl,

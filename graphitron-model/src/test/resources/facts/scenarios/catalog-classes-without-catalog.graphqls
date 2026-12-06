@@ -14,7 +14,7 @@ type Query {
 }
 
 # The catalog's nested path classes, which a table's methods name, are among the graph's classes.
-extend schema @assertContains(relation: "code_graph_class",
+extend schema @assertContains(relation: "code_classpath_class",
     where: "class_name = 'no.sikt.graphitron.rewrite.test.jooq.public_.tables.Actor$ActorPath'", rows: """
   class_name
   no.sikt.graphitron.rewrite.test.jooq.public_.tables.Actor$ActorPath

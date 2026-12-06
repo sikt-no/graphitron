@@ -40,7 +40,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_NODE_KEYCOLUMN_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_REFERENTIAL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
@@ -283,7 +283,7 @@ public final class Hovers {
     /**
      * The class the cursor names, if this graph's classpath census holds it, with the Javadoc its
      * source declaration carries. One query answers both: presence is the graph's
-     * {@code code_graph_class} row for the name, and the description is a correlated select into the {@code java_} family
+     * {@code code_classpath_class} row for the name, and the description is a correlated select into the {@code java_} family
      * by name, the only join that reaches a doc comment at all. Absence falls through to the SDL
      * docstring on the coordinate, which is what the author sees for a class nothing has compiled.
      */
@@ -292,10 +292,10 @@ public final class Hovers {
         if (fqn.isEmpty()) return Optional.empty();
         // The graph's resolution of the name, which is one row however many entries declare it.
         var row = store.dsl()
-            .select(SourceDeclarations.classJavadocOf(CODE_GRAPH_CLASS.CLASS_NAME))
-            .from(CODE_GRAPH_CLASS)
-            .where(CODE_GRAPH_CLASS.GRAPH_NAME.eq(store.graphName()))
-            .and(CODE_GRAPH_CLASS.CLASS_NAME.eq(fqn))
+            .select(SourceDeclarations.classJavadocOf(CODE_CLASSPATH_CLASS.CLASS_NAME))
+            .from(CODE_CLASSPATH_CLASS)
+            .where(CODE_CLASSPATH_CLASS.CLASSPATH_ID.eq(store.classpath()))
+            .and(CODE_CLASSPATH_CLASS.CLASS_NAME.eq(fqn))
             .fetchOne();
         if (row == null) return Optional.empty();
         var content = new StringBuilder("**Class** `").append(fqn).append("`");

@@ -45,10 +45,10 @@ SELECT oc.graph_name,
        FALSE,
        CAST(NULL AS VARCHAR),
        CASE WHEN sp.delivery = 'DIRECT'
-             AND EXISTS (SELECT 1 FROM code_graph_class g
+             AND EXISTS (SELECT 1 FROM code_classpath_class g
                            JOIN code_enum_constant k
                              ON k.source_name = g.source_name AND k.class_name = g.class_name
-                          WHERE g.graph_name = oc.graph_name AND g.class_name = sp.element_class)
+                          WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND g.class_name = sp.element_class)
             THEN 'ENUM_VALUE_OF' ELSE 'DIRECT' END,
        FALSE
   FROM graphitron_occurrence_call oc

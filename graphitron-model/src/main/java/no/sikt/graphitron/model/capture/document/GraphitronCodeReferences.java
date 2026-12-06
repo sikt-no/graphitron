@@ -41,7 +41,7 @@ import static org.jooq.impl.DSL.when;
  * directive cannot call, from {@code graphitron_code_reference_entry_defect_rule}.
  *
  * <p>The method columns are set only for a settled resolution, a count off the overloads: the class
- * is the one the graph resolves the name to in {@code code_graph_class}, the first entry on its
+ * is the one the graph resolves the name to in {@code code_classpath_class}, the first entry on its
  * classpath declaring it, and the count is per reference, so a name two overloads answer carries no
  * method, which the entry defects report. Staged: a reference the reading derives again unchanged is
  * not written, and one it no longer derives goes.

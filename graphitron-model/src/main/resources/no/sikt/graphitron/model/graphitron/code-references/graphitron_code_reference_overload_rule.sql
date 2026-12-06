@@ -12,7 +12,7 @@ SELECT r.graph_name,
        m.class_name,
        m.method_name
   FROM graphitron_code_reference r
-  JOIN code_graph_class k ON k.graph_name = r.graph_name AND k.class_name = r.class_name
+  JOIN code_classpath_class k ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND k.class_name = r.class_name
   JOIN code_method m
     ON m.source_name = k.source_name AND m.class_name = k.class_name AND m.method_name = r.named_method
  WHERE r.graph_name = ?1

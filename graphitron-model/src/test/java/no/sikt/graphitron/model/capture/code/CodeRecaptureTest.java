@@ -33,7 +33,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static no.sikt.graphitron.model.Public.PUBLIC;
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_WRITE;
@@ -60,11 +61,12 @@ class CodeRecaptureTest {
 
     /**
      * The code relations whose rows a reading of the classpath states, and the class files beside
-     * them. Not the graph's classes and their exits, which are derived per graph and per entry after
-     * the reading and say on their own terms when they are written again.
+     * them. Not the classpaths' classes and their exits, which are derived per ordered classpath and
+     * per entry after the reading and say on their own terms when they are written again.
      */
-    private static final Set<String> DERIVED = Set.of("CODE_GRAPH_CLASS", "CODE_GRAPH_CLASS_READING",
-        "CODE_GRAPH_CLASS_READING_ENTRY", "CODE_CLASS_EXIT", "CODE_ENTRY_EXIT_READING");
+    private static final Set<String> DERIVED = Set.of("CODE_CLASSPATH", "CODE_CLASSPATH_ENTRY",
+        "CODE_CLASSPATH_CLASS", "CODE_CLASSPATH_READING_ENTRY", "CODE_GRAPH_CLASSPATH", "CODE_CLASS_EXIT",
+        "CODE_ENTRY_EXIT_READING");
 
     /**
      * Film names a nested class in a signature, which the census leaves out and the code gatherer
@@ -255,9 +257,11 @@ class CodeRecaptureTest {
 
     /** The entry whose copy of {@code className} {@code graph} sees, or null where it sees none. */
     private static String seenOn(DSLContext dsl, String graph, String className) {
-        var g = CODE_GRAPH_CLASS;
+        var g = CODE_CLASSPATH_CLASS;
+        var named = CODE_GRAPH_CLASSPATH;
         return dsl.select(g.SOURCE_NAME).from(g)
-            .where(g.GRAPH_NAME.eq(graph))
+            .where(g.CLASSPATH_ID.eq(org.jooq.impl.DSL.field(org.jooq.impl.DSL.select(named.CLASSPATH_ID)
+                .from(named).where(named.GRAPH_NAME.eq(graph)))))
             .and(g.CLASS_NAME.eq(className))
             .fetchOne(g.SOURCE_NAME);
     }

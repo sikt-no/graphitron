@@ -7,7 +7,8 @@ import org.jooq.Select;
 
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCESSOR_PATH;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCESSOR_PATH_STEP;
@@ -96,11 +97,11 @@ public final class AccessorPaths {
         // The class reached is referenced in the graph's own classpath entries, the first by name
         // where two entries declare it.
         var a = GRAPHITRON_ACCESSOR_PATH;
-        var cc = CODE_GRAPH_CLASS.as("cc");
+        var cc = CODE_CLASSPATH_CLASS.as("cc");
         RuleText.fill(dsl, a, ACCESSOR_KEY, ACCESSOR_STAGED, selectDistinct(cGraph, cCoordinate, cTarget,
                 inline(ACCESSOR), cClass, cc.SOURCE_NAME, cc.CLASS_NAME, cOrigin)
             .from(c)
-            .leftJoin(cc).on(cc.GRAPH_NAME.eq(cGraph), cc.CLASS_NAME.eq(cClass)));
+            .leftJoin(cc).on(cc.CLASSPATH_ID.eq(classpathOf(graph)), cc.CLASS_NAME.eq(cClass)));
 
         var p = GRAPHITRON_PATH;
         RuleText.fill(dsl, p, Paths.PATH_KEY, Paths.PATH_COLUMNS, select(at("a", p.GRAPH_NAME),
@@ -121,7 +122,7 @@ public final class AccessorPaths {
         var n = GRAPHITRON_PATH_NEED_OBJECT.as("n");
         var o = GRAPHITRON_OCCURRENCE.as("o");
         var f = GRAPHITRON_FIELD.as("f");
-        var gs = CODE_GRAPH_CLASS.as("gs");
+        var gs = CODE_CLASSPATH_CLASS.as("gs");
         var sl = CODE_READ_SLOT.as("sl");
         var sl2 = CODE_READ_SLOT.as("sl2");
         var c = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_CANDIDATE.as("c");
@@ -135,7 +136,7 @@ public final class AccessorPaths {
             .join(o).on(o.GRAPH_NAME.eq(n.GRAPH_NAME), o.COORDINATE.eq(n.COORDINATE))
             .join(f).on(f.GRAPH_NAME.eq(o.GRAPH_NAME), f.COORDINATE.eq(o.ELEMENT_COORDINATE))
             // The start class as the graph resolves its name.
-            .join(gs).on(gs.GRAPH_NAME.eq(n.GRAPH_NAME), gs.CLASS_NAME.eq(n.START_CLASS))
+            .join(gs).on(gs.CLASSPATH_ID.eq(classpathOf(graph)), gs.CLASS_NAME.eq(n.START_CLASS))
             .join(sl).on(sl.SOURCE_NAME.eq(gs.SOURCE_NAME), sl.CLASS_NAME.eq(gs.CLASS_NAME),
                 sl.SLOT_NAME.eq(f.BOUND_NAME))
             .where(n.GRAPH_NAME.eq(graph), o.DEPTH.eq(depth))
@@ -157,7 +158,7 @@ public final class AccessorPaths {
         var n = GRAPHITRON_PATH_NEED_OBJECT.as("n");
         var o = GRAPHITRON_OCCURRENCE.as("o");
         var f = GRAPHITRON_FIELD.as("f");
-        var gs = CODE_GRAPH_CLASS.as("gs");
+        var gs = CODE_CLASSPATH_CLASS.as("gs");
         var sl = CODE_READ_SLOT.as("sl");
         var tb = GRAPHITRON_TYPE_BACKING.as("tb");
         return select(n.GRAPH_NAME, n.COORDINATE, n.TARGET_TYPE, inline(EMPTY), n.START_CLASS,
@@ -170,9 +171,16 @@ public final class AccessorPaths {
             .and(notExists(selectOne().from(gs)
                 .join(sl).on(sl.SOURCE_NAME.eq(gs.SOURCE_NAME), sl.CLASS_NAME.eq(gs.CLASS_NAME),
                     sl.SLOT_NAME.eq(f.BOUND_NAME))
-                .where(gs.GRAPH_NAME.eq(n.GRAPH_NAME), gs.CLASS_NAME.eq(n.START_CLASS))))
+                .where(gs.CLASSPATH_ID.eq(classpathOf(graph)), gs.CLASS_NAME.eq(n.START_CLASS))))
             .and(exists(selectOne().from(tb)
                 .where(tb.GRAPH_NAME.eq(n.GRAPH_NAME), tb.TYPE_NAME.eq(n.TARGET_TYPE),
                     tb.CLASS_NAME.eq(n.START_CLASS))));
+    }
+
+    /** The ordered classpath {@code graph} reads, which its classes are keyed by. */
+    private static Field<String> classpathOf(String graph) {
+        return field(select(CODE_GRAPH_CLASSPATH.CLASSPATH_ID)
+            .from(CODE_GRAPH_CLASSPATH)
+            .where(CODE_GRAPH_CLASSPATH.GRAPH_NAME.eq(graph)));
     }
 }

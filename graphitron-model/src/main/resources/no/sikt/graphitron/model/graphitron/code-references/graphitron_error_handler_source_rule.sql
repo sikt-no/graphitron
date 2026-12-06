@@ -26,7 +26,7 @@ SELECT h.graph_name,
   FROM graphitron_ast_error_handler_entry h
   JOIN graphitron_ast_error_generic_handler_entry g ON h.graph_name = g.graph_name AND h.source_name = g.source_name
    AND h.source_line = g.source_line AND h.source_column = g.source_column
-  JOIN code_graph_class k ON k.graph_name = h.graph_name AND k.class_name = g.class_name
+  JOIN code_classpath_class k ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND k.class_name = g.class_name
  WHERE h.graph_name = ?1 AND (h.handler = 'GENERIC'
    AND NOT EXISTS (SELECT 1 FROM store_graph_output o
                     WHERE o.graph_name = h.graph_name
@@ -40,7 +40,7 @@ SELECT h.graph_name,
        k.class_name,
        k.source_name AS class_source_name
   FROM graphitron_ast_error_handler_entry h
-  JOIN code_graph_class k ON k.graph_name = h.graph_name AND k.class_name = 'java.sql.SQLException'
+  JOIN code_classpath_class k ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND k.class_name = 'java.sql.SQLException'
  WHERE h.graph_name = ?1 AND (h.handler = 'DATABASE')
 UNION ALL
 SELECT h.graph_name,

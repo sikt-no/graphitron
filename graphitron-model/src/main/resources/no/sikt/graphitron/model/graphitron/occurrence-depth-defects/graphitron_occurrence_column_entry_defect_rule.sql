@@ -72,7 +72,7 @@ UNION ALL
 -- getters, so a bare accessor or a public field is no member. Only fields the parent's object is
 -- read for: an errors field is filled by the error channel, a field with arguments may read a getter
 -- taking them, which the slots do not hold, and a jOOQ type, a tuple or any class that is a jOOQ
--- record (code_graph_class.is_jooq_record, a generated record of any catalog among them) is read
+-- record (code_classpath_class.is_jooq_record, a generated record of any catalog among them) is read
 -- through the Record API, never by its getters. Only a class the graph knows is no record is judged:
 -- one whose chain leaves what the graph reads is CLASS_SUPERTYPE_NOT_READ's where a producer hands
 -- it over, and judging its getters here would be a guess. Whether the object is read is the occurrence's own read, so
@@ -90,7 +90,7 @@ SELECT n.graph_name, COALESCE(da.source_name, gf.source_name),
   JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
   JOIN graphitron_occurrence_reader rd
     ON rd.graph_name = o.graph_name AND rd.coordinate = o.coordinate AND rd.reads = 'ACCESSOR'
-  JOIN code_graph_class gs ON gs.graph_name = n.graph_name AND gs.class_name = n.start_class
+  JOIN code_classpath_class gs ON gs.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND gs.class_name = n.start_class
   JOIN graphql_field_element fe
     ON fe.graph_name = o.graph_name AND fe.coordinate = o.element_coordinate
   JOIN graphql_field gf

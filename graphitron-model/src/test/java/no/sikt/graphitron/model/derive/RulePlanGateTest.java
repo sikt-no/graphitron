@@ -111,8 +111,8 @@ class RulePlanGateTest {
      * each with why: every row of the partition read is a row out, so the cost follows the answer.
      */
     private static final Map<String, String> ENUMERATED = Map.of(
-        "CODE_GRAPH_CLASS_RULE CODE_CLASS",
-        "every class of each of the graph's entries is a candidate for the name it declares, and all"
+        "CODE_CLASSPATH_CLASS_RULE CODE_CLASS",
+        "every class of each of the classpath's entries is a candidate for the name it declares, and all"
             + " but the shadowed copies are rows of the answer",
         "GRAPHITRON_CALL_PARAMETER_TABLE_RULE SQL_TABLE",
         "every table of each of the graph's catalogs is a candidate for a named method's parameters"
@@ -126,7 +126,11 @@ class RulePlanGateTest {
      * read and the relation the statement writes, with why it reads every graph. Each is still
      * planned, and a listed read no statement makes any longer fails the gate, as an unlisted one does.
      */
-    private static final Map<String, String> ACROSS_GRAPHS = Map.of();
+    private static final Map<String, String> ACROSS_GRAPHS = Map.of(
+        "CODE_GRAPH_CLASSPATH in SELECT",
+        "the graph-classes stage deletes the ordered classpaths no graph names, which is a question"
+            + " about every graph's classpath by what it means; one row per graph, read by its index on"
+            + " the classpath");
 
     @Test
     @DisplayName("no rule reads a partition per row outside the small tables and the known list")

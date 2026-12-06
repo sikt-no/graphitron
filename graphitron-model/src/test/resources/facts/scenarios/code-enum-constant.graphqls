@@ -35,7 +35,7 @@ extend schema @assertContains(relation: "code_throwable_supertype",
   java.lang.Throwable
   """)
 
-extend schema @assertContains(relation: "code_graph_class",
+extend schema @assertContains(relation: "code_classpath_class",
     where: "source_name = 'jrt:/'", rows: """
   class_name
   java.sql.SQLException
@@ -84,7 +84,7 @@ extend schema @assertAbsent(relation: "code_class_declared_supertype",
 # complete without a row; nor is a plain service class. A class whose chain reaches a name the graph
 # reads no class of is undecided, its flag empty, and names it: a service exception implementing
 # graphql-java's GraphQLError, which this classpath does not carry.
-extend schema @assertContains(relation: "code_graph_class",
+extend schema @assertContains(relation: "code_classpath_class",
     where: "class_name IN ('no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord', 'no.sikt.graphitron.rewrite.test.services.FilmReviewGrouped', 'no.sikt.graphitron.rewrite.test.services.FilmService', 'no.sikt.graphitron.rewrite.test.services.FilmLookupClientFacingException')", rows: """
   class_name,                                                                  unread_supertype_name, is_jooq_record
   no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord,  ,                      TRUE
@@ -94,7 +94,7 @@ extend schema @assertContains(relation: "code_graph_class",
   """)
 
 # The near miss: none of them answers the other way.
-extend schema @assertAbsent(relation: "code_graph_class",
+extend schema @assertAbsent(relation: "code_classpath_class",
     where: "class_name IN ('no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord', 'no.sikt.graphitron.rewrite.test.services.FilmReviewGrouped', 'no.sikt.graphitron.rewrite.test.services.FilmService')", rows: """
   class_name,                                                                  is_jooq_record
   no.sikt.graphitron.rewrite.test.jooq.public_.tables.records.LanguageRecord,  FALSE

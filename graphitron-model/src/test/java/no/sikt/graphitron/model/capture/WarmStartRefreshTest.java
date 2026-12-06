@@ -67,7 +67,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_HANDED_RECORD;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_CLASS_EXIT;
 import static no.sikt.graphitron.model.Tables.CODE_ENUM_CONSTANT;
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SCHEMA_EXTENSION;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
@@ -254,12 +256,13 @@ class WarmStartRefreshTest {
     }
 
     /**
-     * A recapture finding the graph's configuration as its classes were derived under, and every
-     * entry it claims with its classes as they were, leaves the graph's classes and every entry's
-     * exits as they are, deriving nothing: an entry read again since, its stamp verified or its
-     * bytes reopened, whichever graph's capture read it, is among them. An entry whose classes changed
-     * derives them again, and so do the entries reordered, the order being the graph's and deciding
-     * which entry's copy of a name the graph sees. A derivation that finds every class as it stood
+     * A recapture finding every entry of the graph's ordered classpath with its classes as they were
+     * when the classpath's classes were derived leaves those classes and every entry's exits as they
+     * are, deriving nothing: an entry read again since, its stamp verified or its bytes reopened,
+     * whichever graph's capture read it, is among them. An entry whose classes changed derives them
+     * again, and so do the entries reordered, another order being another classpath, which decides
+     * which entry's copy of a name the graph sees; the classpath no graph reads any longer goes. A
+     * derivation that finds every class as it stood
      * writes no row of the relation: whether one ran is read off its stage table, what it wrote off
      * the relation.
      *
@@ -279,9 +282,12 @@ class WarmStartRefreshTest {
             var graph = new GraphIdentity(lent.graphName(), lent.directory());
             var library = new ClasspathEntry(library(lent.directory(), "com.example.Kept"),
                 ClasspathEntry.Origin.DECLARED, null);
-            var g = CODE_GRAPH_CLASS;
+            var g = CODE_CLASSPATH_CLASS;
+            var named = CODE_GRAPH_CLASSPATH;
+            var classpathOf = org.jooq.impl.DSL.field(org.jooq.impl.DSL.select(named.CLASSPATH_ID).from(named)
+                .where(named.GRAPH_NAME.eq(lent.graphName())));
             var relation = new RelationWrites(List.of(g, CODE_CLASS_EXIT));
-            var stage = new RelationWrites("STAGE_CODE_GRAPH_CLASS");
+            var stage = new RelationWrites("STAGE_CODE_CLASSPATH_CLASS");
             var dsl = stage.counting(relation.counting(lent.dsl()));
             java.util.function.Function<List<ClasspathEntry>, List<Map<String, Long>>> read = classpath -> {
                 relation.take();
@@ -291,8 +297,8 @@ class WarmStartRefreshTest {
             };
             var cold = read.apply(List.of(catalog, service, library));
             assertThat(cold.get(1)).as("the cold capture writes the graph's classes and the entries' exits")
-                .containsKeys("MERGE CODE_GRAPH_CLASS", "INSERT CODE_CLASS_EXIT");
-            int classes = lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName()));
+                .containsKeys("MERGE CODE_CLASSPATH_CLASS", "INSERT CODE_CLASS_EXIT");
+            int classes = lent.dsl().fetchCount(g, g.CLASSPATH_ID.eq(classpathOf));
             assertThat(read.apply(List.of(catalog, service, library)))
                 .as("the same entries in the same order derive nothing").containsOnly(Map.of());
             lent.dsl().update(STORE_SOURCE).set(STORE_SOURCE.READ_AT, now())
@@ -304,17 +310,22 @@ class WarmStartRefreshTest {
             library(lent.directory(), "com.example.Kept", "com.example.Added");
             var changed = read.apply(List.of(catalog, service, library));
             assertThat(changed.get(0)).as("an entry whose classes changed derives them again")
-                .containsKey("INSERT STAGE_CODE_GRAPH_CLASS");
+                .containsKey("INSERT STAGE_CODE_CLASSPATH_CLASS");
             assertThat(changed.get(1)).as("and writes the class it gained and no other")
-                .containsEntry("MERGE CODE_GRAPH_CLASS", 1L)
-                .doesNotContainKey("DELETE CODE_GRAPH_CLASS");
+                .containsEntry("MERGE CODE_CLASSPATH_CLASS", 1L)
+                .doesNotContainKey("DELETE CODE_CLASSPATH_CLASS");
             assertThat(read.apply(List.of(catalog, service, library)))
                 .as("and the next recapture derives nothing again").containsOnly(Map.of());
+            String ordered = lent.dsl().fetchValue(classpathOf);
             assertThat(read.apply(List.of(service, catalog, library)).get(0))
                 .as("the same entries in another order derive them again")
-                .containsKey("INSERT STAGE_CODE_GRAPH_CLASS");
-            assertThat(lent.dsl().fetchCount(g, g.GRAPH_NAME.eq(lent.graphName())))
+                .containsKey("INSERT STAGE_CODE_CLASSPATH_CLASS");
+            assertThat(lent.dsl().fetchValue(classpathOf))
+                .as("under another classpath, another order being another list").isNotEqualTo(ordered);
+            assertThat(lent.dsl().fetchCount(g, g.CLASSPATH_ID.eq(classpathOf)))
                 .as("and every class is kept, the one added beside them").isEqualTo(classes + 1);
+            assertThat(lent.dsl().fetchCount(CODE_CLASSPATH, CODE_CLASSPATH.CLASSPATH_ID.eq(ordered)))
+                .as("and the classpath no graph reads any longer goes, its classes with it").isZero();
             return null;
         });
     }

@@ -1039,8 +1039,8 @@ public final class CodeCapture {
      *
      * <p>The supertypes are the clauses the classfile writes and nothing above them, so every
      * writer of a class row states its edges and no edge is read from a class the reading did not
-     * read. What a class is through them depends on which copy of each name a graph sees, so it is
-     * decided per graph, by {@link GraphClasses}, and never here.
+     * read. What a class is through them depends on which copy of each name a graph's classpath sees,
+     * so it is decided per ordered classpath, by {@link GraphClasses}, and never here.
      */
     private static void classes(Staged staged, List<ClassfileCensus.ClassAt> classes) {
         for (ClassfileCensus.ClassAt at : classes) {

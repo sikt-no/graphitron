@@ -4731,7 +4731,7 @@ CREATE TABLE sql_table_record_supertype (
   FOREIGN KEY (source_name, table_schema, table_name)
     REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
 );
-COMMENT ON TABLE sql_table_record_supertype IS 'Every type a table''s generated jOOQ record is, itself excluded: the superclass chain above the record class and every interface it or they implement, transitively. For example public.customer''s CustomerRecord being an UpdatableRecordImpl, an UpdatableRecord, a TableRecord and a Record. Captured rather than derived, which is the one thing about this relation a reader has to know before reading it: the catalog family reads no classfiles, and the supertype edges the code family states, code_class_declared_supertype, are another gatherer''s and stop wherever a graph reads no jOOQ runtime. The catalog walk holds the record Class itself, Table.getRecordType() being what sql_table.record_class_fqn is read from, so its declared ancestry is one more fact off a class the walk already has. It holds the closure and not the edges, and the reason is the same fact: the chain above a generated record runs through jOOQ''s own runtime classes, which are not tables, so the catalog family holds no edges a closure could be recomputed from. What a reader wanting to climb any other class asks is the code family: the edges each class declares, read per entry, and whether the graph''s copy of a class is a jOOQ record, decided per graph on code_graph_class.is_jooq_record. For a table''s own record the two converge on one answer wherever the graph reads the jOOQ runtime; this relation is the catalog''s side of it and changes nothing there. java.lang.Object is a row here, where a relation of declared edges would have left it out to keep itself to what the source wrote: this states what the class is rather than what it declared, and a record is an Object, which is also what a live Class.isAssignableFrom says. Absent for a table jOOQ generated no record for, the catalog answering org.jooq.Record there, which is no record class rather than a record named that.';
+COMMENT ON TABLE sql_table_record_supertype IS 'Every type a table''s generated jOOQ record is, itself excluded: the superclass chain above the record class and every interface it or they implement, transitively. For example public.customer''s CustomerRecord being an UpdatableRecordImpl, an UpdatableRecord, a TableRecord and a Record. Captured rather than derived, which is the one thing about this relation a reader has to know before reading it: the catalog family reads no classfiles, and the supertype edges the code family states, code_class_declared_supertype, are another gatherer''s and stop wherever a graph reads no jOOQ runtime. The catalog walk holds the record Class itself, Table.getRecordType() being what sql_table.record_class_fqn is read from, so its declared ancestry is one more fact off a class the walk already has. It holds the closure and not the edges, and the reason is the same fact: the chain above a generated record runs through jOOQ''s own runtime classes, which are not tables, so the catalog family holds no edges a closure could be recomputed from. What a reader wanting to climb any other class asks is the code family: the edges each class declares, read per entry, and whether the graph''s copy of a class is a jOOQ record, decided per classpath on code_classpath_class.is_jooq_record. For a table''s own record the two converge on one answer wherever the graph reads the jOOQ runtime; this relation is the catalog''s side of it and changes nothing there. java.lang.Object is a row here, where a relation of declared edges would have left it out to keep itself to what the source wrote: this states what the class is rather than what it declared, and a record is an Object, which is also what a live Class.isAssignableFrom says. Absent for a table jOOQ generated no record for, the catalog answering org.jooq.Record there, which is no record class rather than a record named that.';
 COMMENT ON COLUMN sql_table_record_supertype.source_name IS 'the catalog source the table was read from, as on sql_table; the key''s leading dimension and the refresh unit the whole sql_ family is scoped by';
 COMMENT ON COLUMN sql_table_record_supertype.table_schema IS 'the table''s SQL schema, as on sql_table';
 COMMENT ON COLUMN sql_table_record_supertype.table_name IS 'the table''s SQL name, as on sql_table; with the two columns above, the table whose record class this row is about. Keyed on the table rather than on the record class, so the row is deleted with its table and no reader has to reconcile two spellings of one identity';
@@ -5509,7 +5509,7 @@ CREATE TABLE code_class (
 );
 COMMENT ON TABLE code_class IS 'One class the reading read, and the file under the entry it was read out of. For example a consumer''s FilmService on the reactor''s own output, beside a jOOQ interface on a declared jar.';
 COMMENT ON COLUMN code_class.file_path IS 'the file it was read out of, under that entry. Not part of the key, a file being free to declare more than one class; the foreign key is what lets a file the next reading does not find take its classes, and their members, with it';
-COMMENT ON COLUMN code_class.source_name IS 'the classpath entry the class was read from; the key''s leading dimension, and the reason one name declared by two entries is two classes. A graph resolves a name to one of them through code_graph_class, which holds the copy its classpath order puts first; a reader that wants every entry declaring a name, to name the entry in a refusal, reaches this relation through store_graph_source';
+COMMENT ON COLUMN code_class.source_name IS 'the classpath entry the class was read from; the key''s leading dimension, and the reason one name declared by two entries is two classes. A graph resolves a name to one of them through code_classpath_class, which holds the copy its classpath order puts first; a reader that wants every entry declaring a name, to name the entry in a refusal, reaches this relation through store_graph_source';
 COMMENT ON COLUMN code_class.class_name IS 'the fully-qualified binary name as the classfile spells it';
 
 CREATE TABLE code_class_declared_supertype (
@@ -5544,56 +5544,79 @@ COMMENT ON COLUMN code_entry_version.source_name IS 'the classpath entry, a stor
 COMMENT ON COLUMN code_entry_version.relation_name IS 'the code relation whose rows of the entry are versioned, completing the key: code_class or code_class_declared_supertype, the two a graph''s class derivations read';
 COMMENT ON COLUMN code_entry_version.version IS 'a count moved by one every time the code gatherer writes a row of the relation for the entry, by a prune, a merge, a session handle''s rows added or a class file''s prune taking classes by cascade, and by nothing else: 1 at the first. An entry opened or verified with its rows as they were keeps it. Compared for equality by what a derivation recorded, never as later or earlier, and never reset while the entry stands, so a value a derivation recorded is never stated again of other rows';
 
-CREATE TABLE code_graph_class (
-  graph_name  VARCHAR   NOT NULL,
-  class_name  VARCHAR   NOT NULL,
-  source_name VARCHAR   NOT NULL,
+CREATE TABLE code_classpath (
+  classpath_id VARCHAR NOT NULL,
+  PRIMARY KEY (classpath_id)
+);
+COMMENT ON TABLE code_classpath IS 'One ordered classpath some graph reads: one row per list of entries in order, however many graphs read it. For example two modules built against the same entries in the same order are one row, and a third listing those entries in another order is a row of its own.';
+COMMENT ON COLUMN code_classpath.classpath_id IS 'the SHA-256 of the list, each entry written as its rank and its name, so the same entries in the same order are one key whichever graph read them first; the whole key';
+
+CREATE TABLE code_classpath_entry (
+  classpath_id VARCHAR NOT NULL,
+  rank         INT     NOT NULL,
+  source_name  VARCHAR NOT NULL,
+  PRIMARY KEY (classpath_id, rank),
+  UNIQUE (classpath_id, source_name),
+  CHECK (rank >= 0),
+  FOREIGN KEY (classpath_id) REFERENCES code_classpath (classpath_id) ON DELETE CASCADE,
+  FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE code_classpath_entry IS 'One entry at one rank of an ordered classpath: one row per classpath and entry. For example the consumer''s target/classes at rank 0, the jars after it in the order the build listed them, and the platform after every entry the build listed.';
+COMMENT ON COLUMN code_classpath_entry.classpath_id IS 'the classpath, a code_classpath key; the key''s leading dimension';
+COMMENT ON COLUMN code_classpath_entry.rank IS 'where the entry stands, 0-based, completing the key: the order of the reading graph''s jar, directory and platform entries by store_graph_dependency.position, an entry with no position after every entry with one, and two with none by name. The order a classloader searches, which decides the copy of a name two entries declare';
+COMMENT ON COLUMN code_classpath_entry.source_name IS 'the classpath entry, a store_source key; one rank per entry, an entry standing once on a classpath';
+
+CREATE TABLE code_classpath_class (
+  classpath_id VARCHAR   NOT NULL,
+  class_name   VARCHAR   NOT NULL,
+  source_name  VARCHAR   NOT NULL,
   is_jooq_record BOOLEAN,
   unread_supertype_name VARCHAR,
-  PRIMARY KEY (graph_name, class_name),
-  -- A chain that left what the graph reads is the one answer with a name to give.
+  PRIMARY KEY (classpath_id, class_name),
+  -- A chain that left what the classpath reads is the one answer with a name to give.
   CHECK (is_jooq_record IS NULL OR unread_supertype_name IS NULL),
-  FOREIGN KEY (graph_name, source_name)
-    REFERENCES store_graph_source (graph_name, source_name) ON DELETE CASCADE,
+  FOREIGN KEY (classpath_id, source_name)
+    REFERENCES code_classpath_entry (classpath_id, source_name) ON DELETE CASCADE,
   FOREIGN KEY (source_name, class_name)
     REFERENCES code_class (source_name, class_name) ON DELETE CASCADE
 );
-CREATE INDEX code_graph_class_source_ix ON code_graph_class (source_name, class_name);
-COMMENT ON INDEX code_graph_class_source_ix IS 'Serves the cascade from code_class: an entry the next reading no longer finds deletes its classes, and each deletes the rows naming it here, which the primary key, leading with the graph, cannot find without a scan.';
-COMMENT ON TABLE code_graph_class IS 'The class a graph''s name resolves to: one row per class name any entry on the graph''s classpath declares, naming the entry whose copy the graph sees. For example a FilmService on the consumer''s own output and on a library jar listed after it is one row naming the output. The sakila example graph holds 5,403 rows.';
-COMMENT ON COLUMN code_graph_class.graph_name IS 'the reading graph''s partition; with the class name, the key';
-COMMENT ON COLUMN code_graph_class.class_name IS 'the fully-qualified binary name, as code_class spells it; with the graph, the key, so a name two entries declare is one row';
-COMMENT ON COLUMN code_graph_class.source_name IS 'the entry whose copy the graph sees: of the graph''s entries declaring the name, the one with the lowest store_graph_dependency.position, as the JVM would load it. An entry the graph claims without a position, a capture handed no build classpath being the case, stands after every positioned entry, and two of those are ordered by name. Not part of the key, which is the point: a reader joining code_ rows on this column and the class name reads one copy, where joining through store_graph_source reads every entry''s';
-COMMENT ON COLUMN code_graph_class.is_jooq_record IS 'whether the class is, itself counting, an org.jooq.Record through any number of extends and implements clauses, read over code_class_declared_supertype for the copy each name resolves to here: TRUE where the chain reaches org.jooq.Record, FALSE where every name the chain reaches is a class the graph reads or a java. name and none of them is the record, NULL where the chain reaches a name the graph reads no class of, which unread_supertype_name gives. A java. name counts as read and as no record without a row: the JVM defines a class in a java. package only from the platform, and the platform cannot depend on jOOQ, so the chain is complete there and FALSE is a fact rather than a guess. NULL is refused where a producer hands such a class over, CLASS_SUPERTYPE_NOT_READ, since whether its fields are read through the Record API or by getters is then unknown. A member rule reads it because a jOOQ record is read through the Record API and never by its getters. Written by the graph-classes stage after the names resolve, by reachability anchored at org.jooq.Record and at the unread names and grown downward over the graph''s edges until a round changes nothing, never by an all-pairs closure. An entry the graph sees its own copy of every class of is clean: its classes'' edges are their code_class_exit rows, which say what the chain reaches through classes the graph reads as the entry''s, so most rounds reach a library''s classes in one step';
-COMMENT ON COLUMN code_graph_class.unread_supertype_name IS 'where is_jooq_record is NULL, the least by name of the supertype names the class''s chain reaches that the graph reads no class of and that are no java. name: what the jar the graph is captured against lacks. NULL wherever is_jooq_record is not';
-CREATE INDEX code_graph_class_graph_source_ix ON code_graph_class (graph_name, source_name, class_name);
-COMMENT ON INDEX code_graph_class_graph_source_ix IS 'Serves a type backing''s member hop, which reads the class a graph resolves by its source and name.';
+CREATE INDEX code_classpath_class_source_ix ON code_classpath_class (source_name, class_name);
+COMMENT ON INDEX code_classpath_class_source_ix IS 'Serves the cascade from code_class: an entry the next reading no longer finds deletes its classes, and each deletes the rows naming it here, which the primary key, leading with the classpath, cannot find without a scan.';
+COMMENT ON TABLE code_classpath_class IS 'The class a name resolves to on an ordered classpath: one row per class name any entry on the classpath declares, naming the entry whose copy the classpath sees. For example a FilmService on the consumer''s own output and on a library jar listed after it is one row naming the output. The sakila example graph''s classpath holds 5,403 rows.';
+COMMENT ON COLUMN code_classpath_class.classpath_id IS 'the classpath, a code_classpath key; with the class name, the key. A graph reads its rows through code_graph_classpath';
+COMMENT ON COLUMN code_classpath_class.class_name IS 'the fully-qualified binary name, as code_class spells it; with the classpath, the key, so a name two entries declare is one row';
+COMMENT ON COLUMN code_classpath_class.source_name IS 'the entry whose copy the classpath sees: of its entries declaring the name, the one with the lowest code_classpath_entry.rank, as the JVM would load it. Not part of the key, which is the point: a reader joining code_ rows on this column and the class name reads one copy, where joining through store_graph_source reads every entry''s';
+COMMENT ON COLUMN code_classpath_class.is_jooq_record IS 'whether the class is, itself counting, an org.jooq.Record through any number of extends and implements clauses, read over code_class_declared_supertype for the copy each name resolves to here: TRUE where the chain reaches org.jooq.Record, FALSE where every name the chain reaches is a class the classpath reads or a java. name and none of them is the record, NULL where the chain reaches a name the classpath reads no class of, which unread_supertype_name gives. A java. name counts as read and as no record without a row: the JVM defines a class in a java. package only from the platform, and the platform cannot depend on jOOQ, so the chain is complete there and FALSE is a fact rather than a guess. NULL is refused where a producer hands such a class over, CLASS_SUPERTYPE_NOT_READ, since whether its fields are read through the Record API or by getters is then unknown. A member rule reads it because a jOOQ record is read through the Record API and never by its getters. Written by the graph-classes stage after the names resolve, by reachability anchored at org.jooq.Record and at the unread names and grown downward over the classpath''s edges until a round changes nothing, never by an all-pairs closure. An entry the classpath sees its own copy of every class of is clean: its classes'' edges are their code_class_exit rows, which say what the chain reaches through classes the classpath reads as the entry''s, so most rounds reach a library''s classes in one step';
+COMMENT ON COLUMN code_classpath_class.unread_supertype_name IS 'where is_jooq_record is NULL, the least by name of the supertype names the class''s chain reaches that the classpath reads no class of and that are no java. name: what the jar the graph is captured against lacks. NULL wherever is_jooq_record is not';
+CREATE INDEX code_classpath_class_classpath_source_ix ON code_classpath_class (classpath_id, source_name, class_name);
+COMMENT ON INDEX code_classpath_class_classpath_source_ix IS 'Serves a type backing''s member hop, which reads the class a classpath resolves by its source and name, and the cascade from code_classpath_entry.';
 
-CREATE TABLE code_graph_class_reading (
-  graph_name          VARCHAR   NOT NULL,
-  configuration_stamp VARCHAR,
-  PRIMARY KEY (graph_name),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE
-);
-COMMENT ON TABLE code_graph_class_reading IS 'The configuration a graph''s class rows were last derived under: one row per graph. For example the sakila example graph, derived at its last capture under the stamp of its configuration and ordered classpath, which a recapture finding it unchanged, and its entries'' versions as code_graph_class_reading_entry recorded them, leaves as it is.';
-COMMENT ON COLUMN code_graph_class_reading.graph_name IS 'the graph, a store_graph key';
-COMMENT ON COLUMN code_graph_class_reading.configuration_stamp IS 'store_graph.configuration_stamp as it stood when the rows were derived, the classpath in order among what it stamps. NULL where the graph had none, a capture run without its configuration, which no later capture takes as unchanged';
-
-
-CREATE TABLE code_graph_class_reading_entry (
-  graph_name    VARCHAR NOT NULL,
+CREATE TABLE code_classpath_reading_entry (
+  classpath_id  VARCHAR NOT NULL,
   source_name   VARCHAR NOT NULL,
   relation_name VARCHAR NOT NULL,
   version       BIGINT  NOT NULL,
-  PRIMARY KEY (graph_name, source_name, relation_name),
-  FOREIGN KEY (graph_name) REFERENCES code_graph_class_reading (graph_name) ON DELETE CASCADE,
-  FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE
+  PRIMARY KEY (classpath_id, source_name, relation_name),
+  FOREIGN KEY (classpath_id, source_name)
+    REFERENCES code_classpath_entry (classpath_id, source_name) ON DELETE CASCADE
 );
-COMMENT ON TABLE code_graph_class_reading_entry IS 'One version of one entry''s code rows a graph''s class rows were last derived from: one row per graph, claimed entry and versioned relation. For example the sakila example graph''s claim on the consumer''s target/classes, read at code_class version 3, which a recapture finding that entry still claimed at version 3 leaves as it is.';
-COMMENT ON COLUMN code_graph_class_reading_entry.graph_name IS 'the graph, its code_graph_class_reading key; the key''s leading dimension, the record going with the reading it belongs to';
-COMMENT ON COLUMN code_graph_class_reading_entry.source_name IS 'an entry the graph claimed when the rows were derived. No reference to the claim, which is the point: a claim the graph has let go since leaves its row here, and the set this records then differs from the set the graph claims';
-COMMENT ON COLUMN code_graph_class_reading_entry.relation_name IS 'the versioned relation, as on code_entry_version; completing the key';
-COMMENT ON COLUMN code_graph_class_reading_entry.version IS 'code_entry_version.version as it stood when the rows were derived. The graph-classes stage derives again where the claimed entries and their versions now are not this set, compared as equal values: an entry claimed since, let go since, or written since';
+COMMENT ON TABLE code_classpath_reading_entry IS 'One version of one entry''s code rows a classpath''s class rows were last derived from: one row per classpath, entry and versioned relation. For example the sakila example graph''s classpath, its consumer''s target/classes read at code_class version 3, which a recapture of any graph on that classpath finding the entry still at version 3 leaves as it is.';
+COMMENT ON COLUMN code_classpath_reading_entry.classpath_id IS 'the classpath, a code_classpath key; the key''s leading dimension';
+COMMENT ON COLUMN code_classpath_reading_entry.source_name IS 'an entry of the classpath, completing its code_classpath_entry reference';
+COMMENT ON COLUMN code_classpath_reading_entry.relation_name IS 'the versioned relation, as on code_entry_version; completing the key';
+COMMENT ON COLUMN code_classpath_reading_entry.version IS 'code_entry_version.version as it stood when the rows were derived. The graph-classes stage derives again where the entries'' versions now are not this set, compared as equal values: an entry written since, by whichever graph''s capture, or one whose first rows were written since';
+
+CREATE TABLE code_graph_classpath (
+  graph_name   VARCHAR NOT NULL,
+  classpath_id VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
+  FOREIGN KEY (classpath_id) REFERENCES code_classpath (classpath_id)
+);
+COMMENT ON TABLE code_graph_classpath IS 'The ordered classpath a graph reads: one row per graph. For example two modules of one reactor built against the same entries in the same order name one classpath, and read its classes once between them.';
+COMMENT ON COLUMN code_graph_classpath.graph_name IS 'the graph, a store_graph key; the whole key';
+COMMENT ON COLUMN code_graph_classpath.classpath_id IS 'the classpath its last capture read, a code_classpath key. No cascade: a classpath is deleted only once no graph names it';
+
 CREATE TABLE code_class_exit (
   source_name VARCHAR NOT NULL,
   class_name  VARCHAR NOT NULL,
@@ -5607,7 +5630,7 @@ COMMENT ON INDEX code_class_exit_exit_ix IS 'Serves the graph-classes stage read
 COMMENT ON TABLE code_class_exit IS 'One name outside a classpath entry that one class''s chain of supertypes reaches through the entry''s own classes: one row per class and name. For example a generated FilmRecord leaving its catalog''s entry at org.jooq.impl.UpdatableRecordImpl, beside a jOOQ runtime class reaching org.jooq.Record, the record counted as a name outside every entry.';
 COMMENT ON COLUMN code_class_exit.source_name IS 'the classpath entry the class was read from, as on code_class; the key''s leading dimension, and the only entry whose rows the derivation reads';
 COMMENT ON COLUMN code_class_exit.class_name IS 'the class, as on code_class; the row is deleted with it';
-COMMENT ON COLUMN code_class_exit.exit_name IS 'a supertype name some class on the chain names that the entry declares no class of, or org.jooq.Record wherever the chain names it, completing the key. A java. name is never one, the chain being complete there as on code_graph_class.is_jooq_record. A class whose chain reaches org.jooq.Record holds that row alone, the rest deciding nothing about it';
+COMMENT ON COLUMN code_class_exit.exit_name IS 'a supertype name some class on the chain names that the entry declares no class of, or org.jooq.Record wherever the chain names it, completing the key. A java. name is never one, the chain being complete there as on code_classpath_class.is_jooq_record. A class whose chain reaches org.jooq.Record holds that row alone, the rest deciding nothing about it';
 
 CREATE TABLE code_entry_exit_reading (
   source_name       VARCHAR NOT NULL,
@@ -6980,7 +7003,7 @@ COMMENT ON COLUMN graphitron_code_reference_overload.directive_name IS 'the dire
 COMMENT ON COLUMN graphitron_code_reference_overload.ordinal IS 'the application''s ordinal';
 COMMENT ON COLUMN graphitron_code_reference_overload.owner IS 'the names the reference was written under in its application; with the four columns before it, the reference''s key in graphitron_code_reference';
 COMMENT ON COLUMN graphitron_code_reference_overload.descriptor IS 'the method''s JVM descriptor, telling the overloads of one name apart and completing the key: within one reference the class and the name are the reference''s, so the descriptor alone says which method';
-COMMENT ON COLUMN graphitron_code_reference_overload.source_name IS 'the classpath entry the graph resolves the reference''s class to, as code_graph_class states it; with the class, the name and the descriptor, a code_method key';
+COMMENT ON COLUMN graphitron_code_reference_overload.source_name IS 'the classpath entry the graph resolves the reference''s class to, as code_classpath_class states it; with the class, the name and the descriptor, a code_method key';
 COMMENT ON COLUMN graphitron_code_reference_overload.class_name IS 'the class declaring the method, the class the reference names';
 COMMENT ON COLUMN graphitron_code_reference_overload.method_name IS 'the method''s name, the one the reference names, the @externalField default applied';
 CREATE INDEX graphitron_code_reference_overload_method_ix
@@ -7211,7 +7234,7 @@ COMMENT ON COLUMN graphitron_error_handler_source.source_line IS 'its line';
 COMMENT ON COLUMN graphitron_error_handler_source.source_column IS 'its column';
 COMMENT ON COLUMN graphitron_error_handler_source.kind IS 'CLASS, a class the graph''s entries or the platform declare, whose code_read_slot rows are its accessors; CONTRACT, graphql-java''s error interface, whose accessors code_contract_slot states';
 COMMENT ON COLUMN graphitron_error_handler_source.class_name IS 'the class: a GENERIC handler''s className, java.sql.SQLException for a DATABASE handler, graphql.GraphQLError for a VALIDATION handler, and graphql.GraphqlErrorException for the client exception the run emits, which no classpath holds before its first compile';
-COMMENT ON COLUMN graphitron_error_handler_source.class_source_name IS 'on CLASS, the entry the graph resolves the class to, by code_graph_class; NULL on CONTRACT';
+COMMENT ON COLUMN graphitron_error_handler_source.class_source_name IS 'on CLASS, the entry the graph resolves the class to, by code_classpath_class; NULL on CONTRACT';
 
 
 CREATE INDEX ix_spelled_table_spelling ON graphitron_spelled_table (graph_name, spelling);
@@ -9659,21 +9682,23 @@ COMMENT ON COLUMN graphitron_outbox_named_table.table_schema IS 'the table''s SQ
 COMMENT ON COLUMN graphitron_outbox_named_table.table_name IS 'the table''s SQL name, which the written name, past its qualifier, meets with case folded';
 
 CREATE TABLE graphitron_session_handle (
-  graph_name  VARCHAR NOT NULL,
-  source_name VARCHAR NOT NULL,
-  class_name  VARCHAR NOT NULL,
+  graph_name   VARCHAR NOT NULL,
+  classpath_id VARCHAR NOT NULL,
+  source_name  VARCHAR NOT NULL,
+  class_name   VARCHAR NOT NULL,
   PRIMARY KEY (graph_name),
   -- What the members hang off: the class and the entry it was read from, so a member names a slot
   -- of the class the graph resolves and no other copy of it.
   UNIQUE (graph_name, source_name, class_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph_session_handle (graph_name) ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, class_name)
-    REFERENCES code_graph_class (graph_name, class_name) ON DELETE CASCADE
+  FOREIGN KEY (classpath_id, class_name)
+    REFERENCES code_classpath_class (classpath_id, class_name) ON DELETE CASCADE
 );
 COMMENT ON TABLE graphitron_session_handle IS 'The class a graph names as its session handle, as its classpath resolves the name. For example a build naming com.example.Identity, which the consumer''s own output declares, is one row naming that class and that output, and a build naming a class its classpath lacks has none.';
 COMMENT ON COLUMN graphitron_session_handle.graph_name IS 'the configuring graph''s partition, anchored by store_graph_session_handle; the whole key';
-COMMENT ON COLUMN graphitron_session_handle.source_name IS 'the entry whose copy of the class the graph sees, as code_graph_class names it';
-COMMENT ON COLUMN graphitron_session_handle.class_name IS 'the handle class, the name store_graph_session_handle reads, resolved to the code_graph_class row it names';
+COMMENT ON COLUMN graphitron_session_handle.classpath_id IS 'the classpath the graph read when the handle was resolved, as code_graph_classpath names it; with the class name, the code_classpath_class row the handle hangs off';
+COMMENT ON COLUMN graphitron_session_handle.source_name IS 'the entry whose copy of the class the graph sees, as code_classpath_class names it';
+COMMENT ON COLUMN graphitron_session_handle.class_name IS 'the handle class, the name store_graph_session_handle reads, resolved to the code_classpath_class row it names';
 
 CREATE TABLE graphitron_session_handle_member (
   graph_name  VARCHAR NOT NULL,
@@ -15299,10 +15324,12 @@ INSERT INTO meta_stage_write VALUES
   ('outbox', 'graphitron_outbox_written_key'),
   ('tenant-columns', 'graphitron_tenant_column'),
   ('tenant-columns', 'graphitron_tenant_fan_out_key'),
-  ('graph-classes', 'code_graph_class'),
+  ('graph-classes', 'code_classpath'),
+  ('graph-classes', 'code_classpath_entry'),
+  ('graph-classes', 'code_classpath_class'),
   ('class-exits', 'code_class_exit'),
-  ('graph-classes', 'code_graph_class_reading'),
-  ('graph-classes', 'code_graph_class_reading_entry'),
+  ('graph-classes', 'code_classpath_reading_entry'),
+  ('graph-classes', 'code_graph_classpath'),
   ('class-exits', 'code_entry_exit_reading'),
   ('call-parameter-tables', 'graphitron_call_parameter_table');
 
@@ -16684,9 +16711,15 @@ INSERT INTO meta_grain VALUES
   ('classpath-class',
    'one class of one classpath entry',
    'source_name, class_name', 'classpath'),
-  ('graph-class',
-   'one class name the classpath of one graph declares',
-   'graph_name, class_name', 'classpath'),
+  ('ordered-classpath',
+   'one ordered list of classpath entries, however many graphs read it',
+   'classpath_id', 'classpath'),
+  ('classpath-rank',
+   'one rank on one ordered classpath',
+   'classpath_id, rank', 'classpath'),
+  ('classpath-class-name',
+   'one class name one ordered classpath declares',
+   'classpath_id, class_name', 'classpath'),
   ('class-file',
    'one class file under one classpath entry',
    'source_name, file_path', 'classpath'),
@@ -16697,14 +16730,14 @@ INSERT INTO meta_grain VALUES
    'one supertype one class''s own classfile names',
    'source_name, class_name, supertype_name', 'classpath'),
   ('graph-classpath',
-   'one graph''s classpath, as its class names resolve',
+   'one graph''s ordered classpath',
    'graph_name', 'classpath'),
   ('entry-relation',
    'one code relation''s rows of one classpath entry',
    'source_name, relation_name', 'classpath'),
-  ('graph-entry-relation',
-   'one code relation''s rows of one classpath entry, as one graph''s classes were derived from them',
-   'graph_name, source_name, relation_name', 'classpath'),
+  ('classpath-entry-relation',
+   'one code relation''s rows of one entry of one ordered classpath, as its classes were derived from them',
+   'classpath_id, source_name, relation_name', 'classpath'),
   ('class-exit',
    'one name outside its entry one class''s chain of supertypes reaches through the entry''s own classes',
    'source_name, class_name, exit_name', 'classpath'),
@@ -19139,18 +19172,26 @@ INSERT INTO meta_relation VALUES
    'One position in a method''s parameter list: the type bound there, the name it is bound under, and what the type alone says the position is for.',
    'For example position 0 of filmTitleContains, named film and playing the TABLE_CONCRETE role.',
    'A method''s parameters are the method''s own fact, so they are held once and the arms read them. Written rather than derived because a descriptor states types and nothing else: the name a binding targets is in the MethodParameters attribute, and the role is an assignability question the descriptor cannot answer. The role vocabulary is four values and they are exclusive because no type satisfies two; it is one column rather than one per arm because a position typed as a jOOQ table is typed that way whether the method is reached at @condition or anywhere else, and the arm''s reading of what that means is the arm''s. Keyed on position and not on name, since the name is exactly the part a classfile may omit.'),
-  ('code_graph_class', 'graph-class', 'code',
-   'The class a graph''s name resolves to: one row per class name any entry on the graph''s classpath declares, naming the entry whose copy the graph sees.',
-   'For example a FilmService on the consumer''s own output and on a library jar listed after it is one row naming the output. The sakila example graph holds 5,403 rows.',
-   'Graphs on different classpaths share a store, and an entry''s rows are a function of that entry alone, so one class name declared by two entries is two code_class rows and which one a graph sees is a question about the graph: the first entry on its classpath declaring the name, as the JVM would load it. Every rule that resolves a name read that predicate inline, an anti-join over the graph''s entries per candidate, or settled for the first entry by name, which classpath order does not decide. Stated once here, the readers join it on its key. The whole visible set rather than the names some reader asks about, because the readers are many and their questions are not known to the gatherer that owns the classpath. Written by the code gatherer''s anchor stage, after its own reading and the store and classpath-source gatherers it depends on, and rewritten for the graph on every capture, since the order is the graph''s and moves under entries that did not change. It also says whether the class is a jOOQ record, the one question about a class''s ancestry that depends on which copies the graph sees: decided here over code_class_declared_supertype after the names resolve, so no entry''s rows carry another graph''s answer.'),
-  ('code_graph_class_reading', 'graph-classpath', 'code',
-   'The configuration a graph''s class rows were last derived under: one row per graph.',
-   'For example the sakila example graph, derived at its last capture under the stamp of its configuration and ordered classpath, which a recapture finding it unchanged, and its entries'' versions as code_graph_class_reading_entry recorded them, leaves as it is.',
-   'The graph-classes stage rewrites a graph''s whole partition, and most captures change nothing it reads: the graph''s configuration and the entries its classes resolve among. An entry is the store''s, written by whichever graph''s capture found it changed, so whether this graph''s rows still hold is not something its own reading can say; this record and code_graph_class_reading_entry beside it say what they were derived from, compared with the configuration stamp and with the claimed entries'' code_entry_version, and written in the gatherer''s transaction with the rows they vouch for.'),
-  ('code_graph_class_reading_entry', 'graph-entry-relation', 'code',
-   'One version of one entry''s code rows a graph''s class rows were last derived from: one row per graph, claimed entry and versioned relation.',
-   'For example the sakila example graph''s claim on the consumer''s target/classes, read at code_class version 3, which a recapture finding that entry still claimed at version 3 leaves as it is.',
-   'The membership half of what a graph''s classes were derived from. Which entries a graph claims and what their classes are both decide which copy of a name the graph sees, and either can move with the configuration standing: an entry another graph read joins this graph''s claims once it appears on disk, and another graph''s reading can rewrite an entry this one claims. Recorded as values rather than compared against an instant, so the stage derives exactly when the set differs, whatever order captures were dated in.'),
+  ('code_classpath', 'ordered-classpath', 'code',
+   'One ordered classpath some graph reads: one row per list of entries in order, however many graphs read it.',
+   'For example two modules built against the same entries in the same order are one row, and a third listing those entries in another order is a row of its own.',
+   'Which copy of a class name a graph sees is decided by its entries and their order and by nothing else about the graph, so graphs on the same ordered classpath ask one question and are owed one answer. Keyed by a hash of the list rather than by any graph, the classes a classpath resolves are derived once for every graph reading it instead of once per graph, which in a reactor of modules sharing their dependencies is most of the classes the code gatherer derives. Written by the code gatherer''s graph-classes stage when a capture finds its graph on a list no row holds yet, and deleted by that stage once no graph names it, its entries, classes and reading going with it by cascade.'),
+  ('code_classpath_entry', 'classpath-rank', 'code',
+   'One entry at one rank of an ordered classpath: one row per classpath and entry.',
+   'For example the consumer''s target/classes at rank 0, the jars after it in the order the build listed them, and the platform after every entry the build listed.',
+   'The order is the fact a classpath is, captured on each graph as store_graph_dependency.position and restated here once per list, so the rule resolving a name reads one rank per entry rather than a graph''s positions with their gaps, ties and unpositioned entries. Written with its classpath and never changed, the list being what its key hashes.'),
+  ('code_classpath_class', 'classpath-class-name', 'code',
+   'The class a name resolves to on an ordered classpath: one row per class name any entry on the classpath declares, naming the entry whose copy the classpath sees.',
+   'For example a FilmService on the consumer''s own output and on a library jar listed after it is one row naming the output. The sakila example graph''s classpath holds 5,403 rows.',
+   'Graphs on different classpaths share a store, and an entry''s rows are a function of that entry alone, so one class name declared by two entries is two code_class rows and which one a graph sees is a question about its classpath: the first entry on it declaring the name, as the JVM would load it. Stated once here per ordered classpath, the readers join it on the graph''s classpath and the name. The whole visible set rather than the names some reader asks about, because the readers are many and their questions are not known to the gatherer that owns the classpath. Written by the code gatherer''s anchor stage after its own reading, and derived again for the classpath when an entry''s code rows move, whichever graph''s capture finds them moved. It also says whether the class is a jOOQ record, the one question about a class''s ancestry that depends on which copies the classpath sees: decided here over code_class_declared_supertype after the names resolve, so no entry''s rows carry another classpath''s answer.'),
+  ('code_classpath_reading_entry', 'classpath-entry-relation', 'code',
+   'One version of one entry''s code rows a classpath''s class rows were last derived from: one row per classpath, entry and versioned relation.',
+   'For example the sakila example graph''s classpath, its consumer''s target/classes read at code_class version 3, which a recapture of any graph on that classpath finding the entry still at version 3 leaves as it is.',
+   'The graph-classes stage rewrites a classpath''s whole slice, and most captures change nothing it reads. An entry is the store''s, written by whichever graph''s capture found it changed, so whether a classpath''s rows still hold is not something one graph''s reading can say; this record says what they were derived from, compared with the entries'' code_entry_version and written in the gatherer''s transaction with the rows it vouches for. Recorded as values rather than compared against an instant, so the stage derives exactly when the set differs, whatever order captures were dated in. The entries themselves cannot move under a classpath, its key being their list.'),
+  ('code_graph_classpath', 'graph-classpath', 'code',
+   'The ordered classpath a graph reads: one row per graph.',
+   'For example two modules of one reactor built against the same entries in the same order name one classpath, and read its classes once between them.',
+   'The one fact about a graph the class rows need: which list of entries in order it reads, restated by every capture from the graph''s entries and their positions, so a graph whose order moves names another classpath and a graph whose order stands keeps its own. Readers resolving a name reach code_classpath_class through it, by the graph alone.'),
   ('code_class_exit', 'class-exit', 'code',
    'One name outside a classpath entry that one class''s chain of supertypes reaches through the entry''s own classes: one row per class and name.',
    'For example a generated FilmRecord leaving its catalog''s entry at org.jooq.impl.UpdatableRecordImpl, beside a jOOQ runtime class reaching org.jooq.Record, the record counted as a name outside every entry.',
@@ -19166,7 +19207,7 @@ INSERT INTO meta_relation VALUES
   ('code_class_declared_supertype', 'class-supertype', 'code',
    'One supertype a class''s own classfile names, and the clause it names it in: one row per class and supertype.',
    'For example a generated LanguageRecord naming org.jooq.impl.UpdatableRecordImpl in its extends clause, beside a consumer''s FilmService naming nothing, java.lang.Object being left out.',
-   'The edges a class hierarchy is made of, stated per entry as the classfile declares them, so a question about what a class is gets answered per graph over the copies the graph sees rather than at capture through whatever classpath the reading held. Edges and not a closure: a closure written at capture has to climb past its own entry, which classifies a class through the reading graph''s classpath into rows every graph shares and goes stale when an entry above it changes. Taken from the header the census already parses, for every class row the reading writes, the census''s, the nested and handle classes read by name and the platform''s throwables, and never from a class the reading did not read. Read by the graph-classes stage, which decides code_graph_class.is_jooq_record by reachability anchored at org.jooq.Record over the graph''s winning copies.'),
+   'The edges a class hierarchy is made of, stated per entry as the classfile declares them, so a question about what a class is gets answered per graph over the copies the graph sees rather than at capture through whatever classpath the reading held. Edges and not a closure: a closure written at capture has to climb past its own entry, which classifies a class through the reading graph''s classpath into rows every graph shares and goes stale when an entry above it changes. Taken from the header the census already parses, for every class row the reading writes, the census''s, the nested and handle classes read by name and the platform''s throwables, and never from a class the reading did not read. Read by the graph-classes stage, which decides code_classpath_class.is_jooq_record by reachability anchored at org.jooq.Record over the classpath''s winning copies.'),
   ('code_class', 'classpath-class', 'code',
    'One class the reading read, and the file under the entry it was read out of.',
    'For example a consumer''s FilmService on the reactor''s own output, beside a jOOQ interface on a declared jar.',

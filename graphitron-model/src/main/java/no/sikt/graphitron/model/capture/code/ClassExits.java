@@ -38,7 +38,7 @@ import static org.jooq.impl.DSL.val;
  *
  * <p>Rounds within each entry over {@code code_class_declared_supertype}, every class naming one of
  * its entry's classes taking on that class's names, until a round adds none. A {@code java.} name is
- * never followed nor kept, the chain being complete there as {@code code_graph_class.is_jooq_record}
+ * never followed nor kept, the chain being complete there as {@code code_classpath_class.is_jooq_record}
  * says; the test is a prefix compared by {@code SUBSTRING}, since H2 plans a statement holding a
  * {@code LIKE} again at every execution.
  */

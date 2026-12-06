@@ -17,6 +17,10 @@ import java.util.List;
 import java.util.Map;
 
 import static no.sikt.graphitron.model.Tables.CODE_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH;
+import static no.sikt.graphitron.model.Tables.CODE_CLASSPATH_CLASS;
+import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASSPATH;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_DEPENDENCY;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
@@ -78,6 +82,76 @@ class TypeBackingPartitionTest {
             .isNotEmpty()
             .containsExactlyInAnyOrderElementsOf(FACTS.read(NAMED,
                 alone -> declared(alone.handle().dsl(), library)));
+    }
+
+    @Test
+    @DisplayName("graphs on the same entries in the same order share one classpath and its classes; another order is another classpath")
+    void oneOrderedClasspathIsSharedAndAnotherOrderIsNot() {
+        var jooq = CatalogInput.of(TestRunContext.of());
+        var library = ClasspathFixtures.entries("library-named").getFirst().path().toString();
+        String holder = "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder";
+        FACTS.lendMixed("both-twice-then-named", jooq, lent -> {
+            var dsl = lent.dsl();
+            String first = lent.graphName() + ".both";
+            String second = lent.graphName() + ".both-again";
+            String named = lent.graphName() + ".named";
+            for (var graph : List.of(first, second)) {
+                CapturedStore.captureDocument(dsl, lent.directory().resolve(graph), BOTH, graph, jooq,
+                    ClasspathCorpus.entries());
+            }
+            CapturedStore.captureDocument(dsl, lent.directory().resolve(named), NAMED, named, jooq,
+                ClasspathCorpus.entries());
+
+            assertThat(classpathOf(dsl, second))
+                .as("two graphs reading the same entries in the same order name one classpath")
+                .isEqualTo(classpathOf(dsl, first));
+            assertThat(classesOf(dsl, first)).as("whose classes the graph read first resolves")
+                .isNotEmpty()
+                .containsKey(holder)
+                .isEqualTo(classesOf(dsl, second));
+            assertThat(sourceOf(dsl, first, holder)).as("the corpus's copy, its entry ranked first")
+                .isNotEqualTo(library);
+            assertThat(classpathOf(dsl, named)).as("a graph reading other entries names another classpath")
+                .isNotEqualTo(classpathOf(dsl, first));
+
+            // The second graph's build hands it the library first: the same entries, another order.
+            var d = STORE_GRAPH_DEPENDENCY;
+            dsl.update(d).set(d.POSITION, d.POSITION.plus(1)).where(d.GRAPH_NAME.eq(second)).execute();
+            dsl.update(d).set(d.POSITION, 0)
+                .where(d.GRAPH_NAME.eq(second)).and(d.SOURCE_NAME.eq(library)).execute();
+            String shared = classpathOf(dsl, first);
+            var before = classesOf(dsl, first);
+            no.sikt.graphitron.model.capture.code.GraphClasses.write(dsl, second, java.time.LocalDateTime.now());
+
+            assertThat(classpathOf(dsl, second)).as("another order names another classpath")
+                .isNotEqualTo(shared);
+            assertThat(sourceOf(dsl, second, holder)).as("on which the library's copy is the one seen")
+                .isEqualTo(library);
+            assertThat(classesOf(dsl, first)).as("and the first graph's classpath is as it was")
+                .isEqualTo(before);
+            assertThat(dsl.fetchCount(CODE_CLASSPATH, CODE_CLASSPATH.CLASSPATH_ID.eq(shared)))
+                .as("still named by the first graph, so kept").isOne();
+            return null;
+        });
+    }
+
+    /** The ordered classpath {@code graph} reads. */
+    private static String classpathOf(DSLContext dsl, String graph) {
+        var g = CODE_GRAPH_CLASSPATH;
+        return dsl.select(g.CLASSPATH_ID).from(g).where(g.GRAPH_NAME.eq(graph)).fetchOne(g.CLASSPATH_ID);
+    }
+
+    /** Each class name {@code graph}'s classpath declares, and the entry whose copy it sees. */
+    private static Map<String, String> classesOf(DSLContext dsl, String graph) {
+        var c = CODE_CLASSPATH_CLASS;
+        return dsl.select(c.CLASS_NAME, c.SOURCE_NAME).from(c)
+            .where(c.CLASSPATH_ID.eq(classpathOf(dsl, graph)))
+            .fetchMap(c.CLASS_NAME, c.SOURCE_NAME);
+    }
+
+    /** The entry whose copy of {@code className} {@code graph} sees. */
+    private static String sourceOf(DSLContext dsl, String graph, String className) {
+        return classesOf(dsl, graph).get(className);
     }
 
     /**

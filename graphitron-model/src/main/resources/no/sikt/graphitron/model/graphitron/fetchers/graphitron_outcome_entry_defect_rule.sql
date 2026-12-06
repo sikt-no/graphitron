@@ -75,7 +75,7 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN code_method_exception me
     ON me.source_name = cr.method_source_name AND me.class_name = cr.method_class_name
    AND me.method_name = cr.method_name AND me.descriptor = cr.method_descriptor
-  JOIN code_graph_class k ON k.graph_name = ps.graph_name AND k.class_name = me.exception_class
+  JOIN code_classpath_class k ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND k.class_name = me.exception_class
  WHERE ps.graph_name = ?1 AND (ps.kind = 'SERVICE' AND NOT (me.exception_class = 'java.lang.RuntimeException'
                   OR EXISTS (SELECT 1 FROM code_throwable_supertype st
                               WHERE st.source_name = k.source_name AND st.class_name = me.exception_class

@@ -93,5 +93,5 @@ SELECT r.graph_name,
           table_name)
   -- The class by its key: the copy the graph resolves the name to, as
   -- graphitron_occurrence_source_object decides it.
-  LEFT JOIN code_graph_class oc ON oc.graph_name = r.graph_name AND oc.class_name = r.class_name
+  LEFT JOIN code_classpath_class oc ON oc.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND oc.class_name = r.class_name
  WHERE r.graph_name = ?1

@@ -72,8 +72,8 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
        CASE WHEN s.classes = 0 THEN s.class_name ELSE s.class_name || '.' || s.method_name END AS detail, 'code-references' AS stage
   FROM (SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
                c.type_name, c.field_name, c.class_name, c.named_method AS method_name, c.directive_name,
-               (SELECT COUNT(*) FROM code_graph_class k
-                 WHERE k.graph_name = c.graph_name AND k.class_name = c.class_name) AS classes,
+               (SELECT COUNT(*) FROM code_classpath_class k
+                 WHERE k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND k.class_name = c.class_name) AS classes,
                (SELECT COUNT(*) FROM graphitron_code_reference_overload o
                  WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate
                    AND o.directive_name = c.directive_name AND o.ordinal = c.ordinal
@@ -83,7 +83,7 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
            -- A graph whose classpath was never read has told the store nothing about any class, so
            -- no name it writes is wrong yet: a store before its first build, or a capture with no
            -- classpath at all. Only a reading that read something can say a class is absent.
-           AND EXISTS (SELECT 1 FROM code_graph_class k WHERE k.graph_name = ?1)) s
+           AND EXISTS (SELECT 1 FROM code_classpath_class k WHERE k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1))) s
  WHERE s.graph_name = ?1 AND (s.classes = 0 OR s.methods = 0
     OR (s.methods > 1 AND s.directive_name IN ('service', 'externalField')))
 UNION ALL
