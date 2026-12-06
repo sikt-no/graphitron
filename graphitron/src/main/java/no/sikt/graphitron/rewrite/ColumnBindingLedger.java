@@ -43,10 +43,8 @@ import java.util.Objects;
  * {@link #requireCovers}, run on every schema build.
  *
  * <p><b>What became of the predicate.</b> Each slot also states whether its implicit predicate
- * was emitted, and on which table ({@link ImplicitPredicate}). The fold reads it to let a filter
- * node id leave the tenant agreement beside a guaranteed slot whose predicate compares the
- * filtered table's own tenant column; {@link #requireCovers} checks the mark against the emitted
- * predicates in both directions, so it cannot drift from the SQL.
+ * was emitted, and on which table ({@link ImplicitPredicate}); {@link #requireCovers} checks the
+ * mark against the emitted predicates in both directions, so it cannot drift from the SQL.
  */
 public final class ColumnBindingLedger {
 
@@ -56,8 +54,8 @@ public final class ColumnBindingLedger {
      * binds (for a {@code @reference} carrier, the tuple its binding lands on); a list because a
      * node-key carrier binds a tuple. The extraction is the one the predicate carries, so the
      * fold resolves the same read and transform whether or not the predicate was emitted.
-     * {@code predicate} states what became of the slot's implicit predicate, which the fold reads
-     * to decide whether a node id in a filter only filters (see {@link ImplicitPredicate}).
+     * {@code predicate} states what became of the slot's implicit predicate (see
+     * {@link ImplicitPredicate}).
      */
     public record ColumnBoundSlot(String slotName, List<ColumnRef> columns, CallSiteExtraction extraction,
                                   ImplicitPredicate predicate) {

@@ -2,27 +2,21 @@
 -- graphitron_occurrence_connection_part, the TENANT part of each routed connection, read off the
 -- connection's stored ROUTED rows, which the stage writes before it reads this rule. Only a root and a
 -- child of a graph with a tenant column are routed; a child of a graph that accepts vouchers inherits.
--- A routed root call whose sources name no tenant: unreachable where a deciding slot is always there; an
--- empty answer where every deciding slot read per element is its own argument's and the producer has an
--- empty answer, which it returns without a connection; refused otherwise. A deciding slot is every slot
--- but one that only filters inside the tenant another decides.
+-- A routed root call whose sources name no tenant: unreachable where a slot naming a tenant on every
+-- request is always there, one read off a node id of several node types naming one only for an id of
+-- its own member; an empty answer where every slot read per element is its own argument's and the
+-- producer has an empty answer, which it returns without a connection; refused otherwise.
 SELECT c.graph_name, c.coordinate, 'TENANT' AS part, c.outcome,
        CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
                           WHERE s.graph_name = c.graph_name AND s.producer_coordinate = c.coordinate
                             AND s.guaranteed = TRUE
-                            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot_filtering sf
-                                             WHERE sf.graph_name = s.graph_name
-                                               AND sf.producer_coordinate = s.producer_coordinate
-                                               AND sf.slot = s.slot))
+                            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_several_types st
+                                             WHERE st.graph_name = s.graph_name AND st.coordinate = s.coordinate))
               THEN 'UNREACHABLE'
             WHEN e.coordinate IS NOT NULL
                  AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
                                   WHERE s.graph_name = c.graph_name AND s.producer_coordinate = c.coordinate
-                                    AND s.per_element = TRUE AND s.own_argument = FALSE
-                                    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot_filtering sf
-                                                     WHERE sf.graph_name = s.graph_name
-                                                       AND sf.producer_coordinate = s.producer_coordinate
-                                                       AND sf.slot = s.slot))
+                                    AND s.per_element = TRUE AND s.own_argument = FALSE)
               THEN 'EMPTY'
             ELSE 'REFUSE' END AS when_empty
   FROM graphitron_occurrence_connection c

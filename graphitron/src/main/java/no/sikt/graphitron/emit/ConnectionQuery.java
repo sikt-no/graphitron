@@ -15,19 +15,19 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STE
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONNECTION_PART;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SEVERAL_TYPES;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TENANT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
+import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.multiset;
-import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
@@ -53,10 +53,11 @@ public final class ConnectionQuery {
     public enum EmptyKind { LIST, SET, RESULT }
 
     /**
-     * The node a slot's value is an id of, by its type name: the generated encoder's strict decode of
-     * it is named for that type.
+     * The node a slot's value is an id of, by its type name, the generated encoder's decode of it
+     * being named for that type; and whether the id decodes as several node types, this one among
+     * them, so that an id of another member names no tenant through this slot.
      */
-    public record Node(String typeName) {
+    public record Node(String typeName, boolean oneOfSeveral) {
         public Node {
             Objects.requireNonNull(typeName, "typeName");
         }
@@ -87,7 +88,7 @@ public final class ConnectionQuery {
         }
     }
 
-    private record RawSlot(List<String> names, Integer keyPosition, String typeName) {}
+    private record RawSlot(List<String> names, Integer keyPosition, String typeName, Boolean oneOfSeveral) {}
 
     /**
      * That the walk's tenancy agrees with the store's: the walk routes on its tenant scopes,
@@ -146,6 +147,7 @@ public final class ConnectionQuery {
         var st = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
         var k = GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
         var n = GRAPHITRON_OCCURRENCE_NODE_ID;
+        var several = GRAPHITRON_OCCURRENCE_NODE_ID_SEVERAL_TYPES;
         var e = GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
         var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
         var rt = SQL_TABLE.as("rt");
@@ -154,19 +156,17 @@ public final class ConnectionQuery {
                 .where(st.GRAPH_NAME.eq(s.GRAPH_NAME), st.COORDINATE.eq(s.COORDINATE))
                 .orderBy(st.DEPTH))
             .convertFrom(rs2 -> rs2.map(rec -> rec.value1()));
-        // The slots that decide the tenant: one that only filters inside the tenant another decides
-        // stays out of the fold, its predicate still filtering.
-        var sf = GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING;
-        // A slot past a node id reads the node whose key column it rests on.
-        var slots = multiset(select(names, s.KEY_POSITION, n.NODE_TYPE_NAME)
+        // Every slot enters the agreement. A slot past a node id reads the node whose key column it
+        // rests on, and says whether the id decodes as several node types.
+        var oneOfSeveral = exists(selectOne().from(several)
+            .where(several.GRAPH_NAME.eq(s.GRAPH_NAME), several.COORDINATE.eq(s.COORDINATE)));
+        var slots = multiset(select(names, s.KEY_POSITION, n.NODE_TYPE_NAME, oneOfSeveral)
                 .from(s)
                 .leftJoin(k).on(k.GRAPH_NAME.eq(s.GRAPH_NAME), k.PRODUCER_COORDINATE.eq(s.PRODUCER_COORDINATE),
                     k.SLOT.eq(s.SLOT))
                 .leftJoin(n).on(n.GRAPH_NAME.eq(k.GRAPH_NAME), n.COORDINATE.eq(k.COORDINATE), n.BOUND.eq(k.BOUND),
                     n.POSITION.eq(k.POSITION))
-                .where(s.GRAPH_NAME.eq(c.GRAPH_NAME), s.PRODUCER_COORDINATE.eq(c.COORDINATE),
-                    notExists(selectOne().from(sf).where(sf.GRAPH_NAME.eq(s.GRAPH_NAME),
-                        sf.PRODUCER_COORDINATE.eq(s.PRODUCER_COORDINATE), sf.SLOT.eq(s.SLOT))))
+                .where(s.GRAPH_NAME.eq(c.GRAPH_NAME), s.PRODUCER_COORDINATE.eq(c.COORDINATE))
                 .orderBy(s.SLOT))
             .convertFrom(rs2 -> rs2.map(Records.mapping(RawSlot::new)));
         return store.dsl()
@@ -184,7 +184,7 @@ public final class ConnectionQuery {
                 Optional.ofNullable(rec.value3()).map(WhenEmpty::valueOf),
                 rec.value4().stream().map(raw -> new Slot(raw.names(), Optional.ofNullable(raw.keyPosition()),
                     raw.typeName() == null || raw.keyPosition() == null ? Optional.empty()
-                        : Optional.of(new Node(raw.typeName()))))
+                        : Optional.of(new Node(raw.typeName(), Boolean.TRUE.equals(raw.oneOfSeveral())))))
                     .toList(),
                 Optional.ofNullable(rec.value5()).map(kind -> new Empty(EmptyKind.valueOf(kind),
                     Optional.ofNullable(rec.value6()), Optional.ofNullable(rec.value7())))))

@@ -4,8 +4,8 @@
 -- A root service call, routine write or root read of a graph with a tenant column that the stored
 -- connection lacks, the connection rule having decided no route reaches it, as UNROUTED_CHILD is raised
 -- for a child: by why, a slot read off a node id of several node types, which names no one tenant and
--- is refused as unrouted whatever else the field names, tenant slots that may all be left out on a call
--- that re-reads a tenant's rows or is handed a connection (one needing neither runs unscoped) or on a
+-- routes nothing alone, no other slot routing the call either, tenant slots that may all be left out
+-- on a call that re-reads a tenant's rows or is handed a connection (one needing neither runs unscoped) or on a
 -- read of a tenant's rows, a routine write onto a tenant's table, or else a field naming no tenant that
 -- needs one. A root read across a tenant's tables and global ones is refused for that first, whatever
 -- names its tenant: one statement runs on one connection, and none holds both. A node fetcher, which

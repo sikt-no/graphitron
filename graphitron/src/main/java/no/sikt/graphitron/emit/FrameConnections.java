@@ -178,7 +178,9 @@ public final class FrameConnections {
      * object, the path below it, read over every element of a list it crosses; and where it is a node
      * id, the tenant column's value out of each id, decoded strictly: an id that is not one of the
      * node's is the client error a {@code @nodeId} argument raises, never a value naming no tenant.
-     * A value that is no id at all, absent or not a string, names none.
+     * A value that is no id at all, absent or not a string, names none. An id of several node types
+     * is decoded leniently instead, each member's slot naming the tenant of an id of its own member
+     * and none for any other, the id's own decode answering one that is no member's.
      */
     private static CodeBlock slotRead(ConnectionQuery.Slot slot, Routing routing) {
         var names = slot.names();
@@ -192,9 +194,16 @@ public final class FrameConnections {
             return read;
         }
         // An expression, since the read sits inside the fold's own statement.
-        var decode = NodeIdHelperNames.decodeOrThrow(slot.node().get().typeName());
+        var node = slot.node().get();
+        int value = slot.keyPosition().orElseThrow() + 1;
+        if (node.oneOfSeveral()) {
+            return CodeBlock.of("$T.mapTenantLeaves($L, id -> $T.ofNullable(id instanceof $T s ? $T.$L(s) : null)"
+                    + ".map(key -> (Object) key.value$L()).orElse(null))",
+                routing.ownedConnections(), read, Optional.class, String.class, routing.nodeIdEncoder(),
+                NodeIdHelperNames.decode(node.typeName()), value);
+        }
         return CodeBlock.of("$T.mapTenantLeaves($L, id -> id instanceof $T s ? $T.$L(s).value$L() : null)",
-            routing.ownedConnections(), read, String.class, routing.nodeIdEncoder(), decode,
-            slot.keyPosition().orElseThrow() + 1);
+            routing.ownedConnections(), read, String.class, routing.nodeIdEncoder(),
+            NodeIdHelperNames.decodeOrThrow(node.typeName()), value);
     }
 }

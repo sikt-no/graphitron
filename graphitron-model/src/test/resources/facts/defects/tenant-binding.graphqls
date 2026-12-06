@@ -7,8 +7,9 @@
 # unscoped; @tenant beside @nodeId, beside the node id alone, whose
 # decoded film_id routes the call; @tenant read by a child @service and by a query field, beside it
 # read by a root @service, which binds it; and a node id of a union over film and film_actor, each
-# holding film_id at its own key position, which names no one tenant, as an argument and inside a
-# bean a call handed a connection takes. A root handed a connection and naming no tenant is refused
+# holding film_id at its own key position, which names no one tenant and so routes nothing alone, as
+# an argument and inside a bean a call handed a connection takes, and beside a value that routes the
+# call, which the id must then agree with. A root handed a connection and naming no tenant is refused
 # alone, the payload's films under it running on the key it hands down; and the session handle alone
 # is a connection too, so a call taking only $session and naming no tenant is refused as one handed
 # the jOOQ context is.
@@ -71,8 +72,8 @@ type Query {
   titlesMarked(ids: [Int!]! @tenant): [FilmTitles!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
       method: "filmsByIds"})
-  # filmMarked with the union's id beside it: one slot reads one node's key, and either member's id
-  # may arrive, so the call is refused whatever else names its tenant.
+  # filmMarked with the union's id beside it: id routes the call, and each member's slot names the
+  # tenant of an id of its own member, which must agree with id like any other value.
   filmMarkedBesideThing(id: Int! @tenant, thing: ID! @nodeId(typeName: "FilmThing")): Film
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
       method: "filmById", argMapping: "id: id"})
@@ -113,7 +114,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   UNROUTED_SERVICE_CALL,        Query.filmUnrouted,
   UNROUTED_SERVICE_CALL,        Query.filmTwice,
   UNROUTED_SERVICE_CALL,        Query.titlesOnConnection,
-  UNROUTED_SERVICE_CALL,        Query.filmMarkedBesideThing,
   UNROUTED_SERVICE_CALL,        Query.thingInBean,
   UNROUTED_SERVICE_CALL,        Query.sessionOnly,
   UNROUTED_SERVICE_CALL,        Mutation.rateByFilmId,
@@ -148,9 +148,9 @@ extend schema @assertContains(relation: "graphitron_occurrence_binding_tenant", 
   Query.filmMarked(id:), DIRECTIVE
   """)
 
-# The union's id is a slot per member, film_id at position 0 of film's key and 1 of film_actor's, so
-# the call beside it is refused where filmMarked alone is routed; the call needing no tenant draws no
-# defect.
+# The union's id is a slot per member, film_id at position 0 of film's key and 1 of film_actor's.
+# Alone it routes nothing: the call handed a connection is refused above, and the call needing no
+# tenant draws no defect.
 extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot",
     where: "coordinate LIKE '%(thing:)' OR coordinate LIKE '%occupant:)'", rows: """
   producer_coordinate,             kind,        coordinate,                          key_position
@@ -176,4 +176,14 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id_several_typ
   Query.filmMarkedBesideThing(thing:)
   Query.thingAssigned(occupant:)
   Query.thingInBean(in.occupant:)
+  """)
+
+# Beside the union's id, the marked id routes the call as it routes filmMarked; the union's id alone
+# routes nothing, and the call needing no tenant runs unscoped.
+extend schema @expectEquals(relation: "graphitron_occurrence_connection",
+    where: "coordinate IN ('Query.filmMarked', 'Query.filmMarkedBesideThing', 'Query.thingAssigned', 'Query.thingInBean')", rows: """
+  coordinate,                  outcome
+  Query.filmMarked,            ROUTED
+  Query.filmMarkedBesideThing, ROUTED
+  Query.thingAssigned,         UNSCOPED
   """)

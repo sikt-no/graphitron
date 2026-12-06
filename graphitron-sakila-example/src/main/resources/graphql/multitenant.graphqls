@@ -167,10 +167,9 @@ type Query {
     # tenant column. The wire value is an encoded key rather than the tenant value, so the routed
     # acquisition decodes it and reads slot 1; every id in one call must decode to one tenant.
     filmActorsByNodeId(ids: [ID!]! @nodeId(typeName: "FilmActor")): [FilmActor!]!
-    # A filter id beside a required tenant value only filters: filmId decides the tenant, and the
-    # film_id = ? predicate it compiles to keeps every other tenant's row out, so an actors id
-    # naming another tenant matches nothing rather than failing the field. A connection, so the
-    # totalCount aggregate is filtered the same way.
+    # A filter id beside a required tenant value: both name the tenant, so an actors id naming
+    # another tenant than filmId is refused before any SQL. A connection, so the totalCount
+    # aggregate runs under the same filter on the same tenant.
     filmActorsWhere(filter: FilmActorFilter!, first: Int, after: String): [FilmActor!]!
         @asConnection @defaultOrder(primaryKey: true)
     # A keyed lookup over the tenant column: each key names its row's tenant, and an empty key list
@@ -226,9 +225,17 @@ type Query {
     endorsements(note: String! @field(name: "note")): [FilmEndorsement!]!
     # Untenanted root over the global bookmarks, whose children route on each row or answer empty.
     bookmarks(note: String! @field(name: "note")): [FilmBookmark!]!
+    # An id of a union over two tenant nodes beside a marked tenant value: filmId routes the call,
+    # and the id, whichever member it is of, names its own tenant, which must be the same.
+    occupantBesideFilm(filmId: Int! @tenant, occupant: ID! @nodeId(typeName: "FilmOrActor")): String
+        @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService",
+            method: "describeTenantOccupant"})
     node(id: ID!): Node
     nodes(ids: [ID!]!): [Node]!
 }
+
+# Two tenant nodes, each holding film_id at its own key position.
+union FilmOrActor = Film | FilmActor
 
 # The decoded-key write inputs. Each identifies its rows by a node id whose key embeds the
 # tenant column, so the tenant is a slot of the decode the carrier already performs rather than

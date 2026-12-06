@@ -12082,25 +12082,6 @@ COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.coordinate IS 't
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.bound IS 'the node''s table, as graphitron_occurrence_node_id spells the bound';
 COMMENT ON COLUMN graphitron_occurrence_tenant_slot_node_id_key.position IS 'the tenant column''s position in the node''s key';
 
-CREATE TABLE graphitron_occurrence_tenant_slot_filtering (
-  graph_name          VARCHAR   NOT NULL,
-  producer_coordinate VARCHAR   NOT NULL,
-  slot                VARCHAR   NOT NULL,
-  deciding_slot       VARCHAR   NOT NULL,
-  PRIMARY KEY (graph_name, producer_coordinate, slot),
-  FOREIGN KEY (graph_name, producer_coordinate, slot)
-    REFERENCES graphitron_occurrence_tenant_slot (graph_name, producer_coordinate, slot) ON DELETE CASCADE,
-  -- The slot that decides the tenant in its place, under the same producer.
-  FOREIGN KEY (graph_name, producer_coordinate, deciding_slot)
-    REFERENCES graphitron_occurrence_tenant_slot (graph_name, producer_coordinate, slot) ON DELETE CASCADE,
-  CHECK (slot <> deciding_slot)
-);
-COMMENT ON TABLE graphitron_occurrence_tenant_slot_filtering IS 'A tenant slot that only filters: one row per node id slot under a root read that filters inside the tenant a required tenant-column value of the same read decides, and so names no tenant itself. For example Query.filmActorsWhere(filter.actors:), a list of FilmActor ids beside the required filter.filmId on film_actor: an id naming another tenant matches nothing rather than failing the read.';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_filtering.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_filtering.producer_coordinate IS 'the root read whose slot it is';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_filtering.slot IS 'the node id slot that only filters; with the producer, the key';
-COMMENT ON COLUMN graphitron_occurrence_tenant_slot_filtering.deciding_slot IS 'the required tenant-column slot whose filter compares the same table, the least where several do';
-
 -- The occurrence-tenants stage's own defects, off the pairs, the directive applications and the
 -- bindings it has just written.
 CREATE TABLE graphitron_occurrence_taken (
@@ -15110,7 +15091,6 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot_authored'),
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot_node_id_key'),
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot_column'),
-  ('occurrence-tenants', 'graphitron_occurrence_tenant_slot_filtering'),
   ('occurrence-builds', 'graphitron_entry_defect'),
   ('occurrence-builds', 'graphitron_defect'),
   ('occurrence-builds', 'graphitron_entry_defect_column'),
@@ -18279,10 +18259,6 @@ INSERT INTO meta_relation VALUES
    'A tenant slot a node id carries: one row per node id under the producer whose key holds the tenant column, at that key position.',
    'For example Mutation.rateFilmsAsRecords(input.film:), a Film id whose key is film_id, the tenant column.',
    'The supertype''s node id arm, with the reference to the key column it rests on.'),
-  ('graphitron_occurrence_tenant_slot_filtering', 'graph-occurrence-tenant-slot', 'graphitron',
-   'A tenant slot that only filters: one row per node id slot under a root read that filters inside the tenant a required tenant-column value of the same read decides, and so names no tenant itself.',
-   'For example Query.filmActorsWhere(filter.actors:), a list of FilmActor ids beside the required filter.filmId on film_actor: an id naming another tenant matches nothing rather than failing the read.',
-   'An override of the slot family rather than an answer: most slots decide the tenant, and a row here states only the ones that do not, naming the slot that decides in their place. Written after the slots, which the rule reads; the connection reads the slots that decide.'),
   ('graphitron_occurrence_read_scope', 'graph-occurrence', 'graphitron',
    'The scope of the tables a root read reads, in a graph with a tenant column: one row per root SELECT or LOOKUP, TENANT where every table it binds is a tenant''s, GLOBAL where none is, ACROSS where both are.',
    'For example Query.films over film is TENANT under the tenant column film_id, Query.languages over language GLOBAL, and Query.search over a union of Film and Language ACROSS.',

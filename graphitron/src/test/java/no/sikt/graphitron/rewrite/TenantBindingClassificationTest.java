@@ -1551,7 +1551,7 @@ class TenantBindingClassificationTest {
         assertThat(error.rejection()).isInstanceOf(Rejection.AuthorError.NoTenantBinding.class);
     }
 
-    // ===== A filter node id beside a required tenant value only filters =====
+    // ===== A filter node id beside a required tenant value votes like any other =====
 
     private static final String FILM_ACTOR_NODE = """
         type FilmActor implements Node @table(name: "film_actor")
@@ -1566,9 +1566,9 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void anOptionalIdListBesideARequiredTenantFieldStepsDown() {
-        // The anchor's film_id = ? predicate is ANDed with the id predicate, so an id naming another
-        // tenant matches no row; it no longer votes on the tenant.
+    void anOptionalIdListBesideARequiredTenantFieldKeepsVoting() {
+        // One operation names one tenant, so an id naming another than filmId is refused rather
+        // than left to match no row.
         var schema = build(FILM_ACTOR_NODE + """
             input FilmActorWhere {
                 filmId: Int! @field(name: "film_id")
@@ -1579,12 +1579,13 @@ class TenantBindingClassificationTest {
 
         assertThat(schema.tenantBindings().rejections()).isEmpty();
         var bound = argumentBound(schema, "Query", "filmActorsWhere");
-        assertThat(bound.bindings()).extracting(TenantBinding.BoundSlot::slotName).containsExactly("filmId");
+        assertThat(bound.bindings()).extracting(TenantBinding.BoundSlot::slotName)
+            .containsExactly("filmId", "actors");
         assertThat(bound.whenNoTenant()).isEqualTo(TenantBinding.WhenNoTenant.Unreachable.INSTANCE);
     }
 
     @Test
-    void aGuaranteedIdAnchorsAndTheOptionalIdListBesideItStepsDown() {
+    void aGuaranteedIdAndTheOptionalIdListBesideItBothVote() {
         var schema = build(FILM_ACTOR_NODE + """
             input FilmActorWhere {
                 id: ID! @nodeId(typeName: "FilmActor")
@@ -1594,41 +1595,7 @@ class TenantBindingClassificationTest {
             """);
 
         assertThat(schema.tenantBindings().rejections()).isEmpty();
-        assertThat(slotNames(schema, "Query", "filmActorsWhere")).containsExactly("id");
-    }
-
-    @Test
-    void anIdWhosePredicateAFieldLevelOverrideSuppressesKeepsVoting() {
-        // The authored method is opaque: nothing shows it compares the whole key, so the id may not
-        // be filtering at all and the anchor is no reason to stop checking it.
-        var schema = build(FILM_ACTOR_NODE + """
-            input FilmActorWhere {
-                filmId: Int! @field(name: "film_id")
-                actors: [ID!] @nodeId(typeName: "FilmActor")
-            }
-            type Query { filmActorsWhere(filter: FilmActorWhere!): [FilmActor!]! %s }
-            """.formatted(FIELD_OVERRIDE));
-
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-        assertThat(slotNames(schema, "Query", "filmActorsWhere")).containsExactly("filmId", "actors");
-    }
-
-    @Test
-    void anIdCarryingItsOwnConditionKeepsVoting() {
-        var schema = build("""
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID! @nodeId
-            }
-            input FilmWhere {
-                tenant: Int! @field(name: "film_id")
-                filmId: ID @nodeId(typeName: "Film")
-                    @condition(condition: {className: "%s", method: "filmIdArgCondition"})
-            }
-            type Query { filmsWhere(filter: FilmWhere!): [Film!]! }
-            """.formatted(STUB));
-
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-        assertThat(slotNames(schema, "Query", "filmsWhere")).containsExactly("tenant", "filmId");
+        assertThat(slotNames(schema, "Query", "filmActorsWhere")).containsExactly("id", "others");
     }
 
     @Test

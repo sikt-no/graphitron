@@ -211,6 +211,19 @@ public final class FilmReviewService {
     }
 
     /**
+     * The decoded record of an id of several node types, named by its table and key values, for a
+     * call whose tenant another argument names.
+     */
+    public static String describeTenantOccupant(org.jooq.UpdatableRecord<?> occupant) {
+        var key = occupant.key();
+        var values = new java.util.ArrayList<String>();
+        for (int i = 0; i < key.size(); i++) {
+            values.add(String.valueOf(key.get(i)));
+        }
+        return occupant.getTable().getName() + ":" + String.join(",", values);
+    }
+
+    /**
      * {@link #assignOccupantRecord} handed the jOOQ context too, so it runs on a connection and needs
      * a tenant to choose one.
      */

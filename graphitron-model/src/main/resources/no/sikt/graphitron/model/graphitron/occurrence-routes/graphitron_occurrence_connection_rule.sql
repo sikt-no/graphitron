@@ -15,16 +15,13 @@ SELECT v.graph_name, v.coordinate, v.outcome
                -- Global records are re-read on the key with an empty tenant part whatever the arguments
                -- name. A root no route reaches has none, and no row: a read across a tenant's tables and
                -- global ones; a call needing a tenant, reading or re-reading a tenant's records or handed
-               -- a connection, whose only tenant slots are read off a node id of several node types,
-               -- whatever else names it, or may all be left out, or that names no tenant at all; and a
-               -- routine write onto a tenant's table. A call needing none runs on the empty tenant part
-               -- beside such slots, which then route nothing.
+               -- a connection, whose tenant slots are all read off a node id of several node types, or
+               -- may all be left out, or that names no tenant at all; and a routine write onto a
+               -- tenant's table. A call needing none runs on the empty tenant part beside such slots,
+               -- which then route nothing.
                CASE WHEN r.fanned = TRUE THEN 'SCATTER'
                     WHEN r.result_scope = 'GLOBAL' THEN 'UNSCOPED'
                     WHEN r.result_scope = 'ACROSS' THEN CAST(NULL AS VARCHAR)
-                    WHEN r.several_types = TRUE AND (r.result_scope = 'TENANT' OR r.bound = TRUE)
-                      THEN CAST(NULL AS VARCHAR)
-                    WHEN r.several_types = TRUE THEN 'UNSCOPED'
                     WHEN r.guaranteed = TRUE OR r.per_element = TRUE THEN 'ROUTED'
                     WHEN r.result_scope = 'TENANT' OR r.bound = TRUE THEN CAST(NULL AS VARCHAR)
                     ELSE 'UNSCOPED' END AS outcome
@@ -49,32 +46,23 @@ SELECT v.graph_name, v.coordinate, v.outcome
                          OR EXISTS (SELECT 1 FROM graphitron_occurrence_producer_service ps
                                      WHERE ps.graph_name = p.graph_name AND ps.coordinate = p.coordinate
                                        AND ps.constructor_descriptor = '(Lorg/jooq/DSLContext;)V') AS bound,
-                       -- The slots below are the ones that decide the producer's tenant: every slot but
-                       -- one that only filters inside the tenant another decides. A slot read off a node
-                       -- id of several node types, an interface's or a union's, each member decoding the
-                       -- id with its own key: one slot reads one node's key, so none routes the call.
-                       EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
-                                 JOIN graphitron_occurrence_node_id_several_types st
-                                   ON st.graph_name = s.graph_name AND st.coordinate = s.coordinate
-                                WHERE s.graph_name = p.graph_name AND s.producer_coordinate = p.coordinate
-                                  AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot_filtering sf
-                                                   WHERE sf.graph_name = s.graph_name
-                                                     AND sf.producer_coordinate = s.producer_coordinate
-                                                     AND sf.slot = s.slot)) AS several_types,
+                       -- The slots below are the ones that route the call: every slot but one read off a
+                       -- node id of several node types, an interface's or a union's, each member
+                       -- decoding the id with its own key, so one slot names a tenant only for an id of
+                       -- its own member. Such a slot routes nothing alone; beside a slot that routes, it
+                       -- must agree with it like any other.
                        EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
                                 WHERE s.graph_name = p.graph_name AND s.producer_coordinate = p.coordinate
                                   AND s.guaranteed = TRUE
-                                  AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot_filtering sf
-                                                   WHERE sf.graph_name = s.graph_name
-                                                     AND sf.producer_coordinate = s.producer_coordinate
-                                                     AND sf.slot = s.slot)) AS guaranteed,
+                                  AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_several_types st
+                                                   WHERE st.graph_name = s.graph_name
+                                                     AND st.coordinate = s.coordinate)) AS guaranteed,
                        EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
                                 WHERE s.graph_name = p.graph_name AND s.producer_coordinate = p.coordinate
                                   AND s.per_element = TRUE
-                                  AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot_filtering sf
-                                                   WHERE sf.graph_name = s.graph_name
-                                                     AND sf.producer_coordinate = s.producer_coordinate
-                                                     AND sf.slot = s.slot)) AS per_element
+                                  AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id_several_types st
+                                                   WHERE st.graph_name = s.graph_name
+                                                     AND st.coordinate = s.coordinate)) AS per_element
                   FROM graphitron_occurrence_producer p
                   JOIN graphitron_occurrence o ON o.graph_name = p.graph_name AND o.coordinate = p.coordinate
                   JOIN store_graph_tenant_column t ON t.graph_name = p.graph_name

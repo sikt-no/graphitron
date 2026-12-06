@@ -6,9 +6,9 @@
 # or once per element of a list the call's own argument holds, is stated on the slot, a fact of its
 # occurrence.
 #
-# A root read's list of FilmActor ids beside its required filmId only filters: the required value
-# decides the tenant, and the ids filter inside it, an id naming another tenant matching nothing
-# rather than failing the read; one required id decides beside it, as a value every request holds.
+# A root read's list of FilmActor ids beside its required filmId is a slot like any other: every
+# tenant value an operation holds must name one tenant, so an id naming another tenant than filmId
+# fails the read before any SQL. The required id beside it is a slot every request holds.
 #
 # A stub node, one this subgraph does not fetch by its id, routes a call by its key all the same (Alf,
 # 2026-11-24): FilmActorCode's key holds film_id, so the decoded record names the call's tenant and
@@ -104,13 +104,6 @@ extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot_column"
   producer_coordinate,     coordinate,                       bound
   Query.films,             Query.films(filmId:),             public.film
   Query.inventoriesOfFilm, Query.inventoriesOfFilm(filmId:), public.film
-  """)
-
-# The list of ids only filters, under the required filmId on film_actor; the one required id decides
-# too, so filmActorsPinned has no row.
-extend schema @expectEquals(relation: "graphitron_occurrence_tenant_slot_filtering", rows: """
-  producer_coordinate,   slot,                                                       deciding_slot
-  Query.filmActorsWhere, Query.filmActorsWhere(filter.actors:) public.film_actor 1, Query.filmActorsWhere(filter.filmId:) public.film_actor column
   """)
 
 # Every tenant value here is required; the record's title, which names no tenant, may be left out.

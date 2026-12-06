@@ -1573,12 +1573,11 @@ class TenantDivinedRoutingExecutionTest {
             .isZero();
     }
 
-    // ===== A filter id beside a required tenant value only filters inside that tenant =====
+    // ===== A filter id beside a required tenant value is one more value that must agree =====
 
-    private static Map<String, Object> filmActorsWhere(String filter, java.util.Collection<Integer> tenants) {
-        var result = execute("{ filmActorsWhere(filter: " + filter + ", first: 10)"
+    private static ExecutionResult filmActorsWhere(String filter, java.util.Collection<Integer> tenants) {
+        return execute("{ filmActorsWhere(filter: " + filter + ", first: 10)"
             + " { totalCount edges { node { actorId } } } }", tenants);
-        return (Map<String, Object>) data(result, "filmActorsWhere");
     }
 
     private static List<Object> actorIds(Map<String, Object> connection) {
@@ -1588,36 +1587,73 @@ class TenantDivinedRoutingExecutionTest {
     }
 
     @Test
-    void filterIdsBesideTheTenantValue_aForeignIdMatchesNothing_andTheFieldAnswers() {
-        var connection = filmActorsWhere("{ filmId: 1, actors: [\"" + NodeIdEncoder.encodeFilmActor(10, 1)
-            + "\", \"" + NodeIdEncoder.encodeFilmActor(20, 2) + "\"] }", List.of(1, 2));
+    void filterIdsBesideTheTenantValue_agreeing_readTheListedRowsOfThatTenant() {
+        var connection = (Map<String, Object>) data(filmActorsWhere("{ filmId: 1, actors: [\""
+            + NodeIdEncoder.encodeFilmActor(10, 1) + "\"] }", List.of(1, 2)), "filmActorsWhere");
         assertThat(actorIds(connection)).containsExactly(10);
         assertThat(connection.get("totalCount"))
             .as("the aggregate runs under the same filter, on the same tenant")
             .isEqualTo(1);
-        assertThat(TENANT_2_OPENED.get())
-            .as("the id naming tenant 2 decides nothing, so its database is never opened")
-            .isZero();
-    }
-
-    @Test
-    void filterIdsBesideTheTenantValue_onlyForeignIds_answerAnEmptyPage() {
-        var connection = filmActorsWhere("{ filmId: 1, actors: [\""
-            + NodeIdEncoder.encodeFilmActor(20, 2) + "\"] }", List.of(1, 2));
-        assertThat(actorIds(connection)).isEmpty();
-        assertThat(connection.get("totalCount")).isEqualTo(0);
         assertThat(TENANT_2_OPENED.get()).isZero();
     }
 
     @Test
-    void filterIdsBesideTheTenantValue_aTenantValueOutsideTheSet_isStillRefused() {
-        // Only the anchor is checked against the request's set; it names a tenant outside it.
-        var result = execute("{ filmActorsWhere(filter: { filmId: 2, actors: [\""
-            + NodeIdEncoder.encodeFilmActor(10, 1) + "\"] }, first: 10) { totalCount } }", List.of(1));
+    void filterIdsBesideTheTenantValue_aForeignId_isRefusedBeforeAnyConnection() {
+        // Before, the id naming tenant 2 matched no row and the field answered tenant 1's actor.
+        var result = filmActorsWhere("{ filmId: 1, actors: [\"" + NodeIdEncoder.encodeFilmActor(10, 1)
+            + "\", \"" + NodeIdEncoder.encodeFilmActor(20, 2) + "\"] }", List.of(1, 2));
+        assertThat(result.getErrors().toString()).contains("Tenant bindings disagree");
+        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get())
+            .as("the disagreement precedes acquisition")
+            .isZero();
+    }
+
+    @Test
+    void filterIdsBesideTheTenantValue_onlyForeignIds_areRefusedBeforeAnyConnection() {
+        // Before, this answered an empty page.
+        var result = filmActorsWhere("{ filmId: 1, actors: [\""
+            + NodeIdEncoder.encodeFilmActor(20, 2) + "\"] }", List.of(1, 2));
+        assertThat(result.getErrors().toString()).contains("Tenant bindings disagree");
+        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get()).isZero();
+    }
+
+    @Test
+    void filterIdsBesideTheTenantValue_aTenantOutsideTheSet_isStillRefused() {
+        // The values agree on tenant 2, which the request may not read.
+        var result = filmActorsWhere("{ filmId: 2, actors: [\""
+            + NodeIdEncoder.encodeFilmActor(20, 2) + "\"] }", List.of(1));
         assertThat(result.getErrors())
             .singleElement()
             .satisfies(e -> assertThat(e.getMessage()).contains("'2' is not permitted for this request"));
         assertThat(TENANT_2_OPENED.get()).as("no connection to a refused tenant is taken").isZero();
+    }
+
+    // ===== An id of several node types beside a value that routes the call agrees with it =====
+
+    private static ExecutionResult occupantBesideFilm(int filmId, String occupant) {
+        return execute("{ occupantBesideFilm(filmId: " + filmId + ", occupant: \"" + occupant + "\") }");
+    }
+
+    @Test
+    void severalTypesIdBesideTheTenantValue_agreeing_routesTheCall() {
+        // Before, the union's id refused the field at build time whatever else named its tenant.
+        assertThat(data(occupantBesideFilm(1, NodeIdEncoder.encodeFilmActor(10, 1)), "occupantBesideFilm"))
+            .isEqualTo("film_actor:10,1");
+        assertThat(data(occupantBesideFilm(2, NodeIdEncoder.encodeFilm(2)), "occupantBesideFilm"))
+            .isEqualTo("film:2");
+    }
+
+    @Test
+    void severalTypesIdBesideTheTenantValue_namingAnotherTenant_isRefusedBeforeAnyConnection() {
+        assertThat(occupantBesideFilm(1, NodeIdEncoder.encodeFilmActor(20, 2)).getErrors().toString())
+            .as("an id of the member keyed by actor and film")
+            .contains("Tenant bindings disagree");
+        assertThat(occupantBesideFilm(1, NodeIdEncoder.encodeFilm(2)).getErrors().toString())
+            .as("an id of the member keyed by film")
+            .contains("Tenant bindings disagree");
+        assertThat(TENANT_1_OPENED.get() + TENANT_2_OPENED.get())
+            .as("the disagreement precedes acquisition")
+            .isZero();
     }
 
     @Test
