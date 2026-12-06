@@ -6,6 +6,7 @@ import org.jooq.DSLContext;
 import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_LINK;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_LINK_AUTHORED_IMPORT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FEDERATION_LINK_IMPORT;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -24,12 +25,20 @@ final class FederationLinks {
 
     private FederationLinks() {}
 
-    /** Whether {@code graph} opts in, and how. */
+    /**
+     * Whether {@code graph} opts in, and how, then what an authored link imports, which the imports
+     * build on.
+     */
     static void link(DSLContext dsl, String graph) {
         var t = GRAPHITRON_FEDERATION_LINK;
         RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
             List.of(t.GRAPH_NAME, t.ORIGIN, t.VERSION, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN),
             noCondition(), "graphitron", "federation-link", "graphitron_federation_link_rule", graph);
+        var a = GRAPHITRON_FEDERATION_LINK_AUTHORED_IMPORT;
+        RuleText.stage(dsl, a, a.getPrimaryKey().getFields(),
+            List.of(a.GRAPH_NAME, a.ORDINAL, a.SOURCE_NAME, a.SOURCE_LINE, a.SOURCE_COLUMN),
+            noCondition(), "graphitron", "federation-link", "graphitron_federation_link_authored_import_rule",
+            graph);
     }
 
     /** What {@code graph}'s link imports, once the applications it adds to are anchored. */

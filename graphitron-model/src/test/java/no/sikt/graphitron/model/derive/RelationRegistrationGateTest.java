@@ -298,6 +298,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_call_context_key", Arm.DERIVED);
         registrations.put("graphitron_call_context_key_type", Arm.DERIVED);
         registrations.put("graphitron_federation_link", Arm.DERIVED);
+        registrations.put("graphitron_federation_link_authored_import", Arm.DERIVED);
         registrations.put("graphitron_federation_link_import", Arm.DERIVED);
         registrations.put("graphitron_federation_definition", Arm.DERIVED);
         registrations.put("graphitron_directive", Arm.DERIVED);
@@ -425,6 +426,8 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_binding_claim", Arm.DERIVED);
         registrations.put("graphitron_binding_claim_container", Arm.DERIVED);
         registrations.put("graphitron_claim", Arm.DERIVED);
+        registrations.put("graphitron_claim_contender", Arm.DERIVED);
+        registrations.put("graphitron_condition_parent_keys_fill", Arm.DERIVED);
         registrations.put("graphitron_producer_claim", Arm.DERIVED);
         registrations.put("graphitron_result", Arm.DERIVED);
         registrations.put("graphitron_result_table", Arm.DERIVED);

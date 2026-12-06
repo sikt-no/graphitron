@@ -12,6 +12,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_PATH_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ROUTINE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_REFERENCE_FOR_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CLAIM_CONTENDER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ELEMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD_FIRST_KEY;
@@ -68,7 +69,8 @@ import static org.jooq.impl.DSL.when;
  * table, {@code graphitron_field_first_key}.
  *
  * <p>Runs after the targets are written and before the paths that follow the claims. Last, the
- * defects the claims judge, {@link EntryDefects#PATH_CLAIMS}, and the claims and steps under them.
+ * claims each element's conflict rule weighs, {@code graphitron_claim_contender}, then the defects the
+ * claims judge, {@link EntryDefects#PATH_CLAIMS}, and the claims and steps under them.
  */
 public final class PathClaims {
 
@@ -182,6 +184,9 @@ public final class PathClaims {
         keyMoves(dsl, graphName);
         firstKeys(dsl, graphName);
         tenantFanOuts(dsl, graphName);
+        var c = GRAPHITRON_CLAIM_CONTENDER;
+        RuleText.stage(dsl, c, c.getPrimaryKey().getFields(), List.of(c.GRAPH_NAME, c.COORDINATE, c.KIND),
+            noCondition(), "graphitron", "path-claims", "graphitron_claim_contender_rule", graphName);
         EntryDefects.derive(dsl, graphName, EntryDefects.PATH_CLAIMS);
         EntryDefectClaims.derive(dsl, graphName, EntryDefects.PATH_CLAIMS.stage());
     }

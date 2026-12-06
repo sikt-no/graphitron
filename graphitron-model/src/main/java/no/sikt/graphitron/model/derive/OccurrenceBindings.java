@@ -8,9 +8,11 @@ import org.jooq.Table;
 
 import java.util.List;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CONDITION_PARENT_KEYS_FILL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.name;
+import static org.jooq.impl.DSL.noCondition;
 
 /**
  * The {@code occurrence-bindings} stage: what each occurrence binds once {@link OccurrenceDepths} has
@@ -72,8 +74,12 @@ public final class OccurrenceBindings {
         ProjectionSessions.derive(dsl, graph);
         // When each nesting occurrence is absent, off the columns and the nesting fields above.
         OccurrenceAbsences.derive(dsl, graph);
-        // The $parentKeys entries refused and the key columns an unresolved projection could have
-        // meant, which the stage's defect rules raise their strings' defects from.
+        // The $parentKeys pairs filled, by the parameter and the table the batch is keyed on; then the
+        // $parentKeys entries refused and the key columns an unresolved projection could have meant,
+        // which the stage's defect rules raise their strings' defects from.
+        var pk = GRAPHITRON_CONDITION_PARENT_KEYS_FILL;
+        RuleText.stage(dsl, pk, pk.getPrimaryKey().getFields(), pk.getPrimaryKey().getFields(), noCondition(),
+            "graphitron", "occurrence-bindings", "graphitron_condition_parent_keys_fill_rule", graph);
         ArgMappingPairDefects.derive(dsl, graph, ArgMappingPairDefects.CONDITION_PARENT_KEYS,
             EntryDefects.CONDITION_PARENT_KEYS.stage());
         EntryDefectKeyColumns.derive(dsl, graph, EntryDefects.BINDINGS.stage());

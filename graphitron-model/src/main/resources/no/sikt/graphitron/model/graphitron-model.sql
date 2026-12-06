@@ -1520,6 +1520,11 @@ CREATE INDEX graphql_union_member_union_ix
   ON graphql_union_member (graph_name, union_name);
 CREATE INDEX graphql_implements_interface_interface_ix
   ON graphql_implements_interface (graph_name, interface_name);
+-- The member end of a union's arm, which a reader arriving with a type probes by: the discriminator
+-- defect rule asks which unions a type carrying @discriminator is listed in. The interface arm's
+-- primary key already leads with the implementing type.
+CREATE INDEX graphql_union_member_member_ix
+  ON graphql_union_member (graph_name, member_type_name);
 
 CREATE TABLE graphql_root_operation (
   graph_name    VARCHAR NOT NULL,
@@ -4570,6 +4575,21 @@ COMMENT ON COLUMN graphitron_claim.source_column IS 'the claim''s source column:
 COMMENT ON COLUMN graphitron_claim.element_graph_ref IS 'the graph half of the element''s key, nullable so the element''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_claim.element_coordinate_ref IS 'the coordinate half of the element''s key, equal to coordinate while the element stands';
 
+-- The claims the path-claims stage weighs against each other at an element, read twice over by its
+-- conflict rule, once for each claim of a pair.
+CREATE TABLE graphitron_claim_contender (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  kind       VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, kind),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  FOREIGN KEY (kind) REFERENCES graphitron_claim_kind (kind)
+);
+COMMENT ON TABLE graphitron_claim_contender IS 'One kind of claim that contends at a declared element when the claims standing there are weighed against each other: one row per element and kind. For example a field carrying @service and @lookupKey has a SERVICE and a LOOKUP row, and a field whose written path steps through a @routine no claim holds has a ROUTINE row beside its producer''s.';
+COMMENT ON COLUMN graphitron_claim_contender.graph_name IS 'the owning graph''s partition, anchored by store_graph';
+COMMENT ON COLUMN graphitron_claim_contender.coordinate IS 'the declared element, as graphitron_claim spells it; a field''s coordinate where the kind is a @routine its written path steps through';
+COMMENT ON COLUMN graphitron_claim_contender.kind IS 'the kind contending, a graphitron_claim_kind: the strongest claim of its family at the element, a claim another of its family outranks being no contender; or ROUTINE for a @routine the field''s written path steps through where no claim of that kind stands; completing the key';
+
 -- What a field claims it runs: the producer family of the claims, one row per claim. A field with
 -- one kind is a producer of that kind, and a field with two is the defect; a reader counts kinds,
 -- two arguments' @lookupKey being one kind claimed twice.
@@ -6494,6 +6514,28 @@ COMMENT ON COLUMN graphitron_federation_link.version IS 'the federation version 
 COMMENT ON COLUMN graphitron_federation_link.source_name IS 'the file holding the authored application; NULL on a configured link, which no document states';
 COMMENT ON COLUMN graphitron_federation_link.source_line IS 'source line of the authored application''s at sign';
 COMMENT ON COLUMN graphitron_federation_link.source_column IS 'source column of the same';
+
+CREATE TABLE graphitron_federation_link_authored_import (
+  graph_name    VARCHAR NOT NULL,
+  ordinal       INT     NOT NULL,
+  source_name   VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
+  PRIMARY KEY (graph_name, ordinal),
+  -- The link whose list it is, so a graph that stops opting in takes its imports with it.
+  FOREIGN KEY (graph_name) REFERENCES graphitron_federation_link (graph_name) ON DELETE CASCADE,
+  -- The element as written, which states the name and the alias, so an element the reading no longer
+  -- writes takes its row with it; the stage's prune removes one a reading no longer finds.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphitron_ast_link_import_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_federation_link_authored_import IS 'One import element a graph''s authored federation link writes, at its place in the list as written: one row per import element of the link. For example import: ["@key", {name: "@shareable", as: "@federatedShareable"}] on the graph''s first @link gives two rows, at 0 and 1, each naming its element''s entry.';
+COMMENT ON COLUMN graphitron_federation_link_authored_import.graph_name IS 'the federated graph, whose link is an authored one; anchored by graphitron_federation_link';
+COMMENT ON COLUMN graphitron_federation_link_authored_import.ordinal IS 'the element''s index in the link''s import list as written, from 0; with the graph, the key';
+COMMENT ON COLUMN graphitron_federation_link_authored_import.source_name IS 'the file the element was written in; with the line and the column, the link import entry stating the name it imports and the alias it binds';
+COMMENT ON COLUMN graphitron_federation_link_authored_import.source_line IS 'source line of the element';
+COMMENT ON COLUMN graphitron_federation_link_authored_import.source_column IS 'source column of the element';
 
 CREATE TABLE graphitron_federation_link_import (
   graph_name VARCHAR   NOT NULL,
@@ -10585,6 +10627,50 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_schema_ref IS 'the
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.extraction IS 'how the argument an ARGUMENT fill takes is coerced into the parameter: ENUM_VALUE_OF where the parameter takes a Java enum and the value is handed Enum.valueOf of its bound name, DIRECT otherwise. Stated once, by the rule the fill is written from: from the method parameter the call pinned (code_method_parameter.extraction), or, for a root routine, where the parameter takes one value of a class the graph read that declares enum constants. occurrence-builds'' binding extraction rule and the enum defect read it here. NULL for every other fill, and for a write''s arguments, which no Java parameter receives';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.value_class IS 'the class the argument is coerced into, beside extraction: the method parameter''s element class where it takes many, else its erased class, else its declared type for a primitive, or a routine parameter''s element class. For example a parameter declared List<Mood> has value_class Mood';
+
+-- The $parentKeys pairs the fill rule wrote a SOURCE fill for, by the parameter filled and the table
+-- the batch is keyed on, which the stage's pair defect rule judges in three arms.
+CREATE TABLE graphitron_condition_parent_keys_fill (
+  graph_name         VARCHAR NOT NULL,
+  source_name        VARCHAR NOT NULL,
+  source_line        INT     NOT NULL,
+  source_column      INT     NOT NULL,
+  position           INT     NOT NULL,
+  method_source_name VARCHAR NOT NULL,
+  method_class_name  VARCHAR NOT NULL,
+  method_name        VARCHAR NOT NULL,
+  method_descriptor  VARCHAR NOT NULL,
+  parameter_position INT     NOT NULL,
+  key_source_name    VARCHAR NOT NULL,
+  key_schema         VARCHAR NOT NULL,
+  key_table          VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column, position, method_source_name, method_class_name, method_name, method_descriptor, parameter_position, key_source_name, key_schema, key_table),
+  -- The entry it is about, so an entry the reading no longer writes takes its rows with it.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column, position)
+    REFERENCES graphitron_ast_argmapping_pair_entry (graph_name, source_name, source_line, source_column, position)
+    ON DELETE CASCADE,
+  -- The parameter filled and the table the batch is keyed on, so either going takes the row with it;
+  -- the stage's prune removes one a reading no longer states.
+  FOREIGN KEY (method_source_name, method_class_name, method_name, method_descriptor, parameter_position)
+    REFERENCES code_method_parameter (source_name, class_name, method_name, descriptor, position)
+    ON DELETE CASCADE,
+  FOREIGN KEY (key_source_name, key_schema, key_table)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_condition_parent_keys_fill IS 'One condition method parameter a $parentKeys pair under @condition binds through a batch''s keys, with the table that batch is keyed on: one row per pair, parameter and key table. For example a $parentKeys pair binding a condition''s keys parameter on a field read under Film, its batch keyed on film, gives one row naming that parameter and film; read under Film and Language, two rows.';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.graph_name IS 'the owning graph''s partition, carried from the entry';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.source_name IS 'the file the mapping string was written in; with the line, the column and the position, the pair''s entry';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.source_line IS 'source line of the mapping string';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.source_column IS 'source column of the mapping string';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.position IS 'the pair''s position in its mapping';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.method_source_name IS 'the entry declaring the condition method the occurrence''s call resolved; with the class, the name, the descriptor and the parameter position, the parameter filled';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.method_class_name IS 'the class declaring the method';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.method_name IS 'the method''s name';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.method_descriptor IS 'the method''s descriptor';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.parameter_position IS 'the position of the parameter the pair names, which the batch''s keys fill';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.key_source_name IS 'the catalog partition of the table the batch is keyed on, the load or lift of the field the condition folds into; with the schema and the table, its key';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.key_schema IS 'the SQL schema of that table';
+COMMENT ON COLUMN graphitron_condition_parent_keys_fill.key_table IS 'the table the batch is keyed on, completing the key: a field reached under parents keyed apart has a row for each table';
 
 CREATE TABLE graphitron_occurrence_binding_parameter (
   graph_name      VARCHAR   NOT NULL,
@@ -14745,6 +14831,7 @@ INSERT INTO meta_stage_write VALUES
   ('argmapping-pairs', 'graphitron_entry_defect'),
   ('argmapping-pairs', 'graphitron_defect'),
   ('federation-link', 'graphitron_federation_link'),
+  ('federation-link', 'graphitron_federation_link_authored_import'),
   ('macro-expansion', 'graphitron_argument'),
   ('macro-expansion', 'graphitron_carrier_directive'),
   ('macro-expansion', 'graphitron_configured_tag'),
@@ -14830,6 +14917,7 @@ INSERT INTO meta_stage_write VALUES
   ('path-claims', 'graphitron_defect'),
   ('path-claims', 'graphitron_entry_defect_claim'),
   ('path-claims', 'graphitron_entry_defect_path_step'),
+  ('path-claims', 'graphitron_claim_contender'),
   ('type-backings', 'graphitron_payload_type'),
   ('type-backings', 'graphitron_payload_data_field'),
   ('type-backings', 'graphitron_type_backing'),
@@ -14942,6 +15030,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-orderings', 'graphitron_occurrence_ordering_key_column'),
   ('occurrence-orderings', 'graphitron_occurrence_ordering_completion'),
   ('occurrence-bindings', 'graphitron_entry_defect'),
+  ('occurrence-bindings', 'graphitron_condition_parent_keys_fill'),
   ('occurrence-bindings', 'graphitron_defect'),
   ('occurrence-bindings', 'graphitron_argmapping_pair_defect'),
   ('occurrence-bindings', 'graphitron_occurrence_binding'),
@@ -16147,6 +16236,12 @@ INSERT INTO meta_grain VALUES
   ('claim',
    'one claim one element makes for one declared element, of one kind, in one graph',
    'graph_name, coordinate, kind, claimer', 'sdl'),
+  ('condition-parent-keys-fill',
+   'one condition method parameter one $parentKeys pair binds through a batch''s keys, and the table that batch is keyed on, in one graph',
+   'graph_name, source_name, source_line, source_column, position, method_source_name, method_class_name, method_name, method_descriptor, parameter_position, key_source_name, key_schema, key_table', 'sdl'),
+  ('claim-contender',
+   'one kind of claim contending at one declared element, in one graph',
+   'graph_name, coordinate, kind', 'sdl'),
   ('type-result',
    'one shape of result one type holds, in one graph',
    'graph_name, type_name, shape', 'sdl'),
@@ -17149,6 +17244,10 @@ INSERT INTO meta_relation VALUES
    'One way a written element''s foreign key may be ridden: one row per claim, position and key move a written element offers.',
    'For example {key: "film_actor_film_id_fkey"} on Film.actors offers the key toward its declaring table film_actor, from film; a key from a table to itself offers one direction, by whether the field reads one row or many.',
    'Which way a written key is ridden from a table depends on the key and the claim''s field alone, never on where a walk stands, so it is judged once here rather than per departure in the walk: the step rule reads its key moves from this, and a field''s first key from its declaring type''s table is counted off it, one statement of the moves for both.'),
+  ('graphitron_claim_contender', 'claim-contender', 'graphitron',
+   'One kind of claim that contends at a declared element when the claims standing there are weighed against each other: one row per element and kind.',
+   'For example a field carrying @service and @lookupKey has a SERVICE and a LOOKUP row, and a field whose written path steps through a @routine no claim holds has a ROUTINE row beside its producer''s.',
+   'The path claims'' conflict rule pairs each contender at an element with every other, reading the set twice in one block, and spelled it as a common table expression the rule files no longer hold. Each reader of graphitron_claim picks its own winner; these are this rule''s: the strongest claim of each family, and a @routine a field''s written path steps through, which is a step of the path and never a producer, weighed as the ROUTINE its application writes. Written by path-claims after the path claims it reads and before the defects that read it. A coordinate is not held to graphitron_element: like a claim, it is the element claimed for, and the stage''s prune removes a row a reading no longer states.'),
   ('graphitron_join_path_claim', 'path-claim', 'graphitron',
    'One place a path is written, by the declared element it is written on and the type it reaches: one row per field declaration writing @routine or @reference, @referenceFor application, argument and input field writing a path.',
    'For example Store.people with @referenceFor(type: "Staff") is the claim (Store.people, Staff), of kind REFERENCE_FOR.',
@@ -17213,6 +17312,10 @@ INSERT INTO meta_relation VALUES
    'An element a @condition call sees that the named rungs leave to pairing by type: one row per call and element that has an input type, that no parameter of the pinned method other than a table one is named for, and that no argMapping pair of the call lands on or inside.',
    'For example a condition method byLength(Film film, Integer minutes) on a field whose only argument is length leaves the length argument open, no parameter being named length.',
    'The elements the by-type steps of the condition parameter rule pair, which three steps read, by one, by type and by field, and which the rule spelled in a common table expression the rule files no longer hold. Not readable off the fills: a pair naming no parameter still lands and closes an element with no fill, and a parameter named for an element whose own pair takes it elsewhere closes it with none. Written by occurrence-bindings beside the open parameters, before any fill; the by-type steps'' statements prune by it, the step by one and by type owning the fills landing on an open element and the step by field those landing inside one.'),
+  ('graphitron_condition_parent_keys_fill', 'condition-parent-keys-fill', 'graphitron',
+   'One condition method parameter a $parentKeys pair under @condition binds through a batch''s keys, with the table that batch is keyed on: one row per pair, parameter and key table.',
+   'For example a $parentKeys pair binding a condition''s keys parameter on a field read under Film, its batch keyed on film, gives one row naming that parameter and film; read under Film and Language, two rows.',
+   'The occurrence-bindings pair defect rule judges these rows three ways, the parameter''s shape, the table of the records it takes, and whether one field is keyed on several tables, and spelled them as a common table expression the rule files no longer hold. The SOURCE fills of graphitron_occurrence_call_parameter state which parameters are filled, at each occurrence; this states them at the pair, beside the table the batch is keyed on, which the field''s load or lift states. Written by occurrence-bindings once the fills are, before the defects that read it, staged whole per graph. Keyed by every column, since a pair whose field is reached under parents keyed apart is one row per table.'),
   ('graphitron_occurrence_call_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'What fills one parameter of one call: one row per call and parameter position some fill reaches.',
    'For example Query.filmsByPath''s parameter ids takes Query.filmsByPath(input.ids:), and a DSLContext parameter takes the jOOQ context.',
@@ -18456,6 +18559,10 @@ INSERT INTO meta_relation VALUES
    'A graph opts in to Apollo Federation, and how: one row per federated graph.',
    'For example a schema extension applying @link with a federation url is one AUTHORED row naming that application, and a graph whose only opt-in is a <schemaInput tag> is one CONFIGURED row naming none.',
    'The one place the opt-in is stated. It came to a reader two ways, an authored link read from the decode and a link the composition synthesised for a configured tag, which the assembly recorded as a fact about the composition rather than about the corpus. Here both are a rule over what capture read: the authored link graphitron_ast_federation_link_entry decodes, the first by position where several do, and the configured one where none does and an input carries a tag.'),
+  ('graphitron_federation_link_authored_import', 'federation-link-import', 'graphitron',
+   'One import element a graph''s authored federation link writes, at its place in the list as written: one row per import element of the link.',
+   'For example import: ["@key", {name: "@shareable", as: "@federatedShareable"}] on the graph''s first @link gives two rows, at 0 and 1, each naming its element''s entry.',
+   'The imports rule reads the authored list four times: as the rows it writes first, for the place after the last of them, and twice for the names graphitron need not add because the author imports them already. It spelled the list as a common table expression the rule files no longer hold. Which elements are the authored link''s list is the stored fact; the name and the alias stay on the element''s entry, which each reader joins. Written by federation-link right after the link it hangs on, the earliest stage holding that link. Keyed as graphitron_federation_link_import is, its authored rows being one per row here.'),
   ('graphitron_federation_link_import', 'federation-link-import', 'graphitron',
    'One name a graph''s federation link imports, in the order it is written: one row per import.',
    'For example import: ["@key", {name: "@shareable", as: "@federatedShareable"}] gives two rows, and a third importing @tag where a tag is configured.',

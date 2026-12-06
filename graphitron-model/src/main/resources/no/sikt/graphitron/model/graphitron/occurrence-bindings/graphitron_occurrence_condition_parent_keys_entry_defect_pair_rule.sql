@@ -1,30 +1,7 @@
 -- The $parentKeys entries the occurrence-bindings stage refuses, one row per entry and code, which
 -- ArgMappingPairDefects writes before graphitron_occurrence_condition_parent_keys_entry_defect_rule
--- raises each string's defect from them.
-WITH
--- The SOURCE fills a $parentKeys pair under @condition wrote, one per occurrence the pair is written
--- for, with what the parameter is declared as and the table the batch is keyed on.
-filled (graph_name, source_name, source_line, source_column, position, erased_class, element_class,
-        method_source_name, method_class_name, method_name, method_descriptor, parameter_position,
-        key_source_name, key_schema, key_table) AS (
-  SELECT DISTINCT pr.graph_name, pr.source_name, pr.source_line, pr.source_column, pr.position, mp.erased_class,
-         mp.element_class, cm.method_source_name, cm.method_class_name, cm.method_name, cm.method_descriptor,
-         cp.position, l.key_source_name, l.key_schema, l.key_table
-    FROM graphitron_argmapping_pair pr
-    JOIN graphitron_occurrence o ON o.graph_name = pr.graph_name AND o.element_coordinate = pr.coordinate
-    JOIN graphitron_occurrence_call_parameter cp
-      ON cp.graph_name = o.graph_name AND cp.coordinate = o.coordinate AND cp.call_kind = 'CONDITION'
-     AND cp.fill = 'SOURCE' AND cp.parameter_name = pr.target_name
-    JOIN graphitron_occurrence_call_method cm
-      ON cm.graph_name = cp.graph_name AND cm.coordinate = cp.coordinate AND cm.call = cp.call
-    JOIN code_method_parameter mp
-      ON mp.source_name = cm.method_source_name AND mp.class_name = cm.method_class_name
-     AND mp.method_name = cm.method_name AND mp.descriptor = cm.method_descriptor AND mp.position = cp.position
-    JOIN graphitron_occurrence_producer_lift l
-      ON l.graph_name = o.graph_name AND l.coordinate = o.field_coordinate
-   WHERE pr.graph_name = ?1 AND pr.directive_name = 'condition' AND pr.owner = 'condition'
-     AND pr.target_kind = 'NAME' AND pr.bound_to = '$parentKeys'
-)
+-- raises each string's defect from them. Where the fill rule wrote a SOURCE fill, the pair is judged
+-- off graphitron_condition_parent_keys_fill, which the stage stores first.
 -- One row per entry and code, the detail the least of the code's at the entry.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, d.code,
        CAST(?2 AS VARCHAR) AS stage, MIN(d.detail) AS detail
@@ -81,10 +58,15 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
   -- is neither a jOOQ table record nor a RowN or RecordN of the key columns. The rule a child
   -- @service's keys are judged by. The detail is the element, the container where there is none.
   SELECT f.graph_name, f.source_name, f.source_line, f.source_column, f.position, 'SERVICE_SOURCES_NOT_KEYS',
-         COALESCE(f.element_class, f.erased_class)
-    FROM filled f
-   WHERE NOT (f.erased_class IN ('java.util.Set', 'java.util.List') AND f.element_class IS NOT NULL
-              AND (REGEXP_LIKE(f.element_class, '^org\.jooq\.(Record|Row)[0-9]+$')
+         COALESCE(mp.element_class, mp.erased_class)
+    FROM graphitron_condition_parent_keys_fill f
+    JOIN code_method_parameter mp
+      ON mp.source_name = f.method_source_name AND mp.class_name = f.method_class_name
+     AND mp.method_name = f.method_name AND mp.descriptor = f.method_descriptor
+     AND mp.position = f.parameter_position
+   WHERE f.graph_name = ?1
+     AND NOT (mp.erased_class IN ('java.util.Set', 'java.util.List') AND mp.element_class IS NOT NULL
+              AND (REGEXP_LIKE(mp.element_class, '^org\.jooq\.(Record|Row)[0-9]+$')
                    OR EXISTS (SELECT 1 FROM graphitron_call_parameter_table kt
                                WHERE kt.graph_name = f.graph_name AND kt.source_name = f.method_source_name
                                  AND kt.class_name = f.method_class_name AND kt.method_name = f.method_name
@@ -94,13 +76,17 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
   -- The parents taken as records of another table than the one the batch is keyed on. The detail
   -- is the record class.
   SELECT f.graph_name, f.source_name, f.source_line, f.source_column, f.position,
-         'SERVICE_SOURCES_OTHER_TABLE', f.element_class
-    FROM filled f
+         'SERVICE_SOURCES_OTHER_TABLE', mp.element_class
+    FROM graphitron_condition_parent_keys_fill f
+    JOIN code_method_parameter mp
+      ON mp.source_name = f.method_source_name AND mp.class_name = f.method_class_name
+     AND mp.method_name = f.method_name AND mp.descriptor = f.method_descriptor
+     AND mp.position = f.parameter_position
     JOIN graphitron_call_parameter_table kt
       ON kt.graph_name = f.graph_name AND kt.source_name = f.method_source_name
      AND kt.class_name = f.method_class_name AND kt.method_name = f.method_name
      AND kt.descriptor = f.method_descriptor AND kt.position = f.parameter_position AND kt.fit = 'RECORD'
-   WHERE f.erased_class IN ('java.util.Set', 'java.util.List')
+   WHERE f.graph_name = ?1 AND mp.erased_class IN ('java.util.Set', 'java.util.List')
      AND NOT (kt.table_source_name = f.key_source_name AND kt.table_schema = f.key_schema
               AND kt.table_name = f.key_table)
   UNION ALL
@@ -109,7 +95,8 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
   -- typed by the key, so no one method serves both. The detail is the first of the tables.
   SELECT f.graph_name, f.source_name, f.source_line, f.source_column, f.position,
          'CONDITION_PARENT_KEYS_SEVERAL_KEYS_UNSUPPORTED', MIN(f.key_table)
-    FROM filled f
+    FROM graphitron_condition_parent_keys_fill f
+   WHERE f.graph_name = ?1
    GROUP BY f.graph_name, f.source_name, f.source_line, f.source_column, f.position
   HAVING COUNT(DISTINCT f.key_source_name || '.' || f.key_schema || '.' || f.key_table) > 1
   )
