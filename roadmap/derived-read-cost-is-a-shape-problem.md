@@ -1534,19 +1534,6 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
   `touched_at`; every reader of its mark reads it whole in the same change. The measurements live in
   R1131's step for it. Relations move a group at a time; `graphitron_directive_argument`, a cheap
   leaf, moved first and proved the mechanism:
-  * **Rule files hold no CTE** `open`. Alf's ruling of 2026-12-02 in fact-model.adoc: a CTE is a
-    query-time tool. A census of 315 rule files found 81 using `WITH`, 205 CTEs: 85 read by another
-    CTE, 162 taking a parameter, 8 never read, 4 recursive, and 32 bodies repeated in other files. In
-    order, each step priced before and after:
-    * **Repeated derivations are stored** `open`, one group a commit: the session handle member, the
-      value slot's arriving class, the claimed walk per depth, the connection verdict, the build
-      defect slots, the voucher marker, the root-field head, the entry call; about 28 files. Two sets left by the inlining join them: the entity
-      key's `accept_shape`, read four times, and the producer facet's `reached` and `kept`.
-    * **The recursive closures are stepped** `open`: the assert-type tree, the entity keys' accept
-      reach and the condition parameter's reachable inputs.
-    * **The last multi-CTE defect rules split** `open`, the outbox and condition-parameter ones.
-    * **The gate** `open`. `ViewComplexityTest` counts a CTE's joins and unions toward the bounds
-      from the first step, and a scan refusing `WITH` in a rule file replaces it at zero.
   * **What the staging pass found** `open`. Each relation is checked as it converts: does it
     rederive held facts, does it keep the modeling discipline, does it hide a subtype hierarchy, and
     do its comments and `meta_relation` row agree with it (Alf, 2026-12-02). A finding is fixed in
