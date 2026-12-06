@@ -1,8 +1,10 @@
 package no.sikt.graphitron.model.capture.code;
 
 import no.sikt.graphitron.model.rules.RuleText;
+import no.sikt.graphitron.model.tables.records.CodeGraphClassRecord;
 import org.jooq.DSLContext;
 import org.jooq.Field;
+import org.jooq.MergeMatchedThenStep;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -27,6 +29,8 @@ import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.select;
+import static org.jooq.impl.DSL.selectDistinct;
+import static org.jooq.impl.DSL.unnest;
 import static org.jooq.impl.DSL.val;
 import static org.jooq.impl.DSL.when;
 
@@ -199,10 +203,9 @@ public final class GraphClasses {
             guard("is_jooq_record", rounds);
             var reached = naming(dsl, graph, entries, frontier, c.IS_JOOQ_RECORD.isFalse());
             if (!reached.isEmpty()) {
-                dsl.update(c)
+                named(dsl, graph, reached, noCondition())
+                    .thenUpdate()
                     .set(c.IS_JOOQ_RECORD, inline(true))
-                    .where(c.GRAPH_NAME.eq(graph))
-                    .and(c.CLASS_NAME.eq(any(val(reached.toArray(String[]::new)))))
                     .execute();
             }
             frontier = reached;
@@ -256,14 +259,33 @@ public final class GraphClasses {
         }
         var c = STAGED;
         Field<String> least = clean ? leastExit() : leastDeclared();
-        return dsl.update(c)
+        return named(dsl, graph, classes,
+                c.SOURCE_NAME.eq(any(val(sources.toArray(String[]::new)))).and(lowerable(least, unsettled)))
+            .thenUpdate()
             .set(c.IS_JOOQ_RECORD, (Boolean) null)
             .set(c.UNREAD_SUPERTYPE_NAME, least)
-            .where(c.GRAPH_NAME.eq(graph))
-            .and(c.CLASS_NAME.eq(any(val(classes.toArray(String[]::new)))))
-            .and(c.SOURCE_NAME.eq(any(val(sources.toArray(String[]::new)))))
-            .and(lowerable(least, unsettled))
             .execute();
+    }
+
+    /**
+     * The graph's staged classes among {@code classes} that meet {@code condition}, as the target of
+     * an update. Driven from the names, so each is one lookup on the stage's key: the key leads with
+     * the graph, so a list of names compared against the class name in an update's filter is checked
+     * row by row over every class the graph holds, a scan each round pays whatever its frontier. The
+     * names are distinct, so no staged row is matched twice.
+     */
+    private static MergeMatchedThenStep<CodeGraphClassRecord> named(DSLContext dsl, String graph,
+                                                                     List<String> classes,
+                                                                     org.jooq.Condition condition) {
+        var c = STAGED;
+        Field<String> name = field(org.jooq.impl.DSL.name("u", "n"), String.class);
+        var names = selectDistinct(name)
+            .from(unnest(val(classes.toArray(String[]::new))).as("u", "n"))
+            .asTable("s", "n");
+        return dsl.mergeInto(c)
+            .using(names)
+            .on(c.GRAPH_NAME.eq(graph)).and(c.CLASS_NAME.eq(names.field("n", String.class)))
+            .whenMatchedAnd(condition);
     }
 
     /** Not a record, and {@code least} names an unread name below the one the class holds. */
