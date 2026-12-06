@@ -679,10 +679,20 @@ static method needs no holder.
       for one thing: a condition applied to a node id's table or taking a decoded key does not
       emit (`AUTHORED_NODE_ID`). An argument's fill names the occurrence it takes, a condition's as
       a service's, so no binding at the argument is owed.
-  * **A `@condition` and a service pair a parameter with an argument by one rule** `open`, off the
-    critical path. The condition keeps its own by-type pairing through the flip; the differences
-    from the service's, listed under "A `@condition`'s fills", are closed then, one rule for every
-    call, each difference a test first.
+  * **A `@condition` and a service pair a parameter with an argument by one rule** `open`. The two
+    by-type rules drifted apart by the uses they were first written for, not by what a service or a
+    condition is: one rule pairs a still-open parameter with a still-open argument by the class the
+    value arrives as at that place, read off `graphitron_occurrence_value_place`, so a service's input
+    object built into a record and a condition's `Map` or bean are two arriving classes, not two
+    rules. Either kind unfolds an input object one level, binding a parameter to the one field inside
+    it with the parameter's name and type, only where exactly one unbound argument can be unfolded:
+    an input object no earlier step bound, and none graphitron consumes itself (a connection's
+    `first`, `after`, `last` and `before`, the `@orderBy` argument); whether a `@lookupKey` argument
+    or one taken over by its own `@condition` counts is settled by the census. A census of the
+    fields whose fills change, on FS and the fixtures, comes first; then both reference pages change
+    together, each difference a test. For example `Query.filmsByField(filter: FilmPrefixInput)`
+    binds `filmTitlePrefixCondition`'s `String titlePrefix` to `filter.titlePrefix` today, where the
+    service's rule would pair it with `filter` itself.
   * **An input field's `@condition` takes an input object's fields through `argMapping`** `open`,
     G's. An input object reaches a call typed, never as the untyped map graphql-java delivers
     (Alf, 2026-11-13): `argMapping: "fra: vektingstallIntervall.fraVerdi, til:
