@@ -6884,6 +6884,25 @@ ALTER TABLE graphitron_code_reference ADD FOREIGN KEY
   (method_source_name, method_class_name, method_name, method_descriptor)
   REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE SET NULL;
 
+CREATE TABLE graphitron_code_reference_method (
+  graph_name  VARCHAR NOT NULL,
+  source_name VARCHAR NOT NULL,
+  class_name  VARCHAR NOT NULL,
+  method_name VARCHAR NOT NULL,
+  descriptor  VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, source_name, class_name, method_name, descriptor),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
+  -- A method leaving the classpath takes its row with it; the next reading states what is left.
+  FOREIGN KEY (source_name, class_name, method_name, descriptor)
+    REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_code_reference_method IS 'A method a code reference in the graph names: one row per graph and method, each overload of a class and method name a reference writes and the method a reference resolved to. For example a @condition naming a class and a method with two overloads gives a row for each overload, and an @externalField naming no method gives a row for the method of the field''s name it resolved to.';
+COMMENT ON COLUMN graphitron_code_reference_method.graph_name IS 'the graph whose code references name the method';
+COMMENT ON COLUMN graphitron_code_reference_method.source_name IS 'the method''s classpath entry, the one the graph resolves the class name to; with the class, the name and the descriptor, a code_method key';
+COMMENT ON COLUMN graphitron_code_reference_method.class_name IS 'the class declaring the method';
+COMMENT ON COLUMN graphitron_code_reference_method.method_name IS 'the method''s name';
+COMMENT ON COLUMN graphitron_code_reference_method.descriptor IS 'the method''s descriptor, which tells overloads apart; completing the key';
+
 CREATE TABLE graphitron_call_parameter_table (
   graph_name        VARCHAR   NOT NULL,
   source_name       VARCHAR   NOT NULL,
@@ -9366,6 +9385,30 @@ COMMENT ON COLUMN graphitron_field_tenant_fan_out.parent_column IS 'the column o
 -- What each kind of producer runs, resolved: a subtype per kind keyed to the producer with its kind
 -- pinned. A row only where the reference resolved to one thing; where it did not, the
 -- code-reference and table defects already say why.
+CREATE TABLE graphitron_producer_mutation (
+  graph_name    VARCHAR NOT NULL,
+  type_name     VARCHAR NOT NULL,
+  field_name    VARCHAR NOT NULL,
+  source_name   VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
+  PRIMARY KEY (graph_name, type_name, field_name, source_name, source_line, source_column),
+  -- The write producer; its kind is the producer's, read through this key rather than restated.
+  FOREIGN KEY (graph_name, type_name, field_name)
+    REFERENCES graphitron_producer (graph_name, type_name, field_name) ON DELETE CASCADE,
+  -- What the application says, decoded at its own position.
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphitron_ast_mutation_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_producer_mutation IS 'A @mutation application on the field of a write producer: one row per write producer and @mutation application written on its field. For example Mutation.dropFilms @mutation(typeName: DELETE, multiRow: true, table: "film") gives one row, at the position the @mutation was written.';
+COMMENT ON COLUMN graphitron_producer_mutation.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_producer_mutation.type_name IS 'the type declaring the field';
+COMMENT ON COLUMN graphitron_producer_mutation.field_name IS 'the field; with the type, a graphitron_producer key, whose kind is INSERT, UPDATE or DELETE';
+COMMENT ON COLUMN graphitron_producer_mutation.source_name IS 'the file the @mutation was written in; with the line and the column, its graphitron_ast_mutation_entry, and with the field, the key';
+COMMENT ON COLUMN graphitron_producer_mutation.source_line IS 'the @mutation''s source line';
+COMMENT ON COLUMN graphitron_producer_mutation.source_column IS 'the @mutation''s source column';
+
 CREATE TABLE graphitron_producer_write (
   graph_name        VARCHAR   NOT NULL,
   type_name         VARCHAR   NOT NULL,
@@ -12006,6 +12049,36 @@ COMMENT ON COLUMN graphitron_occurrence_producer_connection.connection_type_name
 COMMENT ON COLUMN graphitron_occurrence_producer_connection.counts IS 'whether the occurrence fills a count: an occurrence under it is of a field whose fetcher is a COUNT producer, counting the occurrence''s own statement';
 COMMENT ON COLUMN graphitron_occurrence_producer_connection.faceted IS 'whether the occurrence fills facets: an occurrence under it is of a field whose fetcher is a FACETS producer, bucketing the occurrence''s own statement by the facets graphitron_occurrence_producer_facet lists for it';
 
+CREATE TABLE graphitron_occurrence_producer_facet_filter (
+  graph_name           VARCHAR   NOT NULL,
+  coordinate           VARCHAR   NOT NULL,
+  filter_coordinate    VARCHAR   NOT NULL,
+  filter_argument_name VARCHAR   NOT NULL,
+  argument_ordinal     INT       NOT NULL,
+  facet_type_name      VARCHAR   NOT NULL,
+  facet_name           VARCHAR   NOT NULL,
+  facet_ordinal        INT       NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, filter_coordinate),
+  -- The faceted producer whose argument carries the input field.
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence_producer_connection (graph_name, coordinate) ON DELETE CASCADE,
+  -- The input field occurrence the facet's filter value arrives through.
+  FOREIGN KEY (graph_name, filter_coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  -- The @asFacet application the input field is.
+  FOREIGN KEY (graph_name, facet_type_name, facet_name)
+    REFERENCES graphitron_facet_binding (graph_name, type_name, field_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_producer_facet_filter IS 'One input field occurrence under an argument of a faceted connection-producing occurrence whose field is an @asFacet field: one row per such producing occurrence and input field occurrence. For example a faceted Query.films(filter: FilmFilter) reaches the @asFacet field FilmFilter.rating through Query.films(filter.rating:), which gives one row.';
+COMMENT ON COLUMN graphitron_occurrence_producer_facet_filter.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_producer_facet_filter.coordinate IS 'the producing occurrence, a faceted row of graphitron_occurrence_producer_connection';
+COMMENT ON COLUMN graphitron_occurrence_producer_facet_filter.filter_coordinate IS 'the input field occurrence under one of the producing occurrence''s arguments, such as Query.films(filter.rating:); with the producing occurrence, the key';
+COMMENT ON COLUMN graphitron_occurrence_producer_facet_filter.filter_argument_name IS 'the name of the argument the input field sits under, as the argument occurrence states it';
+COMMENT ON COLUMN graphitron_occurrence_producer_facet_filter.argument_ordinal IS 'that argument''s place among its field''s arguments, carried from graphitron_argument so a reader orders the facets an occurrence reaches without joining back through the argument';
+COMMENT ON COLUMN graphitron_occurrence_producer_facet_filter.facet_type_name IS 'the input object type declaring the @asFacet field; with the facet''s name, the key of graphitron_facet_binding';
+COMMENT ON COLUMN graphitron_occurrence_producer_facet_filter.facet_name IS 'the @asFacet field''s name, the facet''s; two input fields of one producing occurrence may reach the same name, and a reader keeps the first';
+COMMENT ON COLUMN graphitron_occurrence_producer_facet_filter.facet_ordinal IS 'the @asFacet field''s place among its type''s fields, carried from graphitron_facet_binding: with the argument''s place, the order a reader keeps and places the facets in';
+
 CREATE TABLE graphitron_occurrence_producer_facet (
   graph_name           VARCHAR   NOT NULL,
   coordinate           VARCHAR   NOT NULL,
@@ -14638,6 +14711,7 @@ INSERT INTO meta_stage_write VALUES
   ('anchor', 'graphitron_session_handle_member'),
   ('anchor', 'graphitron_root_routine_head'),
   ('code-references', 'graphitron_code_reference'),
+  ('code-references', 'graphitron_code_reference_method'),
   ('code-references', 'graphitron_error_handler_source'),
   ('code-references', 'graphitron_entry_defect'),
   ('code-references', 'graphitron_defect'),
@@ -14766,6 +14840,7 @@ INSERT INTO meta_stage_write VALUES
   ('fetchers', 'graphitron_producer_outcome'),
   ('fetchers', 'graphitron_producer_routine'),
   ('fetchers', 'graphitron_producer_service'),
+  ('fetchers', 'graphitron_producer_mutation'),
   ('fetchers', 'graphitron_producer_write'),
   ('fetchers', 'graphitron_reader'),
   ('fetchers', 'graphitron_result'),
@@ -14933,6 +15008,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_entry_defect_key_column'),
   ('occurrence-depths', 'graphitron_occurrence_producer_lift_candidate'),
   ('occurrence-producers', 'graphitron_occurrence_producer_connection'),
+  ('occurrence-producers', 'graphitron_occurrence_producer_facet_filter'),
   ('occurrence-producers', 'graphitron_occurrence_producer_facet'),
   ('occurrence-producers', 'graphitron_occurrence_producer_result'),
   ('occurrence-producers', 'graphitron_occurrence_producer_empty'),
@@ -15888,6 +15964,9 @@ INSERT INTO meta_grain VALUES
   ('graph-field',
    'one field one type declares, in one graph',
    'graph_name, type_name, field_name', 'sdl'),
+  ('producer-mutation',
+   'one directive application written on one field one type declares, in one graph',
+   'graph_name, type_name, field_name, source_name, source_line, source_column', 'sdl'),
   ('graph-occurrence',
    'one use of one declared field, argument or input field reached along a chain, in one graph',
    'graph_name, coordinate', 'sdl'),
@@ -16020,6 +16099,9 @@ INSERT INTO meta_grain VALUES
   ('graph-occurrence-facet',
    'one facet one connection-producing occurrence surfaces, in one graph',
    'graph_name, coordinate, facet_name', 'sdl'),
+  ('graph-occurrence-facet-filter',
+   'one input field occurrence under an argument of one faceted connection-producing occurrence, in one graph',
+   'graph_name, coordinate, filter_coordinate', 'sdl'),
   ('graph-occurrence-connection-part',
    'one part of the key one producer''s connection is keyed by, in one graph',
    'graph_name, coordinate, part', 'sdl'),
@@ -16376,6 +16458,9 @@ INSERT INTO meta_grain VALUES
   ('class-method',
    'one method of one class, overloads told apart by descriptor',
    'source_name, class_name, method_name, descriptor', 'classpath'),
+  ('graph-method',
+   'one method of one class one graph names, overloads told apart by descriptor',
+   'graph_name, source_name, class_name, method_name, descriptor', 'classpath'),
   ('construction-argument',
    'one argument of one call that fills a member when a value of one class is made',
    'source_name, class_name, method_name, descriptor, position', 'classpath'),
@@ -17076,6 +17161,10 @@ INSERT INTO meta_relation VALUES
    'A producer whose result is a connection, the connection type it builds and whether it fills that type''s count and facets, each produced from this occurrence''s own facts: one row per connection-producing occurrence.',
    'For example Query.films returning FilmsConnection, which declares totalCount, counts and carries no facets, and a nested type''s connection field has a row per place it is reached.',
    'A connection type''s shape, its class and the positions it fills, is a fact of the type; what fills a connection''s totalCount and facets is a fact of the producing occurrence, since two fields returning one connection type can take different arguments and so run different count and facet queries (Alf, 2026-11-18). So it is stated here, at the finest grain it holds at, and a reader wanting the declared field''s answer collapses the occurrences itself. Read off the occurrences under it whose fields count or bucket facets, rather than off the type''s positions, so the occurrence states what it fills. The CONNECTION subtype of the result, held to that shape by a key with the shape; written by occurrence-producers after the results; a result whose shape changed is deleted and stated again, taking its connection row with it.'),
+  ('graphitron_occurrence_producer_facet_filter', 'graph-occurrence-facet-filter', 'graphitron',
+   'One input field occurrence under an argument of a faceted connection-producing occurrence whose field is an @asFacet field: one row per such producing occurrence and input field occurrence.',
+   'For example a faceted Query.films(filter: FilmFilter) reaches the @asFacet field FilmFilter.rating through Query.films(filter.rating:), which gives one row.',
+   'The facets an occurrence surfaces are the @asFacet fields its own arguments reach, and the facet rule asks that reach three times: for each facet, whether an earlier reach takes its name, and how many names earlier reaches take, which is its place. Spelled inline each would join the producer, its argument and input field occurrences, the argument, the field and the binding again. Every reach and not only the kept ones, since which reach keeps a name is the facet rule''s winner. The argument''s and the facet field''s places are carried so that winner and that count read one relation. Written by occurrence-producers after the connections and before the facets, staged whole per graph.'),
   ('graphitron_occurrence_producer_facet', 'graph-occurrence-facet', 'graphitron',
    'One facet a faceted connection-producing occurrence surfaces from its own filter arguments: one row per such occurrence and facet name.',
    'For example Query.films(filter: FilmFilter) surfaces rating at position 1 through Query.films(filter.rating:), and a second field returning the same connection type with a filter of its own states its own rows.',
@@ -18539,6 +18628,10 @@ INSERT INTO meta_relation VALUES
    'The producer a field has wherever anything reaches it, and what kind of thing it runs: one row per field.',
    'For example Query.films with nothing written is a SELECT, and Query.rated in a schema whose query root is another type is a SERVICE candidate that nothing reaches, so it has no producer.',
    'The producer a field has whether or not the schema reaches its type. Stored so the producers are staged from a table, and the candidate rule is evaluated once per reading rather than once per read.'),
+  ('graphitron_producer_mutation', 'producer-mutation', 'graphitron',
+   'A @mutation application on the field of a write producer: one row per write producer and @mutation application written on its field.',
+   'For example Mutation.dropFilms @mutation(typeName: DELETE, multiRow: true, table: "film") gives one row, at the position the @mutation was written.',
+   'The write producer rule asks it twice: for the write it states, and for the table the application names, one of the ways a write is read on a table. Spelled inline each would join the producer, its field, the field''s @mutation application and that application''s decode again. The producer''s kind is read through the key rather than carried. Every application on the field and not only the first, as the rule read them. Written by fetchers after the producers and before graphitron_producer_write, staged whole per graph.'),
   ('graphitron_producer_write', 'graph-field', 'graphitron',
    'What a write producer writes: its @mutation application, the table it mutates and, for an identifying write, how many rows one input may match; one row per write whose table resolved.',
    'For example Mutation.dropFilms @mutation(typeName: DELETE, multiRow: true, table: "film") deletes from public.film, matching MANY.',
@@ -18743,6 +18836,10 @@ INSERT INTO meta_relation VALUES
    'One public method of a class the reactor built, which is the population every directive naming Java draws its candidates from.',
    'For example filmsByRating(DSLContext, String) on a consumer''s FilmService.',
    'The shared half of the family, and the correction that makes the arms mean one thing each. Whether a method may be named at @service and whether it may be named at @condition are two questions and two relations; what it returns, what it takes and what it throws are properties of the declaration and do not vary by the coordinate somebody reached it through, so holding them per arm held one fact twice and let two copies disagree. The population is the reactor''s public methods, which is what keeps this from being the census it would otherwise resemble: a census answers for the whole classpath and has to, because it does not know who is asking; this answers for the code a build compiles, because nothing else may be named.'),
+  ('graphitron_code_reference_method', 'graph-method', 'graphitron',
+   'A method a code reference in the graph names: one row per graph and method, each overload of a class and method name a reference writes and the method a reference resolved to.',
+   'For example a @condition naming a class and a method with two overloads gives a row for each overload, and an @externalField naming no method gives a row for the method of the field''s name it resolved to.',
+   'The methods whose parameters graphitron_call_parameter_table pairs with the graph''s tables, which its rule asks once for each way a parameter fits a table. Every overload of a written class and method name, since a @condition picks among overloads by the table it is applied to, and the method a reference resolved to, since an @externalField whose method is the field''s name writes no method to look overloads up by. Written by code-references once the references resolve, staged whole per graph.'),
   ('graphitron_call_parameter_table', 'call-parameter-table', 'graphitron',
    'A catalog table, or its records, a parameter of a method a call in the graph names can be handed: one row per graph, parameter position, table and how it fits.',
    'For example position 0 of FilmExtensions#isEnglish(Film), named by a @condition, fits public.film by its class, position 0 of FilmExtensions#titleByName(Table<?>) fits every table of the graph''s catalogs as a jOOQ type, and a service''s List<FilmRecord> fits public.film as its records, many.',

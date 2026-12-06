@@ -306,6 +306,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_entry_defect_site", Arm.DERIVED);
         registrations.put("graphitron_entry_defect_hint", Arm.DERIVED);
         registrations.put("graphitron_code_reference", Arm.DERIVED);
+        registrations.put("graphitron_code_reference_method", Arm.DERIVED);
         // The paths keyed per need, derived from the entries and the catalog; what pins them is the
         // schema's own keys and checks.
         registrations.put("graphitron_join_path_claim", Arm.DERIVED);
@@ -431,6 +432,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_result_class", Arm.DERIVED);
         registrations.put("graphitron_type_schema_reach", Arm.DERIVED);
         registrations.put("graphitron_reader", Arm.DERIVED);
+        registrations.put("graphitron_producer_mutation", Arm.DERIVED);
         registrations.put("graphitron_producer_write", Arm.DERIVED);
         registrations.put("graphitron_outbox_named_table", Arm.DERIVED);
         registrations.put("graphitron_outbox_target", Arm.DERIVED);
@@ -535,6 +537,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_producer_result", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_connection", Arm.DERIVED);
         registrations.put("graphitron_occurrence_producer_facet", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_producer_facet_filter", Arm.DERIVED);
         registrations.put("graphitron_errors_field", Arm.DERIVED);
         registrations.put("graphitron_producer_outcome", Arm.DERIVED);
         registrations.put("graphitron_occurrence", Arm.DERIVED);

@@ -11,6 +11,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERRORS_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_CANDIDATE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_MUTATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_OUTCOME;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER_SERVICE;
@@ -65,7 +66,9 @@ public final class Fetchers {
 
         producers(dsl, graph);
 
-        // What each kind runs, off the producers just merged.
+        // What each kind runs, off the producers just merged: a write's @mutation applications first,
+        // which the write's rule reads for the write and for the table the application names.
+        stage(dsl, GRAPHITRON_PRODUCER_MUTATION, "graphitron_producer_mutation_rule", graph);
         stage(dsl, GRAPHITRON_PRODUCER_WRITE, "graphitron_producer_write_rule", graph);
         stage(dsl, GRAPHITRON_PRODUCER_ROUTINE, "graphitron_producer_routine_rule", graph);
         stage(dsl, GRAPHITRON_PRODUCER_SERVICE, "graphitron_producer_service_rule", graph);

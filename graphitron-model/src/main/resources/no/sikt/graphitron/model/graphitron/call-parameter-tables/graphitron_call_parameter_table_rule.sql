@@ -1,24 +1,11 @@
 -- Which catalog tables a parameter of a method a call in the graph names can be handed: its own
 -- generated class, or one of jOOQ's table types whose record argument, where it names one, the
--- table's record is. The methods are the ones the graph's code references name: every overload of a
--- class and method name a reference writes, which is how a @condition picks among overloads, and the
--- method a reference resolved to, which is how an @externalField whose method is the field's name is
--- known. Every table of the graph's catalogs is offered each, since a reader asks whether a position
--- takes a table at all, whichever. A parameter taking a table's generated records, itself or as the
--- element its containers deliver, fits that table too, as RECORD: the parameter a service's source
--- fills, or the argument a record is handed to. org.jooq.Record names no table and fits none.
-WITH named (graph_name, source_name, class_name, method_name, descriptor) AS (
-  SELECT DISTINCT r.graph_name, p.source_name, p.class_name, p.method_name, p.descriptor
-    FROM graphitron_ast_code_reference_entry r
-    JOIN code_graph_class g ON g.graph_name = r.graph_name AND g.class_name = r.class_name
-    JOIN code_method_parameter p
-      ON p.source_name = g.source_name AND p.class_name = g.class_name AND p.method_name = r.method
- WHERE r.graph_name = ?1
-  UNION
-  SELECT r.graph_name, r.method_source_name, r.method_class_name, r.method_name, r.method_descriptor
-    FROM graphitron_code_reference r
-   WHERE r.graph_name = ?1 AND (r.method_descriptor IS NOT NULL)
-)
+-- table's record is. The methods are the ones the graph's code references name, as
+-- graphitron_code_reference_method states them. Every table of the graph's catalogs is offered each,
+-- since a reader asks whether a position takes a table at all, whichever. A parameter taking a
+-- table's generated records, itself or as the element its containers deliver, fits that table too,
+-- as RECORD: the parameter a service's source fills, or the argument a record is handed to.
+-- org.jooq.Record names no table and fits none.
 SELECT n.graph_name,
        p.source_name,
        p.class_name,
@@ -30,7 +17,7 @@ SELECT n.graph_name,
        t.table_name,
        'CLASS' AS fit,
        p.delivery
-  FROM named n
+  FROM graphitron_code_reference_method n
   JOIN code_method_parameter p
     ON p.source_name = n.source_name AND p.class_name = n.class_name
    AND p.method_name = n.method_name AND p.descriptor = n.descriptor
@@ -49,7 +36,7 @@ SELECT n.graph_name,
        t.table_name,
        'JOOQ_TYPE' AS fit,
        p.delivery
-  FROM named n
+  FROM graphitron_code_reference_method n
   JOIN code_method_parameter p
     ON p.source_name = n.source_name AND p.class_name = n.class_name
    AND p.method_name = n.method_name AND p.descriptor = n.descriptor
@@ -76,7 +63,7 @@ SELECT n.graph_name,
        t.table_name,
        'RECORD' AS fit,
        p.delivery
-  FROM named n
+  FROM graphitron_code_reference_method n
   JOIN code_method_parameter p
     ON p.source_name = n.source_name AND p.class_name = n.class_name
    AND p.method_name = n.method_name AND p.descriptor = n.descriptor

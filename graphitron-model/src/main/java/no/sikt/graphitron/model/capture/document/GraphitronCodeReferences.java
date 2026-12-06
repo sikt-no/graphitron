@@ -12,6 +12,7 @@ import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_CODE_REFERENCE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERROR_HANDLER_SOURCE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
@@ -39,7 +40,8 @@ import static org.jooq.impl.DSL.when;
  *
  * <p>Keyed by the reference's names, its application and what it was written under in it, so an
  * edit above it in the file changes no row; where it was written rides along for a defect to point
- * at. Last, the stage writes its own defects, a resolution the directive cannot call, from
+ * at. Then {@code graphitron_code_reference_method}, the methods the references name. Last, the stage
+ * writes its own defects, a resolution the directive cannot call, from
  * {@code graphitron_code_reference_entry_defect_rule}.
  *
  * <p>The method columns are set only for a settled resolution: the class is the one the graph
@@ -134,10 +136,24 @@ final class GraphitronCodeReferences {
         RuleText.merge(dsl, t, t.getPrimaryKey().getFields(), t.getPrimaryKey().getFields(), columns, graph);
 
         handlerSources(dsl, graph);
+        methods(dsl, graph);
 
         // Last, the stage's own codes: a reference resolving to no one method or to one its
         // directive cannot call, overloads disagreeing in shape, and a service holder nothing builds.
         EntryDefects.derive(dsl, graph, EntryDefects.CODE_REFERENCES);
+    }
+
+    /**
+     * The methods the graph's references name, every overload of a written class and method name and
+     * the method a reference resolved to, from their rule, off the references just merged: the methods
+     * whose parameters the call parameter tables pair with the graph's tables. Staged, so a method no
+     * reference names any longer loses its row.
+     */
+    private static void methods(DSLContext dsl, String graph) {
+        var t = GRAPHITRON_CODE_REFERENCE_METHOD;
+        RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
+            List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.CLASS_NAME, t.METHOD_NAME, t.DESCRIPTOR),
+            noCondition(), "graphitron", "code-references", "graphitron_code_reference_method_rule", graph);
     }
 
     /**

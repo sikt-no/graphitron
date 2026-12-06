@@ -13,6 +13,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET_FILTER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_ROUTINE;
@@ -215,7 +216,8 @@ public final class OccurrenceProducers {
     /**
      * States what the producers produce, after their calls are pinned and filled: a service's result
      * reads the method its call pinned. Then, off the results just written, what fills each
-     * connection a result builds, and the facets each faceted one surfaces.
+     * connection a result builds, the @asFacet fields each faceted one's arguments reach, and the facets
+     * it surfaces from them.
      */
     private static void writeResults(DSLContext dsl, String graph) {
         // A result whose shape changed is deleted, its connection and facets with it, and inserted
@@ -233,6 +235,12 @@ public final class OccurrenceProducers {
         stage(dsl, c, List.of(c.GRAPH_NAME, c.COORDINATE),
             List.of(c.GRAPH_NAME, c.COORDINATE, c.SHAPE, c.CONNECTION_TYPE_NAME, c.COUNTS, c.FACETED),
             "graphitron_occurrence_producer_connection_rule", graph);
+        // The @asFacet fields each faceted connection's arguments reach, which the facets keep and place.
+        var ff = GRAPHITRON_OCCURRENCE_PRODUCER_FACET_FILTER;
+        stage(dsl, ff, List.of(ff.GRAPH_NAME, ff.COORDINATE, ff.FILTER_COORDINATE),
+            List.of(ff.GRAPH_NAME, ff.COORDINATE, ff.FILTER_COORDINATE, ff.FILTER_ARGUMENT_NAME, ff.ARGUMENT_ORDINAL,
+                ff.FACET_TYPE_NAME, ff.FACET_NAME, ff.FACET_ORDINAL),
+            "graphitron_occurrence_producer_facet_filter_rule", graph);
         var f = GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
         stage(dsl, f, List.of(f.GRAPH_NAME, f.COORDINATE, f.FACET_NAME),
             List.of(f.GRAPH_NAME, f.COORDINATE, f.FACET_NAME, f.POSITION, f.FILTER_ARGUMENT_NAME,
