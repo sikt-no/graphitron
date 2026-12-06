@@ -1,10 +1,11 @@
 -- Which catalog tables a parameter of a method a call in the graph names can be handed: its own
 -- generated class, or one of jOOQ's table types whose record argument, where it names one, the
--- table's record is. The methods are the ones the graph's code references name, as
--- graphitron_code_reference_method states them. Every table of the graph's catalogs is offered each,
--- since a reader asks whether a position takes a table at all, whichever. A parameter taking a
--- table's generated records, itself or as the element its containers deliver, fits that table too,
--- as RECORD: the parameter a service's source fills, or the argument a record is handed to.
+-- table's record is. The methods are the ones the graph's code references name, every overload
+-- graphitron_code_reference_overload states for any of them, each once. Every table of the graph's
+-- catalogs is offered each, since a reader asks whether a position takes a table at all, whichever.
+-- A parameter taking a table's generated records, itself or as the element its containers deliver,
+-- fits that table too, as RECORD: the parameter a service's source fills, or the argument a record
+-- is handed to.
 -- org.jooq.Record names no table and fits none.
 SELECT n.graph_name,
        p.source_name,
@@ -17,7 +18,9 @@ SELECT n.graph_name,
        t.table_name,
        'CLASS' AS fit,
        p.delivery
-  FROM graphitron_code_reference_method n
+  FROM (SELECT DISTINCT o.graph_name, o.source_name, o.class_name, o.method_name, o.descriptor
+          FROM graphitron_code_reference_overload o
+         WHERE o.graph_name = ?1) n
   JOIN code_method_parameter p
     ON p.source_name = n.source_name AND p.class_name = n.class_name
    AND p.method_name = n.method_name AND p.descriptor = n.descriptor
@@ -36,7 +39,9 @@ SELECT n.graph_name,
        t.table_name,
        'JOOQ_TYPE' AS fit,
        p.delivery
-  FROM graphitron_code_reference_method n
+  FROM (SELECT DISTINCT o.graph_name, o.source_name, o.class_name, o.method_name, o.descriptor
+          FROM graphitron_code_reference_overload o
+         WHERE o.graph_name = ?1) n
   JOIN code_method_parameter p
     ON p.source_name = n.source_name AND p.class_name = n.class_name
    AND p.method_name = n.method_name AND p.descriptor = n.descriptor
@@ -63,7 +68,9 @@ SELECT n.graph_name,
        t.table_name,
        'RECORD' AS fit,
        p.delivery
-  FROM graphitron_code_reference_method n
+  FROM (SELECT DISTINCT o.graph_name, o.source_name, o.class_name, o.method_name, o.descriptor
+          FROM graphitron_code_reference_overload o
+         WHERE o.graph_name = ?1) n
   JOIN code_method_parameter p
     ON p.source_name = n.source_name AND p.class_name = n.class_name
    AND p.method_name = n.method_name AND p.descriptor = n.descriptor

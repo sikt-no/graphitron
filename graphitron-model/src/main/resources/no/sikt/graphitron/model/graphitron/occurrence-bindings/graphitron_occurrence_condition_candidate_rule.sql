@@ -3,11 +3,11 @@
 -- applied to, as graphitron_occurrence_applied_table states it, is the one called, and one
 -- declaration per participant of a multitable field keeps its own typed columns.
 -- The overloads taking the table by its own class where any does, else those taking any table. An
--- overload is offered for each table an occurrence binds where the class and method a @condition's
--- condition: names, by the application it is written in, has a table parameter taking the bound
--- table, and it takes it exactly where it takes it by the table's own class rather than as any table.
--- The argument the reference is written under is its owner, completing its key in
--- graphitron_code_reference, which a written reference at the application's root is spelled as.
+-- overload is offered for each table an occurrence binds where it is one of the overloads the
+-- reference a @condition's condition: writes names, as graphitron_code_reference_overload states
+-- them, and a condition method with a table parameter taking the bound table, and it takes it
+-- exactly where it takes it by the table's own class rather than as any table. The argument the
+-- reference is written under is its owner, completing its key in graphitron_code_reference.
 SELECT f.graph_name,
        f.coordinate,
        'condition:' || f.bound AS call,
@@ -22,27 +22,17 @@ SELECT f.graph_name,
        f.application_owner
   FROM (SELECT b.graph_name, b.coordinate, b.bound, cm.source_name AS method_source_name,
                cm.class_name AS method_class_name, cm.method_name, cm.descriptor AS method_descriptor,
-               app.coordinate AS application_coordinate, app.ordinal AS application_ordinal,
-               r.argument_name AS application_owner,
+               n.coordinate AS application_coordinate, n.ordinal AS application_ordinal,
+               n.owner AS application_owner,
                MAX(CASE WHEN pt.fit = 'CLASS' THEN 1 ELSE 0 END) AS exact
           FROM graphitron_occurrence_applied_table b
           JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
-          JOIN graphql_directive_application app
-            ON app.graph_name = o.graph_name AND app.coordinate = o.element_coordinate
-           AND app.directive_name = 'condition'
-          JOIN graphql_ast_entry arg
-            ON arg.graph_name = app.graph_name AND arg.source_name = app.source_name
-           AND arg.parent_line = app.source_line AND arg.parent_column = app.source_column
-          JOIN graphql_ast_value_entry v
-            ON v.graph_name = arg.graph_name AND v.source_name = arg.source_name
-           AND v.holder_line = arg.source_line AND v.holder_column = arg.source_column
-          JOIN graphitron_ast_code_reference_entry r
-            ON r.graph_name = v.graph_name AND r.source_name = v.source_name
-           AND r.source_line = v.source_line AND r.source_column = v.source_column
-           AND r.argument_name = 'condition' AND r.argument_index IS NULL
-          JOIN code_graph_class m ON m.graph_name = o.graph_name AND m.class_name = r.class_name
+          JOIN graphitron_code_reference_overload n
+            ON n.graph_name = ?1 AND n.graph_name = o.graph_name AND n.coordinate = o.element_coordinate
+           AND n.directive_name = 'condition' AND n.owner = 'condition'
           JOIN code_condition_method cm
-            ON cm.source_name = m.source_name AND cm.class_name = m.class_name AND cm.method_name = r.method
+            ON cm.source_name = n.source_name AND cm.class_name = n.class_name
+           AND cm.method_name = n.method_name AND cm.descriptor = n.descriptor
           JOIN graphitron_call_parameter_table pt
             ON pt.graph_name = ?1 AND pt.fit <> 'RECORD'
            AND pt.source_name = cm.source_name AND pt.class_name = cm.class_name
@@ -51,31 +41,21 @@ SELECT f.graph_name,
            AND pt.table_name = b.applied_table
          WHERE b.graph_name = ?1
          GROUP BY b.graph_name, b.coordinate, b.bound, cm.source_name, cm.class_name, cm.method_name,
-                  cm.descriptor, app.coordinate, app.ordinal, r.argument_name) f
+                  cm.descriptor, n.coordinate, n.ordinal, n.owner) f
  WHERE f.graph_name = ?1 AND (NOT EXISTS (
          SELECT 1
            FROM (SELECT b.graph_name, b.coordinate, b.bound, cm.source_name AS method_source_name,
                      cm.class_name AS method_class_name, cm.method_name, cm.descriptor AS method_descriptor,
-                     app.coordinate AS application_coordinate, app.ordinal AS application_ordinal,
+                     n.coordinate AS application_coordinate, n.ordinal AS application_ordinal,
                      MAX(CASE WHEN pt.fit = 'CLASS' THEN 1 ELSE 0 END) AS exact
                 FROM graphitron_occurrence_applied_table b
                 JOIN graphitron_occurrence o ON o.graph_name = b.graph_name AND o.coordinate = b.coordinate
-                JOIN graphql_directive_application app
-                  ON app.graph_name = o.graph_name AND app.coordinate = o.element_coordinate
-                 AND app.directive_name = 'condition'
-                JOIN graphql_ast_entry arg
-                  ON arg.graph_name = app.graph_name AND arg.source_name = app.source_name
-                 AND arg.parent_line = app.source_line AND arg.parent_column = app.source_column
-                JOIN graphql_ast_value_entry v
-                  ON v.graph_name = arg.graph_name AND v.source_name = arg.source_name
-                 AND v.holder_line = arg.source_line AND v.holder_column = arg.source_column
-                JOIN graphitron_ast_code_reference_entry r
-                  ON r.graph_name = v.graph_name AND r.source_name = v.source_name
-                 AND r.source_line = v.source_line AND r.source_column = v.source_column
-                 AND r.argument_name = 'condition' AND r.argument_index IS NULL
-                JOIN code_graph_class m ON m.graph_name = o.graph_name AND m.class_name = r.class_name
+                JOIN graphitron_code_reference_overload n
+                  ON n.graph_name = ?1 AND n.graph_name = o.graph_name AND n.coordinate = o.element_coordinate
+                 AND n.directive_name = 'condition' AND n.owner = 'condition'
                 JOIN code_condition_method cm
-                  ON cm.source_name = m.source_name AND cm.class_name = m.class_name AND cm.method_name = r.method
+                  ON cm.source_name = n.source_name AND cm.class_name = n.class_name
+                 AND cm.method_name = n.method_name AND cm.descriptor = n.descriptor
                 JOIN graphitron_call_parameter_table pt
                   ON pt.graph_name = ?1 AND pt.fit <> 'RECORD'
                  AND pt.source_name = cm.source_name AND pt.class_name = cm.class_name
@@ -84,6 +64,6 @@ SELECT f.graph_name,
                  AND pt.table_name = b.applied_table
                WHERE b.graph_name = ?1
                GROUP BY b.graph_name, b.coordinate, b.bound, cm.source_name, cm.class_name, cm.method_name,
-                        cm.descriptor, app.coordinate, app.ordinal) g
+                        cm.descriptor, n.coordinate, n.ordinal) g
           WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate
             AND g.bound = f.bound AND g.exact > f.exact))

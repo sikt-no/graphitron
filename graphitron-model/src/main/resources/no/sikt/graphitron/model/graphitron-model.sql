@@ -6957,24 +6957,41 @@ ALTER TABLE graphitron_code_reference ADD FOREIGN KEY
   (method_source_name, method_class_name, method_name, method_descriptor)
   REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE SET NULL;
 
-CREATE TABLE graphitron_code_reference_method (
-  graph_name  VARCHAR NOT NULL,
-  source_name VARCHAR NOT NULL,
-  class_name  VARCHAR NOT NULL,
-  method_name VARCHAR NOT NULL,
-  descriptor  VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, source_name, class_name, method_name, descriptor),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name) ON DELETE CASCADE,
-  -- A method leaving the classpath takes its row with it; the next reading states what is left.
-  FOREIGN KEY (source_name, class_name, method_name, descriptor)
-    REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE
+CREATE TABLE graphitron_code_reference_overload (
+  graph_name     VARCHAR NOT NULL,
+  coordinate     VARCHAR NOT NULL,
+  directive_name VARCHAR NOT NULL,
+  ordinal        INT     NOT NULL,
+  owner          VARCHAR NOT NULL,
+  descriptor     VARCHAR NOT NULL,
+  source_name    VARCHAR NOT NULL,
+  class_name     VARCHAR NOT NULL,
+  method_name    VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, descriptor),
+  -- The written reference whose name the method answers, so an overload cannot outlive it.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner)
+    REFERENCES graphitron_code_reference (graph_name, coordinate, directive_name, ordinal, owner)
+    ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_code_reference_method IS 'A method a code reference in the graph names: one row per graph and method, each overload of a class and method name a reference writes and the method a reference resolved to. For example a @condition naming a class and a method with two overloads gives a row for each overload, and an @externalField naming no method gives a row for the method of the field''s name it resolved to.';
-COMMENT ON COLUMN graphitron_code_reference_method.graph_name IS 'the graph whose code references name the method';
-COMMENT ON COLUMN graphitron_code_reference_method.source_name IS 'the method''s classpath entry, the one the graph resolves the class name to; with the class, the name and the descriptor, a code_method key';
-COMMENT ON COLUMN graphitron_code_reference_method.class_name IS 'the class declaring the method';
-COMMENT ON COLUMN graphitron_code_reference_method.method_name IS 'the method''s name';
-COMMENT ON COLUMN graphitron_code_reference_method.descriptor IS 'the method''s descriptor, which tells overloads apart; completing the key';
+COMMENT ON TABLE graphitron_code_reference_overload IS 'One method a written Java code reference''s name denotes on the class the graph resolves it to: one row per reference and overload. For example @condition(condition: {className: "no.example.Conditions", method: "agreeing"}) on a class declaring agreeing(Customer) and agreeing(Customer, String) gives two rows, a reference naming one method gives one, and a misspelt method none.';
+COMMENT ON COLUMN graphitron_code_reference_overload.graph_name IS 'the owning graph''s partition, carried from the reference';
+COMMENT ON COLUMN graphitron_code_reference_overload.coordinate IS 'the element the application writing the reference is on, as on graphitron_code_reference';
+COMMENT ON COLUMN graphitron_code_reference_overload.directive_name IS 'the directive whose application wrote the reference';
+COMMENT ON COLUMN graphitron_code_reference_overload.ordinal IS 'the application''s ordinal';
+COMMENT ON COLUMN graphitron_code_reference_overload.owner IS 'the names the reference was written under in its application; with the four columns before it, the reference''s key in graphitron_code_reference';
+COMMENT ON COLUMN graphitron_code_reference_overload.descriptor IS 'the method''s JVM descriptor, telling the overloads of one name apart and completing the key: within one reference the class and the name are the reference''s, so the descriptor alone says which method';
+COMMENT ON COLUMN graphitron_code_reference_overload.source_name IS 'the classpath entry the graph resolves the reference''s class to, as code_graph_class states it; with the class, the name and the descriptor, a code_method key';
+COMMENT ON COLUMN graphitron_code_reference_overload.class_name IS 'the class declaring the method, the class the reference names';
+COMMENT ON COLUMN graphitron_code_reference_overload.method_name IS 'the method''s name, the one the reference names, the @externalField default applied';
+CREATE INDEX graphitron_code_reference_overload_method_ix
+  ON graphitron_code_reference_overload (source_name, class_name, method_name, descriptor, graph_name);
+COMMENT ON INDEX graphitron_code_reference_overload_method_ix IS 'The method''s foreign key''s index, with the graph after it: a reader holding a method asks which of one graph''s references denote it, as the @condition candidates do reaching an overload from the condition method, and the primary key, which leads with the reference, serves none of that.';
+-- Declared after its index, so the key takes it rather than an index of its own columns alone, which
+-- reads a method's overloads in every graph. A method leaving the classpath takes its rows with it;
+-- the next reading states what is left.
+ALTER TABLE graphitron_code_reference_overload ADD FOREIGN KEY
+  (source_name, class_name, method_name, descriptor)
+  REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE;
 
 CREATE TABLE graphitron_call_parameter_table (
   graph_name        VARCHAR   NOT NULL,
@@ -14928,7 +14945,7 @@ INSERT INTO meta_stage_write VALUES
   ('anchor', 'graphitron_session_handle_member'),
   ('anchor', 'graphitron_root_routine_head'),
   ('code-references', 'graphitron_code_reference'),
-  ('code-references', 'graphitron_code_reference_method'),
+  ('code-references', 'graphitron_code_reference_overload'),
   ('code-references', 'graphitron_error_handler_source'),
   ('code-references', 'graphitron_entry_defect'),
   ('code-references', 'graphitron_defect'),
@@ -16695,9 +16712,9 @@ INSERT INTO meta_grain VALUES
   ('class-method',
    'one method of one class, overloads told apart by descriptor',
    'source_name, class_name, method_name, descriptor', 'classpath'),
-  ('graph-method',
-   'one method of one class one graph names, overloads told apart by descriptor',
-   'graph_name, source_name, class_name, method_name, descriptor', 'classpath'),
+  ('graph-code-reference-overload',
+   'one method one written Java code reference''s name denotes, overloads told apart by descriptor, in one graph',
+   'graph_name, coordinate, directive_name, ordinal, owner, descriptor', 'classpath'),
   ('construction-argument',
    'one argument of one call that fills a member when a value of one class is made',
    'source_name, class_name, method_name, descriptor, position', 'classpath'),
@@ -19105,10 +19122,10 @@ INSERT INTO meta_relation VALUES
    'One public method of a class the reactor built, which is the population every directive naming Java draws its candidates from.',
    'For example filmsByRating(DSLContext, String) on a consumer''s FilmService.',
    'The shared half of the family, and the correction that makes the arms mean one thing each. Whether a method may be named at @service and whether it may be named at @condition are two questions and two relations; what it returns, what it takes and what it throws are properties of the declaration and do not vary by the coordinate somebody reached it through, so holding them per arm held one fact twice and let two copies disagree. The population is the reactor''s public methods, which is what keeps this from being the census it would otherwise resemble: a census answers for the whole classpath and has to, because it does not know who is asking; this answers for the code a build compiles, because nothing else may be named.'),
-  ('graphitron_code_reference_method', 'graph-method', 'graphitron',
-   'A method a code reference in the graph names: one row per graph and method, each overload of a class and method name a reference writes and the method a reference resolved to.',
-   'For example a @condition naming a class and a method with two overloads gives a row for each overload, and an @externalField naming no method gives a row for the method of the field''s name it resolved to.',
-   'The methods whose parameters graphitron_call_parameter_table pairs with the graph''s tables, which its rule asks once for each way a parameter fits a table. Every overload of a written class and method name, since a @condition picks among overloads by the table it is applied to, and the method a reference resolved to, since an @externalField whose method is the field''s name writes no method to look overloads up by. Written by code-references once the references resolve, staged whole per graph.'),
+  ('graphitron_code_reference_overload', 'graph-code-reference-overload', 'graphitron',
+   'One method a written Java code reference''s name denotes on the class the graph resolves it to: one row per reference and overload.',
+   'For example @condition(condition: {className: "no.example.Conditions", method: "agreeing"}) on a class declaring agreeing(Customer) and agreeing(Customer, String) gives two rows, a reference naming one method gives one, and a misspelt method none.',
+   'The overload set stated once for every written reference, so no reader looks a name up on the classpath again: the @condition candidates choose among it by the table a call is applied to, the reference''s own method is the one row where it holds exactly one, the defects count it for a name that answers none or several, and graphitron_call_parameter_table pairs the parameters of the methods in it with the graph''s tables. Keyed by the reference and the descriptor, since the reference fixes the class and the name. Written by code-references after the references are merged and before their methods are settled, staged whole per graph.'),
   ('graphitron_call_parameter_table', 'call-parameter-table', 'graphitron',
    'A catalog table, or its records, a parameter of a method a call in the graph names can be handed: one row per graph, parameter position, table and how it fits.',
    'For example position 0 of FilmExtensions#isEnglish(Film), named by a @condition, fits public.film by its class, position 0 of FilmExtensions#titleByName(Table<?>) fits every table of the graph''s catalogs as a jOOQ type, and a service''s List<FilmRecord> fits public.film as its records, many.',

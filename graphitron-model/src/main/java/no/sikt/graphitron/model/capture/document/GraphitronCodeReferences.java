@@ -8,11 +8,9 @@ import org.jooq.Field;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.CODE_GRAPH_CLASS;
-import static no.sikt.graphitron.model.Tables.CODE_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_CODE_REFERENCE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_METHOD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_OVERLOAD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ERROR_HANDLER_SOURCE;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ELEMENT_ENTRY;
@@ -21,9 +19,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_VALUE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ELEMENT_FIELD;
 import static org.jooq.impl.DSL.coalesce;
-import static org.jooq.impl.DSL.count;
 import static org.jooq.impl.DSL.inline;
-import static org.jooq.impl.DSL.max;
 import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.when;
 
@@ -40,15 +36,15 @@ import static org.jooq.impl.DSL.when;
  *
  * <p>Keyed by the reference's names, its application and what it was written under in it, so an
  * edit above it in the file changes no row; where it was written rides along for a defect to point
- * at. Then {@code graphitron_code_reference_method}, the methods the references name. Last, the stage
- * writes its own defects, a resolution the directive cannot call, from
- * {@code graphitron_code_reference_entry_defect_rule}.
+ * at. Then {@code graphitron_code_reference_overload}, each method a reference's name denotes, and
+ * from it each reference's method. Last, the stage writes its own defects, a resolution the
+ * directive cannot call, from {@code graphitron_code_reference_entry_defect_rule}.
  *
- * <p>The method columns are set only for a settled resolution: the class is the one the graph
- * resolves the name to in {@code code_graph_class}, the first entry on its classpath declaring it,
- * and the count is per reference, so a name two overloads answer carries no method, which the entry
- * defects report. Staged: a reference the reading derives again unchanged is not written, and one
- * it no longer derives goes.
+ * <p>The method columns are set only for a settled resolution, a count off the overloads: the class
+ * is the one the graph resolves the name to in {@code code_graph_class}, the first entry on its
+ * classpath declaring it, and the count is per reference, so a name two overloads answer carries no
+ * method, which the entry defects report. Staged: a reference the reading derives again unchanged is
+ * not written, and one it no longer derives goes.
  */
 final class GraphitronCodeReferences {
 
@@ -63,8 +59,6 @@ final class GraphitronCodeReferences {
         var el = GRAPHQL_AST_ELEMENT_ENTRY;
         var app = GRAPHQL_DIRECTIVE_APPLICATION;
         var ef = GRAPHQL_ELEMENT_FIELD;
-        var k = CODE_GRAPH_CLASS;
-        var m = CODE_METHOD;
         var t = GRAPHITRON_CODE_REFERENCE;
 
         // The names the reference was written under, spelled: the argument, its index in the
@@ -108,15 +102,15 @@ final class GraphitronCodeReferences {
             .and(r.ARGUMENT_INDEX.isNull().or(r.ARGUMENT_NAME.ne("fields")).or(r.PATH_INDEX.isNotNull()))
             .asTable("site");
 
-        // The class the graph resolves the name to, so classpath order settles a name two entries
-        // declare and only overloads are left to count: one method is the resolution, none or two
-        // leave the method columns NULL.
-        var one = count(m.DESCRIPTOR).eq(1);
+        // The written references first, with no method: the method is a count off their overloads,
+        // which key into the references and so are written after them. A row merged again keeps the
+        // method it had, so a reading resolving it as before rewrites nothing.
         var columns = List.<Field<?>>of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.KIND,
             t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TYPE_NAME, t.FIELD_NAME,
             t.CLASS_NAME, t.NAMED_METHOD,
             t.METHOD_SOURCE_NAME, t.METHOD_CLASS_NAME, t.METHOD_NAME, t.METHOD_DESCRIPTOR);
-        RuleText.fill(dsl, t, t.getPrimaryKey().getFields(), columns, dsl.select(
+        var written = columns.subList(0, columns.size() - 4);
+        RuleText.fill(dsl, t, t.getPrimaryKey().getFields(), columns, dsl.selectDistinct(
                 site.field(t.GRAPH_NAME), site.field(t.COORDINATE),
                 site.field(t.DIRECTIVE_NAME), site.field(t.ORDINAL),
                 site.field(t.OWNER), site.field(t.KIND),
@@ -124,19 +118,21 @@ final class GraphitronCodeReferences {
                 site.field(t.SOURCE_COLUMN), site.field(t.TYPE_NAME),
                 site.field(t.FIELD_NAME), site.field(t.CLASS_NAME),
                 site.field(t.NAMED_METHOD),
-                when(one, max(m.SOURCE_NAME)), when(one, max(m.CLASS_NAME)),
-                when(one, max(m.METHOD_NAME)), when(one, max(m.DESCRIPTOR)))
-            .from(site)
-            .leftJoin(k).on(k.GRAPH_NAME.eq(site.field(t.GRAPH_NAME)),
-                k.CLASS_NAME.eq(site.field(t.CLASS_NAME)))
-            .leftJoin(m).on(m.SOURCE_NAME.eq(k.SOURCE_NAME), m.CLASS_NAME.eq(k.CLASS_NAME),
-                m.METHOD_NAME.eq(site.field(t.NAMED_METHOD)))
-            .groupBy(site.fields()));
+                inline(null, t.METHOD_SOURCE_NAME), inline(null, t.METHOD_CLASS_NAME),
+                inline(null, t.METHOD_NAME), inline(null, t.METHOD_DESCRIPTOR))
+            .from(site));
         RuleText.prune(dsl, t, t.getPrimaryKey().getFields(), noCondition(), graph);
+        RuleText.merge(dsl, t, t.getPrimaryKey().getFields(), t.getPrimaryKey().getFields(), written, graph);
+
+        overloads(dsl, graph);
+
+        // Then each reference's method, its one overload where it has exactly one, merged over the
+        // rows just written, so only a reference whose resolution changed is written again.
+        RuleText.fill(dsl, t, t.getPrimaryKey().getFields(), columns,
+            "graphitron", "code-references", "graphitron_code_reference_resolution_rule", graph);
         RuleText.merge(dsl, t, t.getPrimaryKey().getFields(), t.getPrimaryKey().getFields(), columns, graph);
 
         handlerSources(dsl, graph);
-        methods(dsl, graph);
 
         // Last, the stage's own codes: a reference resolving to no one method or to one its
         // directive cannot call, overloads disagreeing in shape, and a service holder nothing builds.
@@ -144,16 +140,16 @@ final class GraphitronCodeReferences {
     }
 
     /**
-     * The methods the graph's references name, every overload of a written class and method name and
-     * the method a reference resolved to, from their rule, off the references just merged: the methods
-     * whose parameters the call parameter tables pair with the graph's tables. Staged, so a method no
-     * reference names any longer loses its row.
+     * Each method a reference's name denotes on the class the graph resolves it to, from its rule,
+     * off the references just merged: the overload set every candidate rule, the resolution and the
+     * call parameter tables read. Staged, so an overload no reference names any longer loses its row.
      */
-    private static void methods(DSLContext dsl, String graph) {
-        var t = GRAPHITRON_CODE_REFERENCE_METHOD;
+    private static void overloads(DSLContext dsl, String graph) {
+        var t = GRAPHITRON_CODE_REFERENCE_OVERLOAD;
         RuleText.stage(dsl, t, t.getPrimaryKey().getFields(),
-            List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.CLASS_NAME, t.METHOD_NAME, t.DESCRIPTOR),
-            noCondition(), "graphitron", "code-references", "graphitron_code_reference_method_rule", graph);
+            List.of(t.GRAPH_NAME, t.COORDINATE, t.DIRECTIVE_NAME, t.ORDINAL, t.OWNER, t.DESCRIPTOR,
+                t.SOURCE_NAME, t.CLASS_NAME, t.METHOD_NAME),
+            noCondition(), "graphitron", "code-references", "graphitron_code_reference_overload_rule", graph);
     }
 
     /**

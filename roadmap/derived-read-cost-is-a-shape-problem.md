@@ -563,16 +563,16 @@ its own adding only what is its own (a condition's table, a service's `DSLContex
 parameters, a child routine's column), and no rule branches on the call kind. Found by a survey of
 the call relations on 2026-12-05; the facts come first, the rules after.
 
-* **The methods a written reference names are stored once** `open`. One row per written reference
-  and each method its name denotes on the class the graph resolves, read by every candidate rule,
-  the path condition's included; "exactly one" is a count off it, and the condition candidate rule's
-  own walk of the parse tree goes. Shares its subject with "A reference resolves where its directive
-  is decoded".
+* **A path element's condition reads its reference's overloads** `open`. A condition written in a
+  path is a `graphitron_code_reference` row, owner `path.N`, whose overloads
+  `graphitron_code_reference_overload` states; `graphitron_join_path_step_rule` and the walk's
+  `Steps` read them by the reference's key with `code_condition_method`, and
+  `graphitron_path_element_method`, the same overload set keyed on the element's position, goes.
 * **A call's parameter list and the arguments it sees are stored for every call** `open`. One row
   per pinned call and position, from the Java method's or the SQL routine's declaration; and
   `graphitron_occurrence_condition_slot` generalised to every call, so no rule spells which
   arguments a call sees inline.
-* **The method a call takes is chosen once** `open`, blocked on "The methods a written reference names are stored once". The candidate rule
+* **The method a call takes is chosen once** `open`. The candidate rule
   decides the pin and the call and its method are written from it, instead of the same choice in
   four rules across two stages; the service's parameters are then bound after the pin, as the
   condition's are, and `graphitron_occurrence_call_candidate_fill` and
@@ -652,8 +652,9 @@ static method needs no holder.
 * **A field's or argument's `@condition` is a call at its occurrence** `blocked`, on
   "A `@condition` is a call per table its occurrence binds". The overload is pinned as `graphitron_join_path_step_method` pins a step's, rather than by
   name, with whether it reads context or the session; the multiset's filter and the `dsl` closure
-  read it there, and `graphitron_code_reference` is no longer read for a `@condition` (Alf,
-  2026-11-09, the shape weighed with the principles review the same day).
+  read it there, and the method a condition calls is its pinned call method, never the single
+  method its reference resolves to (Alf, 2026-11-09, the shape weighed with the principles review
+  the same day).
   * **An overloaded `@service` method is pinned by its fills** `open`, off the critical path. A
     service's candidates are every method of its reference's class and name rather than the one a
     name-unique reference resolves, so an overload set the store refuses today pins the overload every

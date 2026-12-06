@@ -44,3 +44,13 @@ extend schema @assertAbsent(relation: "graphitron_call_parameter_table",
   method_name,     position, table_name
   tableAtPosition, 0,        recordless_note
   """)
+
+# The overloads a reference's name denotes are stated once for it, one row per descriptor: agreeing's
+# two declarations are two rows of its reference, whichever table each takes.
+extend schema @expectEquals(relation: "graphitron_code_reference_overload", where: """
+  coordinate = 'Query.byAgreeing'
+  """, rows: """
+  directive_name, owner,     method_name, descriptor
+  condition,      condition, agreeing,    (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Ljava/lang/String;)Lorg/jooq/Condition;
+  condition,      condition, agreeing,    (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Staff;Ljava/lang/String;)Lorg/jooq/Condition;
+  """)

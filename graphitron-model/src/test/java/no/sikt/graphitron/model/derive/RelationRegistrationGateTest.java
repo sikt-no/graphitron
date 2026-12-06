@@ -308,7 +308,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_entry_defect_site", Arm.DERIVED);
         registrations.put("graphitron_entry_defect_hint", Arm.DERIVED);
         registrations.put("graphitron_code_reference", Arm.DERIVED);
-        registrations.put("graphitron_code_reference_method", Arm.DERIVED);
+        registrations.put("graphitron_code_reference_overload", Arm.DERIVED);
         // The paths keyed per need, derived from the entries and the catalog; what pins them is the
         // schema's own keys and checks.
         registrations.put("graphitron_join_path_claim", Arm.DERIVED);

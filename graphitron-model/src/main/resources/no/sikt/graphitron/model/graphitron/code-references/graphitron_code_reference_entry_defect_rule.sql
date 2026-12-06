@@ -54,16 +54,17 @@ SELECT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
 UNION ALL
 -- A code reference that resolves to no one method, at the position it was written: exactly the
 -- references naming a method that graphitron_code_reference resolves to none, told apart by what the
--- graph's classpath holds under the names. No class, a class without the method, or more than one
--- method; exclusive by construction, a single match being the resolution's method. One arm for every site,
+-- graph's classpath holds under the names: no class, or a count of the reference's overloads in
+-- graphitron_code_reference_overload of none or more than one; exclusive by construction, a single
+-- overload being the resolution's method. One arm for every site,
 -- the reference being one fact wherever it is written.
 --
 -- More than one method is a defect only where the generator calls exactly one: @service and
 -- @externalField. A @condition, and a condition a path element names, take an overload set, whose
 -- rules are their own codes; under @order and @defaultOrder that is a FieldSort.path[].condition.
--- Counted on the class the graph resolves the name to, as the resolution reads it, so a name two
--- entries declare is the first entry's class and a method only a later entry's copy declares is not
--- found.
+-- The overloads are those of the class the graph resolves the name to, as the resolution reads them,
+-- so a name two entries declare is the first entry's class and a method only a later entry's copy
+-- declares is not found.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
        CASE WHEN s.classes = 0 THEN 'CODE_REFERENCE_CLASS_NOT_READ'
             WHEN s.methods = 0 THEN 'CODE_REFERENCE_METHOD_NOT_FOUND'
@@ -73,14 +74,10 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
                c.type_name, c.field_name, c.class_name, c.named_method AS method_name, c.directive_name,
                (SELECT COUNT(*) FROM code_graph_class k
                  WHERE k.graph_name = c.graph_name AND k.class_name = c.class_name) AS classes,
-               (SELECT COUNT(*) FROM code_graph_class k
-                  JOIN code_method m ON m.source_name = k.source_name AND m.class_name = k.class_name
-                 WHERE k.graph_name = c.graph_name AND k.class_name = c.class_name
-                   AND m.method_name = c.named_method) AS methods,
-               (SELECT COUNT(DISTINCT m.descriptor) FROM code_graph_class k
-                  JOIN code_method m ON m.source_name = k.source_name AND m.class_name = k.class_name
-                 WHERE k.graph_name = c.graph_name AND k.class_name = c.class_name
-                   AND m.method_name = c.named_method) AS descriptors
+               (SELECT COUNT(*) FROM graphitron_code_reference_overload o
+                 WHERE o.graph_name = c.graph_name AND o.coordinate = c.coordinate
+                   AND o.directive_name = c.directive_name AND o.ordinal = c.ordinal
+                   AND o.owner = c.owner) AS methods
           FROM graphitron_code_reference c
          WHERE c.graph_name = ?1 AND c.named_method IS NOT NULL AND c.method_descriptor IS NULL
            -- A graph whose classpath was never read has told the store nothing about any class, so
@@ -88,7 +85,7 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
            -- classpath at all. Only a reading that read something can say a class is absent.
            AND EXISTS (SELECT 1 FROM code_graph_class k WHERE k.graph_name = ?1)) s
  WHERE s.graph_name = ?1 AND (s.classes = 0 OR s.methods = 0
-    OR (s.descriptors > 1 AND s.directive_name IN ('service', 'externalField')))
+    OR (s.methods > 1 AND s.directive_name IN ('service', 'externalField')))
 UNION ALL
 -- A @condition whose overloads disagree in shape, at the reference. The declarations of one name are
 -- one condition where they differ only in their jOOQ table parameters, the generated call being the
@@ -97,8 +94,9 @@ UNION ALL
 -- static modifier, the return type, the throws clause, then the first position that is a table in
 -- some declarations and not others, or is no table and differs in name or declared type. A position
 -- is a table where its role is one of the two table roles, which is the assignability the
--- classpath reading decided. Every declaration is the public methods of the name on the class the
--- graph resolves the name to, one per descriptor.
+-- classpath reading decided. Every declaration is one of the reference's overloads in
+-- graphitron_code_reference_overload, the public methods of the name on the class the graph resolves
+-- the name to, one per descriptor.
 SELECT y.graph_name, y.source_name, y.source_line, y.source_column,
        'CONDITION_OVERLOAD_SHAPE_DISAGREES' AS code,
        CASE WHEN y.arities > 1 THEN 'parameter count'
@@ -111,13 +109,13 @@ SELECT y.graph_name, y.source_name, y.source_line, y.source_column,
                -- Two throws clauses disagree where an exception one overload declares is missing
                -- from another's; compared as sets, row by row.
                CASE WHEN EXISTS (
-                      SELECT 1 FROM code_graph_class k
-                        JOIN code_method m ON m.source_name = k.source_name AND m.class_name = k.class_name
+                      SELECT 1 FROM graphitron_code_reference_overload m
                         JOIN code_method_exception e
-                          ON e.source_name = k.source_name AND e.class_name = m.class_name
+                          ON e.source_name = m.source_name AND e.class_name = m.class_name
                          AND e.method_name = m.method_name
-                       WHERE k.graph_name = x.graph_name AND k.class_name = x.class_name
-                         AND m.method_name = x.method_name
+                       WHERE m.graph_name = x.graph_name AND m.coordinate = x.coordinate
+                         AND m.directive_name = 'condition' AND m.ordinal = x.ordinal
+                         AND m.owner = x.owner
                          AND NOT EXISTS (SELECT 1 FROM code_method_exception f
                                           WHERE f.source_name = m.source_name
                                             AND f.class_name = m.class_name
@@ -125,13 +123,13 @@ SELECT y.graph_name, y.source_name, y.source_line, y.source_column,
                                             AND f.descriptor = m.descriptor
                                             AND f.exception_class = e.exception_class))
                     THEN 2 ELSE 1 END AS clauses,
-               (SELECT p.position FROM code_graph_class k
-                  JOIN code_method m ON m.source_name = k.source_name AND m.class_name = k.class_name
+               (SELECT p.position FROM graphitron_code_reference_overload m
                   JOIN code_method_parameter p
                     ON p.source_name = m.source_name AND p.class_name = m.class_name
                    AND p.method_name = m.method_name AND p.descriptor = m.descriptor
-                 WHERE k.graph_name = x.graph_name AND k.class_name = x.class_name
-                   AND m.method_name = x.method_name
+                 WHERE m.graph_name = x.graph_name AND m.coordinate = x.coordinate
+                   AND m.directive_name = 'condition' AND m.ordinal = x.ordinal
+                   AND m.owner = x.owner
                  GROUP BY p.position
                 HAVING COUNT(DISTINCT CASE WHEN p.role IN ('TABLE_CONCRETE', 'TABLE_ANY') THEN 1 ELSE 0 END) > 1
                     OR (MAX(CASE WHEN p.role IN ('TABLE_CONCRETE', 'TABLE_ANY') THEN 1 ELSE 0 END) = 0
@@ -139,26 +137,28 @@ SELECT y.graph_name, y.source_name, y.source_line, y.source_column,
                  ORDER BY p.position
                  FETCH FIRST 1 ROW ONLY) AS first_position
           FROM (SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
-                       d.class_name, d.method_name,
+                       d.coordinate, d.ordinal, d.owner,
                        COUNT(DISTINCT d.arity) AS arities,
                        COUNT(DISTINCT d.is_static) AS statics,
                        COUNT(DISTINCT d.result_class) AS results
-                  FROM (SELECT DISTINCT c.graph_name, c.source_name, c.source_line, c.source_column,
-                               c.class_name, c.named_method AS method_name, m.descriptor, m.is_static,
+                  FROM (SELECT c.graph_name, c.source_name, c.source_line, c.source_column,
+                               c.coordinate, c.ordinal, c.owner, m.descriptor, m.is_static,
                                COALESCE(m.result_erased_class, m.result_type) AS result_class,
                                (SELECT COUNT(*) FROM code_method_parameter p
                                  WHERE p.source_name = m.source_name AND p.class_name = m.class_name
                                    AND p.method_name = m.method_name
                                    AND p.descriptor = m.descriptor) AS arity
                           FROM graphitron_code_reference c
-                          JOIN code_graph_class k
-                            ON k.graph_name = c.graph_name AND k.class_name = c.class_name
+                          JOIN graphitron_code_reference_overload o
+                            ON o.graph_name = c.graph_name AND o.coordinate = c.coordinate
+                           AND o.directive_name = c.directive_name AND o.ordinal = c.ordinal
+                           AND o.owner = c.owner
                           JOIN code_method m
-                            ON m.source_name = k.source_name AND m.class_name = k.class_name
-                           AND m.method_name = c.named_method
+                            ON m.source_name = o.source_name AND m.class_name = o.class_name
+                           AND m.method_name = o.method_name AND m.descriptor = o.descriptor
                          WHERE c.graph_name = ?1 AND c.directive_name = 'condition') d
                  GROUP BY d.graph_name, d.source_name, d.source_line, d.source_column,
-                          d.class_name, d.method_name
+                          d.coordinate, d.ordinal, d.owner
                 HAVING COUNT(DISTINCT d.descriptor) > 1) x) y
  WHERE y.graph_name = ?1 AND (y.arities > 1 OR y.statics > 1 OR y.results > 1 OR y.clauses > 1
     OR y.first_position IS NOT NULL)
