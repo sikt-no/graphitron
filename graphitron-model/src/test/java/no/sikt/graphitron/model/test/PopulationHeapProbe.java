@@ -15,10 +15,10 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * What the fact population keeps on the heap: warms an evenly spread slice of its documents,
- * collects, and writes the live heap with a class histogram grouped by the library that owns each
- * class to {@code target/heap-probe/}. A measuring tool rather than a check, inert unless
- * {@value #DOCUMENTS} is set; a run takes a few minutes:
+ * What the fact population keeps on the heap: captures an evenly spread slice of its documents,
+ * one after another, collects, and writes the live heap with a class histogram grouped by the
+ * library that owns each class to {@code target/heap-probe/}. A measuring tool rather than a
+ * check, inert unless {@value #DOCUMENTS} is set; a run takes a few minutes:
  *
  * <pre>{@code
  * mvn test -pl graphitron-model -Dtest=PopulationHeapProbe -Dheap.probe.documents=120 \
@@ -45,7 +45,7 @@ class PopulationHeapProbe {
         int wanted = Integer.getInteger(DOCUMENTS);
         var population = FactGraphs.population();
         try {
-            var all = new ArrayList<>(population.paths());
+            var all = FactDocuments.paths().toList();
             var chosen = spread(all, wanted);
             long before = liveHeap();
             long started = System.nanoTime();
@@ -54,7 +54,7 @@ class PopulationHeapProbe {
             var dropped = bare == null ? "" : dropViews(bare.dsl(), System.getProperty(VIEWS, "none"));
             var views = bare == null ? -1
                 : bare.dsl().fetchValue("SELECT COUNT(*) FROM INFORMATION_SCHEMA.VIEWS", Long.class);
-            population.warm(chosen);
+            chosen.forEach(population::ensure);
             long warmMillis = (System.nanoTime() - started) / 1_000_000;
             long after = liveHeap();
             var histogram = histogram();

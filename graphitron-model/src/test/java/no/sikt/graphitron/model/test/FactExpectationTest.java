@@ -79,20 +79,9 @@ class FactExpectationTest {
         }
     }
 
-    /**
-     * Every document this run reads, by path. {@code -Dfacts=<prefix>[,<prefix>...]} reads only the
-     * documents whose path starts with one, as {@code -Dfacts=defects/entry-defect} or
-     * {@code -Dfacts=scenarios/}, for iterating on a document without capturing the rest. A build
-     * sets nothing and reads them all.
-     */
+    /** Every document this run reads, by path, narrowed as {@link FactDocuments#paths} says. */
     static Stream<String> documents() {
-        var only = System.getProperty("facts");
-        var paths = claims().keySet().stream();
-        if (only == null) {
-            return paths;
-        }
-        var prefixes = List.of(only.split(","));
-        return paths.filter(path -> prefixes.stream().anyMatch(path::startsWith));
+        return FactDocuments.paths();
     }
 
     /** Each plain document's claim, by its path. */
@@ -130,7 +119,7 @@ class FactExpectationTest {
         var files = assertionBlocks.getOrDefault(path, List.of());
         FACTS.read(path, graph -> {
             var dsl = graph.handle().dsl();
-            var verification = FACTS.verifications().get(path);
+            var verification = FACTS.verification(path);
             assertThat(verification).as(path + ": a captured scenario records what its claims found")
                 .isNotNull();
             var own = Stream.concat(verification.blocks().stream(), files.stream()).toList();

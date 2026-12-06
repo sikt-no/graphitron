@@ -81,32 +81,49 @@ class FactGraphsTest {
         var asked = new ArrayList<>(DEFAULT_CATALOG);
         asked.add(NO_CATALOG);
         asked.add(OWN_CATALOG);
-        FACTS.warm(asked);
-
         var defaultCatalog = Set.copyOf(DEFAULT_CATALOG);
-        record Seen(Set<String> held, int tables) {}
-        var stores = FACTS.eachStore((dsl, held) -> new Seen(held, dsl.fetchCount(SQL_TABLE)));
+        record Seen(String path, Set<String> held, int tables) {}
+        var seen = beside(asked, (path, held, dsl) -> new Seen(path, held, dsl.fetchCount(SQL_TABLE)));
 
-        for (var store : stores) {
-            var kinds = store.held().stream()
+        for (var read : seen) {
+            var kinds = read.held().stream()
                 .map(graph -> defaultCatalog.contains(graph) ? "default"
-                    : graph.equals(NO_CATALOG) ? "none" : graph.equals(OWN_CATALOG) ? "own" : "other")
-                .filter(kind -> !kind.equals("other"))
+                    : graph.equals(NO_CATALOG) ? "none" : "own")
                 .distinct()
                 .toList();
-            assertThat(kinds).as("catalogs sharing the store holding %s", store.held()).hasSizeLessThanOrEqualTo(1);
+            assertThat(kinds).as("catalogs sharing the store holding %s", read.held()).hasSize(1);
         }
-        var defaultStores = stores.stream()
-            .filter(store -> store.held().stream().anyMatch(defaultCatalog::contains))
-            .toList();
-        assertThat(defaultStores).as("the default catalog's graphs fill each of its stores").hasSize(FactGraphs.SHARDS_PER_CATALOG);
-        assertThat(defaultStores.stream().map(Seen::tables).distinct().toList())
+        var defaultReads = seen.stream().filter(read -> defaultCatalog.contains(read.path())).toList();
+        assertThat(defaultReads.stream().map(Seen::held).distinct().toList())
+            .as("the default catalog's graphs fill each of its stores").hasSize(FactGraphs.SHARDS_PER_CATALOG);
+        assertThat(defaultReads.stream().map(Seen::tables).distinct().toList())
             .as("sql_table, keyed by no graph, holds the same rows in every store of one catalog")
             .hasSize(1);
-        assertThat(stores.stream().filter(store -> store.held().contains(NO_CATALOG))
-                .map(Seen::tables).findFirst())
+        assertThat(seen.stream().filter(read -> read.path().equals(NO_CATALOG)).map(Seen::tables).toList())
             .as("a store holding a graph read with no catalog holds no catalog's tables")
-            .contains(0);
+            .containsExactly(0);
+    }
+
+    /** What a read of a document's graph sees of the store it landed in. */
+    private interface StoreView<T> {
+        T seen(String path, Set<String> held, org.jooq.DSLContext dsl);
+    }
+
+    /**
+     * Captures each of {@code paths}, then reads each one's store: which of {@code paths} it holds,
+     * and what {@code view} finds there. Every graph is captured before any is read, so a store's
+     * graphs among {@code paths} are the same whichever of them a read goes through.
+     */
+    private static <T> List<T> beside(List<String> paths, StoreView<T> view) {
+        paths.forEach(path -> FACTS.read(path, graph -> null));
+        var asked = Set.copyOf(paths);
+        return paths.stream().map(path -> FACTS.read(path, graph -> {
+            var dsl = graph.handle().dsl();
+            var held = new java.util.TreeSet<>(dsl.selectDistinct(STORE_GRAPH.GRAPH_NAME).from(STORE_GRAPH)
+                .fetch(STORE_GRAPH.GRAPH_NAME));
+            held.retainAll(asked);
+            return view.seen(path, Set.copyOf(held), dsl);
+        })).toList();
     }
 
     /** Documents read over a classpath fixture, by the fixture each names. */
@@ -122,29 +139,25 @@ class FactGraphsTest {
     void storesAreKeyedByClasspath() {
         var asked = new ArrayList<>(DEFAULT_CATALOG);
         asked.addAll(FIXTURE_CLASSPATH.keySet());
-        FACTS.warm(asked);
-
         var corpus = Set.copyOf(DEFAULT_CATALOG);
-        record Seen(Set<String> held, int libraryClasses) {}
-        var stores = FACTS.eachStore((dsl, held) -> new Seen(held,
+        record Seen(String path, Set<String> held, int libraryClasses) {}
+        var seen = beside(asked, (path, held, dsl) -> new Seen(path, held,
             dsl.fetchCount(CODE_CLASS, CODE_CLASS.CLASS_NAME.eq("lib.HolderService"))));
 
-        for (var store : stores) {
-            var classpaths = store.held().stream()
-                .map(graph -> corpus.contains(graph) ? "corpus" : FIXTURE_CLASSPATH.getOrDefault(graph, "other"))
-                .filter(kind -> !kind.equals("other"))
+        for (var read : seen) {
+            var classpaths = read.held().stream()
+                .map(graph -> corpus.contains(graph) ? "corpus" : FIXTURE_CLASSPATH.get(graph))
                 .distinct()
                 .toList();
-            assertThat(classpaths).as("classpaths sharing the store holding %s", store.held())
-                .hasSizeLessThanOrEqualTo(1);
+            assertThat(classpaths).as("classpaths sharing the store holding %s", read.held()).hasSize(1);
         }
-        assertThat(stores.stream().filter(store -> store.held().stream().anyMatch(corpus::contains))
+        assertThat(seen.stream().filter(read -> corpus.contains(read.path()))
                 .map(Seen::libraryClasses).toList())
             .as("code_class, keyed by no graph, holds no class of the library in a store of corpus graphs")
             .isNotEmpty()
             .containsOnly(0);
-        assertThat(stores.stream()
-                .filter(store -> store.held().contains("defects/type-backing-partition-library-named"))
+        assertThat(seen.stream()
+                .filter(read -> read.path().equals("defects/type-backing-partition-library-named"))
                 .map(Seen::libraryClasses).toList())
             .as("while the store of a graph read over the library holds it")
             .containsExactly(1);
@@ -202,7 +215,7 @@ class FactGraphsTest {
     /**
      * A test whose subject writes is lent a pool store rather than opening one: the store an inline
      * schema of its catalog and classpath lands in, with other graphs in it, writable under a graph
-     * name of its own, which the population's checks over every document's graph do not iterate.
+     * name of its own, kept apart from the documents' graphs.
      */
     @Test
     @DisplayName("a lent store takes writes under a graph of its own, beside graphs the population keeps")
@@ -223,9 +236,9 @@ class FactGraphsTest {
 
         assertThat(FactGraphs.population().inlineBoots(null, List.of()) - before)
             .as("the lend boots no store of its own").isZero();
-        assertThat(FACTS.eachStore((dsl, graphs) -> graphs).stream().flatMap(Set::stream).toList())
-            .as("the lent graph is not one of the documents' graphs the population's checks iterate")
-            .doesNotContain(lent);
+        assertThatThrownBy(() -> FACTS.read(lent, graph -> null))
+            .as("the lent graph is not one of the documents' graphs")
+            .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

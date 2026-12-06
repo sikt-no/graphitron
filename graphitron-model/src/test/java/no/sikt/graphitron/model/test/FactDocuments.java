@@ -117,6 +117,24 @@ public final class FactDocuments {
         return claim.folder().name().substring(FACTS.name().length() + 1) + "/" + document.id();
     }
 
+    /**
+     * Every plain document's path this run reads, in path order: the cases of a test that checks
+     * each document on its own graph. {@code -Dfacts=<prefix>[,<prefix>...]} reads only the
+     * documents whose path starts with one, as {@code -Dfacts=defects/entry-defect} or
+     * {@code -Dfacts=scenarios/}, for iterating on a document without capturing the rest. A build
+     * sets nothing and reads them all.
+     */
+    public static java.util.stream.Stream<String> paths() {
+        var all = new java.util.TreeSet<String>();
+        claimed().forEach((document, claim) -> all.add(path(claim, document)));
+        var only = System.getProperty("facts");
+        if (only == null) {
+            return all.stream();
+        }
+        var prefixes = List.of(only.split(","));
+        return all.stream().filter(path -> prefixes.stream().anyMatch(path::startsWith));
+    }
+
     /** The document a path names, a scenario or a building block, if one does. */
     public static Optional<CorpusDocuments.Document> at(String path) {
         return claimed().entrySet().stream()

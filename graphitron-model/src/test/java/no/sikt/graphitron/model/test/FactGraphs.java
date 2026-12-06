@@ -25,7 +25,6 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -34,14 +33,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -91,33 +85,33 @@ import java.util.stream.Stream;
  * in, whichever classes ran first. The one exception is a mixed key {@link Reader#lendMixed} lends,
  * a store of its own for a test whose subject is graphs of several classpaths, which no document's
  * graph is captured into. A store's lock is fair, so a class asking for a graph not yet captured
- * waits for the capture in progress rather than for a whole warm, which would otherwise take the
- * lock back between its graphs ahead of every waiter; a class asking for a graph already captured
- * takes no part in the lock.
+ * waits for the captures asked for before it and no others; a class asking for a graph already
+ * captured takes no part in the lock.
  * The count is a constant rather than read from {@code junit-platform.properties}, which a module
  * may or may not see.
  *
  * <p><b>Read-only.</b> A reader connects as the store's select-only database user, so a write from a
  * test is refused where it is issued. A test whose subject needs to write is lent a pool store
  * through {@link Reader#lend}: the store's writing connection, under its lock, under a graph name of
- * its own that the population's checks do not iterate. A test that only counts what a read costs
+ * its own, kept apart from the documents' graphs. A test that only counts what a read costs
  * reads the population through a handle whose configuration counts the statements it executes.
  *
  * <p><b>Inline schemas.</b> Inline SDL is deprecated: a test's schema becomes a fact document. Until
  * it has, a test hands the SDL to {@link Reader#readInline}, and a helper to {@link #inline()}. The
  * graph goes in under a name of its own, into the store a document of the same catalog and classpath
  * would land in, so inline schemas cost no stores beyond the documents' own; it is kept apart from
- * the documents' graphs, which the population's checks iterate. The capture and the read hold the
+ * the documents' graphs. The capture and the read hold the
  * store's lock, so two inline schemas never share its writing connection at once. A store an
  * inline schema boots first takes a {@linkplain #BALLAST ballast graph} before it, so a read that
  * forgets to filter on its graph meets rows that are not its own on every run. The system property
  * {@value #INLINE_PROPERTY} set to {@code false} captures each inline schema into a fresh store
  * instead, for a measurement.
  *
- * <p><b>Warming ahead.</b> A run holding a class that reads the whole population starts capturing
- * every document as the run starts ({@link WholePopulationLast}), on threads of its own, so the
- * classes running before it read their graphs from a store that is filling rather than idle, and
- * the classes reading it all, which run last, find it filled or nearly so.
+ * <p><b>One document at a time.</b> A document is self-contained, so a test reads one document's
+ * graph and nothing about any other: there is no read over every graph, and no document is captured
+ * before a test asks for it. A check that holds of every document is a case per document, as
+ * {@code FactExpectationTest} is, over {@link FactDocuments#paths()}, so {@code -Dfacts} narrows it
+ * and its cases run concurrently.
  *
  * <p><b>Lifetime.</b> One population per test JVM, so a static helper with no extension context of
  * its own reaches the same stores a class does, through {@link #inline()}. The first class that
@@ -184,39 +178,6 @@ public final class FactGraphs implements AutoCloseable {
 
     /** The JVM's population, while it is open. */
     private static FactGraphs shared;
-
-    /**
-     * Runs {@code body} over each store holding documents, with the statements its captures ran and
-     * the binds each first ran with, in the order each text first ran, every document captured first
-     * and the store held while the body runs. A text an earlier store handed over is not handed over
-     * again.
-     */
-    public static void eachCaptureStatement(CaptureStatements body) {
-        var population = shared();
-        population.warm(population.paths());
-        var handed = new java.util.HashSet<String>();
-        for (var shard : population.shards.values()) {
-            shard.locked(() -> {
-                if (shard.store == null || shard.graphs.isEmpty()) {
-                    return null;
-                }
-                var fresh = new LinkedHashMap<String, List<Object>>();
-                shard.recorded().forEach((sql, binds) -> {
-                    if (handed.add(sql)) {
-                        fresh.put(sql, binds);
-                    }
-                });
-                body.accept(shard.store.dsl(), fresh);
-                return null;
-            });
-        }
-    }
-
-    /** What {@link #eachCaptureStatement} runs over one store. */
-    @FunctionalInterface
-    public interface CaptureStatements {
-        void accept(DSLContext dsl, Map<String, List<Object>> statements);
-    }
 
     /** The JVM's population, opened by the first class or helper that asks for it. */
     private static synchronized FactGraphs shared() {
@@ -286,41 +247,8 @@ public final class FactGraphs implements AutoCloseable {
 
     private final Map<ShardKey, AtomicLong> bootsByKey = new ConcurrentHashMap<>();
 
-    /** Whether this JVM has started warming its population. */
-    private static final java.util.concurrent.atomic.AtomicBoolean WARMING =
-        new java.util.concurrent.atomic.AtomicBoolean();
-
-    /** Set once the population closes, so a warm still running stops at its next graph. */
-    private volatile boolean closed;
-
-    /**
-     * Starts capturing every document on a daemon thread and returns at once. A failure is left to
-     * the class that asks for the graph: its own read captures it again and fails where it can say
-     * which test it was.
-     */
-    static void warmInBackground() {
-        if (!WARMING.compareAndSet(false, true)) {
-            return;
-        }
-        var population = shared();
-        var warming = new Thread(() -> {
-            try {
-                population.warm(population.paths());
-            } catch (RuntimeException ignored) {
-                // The reader asking for the graph captures it and fails there.
-            }
-        }, "fact-graphs-warm");
-        warming.setDaemon(true);
-        warming.start();
-    }
-
-    /** Every plain document's path, in folder then name order. */
-    Set<String> paths() {
-        return new TreeSet<>(documents.keySet());
-    }
-
     /** {@code path}'s graph, captured on first use; the schemas the capture built. */
-    private CapturedSchema ensure(String path) {
+    CapturedSchema ensure(String path) {
         var document = documents.get(path);
         if (document == null) {
             throw new IllegalArgumentException("no plain fact document has the path '" + path
@@ -336,38 +264,6 @@ public final class FactGraphs implements AutoCloseable {
         return shards.computeIfAbsent(key, Shard::new);
     }
 
-    /** Captures every graph in {@code paths} not yet captured, each store's on a thread of its own. */
-    void warm(Collection<String> paths) {
-        var byShard = new LinkedHashMap<Shard, List<String>>();
-        for (var path : paths) {
-            var document = documents.get(path);
-            if (document == null) {
-                ensure(path);
-            }
-            byShard.computeIfAbsent(shardOf(path, document), ignored -> new ArrayList<>()).add(path);
-        }
-        try (var pool = Executors.newFixedThreadPool(Math.max(1, byShard.size()))) {
-            var pending = new ArrayList<Future<?>>();
-            byShard.forEach((shard, members) -> pending.add(pool.submit(() -> {
-                for (var path : members) {
-                    if (closed) {
-                        return;
-                    }
-                    shard.ensure(path, documents.get(path));
-                }
-            })));
-            for (var future : pending) {
-                future.get();
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("interrupted while capturing the fact graphs", e);
-        } catch (ExecutionException e) {
-            throw e.getCause() instanceof RuntimeException runtime ? runtime
-                : new IllegalStateException(e.getCause());
-        }
-    }
-
     /** How many times {@code path}'s graph has been captured in this population: none, then one. */
     int captures(String path) {
         return shards.values().stream().mapToInt(shard -> shard.captures(path)).sum();
@@ -375,7 +271,6 @@ public final class FactGraphs implements AutoCloseable {
 
     @Override
     public void close() {
-        closed = true;
         synchronized (FactGraphs.class) {
             if (shared == this) {
                 shared = null;
@@ -419,8 +314,8 @@ public final class FactGraphs implements AutoCloseable {
      * Lends the store an inline graph of {@code catalog} and {@code classpath} lands in, writable,
      * under a graph name of its own, and runs {@code body} over it holding the store's lock: a test
      * whose subject writes takes a store from the pool rather than opening one. The graph is kept
-     * apart from the documents' as an inline graph is, so the population's checks do not iterate it;
-     * the store holds other graphs, so {@code body} scopes every write and read to its graph.
+     * apart from the documents' as an inline graph is; the store holds other graphs, so
+     * {@code body} scopes every write and read to its graph.
      */
     <T> T lend(CatalogInput catalog, List<ClasspathEntry> classpath, Function<LentGraph, T> body) {
         var graphName = "lent-" + INLINE.incrementAndGet();
@@ -615,19 +510,12 @@ public final class FactGraphs implements AutoCloseable {
         }
     }
 
-    /** What running each scenario captured so far found, by its path. */
-    Map<String, Verification> verifications() {
-        var all = new java.util.TreeMap<String, Verification>();
-        shards.values().forEach(shard -> all.putAll(shard.verifications()));
-        return all;
-    }
-
     /**
      * One store and the graphs captured into it, every write under its fair lock. A read of a graph
      * already captured takes no part in that lock: the bookkeeping is held in synchronized
      * collections, so a test reading a graph waits only while that graph is still to be captured,
-     * never behind the warm's capture of another; the read itself runs on a reader of its own,
-     * which H2 serves beside the writer.
+     * never behind the capture of another; the read itself runs on a reader of its own, which H2
+     * serves beside the writer.
      */
     private final class Shard {
 
@@ -644,13 +532,6 @@ public final class FactGraphs implements AutoCloseable {
             Collections.synchronizedMap(new LinkedHashMap<>());
         private final Map<String, Integer> captures = Collections.synchronizedMap(new LinkedHashMap<>());
 
-        /**
-         * Each statement text this store's document captures ran, with the binds it first ran with,
-         * in the order each first ran: a replay of a stage filled in tiers, each tier reading what an
-         * earlier one staged, has to run them in that order.
-         */
-        private final Map<String, List<Object>> statements = Collections.synchronizedMap(new LinkedHashMap<>());
-
         Shard(ShardKey key) {
             this.key = key;
         }
@@ -663,28 +544,6 @@ public final class FactGraphs implements AutoCloseable {
             } finally {
                 lock.unlock();
             }
-        }
-
-        /** A copy of {@link #statements}, in the order each text first ran. */
-        Map<String, List<Object>> recorded() {
-            synchronized (statements) {
-                return new LinkedHashMap<>(statements);
-            }
-        }
-
-        /** {@code dsl}, recording into {@link #statements} what it executes. */
-        private DSLContext recording(DSLContext dsl) {
-            var listener = new org.jooq.ExecuteListener() {
-                @Override
-                public void executeEnd(org.jooq.ExecuteContext ctx) {
-                    if (ctx.sql() != null && ctx.query() != null) {
-                        // Copied once a text: collecting a query's binds walks the whole query, which
-                        // done at every execution was about half a minute of the warm.
-                        statements.computeIfAbsent(ctx.sql(), sql -> new ArrayList<>(ctx.query().getBindValues()));
-                    }
-                }
-            };
-            return dsl.configuration().deriveAppending(new org.jooq.impl.DefaultExecuteListenerProvider(listener)).dsl();
         }
 
         CapturedSchema ensure(String path, CorpusDocuments.Document document) {
@@ -705,7 +564,7 @@ public final class FactGraphs implements AutoCloseable {
                 var keyedClasspath = FactDocuments.classpathFixture(document);
                 var verification = new Verification(path);
                 var built = new CapturedSchema[1];
-                var dsl = recording(store.dsl());
+                var dsl = store.dsl();
                 scenario.run(directory.resolve(path), (folder, at, first, stated) -> {
                         var texts = stated.isEmpty() ? List.<String>of() : List.of(stated);
                         var catalog = FactDocuments.StatedConfiguration.catalog(texts, fixture);
@@ -718,9 +577,7 @@ public final class FactGraphs implements AutoCloseable {
                             FactDocuments.StatedConfiguration.of(texts),
                             FactDocuments.StatedConfiguration.fileAnnotations(texts), at, !first);
                     },
-                    // A claim's own statements are the check's rather than the capture's, so they
-                    // go unrecorded.
-                    claim -> verification.check(store.dsl(), claim));
+                    claim -> verification.check(dsl, claim));
                 if (built[0] == null) {
                     throw new IllegalStateException(path + " renders nothing to capture");
                 }
@@ -827,20 +684,12 @@ public final class FactGraphs implements AutoCloseable {
             bootsByKey.computeIfAbsent(key, ignored -> new AtomicLong()).incrementAndGet();
         }
 
-        Map<String, Verification> verifications() {
-            synchronized (verifications) {
-                return new LinkedHashMap<>(verifications);
-            }
+        Verification verification(String path) {
+            return verifications.get(path);
         }
 
         int captures(String path) {
             return captures.getOrDefault(path, 0);
-        }
-
-        Set<String> graphs() {
-            synchronized (graphs) {
-                return new LinkedHashSet<>(graphs.keySet());
-            }
         }
 
         StoreReader reader() {
@@ -979,40 +828,19 @@ public final class FactGraphs implements AutoCloseable {
             return population().lendMixed(key, catalog, body);
         }
 
-        /** Captures every graph in {@code paths} not yet captured, in parallel across stores. */
-        public void warm(Collection<String> paths) {
-            population().warm(paths);
-        }
-
         /** How many times {@code path}'s graph has been captured in this run: none, then one. */
         public int captures(String path) {
             return population().captures(path);
         }
 
-        /** Every plain document's path, in folder then name order. */
-        public Set<String> paths() {
-            return population().paths();
-        }
-
-        /** What running each scenario captured so far found, by its path. */
-        Map<String, Verification> verifications() {
-            return population().verifications();
-        }
-
         /**
-         * Runs {@code body} once per store holding any of the graphs captured so far, in one read
-         * transaction each, with the names of the graphs that store holds: for a check over the
-         * whole population rather than over one graph.
+         * What running {@code path}'s scenario found, capturing its graph first if no class has
+         * yet: each claim's block, and how the store disagreed with it then.
          */
-        public <T> List<T> eachStore(BiFunction<DSLContext, Set<String>, T> body) {
-            var results = new ArrayList<T>();
-            for (var shard : population().shards.values()) {
-                var graphs = shard.graphs();
-                if (!graphs.isEmpty()) {
-                    results.add(answer(readerOf(shard).readStoreWide(dsl -> body.apply(dsl, graphs))));
-                }
-            }
-            return results;
+        Verification verification(String path) {
+            var population = population();
+            population.ensure(path);
+            return population.shardOf(path, population.documents.get(path)).verification(path);
         }
 
         private FactGraphs population() {
