@@ -15,9 +15,12 @@ SELECT r.graph_name,
   JOIN graphitron_code_reference r
     ON r.graph_name = o.graph_name AND r.coordinate = o.element_coordinate
    AND r.directive_name = 'externalField' AND r.kind = 'ROOT'
+  JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = r.graph_name AND rs.coordinate = r.coordinate
+   AND rs.directive_name = r.directive_name AND rs.ordinal = r.ordinal AND rs.owner = r.owner
   JOIN code_external_field_method m
-    ON m.source_name = r.method_source_name AND m.class_name = r.method_class_name
-   AND m.method_name = r.method_name AND m.descriptor = r.method_descriptor
+    ON m.source_name = rs.source_name AND m.class_name = rs.class_name
+   AND m.method_name = rs.method_name AND m.descriptor = rs.descriptor
  WHERE r.graph_name = ?1 AND (b.kind = 'EXPRESSION'
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_expression e
                     WHERE e.graph_name = b.graph_name AND e.coordinate = b.coordinate AND e.bound = b.bound))
@@ -56,10 +59,14 @@ SELECT d.graph_name,
   JOIN graphitron_directive_application da
     ON da.graph_name = oc.graph_name AND da.coordinate = oc.application_coordinate
    AND da.directive_name = oc.application_directive AND da.ordinal = oc.application_ordinal
+  -- The call's reference where it resolved, read where it was written.
+  LEFT JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = oc.graph_name AND rs.coordinate = oc.application_coordinate
+   AND rs.directive_name = oc.application_directive AND rs.ordinal = oc.application_ordinal
+   AND rs.owner = oc.application_directive
   LEFT JOIN graphitron_code_reference r
-    ON r.graph_name = oc.graph_name AND r.coordinate = oc.application_coordinate
-   AND r.directive_name = oc.application_directive AND r.ordinal = oc.application_ordinal
-   AND r.owner = oc.application_directive AND r.method_descriptor IS NOT NULL
+    ON r.graph_name = rs.graph_name AND r.coordinate = rs.coordinate
+   AND r.directive_name = rs.directive_name AND r.ordinal = rs.ordinal AND r.owner = rs.owner
  WHERE d.graph_name = ?1 AND (d.call_kind IN ('CONDITION') AND COALESCE(r.source_name, da.source_name) IS NOT NULL)
  GROUP BY d.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source_line, da.source_line),
           COALESCE(r.source_column, da.source_column), d.code

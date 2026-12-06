@@ -11,7 +11,10 @@ SELECT DISTINCT pf.graph_name, pf.type_name, pf.field_name,
   LEFT JOIN graphitron_code_reference xr
     ON xr.graph_name = pf.graph_name AND xr.coordinate = pf.coordinate
    AND xr.directive_name = 'externalField' AND xr.kind = 'ROOT'
+  LEFT JOIN graphitron_code_reference_resolution xs
+    ON xs.graph_name = xr.graph_name AND xs.coordinate = xr.coordinate
+   AND xs.directive_name = xr.directive_name AND xs.ordinal = xr.ordinal AND xs.owner = xr.owner
   LEFT JOIN code_method xm
-    ON xm.source_name = xr.method_source_name AND xm.class_name = xr.method_class_name
-   AND xm.method_name = xr.method_name AND xm.descriptor = xr.method_descriptor
+    ON xm.source_name = xs.source_name AND xm.class_name = xs.class_name
+   AND xm.method_name = xs.method_name AND xm.descriptor = xs.descriptor
  WHERE pf.graph_name = ?1 AND COALESCE(m.result_element_class, xm.result_first_argument_class) IS NOT NULL

@@ -27,7 +27,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_SITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_CLAIM;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT_PATH_STEP;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_RESOLUTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_SITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
@@ -893,13 +893,13 @@ final class SchemaQueries {
      */
     private static Field<List<MethodBinding>> methods() {
         var site = GRAPHITRON_CODE_REFERENCE_SITE;
-        var r = GRAPHITRON_CODE_REFERENCE;
+        var r = GRAPHITRON_CODE_REFERENCE_RESOLUTION;
         var declaredVia = when(site.DIRECTIVE_NAME.eq(SERVICE_DIRECTIVE), inline("SERVICE"))
             .when(site.DIRECTIVE_NAME.eq(EXTERNAL_FIELD_DIRECTIVE), inline("EXTERNAL_FIELD"))
             .otherwise(inline("CONDITION"));
         return multiset(
-            select(r.METHOD_CLASS_NAME, r.METHOD_NAME,
-                arity(r.METHOD_SOURCE_NAME, r.METHOD_CLASS_NAME, r.METHOD_NAME, r.METHOD_DESCRIPTOR),
+            select(r.CLASS_NAME, r.METHOD_NAME,
+                arity(r.SOURCE_NAME, r.CLASS_NAME, r.METHOD_NAME, r.DESCRIPTOR),
                 declaredVia)
                 .from(site)
                 // The field coordinates alone: a reference on an argument is the argument's.
@@ -909,13 +909,12 @@ final class SchemaQueries {
                 .join(r)
                 .on(r.GRAPH_NAME.eq(site.GRAPH_NAME).and(r.COORDINATE.eq(site.COORDINATE))
                     .and(r.DIRECTIVE_NAME.eq(site.DIRECTIVE_NAME))
-                    .and(r.ORDINAL.eq(site.ORDINAL)).and(r.OWNER.eq(site.OWNER))
-                    .and(r.METHOD_DESCRIPTOR.isNotNull()))
+                    .and(r.ORDINAL.eq(site.ORDINAL)).and(r.OWNER.eq(site.OWNER)))
                 .where(site.DIRECTIVE_NAME.in(SERVICE_DIRECTIVE, EXTERNAL_FIELD_DIRECTIVE,
                         CONDITION_DIRECTIVE)
                     .and(ofField(GRAPHQL_FIELD_ELEMENT.GRAPH_NAME, GRAPHQL_FIELD_ELEMENT.TYPE_NAME,
                         GRAPHQL_FIELD_ELEMENT.FIELD_NAME)))
-                .orderBy(declaredVia, r.METHOD_CLASS_NAME, r.METHOD_NAME))
+                .orderBy(declaredVia, r.CLASS_NAME, r.METHOD_NAME))
             .convertFrom(rows -> rows.map(Records.mapping(MethodBinding::new)));
     }
 

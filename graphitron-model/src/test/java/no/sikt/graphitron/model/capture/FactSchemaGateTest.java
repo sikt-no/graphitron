@@ -380,6 +380,10 @@ class FactSchemaGateTest {
      * the {@code graphql_} family itself are out of scope, being one gatherer's own sweep to order
      * against itself, which it does. {@code store_graph} is out of scope too and for a stronger
      * reason: its row is upserted and never deleted, so there is nothing for its keys to cascade.
+     *
+     * <p>A key that sets its column null rather than restricting lets the delete through as well. It
+     * is how an anchor keyed by name holds the entry it was read from: an edit that moves the entry
+     * empties the link, and the anchor and what hangs off it stay.
      */
     @Test
     @DisplayName("every key reachable from the graphql_ anchors deletes with them")
@@ -400,7 +404,10 @@ class FactSchemaGateTest {
                 String child = String.valueOf(row.get(0)).toLowerCase(Locale.ROOT);
                 String parent = String.valueOf(row.get(1)).toLowerCase(Locale.ROOT);
                 parents.computeIfAbsent(child, key -> new java.util.ArrayList<>()).add(parent);
-                if (!"CASCADE".equals(String.valueOf(row.get(2)))) {
+                // SET NULL lets the delete through as CASCADE does; it is an anchor's link to the
+                // entry it was read from, which stays when the entry moves.
+                String rule = String.valueOf(row.get(2));
+                if (!"CASCADE".equals(rule) && !"SET NULL".equals(rule)) {
                     rules.put(child + " -> " + parent, String.valueOf(row.get(3)));
                 }
             });

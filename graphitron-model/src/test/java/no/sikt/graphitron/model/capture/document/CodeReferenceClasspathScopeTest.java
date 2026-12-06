@@ -10,7 +10,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_RESOLUTION;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -47,11 +47,11 @@ class CodeReferenceClasspathScopeTest {
             captured.andDocument("scenarios/code-reference-copied-entry", SIBLING, jooq,
                 ClasspathCorpus.entries());
 
-            var r = GRAPHITRON_CODE_REFERENCE;
+            var r = GRAPHITRON_CODE_REFERENCE_RESOLUTION;
             var rows = captured.dsl()
-                .select(r.GRAPH_NAME, r.METHOD_SOURCE_NAME)
+                .select(r.GRAPH_NAME, r.SOURCE_NAME)
                 .from(r)
-                .where(r.COORDINATE.eq("Film.titleUppercase"), r.METHOD_DESCRIPTOR.isNotNull())
+                .where(r.COORDINATE.eq("Film.titleUppercase"))
                 .fetch();
 
             assertThat(rows).extracting(row -> row.value1())

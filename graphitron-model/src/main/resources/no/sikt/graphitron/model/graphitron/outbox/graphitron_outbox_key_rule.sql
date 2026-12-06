@@ -167,9 +167,13 @@ SELECT r.graph_name,
                         AND st.kind IN ('SCALAR', 'ENUM'))
          -- The method the field's @service reference resolved to, read off the reference itself.
          AND EXISTS (SELECT 1 FROM graphitron_code_reference rr
+                       JOIN graphitron_code_reference_resolution rs
+                         ON rs.graph_name = rr.graph_name AND rs.coordinate = rr.coordinate
+                        AND rs.directive_name = rr.directive_name AND rs.ordinal = rr.ordinal
+                        AND rs.owner = rr.owner
                        JOIN code_method mm
-                         ON mm.source_name = rr.method_source_name AND mm.class_name = rr.method_class_name
-                        AND mm.method_name = rr.method_name AND mm.descriptor = rr.method_descriptor
+                         ON mm.source_name = rs.source_name AND mm.class_name = rs.class_name
+                        AND mm.method_name = rs.method_name AND mm.descriptor = rs.descriptor
                       WHERE rr.graph_name = r.graph_name AND rr.type_name = rf.type_name
                         AND rr.field_name = rf.field_name AND rr.directive_name = 'service'
                         AND mm.result_erased_class IN (SELECT class_name FROM graphitron_outbox_carriable_class)))

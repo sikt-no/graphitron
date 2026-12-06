@@ -19,6 +19,7 @@ import java.util.Set;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_RESOLUTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
@@ -471,13 +472,15 @@ final class InlayFacts {
         var f = GRAPHITRON_FIELD;
         var d = GRAPHITRON_DIRECTIVE_APPLICATION;
         var r = GRAPHITRON_CODE_REFERENCE;
-        return multiset(selectDistinct(f.TYPE_NAME, f.FIELD_NAME, r.METHOD_CLASS_NAME, r.METHOD_NAME).from(f)
+        var rs = GRAPHITRON_CODE_REFERENCE_RESOLUTION;
+        return multiset(selectDistinct(f.TYPE_NAME, f.FIELD_NAME, rs.CLASS_NAME, rs.METHOD_NAME).from(f)
             .join(d).on(d.GRAPH_NAME.eq(f.GRAPH_NAME), d.COORDINATE.eq(f.COORDINATE), d.ORIGIN.eq("AUTHORED"))
             .join(r).on(r.GRAPH_NAME.eq(d.GRAPH_NAME), r.COORDINATE.eq(d.COORDINATE),
-                r.DIRECTIVE_NAME.eq(d.DIRECTIVE_NAME), r.ORDINAL.eq(d.ORDINAL), r.KIND.eq("ROOT"),
-                r.METHOD_DESCRIPTOR.isNotNull())
+                r.DIRECTIVE_NAME.eq(d.DIRECTIVE_NAME), r.ORDINAL.eq(d.ORDINAL), r.KIND.eq("ROOT"))
+            .join(rs).on(rs.GRAPH_NAME.eq(r.GRAPH_NAME), rs.COORDINATE.eq(r.COORDINATE),
+                rs.DIRECTIVE_NAME.eq(r.DIRECTIVE_NAME), rs.ORDINAL.eq(r.ORDINAL), rs.OWNER.eq(r.OWNER))
             .where(f.GRAPH_NAME.eq(store.graphName()), f.TYPE_NAME.in(typeNames))
-            .orderBy(f.TYPE_NAME, f.FIELD_NAME, r.METHOD_CLASS_NAME, r.METHOD_NAME))
+            .orderBy(f.TYPE_NAME, f.FIELD_NAME, rs.CLASS_NAME, rs.METHOD_NAME))
             .convertFrom(rows -> rows.map(Records.mapping(MethodRow::new)));
     }
 

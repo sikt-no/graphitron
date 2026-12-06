@@ -22,7 +22,7 @@ extend schema @assertContains(relation: "code_class", rows: """
   """)
 
 # The model's side of the same application: the coordinate resolves to that method.
-extend schema @assertContains(relation: "graphitron_code_reference", rows: """
-  coordinate,     method_class_name,                                    method_name
+extend schema @assertContains(relation: "graphitron_code_reference_resolution", rows: """
+  coordinate,     class_name,                                           method_name
   City.uppercase, no.sikt.graphitron.rewrite.test.services.CityService, cityUppercase
   """)

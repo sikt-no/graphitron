@@ -7,7 +7,7 @@ import java.util.Optional;
  * The Java method a field's producer directive binds it to: the {@code @service} or
  * {@code @externalField} reference the author wrote, with the arity of the one method the classpath
  * census resolved it to. The pair of relations behind it is {@code graphitron_code_reference_site}
- * left-joined to {@code graphitron_code_reference}: a reference and its settled resolution.
+ * left-joined to {@code graphitron_code_reference_resolution}: a reference and its settled resolution.
  *
  * <p>Left-joined and not inner, because the two relations answer for different populations on
  * purpose. The reference exists as soon as a directive names a class, and a surface naming the

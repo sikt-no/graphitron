@@ -70,5 +70,8 @@ SELECT p.graph_name,
                      JOIN graphitron_code_reference xr
                        ON xr.graph_name = po.graph_name AND xr.coordinate = po.element_coordinate
                       AND xr.directive_name = 'externalField' AND xr.kind = 'ROOT'
-                      AND xr.method_descriptor IS NOT NULL
+                     JOIN graphitron_code_reference_resolution xs
+                       ON xs.graph_name = xr.graph_name AND xs.coordinate = xr.coordinate
+                      AND xs.directive_name = xr.directive_name AND xs.ordinal = xr.ordinal
+                      AND xs.owner = xr.owner
                     WHERE po.graph_name = o.graph_name AND po.coordinate = o.parent_coordinate))

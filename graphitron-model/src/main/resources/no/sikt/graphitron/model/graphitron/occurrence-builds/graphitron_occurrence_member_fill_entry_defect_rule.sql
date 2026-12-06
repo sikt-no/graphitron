@@ -143,10 +143,14 @@ SELECT vp.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source
   JOIN graphitron_directive_application da
     ON da.graph_name = oc.graph_name AND da.coordinate = oc.application_coordinate
    AND da.directive_name = oc.application_directive AND da.ordinal = oc.application_ordinal
+  -- The call's reference where it resolved, read where it was written.
+  LEFT JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = oc.graph_name AND rs.coordinate = oc.application_coordinate
+   AND rs.directive_name = oc.application_directive AND rs.ordinal = oc.application_ordinal
+   AND rs.owner = oc.application_directive
   LEFT JOIN graphitron_code_reference r
-    ON r.graph_name = oc.graph_name AND r.coordinate = oc.application_coordinate
-   AND r.directive_name = oc.application_directive AND r.ordinal = oc.application_ordinal
-   AND r.owner = oc.application_directive AND r.method_descriptor IS NOT NULL
+    ON r.graph_name = rs.graph_name AND r.coordinate = rs.coordinate
+   AND r.directive_name = rs.directive_name AND r.ordinal = rs.ordinal AND r.owner = rs.owner
  WHERE vp.graph_name = ?1 AND vp.stated_by = 'CONDITION' AND NOT vs.fits AND COALESCE(r.source_name, da.source_name) IS NOT NULL
  GROUP BY vp.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source_line, da.source_line),
           COALESCE(r.source_column, da.source_column)

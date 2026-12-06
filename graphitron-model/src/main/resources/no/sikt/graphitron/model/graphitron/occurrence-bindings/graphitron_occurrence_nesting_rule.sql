@@ -18,6 +18,6 @@ SELECT o.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer op
                      WHERE op.graph_name = o.graph_name AND op.coordinate = o.coordinate)
    -- An @externalField's value is the object its expression hands over, not its parent's row.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_code_reference xr
+   AND NOT EXISTS (SELECT 1 FROM graphitron_code_reference_resolution xr
                      WHERE xr.graph_name = o.graph_name AND xr.coordinate = o.element_coordinate
-                       AND xr.directive_name = 'externalField' AND xr.method_descriptor IS NOT NULL))
+                       AND xr.directive_name = 'externalField'))

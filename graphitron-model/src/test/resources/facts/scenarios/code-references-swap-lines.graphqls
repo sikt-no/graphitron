@@ -22,11 +22,11 @@ extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", row
   9,           54,            no.sikt.graphitron.rewrite.test.services.SampleQueryService, filmsByService, service
   """)
 
-# filmsOne's reference is written on line 8, filmsTwo's on line 9.
+# filmsOne's reference is written on line 8, filmsTwo's on line 9, each linked to the entry there.
 extend schema @expectEquals(relation: "graphitron_code_reference", rows: """
-  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, method_name
-  Query.filmsOne, service,        0,       service, ROOT, 8,           54,            filmsByService
-  Query.filmsTwo, service,        0,       service, ROOT, 9,           54,            filmsByService
+  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, entry_line_ref, named_method
+  Query.filmsOne, service,        0,       service, ROOT, 8,           54,            8,              filmsByService
+  Query.filmsTwo, service,        0,       service, ROOT, 9,           54,            9,              filmsByService
   """)
 
 extend schema @tick(ms: 60000)
@@ -41,9 +41,16 @@ extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", row
   9,           54,            no.sikt.graphitron.rewrite.test.services.SampleQueryService, filmsByService, service
   """)
 
-# Each field's reference has moved to the line the other's held.
+# Each field's reference has moved to the line the other's held, its link to the entry with it.
 extend schema @expectEquals(relation: "graphitron_code_reference", rows: """
-  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, method_name
-  Query.filmsOne, service,        0,       service, ROOT, 9,           54,            filmsByService
-  Query.filmsTwo, service,        0,       service, ROOT, 8,           54,            filmsByService
+  coordinate,     directive_name, ordinal, owner,   kind, source_line, source_column, entry_line_ref, named_method
+  Query.filmsOne, service,        0,       service, ROOT, 9,           54,            9,              filmsByService
+  Query.filmsTwo, service,        0,       service, ROOT, 8,           54,            8,              filmsByService
+  """)
+
+# And each still resolves to the method, keyed by its names rather than where it was written.
+extend schema @expectEquals(relation: "graphitron_code_reference_resolution", rows: """
+  coordinate,     method_name
+  Query.filmsOne, filmsByService
+  Query.filmsTwo, filmsByService
   """)

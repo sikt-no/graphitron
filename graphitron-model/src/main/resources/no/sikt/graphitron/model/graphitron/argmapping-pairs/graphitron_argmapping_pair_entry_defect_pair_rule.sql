@@ -98,13 +98,13 @@ SELECT t.graph_name,
           JOIN graphitron_argmapping_site site
             ON site.graph_name = sp.graph_name AND site.source_name = sp.source_name
            AND site.source_line = sp.source_line AND site.source_column = sp.source_column
-          JOIN graphitron_code_reference reference
+          JOIN graphitron_code_reference_resolution reference
             ON reference.graph_name = site.graph_name AND reference.coordinate = site.coordinate
            AND reference.directive_name = site.directive_name AND reference.ordinal = site.ordinal
            AND reference.owner = site.owner
           JOIN code_method_parameter cp
-            ON cp.source_name = reference.method_source_name AND cp.class_name = reference.method_class_name
-           AND cp.method_name = reference.method_name AND cp.descriptor = reference.method_descriptor
+            ON cp.source_name = reference.source_name AND cp.class_name = reference.class_name
+           AND cp.method_name = reference.method_name AND cp.descriptor = reference.descriptor
            AND cp.parameter_name = sp.target_name AND sp.target_kind = 'NAME'
          -- The handle found is a filter rather than a join, so the site is looked up by the entry's position.
          WHERE sp.graph_name = ?1 AND (sp.bound_to = '$session' OR LEFT(sp.bound_to, 9) = '$session.')
@@ -211,16 +211,16 @@ SELECT p.graph_name,
   JOIN graphitron_argmapping_site site
     ON site.graph_name = p.graph_name AND site.source_name = p.source_name
    AND site.source_line = p.source_line AND site.source_column = p.source_column
-  JOIN graphitron_code_reference reference
+  JOIN graphitron_code_reference_resolution reference
     ON reference.graph_name = site.graph_name AND reference.coordinate = site.coordinate
    AND reference.directive_name = site.directive_name AND reference.ordinal = site.ordinal
-   AND reference.owner = site.owner AND reference.method_descriptor IS NOT NULL
+   AND reference.owner = site.owner
  WHERE p.graph_name = ?1 AND (p.target_kind = 'NAME'
    AND NOT EXISTS (SELECT 1 FROM code_method_parameter cp
-                    WHERE cp.source_name = reference.method_source_name
-                      AND cp.class_name = reference.method_class_name
+                    WHERE cp.source_name = reference.source_name
+                      AND cp.class_name = reference.class_name
                       AND cp.method_name = reference.method_name
-                      AND cp.descriptor = reference.method_descriptor
+                      AND cp.descriptor = reference.descriptor
                       AND (cp.parameter_name = p.target_name OR cp.parameter_name IS NULL)))
 )
 )

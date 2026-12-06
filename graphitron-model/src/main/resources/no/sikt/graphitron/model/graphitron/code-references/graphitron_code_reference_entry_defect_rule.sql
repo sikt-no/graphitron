@@ -12,9 +12,12 @@ SELECT r.graph_name, r.source_name, r.source_line, r.source_column, 'CODE_REFERE
             ELSE 'takes no table' END AS detail,
        'code-references' AS stage
   FROM graphitron_code_reference r
+  JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = r.graph_name AND rs.coordinate = r.coordinate
+   AND rs.directive_name = r.directive_name AND rs.ordinal = r.ordinal AND rs.owner = r.owner
   JOIN code_method m
-    ON m.source_name = r.method_source_name AND m.class_name = r.method_class_name
-   AND m.method_name = r.method_name AND m.descriptor = r.method_descriptor
+    ON m.source_name = rs.source_name AND m.class_name = rs.class_name
+   AND m.method_name = rs.method_name AND m.descriptor = rs.descriptor
  WHERE r.graph_name = ?1 AND (r.directive_name = 'externalField' AND r.kind = 'ROOT'
    AND NOT EXISTS (SELECT 1 FROM code_external_field_method x
                     WHERE x.source_name = m.source_name AND x.class_name = m.class_name
@@ -53,10 +56,11 @@ SELECT fe.graph_name, fe.source_name, fe.source_line, fe.source_column,
  WHERE fe.graph_name = ?1 AND (fe.shape IN ('MALFORMED', 'METHOD'))
 UNION ALL
 -- A code reference that resolves to no one method, at the position it was written: exactly the
--- references naming a method that graphitron_code_reference resolves to none, told apart by what the
--- graph's classpath holds under the names: no class, or a count of the reference's overloads in
--- graphitron_code_reference_overload of none or more than one; exclusive by construction, a single
--- overload being the resolution's method. One arm for every site,
+-- references naming a method that have no row in graphitron_code_reference_resolution, told apart by
+-- what the graph's classpath holds under the names: no class, or a count of the reference's overloads
+-- in graphitron_code_reference_overload of none or more than one; exclusive by construction, a single
+-- overload being the resolution's method, so the count alone leaves the resolved references out and
+-- the class unread implies no overload. One arm for every site,
 -- the reference being one fact wherever it is written.
 --
 -- More than one method is a defect only where the generator calls exactly one: @service and
@@ -79,7 +83,7 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column,
                    AND o.directive_name = c.directive_name AND o.ordinal = c.ordinal
                    AND o.owner = c.owner) AS methods
           FROM graphitron_code_reference c
-         WHERE c.graph_name = ?1 AND c.named_method IS NOT NULL AND c.method_descriptor IS NULL
+         WHERE c.graph_name = ?1 AND c.named_method IS NOT NULL
            -- A graph whose classpath was never read has told the store nothing about any class, so
            -- no name it writes is wrong yet: a store before its first build, or a capture with no
            -- classpath at all. Only a reading that read something can say a class is absent.
@@ -167,14 +171,17 @@ UNION ALL
 -- an abstract class or an interface has none, and one taking anything but the jOOQ context is not
 -- buildable. The detail is the class.
 SELECT cr.graph_name, cr.source_name, cr.source_line, cr.source_column,
-       'SERVICE_HOLDER_UNBUILDABLE' AS code, cr.method_class_name AS detail, 'code-references' AS stage
+       'SERVICE_HOLDER_UNBUILDABLE' AS code, rs.class_name AS detail, 'code-references' AS stage
   FROM graphitron_code_reference cr
+  JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = cr.graph_name AND rs.coordinate = cr.coordinate
+   AND rs.directive_name = cr.directive_name AND rs.ordinal = cr.ordinal AND rs.owner = cr.owner
   JOIN code_method m
-    ON m.source_name = cr.method_source_name AND m.class_name = cr.method_class_name
-   AND m.method_name = cr.method_name AND m.descriptor = cr.method_descriptor
+    ON m.source_name = rs.source_name AND m.class_name = rs.class_name
+   AND m.method_name = rs.method_name AND m.descriptor = rs.descriptor
  WHERE cr.graph_name = ?1 AND (cr.directive_name = 'service' AND NOT m.is_static
    AND NOT EXISTS (SELECT 1 FROM code_constructor b
-                    WHERE b.source_name = cr.method_source_name AND b.class_name = cr.method_class_name
+                    WHERE b.source_name = rs.source_name AND b.class_name = rs.class_name
                       AND b.is_buildable))
 UNION ALL
 -- An @error type's field, other than path and message, which no getter of a handler's source class

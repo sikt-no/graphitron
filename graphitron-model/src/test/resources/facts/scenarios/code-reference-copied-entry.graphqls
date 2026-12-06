@@ -4,7 +4,7 @@
 extend schema @withConfiguration(classpath: "service-copy")
 extend schema @withFacts(docs: [{path: "shapes/code-reference-sibling"}])
 
-extend schema @expectEquals(relation: "graphitron_code_reference", where: "coordinate = 'Film.titleUppercase'", rows: """
-  method_class_name,                                    method_name
+extend schema @expectEquals(relation: "graphitron_code_reference_resolution", where: "coordinate = 'Film.titleUppercase'", rows: """
+  class_name,                                           method_name
   no.sikt.graphitron.rewrite.test.services.FilmService, titleUppercase
   """)

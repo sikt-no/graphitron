@@ -54,8 +54,8 @@ type Query {
 }
 
 # The references that resolve, each to its one method.
-extend schema @expectEquals(relation: "graphitron_code_reference", where: "method_descriptor IS NOT NULL", rows: """
-  method_class_name,                                          method_name
+extend schema @expectEquals(relation: "graphitron_code_reference_resolution", rows: """
+  class_name,                                                 method_name
   no.sikt.graphitron.rewrite.test.services.CityService,       cityUppercase
   no.sikt.graphitron.rewrite.test.extensions.FilmExtensions,  isEnglish
   """)

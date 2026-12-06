@@ -25,10 +25,17 @@ extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", row
   no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures,   customerToAddressConcrete, path,                       0,
   """)
 
-# Each resolved reference is named by its application and the names it was written under there,
-# with no position in its key.
+# Each reference is named by its application and the names it was written under there, with no
+# position in its key.
 extend schema @expectEquals(relation: "graphitron_code_reference", rows: """
-  coordinate,                             directive_name, ordinal, owner,    kind,         method_name
+  coordinate,                             directive_name, ordinal, owner,    kind,         named_method
   Query.filmsByIds,                       service,        0,       service,  ROOT,         filmsByIds
   Query.customersByConditionDistrict(district:), reference, 0,      path.0,   PATH_ELEMENT, customerToAddressConcrete
+  """)
+
+# And each resolves to its method under the same key.
+extend schema @expectEquals(relation: "graphitron_code_reference_resolution", rows: """
+  coordinate,                             directive_name, ordinal, owner,    method_name
+  Query.filmsByIds,                       service,        0,       service,  filmsByIds
+  Query.customersByConditionDistrict(district:), reference, 0,      path.0,   customerToAddressConcrete
   """)

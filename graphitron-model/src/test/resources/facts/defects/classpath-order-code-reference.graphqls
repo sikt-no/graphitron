@@ -12,8 +12,8 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder", method: "blurb"})
 }
 
-extend schema @expectEquals(relation: "graphitron_code_reference", rows: """
-  coordinate,      method_class_name,                                         method_name, method_descriptor
+extend schema @expectEquals(relation: "graphitron_code_reference_resolution", rows: """
+  coordinate,      class_name,                                                method_name, descriptor
   Query.heldBlurb, no.sikt.graphitron.rewrite.test.services.FilmBlurbHolder, blurb,       ()Lno/sikt/graphitron/rewrite/test/services/FilmBlurb;
   """)
 # Not ambiguous: the holder refusal is the defect's own document's to pin, and none of the code

@@ -5,10 +5,10 @@ SELECT DISTINCT o.graph_name,
        o.coordinate,
        'expression:' || st.table_schema || '.' || st.table_name AS call,
        'EXPRESSION' AS call_kind,
-       r.method_source_name,
-       r.method_class_name,
-       r.method_name,
-       r.method_descriptor,
+       rs.source_name AS method_source_name,
+       rs.class_name AS method_class_name,
+       rs.method_name,
+       rs.descriptor AS method_descriptor,
        r.coordinate AS application_coordinate,
        r.directive_name AS application_directive,
        r.ordinal AS application_ordinal,
@@ -21,9 +21,12 @@ SELECT DISTINCT o.graph_name,
   JOIN graphitron_code_reference r
     ON r.graph_name = ?1 AND r.coordinate = o.element_coordinate
    AND r.directive_name = 'externalField' AND r.kind = 'ROOT'
+  JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = r.graph_name AND rs.coordinate = r.coordinate
+   AND rs.directive_name = r.directive_name AND rs.ordinal = r.ordinal AND rs.owner = r.owner
   JOIN code_external_field_method m
-    ON m.source_name = r.method_source_name AND m.class_name = r.method_class_name
-   AND m.method_name = r.method_name AND m.descriptor = r.method_descriptor
+    ON m.source_name = rs.source_name AND m.class_name = rs.class_name
+   AND m.method_name = rs.method_name AND m.descriptor = rs.descriptor
   JOIN graphitron_call_parameter_table pt
     ON pt.graph_name = ?1 AND pt.fit <> 'RECORD'
    AND pt.source_name = m.source_name AND pt.class_name = m.class_name

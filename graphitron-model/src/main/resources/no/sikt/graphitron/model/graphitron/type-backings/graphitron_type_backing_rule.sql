@@ -21,9 +21,12 @@ SELECT s.graph_name, f.named_type,
             ELSE m.result_first_argument_class END,
        'PRODUCER', 0
   FROM graphitron_code_reference s
+  JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = s.graph_name AND rs.coordinate = s.coordinate
+   AND rs.directive_name = s.directive_name AND rs.ordinal = s.ordinal AND rs.owner = s.owner
   JOIN code_method m
-    ON m.source_name = s.method_source_name AND m.class_name = s.method_class_name
-   AND m.method_name = s.method_name AND m.descriptor = s.method_descriptor
+    ON m.source_name = rs.source_name AND m.class_name = rs.class_name
+   AND m.method_name = rs.method_name AND m.descriptor = rs.descriptor
   JOIN graphql_field f
     ON f.graph_name = s.graph_name AND f.type_name = s.type_name AND f.field_name = s.field_name
   JOIN graphql_type t
@@ -39,9 +42,12 @@ UNION
 -- bound name finds.
 SELECT s.graph_name, d.target_type_name, m.result_element_class, 'PRODUCER', 0
   FROM graphitron_code_reference s
+  JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = s.graph_name AND rs.coordinate = s.coordinate
+   AND rs.directive_name = s.directive_name AND rs.ordinal = s.ordinal AND rs.owner = s.owner
   JOIN code_method m
-    ON m.source_name = s.method_source_name AND m.class_name = s.method_class_name
-   AND m.method_name = s.method_name AND m.descriptor = s.method_descriptor
+    ON m.source_name = rs.source_name AND m.class_name = rs.class_name
+   AND m.method_name = rs.method_name AND m.descriptor = rs.descriptor
   JOIN graphitron_field_target pf
     ON pf.graph_name = s.graph_name AND pf.type_name = s.type_name AND pf.field_name = s.field_name
    AND pf.wrapper_type_name IS NULL
@@ -64,9 +70,12 @@ SELECT s.graph_name, d.target_type_name, m.result_element_class, 'PRODUCER', 0
 UNION
 SELECT s.graph_name, a.named_type, mp.element_class, 'PRODUCER', 0
   FROM graphitron_code_reference s
+  JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = s.graph_name AND rs.coordinate = s.coordinate
+   AND rs.directive_name = s.directive_name AND rs.ordinal = s.ordinal AND rs.owner = s.owner
   JOIN code_method_parameter mp
-    ON mp.source_name = s.method_source_name AND mp.class_name = s.method_class_name
-   AND mp.method_name = s.method_name AND mp.descriptor = s.method_descriptor
+    ON mp.source_name = rs.source_name AND mp.class_name = rs.class_name
+   AND mp.method_name = rs.method_name AND mp.descriptor = rs.descriptor
   -- The @service mapping written on this reference, if one names the parameter. Keyed to the
   -- reference the mapping is a field of rather than to the coordinate, so another directive's
   -- mapping on the same field redirects nothing here.

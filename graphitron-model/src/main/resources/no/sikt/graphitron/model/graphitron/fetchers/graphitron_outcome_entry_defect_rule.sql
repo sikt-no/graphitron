@@ -69,12 +69,15 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphitron_code_reference cr
     ON cr.graph_name = ps.graph_name AND cr.type_name = ps.type_name
    AND cr.field_name = ps.field_name AND cr.directive_name = 'service'
+  JOIN graphitron_code_reference_resolution rs
+    ON rs.graph_name = cr.graph_name AND rs.coordinate = cr.coordinate
+   AND rs.directive_name = cr.directive_name AND rs.ordinal = cr.ordinal AND rs.owner = cr.owner
   JOIN graphitron_field f
     ON f.graph_name = ps.graph_name AND f.type_name = ps.type_name AND f.field_name = ps.field_name
   JOIN graphql_ast_element_entry el ON el.graph_name = f.graph_name AND el.coordinate = f.coordinate
   JOIN code_method_exception me
-    ON me.source_name = cr.method_source_name AND me.class_name = cr.method_class_name
-   AND me.method_name = cr.method_name AND me.descriptor = cr.method_descriptor
+    ON me.source_name = rs.source_name AND me.class_name = rs.class_name
+   AND me.method_name = rs.method_name AND me.descriptor = rs.descriptor
   JOIN code_classpath_class k ON k.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND k.class_name = me.exception_class
  WHERE ps.graph_name = ?1 AND (ps.kind = 'SERVICE' AND NOT (me.exception_class = 'java.lang.RuntimeException'
                   OR EXISTS (SELECT 1 FROM code_throwable_supertype st

@@ -6924,62 +6924,53 @@ CREATE TABLE graphitron_code_reference (
   field_name         VARCHAR,
   class_name         VARCHAR NOT NULL,
   named_method       VARCHAR,
-  method_source_name VARCHAR,
-  method_class_name  VARCHAR,
-  method_name        VARCHAR,
-  method_descriptor  VARCHAR,
+  entry_graph_ref    VARCHAR,
+  entry_source_ref   VARCHAR,
+  entry_line_ref     INT,
+  entry_column_ref   INT,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner),
   UNIQUE (graph_name, coordinate, directive_name, ordinal, owner, kind),
   -- The application the reference is written in, so a reference cannot outlive it.
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal)
     REFERENCES graphql_directive_application (graph_name, coordinate, directive_name, ordinal)
     ON DELETE CASCADE,
-  -- The reference as written, kept for a defect to point at, so a row cannot outlive the writing
-  -- it states.
-  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+  -- The entry the reference was read from, through a copy of where it was written: an anchor's link
+  -- to its source, so the entry going nulls the copy and the row stays, keyed by its names, for the
+  -- next reading to state again or delete.
+  FOREIGN KEY (entry_graph_ref, entry_source_ref, entry_line_ref, entry_column_ref)
     REFERENCES graphitron_ast_code_reference_entry (graph_name, source_name, source_line, source_column)
-    ON DELETE CASCADE,
-  CHECK ((method_source_name IS NULL) = (method_descriptor IS NULL)),
-  CHECK ((method_class_name IS NULL) = (method_descriptor IS NULL)),
-  CHECK ((method_name IS NULL) = (method_descriptor IS NULL)),
+    ON DELETE SET NULL,
+  CHECK (entry_graph_ref IS NULL OR entry_graph_ref = graph_name),
+  CHECK (entry_source_ref IS NULL OR entry_source_ref = source_name),
+  CHECK (entry_line_ref IS NULL OR entry_line_ref = source_line),
+  CHECK (entry_column_ref IS NULL OR entry_column_ref = source_column),
   CHECK (kind IN ('ROOT', 'PATH_ELEMENT', 'ORDER_FIELD_PATH', 'ROUTE_PATH'))
 );
 -- Where it was written locates a row and keys nothing: a reader holding a written reference's position finds its reference by it, while
 -- the row is named by its application, so an edit moving two rows past each other moves both in one
 -- statement.
 CREATE INDEX graphitron_code_reference_position_ix ON graphitron_code_reference (graph_name, source_name, source_line, source_column);
-COMMENT ON TABLE graphitron_code_reference IS 'One written Java code reference, where it sits and what it names, with the one method it resolves to where the graph''s classpath answers with exactly one. For example @service(service: {className: "no.example.CityService", method: "cityUppercase"}) draws one row naming the one cityUppercase that class declares, and a misspelt method draws a row naming no method.';
+COMMENT ON TABLE graphitron_code_reference IS 'One written Java code reference, where it sits and what it names, by name. For example @service(service: {className: "no.example.CityService", method: "cityUppercase"}) draws one row naming the class no.example.CityService and the method cityUppercase, and a misspelt method draws a row naming the misspelling.';
 COMMENT ON COLUMN graphitron_code_reference.graph_name IS 'the owning graph''s partition, carried from the written reference';
 COMMENT ON COLUMN graphitron_code_reference.coordinate IS 'the element the application writing the reference is on: a type, a field, an argument or an input field';
 COMMENT ON COLUMN graphitron_code_reference.directive_name IS 'the directive whose application wrote the reference';
 COMMENT ON COLUMN graphitron_code_reference.ordinal IS 'the application''s ordinal, with the coordinate and the directive naming the application in graphql_directive_application';
 COMMENT ON COLUMN graphitron_code_reference.owner IS 'the names the reference was written under in its application, spelled, completing the key: service for a root reference, path.0 for a path element''s condition, fields.1.path.0 for a condition in an @order field''s path. Names and ordinals and no position, so editing the file above it changes no row';
 COMMENT ON COLUMN graphitron_code_reference.kind IS 'which owner the reference has: ROOT on the application itself, PATH_ELEMENT on a path element, ORDER_FIELD_PATH on an element of an @order field''s path, ROUTE_PATH under the removed @multitableReference';
-COMMENT ON COLUMN graphitron_code_reference.source_name IS 'the file the reference was written in; with the line and the column, where a defect about it points, and the reference''s key in graphitron_ast_code_reference_entry. An attribute and not the key';
+COMMENT ON COLUMN graphitron_code_reference.source_name IS 'the file the reference was written in; with the line and the column, where a defect about it points. An attribute and not the key';
 COMMENT ON COLUMN graphitron_code_reference.source_line IS 'source line of the node the reference was written as';
 COMMENT ON COLUMN graphitron_code_reference.source_column IS 'source column of the same';
 COMMENT ON COLUMN graphitron_code_reference.type_name IS 'the type owning the element the application is on where that element is a field or an argument, NULL where it is a type';
 COMMENT ON COLUMN graphitron_code_reference.field_name IS 'the field that element is or belongs to, NULL where it is a type';
 COMMENT ON COLUMN graphitron_code_reference.class_name IS 'the class the reference names, as written';
 COMMENT ON COLUMN graphitron_code_reference.named_method IS 'the method the reference names: as written, or the field''s own name where an @externalField wrote none, the one default any site applies. NULL where the reference names a class only, as @enum does';
-COMMENT ON COLUMN graphitron_code_reference.method_source_name IS 'the classpath entry the resolved method was read from, the first of the four columns copying one code_method key; one of the entries the graph reached through store_graph_source. NULL with the other three where the reference resolves to no one method: no class, no method of the name, or two overloads';
-COMMENT ON COLUMN graphitron_code_reference.method_class_name IS 'the class declaring the resolved method, equal to class_name while the method stands, the match being exact: Java names are case-sensitive and a misspelling resolves to nothing rather than to a near match';
-COMMENT ON COLUMN graphitron_code_reference.method_name IS 'the resolved method''s name, equal to named_method while the method stands';
-COMMENT ON COLUMN graphitron_code_reference.method_descriptor IS 'the resolved method''s JVM descriptor, completing the copy of the code_method key; NOT NULL exactly where the reference resolved, so a reader wanting resolved references only filters on it. Not in the key: a reference matching two overloads resolves to neither';
+COMMENT ON COLUMN graphitron_code_reference.entry_graph_ref IS 'the graph, copied beside graph_name so the link to the entry this row was read from can be nulled without touching the key; NULL once that entry is gone';
+COMMENT ON COLUMN graphitron_code_reference.entry_source_ref IS 'the file of the entry this row was read from, a copy of source_name the delete of that entry nulls rather than deletes this row by. NULL marks a row whose entry went and that the next reading states again or deletes';
+COMMENT ON COLUMN graphitron_code_reference.entry_line_ref IS 'the line of that entry, a copy of source_line nulled with it';
+COMMENT ON COLUMN graphitron_code_reference.entry_column_ref IS 'the column of that entry, a copy of source_column nulled with it';
 CREATE INDEX graphitron_code_reference_field_ix
   ON graphitron_code_reference (graph_name, type_name, field_name, directive_name);
 COMMENT ON INDEX graphitron_code_reference_field_ix IS 'A reader holding a field asks for the reference a directive on it wrote, and the primary key, which leads with the coordinate of the element the application is on, serves none of that. graphitron_producer_service''s rule asks it of every service producer and graphitron_outbox_key''s rule of a field whose message reads $result, each for the @service reference.';
-CREATE INDEX graphitron_code_reference_graph_method_ix
-  ON graphitron_code_reference (method_source_name, method_class_name, method_name, method_descriptor, graph_name);
-COMMENT ON INDEX graphitron_code_reference_graph_method_ix IS 'Serves the expression candidates, which read a graph''s references resolving to a given method.';
--- Declared after its index: H2 gives the key an index of exactly its own columns as well, and the
--- planner keeps the first of two indexes that cost the same, so declared first, this one serves a graph's read.
--- The method, through the row's own copy of its key, where the classpath answers with exactly one;
--- a method leaving the classpath sets the copy null and the written reference stays.
-ALTER TABLE graphitron_code_reference ADD FOREIGN KEY
-  (method_source_name, method_class_name, method_name, method_descriptor)
-  REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE SET NULL;
-
 CREATE TABLE graphitron_code_reference_overload (
   graph_name     VARCHAR NOT NULL,
   coordinate     VARCHAR NOT NULL,
@@ -6991,6 +6982,9 @@ CREATE TABLE graphitron_code_reference_overload (
   class_name     VARCHAR NOT NULL,
   method_name    VARCHAR NOT NULL,
   PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, descriptor),
+  -- The key with the method it names, which graphitron_code_reference_resolution's copy of the
+  -- method is held to.
+  UNIQUE (graph_name, coordinate, directive_name, ordinal, owner, descriptor, source_name, class_name, method_name),
   -- The written reference whose name the method answers, so an overload cannot outlive it.
   FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner)
     REFERENCES graphitron_code_reference (graph_name, coordinate, directive_name, ordinal, owner)
@@ -7015,6 +7009,35 @@ COMMENT ON INDEX graphitron_code_reference_overload_method_ix IS 'The method''s 
 ALTER TABLE graphitron_code_reference_overload ADD FOREIGN KEY
   (source_name, class_name, method_name, descriptor)
   REFERENCES code_method (source_name, class_name, method_name, descriptor) ON DELETE CASCADE;
+
+CREATE TABLE graphitron_code_reference_resolution (
+  graph_name     VARCHAR NOT NULL,
+  coordinate     VARCHAR NOT NULL,
+  directive_name VARCHAR NOT NULL,
+  ordinal        INT     NOT NULL,
+  owner          VARCHAR NOT NULL,
+  descriptor     VARCHAR NOT NULL,
+  source_name    VARCHAR NOT NULL,
+  class_name     VARCHAR NOT NULL,
+  method_name    VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner),
+  -- The one overload the reference's name denotes, the method included, so the copy of its
+  -- code_method key cannot disagree with the overload it names and goes when the overload does.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, descriptor, source_name, class_name, method_name)
+    REFERENCES graphitron_code_reference_overload
+      (graph_name, coordinate, directive_name, ordinal, owner, descriptor, source_name, class_name, method_name)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_code_reference_resolution IS 'The one method a written Java code reference resolves to, where its name denotes exactly one on the class the graph resolves it to: one row per such reference. For example @service(service: {className: "no.example.CityService", method: "cityUppercase"}) on a class declaring one cityUppercase gives one row naming it, and a misspelt method or a name two overloads answer gives none.';
+COMMENT ON COLUMN graphitron_code_reference_resolution.graph_name IS 'the owning graph''s partition, carried from the reference';
+COMMENT ON COLUMN graphitron_code_reference_resolution.coordinate IS 'the element the application writing the reference is on, as on graphitron_code_reference';
+COMMENT ON COLUMN graphitron_code_reference_resolution.directive_name IS 'the directive whose application wrote the reference';
+COMMENT ON COLUMN graphitron_code_reference_resolution.ordinal IS 'the application''s ordinal';
+COMMENT ON COLUMN graphitron_code_reference_resolution.owner IS 'the names the reference was written under in its application; with the four columns before it, the reference''s key';
+COMMENT ON COLUMN graphitron_code_reference_resolution.descriptor IS 'the method''s JVM descriptor, naming the reference''s one overload';
+COMMENT ON COLUMN graphitron_code_reference_resolution.source_name IS 'the classpath entry the method was read from, the overload''s, with the class, the name and the descriptor a code_method key';
+COMMENT ON COLUMN graphitron_code_reference_resolution.class_name IS 'the class declaring the method, the class the reference names, the match being exact: Java names are case-sensitive and a misspelling resolves to nothing rather than to a near match';
+COMMENT ON COLUMN graphitron_code_reference_resolution.method_name IS 'the method''s name, the one the reference names';
 
 CREATE TABLE graphitron_call_parameter_table (
   graph_name        VARCHAR   NOT NULL,
@@ -13438,13 +13461,13 @@ WITH resolved (graph_name, source_name, source_line, source_column, position, ta
     JOIN graphitron_argmapping_site s
       ON s.graph_name = p.graph_name AND s.source_name = p.source_name
      AND s.source_line = p.source_line AND s.source_column = p.source_column
-    JOIN graphitron_code_reference cr
+    JOIN graphitron_code_reference_resolution cr
       ON cr.graph_name = s.graph_name AND cr.coordinate = s.coordinate
      AND cr.directive_name = s.directive_name AND cr.ordinal = s.ordinal
      AND cr.owner = s.owner
     JOIN code_method_parameter mp
-      ON mp.source_name = cr.method_source_name AND mp.class_name = cr.method_class_name
-     AND mp.method_name = cr.method_name AND mp.descriptor = cr.method_descriptor
+      ON mp.source_name = cr.source_name AND mp.class_name = cr.class_name
+     AND mp.method_name = cr.method_name AND mp.descriptor = cr.descriptor
      AND mp.parameter_name = p.target_name AND p.target_kind = 'NAME'
     JOIN code_type ct
       ON ct.source_name = mp.source_name AND ct.type_name = mp.parameter_type
@@ -14968,6 +14991,7 @@ INSERT INTO meta_stage_write VALUES
   ('anchor', 'graphitron_root_routine_head'),
   ('code-references', 'graphitron_code_reference'),
   ('code-references', 'graphitron_code_reference_overload'),
+  ('code-references', 'graphitron_code_reference_resolution'),
   ('code-references', 'graphitron_error_handler_source'),
   ('code-references', 'graphitron_entry_defect'),
   ('code-references', 'graphitron_defect'),
@@ -18147,9 +18171,9 @@ INSERT INTO meta_relation VALUES
    'For example isEnglish: Boolean @externalField(reference: {className: "no.example.FilmExtensions"}) sits at Film.isEnglish under externalField and names isEnglish.',
    'What both the resolution and the defects that report it need to know about a reference and the written relation does not say: which directive wrote it and on what. Both are a fixed climb through keys the transcription declares, the holder of a value being the applied argument at any depth and an argument''s parent its application, so it is a view and not a grain. The @externalField default is stated here because both readers apply it; stated twice, the two could disagree about which method a reference names.'),
   ('graphitron_code_reference', 'graph-code-reference', 'graphitron',
-   'One written Java code reference, where it sits and what it names, with the one method it resolves to where the graph''s classpath answers with exactly one.',
-   'For example @service(service: {className: "no.example.CityService", method: "cityUppercase"}) draws one row naming the one cityUppercase that class declares, and a misspelt method draws a row naming no method.',
-   'The written reference met with the classpath, once for every site, as a reference into code_method rather than as the two strings again. Every written reference is a row, but a method a fields element of an ordering names, which is refused as SORT_KEY_METHOD, so a rule judging references reads this table rather than climbing the transcription again: the @externalField default is applied once, here. The method is a nullable copy of a code_method key, set where exactly one method answers; a reference naming nothing, a class only or two overloads carries none, and graphitron_entry_defect says which way it failed. Resolved against every public method rather than a directive''s admission arm, because a method a site may not name is a different fault from one that does not exist. Written by the code-references stage, which runs after the classpath is read.'),
+   'One written Java code reference, where it sits and what it names, by name.',
+   'For example @service(service: {className: "no.example.CityService", method: "cityUppercase"}) draws one row naming the class no.example.CityService and the method cityUppercase, and a misspelt method draws a row naming the misspelling.',
+   'The written reference''s anchor, once for every site, keyed by its application and the names it was written under, so an edit above it in the file moves no key and what hangs off it stays. Every written reference is a row, but a method a fields element of an ordering names, which is refused as SORT_KEY_METHOD, so a rule judging references reads this table rather than climbing the transcription again: the @externalField default is applied once, here. It states what was written and nothing the classpath answers: the methods the name denotes are graphitron_code_reference_overload, and the one it resolves to graphitron_code_reference_resolution, both derived over it. Its link to the entry it was read from is set null when the entry goes, as an anchor''s link to its source is. Written by the code-references stage, which runs after the classpath is read.'),
   ('graphitron_argmapping_pair', 'graph-argmapping-pair', 'graphitron',
    'One pair of a written argMapping, named by its mapping and the parameter it binds: one row per mapping and parameter.',
    'For example input.ids on @service at Query.filmsByPath is the pair (Query.filmsByPath, service, 0, service, ids).',
@@ -19163,7 +19187,11 @@ INSERT INTO meta_relation VALUES
   ('graphitron_code_reference_overload', 'graph-code-reference-overload', 'graphitron',
    'One method a written Java code reference''s name denotes on the class the graph resolves it to: one row per reference and overload.',
    'For example @condition(condition: {className: "no.example.Conditions", method: "agreeing"}) on a class declaring agreeing(Customer) and agreeing(Customer, String) gives two rows, a reference naming one method gives one, and a misspelt method none.',
-   'The overload set stated once for every written reference, so no reader looks a name up on the classpath again: the @condition candidates choose among it by the table a call is applied to, the reference''s own method is the one row where it holds exactly one, the defects count it for a name that answers none or several, and graphitron_call_parameter_table pairs the parameters of the methods in it with the graph''s tables. Keyed by the reference and the descriptor, since the reference fixes the class and the name. Written by code-references after the references are merged and before their methods are settled, staged whole per graph.'),
+   'The overload set stated once for every written reference, so no reader looks a name up on the classpath again: the @condition candidates choose among it by the table a call is applied to, the reference''s own method is the one row where it holds exactly one, the defects count it for a name that answers none or several, and graphitron_call_parameter_table pairs the parameters of the methods in it with the graph''s tables. Keyed by the reference and the descriptor, since the reference fixes the class and the name. Written by code-references after the references are merged and before the resolution, staged whole per graph.'),
+  ('graphitron_code_reference_resolution', 'graph-code-reference', 'graphitron',
+   'The one method a written Java code reference resolves to, where its name denotes exactly one on the class the graph resolves it to: one row per such reference.',
+   'For example @service(service: {className: "no.example.CityService", method: "cityUppercase"}) on a class declaring one cityUppercase gives one row naming it, and a misspelt method or a name two overloads answer gives none.',
+   'A count off the overloads that every reader of a reference''s method would otherwise spell again: the service and expression candidates, the type backings, the context keys, the argMapping and code-reference defects and the language server all ask for the reference''s one method, so it is stored once, keyed by the reference and held by foreign key to the overload it names. A derivation and not columns on the reference, so the anchor states only what was written and a method leaving the classpath takes the row with it. Resolved against every public method rather than a directive''s admission arm, because a method a site may not name is a different fault from one that does not exist. Written by code-references after the overloads, staged whole per graph.'),
   ('graphitron_call_parameter_table', 'call-parameter-table', 'graphitron',
    'A catalog table, or its records, a parameter of a method a call in the graph names can be handed: one row per graph, parameter position, table and how it fits.',
    'For example position 0 of FilmExtensions#isEnglish(Film), named by a @condition, fits public.film by its class, position 0 of FilmExtensions#titleByName(Table<?>) fits every table of the graph''s catalogs as a jOOQ type, and a service''s List<FilmRecord> fits public.film as its records, many.',

@@ -13,12 +13,11 @@ SELECT k.graph_name,
        k.origin_position,
        cp.parameter_type
   FROM graphitron_call_context_key k
-  JOIN graphitron_code_reference r
+  JOIN graphitron_code_reference_resolution r
     ON r.graph_name = k.graph_name AND r.coordinate = k.coordinate
    AND r.directive_name = k.directive_name AND r.ordinal = k.ordinal AND r.owner = k.owner
-   AND r.method_descriptor IS NOT NULL
   JOIN code_method_parameter cp
-    ON cp.source_name = r.method_source_name AND cp.class_name = r.method_class_name
-   AND cp.method_name = r.method_name AND cp.descriptor = r.method_descriptor
+    ON cp.source_name = r.source_name AND cp.class_name = r.class_name
+   AND cp.method_name = r.method_name AND cp.descriptor = r.descriptor
    AND cp.parameter_name = k.parameter_name
  WHERE k.graph_name = ?1 AND (k.written_once)

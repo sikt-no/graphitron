@@ -12,9 +12,13 @@ SELECT DISTINCT o.graph_name, o.coordinate, 'nestedCopy' AS rule, 'TABLE' AS kin
                      WHERE pc.graph_name = pf.graph_name AND pc.coordinate = pf.coordinate
                        AND pc.kind = 'SERVICE')
    AND NOT EXISTS (SELECT 1 FROM graphitron_code_reference xr
+                     JOIN graphitron_code_reference_resolution xs
+                       ON xs.graph_name = xr.graph_name AND xs.coordinate = xr.coordinate
+                      AND xs.directive_name = xr.directive_name AND xs.ordinal = xr.ordinal
+                      AND xs.owner = xr.owner
                      JOIN code_method xm
-                       ON xm.source_name = xr.method_source_name AND xm.class_name = xr.method_class_name
-                      AND xm.method_name = xr.method_name AND xm.descriptor = xr.method_descriptor
+                       ON xm.source_name = xs.source_name AND xm.class_name = xs.class_name
+                      AND xm.method_name = xs.method_name AND xm.descriptor = xs.descriptor
                     WHERE xr.graph_name = pf.graph_name AND xr.coordinate = pf.coordinate
                       AND xr.directive_name = 'externalField' AND xr.kind = 'ROOT'
                       AND xm.result_first_argument_class IS NOT NULL)

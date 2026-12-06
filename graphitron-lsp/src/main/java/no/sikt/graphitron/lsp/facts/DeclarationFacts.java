@@ -26,7 +26,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TABLETYPE;
 import static no.sikt.graphitron.model.Tables.CODE_READ_SLOT;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_RESOLUTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_SITE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_PATH_ELEMENT_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
@@ -542,20 +542,20 @@ public final class DeclarationFacts {
     ) {
         if (coord.memberName() == null) return null;
         var site = GRAPHITRON_CODE_REFERENCE_SITE;
-        var r = GRAPHITRON_CODE_REFERENCE;
+        var r = GRAPHITRON_CODE_REFERENCE_RESOLUTION;
         var arity = field(selectCount()
             .from(CODE_METHOD_PARAMETER)
-            .where(CODE_METHOD_PARAMETER.SOURCE_NAME.eq(r.METHOD_SOURCE_NAME))
-            .and(CODE_METHOD_PARAMETER.CLASS_NAME.eq(r.METHOD_CLASS_NAME))
+            .where(CODE_METHOD_PARAMETER.SOURCE_NAME.eq(r.SOURCE_NAME))
+            .and(CODE_METHOD_PARAMETER.CLASS_NAME.eq(r.CLASS_NAME))
             .and(CODE_METHOD_PARAMETER.METHOD_NAME.eq(r.METHOD_NAME))
-            .and(CODE_METHOD_PARAMETER.DESCRIPTOR.eq(r.METHOD_DESCRIPTOR)));
+            .and(CODE_METHOD_PARAMETER.DESCRIPTOR.eq(r.DESCRIPTOR)));
         return multiset(producerReferences(select(site.CLASS_NAME, site.METHOD_NAME, arity)
                 .from(site)
                 .leftJoin(r).on(r.GRAPH_NAME.eq(site.GRAPH_NAME), r.COORDINATE.eq(site.COORDINATE),
                     r.DIRECTIVE_NAME.eq(site.DIRECTIVE_NAME), r.ORDINAL.eq(site.ORDINAL),
                     r.OWNER.eq(site.OWNER)),
                 store, coord)
-            .orderBy(site.DIRECTIVE_NAME, r.METHOD_DESCRIPTOR))
+            .orderBy(site.DIRECTIVE_NAME, r.DESCRIPTOR))
             .convertFrom(rows -> rows.map(Records.mapping(FieldProducerMethods.Reference::new)));
     }
 

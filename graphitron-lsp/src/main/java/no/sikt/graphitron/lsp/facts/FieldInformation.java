@@ -11,6 +11,7 @@ import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_FIELD_PATH_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CODE_REFERENCE_RESOLUTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTRY_DEFECT;
@@ -257,11 +258,13 @@ public final class FieldInformation {
         // itself, not in a path element or an @order field below it.
         var d = GRAPHITRON_DIRECTIVE_APPLICATION;
         var r = GRAPHITRON_CODE_REFERENCE;
-        methods = multiset(select(d.DIRECTIVE_NAME, r.METHOD_CLASS_NAME, r.METHOD_NAME, r.METHOD_DESCRIPTOR)
+        var rs = GRAPHITRON_CODE_REFERENCE_RESOLUTION;
+        methods = multiset(select(d.DIRECTIVE_NAME, rs.CLASS_NAME, rs.METHOD_NAME, rs.DESCRIPTOR)
             .from(d)
             .join(r).on(r.GRAPH_NAME.eq(d.GRAPH_NAME), r.COORDINATE.eq(d.COORDINATE),
-                r.DIRECTIVE_NAME.eq(d.DIRECTIVE_NAME), r.ORDINAL.eq(d.ORDINAL), r.KIND.eq("ROOT"),
-                r.METHOD_DESCRIPTOR.isNotNull())
+                r.DIRECTIVE_NAME.eq(d.DIRECTIVE_NAME), r.ORDINAL.eq(d.ORDINAL), r.KIND.eq("ROOT"))
+            .join(rs).on(rs.GRAPH_NAME.eq(r.GRAPH_NAME), rs.COORDINATE.eq(r.COORDINATE),
+                rs.DIRECTIVE_NAME.eq(r.DIRECTIVE_NAME), rs.ORDINAL.eq(r.ORDINAL), rs.OWNER.eq(r.OWNER))
             .where(d.GRAPH_NAME.eq(graph), d.COORDINATE.eq(coordinate), d.ORIGIN.eq("AUTHORED"))
             .orderBy(d.DIRECTIVE_NAME, d.ORDINAL))
             .convertFrom(rows -> rows.map(Records.mapping(Method::new)))

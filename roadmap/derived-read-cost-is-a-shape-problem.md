@@ -568,12 +568,6 @@ the call relations on 2026-12-05; the facts come first, the rules after.
   `graphitron_code_reference_overload` states; `graphitron_join_path_step_rule` and the walk's
   `Steps` read them by the reference's key with `code_condition_method`, and
   `graphitron_path_element_method`, the same overload set keyed on the element's position, goes.
-* **`graphitron_code_reference` is the code reference's anchor, stating what was written by name** `open`.
-  It is the written reference keyed by name, the application and the owner it was written under, so
-  everything downstream hangs off a key an edit above it does not move, and its link to the entry is
-  `SET NULL` as an anchor's is; its resolved-method columns, filled where exactly one method has the
-  written name, are a derivation over it and the classpath, so they dissolve into the stored overloads
-  (a count off them) and the call's pinned method, with the writer's resolution step.
 * **A value place and slot have one owner** `open`. Written after every kind's bindings, so the twin
   producer and condition rules and `stated_by` go; with "A value slot reads its class off its place".
   The call relations' other twins wait on the same single owner: the two pair rules
