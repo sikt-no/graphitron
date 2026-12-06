@@ -1650,6 +1650,26 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
       same row's `*_ref`, and `federation_link_entry.version`, `order_entry.fields_written` and the
       vouched-for and accept key entries' `nested` restate the link's url, an applied argument row
       and the parsed segment count.
+    * **Rule text repeated across rules is a stored fact** `open`. Found while the CTEs went, each
+      a join several rules spell alike, so each becomes one stored relation its readers join: the
+      field's first `@orderBy` argument (five times across the ordering, order choice and order
+      rules); "this argument carries `@lookupKey`" (six rules); a routine write at a mutation root
+      (argument read, ordering choice, routine write, routes, outbox); the generated-scalar occurrence
+      (tenants, routes, landing, field read); the field-to-`@mutation` join (producer claims, write
+      defects, beside the stored producer mutation); the tables a write is read on (the write rule
+      and `WRITE_TABLES_DISAGREE`); a node id key's arity against a tuple's degree (three rules); the
+      container claim with its named table (build and member rules); and the facet filter and facet
+      places (the facet defect and connection-facet rules beside the stored facet filter).
+    * **Membership is read where it is stored** `open`. The discriminator defects spell union and
+      interface membership from the captured relations because `graphitron_type_member` is written
+      two stages after them; raising them after it removes the copies, and changes their stage.
+    * **The service source and parent-keys rules judge "not keys" alike** `open`. One tests Set or
+      List by name and the other `code_delivery_container.multiplies`, over the same SOURCE fill,
+      method parameter and record-table chain; one stored judgement, after checking which is right.
+    * **A routine's pair blocks a parameter's own name only under its own application** `open`. The
+      routine parameter rule's check that no pair names a parameter ignores which `@routine` the pair
+      is written in, so a pair under another `@routine` on the field stops the fallback; a fact
+      document shows which is meant before it changes.
     * **A value slot reads its class off its place** `open`. `graphitron_occurrence_value_slot`
       keeps its own element class and takes-many columns beside `graphitron_occurrence_value_place`,
       which now states them; the copies go and the slot's readers join the place.
