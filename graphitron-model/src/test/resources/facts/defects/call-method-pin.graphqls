@@ -1,0 +1,59 @@
+# A call takes the one method its candidates offer, and a call offered more than one takes none.
+# Every kind of call is offered at most one candidate per call except a @condition whose overloads tie
+# on the table they take, and that tie is a condition whose overloads disagree in shape.
+#
+# topRated names two methods of FilmService, topRated(int, DSLContext) and topRated(String,
+# DSLContext). The limit argument fills every parameter of the first, so the fills would tell the two
+# apart, but a @service reference resolves only to a name with exactly one method:
+# CODE_REFERENCE_METHOD_AMBIGUOUS refuses the name, the call is offered no candidate and makes no
+# call. agreeing is one condition declared for the customer and the staff tables, and each field's
+# call is offered the declaration taking its own table, which it takes. parameterCount's two
+# declarations both take any table, so the field's call is offered both, takes neither, and the
+# reference draws CONDITION_OVERLOAD_SHAPE_DISAGREES.
+
+type Film @table(name: "film") { filmId: ID }
+
+type Customer @table(name: "customer") { customerId: Int @field(name: "customer_id") }
+
+type Staff @table(name: "staff") { staffId: Int @field(name: "staff_id") }
+
+type Query {
+  topRated(limit: Int!): [Film!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "topRated"})
+  customersAgreeing: [Customer!]! @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ConditionShapeFixtures", method: "agreeing"})
+  staffAgreeing: [Staff!]! @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ConditionShapeFixtures", method: "agreeing"})
+  customersByCount: [Customer!]! @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.ConditionShapeFixtures", method: "parameterCount"})
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
+  code IN ('CODE_REFERENCE_METHOD_AMBIGUOUS', 'CONDITION_OVERLOAD_SHAPE_DISAGREES')
+  """, rows: """
+  code,                               coordinate
+  CODE_REFERENCE_METHOD_AMBIGUOUS,    Query.topRated
+  CONDITION_OVERLOAD_SHAPE_DISAGREES, Query.customersByCount
+  """)
+
+# What each call is offered: nothing for topRated, one declaration for each agreeing call, the
+# declaration taking the call's own table, and both parameterCount declarations, neither taking the
+# customer table by its own class.
+extend schema @expectEquals(relation: "graphitron_occurrence_call_candidate", rows: """
+  coordinate,             call,                      call_kind, method_name,    method_descriptor
+  Query.customersAgreeing, condition:public.customer, CONDITION, agreeing,       (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Ljava/lang/String;)Lorg/jooq/Condition;
+  Query.staffAgreeing,     condition:public.staff,    CONDITION, agreeing,       (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Staff;Ljava/lang/String;)Lorg/jooq/Condition;
+  Query.customersByCount,  condition:public.customer, CONDITION, parameterCount, (Lorg/jooq/Table;)Lorg/jooq/Condition;
+  Query.customersByCount,  condition:public.customer, CONDITION, parameterCount, (Lorg/jooq/Table;Ljava/lang/String;)Lorg/jooq/Condition;
+  """)
+
+# The calls made and the method each takes: the two agreeing calls, and neither topRated nor
+# customersByCount.
+extend schema @expectEquals(relation: "graphitron_occurrence_call_method", rows: """
+  coordinate,              call,                      call_kind, method_name, method_descriptor
+  Query.customersAgreeing, condition:public.customer, CONDITION, agreeing,    (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Customer;Ljava/lang/String;)Lorg/jooq/Condition;
+  Query.staffAgreeing,     condition:public.staff,    CONDITION, agreeing,    (Lno/sikt/graphitron/rewrite/test/jooq/public_/tables/Staff;Ljava/lang/String;)Lorg/jooq/Condition;
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_call", rows: """
+  coordinate,              call,                      call_kind
+  Query.customersAgreeing, condition:public.customer, CONDITION
+  Query.staffAgreeing,     condition:public.staff,    CONDITION
+  """)
