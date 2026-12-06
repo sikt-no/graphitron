@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SEVERAL_TYPES;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
 import static org.jooq.impl.DSL.noCondition;
 
@@ -16,8 +17,10 @@ import static org.jooq.impl.DSL.noCondition;
  * Writes {@code graphitron_occurrence_node_id_type}: which node each node id at an occurrence belongs
  * to at each table, by the rule that decided it; then {@code graphitron_occurrence_node_id}: the key
  * columns each such id packs or unpacks, under a {@code NODE_ID} row of
- * {@code graphitron_occurrence_binding}. All from the stage's rule files, the decisions staged, the
- * key columns staged and the bindings derived from them.
+ * {@code graphitron_occurrence_binding}; then {@code graphitron_occurrence_node_id_several_types}: the
+ * ids whose key columns name more than one node type. All from the stage's rule files, the decisions
+ * staged, the key columns staged and the bindings derived from them, the several-types ids staged
+ * off the key columns.
  *
  * <p>The decisions come one rule file per rule that decides, each staged by a statement of its own.
  * A written typeName: decides at every site. An argument's or input field's bare {@code @nodeId}
@@ -50,7 +53,8 @@ public final class OccurrenceNodeIds {
     /**
      * States the node id bindings of the occurrences: the decisions from each decision rule file, then
      * the key columns over them from {@code graphitron_occurrence_node_id_rule}, staged with the
-     * {@code NODE_ID} bindings derived from them.
+     * {@code NODE_ID} bindings derived from them, then the ids of several node types read off the
+     * key columns just merged.
      */
     public static void write(DSLContext dsl, String graph) {
         var t = GRAPHITRON_OCCURRENCE_NODE_ID_TYPE;
@@ -67,5 +71,9 @@ public final class OccurrenceNodeIds {
                 n.TABLE_SOURCE_NAME, n.TABLE_SCHEMA, n.TABLE_NAME, n.COLUMN_NAME),
             noCondition(), GRAPHITRON_OCCURRENCE_BINDING.KIND.eq("NODE_ID"),
             "occurrence-bindings", "graphitron_occurrence_node_id_rule", graph);
+        var several = GRAPHITRON_OCCURRENCE_NODE_ID_SEVERAL_TYPES;
+        var severalKey = List.of(several.GRAPH_NAME, several.COORDINATE);
+        RuleText.stage(dsl, several, severalKey, severalKey, noCondition(), "graphitron", "occurrence-bindings",
+            "graphitron_occurrence_node_id_several_types_rule", graph);
     }
 }

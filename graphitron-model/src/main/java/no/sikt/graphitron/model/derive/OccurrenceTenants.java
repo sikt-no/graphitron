@@ -13,13 +13,15 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TENA
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TAKEN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_AUTHORED;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_NAMED;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * The {@code occurrence-tenants} stage: the call each {@code $tenant} pair or {@code @tenant} names the
+ * The {@code occurrence-tenants} stage: each {@code $tenant} pair and {@code @tenant} an author names a
+ * call's tenant by, into {@code graphitron_occurrence_tenant_named}, then the call each names the
  * tenant of, into {@code graphitron_occurrence_binding_tenant}, then every value each call's tenant is
  * read from, into {@code graphitron_occurrence_tenant_slot} and the subtype naming what the slot rests
  * on, and the slots that only filter, into {@code graphitron_occurrence_tenant_slot_filtering}, then
@@ -41,6 +43,7 @@ public final class OccurrenceTenants {
 
     /** States the graph's tenant bindings, slots and defects, and prunes what the reading no longer finds. */
     public static void derive(DSLContext dsl, String graph, LocalDateTime touchedAt) {
+        named(dsl, graph);
         bindings(dsl, graph);
         slots(dsl, graph);
         filtering(dsl, graph);
@@ -59,6 +62,18 @@ public final class OccurrenceTenants {
         RuleText.stage(dsl, f, List.of(f.GRAPH_NAME, f.PRODUCER_COORDINATE, f.SLOT),
             List.of(f.GRAPH_NAME, f.PRODUCER_COORDINATE, f.SLOT, f.DECIDING_SLOT), noCondition(),
             "graphitron", STAGE, "graphitron_occurrence_tenant_slot_filtering_rule", graph);
+    }
+
+    /**
+     * Each value an author names a call's tenant by, in either spelling, with where it is written;
+     * ahead of the bindings and the defects, which read it.
+     */
+    private static void named(DSLContext dsl, String graph) {
+        var n = GRAPHITRON_OCCURRENCE_TENANT_NAMED;
+        RuleText.stage(dsl, n, List.of(n.GRAPH_NAME, n.COORDINATE, n.CALL_COORDINATE, n.CALL, n.ORIGIN),
+            List.of(n.GRAPH_NAME, n.COORDINATE, n.CALL_COORDINATE, n.CALL, n.ORIGIN, n.BINDS, n.KEY_POSITION,
+                n.SOURCE_NAME, n.SOURCE_LINE, n.SOURCE_COLUMN),
+            noCondition(), "graphitron", STAGE, "graphitron_occurrence_tenant_named_rule", graph);
     }
 
     /**

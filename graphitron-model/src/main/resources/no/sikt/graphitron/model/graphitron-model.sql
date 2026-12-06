@@ -10012,6 +10012,17 @@ COMMENT ON COLUMN graphitron_occurrence_node_id.table_schema IS 'the node table'
 COMMENT ON COLUMN graphitron_occurrence_node_id.table_name IS 'the node''s table';
 COMMENT ON COLUMN graphitron_occurrence_node_id.column_name IS 'the key column at this position, on the node''s table';
 
+CREATE TABLE graphitron_occurrence_node_id_several_types (
+  graph_name VARCHAR   NOT NULL,
+  coordinate VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_node_id_several_types IS 'A node id occurrence that decodes as more than one node type: one row per occurrence whose key columns graphitron_occurrence_node_id lists under two node types or more. For example Query.filmMarkedBesideThing(thing:), written @nodeId(typeName: "FilmThing") over a union of Film and FilmActor, draws a row, and Query.films(filmId:), a Film id, draws none.';
+COMMENT ON COLUMN graphitron_occurrence_node_id_several_types.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_node_id_several_types.coordinate IS 'the node id occurrence; with the graph, the grain';
+
 
 
 CREATE TABLE graphitron_occurrence_node_id_carried (
@@ -11906,6 +11917,38 @@ COMMENT ON COLUMN graphitron_accept_reach.depth IS 'the fewest steps the type is
 -- classes and member bindings occurrence-builds writes, by that stage: a rule of its own, as the
 -- outbox's and the entity keys' are.
 -- The tenant a call runs on, as its authors name it and as its arguments carry it.
+CREATE TABLE graphitron_occurrence_tenant_named (
+  graph_name      VARCHAR   NOT NULL,
+  coordinate      VARCHAR   NOT NULL,
+  call_coordinate VARCHAR   NOT NULL,
+  call            VARCHAR   NOT NULL,
+  origin          VARCHAR   NOT NULL,
+  binds           BOOLEAN   NOT NULL,
+  key_position    INT,
+  source_name     VARCHAR   NOT NULL,
+  source_line     INT       NOT NULL,
+  source_column   INT       NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, call_coordinate, call, origin),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  FOREIGN KEY (graph_name, call_coordinate, call)
+    REFERENCES graphitron_occurrence_call (graph_name, coordinate, call) ON DELETE CASCADE,
+  CHECK (origin IN ('ARGMAPPING', 'DIRECTIVE')),
+  CHECK (binds OR origin = 'DIRECTIVE'),
+  CHECK (key_position IS NULL OR origin = 'ARGMAPPING')
+);
+COMMENT ON TABLE graphitron_occurrence_tenant_named IS 'An argument or input field an author names a @service call''s tenant by, in one spelling: one row per value occurrence, call and spelling. For example argMapping: "$tenant: input.org" on Mutation.rate names Mutation.rate(input.org:) for the producer call as ARGMAPPING, written at the pair, and input.org written @tenant names it as DIRECTIVE, written at the @tenant.';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.coordinate IS 'the value occurrence named: where a $tenant path lands, or the occurrence of the argument or input field written @tenant';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.call_coordinate IS 'the @service call''s occurrence; with call, a reference into graphitron_occurrence_call';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.call IS 'the call, producer for a @service''s';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.origin IS 'the spelling: ARGMAPPING, a $tenant pair of the call''s argMapping; DIRECTIVE, @tenant on the argument or input field; completing the key, since one value may be named both ways';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.binds IS 'whether the naming can bind the call''s tenant: always for a pair; for a @tenant, only under a root call and where the argument or input field is not also written @nodeId, whose decoded id names the tenant instead';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.key_position IS 'where a $tenant path ends past a node id, the least position in the node''s key the path names; NULL where the value itself is the tenant, and for every @tenant';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.source_name IS 'the document the pair or the @tenant is written in, where a defect about the naming is raised';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.source_line IS 'the line the pair or the @tenant starts on';
+COMMENT ON COLUMN graphitron_occurrence_tenant_named.source_column IS 'the column the pair or the @tenant starts at';
+
 CREATE TABLE graphitron_occurrence_binding_tenant (
   graph_name      VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
@@ -15061,6 +15104,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-tenants', 'graphitron_entry_defect_table'),
   ('occurrence-tenants', 'graphitron_occurrence_binding'),
   ('occurrence-tenants', 'graphitron_occurrence_binding_tenant'),
+  ('occurrence-tenants', 'graphitron_occurrence_tenant_named'),
   ('occurrence-tenants', 'graphitron_occurrence_taken'),
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot'),
   ('occurrence-tenants', 'graphitron_occurrence_tenant_slot_authored'),
@@ -15152,6 +15196,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_nesting_absence'),
   ('occurrence-bindings', 'graphitron_occurrence_expression'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id'),
+  ('occurrence-bindings', 'graphitron_occurrence_node_id_several_types'),
   ('occurrence-bindings', 'graphitron_occurrence_foreign_node_id'),
   ('occurrence-bindings', 'graphitron_occurrence_foreign_node_id_column'),
   ('occurrence-bindings', 'graphitron_occurrence_node_id_type'),
@@ -16179,6 +16224,9 @@ INSERT INTO meta_grain VALUES
   ('occurrence-argument-step',
    'one argument or input-field occurrence and one step of its path from its argument down, in one graph',
    'graph_name, coordinate, depth', 'sdl'),
+  ('occurrence-tenant-named',
+   'one argument or input-field occurrence an author names one call''s tenant by, in one spelling, in one graph',
+   'graph_name, coordinate, call_coordinate, call, origin', 'sdl'),
   ('occurrence-optional',
    'one argument or input-field occurrence a call may be given no value for, in one graph',
    'graph_name, coordinate', 'sdl'),
@@ -17450,6 +17498,10 @@ INSERT INTO meta_relation VALUES
    'One key column a node id at an occurrence packs or unpacks: one row per occurrence, node table and key position.',
    'For example Film.id packs film_id at public.film under Film, and Query.filmsByNodeIdArg(ids:), written @nodeId(typeName: "Film"), unpacks into the same column.',
    'The NODE_ID subtype of graphitron_occurrence_binding, on its key with the key position added and pinned to its kind by the unique key beside it. The key columns are the node type''s own, on its own table, whatever the occurrence reads: a written typeName takes them from the named node, and only an inference that reads where a need lands lets a table decide which node it is. Stored because the encode and the decode, the argMapping key projection and the defects all ask which columns an id at this occurrence carries, and a foreign key into graphitron_node_keycolumn holds the answer to the node''s key as it stands, the binding cascading with it as a derivation goes with what it was derived from.'),
+  ('graphitron_occurrence_node_id_several_types', 'graph-occurrence', 'graphitron',
+   'A node id occurrence that decodes as more than one node type: one row per occurrence whose key columns graphitron_occurrence_node_id lists under two node types or more.',
+   'For example Query.filmMarkedBesideThing(thing:), written @nodeId(typeName: "FilmThing") over a union of Film and FilmActor, draws a row, and Query.films(filmId:), a Film id, draws none.',
+   'Each member decodes such an id with its own key, so a tenant slot read off one member''s key names a tenant only for an id of that member: the route rules and the emitter ask it to tell a slot that may route a call alone from one that only joins the agreement. Stated once beside the key columns it is read off rather than recomputed by every reader. Row presence is the fact, on graphitron_occurrence_optional''s terms. Written by occurrence-bindings after the key columns, staged on its key.'),
   ('graphitron_occurrence_node_id_slot', 'occurrence-node-id-slot', 'graphitron',
    'Where a node id at an occurrence lands in Java: one row per node id occurrence and place it lands.',
    'For example Query.greetings(userId:), written @nodeId(typeName: "Film") on a @service whose method takes String userId, lands on that parameter, at java.lang.String in the SINGLE shape.',
@@ -18203,6 +18255,10 @@ INSERT INTO meta_relation VALUES
    'The outbox routine of one graph, resolved: the procedure or function the configuration names and the parameter each role lands in.',
    'For example <outbox><function>outbox_emit</function></outbox> over a routine taking type and payload gives one row naming it and the two positions; a configuration that resolves to no one such routine has no row and is a defect at each @outbox.',
    'Stored by the outbox stage from graphitron_outbox_routine_target''s rule, one row per graph, as the table target is. Derived from the configuration and the catalog, as the table target is, and beside it: a graph configures one or the other. The routine resolves through the graph''s own sources and must be one the catalog has no table for, since it is called through its Configuration-first method; an unqualified name must be unambiguous. A role answers to the parameter whose name, underscores and case aside, the configuration binds it to, else to the role''s own name, and every parameter must answer to a role.'),
+  ('graphitron_occurrence_tenant_named', 'occurrence-tenant-named', 'graphitron',
+   'An argument or input field an author names a @service call''s tenant by, in one spelling: one row per value occurrence, call and spelling.',
+   'For example argMapping: "$tenant: input.org" on Mutation.rate names Mutation.rate(input.org:) for the producer call as ARGMAPPING, written at the pair, and input.org written @tenant names it as DIRECTIVE, written at the @tenant.',
+   'What an author wrote to name a tenant, both spellings at the grain of the value and the call, with where each is written: the tenant binding rule decides from it which naming binds, the tenant defect rule raises a doubled naming or a mistyped value at the place written, and the route defect rule a naming that routes nothing. Each read it as a set of its own before; stored once, by the occurrence-tenants stage ahead of the bindings, staged on its key.'),
   ('graphitron_occurrence_binding_tenant', 'graph-occurrence-binding', 'graphitron',
    'The call an argument or input field names the tenant of, as an author wrote it: one row per value occurrence and call.',
    'For example argMapping: "$tenant: input.org" on Mutation.rate binds Mutation.rate(input.org:) to the tenant of Mutation.rate''s producer call, and input.org written @tenant binds it the same way.',

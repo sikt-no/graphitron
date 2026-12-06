@@ -54,13 +54,9 @@ SELECT v.graph_name, v.coordinate, v.outcome
                        -- id of several node types, an interface's or a union's, each member decoding the
                        -- id with its own key: one slot reads one node's key, so none routes the call.
                        EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
-                                 JOIN graphitron_occurrence_node_id n
-                                   ON n.graph_name = s.graph_name AND n.coordinate = s.coordinate
-                                 JOIN graphitron_occurrence_node_id m
-                                   ON m.graph_name = n.graph_name AND m.coordinate = n.coordinate
-                                  AND m.node_type_name <> n.node_type_name
+                                 JOIN graphitron_occurrence_node_id_several_types st
+                                   ON st.graph_name = s.graph_name AND st.coordinate = s.coordinate
                                 WHERE s.graph_name = p.graph_name AND s.producer_coordinate = p.coordinate
-                                  AND s.kind = 'NODE_ID_KEY'
                                   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot_filtering sf
                                                    WHERE sf.graph_name = s.graph_name
                                                      AND sf.producer_coordinate = s.producer_coordinate

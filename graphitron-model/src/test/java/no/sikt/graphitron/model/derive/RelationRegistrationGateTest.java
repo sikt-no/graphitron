@@ -450,6 +450,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_connection", Arm.DERIVED);
         registrations.put("graphitron_occurrence_connection_part", Arm.DERIVED);
         registrations.put("graphitron_occurrence_binding_tenant", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_tenant_named", Arm.DERIVED);
         registrations.put("graphitron_occurrence_tenant_slot", Arm.DERIVED);
         registrations.put("graphitron_occurrence_tenant_slot_authored", Arm.DERIVED);
         registrations.put("graphitron_occurrence_tenant_slot_column", Arm.DERIVED);
@@ -514,6 +515,7 @@ class RelationRegistrationGateTest {
         registrations.put("graphitron_occurrence_call_parameter_candidate", Arm.DERIVED);
         registrations.put("graphitron_occurrence_call_parameter_defect", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id", Arm.DERIVED);
+        registrations.put("graphitron_occurrence_node_id_several_types", Arm.DERIVED);
         registrations.put("graphitron_occurrence_foreign_node_id", Arm.DERIVED);
         registrations.put("graphitron_occurrence_foreign_node_id_column", Arm.DERIVED);
         registrations.put("graphitron_occurrence_node_id_type", Arm.DERIVED);

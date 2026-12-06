@@ -20,13 +20,12 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_EMP
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TENANT_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.min;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.notExists;
 import static org.jooq.impl.DSL.select;
@@ -145,14 +144,12 @@ public final class ConnectionQuery {
         var p = GRAPHITRON_OCCURRENCE_CONNECTION_PART;
         var s = GRAPHITRON_OCCURRENCE_TENANT_SLOT;
         var st = GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
+        var k = GRAPHITRON_OCCURRENCE_TENANT_SLOT_NODE_ID_KEY;
         var n = GRAPHITRON_OCCURRENCE_NODE_ID;
         var e = GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
         var r = GRAPHITRON_OCCURRENCE_PRODUCER_RESULT;
         var rt = SQL_TABLE.as("rt");
         var rs = SQL_SCHEMA.as("rs");
-        // A slot past a node id reads the node whose key holds the tenant column at its position.
-        var nodeType = field(select(min(n.NODE_TYPE_NAME)).from(n)
-            .where(n.GRAPH_NAME.eq(s.GRAPH_NAME), n.COORDINATE.eq(s.COORDINATE), n.POSITION.eq(s.KEY_POSITION)));
         var names = multiset(select(st.NAME).from(st)
                 .where(st.GRAPH_NAME.eq(s.GRAPH_NAME), st.COORDINATE.eq(s.COORDINATE))
                 .orderBy(st.DEPTH))
@@ -160,8 +157,13 @@ public final class ConnectionQuery {
         // The slots that decide the tenant: one that only filters inside the tenant another decides
         // stays out of the fold, its predicate still filtering.
         var sf = GRAPHITRON_OCCURRENCE_TENANT_SLOT_FILTERING;
-        var slots = multiset(select(names, s.KEY_POSITION, nodeType)
+        // A slot past a node id reads the node whose key column it rests on.
+        var slots = multiset(select(names, s.KEY_POSITION, n.NODE_TYPE_NAME)
                 .from(s)
+                .leftJoin(k).on(k.GRAPH_NAME.eq(s.GRAPH_NAME), k.PRODUCER_COORDINATE.eq(s.PRODUCER_COORDINATE),
+                    k.SLOT.eq(s.SLOT))
+                .leftJoin(n).on(n.GRAPH_NAME.eq(k.GRAPH_NAME), n.COORDINATE.eq(k.COORDINATE), n.BOUND.eq(k.BOUND),
+                    n.POSITION.eq(k.POSITION))
                 .where(s.GRAPH_NAME.eq(c.GRAPH_NAME), s.PRODUCER_COORDINATE.eq(c.COORDINATE),
                     notExists(selectOne().from(sf).where(sf.GRAPH_NAME.eq(s.GRAPH_NAME),
                         sf.PRODUCER_COORDINATE.eq(s.PRODUCER_COORDINATE), sf.SLOT.eq(s.SLOT))))

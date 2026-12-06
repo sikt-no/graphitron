@@ -169,3 +169,11 @@ extend schema @assertEmpty(relation: "graphitron_occurrence_connection",
 
 # The refused root's payload hands its films the key it was handed, so they are not refused again.
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site", where: "code = 'UNROUTED_CHILD' AND coordinate LIKE 'RateFilmsPayload.%'")
+
+# The union's id decodes as two node types wherever it is written; a Film id decodes as one.
+extend schema @expectEquals(relation: "graphitron_occurrence_node_id_several_types", rows: """
+  coordinate
+  Query.filmMarkedBesideThing(thing:)
+  Query.thingAssigned(occupant:)
+  Query.thingInBean(in.occupant:)
+  """)

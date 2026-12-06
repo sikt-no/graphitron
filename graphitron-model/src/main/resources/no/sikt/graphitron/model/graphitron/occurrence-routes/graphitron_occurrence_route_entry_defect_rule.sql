@@ -16,13 +16,9 @@ SELECT DISTINCT p.graph_name, d.source_name, d.source_line, d.source_column,
                             AND rsc.scope = 'ACROSS')
             THEN 'TENANT_READ_ACROSS_SCOPES'
             WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
-                           JOIN graphitron_occurrence_node_id n
-                             ON n.graph_name = s.graph_name AND n.coordinate = s.coordinate
-                           JOIN graphitron_occurrence_node_id m
-                             ON m.graph_name = n.graph_name AND m.coordinate = n.coordinate
-                            AND m.node_type_name <> n.node_type_name
-                          WHERE s.graph_name = p.graph_name AND s.producer_coordinate = p.coordinate
-                            AND s.kind = 'NODE_ID_KEY')
+                           JOIN graphitron_occurrence_node_id_several_types st
+                             ON st.graph_name = s.graph_name AND st.coordinate = s.coordinate
+                          WHERE s.graph_name = p.graph_name AND s.producer_coordinate = p.coordinate)
             THEN CASE WHEN p.kind IN ('SELECT', 'LOOKUP') THEN 'UNROUTED_ROOT_READ'
                       ELSE 'UNROUTED_SERVICE_CALL' END
             WHEN EXISTS (SELECT 1 FROM graphitron_occurrence_tenant_slot s
@@ -118,22 +114,7 @@ SELECT DISTINCT sa.graph_name, m.source_name, m.source_line, m.source_column, 'T
     ON oc.graph_name = p.graph_name AND oc.coordinate = p.coordinate AND oc.outcome = 'UNSCOPED'
   JOIN graphitron_occurrence_producer_result pr
     ON pr.graph_name = p.graph_name AND pr.coordinate = p.coordinate AND pr.table_name IS NOT NULL
-  JOIN (SELECT l.graph_name, l.landing_coordinate AS coordinate, l.call_coordinate, pa.source_name,
-               pa.source_line, pa.source_column
-          FROM graphitron_argmapping_landing l
-          JOIN graphitron_argmapping_pair pa
-            ON pa.graph_name = l.graph_name AND pa.coordinate = l.coordinate
-           AND pa.directive_name = l.directive_name AND pa.ordinal = l.ordinal AND pa.owner = l.owner
-           AND pa.target_kind = l.target_kind AND pa.target_name = l.target_name
-         WHERE l.target_kind = 'TENANT'
-        UNION ALL
-        SELECT o.graph_name, o.coordinate, o.field_coordinate, da.source_name, da.source_line,
-               da.source_column
-          FROM graphql_directive_application da
-          JOIN graphitron_occurrence o
-            ON o.graph_name = da.graph_name AND o.element_coordinate = da.coordinate
-           AND o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD')
-         WHERE da.directive_name = 'tenant') m
+  JOIN graphitron_occurrence_tenant_named m
     ON m.graph_name = sa.graph_name AND m.coordinate = sa.coordinate
    AND m.call_coordinate = sa.producer_coordinate
  WHERE sa.graph_name = ?1

@@ -1540,8 +1540,7 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
     order, each step priced before and after:
     * **Repeated derivations are stored** `open`, one group a commit: the session handle member, the
       value slot's arriving class, the claimed walk per depth, the connection verdict, the build
-      defect slots, the voucher marker, the root-field head, the tenant argMapping and directive
-      sets, the entry call; about 28 files. Two sets left by the inlining join them: the entity
+      defect slots, the voucher marker, the root-field head, the entry call; about 28 files. Two sets left by the inlining join them: the entity
       key's `accept_shape`, read four times, and the producer facet's `reached` and `kept`.
     * **The recursive closures are stepped** `open`: the assert-type tree, the entity keys' accept
       reach and the condition parameter's reachable inputs.
