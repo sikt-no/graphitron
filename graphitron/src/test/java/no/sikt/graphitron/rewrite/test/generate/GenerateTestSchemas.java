@@ -18,8 +18,12 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * Generates the module's test schemas, for the tests of generated code: every fact scenario, the
@@ -55,6 +59,14 @@ import java.util.List;
  *
  * <p>Arguments: {@code <outputDirectory> <packagePrefix>}. Each scenario is its own graph, generated
  * under {@code <packagePrefix>.<name>}, its file name with each hyphen an underscore.
+ *
+ * <p>The scenarios run side by side, as many at once as the population has stores
+ * ({@code graphitron.populationShards}, which the pom sets beside the fork's heap) and the machine
+ * has processors. A run captures holding one store's lock and generates without it, and each run
+ * lands in the store with the fewest captures under way, so concurrent runs capture into different
+ * stores. Every scenario writes only its own package, so what is written does not depend on the
+ * order the runs finish in. A failing scenario stops none of the others; once all have run, the
+ * failures are thrown in scenario order, the first with the rest suppressed on it.
  */
 public final class GenerateTestSchemas {
 
@@ -72,7 +84,12 @@ public final class GenerateTestSchemas {
             delete(outputDirectory);
         }
         var directory = Files.createTempDirectory("graphitron-test-schemas");
-        try {
+        var loader = Thread.currentThread().getContextClassLoader();
+        var stores = Integer.getInteger("graphitron.populationShards", 1);
+        var threads = Math.max(1, Math.min(stores, Runtime.getRuntime().availableProcessors()));
+        try (var pool = Executors.newFixedThreadPool(threads)) {
+            var runs = new ArrayList<Future<?>>();
+            var paths = new ArrayList<String>();
             for (var scenario : FactDocuments.documents(FactDocuments.Claim.SCENARIO)) {
                 // A classpath fixture is run configuration too, and skipped for the reason the class
                 // comment gives: the generated code compiles against this module's test classpath.
@@ -80,25 +97,60 @@ public final class GenerateTestSchemas {
                     continue;
                 }
                 var path = FactDocuments.path(FactDocuments.Claim.SCENARIO, scenario);
-                var folder = directory.resolve(path);
-                // The scenario's final folder, as the engine renders it, and the configuration its
-                // last reading ran under; the run below is the build that reads it, so no capture
-                // is asked of the engine here.
-                var last = new String[] {""};
-                Scenario.load(path).run(folder, (dir, at, first, configuration) -> last[0] = configuration,
-                    claim -> { });
-                generate(FactDocuments.annotated(folder, filesIn(folder),
-                        FactDocuments.fileAnnotations(last[0])),
-                    path, packagePrefix + "." + scenario.id().replace('-', '_'), outputDirectory);
+                var outputPackage = packagePrefix + "." + scenario.id().replace('-', '_');
+                paths.add(path);
+                runs.add(pool.submit(() -> {
+                    run(path, directory.resolve(path), outputPackage, outputDirectory, loader);
+                    return null;
+                }));
             }
+            failIfAny(paths, runs);
         } finally {
             delete(directory);
         }
     }
 
+    /**
+     * One scenario, rendered into {@code folder} and generated. The scenario's final folder, as the
+     * engine renders it, and the configuration its last reading ran under; the generating run is the
+     * build that reads it, so no capture is asked of the engine here.
+     */
+    private static void run(String path, Path folder, String outputPackage, Path outputDirectory,
+                            ClassLoader loader) throws IOException {
+        var last = new String[] {""};
+        Scenario.load(path).run(folder, (dir, at, first, configuration) -> last[0] = configuration,
+            claim -> { });
+        generate(FactDocuments.annotated(folder, filesIn(folder),
+                FactDocuments.fileAnnotations(last[0])),
+            path, outputPackage, outputDirectory, loader);
+    }
+
+    /** Waits for every run, then throws the failures in scenario order, the first with the rest on it. */
+    private static void failIfAny(List<String> paths, List<Future<?>> runs) {
+        IllegalStateException thrown = null;
+        for (int i = 0; i < runs.size(); i++) {
+            try {
+                runs.get(i).get();
+            } catch (ExecutionException e) {
+                var failure = new IllegalStateException(paths.get(i) + " did not generate", e.getCause());
+                if (thrown == null) {
+                    thrown = failure;
+                } else {
+                    thrown.addSuppressed(failure);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted waiting for " + paths.get(i), e);
+            }
+        }
+        if (thrown != null) {
+            throw thrown;
+        }
+    }
+
     /** One scenario's run: its context, its capture, and the generator over what it captured. */
     private static void generate(List<SchemaInput> inputs, String graph, String outputPackage,
-                                 Path outputDirectory) {
+                                 Path outputDirectory, ClassLoader loader) {
         var ctx = new RunContext(
             inputs,
             ((SchemaSource.File) inputs.getFirst().source()).path().getParent(),
@@ -108,7 +160,7 @@ public final class GenerateTestSchemas {
             outputPackage,
             TestRunContext.JOOQ_PACKAGE,
             ClasspathCorpus.entries(),
-            Thread.currentThread().getContextClassLoader(),
+            loader,
             List.of(),
             LintConfig.empty(),
             SessionStateConfig.none(),

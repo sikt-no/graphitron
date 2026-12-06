@@ -28,6 +28,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
@@ -76,7 +79,10 @@ import java.util.stream.Stream;
  * cache with room for a whole capture's statements, which lets a capture reuse what the store's
  * earlier captures prepared, most of what a capture costs, and that cache is paid on the heap per
  * store. Each catalog and classpath gets one store unless the system property
- * {@code graphitron.populationShards} asks for more, a graph's store then chosen by its name. A second
+ * {@code graphitron.populationShards} asks for more, a graph's store then chosen by its name, and a
+ * whole run's ({@link CapturedGraphs#read}) by which store has the fewest runs capturing into it or
+ * waiting to. A run reads what it captured after the capture lets go of the lock, through a reader
+ * lent to that read alone, so the next capture into the store goes on beside it. A second
  * store buys concurrent captures at the heap cost of a second statement cache, so a module that wants
  * it states the store count and the heap together in its pom, as graphitron-model's does at 6 GB; a
  * 4 GB fork has no room for it. Graphs share a store only when they share a catalog and a classpath, the
@@ -211,20 +217,68 @@ public final class FactGraphs implements AutoCloseable {
     }
 
     /**
-     * A whole run's inline schema, captured as a goal captures {@code ctx} into the store an inline
-     * schema of its catalog and classpath lands in, under a graph name of its own, and read through
-     * that store's select-only reader. For {@link CapturedGraphs#read}.
+     * A whole run's inline schema, captured as a goal captures {@code ctx} into the store of its
+     * catalog and classpath with the fewest runs capturing ({@link #runKeyOf}), under a graph name of
+     * its own, and read through a select-only reader of that store lent to this read alone. The
+     * capture holds the store's lock and the read does not, so a run's body, the generator for a
+     * generating run, goes on beside the next run's capture into the same store. For
+     * {@link CapturedGraphs#read}.
      */
     <T> T readRun(RunContext run, Function<RunGraph, T> body) {
         var ctx = CapturedGraphs.withClasspath(run);
         var graphName = "run-" + INLINE.incrementAndGet();
         var catalog = ctx.jooqPackage() == null ? null : CatalogInput.of(ctx);
-        return holding(inlineKeyOf(graphName, catalog, ctx.classpathRoots()), shard -> {
-            var schema = shard.ensureRun(new GraphIdentity(graphName, ctx.basedir()), ctx, catalog,
-                inlineDirectory(BALLAST + "-" + INLINE.incrementAndGet()));
-            return Reader.answer(shard.inlineReader().read(graphName, dsl -> body.apply(
-                new RunGraph(new StoreHandle(dsl, graphName), schema))));
-        });
+        var key = runKeyOf(catalog, ctx.classpathRoots());
+        CapturedRun captured;
+        try {
+            captured = holding(key, shard -> new CapturedRun(shard,
+                shard.ensureRun(new GraphIdentity(graphName, ctx.basedir()), ctx, catalog,
+                    inlineDirectory(BALLAST + "-" + INLINE.incrementAndGet()))));
+        } finally {
+            runCaptured(key);
+        }
+        return reading(key, captured.shard(), reader -> Reader.answer(reader.read(graphName,
+            dsl -> body.apply(new RunGraph(new StoreHandle(dsl, graphName), captured.schema())))));
+    }
+
+    /** A run's graph as its capture left it, and the store holding it. */
+    private record CapturedRun(Shard shard, CapturedSchema schema) {}
+
+    /** How many runs are capturing into each store or waiting to, guarded by itself. */
+    private final Map<ShardKey, Integer> runsCapturing = new HashMap<>();
+
+    /**
+     * The store a whole run is captured into: of the stores its catalog and classpath may land in,
+     * the one with the fewest runs capturing into it or waiting to, the lowest index on a tie, so
+     * runs that come one at a time all land in the first store and concurrent runs spread over as
+     * many stores as there are runs at once. Counted as one more run until {@link #runCaptured}. Any
+     * index of the key keeps one catalog and one classpath per store; a classpath other than the
+     * corpus takes one store, as {@link #inlineKeyOf} gives it.
+     */
+    private ShardKey runKeyOf(CatalogInput catalog, List<ClasspathEntry> entries) {
+        var first = inlineKeyOf("", catalog, entries);
+        int stores = first.classpath().isEmpty() ? SHARDS_PER_CATALOG : 1;
+        synchronized (runsCapturing) {
+            var chosen = first;
+            int least = Integer.MAX_VALUE;
+            for (int index = 0; index < stores; index++) {
+                var key = new ShardKey(first.catalog(), first.classpath(), index);
+                int runs = runsCapturing.getOrDefault(key, 0);
+                if (runs < least) {
+                    chosen = key;
+                    least = runs;
+                }
+            }
+            runsCapturing.merge(chosen, 1, Integer::sum);
+            return chosen;
+        }
+    }
+
+    /** Counts a run {@link #runKeyOf} chose {@code key} for as done capturing. */
+    private void runCaptured(ShardKey key) {
+        synchronized (runsCapturing) {
+            runsCapturing.merge(key, -1, (runs, done) -> runs + done == 0 ? null : runs + done);
+        }
     }
 
     /** A class's handle on the population, to register as an extension. */
@@ -441,19 +495,38 @@ public final class FactGraphs implements AutoCloseable {
             try {
                 return capture.apply(shard);
             } catch (RuntimeException | Error failure) {
-                if (inTheStore(failure) && !shard.answers()) {
-                    if (shards.remove(key, shard)) {
-                        RETIRED.incrementAndGet();
-                    }
-                    try {
-                        shard.close();
-                    } catch (RuntimeException closing) {
-                        failure.addSuppressed(closing);
-                    }
-                }
+                retireIfGone(key, shard, failure);
                 throw failure;
             }
         });
+    }
+
+    /**
+     * Runs {@code read} on a reader of {@code shard} lent to it alone, without the store's lock,
+     * retiring the store as {@link #holding} does when the read fails in a store that no longer
+     * answers.
+     */
+    private <T> T reading(ShardKey key, Shard shard, Function<StoreReader, T> read) {
+        try {
+            return shard.lending(read);
+        } catch (RuntimeException | Error failure) {
+            retireIfGone(key, shard, failure);
+            throw failure;
+        }
+    }
+
+    /** Retires {@code key}'s {@code shard} when {@code failure} came out of it and it no longer answers. */
+    private void retireIfGone(ShardKey key, Shard shard, Throwable failure) {
+        if (inTheStore(failure) && !shard.answers()) {
+            if (shards.remove(key, shard)) {
+                RETIRED.incrementAndGet();
+            }
+            try {
+                shard.close();
+            } catch (RuntimeException closing) {
+                failure.addSuppressed(closing);
+            }
+        }
     }
 
     /** Whether {@code failure} came out of the database rather than out of the test's own code. */
@@ -736,6 +809,30 @@ public final class FactGraphs implements AutoCloseable {
         /** An inline store's own reader, used only by the capture that has borrowed the store. */
         private StoreReader inlineReader;
 
+        /**
+         * Readers for whole runs' reads, each lent to one read at a time, so as many are minted as
+         * runs ever read this store at once, and each keeps its session's prepared statements.
+         */
+        private final Deque<StoreReader> runReaders = new ConcurrentLinkedDeque<>();
+        private volatile boolean closed;
+
+        /** Runs {@code read} on a reader no other read holds while it runs; the store is booted. */
+        <T> T lending(Function<StoreReader, T> read) {
+            var reader = runReaders.pollFirst();
+            if (reader == null) {
+                reader = reader();
+            }
+            try {
+                return read.apply(reader);
+            } finally {
+                runReaders.addFirst(reader);
+                // Closed while the read ran: close() may have drained the readers before this one returned.
+                if (closed && runReaders.remove(reader)) {
+                    reader.close();
+                }
+            }
+        }
+
         StoreReader inlineReader() {
             return locked(() -> {
                 if (inlineReader == null) {
@@ -747,6 +844,10 @@ public final class FactGraphs implements AutoCloseable {
 
         void close() {
             locked(() -> {
+                closed = true;
+                for (StoreReader reader; (reader = runReaders.pollFirst()) != null; ) {
+                    reader.close();
+                }
                 if (inlineReader != null) {
                     inlineReader.close();
                 }

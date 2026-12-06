@@ -290,7 +290,12 @@
                             <arguments>
                                 <!-- The JVM's heap, sized from a recorded build, first so java reads it
                                      (testing.adoc, build commands; check-heap-pins keeps it first). -->
-                                <argument>-Xmx1536m</argument>
+                                <argument>-Xmx3g</argument>
+                                <!-- The stores the scenarios are captured into, and so how many run at
+                                     once (no more than the machine's processors): each store a run is
+                                     captured into while another holds the first costs its own statement
+                                     cache, which the heap above pays for. -->
+                                <argument>-Dgraphitron.populationShards=8</argument>
                                 <!-- This phase runs before process-test-resources, so on a clean build
                                      target/test-classes holds no logback-test.xml yet and Logback falls
                                      back to DEBUG, where jOOQ's LoggerListener writes every store
