@@ -1256,6 +1256,26 @@ classified records have no reader left and can go with the walk.
   whether the disagreement misbehaves today, a `@lookupKey` child connection without `@splitQuery`
   claiming no `LOOKUP` say, which is a regression fixed first; the tenant fan-out row is written by
   `path-claims` (30), after `producer-claims` (22) reads, so the writer's stage is settled at take-up.
+* **A field of an authored key is stated once, and every rule asking reads it** `open`. Five rules
+  spell "this field is named by an authored `@key` on its type" from the key's parsed entries
+  (`graphitron_ast_federation_key_selection_entry`, `_segment_entry`) apart:
+  `graphitron_key_field_binding_rule.sql` (`entity-key-alternatives`, 48), over
+  `graphitron_directive_application` on table-bound objects and single-segment selections only;
+  `graphitron_minted_key_rule.sql` (`minted-keys`, 11), whether one authored key is exactly `id`;
+  the `VOUCHER_GUARD_ON_KEY_FIELD` SELECT of `graphitron_voucher_guard_entry_defect_rule.sql`
+  (`vouchers`, 9) and the transport branches of `graphitron_directive_application_minted` and
+  `_arg_minted` (`directive-applications`, 12), the last three over `graphql_directive_application`,
+  every authored key whether `resolvable: false` or not, and a nested selection's outermost segment
+  (`store { id }` names `store`). The `KEY_FIELD_MISSING` and `KEY_FIELD_NOT_A_COLUMN` SELECTs of
+  `graphitron_entity_key_entry_defect_rule.sql` judge the same selections and stay on the entries.
+  One stored relation, one row per field a selection of an authored `@key` names at its outermost
+  segment, with the key's ordinal and resolvability and whether the selection nests as columns, is
+  written beside `graphitron_field` in `macro-expansion` (2), upstream of every reader (the binding
+  being written at 48 cannot serve the three before it), and the five read it (Alf, 2026-12-07). The
+  first step checks whether the spellings misbehave today, any that does being a regression fixed
+  first: under a type marker a field only a `resolvable: false` key names gets no `@requires`
+  though no representation this subgraph resolves carries it, a nested key field's other subfields
+  likewise, and the minted node key's `id` is no key field to the voucher's rules, so it gets one.
 
 ### Validate is a query over the store, and runs against the model alone `open`
 
