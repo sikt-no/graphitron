@@ -3,13 +3,18 @@
 # is one route, read the way the field's cardinality says, whether the key or the table is named.
 # An element naming nothing the catalog has is unresolved and only it is reported; one whose
 # routes all depart elsewhere is unreachable; a chain arriving somewhere other than its target
-# breaks at its last link; and a chain on a field with no table target is reported once.
+# breaks at its last link, whether its last element names a key or a table and whether the target is
+# a table type or a single-table interface; and a chain on a field with no table target is reported
+# once.
 
 type Film @table(name: "film") {
   language: Language @reference(path: [{table: "language"}])
   languageByKey: Language @reference(path: [{key: "film_language_id_fkey"}])
   actors: [Actor!]! @reference(path: [{key: "film_actor_actor_id_fkey"}])
   wrong: [Language!]! @reference(path: [{key: "film_actor_film_id_fkey"}])
+  wrongByTable: [Language!]! @reference(path: [{table: "film_actor"}])
+  wrongTwoHops: [Language!]! @reference(path: [{key: "film_actor_film_id_fkey"},
+                                              {key: "film_actor_actor_id_fkey"}])
   loose: [Row!]! @reference(path: [{table: "film_actor"}, {table: "actor"}])
 }
 
@@ -17,7 +22,11 @@ type Actor @table(name: "actor") {
   first_name: String
   broken: [Language!]! @reference(path: [{key: "film_actor_actor_id_fkey"},
                                         {key: "no_such_constraint"}])
+  wrongMedia: [MediaItem!]! @reference(path: [{key: "film_actor_actor_id_fkey"}])
 }
+
+interface MediaItem @table(name: "film") @discriminate(on: "text_rating") { title: String }
+type ShortItem implements MediaItem @table(name: "film") @discriminator(value: "G") { title: String }
 
 type Category @table(name: "category") {
   parent: Category @reference(path: [{key: "category_parent_category_id_fkey"}])
@@ -40,6 +49,9 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   ROUTE_AMBIGUOUS,                Film.language
   NO_ROUTE_FROM_DEPARTURE,        Film.actors
   NO_ROUTE_TO_TARGET,             Film.wrong
+  NO_ROUTE_TO_TARGET,             Film.wrongByTable
+  NO_ROUTE_TO_TARGET,             Film.wrongTwoHops
+  NO_ROUTE_TO_TARGET,             Actor.wrongMedia
   REFERENCE_WITHOUT_TARGET_TABLE, Film.loose
   ELEMENT_UNRESOLVED,             Actor.broken
   """)

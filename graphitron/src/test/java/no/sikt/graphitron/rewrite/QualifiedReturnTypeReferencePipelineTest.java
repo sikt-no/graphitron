@@ -32,9 +32,8 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
  *
  * <p>Assertions land at the classifier/model surface (the parent classifies as a
  * {@link GraphitronType.TableType} and the field as a {@link ChildField.TableField}, not an
- * {@link GraphitronField.UnclassifiedField}); no code-string assertions. A genuine mismatch over the
- * same fixture (return type bound to {@code multischema_b.event} while the hop lands on
- * {@code widget}) still rejects, pinning that this tightened the compare without disabling it.
+ * {@link GraphitronField.UnclassifiedField}); no code-string assertions. A genuine mismatch is the
+ * store's NO_ROUTE_TO_TARGET, which the walk never reads.
  */
 @PipelineTier
 class QualifiedReturnTypeReferencePipelineTest {
@@ -94,19 +93,5 @@ class QualifiedReturnTypeReferencePipelineTest {
         assertThat(CatalogRefs.tableClass(TestFixtures.fkHop(terminal).targetTable()))
             .isEqualTo(com.palantir.javapoet.ClassName.get(
                 DEFAULT_JOOQ_PACKAGE + ".multischema_a.tables", "Widget"));
-    }
-
-    @Test
-    void genuineMismatch_terminalHopLandsElsewhere_stillRejects() {
-        // Return type Event (multischema_b.event), but the FK key lands the terminal hop on widget.
-        // The tightened compare must still reject this as a terminal-target Mismatch.
-        var schema = TestSchemaHelper.buildSchema(
-            sdl("Event", "multischema_a.widget"), multiSchemaContext());
-
-        var widgetField = schema.field("Gadget", "widget");
-        assertThat(widgetField)
-            .as("terminal hop landing on widget while the return type is bound to event must still "
-                + "reject; R422 tightened the compare, it did not disable it")
-            .isInstanceOf(GraphitronField.UnclassifiedField.class);
     }
 }

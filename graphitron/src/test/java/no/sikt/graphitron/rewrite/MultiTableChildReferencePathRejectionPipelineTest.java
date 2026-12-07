@@ -17,13 +17,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code FieldBuilder.resolveChildPolymorphicJoinPaths} rather than lowered by
  * {@code MultiTablePolymorphicEmitter} to an arbitrary-participant-row result on a green build.
  *
- * <p>The three rules under test:
+ * <p>The two rules under test (a field-level {@code @reference} on such a field is the store's
+ * REFERENCE_WITHOUT_TARGET_TABLE, pinned by {@code defects/reference-without-target-table.graphqls}):
  *
  * <ul>
- *   <li><b>1a</b>: any field-level {@code @reference} is a structural rejection (directive
- *       presence, not path shape: condition, multi-hop, and explicit single-hop {@code {key:}}
- *       all reject identically). A single stated path cannot express a distinct join per
- *       participant.</li>
  *   <li><b>1b</b>: a same-table participant (participant table equals the parent/hub table) on a
  *       table with no self-referencing key produces an empty auto-path and is rejected with a
  *       structural steer to state the correlation via {@code @referenceFor}.</li>
@@ -48,98 +45,6 @@ class MultiTableChildReferencePathRejectionPipelineTest {
           rowId: Int @field(name: "content_id")
         }
         """;
-
-    private static final String UNION_PARTICIPANTS = """
-        type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }
-        type Content @table(name: "content") { contentId: Int! @field(name: "content_id") }
-        union FilmReferrer = Inventory | Content
-        """;
-
-    // ===== Rule 1a: any field-level @reference is a structural rejection =====
-
-    @Test
-    void interfaceChild_conditionReference_rejectedStructurally() {
-        var schema = TestSchemaHelper.buildSchema(INTERFACE_PARTICIPANTS + """
-            type Film @table(name: "film") {
-              referrer: FilmReferrer @reference(path: [{condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "join"}}])
-            }
-            type Query { film: Film }
-            """);
-        var rejection = rejectionOf(schema.field("Film", "referrer"));
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        // The validator prefixes the field coordinate when it reports the rejection, so the
-        // reason does not state it itself.
-        assertThat(rejection.message())
-            .doesNotContain("Film.referrer")
-            .contains("an explicit @reference is not supported on a multi-table interface/union child field")
-            .contains("auto-discovered")
-            .contains("Remove the @reference directive");
-    }
-
-    @Test
-    void interfaceChild_multiHopReference_rejectedStructurally() {
-        // Same rejection as the condition path; the rule is directive presence, not path shape.
-        var schema = TestSchemaHelper.buildSchema(INTERFACE_PARTICIPANTS + """
-            type Film @table(name: "film") {
-              referrer: FilmReferrer @reference(path: [{key: "inventory_film_id_fkey"}, {key: "content_film_id_fkey"}])
-            }
-            type Query { film: Film }
-            """);
-        var rejection = rejectionOf(schema.field("Film", "referrer"));
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("an explicit @reference is not supported on a multi-table interface/union child field");
-    }
-
-    @Test
-    void interfaceChild_singleHopKeyReference_rejectedStructurally() {
-        // Explicit single-hop {key:} — structurally identical to what auto-discovery would produce
-        // for one participant, yet still rejected: the rule is directive presence, not path shape.
-        var schema = TestSchemaHelper.buildSchema(INTERFACE_PARTICIPANTS + """
-            type Film @table(name: "film") {
-              referrer: FilmReferrer @reference(path: [{key: "inventory_film_id_fkey"}])
-            }
-            type Query { film: Film }
-            """);
-        var rejection = rejectionOf(schema.field("Film", "referrer"));
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("an explicit @reference is not supported on a multi-table interface/union child field");
-    }
-
-    @Test
-    void unionChild_reference_rejectedStructurally() {
-        // Union-typed variant of rule 1a (the other polymorphic element arm).
-        var schema = TestSchemaHelper.buildSchema(UNION_PARTICIPANTS + """
-            type Film @table(name: "film") {
-              referrer: FilmReferrer @reference(path: [{key: "inventory_film_id_fkey"}])
-            }
-            type Query { film: Film }
-            """);
-        var rejection = rejectionOf(schema.field("Film", "referrer"));
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("an explicit @reference is not supported on a multi-table interface/union child field");
-    }
-
-    @Test
-    void recordParentInterfaceChild_reference_rejectedStructurally() {
-        // Record-backed-parent producer arm (classifyRecordParentPolymorphicChild) reaches the same
-        // gate. Film is produced by an @externalField handing a FilmRecord (JooqTableRecordType parent).
-        var schema = TestSchemaHelper.buildSchema(INTERFACE_PARTICIPANTS + """
-            type Film {
-              referrer: FilmReferrer @reference(path: [{key: "inventory_film_id_fkey"}])
-            }
-            type InventoryHost @table(name: "inventory") {
-              filmRef: Film @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.InventoryExtensions"})
-            }
-            type Query { host: InventoryHost }
-            """);
-        var rejection = rejectionOf(schema.field("Film", "referrer"));
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("an explicit @reference is not supported on a multi-table interface/union child field");
-    }
 
     // ===== Rule 1b: a same-table participant with no self-referencing key to infer =====
 
@@ -170,7 +75,7 @@ class MultiTableChildReferencePathRejectionPipelineTest {
     void interfaceChild_zeroFkParticipant_wrapsAutoDiscoveryFailureWithContext() {
         // Neither inventory nor store has an FK to actor, so auto-discovery finds zero FKs. The
         // generic fkCountMessage steers toward "add a @reference directive", which on these fields
-        // leads straight into rule 1a; the wrapper steers to @referenceFor instead.
+        // leads straight into a refused field-level @reference; the wrapper steers to @referenceFor instead.
         var schema = TestSchemaHelper.buildSchema("""
             interface ActorThing { rowId: Int }
             type Inventory implements ActorThing @table(name: "inventory") { rowId: Int @field(name: "inventory_id") }

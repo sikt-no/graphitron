@@ -164,24 +164,6 @@ class NestingFieldValidationTest {
                 List.of(isEnglishOn("FilmDetails"))),
             List.of()),
 
-        // The spike watched this exact shape build green and emit the helper call with the join
-        // path silently dropped, back when the nested walk skipped per-variant validation.
-        COMPUTED_FIELD_WITH_LIFT_CONDITION_AT_NESTED_DEPTH("an @externalField carrying a @reference path under a nesting type → the lift-form deferral fires at nested depth",
-            new NestingField("Film", "details", null,
-                new ReturnTypeRef.TableBoundReturnType("FilmDetails",
-                    TestFixtures.tableRef("film", "FILM", "Film", List.of()),
-                    new FieldWrapper.Single(true)),
-                List.of(new ComputedField("FilmDetails", "isEnglish", null,
-                    new ReturnTypeRef.ScalarReturnType("Boolean", new FieldWrapper.Single(true)),
-                    List.of(TestFixtures.conditionJoin(
-                        TestFixtures.staticOnlyMethodRef("com.example.Conditions", "liftCondition",
-                            ClassName.get("org.jooq", "Condition"), List.of()),
-                        TestFixtures.filmTable(),
-                        "")),
-                    IS_ENGLISH, AliasOwner.shared(), no.sikt.graphitron.rewrite.model.AliasScope.spliced()))),
-            List.of("Field 'FilmDetails.isEnglish': @externalField with a @reference path "
-                + "(condition-join lift form) is not yet supported")),
-
         // The nesting field's own checks used to run only at the top level, so a list-shaped
         // nesting type nested inside another one was unchecked.
         LIST_CARDINALITY_REJECTED_AT_DEPTH_TWO("list cardinality on a NestingField inside a NestingField → error",

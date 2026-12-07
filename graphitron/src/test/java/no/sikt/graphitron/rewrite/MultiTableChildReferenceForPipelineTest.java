@@ -147,25 +147,6 @@ class MultiTableChildReferenceForPipelineTest {
     }
 
     @Test
-    void duplicateType_rejected() {
-        var schema = TestSchemaHelper.buildSchema("""
-            interface LangThing { rowId: Int }
-            type Film implements LangThing @table(name: "film") { rowId: Int @field(name: "film_id") }
-            type Language @table(name: "language") {
-              thing: LangThing
-                @referenceFor(type: "Film", path: [{key: "film_language_id_fkey"}])
-                @referenceFor(type: "Film", path: [{key: "film_original_language_id_fkey"}])
-            }
-            type Query { language: Language }
-            """);
-        var rejection = rejectionOf(schema.field("Language", "thing"));
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(rejection.message())
-            .contains("Film")
-            .contains("more than once");
-    }
-
-    @Test
     void terminalMismatch_rejectedNamingParticipant() {
         // Foo is backed by city, but its @referenceFor path (film_language_id_fkey, from language)
         // lands on film — a terminal-target mismatch naming Foo.

@@ -1,7 +1,9 @@
 # A scalar field on a table-bound type reads a column of its parent's table, or of the table its
 # @reference path arrives at, under its own name or the one @field(name:) gives it. A name the table does not have is a defect: at the @field where one is
 # written, since that is the spelling to fix, and at the field otherwise. Fields that read
-# something other than a parent column are not judged here, and neither is a node's own id.
+# something other than a parent column are not judged here, and neither is a node's own id. A path's
+# terminal table is the one its key pins: event is declared in multischema_a and multischema_b, and
+# event_log's key reaches multischema_a's, which has name and not code.
 
 type Film @table(name: "film") {
   # Resolves by generated name, by SQL name, and through @field.
@@ -24,7 +26,13 @@ type Film @table(name: "film") {
 "en is a member of the service's PivotTexts and no column of film's row: on the row it is unresolved."
 type Texts { en: String }
 
+type EventLog @table(name: "event_log") {
+  eventName: String @field(name: "name") @reference(path: [{key: "event_log_event_id_fkey"}])
+  eventCode: String @field(name: "code") @reference(path: [{key: "event_log_event_id_fkey"}])
+}
+
 type Query {
+  eventLogs: [EventLog!]!
   films: [Film!]!
   texts: Texts
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.PivotTextsService", method: "translatedTexts"})
@@ -32,6 +40,7 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """
   code,                 type_name, field_name,   detail
+  COLUMN_UNRESOLVED,    EventLog,  eventCode,    code
   COLUMN_UNRESOLVED,    Film,      languageNope, nope
   COLUMN_UNRESOLVED,    Film,      renamed,      no_such_column
   COLUMN_UNRESOLVED,    Film,      titel,        titel

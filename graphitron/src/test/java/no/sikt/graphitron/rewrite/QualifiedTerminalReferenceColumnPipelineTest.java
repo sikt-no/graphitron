@@ -3,7 +3,6 @@ package no.sikt.graphitron.rewrite;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
@@ -31,10 +30,8 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
  * {@code multischema_a} / {@code multischema_b}; column {@code name} exists only on A's copy,
  * {@code code} only on B's.
  *
- * <p>Assertions land at the classifier/model surface. The schema-pinned test (reading {@code code})
- * pins that resolution goes against the FK-pinned schema A copy rather than scanning every schema
- * for a match; the unknown-column test pins that the diagnostic's candidate list stays non-empty
- * on a colliding terminal.
+ * <p>Assertions land at the classifier/model surface. A column only B's copy has ({@code code}) is
+ * the store's COLUMN_UNRESOLVED, pinned by {@code defects/column-unresolved.graphqls}.
  */
 @PipelineTier
 class QualifiedTerminalReferenceColumnPipelineTest {
@@ -82,35 +79,5 @@ class QualifiedTerminalReferenceColumnPipelineTest {
             .isInstanceOf(ChildField.ColumnBackedReferenceField.class);
         // The resolved column is A's copy: the classification is not vacuous.
         assertThat(((ChildField.ColumnBackedReferenceField) field).columns().get(0).sqlName()).isEqualTo("name");
-    }
-
-    @Test
-    void collidingTerminal_columnOnlyOnOtherSchema_stillRejects() {
-        // 'code' exists only on multischema_b.event; the FK pins multischema_a.event. This must
-        // stay an unknown-column author error: resolution reads the FK-pinned schema A copy, it
-        // does not search all schemas for any table carrying the column.
-        var field = classify(
-            "eventName: String @field(name: \"code\") @reference(path: [{key: \"event_log_event_id_fkey\"}])");
-        assertThat(field)
-            .as("a column on the other schema's same-named table is not reachable through the "
-                + "FK-pinned terminal and must keep rejecting")
-            .isInstanceOf(GraphitronField.UnclassifiedField.class);
-        assertThat(((GraphitronField.UnclassifiedField) field).rejection())
-            .isInstanceOf(Rejection.AuthorError.UnknownName.class);
-    }
-
-    @Test
-    void collidingTerminal_genuineUnknownColumn_rejectsWithNonEmptyCandidates() {
-        // 'bogus' exists nowhere; the author error must fire, and its candidate list must
-        // enumerate A's event columns even though the terminal's bare name collides.
-        var field = classify(
-            "eventName: String @field(name: \"bogus\") @reference(path: [{key: \"event_log_event_id_fkey\"}])");
-        assertThat(field).isInstanceOf(GraphitronField.UnclassifiedField.class);
-        var rejection = ((GraphitronField.UnclassifiedField) field).rejection();
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.UnknownName.class);
-        assertThat(((Rejection.AuthorError.UnknownName) rejection).candidates())
-            .as("the unknown-column diagnostic must enumerate the FK-pinned terminal's columns, "
-                + "not come back empty on a colliding terminal name")
-            .containsExactlyInAnyOrder("EVENT_ID", "NAME");
     }
 }

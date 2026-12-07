@@ -1460,6 +1460,19 @@ class FieldBuilder {
     // ===== Object-return child field classification =====
 
     /**
+     * A {@code @reference} path on a field returning a table type or a single-table interface
+     * lands on that type's table: one arriving elsewhere is the store's NO_ROUTE_TO_TARGET, refused
+     * before the walk reads the field.
+     */
+    private static void requireTerminalLandsOnTarget(String parentTypeName, String fieldName,
+            BuildContext.ParsedPath referencePath) {
+        if (referencePath.terminalTargetVerdict() instanceof BuildContext.TerminalTargetVerdict.Mismatch mismatch) {
+            throw new IllegalStateException(mismatch.diagnostic() + " ('" + parentTypeName + "." + fieldName
+                + "'), which the store refuses as NO_ROUTE_TO_TARGET before the walk reads it");
+        }
+    }
+
+    /**
      * Classifies a child field on a {@link TableType} parent whose return type is an object, interface,
      * or union, not a scalar or enum. Called from {@link #classifyChildFieldOnTableType}.
      */
@@ -1492,13 +1505,10 @@ class FieldBuilder {
             if (referencePath.hasError()) {
                 return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(referencePath.errorMessage()));
             }
-            // Terminal-target check: this inline / split projection feeds the terminal alias to a
+            // Terminal-target invariant: this inline / split projection feeds the terminal alias to a
             // $project method typed for the return table (the renderer's multiset arm), so a
-            // terminal hop landing elsewhere would compile to javac-rejected generated code. Reject
-            // at build time, formatting the diagnostic from the typed verdict.
-            if (referencePath.terminalTargetVerdict() instanceof BuildContext.TerminalTargetVerdict.Mismatch mismatch) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(mismatch.diagnostic()));
-            }
+            // terminal hop landing elsewhere would compile to javac-rejected generated code.
+            requireTerminalLandsOnTarget(parentTypeName, name, referencePath);
             var components = resolveTableFieldComponents(parentTypeName, fieldDef, returnType.table(), elementTypeName,
                 buildNodeIdArgPlan(fieldDef, returnType.table(), null));
             if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
@@ -1575,10 +1585,8 @@ class FieldBuilder {
             if (referencePath.hasError()) {
                 return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(referencePath.errorMessage()));
             }
-            // Terminal-target check: same $project(terminalAlias) invariant as the TableBoundReturnType arm.
-            if (referencePath.terminalTargetVerdict() instanceof BuildContext.TerminalTargetVerdict.Mismatch mismatch) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(mismatch.diagnostic()));
-            }
+            // Terminal-target invariant: same $project(terminalAlias) invariant as the TableBoundReturnType arm.
+            requireTerminalLandsOnTarget(parentTypeName, name, referencePath);
             var components = resolveTableFieldComponents(parentTypeName, fieldDef, tableInterfaceType.table(), elementTypeName,
                 buildNodeIdArgPlan(fieldDef, tableInterfaceType.table(), null));
             if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
@@ -1628,9 +1636,8 @@ class FieldBuilder {
 
         if (elementType instanceof InterfaceType interfaceType) {
             // Per-participant FK auto-discovery from parent table to each participant's table.
-            // resolveChildPolymorphicJoinPaths is the gate: it rejects a field-level
-            // @reference (which cannot express per-participant joins) and, absent a @referenceFor
-            // route, a zero/multi-FK auto-discovery failure, a same-table participant counting its
+            // resolveChildPolymorphicJoinPaths is the gate: absent a @referenceFor
+            // route, it rejects a zero/multi-FK auto-discovery failure, a same-table participant counting its
             // table's self-referencing keys. The correlations reaching the emitter are the
             // auto-discovered single-hop FK plus any explicit @referenceFor route (single-hop,
             // multi-hop, condition, or self-FK).
@@ -3857,8 +3864,8 @@ class FieldBuilder {
      * Classifies a root routine chain: {@code @routine} supplies the chain's head (the
      * FROM source; the root-head rule upstream guarantees it is the first application), each
      * subsequent {@code @reference} application contributes hops in authored order, and the
-     * terminus must be the field's {@code @table} type (the chain-level verdict,
-     * {@link #routineChainVerdict}). The hop out of the routine
+     * terminus must be the field's {@code @table} type (the store's to refuse,
+     * {@link #requireRootRoutineChainLands}). The hop out of the routine
      * result keys by the name-matched target key ({@code BuildContext
      * .synthesizeNameMatchedJoin}, gated on the catalog's table-valued-function fact); later hops
      * ride the ordinary FK / condition machinery. Lands
@@ -3884,11 +3891,7 @@ class FieldBuilder {
             case ChainWalk.Rejected r ->
                 new UnclassifiedField(parentTypeName, name, location, r.rejection());
             case ChainWalk.Ok walk -> {
-                var verdict = routineChainVerdict(name, walk.tb().returnType(),
-                    walk.terminusTable(), walk.terminusIsRoutine());
-                if (verdict != null) {
-                    yield new UnclassifiedField(parentTypeName, name, location, verdict);
-                }
+                requireRootRoutineChainLands(parentTypeName, name, walk, RoutineDirectiveResolver.Seat.READ);
                 if (hasLookupKeyAnywhere(fieldDef)) {
                     yield new UnclassifiedField(parentTypeName, name, location, Rejection.deferred(
                         "@lookupKey on a routine-backed field classifies but does not emit yet"));
@@ -3941,7 +3944,7 @@ class FieldBuilder {
      * Classifies a Mutation root routine chain: the same walk and chain-level verdicts as
      * {@link #classifyRootRoutineChain} (the root-head rule upstream guarantees {@code @routine}
      * supplies the head; {@link #walkRoutineChain} composes the hops;
-     * {@link #routineChainVerdict} applies the terminus and Connection rules), landing
+     * {@link #requireRootRoutineChainLands} asserts the terminus rule the store applies), landing
      * {@link MutationField.MutationRoutineWriteField} — the routine call is the write and commits
      * before the follow-up query re-reads the terminus.
      *
@@ -3987,11 +3990,7 @@ class FieldBuilder {
             case ChainWalk.Rejected r ->
                 new UnclassifiedField(parentTypeName, name, location, r.rejection());
             case ChainWalk.Ok walk -> {
-                var verdict = routineChainVerdict(name, walk.tb().returnType(),
-                    walk.terminusTable(), walk.terminusIsRoutine());
-                if (verdict != null) {
-                    yield new UnclassifiedField(parentTypeName, name, location, verdict);
-                }
+                requireRootRoutineChainLands(parentTypeName, name, walk, RoutineDirectiveResolver.Seat.WRITE);
                 // The write's follow-up query re-reads by the captured keys, which is a
                 // keyed re-read and not a paginable surface; the write seat's shapes are the
                 // routine-write result-shapes item's, not the read surface's.
@@ -4363,6 +4362,26 @@ class FieldBuilder {
                     returnType.table().tableName()).diagnostic());
         }
         return null;
+    }
+
+    /**
+     * The terminus rule at a root seat, where the store judges it before the walk reads the field:
+     * a chain ending elsewhere than the field's {@code @table} type is NO_ROUTE_TO_TARGET, at the
+     * last {@code @reference} or, on a read with no step out of the routine, at the
+     * {@code @routine}; a write with no step out of the routine's result is
+     * ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED. The child seat keeps
+     * {@link #routineChainVerdict}.
+     */
+    private static void requireRootRoutineChainLands(String parentTypeName, String fieldName,
+            ChainWalk.Ok walk, RoutineDirectiveResolver.Seat seat) {
+        if (routineChainVerdict(fieldName, walk.tb().returnType(), walk.terminusTable(),
+                walk.terminusIsRoutine()) != null) {
+            String code = walk.terminusIsRoutine() && seat == RoutineDirectiveResolver.Seat.WRITE
+                ? "ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED" : "NO_ROUTE_TO_TARGET";
+            throw new IllegalStateException("the @routine chain on '" + parentTypeName + "." + fieldName
+                + "' ends on '" + walk.terminusTable().tableName() + "' rather than its return's table, "
+                + "which the store refuses as " + code + " before the walk reads it");
+        }
     }
 
     /**
@@ -7500,11 +7519,7 @@ class FieldBuilder {
             }
             Optional<ColumnRef> column = svc.resolveColumnForReference(columnName, refPath.elements(), tableType);
             if (column.isEmpty()) {
-                List<String> candidates = svc.terminalTableForReference(refPath.elements(), tableType.table())
-                    .allColumns().stream().map(ColumnRef::javaName).toList();
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.unknownColumn(
-                    "column '" + columnName + "' could not be resolved in the jOOQ table",
-                    columnName, candidates));
+                throw unresolvedColumnInvariant(parentTypeName, name, columnName);
             }
             var crfParentCorrelation = ctx.tableParentCorrelation(refPath.elements(), tableType.table());
             return new ColumnBackedReferenceField(parentTypeName, name, location, List.of(column.get()), refPath.elements(),
@@ -7560,6 +7575,17 @@ class FieldBuilder {
         }
         return new ColumnBackedField(parentTypeName, name, location, List.of(column.get()),
             databaseReadCompaction(fieldDef, column.get()));
+    }
+
+    /**
+     * A scalar field whose {@code @reference} path's terminal table has no column of its name: the
+     * store's COLUMN_UNRESOLVED, refused before the walk reads the field.
+     */
+    private static IllegalStateException unresolvedColumnInvariant(String parentTypeName, String fieldName,
+            String columnName) {
+        return new IllegalStateException("column '" + columnName + "' of '" + parentTypeName + "."
+            + fieldName + "' could not be resolved in the jOOQ table, which the store refuses as "
+            + "COLUMN_UNRESOLVED before the walk reads it");
     }
 
     /**
@@ -7875,13 +7901,12 @@ class FieldBuilder {
      * rejected here rather than lowered to an arbitrary-participant-row result on a green build.
      *
      * <ul>
-     *   <li><b>Rule 1a</b> — a field-level {@code @reference} is rejected structurally: a single
-     *       stated path applies the same hops to every participant, so it is terminal-correct for at
-     *       most one. {@code @referenceFor} is the sanctioned per-participant surface; the message
-     *       names it.</li>
+     *   <li><b>Rule 1a</b>: a field-level {@code @reference} never arrives here, since the store
+     *       refuses a path written on a field whose type has no one table; a single stated path
+     *       would apply the same hops to every participant.</li>
      *   <li><b>{@code @referenceFor} routes</b> — each application binds one participant's complete
-     *       path. Duplicate {@code type:} and unknown / non-table-bound {@code type:} reject
-     *       structurally. A route's path is resolved via
+     *       path. An unknown / non-table-bound {@code type:} rejects structurally; a duplicate
+     *       {@code type:} is the store's to refuse. A route's path is resolved via
      *       {@link BuildContext#parseExplicitPath}; a resolution error or terminal-target mismatch
      *       rejects naming the participant. A single-hop FK route lowers to
      *       {@link no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere} (multi-FK
@@ -7920,14 +7945,9 @@ class FieldBuilder {
             boolean isList, boolean inferSelfKey) {
         // Rule 1a: a field-level @reference cannot express a distinct join per participant.
         if (fieldDef.hasAppliedDirective(DIR_REFERENCE)) {
-            return ChildPolymorphicJoinPaths.fail(Rejection.structural(
-                "an explicit @reference is not supported on a multi-table "
-                + "interface/union child field. Per-participant join paths are auto-discovered (one "
-                + "unique single-hop foreign key from each participant table to the parent table '"
-                + parentTable.tableName() + "'); a field-level @reference applies one stated path to "
-                + "every participant, so it can be terminal-correct for at most one and cannot express "
-                + "a distinct join per participant. Remove the @reference directive and, where "
-                + "auto-discovery is insufficient, state a per-participant path with @referenceFor."));
+            throw new IllegalStateException("a field-level @reference on the multi-table child field '"
+                + parentTypeName + "." + fieldName + "', which the store refuses as "
+                + "REFERENCE_WITHOUT_TARGET_TABLE before the walk reads it");
         }
 
         // Valid @referenceFor `type:` targets are the field's table-bound participants.
@@ -7937,18 +7957,16 @@ class FieldBuilder {
         }
 
         // Read @referenceFor applications, keyed by participant type. Repeated applications are
-        // independent (one per participant); a duplicate type: is a build error, not a merge.
+        // independent (one per participant); the store refuses a duplicate type:.
         var explicitRoutes = new java.util.LinkedHashMap<String, List<?>>();
         for (var app : fieldDef.getAppliedDirectives(DIR_REFERENCE_FOR)) {
             // `type:` is declared String!, so graphql-java refuses a missing or null value; a blank
             // one names no participant and is refused below.
             String type = app.getArgument(ARG_TYPE).getValue().toString();
             if (explicitRoutes.containsKey(type)) {
-                return ChildPolymorphicJoinPaths.fail(Rejection.structural(
-                    "@referenceFor names participant '" + type + "' more than once. "
-                    + "Repeated @referenceFor applications are independent, one per participant; each "
-                    + "participant may have at most one route (unlike @reference, they do not "
-                    + "concatenate)."));
+                throw new IllegalStateException("@referenceFor names participant '" + type
+                    + "' more than once, which the store refuses as REFERENCE_FOR_DUPLICATE_TYPE "
+                    + "before the walk reads it");
             }
             if (!tableBoundByName.containsKey(type)) {
                 return ChildPolymorphicJoinPaths.fail(Rejection.structural(
@@ -8066,7 +8084,7 @@ class FieldBuilder {
             // Auto-discovery arm (no @referenceFor for this participant).
             if (parsed.hasError()) {
                 // Rule 1c: fkCountMessage's generic "add a @reference directive" steer leads straight into
-                // rule 1a on these fields; steer to @referenceFor instead.
+                // a refused field-level @reference on these fields; steer to @referenceFor instead.
                 return ParticipantRouteOutcome.fail(Rejection.structural(
                     "participant '" + type + "': " + parsed.errorMessage()
                     + ". Note: an explicit @reference is not supported on multi-table interface/union child "
@@ -8082,7 +8100,7 @@ class FieldBuilder {
                     + "to auto-discover. State the correlation with "
                     + "@referenceFor(type: \"" + type + "\", path: [{condition: ...}])."));
             }
-            // With rule 1a in place auto-discovery only produces a single-hop FK hop; anything else
+            // With a field-level @reference refused, auto-discovery only produces a single-hop FK hop; anything else
             // is a producer change that must not reach the emitter's KeyTupleWhere invariant.
             var pairs = singleHopFkColumnPairs(parsed.elements()).orElseThrow(() -> new IllegalStateException(
                 "participant '" + type + "' auto-discovered a route other than a single-hop foreign key, "

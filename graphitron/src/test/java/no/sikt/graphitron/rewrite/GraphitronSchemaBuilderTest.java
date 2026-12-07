@@ -6738,24 +6738,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void rootRoutineChainTerminusMismatchRejectsAsStructural() {
-        // Terminus rule for multi-node chains: the last node must be the field's @table type.
-        var schema = build("""
-            type Actor @table(name: "actor") { firstName: String }
-            type Query {
-              recentFilms(actorId: Int!, minLength: Int!): [Actor!]!
-                @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
-                @reference(path: [{table: "film"}])
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Query", "recentFilms");
-        assertThat(f.rejection()).isInstanceOf(Rejection.AuthorError.Structural.class);
-        assertThat(f.reason())
-            .contains("resolves to table 'film'")
-            .contains("the path must end on 'actor'");
-    }
-
-    @Test
     void rootRoutineChainNameMatchKeyingFailureRejectsWithCandidates() {
         // The name-match build check: the target's PK column must be exposed by SQL name on the
         // routine result. actor's PK (actor_id) is not among films_for_actor's result columns.

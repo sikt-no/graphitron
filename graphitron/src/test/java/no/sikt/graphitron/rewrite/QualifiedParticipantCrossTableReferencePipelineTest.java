@@ -1,8 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.rewrite.model.ChildField;
-import no.sikt.graphitron.rewrite.model.GraphitronField;
-import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
 
@@ -88,27 +86,6 @@ class QualifiedParticipantCrossTableReferencePipelineTest {
         // The resolved column is A's copy: the classification is not vacuous.
         assertThat(((ChildField.ParticipantColumnReferenceField) field).column().sqlName())
             .isEqualTo("name");
-    }
-
-    @Test
-    void collidingTerminal_columnOnlyOnOtherSchema_stillRejectsWithPinnedSchemaCandidates() {
-        // 'code' exists only on multischema_b.event; the FK pins multischema_a.event. The field is
-        // skipped from the cross-table set (the FK-pinned terminal has no 'code'), falls through to
-        // FieldBuilder's scalar @reference path, and rejects as an unknown-column author error whose
-        // candidates enumerate A's event columns, not B's. This pins that resolution targets the
-        // FK-pinned schema A copy rather than scanning every schema for a match.
-        var schema = build(
-            "eventName: String @field(name: \"code\") @reference(path: [{key: \"event_log_event_id_fkey\"}])");
-        var field = schema.field("AlertEntry", "eventName");
-        assertThat(field)
-            .as("a column on the other schema's same-named table is not reachable through the "
-                + "FK-pinned terminal and must keep rejecting")
-            .isInstanceOf(GraphitronField.UnclassifiedField.class);
-        var rejection = ((GraphitronField.UnclassifiedField) field).rejection();
-        assertThat(rejection).isInstanceOf(Rejection.AuthorError.UnknownName.class);
-        assertThat(((Rejection.AuthorError.UnknownName) rejection).candidates())
-            .as("the unknown-column diagnostic must enumerate the FK-pinned terminal's (A's) columns")
-            .containsExactlyInAnyOrder("EVENT_ID", "NAME");
     }
 
     @Test

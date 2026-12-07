@@ -1503,14 +1503,7 @@ public class GraphitronSchemaValidator {
     }
 
     private void validateComputedField(no.sikt.graphitron.rewrite.model.ChildField.ComputedField field, List<ValidationError> errors) {
-        if (!field.joinPath().isEmpty()) {
-            errors.add(new ValidationError(
-                field.qualifiedName(),
-            Rejection.deferred("Field '" + field.qualifiedName() + "': @externalField with a @reference path "
-                    + "(condition-join lift form) is not yet supported"),
-                field.location()));
-            return;
-        }
+        // An @externalField writing a @reference path is the store's EXTERNAL_FIELD_PATH_UNSUPPORTED.
         validateReferencePath(field.qualifiedName(), field.location(), field.joinPath(), errors);
     }
     private static void validateInputColumnBackedReferenceField(no.sikt.graphitron.rewrite.model.InputField.ColumnBackedReferenceField field, List<ValidationError> errors) {

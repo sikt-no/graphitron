@@ -8,7 +8,6 @@ import no.sikt.graphitron.rewrite.model.ChildField.ComputedField;
 import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.rewrite.model.ParamSource;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
-import no.sikt.graphitron.rewrite.model.JoinStep;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.TestFixtures;
 import no.sikt.graphitron.rewrite.model.MethodRef;
@@ -36,19 +35,7 @@ class ComputedFieldValidationTest {
                 new ReturnTypeRef.ScalarReturnType("Film", new FieldWrapper.Single(true)),
                 List.of(),
                 DUMMY_METHOD, AliasOwner.shared(), no.sikt.graphitron.rewrite.model.AliasScope.rowOwner()),
-            List.of()),
-
-        WITH_LIFT_CONDITION("lift condition with a resolved method — DEFERRED until the lift form ships",
-            new ComputedField("Film", "fullTitle", null,
-                new ReturnTypeRef.ScalarReturnType("Film", new FieldWrapper.Single(true)),
-                List.of(TestFixtures.conditionJoin(
-                    TestFixtures.staticOnlyMethodRef("com.example.Conditions", "liftCondition",
-                        ClassName.get("org.jooq", "Condition"), List.of()),
-                    TestFixtures.filmTable(),
-                    "")),
-                DUMMY_METHOD, AliasOwner.shared(), no.sikt.graphitron.rewrite.model.AliasScope.rowOwner()),
-            List.of("Field 'Film.fullTitle': @externalField with a @reference path "
-                + "(condition-join lift form) is not yet supported"));
+            List.of());
 
         private final String description;
         private final GraphitronField field;

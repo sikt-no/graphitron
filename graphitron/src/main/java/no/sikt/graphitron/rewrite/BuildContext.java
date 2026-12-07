@@ -1271,10 +1271,10 @@ class BuildContext {
      * <p>The verdict is independent of {@link #errorMessage()}: a {@code Mismatch} is carried on an
      * otherwise non-error {@code ParsedPath} (the resolved elements are present). The inline / split
      * output callers (the projection renderer's {@code $project(terminalAlias)} descent,
-     * wired through {@code FieldBuilder}) convert {@code Mismatch} into an
-     * {@link no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField} via
-     * {@link TerminalTargetVerdict.Mismatch#diagnostic()}; callers with their own terminal-target
-     * invariant keep their existing checks and ignore the verdict.
+     * wired through {@code FieldBuilder}) treat {@code Mismatch} as an invariant, since the store
+     * refuses such a path as NO_ROUTE_TO_TARGET first; a multi-table participant route rejects
+     * naming the participant via {@link TerminalTargetVerdict.Mismatch#diagnostic()}; callers with
+     * their own terminal-target invariant keep their existing checks and ignore the verdict.
      */
     record ParsedPath(List<JoinStep> elements, String errorMessage,
             TerminalTargetVerdict terminalTargetVerdict) {
