@@ -151,7 +151,7 @@ A session variable is a convention any SQL on the connection could overwrite; se
 
 When B's access should follow A's access to each row rather than to an owner, vouch for the row's own key. Each field of the key a voucher decodes to is supplied by exactly one of its sections: a key field `vouchesFor` names by the vouched-for section, every other by the lookup section. With the key wholly vouched for, the lookup section is empty and the key both finds the row and decides access.
 
-A cannot issue on a type a root field returns, so the voucher sits on a type reached through a field: the case's event log, the same row read again by joining the case to itself over its primary key. Every absorbed field is vouched for:
+A cannot issue on a type a root field returns, as a list or a connection of it either, so the voucher sits on a type reached through a field: the case's event log, the same row read again by joining the case to itself over its primary key. Every absorbed field is vouched for:
 
 [source,graphql]
 ----

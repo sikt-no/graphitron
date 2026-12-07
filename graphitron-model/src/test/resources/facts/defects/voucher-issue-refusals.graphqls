@@ -1,6 +1,6 @@
 extend schema @withConfiguration(sessionState: true)
 
-"The issuing side's refusals, each at the @issue or at the absorbed field it is about. A type issues one voucher under the name Graphitron mints, is reached only through it, and carries each absorbed field as one scalar, never an enum, read off its own table; the vouchesFor names absorbed fields, once each; the lifetime is a duration; and a voucher vouches for rows reached below a parent, never at the root."
+"The issuing side's refusals, each at the @issue or at the absorbed field it is about. A type issues one voucher under the name Graphitron mints, is reached only through it, and carries each absorbed field as one scalar, never an enum, read off its own table; the vouchesFor names absorbed fields, once each; the lifetime is a duration; and a voucher vouches for rows reached below a parent, never at the root, a root connection's nodes included."
 # A field the author names internalGraphitronVoucher is refused, never taken for the voucher field Graphitron mints: it
 # stays the author's, unabsorbed, and no voucher field is minted beside it.
 type Taken @table(name: "film") @issue(scope: "s", ttl: "PT5M", vouchesFor: "filmId") {
@@ -52,27 +52,48 @@ enum Phone { LANDLINE }
 
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
 
+# A connection at the root reaches its nodes with no parent as a list does: one @asConnection mints, and
+# one the author wrote, its edge's node naming the issuing type.
+type RootPaged @table(name: "film") @issue(scope: "s", ttl: "PT5M", vouchesFor: "filmId") {
+  filmId: ID @field(name: "film_id")
+}
+
+type RootRelayed @table(name: "film") @issue(scope: "s", ttl: "PT5M", vouchesFor: "filmId") {
+  filmId: ID @field(name: "film_id")
+}
+
+type RootRelayedConnection {
+  edges: [RootRelayedEdge!]!
+  pageInfo: PageInfo!
+}
+type RootRelayedEdge { node: RootRelayed! cursor: String! }
+type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
+
 type Query {
   badTtls: [BadTtl!]!
+  rootPaged: [RootPaged!]! @asConnection
+  rootRelayed: RootRelayedConnection
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'VOUCHER_%'
   """, rows: """
-  code,                             type_name,  detail
-  VOUCHER_VOUCHES_FOR_EMPTY,        NoClaims,   NoClaims
-  VOUCHER_VOUCHED_FOR_NOT_ABSORBED, Stray,      x
-  VOUCHER_VOUCHED_FOR_NOT_ABSORBED, Unabsorbed, filmId
-  VOUCHER_VOUCHED_FOR_REPEATED,     Repeated,   categoryId
-  VOUCHER_FIELD_NAME_TAKEN,         Taken,      Taken.internalGraphitronVoucher
-  VOUCHER_ISSUE_ON_KEYED_TYPE,      Keyed,      Keyed
-  VOUCHER_ISSUE_ON_ROOT_TYPE,       BadTtl,     BadTtl
-  VOUCHER_MEMBER_COLUMN_UNRESOLVED, Members,    Members.nosuch
-  VOUCHER_MEMBER_COMPUTED,          Members,    Members.extra
-  VOUCHER_MEMBER_NOT_SCALAR,        Members,    Members.owner
-  VOUCHER_MEMBER_NOT_SCALAR,        Members,    Members.phone
-  VOUCHER_MEMBER_NOT_SCALAR,        Members,    Members.tags
-  VOUCHER_TTL_INVALID,              BadTtl,     5 minutes
+  code,                              type_name,    detail
+  VOUCHER_VOUCHES_FOR_EMPTY,         NoClaims,     NoClaims
+  VOUCHER_VOUCHED_FOR_NOT_ABSORBED,  Stray,        x
+  VOUCHER_VOUCHED_FOR_NOT_ABSORBED,  Unabsorbed,   filmId
+  VOUCHER_VOUCHED_FOR_REPEATED,      Repeated,     categoryId
+  VOUCHER_FIELD_NAME_TAKEN,          Taken,        Taken.internalGraphitronVoucher
+  VOUCHER_ISSUE_ON_KEYED_TYPE,       Keyed,        Keyed
+  VOUCHER_ISSUE_ON_ROOT_TYPE,        BadTtl,       BadTtl
+  VOUCHER_ISSUE_ON_ROOT_TYPE,        RootPaged,    RootPaged
+  VOUCHER_ISSUE_ON_ROOT_TYPE,        RootRelayed,  RootRelayed
+  VOUCHER_MEMBER_COLUMN_UNRESOLVED,  Members,      Members.nosuch
+  VOUCHER_MEMBER_COMPUTED,           Members,      Members.extra
+  VOUCHER_MEMBER_NOT_SCALAR,         Members,      Members.owner
+  VOUCHER_MEMBER_NOT_SCALAR,         Members,      Members.phone
+  VOUCHER_MEMBER_NOT_SCALAR,         Members,      Members.tags
+  VOUCHER_TTL_INVALID,               BadTtl,       5 minutes
   """)
 
 extend schema @assertAbsent(relation: "graphitron_voucher_member", rows: """

@@ -77,7 +77,7 @@ Each refusal below is reported at the `@issue`, or at the absorbed field it is a
 | The issuing type is no node: a node is keyed by its id, which the voucher would absorb.
 
 | `VOUCHER_ISSUE_ON_ROOT_TYPE`
-| No root operation field returns the issuing type: a voucher vouches for rows reached below a parent this subgraph's rules admitted. A mutation payload's field is no root field.
+| No root operation field returns the issuing type, directly, as a list, or as the nodes of a connection, whether `@asConnection` makes it or you write it: a voucher vouches for rows reached below a parent this subgraph's rules admitted. A mutation payload's field is no root field.
 
 | `VOUCHER_TTL_INVALID`
 | `ttl` is an ISO-8601 duration of hours, minutes and seconds, such as `PT5M`.

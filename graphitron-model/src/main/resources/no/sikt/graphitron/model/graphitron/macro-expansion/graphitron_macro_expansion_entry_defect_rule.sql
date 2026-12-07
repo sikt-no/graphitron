@@ -117,8 +117,10 @@ SELECT k.graph_name, c.source_name, c.source_line, c.source_column,
  WHERE k.graph_name = ?1
  GROUP BY k.graph_name, c.source_name, c.source_line, c.source_column
 UNION ALL
--- @issue on a type a root operation field returns, directly or as a list: the vouched decision is
--- the path from a parent A's rules admitted. A mutation payload's field is no root field.
+-- @issue on a type a root operation field returns, directly, as a list or as the nodes of a connection,
+-- one @asConnection mints or one the author wrote: the vouched decision is the path from a parent A's
+-- rules admitted. A mutation payload's field is no root field. The connection and its edge are this
+-- stage's own, written before its defects.
 SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_ISSUE_ON_ROOT_TYPE' AS code,
        d.coordinate AS detail, 'macro-expansion' AS stage
   FROM graphql_directive_application d
@@ -127,4 +129,10 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_ISS
    AND EXISTS (SELECT 1 FROM graphql_root_operation ro
                  JOIN graphitron_field rf
                    ON rf.graph_name = ro.graph_name AND rf.type_name = ro.type_name
-                WHERE ro.graph_name = i.graph_name AND rf.named_type = i.type_name))
+                WHERE ro.graph_name = i.graph_name
+                  AND (rf.named_type = i.type_name
+                       OR EXISTS (SELECT 1 FROM graphitron_connection c
+                                    JOIN graphitron_edge e
+                                      ON e.graph_name = c.graph_name AND e.type_name = c.edge_type_name
+                                   WHERE c.graph_name = rf.graph_name AND c.type_name = rf.named_type
+                                     AND e.item_type_name = i.type_name))))
