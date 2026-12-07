@@ -7655,26 +7655,6 @@ class GraphitronSchemaBuilderTest {
     }
 
     @Test
-    void conditionOnRoutineMutationFieldDefersOnTheWriteSeat() {
-        // The write seat keeps the deferral the read seats lose: neither routine-write leaf
-        // carries a filter or ordering component, so the directive would classify clean and do
-        // nothing. The message names the write seat rather than routine-backed fields at large.
-        var schema = build("""
-            type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-            type Query { rentals: [Rental!]! }
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!): [Rental!]!
-                @routine(name: "rent_film", argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-                @reference(path: [{table: "rental"}])
-                @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "lifterFieldCondition"})
-            }
-            """);
-        var f = (UnclassifiedField) schema.field("Mutation", "rentFilm");
-        assertThat(f.rejection()).isInstanceOf(Rejection.Deferred.class);
-        assertThat(f.reason()).contains("@orderBy / @condition on a @routine Mutation field");
-    }
-
-    @Test
     void columnBoundParameterTypeMismatchRejectsAsStructural() {
         // pEnv is TEXT (java.lang.String); film_id is an Integer column. The emitted call
         // passes the column's Field to the routine's Field overload, so the boxed Java types

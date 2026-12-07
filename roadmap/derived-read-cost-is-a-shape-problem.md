@@ -1091,9 +1091,6 @@ pass and no stratum that clears and recomputes.
       write's result as records of the return's table re-read by its key in a statement of their
       own, a write's statement joining nothing onward since it holds its locks, and the emitter
       refuses the shape only because it has no lift for a write.
-    * **A routine write's unread input is a code** `open`. On a `Mutation` `@routine` every input
-      leaf feeds a parameter, the re-read being keyed, so a leaf no parameter binds is a located
-      GRAPHITRON refusal per leaf, as the walk's `unreadWriteInput` states it today.
   * **A table write's refusals are codes a stage writes** `open`. `UpdateRowsWalker` and
     `DeleteRowsWalker` refuse what `MutationInputResolver` admits, `@condition(override: true)` on
     an UPDATE or DELETE input, beside their own key and shape rules: `NoUniqueKeyCoverage`,

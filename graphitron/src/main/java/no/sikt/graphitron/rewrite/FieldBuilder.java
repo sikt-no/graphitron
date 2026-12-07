@@ -4085,10 +4085,6 @@ class FieldBuilder {
                     + "rows it fetches, not the field that runs the routine; drop @reference from "
                     + "the mutation field (the data field's single name-matched hop is implicit)"));
         }
-        var writeSurface = RoutineDirectiveResolver.writeSeatReadSurfaceDeferral(fieldDef);
-        if (writeSurface != null) {
-            return new UnclassifiedField(parentTypeName, name, location, writeSurface);
-        }
         return switch (walkRoutineChain(fieldDef, parentTypeName, name, /*headTable=*/null,
                 RoutineDirectiveResolver.Seat.WRITE)) {
             case ChainWalk.Rejected r ->
@@ -4139,10 +4135,6 @@ class FieldBuilder {
      */
     private GraphitronField classifyMutationRoutineCarrier(GraphQLFieldDefinition fieldDef,
             String parentTypeName, String name, SourceLocation location) {
-        var writeSurface = RoutineDirectiveResolver.writeSeatReadSurfaceDeferral(fieldDef);
-        if (writeSurface != null) {
-            return new UnclassifiedField(parentTypeName, name, location, writeSurface);
-        }
         String rawTypeName = baseTypeName(fieldDef);
         String elementTypeName = ctx.isConnectionType(rawTypeName)
             ? ctx.connectionElementTypeName(rawTypeName) : rawTypeName;
@@ -4418,7 +4410,7 @@ class FieldBuilder {
             if (DIR_ROUTINE.equals(application.getName())) {
                 var resolved = routineResolver.resolve(parentTypeName, fieldDef,
                     /*isRoot=*/headTable == null,
-                    runningSource == null ? null : runningSource.tableName(), seat);
+                    runningSource == null ? null : runningSource.tableName());
                 if (resolved instanceof RoutineDirectiveResolver.Resolved.Rejected r) {
                     return new ChainWalk.Rejected(r.rejection());
                 }

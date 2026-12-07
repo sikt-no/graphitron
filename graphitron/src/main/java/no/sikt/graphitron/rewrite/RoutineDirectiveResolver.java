@@ -1,11 +1,6 @@
 package no.sikt.graphitron.rewrite;
 
 import graphql.schema.GraphQLFieldDefinition;
-import graphql.schema.GraphQLInputObjectType;
-import graphql.schema.GraphQLInputType;
-import graphql.schema.GraphQLInputValueDefinition;
-import graphql.schema.GraphQLTypeUtil;
-import no.sikt.graphitron.model.diagnostics.NodeIdDecodeCoordinate;
 import no.sikt.graphitron.model.diagnostics.ValidationError;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.rewrite.model.CallSiteExtraction;
@@ -22,15 +17,12 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_ARGMAPPING;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_NAME;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_CONDITION;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_FIELD;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_ORDER_BY;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_ROUTINE;
 import static no.sikt.graphitron.rewrite.BuildContext.baseTypeName;
@@ -91,13 +83,10 @@ final class RoutineDirectiveResolver {
     }
 
     /**
-     * Which seat a resolution stands at. A read field's surviving input leaves filter the chain
-     * terminus, so an input the bindings do not name has a consumer; a Mutation write field
-     * resolves no filter surface at all, the routine call being the write and the post-commit
-     * re-read being keyed rather than filtered, so an input the bindings do not name reaches
-     * nothing and is a build error. The one fact {@link #bindArgs} needs that the field definition
-     * does not state, and the whole of what the discriminator carries: no classification
-     * vocabulary enters this resolver with it.
+     * Which seat a chain stands at: a read field, whose chain may take a step the return type
+     * implies, or a Mutation write field, whose chain is the write's re-read. An input a write's
+     * bindings do not name is the store's {@code ARGUMENT_UNBOUND}, so the resolver itself takes no
+     * seat.
      */
     enum Seat { READ, WRITE }
 
@@ -123,8 +112,8 @@ final class RoutineDirectiveResolver {
      * routine heading a child chain, the preceding hop's target for a routine deeper in.
      */
     Resolved resolve(String parentTypeName, GraphQLFieldDefinition fieldDef, boolean isRoot,
-            String standingTableSqlName, Seat seat) {
-        return switch (resolveNode(parentTypeName, fieldDef, isRoot, standingTableSqlName, seat)) {
+            String standingTableSqlName) {
+        return switch (resolveNode(parentTypeName, fieldDef, isRoot, standingTableSqlName)) {
             case NodeResolved.Rejected r -> new Resolved.Rejected(r.rejection());
             case NodeResolved.Node n -> bindReturn(fieldDef, n);
         };
@@ -169,37 +158,11 @@ final class RoutineDirectiveResolver {
     /**
      * The carrier seat's resolution: the routine node with no return-shape demand (the caller
      * already established the payload-carrier return). Root position by definition (the carrier
-     * fork is a Mutation root shape), so its parameters bind from arguments only. The write seat's read-surface deferral is the caller's
-     * ({@link #writeSeatReadSurfaceDeferral}), seat-gated the way the carrier's own directive
-     * conflict is.
+     * fork is a Mutation root shape), so its parameters bind from arguments only. A read surface
+     * written on the write is the store's {@code READ_SURFACE_ON_WRITE}.
      */
     NodeResolved resolveCarrierNode(String parentTypeName, GraphQLFieldDefinition fieldDef) {
-        return resolveNode(parentTypeName, fieldDef, /*isRoot=*/true, null, Seat.WRITE);
-    }
-
-    /**
-     * The write seat's read-surface deferral, or {@code null} when the field declares no filter
-     * or order surface. Read fields resolve {@code @condition} and {@code @orderBy} against the
-     * chain terminus like any other table read; the Mutation write seats do not, because neither
-     * {@link no.sikt.graphitron.rewrite.model.MutationField.MutationRoutineWriteField} nor
-     * {@link no.sikt.graphitron.rewrite.model.MutationField.MutationRoutineWriteRecordField}
-     * carries a filter or ordering component at all. Without this check the directives would
-     * classify clean on a write and silently do nothing.
-     *
-     * <p>{@code @orderBy} is argument-positioned; {@code @condition} appears on the field or on
-     * its arguments.
-     */
-    static Rejection writeSeatReadSurfaceDeferral(GraphQLFieldDefinition fieldDef) {
-        boolean hasOrderOrCondition = fieldDef.hasAppliedDirective(DIR_CONDITION)
-            || fieldDef.getArguments().stream().anyMatch(a ->
-                a.hasAppliedDirective(DIR_ORDER_BY) || a.hasAppliedDirective(DIR_CONDITION));
-        if (!hasOrderOrCondition) {
-            return null;
-        }
-        return Rejection.deferred(
-            "@orderBy / @condition on a @routine Mutation field is not yet supported — the "
-            + "routine write's result shape carries no filter or order surface; compose the "
-            + "read surface on the Query field that reads the written rows");
+        return resolveNode(parentTypeName, fieldDef, /*isRoot=*/true, null);
     }
 
     /**
@@ -208,7 +171,7 @@ final class RoutineDirectiveResolver {
      * Knows nothing about the field's return shape.
      */
     private NodeResolved resolveNode(String parentTypeName, GraphQLFieldDefinition fieldDef,
-            boolean isRoot, String standingTableSqlName, Seat seat) {
+            boolean isRoot, String standingTableSqlName) {
         var dir = fieldDef.getAppliedDirective(DIR_ROUTINE);
         if (dir == null) {
             // Caller pre-checked hasAppliedDirective; reaching here is a classifier bug.
@@ -248,7 +211,7 @@ final class RoutineDirectiveResolver {
             case JooqCatalog.RoutineResolution.NoConvenienceMethod nc -> new NodeResolved.Rejected(Rejection.structural(
                 "@routine could not be resolved — " + nc.detail()));
             case JooqCatalog.RoutineResolution.Resolved fn ->
-                bindArgs(parentTypeName, fieldDef, fn, overrides, sigils, isRoot, standingTableSqlName, seat);
+                bindArgs(parentTypeName, fieldDef, fn, overrides, sigils, isRoot, standingTableSqlName);
         };
     }
 
@@ -262,7 +225,7 @@ final class RoutineDirectiveResolver {
      */
     private NodeResolved bindArgs(String parentTypeName, GraphQLFieldDefinition fieldDef,
             JooqCatalog.RoutineResolution.Resolved fn, Map<String, List<String>> overrides,
-            Map<String, ArgMappingSigil.Binding> sigils, boolean isRoot, String standingTableSqlName, Seat seat) {
+            Map<String, ArgMappingSigil.Binding> sigils, boolean isRoot, String standingTableSqlName) {
         // The left-hand side is per-directive and does not unify: a routine names catalog IN
         // parameters, a @service method names reflected Java parameters. Without this check a
         // misspelled target is silently dropped and the parameter it meant to claim falls through
@@ -382,12 +345,6 @@ final class RoutineDirectiveResolver {
                 new ParamSource.Arg(new CallSiteExtraction.Direct(), path),
                 spent == null ? null : spent.coordinate()));
         }
-        if (seat == Seat.WRITE) {
-            var unread = unreadWriteInput(parentTypeName, fieldDef, bindings);
-            if (unread != null) {
-                return new NodeResolved.Rejected(unread);
-            }
-        }
         return new NodeResolved.Node(
             new RoutineRef(CatalogRefs.className(fn.routinesClassName()), fn.methodName(), bindings), fn.resultTable());
     }
@@ -417,83 +374,6 @@ final class RoutineDirectiveResolver {
             + path.asString() + "') — a spent input feeds the routine call and never reaches the "
             + "read surface, so the filter this asks for would silently do nothing; drop the "
             + "directive, or bind the parameter to a different input and leave this one to filter");
-    }
-
-    /**
-     * The write seat's rule: every input the field advertises must feed a routine parameter. A
-     * Mutation {@code @routine} field resolves no filter surface at all, so the complement of the
-     * spent set reaches nothing, and the only honest verdict is the build error a DML mutation's
-     * unbound input field already gets. Returns the consuming field's consequence rejection, with
-     * one located verdict minted per unread input, or {@code null} when every input is spent.
-     *
-     * <p>The walk is over argument slots rather than over one input tree, so an argument the
-     * bindings never name is the zero-depth case rather than a second rule: a slot whose type is
-     * not an input object is its own leaf.
-     */
-    private Rejection unreadWriteInput(String parentTypeName, GraphQLFieldDefinition fieldDef,
-            List<RoutineRef.ArgBinding> bindings) {
-        var spent = bindings.stream().map(RoutineRef.ArgBinding::spentAt)
-            .filter(Objects::nonNull).collect(java.util.stream.Collectors.toUnmodifiableSet());
-        var unread = new ArrayList<ServiceCatalog.InputElement>();
-        for (var arg : fieldDef.getArguments()) {
-            collectUnread(new NodeIdDecodeCoordinate.Argument(parentTypeName, fieldDef.getName(),
-                    arg.getName()), arg, arg.getType(),
-                ClassifyContext.UseSite.of(parentTypeName, fieldDef.getName(), arg.getName()),
-                new LinkedHashSet<>(), spent, unread);
-        }
-        if (unread.isEmpty()) {
-            return null;
-        }
-        for (var leaf : unread) {
-            ctx.addDiagnostic(new ValidationError(leaf.coordinate().errorCoordinate(),
-                unreadInputRejection(leaf.coordinate()),
-                BuildContext.locationOf(leaf.declaration())));
-        }
-        return Rejection.structural(
-            "@routine Mutation field '" + fieldDef.getName() + "' advertises " + unread.size()
-            + " input" + (unread.size() == 1 ? "" : "s") + " no routine parameter reads");
-    }
-
-    /** The located verdict on one unread write-seat input. */
-    private static Rejection unreadInputRejection(NodeIdDecodeCoordinate at) {
-        return Rejection.structural(
-            "'" + at.describe() + "' is read by nothing: on a @routine Mutation field the routine's "
-            + "IN parameters are the only consumer of input — the call is the write and the "
-            + "post-commit re-read is keyed rather than filtered, so there is no read surface for "
-            + "this to filter. Bind it with an argMapping entry, or remove it from the schema");
-    }
-
-    /**
-     * Collects the unspent leaves under one input element. An element whose type is an input
-     * object is not a leaf and contributes its own fields instead; anything else is a leaf, and a
-     * leaf whose coordinate is not in {@code spent} is unread. An element that is itself spent
-     * stops the descent: the parameter consumes it whole.
-     *
-     * <p>{@code expanding} is the circularity guard a recursive input type needs, the same one the
-     * shared classifier's descent carries.
-     */
-    private void collectUnread(NodeIdDecodeCoordinate at, GraphQLInputValueDefinition declaration,
-            GraphQLInputType type, ClassifyContext.UseSite useSite, Set<String> expanding,
-            Set<NodeIdDecodeCoordinate> spent, List<ServiceCatalog.InputElement> unread) {
-        if (spent.contains(at)) {
-            return;
-        }
-        var named = GraphQLTypeUtil.unwrapAll(type);
-        if (named instanceof GraphQLInputObjectType iot && !expanding.contains(iot.getName())) {
-            var deeper = new LinkedHashSet<>(expanding);
-            deeper.add(iot.getName());
-            // The step into this element is the element's own last step, which names the type
-            // *declaring* it; iot below is the type it opens onto, which names the next step.
-            var descended = at instanceof NodeIdDecodeCoordinate.InputField f
-                ? useSite.descending(f.leaf().containerTypeName(), f.leaf().fieldName())
-                : useSite;
-            for (var nested : iot.getFieldDefinitions()) {
-                collectUnread(descended.at(iot.getName(), nested.getName()), nested,
-                    nested.getType(), descended, deeper, spent, unread);
-            }
-            return;
-        }
-        unread.add(new ServiceCatalog.InputElement(at, declaration));
     }
 
     /**

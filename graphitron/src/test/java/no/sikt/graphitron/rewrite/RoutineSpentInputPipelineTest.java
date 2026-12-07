@@ -5,7 +5,6 @@ import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.BodyParam;
 import no.sikt.graphitron.rewrite.model.GraphitronField;
 import no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField;
-import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.QueryField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
@@ -195,112 +194,6 @@ class RoutineSpentInputPipelineTest {
                 List.of(new NodeIdDecodeCoordinate.Step("ActorFilmFilter", "other"))));
     }
 
-    // ===== Writes =====
-
-    private static final String WRITE_PRELUDE = """
-        type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
-        type Query { rental: Rental }
-        """;
-
-    /**
-     * A Mutation {@code @routine} field resolves no filter surface at all, so an input leaf the
-     * bindings do not name reaches nothing and is a build error, as it already is on a DML
-     * mutation input. This is the chain seat.
-     */
-    @Test
-    void anUnreadLeafOnAMutationRoutineChainIsRejected() {
-        var bundle = TestSchemaHelper.buildBundle(WRITE_PRELUDE + """
-            input RentFilmInput { inventoryId: Int! customerId: Int! neverRead: String }
-            type Mutation {
-              rentFilm(input: RentFilmInput!): [Rental!]!
-                @routine(name: "rent_film",
-                         argMapping: "pInventoryId: input.inventoryId, pCustomerId: input.customerId")
-                @reference(path: [{table: "rental"}])
-            }
-            """);
-
-        assertThat(field(bundle, "Mutation", "rentFilm")).isInstanceOf(UnclassifiedField.class);
-        assertThat(unreadVerdicts(bundle)).containsExactly("Mutation.rentFilm(input)/neverRead");
-    }
-
-    /**
-     * The carrier seat, reached by a different dispatch and sharing no classifier with the chain
-     * seat above. Asserted against the same fixture with its unread leaf removed, which classifies
-     * to {@link MutationField.MutationRoutineWriteRecordField}, so the rejected case cannot pass
-     * by the field having been refused for some other reason.
-     */
-    @Test
-    void anUnreadLeafOnAMutationRoutineCarrierIsRejected() {
-        String carrier = """
-            type RentFilmPayload { rental: Rental }
-            type Mutation {
-              rentFilm(input: RentFilmInput!): RentFilmPayload
-                @routine(name: "rent_film",
-                         argMapping: "pInventoryId: input.inventoryId, pCustomerId: input.customerId")
-            }
-            """;
-        var bound = TestSchemaHelper.buildBundle(WRITE_PRELUDE
-            + "input RentFilmInput { inventoryId: Int! customerId: Int! }\n" + carrier);
-        assertThat(field(bound, "Mutation", "rentFilm"))
-            .as("the same field with every leaf bound reaches the carrier leaf")
-            .isInstanceOf(MutationField.MutationRoutineWriteRecordField.class);
-
-        var unread = TestSchemaHelper.buildBundle(WRITE_PRELUDE
-            + "input RentFilmInput { inventoryId: Int! customerId: Int! neverRead: String }\n" + carrier);
-        assertThat(field(unread, "Mutation", "rentFilm")).isInstanceOf(UnclassifiedField.class);
-        assertThat(unreadVerdicts(unread)).containsExactly("Mutation.rentFilm(input)/neverRead");
-    }
-
-    /**
-     * The zero-depth arm of the same walk: an argument slot the bindings never name is its own
-     * leaf, so an unread flat argument is the same rejection rather than a second rule.
-     */
-    @Test
-    void anUnreadFlatArgumentOnAMutationRoutineIsRejected() {
-        var bundle = TestSchemaHelper.buildBundle(WRITE_PRELUDE + """
-            type Mutation {
-              rentFilm(inventoryId: Int!, customerId: Int!, note: String): [Rental!]!
-                @routine(name: "rent_film",
-                         argMapping: "pInventoryId: inventoryId, pCustomerId: customerId")
-                @reference(path: [{table: "rental"}])
-            }
-            """);
-
-        assertThat(field(bundle, "Mutation", "rentFilm")).isInstanceOf(UnclassifiedField.class);
-        assertThat(unreadVerdicts(bundle)).containsExactly("Mutation.rentFilm(note)");
-    }
-
-    // ===== Validator reach =====
-
-    /**
-     * The write seat's rejection reaches the validator through the diagnostic drain rather than
-     * through a rule of the validator's own: {@code drainBuildDiagnostics} re-surfaces what the
-     * classification walk minted, coordinate, typed rejection and location unchanged, so what an
-     * author sees in a build and what the LSP shows at a leaf are the same value. A second spelling
-     * in {@code GraphitronSchemaValidator} would show up here as a duplicate. A filter leaf naming no
-     * column is the store's COLUMN_UNRESOLVED.
-     */
-    @Test
-    void theWriteSeatsRejectionReachesTheValidatorThroughTheDrain() {
-        var unread = TestSchemaHelper.buildSchema(WRITE_PRELUDE + """
-            input RentFilmInput { inventoryId: Int! customerId: Int! neverRead: String }
-            type Mutation {
-              rentFilm(input: RentFilmInput!): [Rental!]!
-                @routine(name: "rent_film",
-                         argMapping: "pInventoryId: input.inventoryId, pCustomerId: input.customerId")
-                @reference(path: [{table: "rental"}])
-            }
-            """);
-        assertThat(new GraphitronSchemaValidator().validate(unread))
-            .filteredOn(e -> e.rejection().message().contains("is read by nothing"))
-            .as("the write seat's verdict likewise arrives once, located at the leaf it names")
-            .singleElement()
-            .satisfies(e -> {
-                assertThat(e.rejection().message()).contains("Mutation.rentFilm(input)/neverRead");
-                assertThat(e.location()).isNotNull();
-            });
-    }
-
     // ===== Helpers =====
 
     private static GraphitronField field(GraphitronSchemaBuilder.Bundle bundle,
@@ -320,15 +213,6 @@ class RoutineSpentInputPipelineTest {
             .flatMap(f -> ((no.sikt.graphitron.rewrite.model.GeneratedConditionFilter) f)
                 .bodyParams().stream())
             .map(b -> ((BodyParam.Eq) b).column().sqlName())
-            .toList();
-    }
-
-    /** The coordinates the write seat's unread-input verdicts name, one per unread leaf. */
-    private static List<String> unreadVerdicts(GraphitronSchemaBuilder.Bundle bundle) {
-        return bundle.model().diagnostics().stream()
-            .map(d -> d.rejection().message())
-            .filter(m -> m.contains("is read by nothing"))
-            .map(m -> m.substring(m.indexOf('\'') + 1, m.indexOf('\'', m.indexOf('\'') + 1)))
             .toList();
     }
 }

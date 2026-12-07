@@ -35,14 +35,23 @@ type Query {
 }
 
 # A routine write's input is judged the same way: rentFromInput maps in.inventoryId and in.customerId
-# to rent_film's parameters and leaves in.reason behind, ARGUMENT_UNBOUND at RentInput.reason.
+# to rent_film's parameters and leaves in.reason behind, ARGUMENT_UNBOUND at RentInput.reason. A
+# write returning a payload is judged alike: rentIntoPayload leaves in.note behind, ARGUMENT_UNBOUND
+# at RentNoteInput.note, and rentIntoPayloadWhole, binding every field of its input, draws nothing.
 type Rental @table(name: "rental") { rentalId: Int! @field(name: "rental_id") }
 input RentInput { inventoryId: Int! customerId: Int! reason: String }
+input RentNoteInput { inventoryId: Int! customerId: Int! note: String }
+input RentCoreInput { inventoryId: Int! customerId: Int! }
+type RentPayload { rental: Rental }
 
 type Mutation {
   rentFromInput(in: RentInput!): [Rental!]!
     @routine(name: "rent_film", argMapping: "pInventoryId: in.inventoryId, pCustomerId: in.customerId")
     @reference(path: [{table: "rental"}])
+  rentIntoPayload(in: RentNoteInput!): RentPayload
+    @routine(name: "rent_film", argMapping: "pInventoryId: in.inventoryId, pCustomerId: in.customerId")
+  rentIntoPayloadWhole(in: RentCoreInput!): RentPayload
+    @routine(name: "rent_film", argMapping: "pInventoryId: in.inventoryId, pCustomerId: in.customerId")
   reviewPartly(review: Review!): FilmReviewPayload @service(service: {
       className: "no.sikt.graphitron.rewrite.test.services.FilmReviewService",
       method: "submit",
@@ -59,6 +68,7 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   ARGUMENT_UNBOUND, FilmNestedFilter.inner
   ARGUMENT_UNBOUND, FilmNestedFilter.titles
   ARGUMENT_UNBOUND, RentInput.reason
+  ARGUMENT_UNBOUND, RentNoteInput.note
   """)
 
 extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
@@ -77,4 +87,10 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   ARGUMENT_UNBOUND, Mutation.rentFromInput(in:)
   ARGUMENT_UNBOUND, RentInput.inventoryId
   ARGUMENT_UNBOUND, RentInput.customerId
+  ARGUMENT_UNBOUND, Mutation.rentIntoPayload(in:)
+  ARGUMENT_UNBOUND, RentNoteInput.inventoryId
+  ARGUMENT_UNBOUND, RentNoteInput.customerId
+  ARGUMENT_UNBOUND, Mutation.rentIntoPayloadWhole(in:)
+  ARGUMENT_UNBOUND, RentCoreInput.inventoryId
+  ARGUMENT_UNBOUND, RentCoreInput.customerId
   """)
