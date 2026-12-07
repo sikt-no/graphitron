@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHQL_ARGUMENT_ELEMENT;
@@ -234,7 +235,8 @@ public final class GraphQLAstCapture {
             RuleText.fill(dsl, anchor.target(), anchor.key(), anchor.columns(), anchor.rows().apply(graph));
         }
         for (Anchor anchor : ANCHORS.reversed()) {
-            RuleText.prune(dsl, anchor.target(), anchor.key(), scopeOf(anchor.target(), graph), graph);
+            RuleText.prune(dsl, anchor.target(), anchor.key(),
+                scopeOf(anchor.target(), graph).or(emptied(anchor.target())), graph);
         }
         for (Anchor anchor : ANCHORS) {
             RuleText.merge(dsl, anchor.target(), anchor.key(), anchor.key(), anchor.columns(), graph);
@@ -1340,7 +1342,7 @@ public final class GraphQLAstCapture {
      */
     private static Condition scopeOf(Table<?> table, String graph) {
         if (table.equals(GRAPHQL_ROOT_OPERATION)) {
-            return DSL.noCondition();
+            return DSL.trueCondition();
         }
         if (table.equals(GRAPHQL_IMPLEMENTS_INTERFACE)) {
             return interfaceInScope(column(table, "INTERFACE_NAME"));
@@ -1355,6 +1357,25 @@ public final class GraphQLAstCapture {
             return typeInScope(column(table, "TYPE_NAME"));
         }
         return directiveInScope(column(table, "DIRECTIVE_NAME"));
+    }
+
+    /**
+     * The rows of {@code table} whose reference to the entry or the declaration site they were read
+     * from was set null by that row's delete, which the prune takes whatever the scope unless this
+     * reading's stage states them again, the merge then re-establishing the reference. So no row
+     * outlives the reading with a reference it once had and no longer has, and a non-null reference
+     * is the foreign key's to hold: a field hangs off a declaration site of its own type because its
+     * reference is that site's key. A root operation bound by the naming convention was read from no
+     * entry and names no source, which is why the emptied reference is one whose source still stands.
+     */
+    private static Condition emptied(Table<?> table) {
+        var source = table.field("SOURCE_NAME", String.class);
+        return Stream.of(table.fields())
+            .filter(f -> f.getName().endsWith("_GRAPH_REF"))
+            .map(Field::isNull)
+            .reduce(Condition::or)
+            .map(none -> none.and(source.isNotNull()))
+            .orElse(DSL.falseCondition());
     }
 
     /** {@code table}'s own column, qualified, so a correlated scope reads it and not its own. */
