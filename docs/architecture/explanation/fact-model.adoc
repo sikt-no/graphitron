@@ -310,6 +310,15 @@ name are two optional attributes of one assertion, both left out by most authors
 what the row is. One relation, two nullable columns, no split. So is `@mutation`, which names an
 operation and may name a table: a mutation with a table and one without are the same kind of thing.
 
+One key shape does not settle it when the null follows from a kind rather than from the author.
+Columns a row leaves null because of what kind of row it is, and never because the author left
+something out, are a subtype at the same key holding only what that kind states. A declared
+parameter is the example: every call declares a parameter's name, whether it takes many and its
+record table, but only a Java or SQL declaration states the class it takes, so that lives in a
+subtype a write's parameter has no row in, rather than in columns every write leaves null. A null
+stays only where it is an attribute the author may leave out, as `@asConnection`'s page size is,
+or where a measured cost outweighs the split.
+
 Absence is itself sometimes the fact. A bare `@table` asks for the table name to be deduced from the
 type, and a bare `@nodeId` asks for the target type to be deduced from context; each is something the
 author said, and it is recorded as the absence of the row that would have named the thing explicitly.
