@@ -26,12 +26,13 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A key field supplied by the voucher, end to end against the shared database, on the code two fact
- * scenarios generate. {@code voucher-accept-per-entity} vouches for its own key, a case's id, so each
- * representation carries a voucher alone, with an empty lookup section, and presents a vouched-for
- * value of its own; {@code voucher-accept-mixed-key} vouches for part of its key, the organisation, and
- * for the person, so its key's other field, the case, comes from the lookup section. The refusal of a
- * voucher naming a key field in both sections needs no row, so it is {@code VoucherKeyFieldDispatchTest}'s.
+ * A guarded entity whose key is vouched for, end to end against the shared database, on the code two
+ * fact scenarios generate. Each representation carries its key, which finds the row, and the voucher
+ * the type marker requires, whose vouched-for values decide access. {@code voucher-accept-per-entity}
+ * vouches for its own key, a case's id, so every representation presents a vouched-for value of its
+ * own; {@code voucher-accept-mixed-key} vouches for part of its key, the organisation, and for the
+ * person, whose pair the policy tests. The refusal of a voucher carrying a lookup section needs no row,
+ * so it is {@code VoucherKeyFieldDispatchTest}'s.
  *
  * <p>Every read runs as a role of its own, which the fixture's row-level security applies to (the
  * tables' owner bypasses it): the connection source sets the role and the set of vouched-for values on
@@ -44,7 +45,7 @@ class VoucherKeyFieldExecutionTest {
     private static final String PROBE_ROLE = "voucher_key_field_probe";
     private static final String CASES = """
         query ($representations: [_Any!]!) {
-          _entities(representations: $representations) { ... on CaseEventLog { events { what } } }
+          _entities(representations: $representations) { ... on Case { events { what } } }
         }""";
     private static final String ENROLMENTS = """
         query ($representations: [_Any!]!) {
@@ -130,11 +131,11 @@ class VoucherKeyFieldExecutionTest {
     private static String caseVoucher(Map<String, ?> vouchedFor, Map<String, ?> lookup) {
         return no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.VoucherCodec
             .issuer(caseKeys, UUID.randomUUID(), "case-events", Instant.now().plus(Duration.ofMinutes(5)))
-            .sign("CaseEventLog", vouchedFor, lookup);
+            .sign("Case", vouchedFor, lookup);
     }
 
     private static Map<String, Object> caseRep(int caseId) {
-        return Map.of("__typename", "CaseEventLog",
+        return Map.of("__typename", "Case", "caseId", caseId,
             "internalGraphitronVoucher", caseVoucher(Map.of("caseId", caseId), Map.of()));
     }
 
@@ -173,9 +174,9 @@ class VoucherKeyFieldExecutionTest {
     void aReadOnTheRequestsOwnConnectionIsAdmittedNoCase_soTheRoleIsUnderThePolicy() {
         var result = caseEngine(null).execute(no.sikt.graphitron.generated.facts.voucher_accept_per_entity.Graphitron
             .newOwnedExecutionInput(caseSource())
-            .query("{ caseEventLogs { events { what } } }").build());
+            .query("{ cases { events { what } } }").build());
         assertThat(result.getErrors()).isEmpty();
-        assertThat((List<?>) ((Map<String, Object>) result.getData()).get("caseEventLogs")).isEmpty();
+        assertThat((List<?>) ((Map<String, Object>) result.getData()).get("cases")).isEmpty();
         assertThat(LEASED).singleElement().isEqualTo(
             no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.ConnectionKey.defaultSource());
     }
@@ -210,7 +211,7 @@ class VoucherKeyFieldExecutionTest {
             .hasSize(2));
     }
 
-    // --- a mixed key: part vouched for, part looked up ---------------------------------------------
+    // --- a key part vouched for, and a vouched-for field outside the key --------------------------
 
     private static GraphQL enrolmentEngine() {
         return no.sikt.graphitron.generated.facts.voucher_accept_mixed_key.Graphitron
@@ -246,8 +247,8 @@ class VoucherKeyFieldExecutionTest {
     }
 
     private static Map<String, Object> enrolmentRep(int org, int person, int caseId) {
-        return Map.of("__typename", "Enrolment", "internalGraphitronVoucher",
-            enrolmentVoucher(Map.of("orgId", org, "personId", person), Map.of("caseId", caseId)));
+        return Map.of("__typename", "Enrolment", "orgId", org, "caseId", caseId, "internalGraphitronVoucher",
+            enrolmentVoucher(Map.of("orgId", org, "personId", person), Map.of()));
     }
 
     private static ExecutionResult presentEnrolments(List<Map<String, Object>> representations) {
@@ -260,7 +261,7 @@ class VoucherKeyFieldExecutionTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void aMixedKeyTakesItsVouchedForFieldFromTheVouchedForSectionAndItsOtherFromTheLookupSection() {
+    void eachRowIsFoundByItsKeyAndReadOnTheOneLeaseCarryingEveryVouchedPair() {
         var result = presentEnrolments(List.of(enrolmentRep(20, 100, 1), enrolmentRep(10, 100, 1),
             enrolmentRep(10, 200, 2)));
         assertThat(result.getErrors()).isEmpty();

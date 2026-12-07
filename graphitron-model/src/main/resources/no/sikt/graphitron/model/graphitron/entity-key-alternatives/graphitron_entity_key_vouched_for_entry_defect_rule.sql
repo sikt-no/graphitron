@@ -1,11 +1,10 @@
--- An @accept's vouchers decode to an authored key this subgraph resolves the type by, and a type with
--- none has nothing for the lookup part to fill. Reported at the @accept.
--- A vouched-for field that does not read one column of the accepting type's own table, the test a key
--- field passes: the voucher's vouched-for values parse into it as one scalar value, as a key field's value does.
--- One row per @accept, the detail the first such field by name.
+-- A vouched-for field that does not read one column of the marked type's own table, the test a key
+-- field passes: an @accept's vouched-for values parse into it as one scalar value, as a key field's
+-- value does, and an @issue's issuer reads each value off its own row. One row per marker, the detail
+-- the first such field by name.
 SELECT c.graph_name, c.source_name, c.source_line, c.source_column, 'VOUCHER_VOUCHED_FOR_NOT_A_COLUMN' AS code,
        MIN(c.field_name) AS detail, 'entity-key-alternatives' AS stage
-  FROM graphitron_accept_vouched_for c
+  FROM graphitron_voucher_vouched_for c
   JOIN graphitron_field f
     ON f.graph_name = c.graph_name AND f.type_name = c.type_name AND f.field_name = c.field_name
   JOIN graphitron_tabletype tt ON tt.graph_name = c.graph_name AND tt.type_name = c.type_name
@@ -21,13 +20,17 @@ UNION ALL
 -- not, is refused at the @accept. The accepting type the others are held to is the first by name.
 SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS' AS code,
        d.coordinate AS detail, 'entity-key-alternatives' AS stage
-  FROM graphitron_ast_accept_entry e
+  FROM graphitron_ast_voucher_entry e
   JOIN graphql_directive_application d
     ON d.graph_name = e.graph_name AND d.source_name = e.source_name
    AND d.source_line = e.source_line AND d.source_column = e.source_column
+   AND d.directive_name = 'accept'
   JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
   JOIN (SELECT v.graph_name, MIN(v.type_name) AS type_name
-          FROM graphitron_accept_vouched_for v
+          FROM graphitron_voucher_vouched_for v
+          JOIN graphql_ast_directive_application_entry a
+            ON a.graph_name = v.graph_name AND a.source_name = v.source_name
+           AND a.source_line = v.source_line AND a.source_column = v.source_column AND a.name = 'accept'
          WHERE v.graph_name = ?1
          GROUP BY v.graph_name) fa
     ON fa.graph_name = e.graph_name AND fa.type_name <> i.type_name

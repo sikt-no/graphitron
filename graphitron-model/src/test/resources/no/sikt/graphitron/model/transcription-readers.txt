@@ -89,19 +89,8 @@ graphitron_field_minted graphql_field
 # transcription states, and a field the macro minted wrote no path.
 graphitron_routine_result_rule graphql_field
 
-# Adjudicated and kept: what an @issue absorbs is what an author wrote and nothing emits.
-#
-# A voucher member is withheld from the emitted population by construction, so graphitron_field and
-# graphitron_type hold no row for it; the transcription is the only population that states its type.
-# graphitron_voucher_component_rule reads a member's scalar there, and graphitron_voucher_entry_defect_rule
-# judges a member's shape there and reports at its own line.
-graphitron_voucher_component_rule graphql_field
-graphitron_voucher_component_rule graphql_type
-graphitron_voucher_field_entry_defect_rule graphql_field
-graphitron_voucher_field_entry_defect_rule graphql_type
-
 # The voucher field is minted after every field the author declared on its type, and is written
-# before the emitted population exists (the voucher-members stage runs ahead of macro expansion,
+# before the emitted population exists (the voucher-fields stage runs ahead of macro expansion,
 # which unions it in), so graphitron_voucher_field_rule reads the declared fields' ordinals off the
 # transcription: it is placing a minted field among authored ones, which is a question about what
 # the author wrote.

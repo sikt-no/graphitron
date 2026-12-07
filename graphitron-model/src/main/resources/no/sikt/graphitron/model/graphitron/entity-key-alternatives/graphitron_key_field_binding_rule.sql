@@ -47,7 +47,7 @@ SELECT a.graph_name,
 UNION ALL
 -- A minted key is a key like any other and binds the same way, its one field the one its minting rule
 -- states: the node key's id binds the node id where the id is the node's own and the column where it
--- carries @field, and the voucher key's voucher field binds the voucher.
+-- carries @field.
 SELECT a.graph_name,
        a.coordinate AS type_name,
        a.directive_name,
@@ -67,11 +67,9 @@ SELECT a.graph_name,
     ON b.graph_name = a.graph_name AND b.coordinate = a.coordinate || '.' || mk.fields
    AND b.bound = tt.table_schema || '.' || tt.table_name
  WHERE a.graph_name = ?1 AND (a.directive_name = 'key' AND a.origin = 'MINTED'
-   AND ((mk.role = 'NODE'
-         AND (b.kind = 'COLUMN'
-              OR (b.kind = 'NODE_ID'
-                  AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n
-                               WHERE n.graph_name = b.graph_name AND n.coordinate = b.coordinate
-                                 AND n.bound = b.bound AND n.position = 0
-                                 AND n.node_type_name = a.coordinate))))
-        OR (mk.role = 'ACCEPT' AND b.kind = 'VOUCHER')))
+   AND (b.kind = 'COLUMN'
+        OR (b.kind = 'NODE_ID'
+            AND EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n
+                         WHERE n.graph_name = b.graph_name AND n.coordinate = b.coordinate
+                           AND n.bound = b.bound AND n.position = 0
+                           AND n.node_type_name = a.coordinate))))

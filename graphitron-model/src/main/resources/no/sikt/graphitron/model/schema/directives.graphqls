@@ -712,11 +712,12 @@ enum OutboxOutcome {
 
 """
 Marks a table-bound type in a federated subgraph that vouches for its rows to another subgraph.
-Graphitron adds the voucher field, `internalGraphitronVoucher: String`, and every field written on the type is absorbed
-into the voucher: sealed inside it, signed, and withheld from this subgraph's published schema, which
-publishes the voucher alone. The voucher is `@inaccessible`, and the type is keyed by it, so a router
-can reach the other subgraph's entity from here only through the voucher. Requires a federation
-`@link`. A field the author names `internalGraphitronVoucher` is refused.
+Graphitron adds the voucher field, `internalGraphitronVoucher: String`, which signs the values of the
+`vouchesFor` fields read off each row; the voucher is `@inaccessible`. The type is otherwise an ordinary
+type: its fields publish as usual, and it may be a node, carry an `@key` and be returned by a root field.
+Where it shares an entity with the accepting subgraph, write the shared `@key`, resolvable wherever the
+accepting subgraph has a root field returning the type. Requires a federation `@link`. A field the
+author names `internalGraphitronVoucher` is refused.
 """
 directive @issue(
   """
@@ -729,25 +730,24 @@ directive @issue(
   """
   ttl: String!
   """
-  The absorbed fields the voucher vouches for, a field set as `@key(fields:)` spells one: whose
-  rows are vouched for. The accepting subgraph's `@accept(vouchesFor:)` must name the same fields; the
-  remaining absorbed fields are the fields of the vouched row's key that `vouchesFor` does not name. A
-  vouched-for field may itself be a key field, and naming every absorbed field vouches for the key whole.
+  The fields of this type the voucher vouches for, a field set as `@key(fields:)` spells one: whose rows
+  are vouched for. Each reads one column of the type's table. The accepting subgraph's
+  `@accept(vouchesFor:)` must name the same fields.
   """
   vouchesFor: String!
 ) on OBJECT
 
 """
-Marks a table-bound entity in a federated subgraph that grants access to its rows on another
-subgraph's voucher. Graphitron adds the voucher field, `internalGraphitronVoucher: String`, which a router hands over
-from the issuing subgraph's `@issue` type: it is not a column and is never selected. The type gains a
-resolvable key on the voucher, beside the key the author wrote, and the voucher is `@inaccessible`. A
-field the author names `internalGraphitronVoucher` is refused. Graphitron verifies each
-voucher and reads the vouched row on the connection the request's connection source leases for a key
-carrying the voucher's vouched-for values, so the database's row-level security decides what they
-unlock. Requires a federation `@link`. The entity and every field below it are read on that connection,
-whether its SELECT reads the field or the field runs a query of its own, a connection's page and its
-count and facets included.
+Marks a table-bound entity in a federated subgraph that grants access on another subgraph's voucher.
+Graphitron adds the voucher field, `internalGraphitronVoucher: String`, `@external` and `@inaccessible`,
+which a router fetches from the issuing subgraph's `@issue` type and hands over in the representation,
+beside the entity's own key. What the voucher grants access to is marked `@requiresVoucher`: the type
+itself, or fields of it; Graphitron mints federation's `@requires` on the fields that carry the
+voucher. Graphitron verifies each voucher and reads what is marked on the connection the request's
+connection source leases for a key carrying the voucher's vouched-for values, so the database's
+row-level security decides what they unlock. The type needs an authored `@key` this subgraph resolves
+it by. Requires a federation `@link`. A field the author names
+`internalGraphitronVoucher` is refused.
 """
 directive @accept(
   """
@@ -755,18 +755,22 @@ directive @accept(
   """
   scope: String!
   """
-  The field set of the authored `@key` the voucher decodes to, as `@key(fields:)` spells it. May be left
-  out when the type has exactly one authored resolvable key.
-  """
-  key: String
-  """
   The fields of this type the voucher's vouched-for values parse into, a field set as `@key(fields:)` spells one:
   whose rows are vouched for. Must name the same fields as the issuing subgraph's `@issue(vouchesFor:)`,
-  and may be `@inaccessible`. A vouched-for field may be a field of the key the voucher decodes to, and is
-  then supplied by the vouched-for values; the key's other fields are supplied by the voucher's lookup part.
+  and may be `@inaccessible`.
   """
   vouchesFor: String!
 ) on OBJECT
+
+"""
+Marks what an accepting subgraph reads with the access of the voucher an `@accept` type receives. On
+the accepting type itself, the entity's row and everything below it is read with the voucher's access,
+and a representation without a voucher answers a null entity. On a field of the accepting type, the
+entity is read with the request's own access and the marked field in a query of
+its own with the voucher's, answering null where its entity carries no voucher; such a field must be
+nullable. One voucher per accepting type: the scope and vouched-for fields are the `@accept`'s.
+"""
+directive @requiresVoucher on OBJECT | FIELD_DEFINITION
 
 """
 Specifies how fields should be resolved for nested types. This would typically be used with non-resolvable federation entities.

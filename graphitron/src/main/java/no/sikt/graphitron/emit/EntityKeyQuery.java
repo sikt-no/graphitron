@@ -6,14 +6,10 @@ import org.jooq.Records;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_KEY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_VOUCHED_FOR;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ENTITY_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_KEY_FIELD_BINDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_NODE_KEYCOLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
@@ -22,8 +18,6 @@ import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 import static no.sikt.graphitron.model.Tables.SQL_SCHEMA;
 import static no.sikt.graphitron.model.Tables.SQL_TABLE;
 import static org.jooq.impl.DSL.exists;
-import static org.jooq.impl.DSL.field;
-import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.multiset;
 import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
@@ -42,10 +36,9 @@ import static org.jooq.impl.DSL.selectOne;
  * type's own table ({@code graphitron_key_field_binding}, kind {@code COLUMN}) is {@link Alternative.Direct}, each
  * field's column read off {@code graphitron_occurrence_column}; a key whose one field binds the node's
  * own id ({@code NODE_ID}) is {@link Alternative.NodeId}, decoded with the node's type id and key
- * columns; a key minted for an {@code @accept}, whose one field binds the voucher ({@code VOUCHER}), is
- * {@link Alternative.Voucher}, verified and decoded onto the authored key {@code graphitron_accept_key}
- * names for it. The key federation mints for a resolvable node is no different: it is a key whose field
- * binds as the node's {@code id} does, the node id, or the column where the {@code id} carries
+ * columns. A voucher is no key: an accepting entity is reached by its keys as any other, and what it
+ * accepts is {@link EntityAcceptQuery}'s, attached to the entity. The key federation mints for a
+ * resolvable node is no different: it is a key whose field binds as the node's {@code id} does, the node id, or the column where the {@code id} carries
  * {@code @field}. A node id key decodes with the node's type id over its key columns as
  * {@code graphitron_node} states them, whether or not this subgraph serves the node by its id, so a
  * federation stub keyed by an authored resolvable {@code @key(fields: "id")} is resolved here with its own
@@ -82,27 +75,6 @@ public final class EntityKeyQuery {
     /** One field of a direct key: the field the representation carries and the column it matches. */
     public record KeyField(String fieldName, Column column) {}
 
-    /**
-     * Which section of a voucher supplies one field of the authored key it decodes onto. A signed voucher
-     * carries each absorbed field in one section, so a key field is supplied by exactly one.
-     */
-    public sealed interface KeySource {
-        /**
-         * A key field {@code vouchesFor} names: its value is the vouched-for row's component at
-         * {@code component}, an index into {@link Alternative.Voucher#vouchedFor()}, coerced once for both
-         * the connection key and the row.
-         */
-        record VouchedFor(int component) implements KeySource {}
-
-        /** A key field the lookup section carries under {@code fieldName}, read into {@code column}. */
-        record Lookup(String fieldName, Column column) implements KeySource {
-            public Lookup {
-                Objects.requireNonNull(fieldName, "fieldName");
-                Objects.requireNonNull(column, "column");
-            }
-        }
-    }
-
     /** One key alternative of an entity, and whether this subgraph resolves the entity by it. */
     public sealed interface Alternative {
         Identity identity();
@@ -113,56 +85,6 @@ public final class EntityKeyQuery {
         record Direct(int ordinal, List<KeyField> fields, boolean resolvable) implements Alternative {
             public Direct {
                 fields = List.copyOf(fields);
-            }
-
-            @Override
-            public Identity identity() {
-                return new Identity.Key(ordinal);
-            }
-        }
-
-        /**
-         * A key minted for an {@code @accept}: its one field is the voucher, verified rather than matched,
-         * which decodes onto the authored key {@code decodesOnto} names, paired by identity, and whose
-         * vouched-for values key the connection the entity is read on. Each field of the authored key is
-         * supplied by exactly one of the voucher's sections ({@code key}, in key order): a field
-         * {@code vouchesFor} names takes the vouched-for value, so it both finds the row and decides
-         * access, and every other field takes the lookup section's, which is navigation only. It selects
-         * by the authored key's columns, the same rows {@code key} was read from.
-         *
-         * @param ordinal      the minted key's {@code @key} application ordinal, its identity
-         * @param voucherField the voucher field's name, the minted key's one field
-         * @param scope        the scope the {@code @accept} accepts
-         * @param decodesOnto  the authored key the voucher decodes onto
-         * @param vouchedFor   the vouched-for fields, each with the column it reads, in name order: the
-         *                     components of the connection key's vouched-for row
-         * @param key          the authored key's fields in key order, each with the section it is
-         *                     supplied by
-         * @param resolvable   whether this subgraph resolves the entity by the voucher key
-         */
-        record Voucher(int ordinal, String voucherField, String scope, Identity.Key decodesOnto,
-                       List<KeyField> vouchedFor, List<KeySource> key, boolean resolvable) implements Alternative {
-            public Voucher {
-                Objects.requireNonNull(voucherField, "voucherField");
-                Objects.requireNonNull(scope, "scope");
-                Objects.requireNonNull(decodesOnto, "decodesOnto");
-                vouchedFor = List.copyOf(vouchedFor);
-                key = List.copyOf(key);
-                for (var source : key) {
-                    if (source instanceof KeySource.VouchedFor v
-                            && (v.component() < 0 || v.component() >= vouchedFor.size())) {
-                        throw new IllegalArgumentException("A key field supplied by the voucher's vouched-for"
-                            + " section names component " + v.component() + " of " + vouchedFor.size());
-                    }
-                }
-            }
-
-            /** The fields the voucher's lookup section names: the key's fields it does not vouch for. */
-            public List<String> lookupFields() {
-                return key.stream()
-                    .filter(KeySource.Lookup.class::isInstance)
-                    .map(source -> ((KeySource.Lookup) source).fieldName())
-                    .toList();
             }
 
             @Override
@@ -185,47 +107,45 @@ public final class EntityKeyQuery {
     }
 
     /**
-     * One entity: the type, its table and the generated classes that name it, and its key alternatives
-     * in the order the dispatch tries them.
+     * One entity: the type, its table and the generated classes that name it, its key alternatives
+     * in the order the dispatch tries them, and what it accepts where an {@code @accept} marks it, null
+     * otherwise.
      */
     public record Entity(String typeName, String tableSchema, String tableName, String tableClass,
-                         String tableField, String tablesClass, List<Alternative> alternatives) {
+                         String tableField, String tablesClass, List<Alternative> alternatives,
+                         EntityAcceptQuery.Accept accepting) {
         public Entity {
             alternatives = List.copyOf(alternatives);
+        }
+
+        /** An entity no {@code @accept} marks. */
+        public Entity(String typeName, String tableSchema, String tableName, String tableClass,
+                      String tableField, String tablesClass, List<Alternative> alternatives) {
+            this(typeName, tableSchema, tableName, tableClass, tableField, tablesClass, alternatives, null);
+        }
+
+        /** What the entity accepts, where an {@code @accept} marks it. */
+        public Optional<EntityAcceptQuery.Accept> accept() {
+            return Optional.ofNullable(accepting);
+        }
+
+        /** Whether {@code @requiresVoucher} marks the entity, so its row is read with the voucher's access. */
+        public boolean typeGuarded() {
+            return accepting != null && accepting.typeGuarded();
         }
 
         /** Whether this subgraph resolves the entity by any of its keys. */
         public boolean resolvable() {
             return alternatives.stream().anyMatch(Alternative::resolvable);
         }
-
-        /** The alternative {@code identity} names, which a voucher alternative decodes onto. */
-        public Alternative alternative(Identity identity) {
-            return alternatives.stream().filter(a -> a.identity().equals(identity)).findFirst()
-                .orElseThrow(() -> new IllegalStateException("Entity '" + typeName + "' has no key alternative "
-                    + identity));
-        }
-
-        /** The declaration index of the alternative {@code identity} names. */
-        public int indexOf(Identity identity) {
-            for (int i = 0; i < alternatives.size(); i++) {
-                if (alternatives.get(i).identity().equals(identity)) {
-                    return i;
-                }
-            }
-            throw new IllegalStateException("Entity '" + typeName + "' has no key alternative " + identity);
-        }
     }
 
-    /** A key field; {@code vouchedFor} where the {@code @accept} decoding onto its key vouches for it. */
-    private record RawField(String fieldName, String kind, Column column, boolean vouchedFor) {}
+    /** A key field: its name, how it binds, and the column it reads where it binds one. */
+    private record RawField(String fieldName, String kind, Column column) {}
 
     private record RawKey(int ordinal, boolean resolvable, List<RawField> fields) {}
 
     private record RawNode(String typeId, List<Column> keyColumns) {}
-
-    private record RawAccept(int ordinal, String voucherField, String scope, int decodesOnto,
-                             List<KeyField> vouchedFor) {}
 
     /** The graph's entities, in type name order. */
     public static List<Entity> read(StoreHandle store) {
@@ -240,21 +160,9 @@ public final class EntityKeyQuery {
         var t = SQL_TABLE;
         var sc = SQL_SCHEMA;
 
-        // A key's fields in position order, each COLUMN field with the column it reads, and whether the
-        // @accept whose vouchers decode onto this key vouches for it: such a field is supplied by the
-        // voucher's vouched-for section, every other by its lookup section.
-        var vk = GRAPHITRON_ACCEPT_KEY.as("vk");
-        var vv = GRAPHITRON_ACCEPT_VOUCHED_FOR.as("vv");
-        var vouchedForField = field(exists(selectOne()
-            .from(vk)
-            .join(vv).on(vv.GRAPH_NAME.eq(vk.GRAPH_NAME), vv.SOURCE_NAME.eq(vk.SOURCE_NAME),
-                vv.SOURCE_LINE.eq(vk.SOURCE_LINE), vv.SOURCE_COLUMN.eq(vk.SOURCE_COLUMN))
-            .where(vk.GRAPH_NAME.eq(k.GRAPH_NAME), vk.TYPE_NAME.eq(k.TYPE_NAME),
-                vk.DIRECTIVE_NAME.eq(k.DIRECTIVE_NAME), vk.ORDINAL.eq(k.ORDINAL),
-                vv.FIELD_NAME.eq(k.FIELD_NAME))));
+        // A key's fields in position order, each COLUMN field with the column it reads.
         var fields = multiset(
-            select(k.FIELD_NAME, k.KIND, oc.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE,
-                    vouchedForField)
+            select(k.FIELD_NAME, k.KIND, oc.COLUMN_NAME, c.JOOQ_NAME, c.BINDING_TYPE, c.DATABASE_TYPE)
                 .from(k)
                 .leftJoin(oc).on(oc.GRAPH_NAME.eq(k.GRAPH_NAME), oc.COORDINATE.eq(k.COORDINATE),
                     oc.BOUND.eq(k.BOUND))
@@ -264,8 +172,7 @@ public final class EntityKeyQuery {
                     k.DIRECTIVE_NAME.eq(ek.DIRECTIVE_NAME), k.ORDINAL.eq(ek.ORDINAL))
                 .orderBy(k.POSITION))
             .convertFrom(r -> r.map(f -> new RawField(f.value1(), f.value2(),
-                f.value3() == null ? null : new Column(f.value3(), f.value4(), f.value5(), f.value6()),
-                Boolean.TRUE.equals(f.value7()))));
+                f.value3() == null ? null : new Column(f.value3(), f.value4(), f.value5(), f.value6()))));
         // The type's keys that bind in full, each with its resolvable as the store resolves it.
         var keys = multiset(
             select(ek.ORDINAL, ek.RESOLVABLE, fields)
@@ -273,37 +180,6 @@ public final class EntityKeyQuery {
                 .where(ek.GRAPH_NAME.eq(tt.GRAPH_NAME), ek.TYPE_NAME.eq(tt.TYPE_NAME), ek.BINDS_IN_FULL.isTrue())
                 .orderBy(ek.ORDINAL))
             .convertFrom(r -> r.map(Records.mapping(RawKey::new)));
-        // The type's @accept: the minted key's ordinal and field, the scope, the authored key its vouchers
-        // decode onto, and its vouched-for fields with the columns they read, in name order.
-        var av = GRAPHITRON_ACCEPT_VOUCHED_FOR;
-        var vf = GRAPHITRON_FIELD;
-        var voc = GRAPHITRON_OCCURRENCE_COLUMN.as("voc");
-        var vc = SQL_COLUMN.as("vc");
-        var amk = GRAPHITRON_MINTED_KEY.as("amk");
-        var ak = GRAPHITRON_ACCEPT_KEY;
-        var ae = GRAPHITRON_AST_ACCEPT_ENTRY;
-        var vouchedFor = multiset(
-            select(av.FIELD_NAME, voc.COLUMN_NAME, vc.JOOQ_NAME, vc.BINDING_TYPE, vc.DATABASE_TYPE)
-                .from(av)
-                .join(vf).on(vf.GRAPH_NAME.eq(av.GRAPH_NAME), vf.TYPE_NAME.eq(av.TYPE_NAME),
-                    vf.FIELD_NAME.eq(av.FIELD_NAME))
-                .join(voc).on(voc.GRAPH_NAME.eq(vf.GRAPH_NAME), voc.COORDINATE.eq(vf.COORDINATE),
-                    voc.BOUND.eq(tt.TABLE_SCHEMA.concat(inline(".")).concat(tt.TABLE_NAME)))
-                .join(vc).on(vc.SOURCE_NAME.eq(voc.TABLE_SOURCE_NAME), vc.TABLE_SCHEMA.eq(voc.TABLE_SCHEMA),
-                    vc.TABLE_NAME.eq(voc.TABLE_NAME), vc.COLUMN_NAME.eq(voc.COLUMN_NAME))
-                .where(av.GRAPH_NAME.eq(ak.GRAPH_NAME), av.SOURCE_NAME.eq(ak.SOURCE_NAME),
-                    av.SOURCE_LINE.eq(ak.SOURCE_LINE), av.SOURCE_COLUMN.eq(ak.SOURCE_COLUMN))
-                .orderBy(av.FIELD_NAME))
-            .convertFrom(r -> r.map(f -> new KeyField(f.value1(),
-                new Column(f.value2(), f.value3(), f.value4(), f.value5()))));
-        var accept = multiset(
-            select(amk.ORDINAL, amk.FIELDS, ae.SCOPE, ak.ORDINAL, vouchedFor)
-                .from(amk)
-                .join(ak).on(ak.GRAPH_NAME.eq(amk.GRAPH_NAME), ak.TYPE_NAME.eq(amk.TYPE_NAME))
-                .join(ae).on(ae.GRAPH_NAME.eq(ak.GRAPH_NAME), ae.SOURCE_NAME.eq(ak.SOURCE_NAME),
-                    ae.SOURCE_LINE.eq(ak.SOURCE_LINE), ae.SOURCE_COLUMN.eq(ak.SOURCE_COLUMN))
-                .where(amk.GRAPH_NAME.eq(tt.GRAPH_NAME), amk.TYPE_NAME.eq(tt.TYPE_NAME), amk.ROLE.eq("ACCEPT")))
-            .convertFrom(r -> r.map(Records.mapping(RawAccept::new)));
         // The type as a node, with its type id and its key columns in key order.
         var node = multiset(
             select(n.TYPE_ID, multiset(
@@ -318,12 +194,13 @@ public final class EntityKeyQuery {
                 .where(n.GRAPH_NAME.eq(tt.GRAPH_NAME), n.TYPE_NAME.eq(tt.TYPE_NAME)))
             .convertFrom(r -> r.map(Records.mapping(RawNode::new)));
 
+        var accepts = EntityAcceptQuery.read(store);
         // An entity is a type an entity key states.
         var stated = GRAPHITRON_ENTITY_KEY.as("stated");
         var out = new ArrayList<Entity>();
         store.dsl()
             .select(tt.TYPE_NAME, tt.TABLE_SCHEMA, tt.TABLE_NAME, t.CLASS_FQN, t.JOOQ_NAME, sc.TABLES_CLASS_FQN,
-                node, keys, accept)
+                node, keys)
             .from(tt)
             .join(t).on(t.SOURCE_NAME.eq(tt.TABLE_SOURCE_NAME), t.TABLE_SCHEMA.eq(tt.TABLE_SCHEMA),
                 t.TABLE_NAME.eq(tt.TABLE_NAME))
@@ -334,32 +211,17 @@ public final class EntityKeyQuery {
             .orderBy(tt.TYPE_NAME)
             .forEach(r -> out.add(entity(r.value1(), r.value2(), r.value3(), r.value4(), r.value5(), r.value6(),
                 r.value7().isEmpty() ? null : r.value7().getFirst(), r.value8(),
-                r.value9().isEmpty() ? null : r.value9().getFirst())));
+                accepts.get(r.value1()))));
         return List.copyOf(out);
     }
 
     /** The entity a type's keys make, a node id key decoding with the type's node. */
     private static Entity entity(String typeName, String schema, String table,
                                                      String tableClass, String tableField, String tablesClass,
-                                                     RawNode node, List<RawKey> keys, RawAccept accept) {
+                                                     RawNode node, List<RawKey> keys,
+                                                     EntityAcceptQuery.Accept accept) {
         var alternatives = new ArrayList<Alternative>();
         for (var key : keys) {
-            // A voucher key is resolved by verifying the voucher, not by matching columns: it decodes
-            // onto the authored key the store pairs the @accept with, by identity, each of that key's
-            // fields from the section that supplies it.
-            if (key.fields().stream().anyMatch(field -> "VOUCHER".equals(field.kind()))) {
-                if (accept == null || accept.ordinal() != key.ordinal()) {
-                    throw new IllegalStateException("Entity '" + typeName + "' carries a voucher key #"
-                        + key.ordinal() + " the store states no @accept for");
-                }
-                var authored = keys.stream().filter(k -> k.ordinal() == accept.decodesOnto()).findFirst()
-                    .orElseThrow(() -> new IllegalStateException("Entity '" + typeName + "' accepts vouchers"
-                        + " decoding onto key #" + accept.decodesOnto() + ", which it does not carry"));
-                alternatives.add(new Alternative.Voucher(key.ordinal(), accept.voucherField(), accept.scope(),
-                    new Identity.Key(accept.decodesOnto()), accept.vouchedFor(),
-                    keySources(typeName, authored, accept.vouchedFor()), key.resolvable()));
-                continue;
-            }
             boolean nodeId = key.fields().size() == 1 && "NODE_ID".equals(key.fields().getFirst().kind());
             if (nodeId) {
                 if (node == null) {
@@ -374,37 +236,6 @@ public final class EntityKeyQuery {
                     .toList(), key.resolvable()));
             }
         }
-        return new Entity(typeName, schema, table, tableClass, tableField, tablesClass, alternatives);
-    }
-
-    /**
-     * The section each field of {@code authored}, the key a voucher decodes onto, is supplied by, in key
-     * order: a field the store marks vouched for points at its component among {@code vouchedFor}, paired
-     * here once, so no emitter pairs the two lists; every other field is the lookup section's.
-     */
-    private static List<KeySource> keySources(String typeName, RawKey authored, List<KeyField> vouchedFor) {
-        var sources = new ArrayList<KeySource>(authored.fields().size());
-        for (var field : authored.fields()) {
-            if (field.column() == null) {
-                throw new IllegalStateException("Entity '" + typeName + "' accepts vouchers decoding onto key #"
-                    + authored.ordinal() + ", whose field '" + field.fieldName() + "' reads no column");
-            }
-            if (!field.vouchedFor()) {
-                sources.add(new KeySource.Lookup(field.fieldName(), field.column()));
-                continue;
-            }
-            int component = -1;
-            for (int i = 0; i < vouchedFor.size(); i++) {
-                if (vouchedFor.get(i).fieldName().equals(field.fieldName())) {
-                    component = i;
-                }
-            }
-            if (component < 0) {
-                throw new IllegalStateException("Entity '" + typeName + "' vouches for key field '"
-                    + field.fieldName() + "', which is not among its vouched-for fields");
-            }
-            sources.add(new KeySource.VouchedFor(component));
-        }
-        return sources;
+        return new Entity(typeName, schema, table, tableClass, tableField, tablesClass, alternatives, accept);
     }
 }

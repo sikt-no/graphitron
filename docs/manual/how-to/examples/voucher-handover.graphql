@@ -1,24 +1,24 @@
 query IssuingHandover
     @factDocument(path: "scenarios/voucher-issue-subgraph")
     @factRows(relation: "graphitron_voucher_vouched_for")
-    @factRows(relation: "graphitron_minted_key") {
+    @factRows(relation: "graphitron_directive_application") {
   applications { results { id eierId internalGraphitronVoucher } }
 }
 
 query AcceptingEntity
     @factDocument(path: "scenarios/voucher-accept-subgraph")
-    @factRows(relation: "graphitron_accept_vouched_for")
-    @factRows(relation: "graphitron_minted_key") {
+    @factRows(relation: "graphitron_voucher_vouched_for")
+    @factRows(relation: "graphitron_directive_application") {
   results { id eierId grade details { subject } internalGraphitronVoucher }
 }
 
 query PerEntityIssuing
     @factDocument(path: "scenarios/voucher-issue-per-entity") {
-  cases { title eventLog { caseId internalGraphitronVoucher } }
+  cases { caseId title internalGraphitronVoucher }
 }
 
 query PerEntityAccepting
     @factDocument(path: "scenarios/voucher-accept-per-entity")
-    @factRows(relation: "graphitron_accept_vouched_for") {
-  caseEventLogs { caseId events { what } internalGraphitronVoucher }
+    @factRows(relation: "graphitron_voucher_vouched_for") {
+  cases { caseId events { what } internalGraphitronVoucher }
 }

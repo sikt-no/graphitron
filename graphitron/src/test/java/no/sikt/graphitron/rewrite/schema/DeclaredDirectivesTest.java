@@ -23,7 +23,7 @@ class DeclaredDirectivesTest {
             "discriminator", "enum", "error", "experimental_constructType", "externalField",
             "field", "generatedScalar", "index", "issue", "lookupKey", "multitableReference", "mutation", "node",
             "nodeId", "notGenerated", "order", "orderBy", "outbox", "pivot", "record", "reference",
-            "referenceFor", "routine", "scalarType", "service", "splitQuery",
+            "referenceFor", "requiresVoucher", "routine", "scalarType", "service", "splitQuery",
             "table", "tenant", "tenantFanOut"
         );
     }

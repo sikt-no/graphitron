@@ -62,7 +62,7 @@ type FilmVoucher @table(name: "film") @issue(scope: "films", ttl: "PT5M", vouche
   filmId: ID @field(name: "film_id")
 }
 
-type LanguageVoucher @table(name: "language") @key(fields: "languageId") @accept(scope: "languages", key: "languageId", vouchesFor: "name") {
+type LanguageVoucher @table(name: "language") @key(fields: "languageId") @accept(scope: "languages", vouchesFor: "name") @requiresVoucher {
   languageId: Int @field(name: "language_id")
   name: String
 }

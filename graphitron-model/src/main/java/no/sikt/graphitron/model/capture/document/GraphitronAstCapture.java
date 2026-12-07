@@ -6,7 +6,7 @@ import no.sikt.graphitron.model.derive.ArgMappingPairDefects;
 import no.sikt.graphitron.model.derive.EntryDefectMembers;
 import no.sikt.graphitron.model.derive.EntryDefects;
 import no.sikt.graphitron.model.derive.MintedKeys;
-import no.sikt.graphitron.model.derive.VoucherMembers;
+import no.sikt.graphitron.model.derive.VoucherFields;
 import no.sikt.graphitron.model.derive.Vouchers;
 import no.sikt.graphitron.model.derive.NodeTables;
 import no.sikt.graphitron.model.derive.Nodes;
@@ -144,10 +144,10 @@ public final class GraphitronAstCapture {
             GraphitronRootRoutineHeads.write(dsl, graph);
             EntryDefects.derive(dsl, graph, EntryDefects.ANCHOR, EntryDefects.ROOT_FIELDS, EntryDefects.DISCRIMINATORS);
         }),
-        // The fields each @issue absorbs into its voucher, from the transcription alone, ahead of the
-        // expansion whose authored sets withhold them.
-        new AnchorStage("voucher-members", VoucherMembers.class,
-            (dsl, graph, readAt) -> VoucherMembers.derive(dsl, graph)),
+        // The voucher field each voucher marker mints, from the transcription alone, ahead of the
+        // expansion that unions it into the minted field set.
+        new AnchorStage("voucher-fields", VoucherFields.class,
+            (dsl, graph, readAt) -> VoucherFields.derive(dsl, graph)),
         // The schema the generator works with, macros expanded: it reads only the transcription and
         // the macros' own views, and every type-grained relation below keys into its types.
         new AnchorStage("macro-expansion", MacroExpansion.class, MacroExpansion::derive),
@@ -191,8 +191,8 @@ public final class GraphitronAstCapture {
             NodeTables.write(dsl, graph);
             EntryDefects.derive(dsl, graph, EntryDefects.NODES);
         }),
-        // Each voucher member's column and scalar and each claim's member, read over the tables and
-        // nodes just written, with the issuing side's refusals.
+        // Each vouched-for field, the guard, the voucher's reach and the federation applications it
+        // mints, read over the expanded schema, with the markers' refusals.
         new AnchorStage("vouchers", Vouchers.class, Vouchers::derive),
         // Whether the graph opts in to federation, which the key mint below reads.
         new AnchorStage("federation-link", FederationLinks.class,

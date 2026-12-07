@@ -736,6 +736,60 @@ nothing Graphitron does.
   `BatchSizeLimit` cuts the loads into batches that share one vouched-for set, which would then close
   before every parent was admitted.
 
+## Implementation notes
+
+Where the implementation departs from the plan above, as landed:
+
+* *A field marker sits on a field of the accepting type itself* (Alf, 2026-12-07). Nested markers, the
+  Goal's `Sak.detaljer -> SakDetaljer.hendelser`, are not needed yet and can be added later, so the
+  voucher's reach (`graphitron_voucher_reach`, a stepped closure that would have been the eighth of its
+  kind) is not built, and with it go `VOUCHER_GUARD_UNREACHED` and `VOUCHER_GUARD_REACHED_TWICE`: a field
+  marker on a field of a type with no `@accept` is `VOUCHER_GUARD_WITHOUT_ACCEPT`. The voucher travels
+  from the `_entities` slot to a field of the entity only, never through intermediate fetchers. Where
+  this item's sections below speak of a marker on a reached type or of the reach, read them as scoped
+  out.
+* *No voucher-specific minted relation* (Alf, 2026-12-07). The voucher's `@inaccessible`, `@external` and
+  `@requires` carry nothing beyond the application row, so they are two arms of
+  `graphitron_directive_application_minted`, derived from `graphitron_voucher_field` and
+  `graphitron_voucher_guard` and written by the directive-applications stage, as *Minting* planned
+  (`directive-applications` now depends on `vouchers`; `vouchers` no longer depends on `nodes`). The
+  `@requires` predicate is spelled again in the argument view's arm.
+* *One relation per voucher fact, not one per marker* (Alf, 2026-12-07). With absorbed members gone,
+  the issue and accept sides carry the same facts, so `graphitron_ast_voucher_entry` (scope, vouchesFor)
+  is the capture supertype of both markers, `graphitron_ast_issue_entry` keeps only `ttl`, one
+  `graphitron_ast_vouched_for_entry` holds both markers' parsed `vouchesFor`, and one
+  `graphitron_voucher_vouched_for` resolves it. `graphitron_ast_accept_entry`,
+  `graphitron_ast_issue_vouched_for_entry`, `graphitron_ast_accept_vouched_for_entry` and
+  `graphitron_accept_vouched_for` go. A reader wanting one marker's rows joins the issue subtype, or the
+  directive application's name for `accept`.
+* *The type marker's dispatch landed with the model.* Retiring the `ACCEPT` minted key and
+  `graphitron_accept_key` removes what the voucher key alternative read, so the dispatch's conversion
+  (the voucher no longer a key alternative; verification after the alternative is chosen; a missing or
+  `null` voucher answering a `null` entity) landed in the model commit to keep trunk green, rather than in
+  the type marker's own step.
+* *The stored order.* `ConnectionKey`'s vouched-for components follow the first accepting type's
+  `vouchesFor` position, and every accepting type's dispatch builds its `VouchedFor` row in that order,
+  matched by name, so a second type vouching for the same fields in another order does not swap their
+  values (`scenarios/voucher-accept-two-orders`; the architect's finding at step 1). The order is still
+  derived by each of its readers as "the first accepting type by name"; storing it once at graph grain
+  is left open. The issuing side signs in `graphitron_voucher_vouched_for.position`; the codec writes
+  its sections as name-sorted maps, so the wire format depends on neither.
+* *The codec's lookup section stays until the emit-side retirement step*, every verification passing
+  an empty lookup set so a token carrying one is rejected (`KEY`). The steps ship as one breaking change
+  on trunk; a release cut between them would see the token format change twice.
+* *The issuing fixtures carry the shared key.* The issuing scenarios and the sakila `issuing` schema give
+  the issuing type the accepting entity's key, resolvable, since every accepting fixture has a root field
+  returning the type (*A side*). The model neither requires nor checks this; composition does.
+* *A spec tension left as is.* The type marker's multi-tenant passage describes a voucher beside a
+  tenant, but `VOUCHER_ACCEPT_WITH_TENANT_COLUMN` still refuses `@accept` in a build with a
+  `<tenantColumn>`, so that path is unreachable until the refusal is lifted.
+* *The root-connection refusal retires with its code.* The branch the Tests section expected landed
+  on trunk before this step: `VOUCHER_ISSUE_ON_ROOT_TYPE` had gained a root-connection case and the
+  sakila `issuing` schema a `Language.filmsPage` connection. The code retires as planned, the
+  `RootPaged` and `RootRelayed` refusal cases with it; the connection and its execution tests stay,
+  reading each node's film id beside its voucher instead of off a lookup section, and the test that an
+  absorbed field is withheld on the connection's nodes goes, nothing being absorbed.
+
 ## Retired vocabulary
 
 Directive surface: `@accept(key:)`; absorbed field, absorbing, withholding; the voucher key
@@ -746,7 +800,11 @@ Store: `graphitron_voucher_member` (and its rule, and the member anti-join); `gr
 the `ISSUE` and `ACCEPT` roles of `graphitron_minted_key`; the `ACCEPT` arm of
 `graphitron_key_field_binding_rule.sql`, and the `VOUCHER` kind of `graphitron_key_field_binding`
 (its `kind` and sole-field CHECKs); `graphitron_voucher_component` and its rule; the member foreign key
-of `graphitron_voucher_vouched_for`. The stage name `voucher-members`, if renamed.
+of `graphitron_voucher_vouched_for`. The stage name `voucher-members`, if renamed. Retired at implementation: `graphitron_ast_accept_entry`,
+`graphitron_ast_issue_vouched_for_entry`, `graphitron_ast_accept_vouched_for_entry`,
+`graphitron_accept_vouched_for` and its rule, folded into their supertypes; the voucher's reach and
+`graphitron_voucher_minted_application`, never shipped; the codes `VOUCHER_GUARD_UNREACHED` and
+`VOUCHER_GUARD_REACHED_TWICE`, never shipped.
 
 Code: `EntityKeyQuery.Alternative.Voucher`, `EntityKeyQuery.KeySource` (`VouchedFor`, `Lookup`),
 `keySources`, `RawAccept.decodesOnto`, the `vouchedForField` EXISTS in `EntityKeyQuery`;

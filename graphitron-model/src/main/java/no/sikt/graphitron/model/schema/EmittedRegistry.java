@@ -70,7 +70,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_COINAGE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION_ARG;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_MINTED;
 import static org.jooq.impl.DSL.field;
@@ -126,10 +125,8 @@ import static org.jooq.impl.DSL.val;
  *
  * <p>Nothing is removed for want of a row. The store holding no row for something the registry
  * declares would be a capture defect rather than a deletion to perform, and stating it as a difference
- * is a gate's job. What is removed is removed because the store says so: a field an {@code @issue}
- * absorbs, which {@code graphitron_voucher_member} states, is sealed into the voucher and withheld from
- * every declaration site of its type ({@link #withhold}), and Graphitron's own directives and the
- * support types nothing references are unpublished.
+ * is a gate's job. What is removed is removed because the store says so: Graphitron's own directives and
+ * the support types nothing references are unpublished.
  *
  * <p>The elements are patched on object types only. Every row of {@code graphitron_type_minted} is
  * an {@code OBJECT}, because the macros mint nothing else, so an input object, enum, union,
@@ -262,7 +259,6 @@ public final class EmittedRegistry {
             }
         }
         apply(patched, replacements);
-        withhold(patched, store);
         var nodeTypes = mintedNodeTypes(store);
         refuseAuthoredNodeType(patched, nodeTypes);
         applyUnwritten(patched, store);
@@ -507,8 +503,7 @@ public final class EmittedRegistry {
      * Adds the voucher field Graphitron mints on each type a voucher marker sits on, as
      * {@code graphitron_voucher_field} states it, to the type's own declaration where no declaration
      * site already has it. For the walk's input ({@link AttributedRegistry#of}), which starts from the
-     * composition as written: an issuing type whose every written field is absorbed would otherwise be
-     * left with none, and no reader of the written composition would know the field exists. Built from
+     * composition as written, where no reader would otherwise know the field exists. Built from
      * the field's {@code graphitron_field} row, as the emitted schema's own copy is, so the two cannot
      * drift.
      */
@@ -535,43 +530,6 @@ public final class EmittedRegistry {
                 fields.add(fieldDefinition(new FieldRow(r.value2(), r.value3(), r.value4(), List.of())));
                 replacements.add(new Replacement(object, object.transform(b -> b.fieldDefinitions(fields))));
             });
-        apply(patched, replacements);
-    }
-
-    /**
-     * Withholds the fields each {@code @issue} absorbs, as {@code graphitron_voucher_member} states
-     * them, from every declaration site of their type, its extensions included: the voucher seals
-     * them, so the subgraph publishes the voucher alone. A removal read off the membership rather than
-     * off a field's absence from the anchors, which would turn a capture defect into a silent deletion.
-     * The one reader of the membership that removes anything: the walk's input
-     * ({@link AttributedRegistry#of}) takes the same removal, so neither classifies a member.
-     */
-    static void withhold(TypeDefinitionRegistry patched, StoreHandle store) {
-        var m = GRAPHITRON_VOUCHER_MEMBER;
-        var membersByType = new LinkedHashMap<String, java.util.Set<String>>();
-        store.dsl().select(m.TYPE_NAME, m.FIELD_NAME).from(m)
-            .where(m.GRAPH_NAME.eq(store.graphName()))
-            .orderBy(m.TYPE_NAME, m.FIELD_NAME)
-            .forEach(r -> membersByType.computeIfAbsent(r.value1(), t -> new java.util.LinkedHashSet<>())
-                .add(r.value2()));
-        var replacements = new ArrayList<Replacement>();
-        membersByType.forEach((typeName, members) -> {
-            var sites = new ArrayList<ObjectTypeDefinition>();
-            if (patched.getTypeOrNull(typeName) instanceof ObjectTypeDefinition object) {
-                sites.add(object);
-            }
-            sites.addAll(patched.objectTypeExtensions().getOrDefault(typeName, List.of()));
-            for (var site : sites) {
-                var kept = site.getFieldDefinitions().stream()
-                    .filter(field -> !members.contains(field.getName()))
-                    .toList();
-                if (kept.size() != site.getFieldDefinitions().size()) {
-                    replacements.add(new Replacement(site, site instanceof ObjectTypeExtensionDefinition extension
-                        ? extension.transformExtension(b -> b.fieldDefinitions(kept))
-                        : site.transform(b -> b.fieldDefinitions(kept))));
-                }
-            }
-        });
         apply(patched, replacements);
     }
 

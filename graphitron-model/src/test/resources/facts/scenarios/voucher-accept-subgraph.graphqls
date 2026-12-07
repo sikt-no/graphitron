@@ -1,13 +1,13 @@
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible"])
 
-"Subgraph B: the results themselves, resolved by their own key and by the voucher A signs, the details read in the same SELECT on the connection your source leases for the vouched-for owner."
+"Subgraph B: the results themselves, resolved by their own key, each guarded whole by the voucher A signs: the row and the details are read in the same SELECT on the connection your source leases for the vouched-for owner."
 type Query {
   results: [VgsResultat!]!
   resultCount: Int @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService",
     method: "filmCount"})
 }
 
-type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope: "vgs-resultater", vouchesFor: "eierId") {
+type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope: "vgs-resultater", vouchesFor: "eierId") @requiresVoucher {
   id: ID! @field(name: "result_id")
   eierId: String! @field(name: "owner_id") @inaccessible
   grade: Int!
@@ -22,14 +22,38 @@ type Detail @table(name: "vouched_result_detail") {
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
-# The voucher alternative's facts: the minted key beside the authored one, the authored key its vouchers
-# decode to, and the one vouched-for field.
-extend schema @expectEquals(relation: "graphitron_minted_key", rows: """
-  type_name,   role,   fields,  resolvable
-  VgsResultat, ACCEPT, internalGraphitronVoucher, TRUE
+# The voucher mints no key: the router reaches the result by its authored key, and federation's
+# @requires hands this subgraph the voucher for every field the type marker guards, the key's excepted.
+extend schema @assertEmpty(relation: "graphitron_minted_key")
+
+extend schema @expectEquals(relation: "graphitron_directive_application", where: "origin = 'MINTED' AND directive_name IN ('inaccessible', 'external', 'requires')", rows: """
+  coordinate,                            directive_name, ordinal
+  VgsResultat.internalGraphitronVoucher, inaccessible,   0
+  VgsResultat.internalGraphitronVoucher, external,       0
+  VgsResultat.eierId,                    requires,       0
+  VgsResultat.grade,                     requires,       0
+  VgsResultat.details,                   requires,       0
+  VgsResultat.servicedDetails,           requires,       0
   """)
 
-extend schema @expectEquals(relation: "graphitron_accept_vouched_for", rows: """
+# The minted applications are rendered as any other, with @requires naming the voucher field, and the
+# link imports what they apply.
+extend schema @expectEquals(relation: "graphitron_directive_application_arg", where: """
+  coordinate = 'VgsResultat.grade' AND directive_name = 'requires'
+  AND value_sdl = '"internalGraphitronVoucher"'
+  """, rows: """
+  directive_argument_name
+  fields
+  """)
+
+extend schema @assertContains(relation: "graphitron_federation_link_import", rows: """
+  name
+  @external
+  @requires
+  @inaccessible
+  """)
+
+extend schema @expectEquals(relation: "graphitron_voucher_vouched_for", rows: """
   type_name,   field_name
   VgsResultat, eierId
   """)

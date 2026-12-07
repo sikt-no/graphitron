@@ -1,6 +1,6 @@
 extend schema @withConfiguration(sessionState: true)
 
-"A type marked @issue is given the voucher field `internalGraphitronVoucher`, and every field written on it is a voucher member: sealed into the voucher and withheld from what the subgraph emits, its arguments with it, while the transcription keeps the declaration as written. Membership is decided from structure alone, so it holds whatever else the voucher stage later refuses. Each member that reads a column of the issuing table is a component, its column and scalar resolved, and each vouched-for field names the member it is. A schema whose voucher stage refuses nothing generates."
+"A type marked @issue is an ordinary type given one more field, the voucher field `internalGraphitronVoucher`, kept from clients. Every field written on it is emitted as written, its arguments with it, and each vouched-for field names a field of the type that reads a column of the issuing table. A schema whose voucher stage refuses nothing generates."
 type FilmRef @table(name: "film") @issue(scope: "films", ttl: "PT5M", vouchesFor: "title") {
   filmId: ID! @field(name: "film_id")
   title(lang: String): String
@@ -17,36 +17,24 @@ type Query {
   languages: [Language!]!
 }
 
+# What every voucher marker says, and the lifetime only an @issue does, in its subtype.
+extend schema @expectEquals(relation: "graphitron_ast_voucher_entry", rows: """
+  scope, vouches_for
+  films, title
+  """)
+
 extend schema @expectEquals(relation: "graphitron_ast_issue_entry", rows: """
-  scope, ttl,  vouches_for
-  films, PT5M, title
+  ttl
+  PT5M
   """)
 
-# Every field written on the type is a member; the minted voucher field is none.
-extend schema @expectEquals(relation: "graphitron_voucher_member", rows: """
-  type_name, field_name
-  FilmRef,   filmId
-  FilmRef,   title
-  """)
-
-# The members, and a member's argument, are no part of the emitted population; the voucher field is.
-extend schema @assertAbsent(relation: "graphitron_element", rows: """
+# Every field written on the type is emitted, its argument with it, beside the minted voucher field.
+extend schema @assertContains(relation: "graphitron_element", rows: """
   coordinate
   FilmRef.filmId
   FilmRef.title
   FilmRef.title(lang:)
-  """)
-
-extend schema @assertContains(relation: "graphitron_element", rows: """
-  coordinate
   FilmRef.internalGraphitronVoucher
-  """)
-
-# Each member read off the issuing table, by its @field or its name, with the scalar that serializes it.
-extend schema @expectEquals(relation: "graphitron_voucher_component", rows: """
-  type_name, field_name, table_name, column_name, scalar_name
-  FilmRef,   filmId,     film,       film_id,     ID
-  FilmRef,   title,      film,       title,       String
   """)
 
 extend schema @expectEquals(relation: "graphitron_voucher_vouched_for", rows: """
@@ -75,17 +63,13 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   COLUMN_UNRESOLVED, FilmRef.internalGraphitronVoucher
   """)
 
-# The voucher keys its type, as a key this subgraph does not resolve, and is kept from clients; the
-# link is given @inaccessible to import.
-extend schema @expectEquals(relation: "graphitron_minted_key", rows: """
-  type_name, role,  fields,  resolvable, ordinal
-  FilmRef,   ISSUE, internalGraphitronVoucher, FALSE,      0
-  """)
+# The voucher keys nothing: the issuing type is an ordinary type, reached as any other, and the voucher
+# field is only kept from clients.
+extend schema @assertEmpty(relation: "graphitron_minted_key")
 
 extend schema @expectEquals(relation: "graphitron_directive_application", where: """
   origin = 'MINTED'
   """, rows: """
-  coordinate,      directive_name, ordinal
-  FilmRef,         key,            0
+  coordinate,                        directive_name, ordinal
   FilmRef.internalGraphitronVoucher, inaccessible,   0
   """)

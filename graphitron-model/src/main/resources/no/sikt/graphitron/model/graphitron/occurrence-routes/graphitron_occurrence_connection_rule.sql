@@ -165,5 +165,10 @@ UNION ALL
 SELECT p.graph_name, p.coordinate, 'INHERIT'
   FROM graphitron_occurrence_producer p
  WHERE p.graph_name = ?1 AND p.start = 'CHILD'
-   AND EXISTS (SELECT 1 FROM graphitron_accept_vouched_for av WHERE av.graph_name = p.graph_name)
+   AND EXISTS (SELECT 1 FROM graphitron_voucher_vouched_for av
+                 JOIN graphql_ast_directive_application_entry a
+                   ON a.graph_name = av.graph_name AND a.source_name = av.source_name
+                  AND a.source_line = av.source_line AND a.source_column = av.source_column
+                  AND a.name = 'accept'
+                WHERE av.graph_name = p.graph_name)
    AND NOT EXISTS (SELECT 1 FROM store_graph_tenant_column t WHERE t.graph_name = p.graph_name)

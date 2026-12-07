@@ -1,0 +1,5 @@
+Reported at each field marker, the detail naming the field.
+
+The accepting type is marked `@requiresVoucher` itself, so its row and everything below it is read with the voucher's access already. A marker on a field of the type, or of a type it reaches, adds nothing, and the schema states one mode per accepting type.
+
+*Next step.* Remove the field marker, or the type marker if only those fields need the voucher. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].

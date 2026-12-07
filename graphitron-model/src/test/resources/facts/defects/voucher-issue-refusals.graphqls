@@ -1,16 +1,11 @@
 extend schema @withConfiguration(sessionState: true)
 
-"The issuing side's refusals, each at the @issue or at the absorbed field it is about. A type issues one voucher under the name Graphitron mints, is reached only through it, and carries each absorbed field as one scalar, never an enum, read off its own table; the vouchesFor names absorbed fields, once each; the lifetime is a duration; and a voucher vouches for rows reached below a parent, never at the root, a root connection's nodes included."
+"The issuing side's refusals, each at the @issue. A type issues one voucher under the name Graphitron mints; the vouchesFor names fields of the type, once each, each reading one column of its own table; and the lifetime is a duration."
 # A field the author names internalGraphitronVoucher is refused, never taken for the voucher field Graphitron mints: it
-# stays the author's, unabsorbed, and no voucher field is minted beside it.
+# stays the author's, and no voucher field is minted beside it.
 type Taken @table(name: "film") @issue(scope: "s", ttl: "PT5M", vouchesFor: "filmId") {
   filmId: ID @field(name: "film_id")
   internalGraphitronVoucher: String @field(name: "title")
-}
-
-# An authored @key would let a router around the voucher.
-type Keyed @table(name: "language") @key(fields: "languageId") @issue(scope: "s", ttl: "PT5M", vouchesFor: "languageId") {
-  languageId: Int @field(name: "language_id")
 }
 
 type Stray @table(name: "store") @issue(scope: "s", ttl: "PT5M", vouchesFor: "x") {
@@ -25,9 +20,9 @@ type NoClaims @table(name: "country") @issue(scope: "s", ttl: "PT5M", vouchesFor
   countryId: Int @field(name: "country_id")
 }
 
-# The minted voucher field is no member, and a vouched-for field cannot nest: one row at the @issue, naming the
-# first by name.
-type Unabsorbed @table(name: "film") @issue(scope: "s", ttl: "PT5M", vouchesFor: "internalGraphitronVoucher filmId { x }") {
+# The minted voucher field is no field to vouch for, and a vouched-for field cannot nest: one row at the
+# @issue, naming the first by name.
+type NotAField @table(name: "film") @issue(scope: "s", ttl: "PT5M", vouchesFor: "internalGraphitronVoucher filmId { x }") {
   filmId: ID @field(name: "film_id")
 }
 
@@ -35,70 +30,29 @@ type Repeated @table(name: "category") @issue(scope: "s", ttl: "PT5M", vouchesFo
   categoryId: Int @field(name: "category_id")
 }
 
-type Members @table(name: "address") @issue(scope: "s", ttl: "PT5M", vouchesFor: "addressId") {
+# A vouched-for value is read off the issuing row as one column.
+type NotColumn @table(name: "address") @issue(scope: "s", ttl: "PT5M", vouchesFor: "tags") {
   addressId: Int @field(name: "address_id")
   tags: [String]
-  owner: Language
-  phone: Phone @field(name: "phone")
-  extra: Boolean @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions"})
-  nosuch: String
 }
-
-type Language @table(name: "language") {
-  name: String
-}
-
-enum Phone { LANDLINE }
 
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
 
-# A connection at the root reaches its nodes with no parent as a list does: one @asConnection mints, and
-# one the author wrote, its edge's node naming the issuing type.
-type RootPaged @table(name: "film") @issue(scope: "s", ttl: "PT5M", vouchesFor: "filmId") {
-  filmId: ID @field(name: "film_id")
-}
-
-type RootRelayed @table(name: "film") @issue(scope: "s", ttl: "PT5M", vouchesFor: "filmId") {
-  filmId: ID @field(name: "film_id")
-}
-
-type RootRelayedConnection {
-  edges: [RootRelayedEdge!]!
-  pageInfo: PageInfo!
-}
-type RootRelayedEdge { node: RootRelayed! cursor: String! }
-type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
-
 type Query {
   badTtls: [BadTtl!]!
-  rootPaged: [RootPaged!]! @asConnection
-  rootRelayed: RootRelayedConnection
 }
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   code LIKE 'VOUCHER_%'
   """, rows: """
-  code,                              type_name,    detail
-  VOUCHER_VOUCHES_FOR_EMPTY,         NoClaims,     NoClaims
-  VOUCHER_VOUCHED_FOR_NOT_ABSORBED,  Stray,        x
-  VOUCHER_VOUCHED_FOR_NOT_ABSORBED,  Unabsorbed,   filmId
-  VOUCHER_VOUCHED_FOR_REPEATED,      Repeated,     categoryId
-  VOUCHER_FIELD_NAME_TAKEN,          Taken,        Taken.internalGraphitronVoucher
-  VOUCHER_ISSUE_ON_KEYED_TYPE,       Keyed,        Keyed
-  VOUCHER_ISSUE_ON_ROOT_TYPE,        BadTtl,       BadTtl
-  VOUCHER_ISSUE_ON_ROOT_TYPE,        RootPaged,    RootPaged
-  VOUCHER_ISSUE_ON_ROOT_TYPE,        RootRelayed,  RootRelayed
-  VOUCHER_MEMBER_COLUMN_UNRESOLVED,  Members,      Members.nosuch
-  VOUCHER_MEMBER_COMPUTED,           Members,      Members.extra
-  VOUCHER_MEMBER_NOT_SCALAR,         Members,      Members.owner
-  VOUCHER_MEMBER_NOT_SCALAR,         Members,      Members.phone
-  VOUCHER_MEMBER_NOT_SCALAR,         Members,      Members.tags
-  VOUCHER_TTL_INVALID,               BadTtl,       5 minutes
-  """)
-
-extend schema @assertAbsent(relation: "graphitron_voucher_member", rows: """
-  type_name, field_name
-  Taken,     internalGraphitronVoucher
+  code,                             type_name,  detail
+  VOUCHER_VOUCHES_FOR_EMPTY,        NoClaims,   NoClaims
+  VOUCHER_VOUCHED_FOR_NOT_A_FIELD,  Stray,      x
+  VOUCHER_VOUCHED_FOR_NOT_A_FIELD,  NotAField,  filmId
+  VOUCHER_VOUCHED_FOR_REPEATED,     Repeated,   categoryId
+  VOUCHER_VOUCHED_FOR_NOT_A_COLUMN, NotColumn,  tags
+  VOUCHER_FIELD_NAME_TAKEN,         Taken,      Taken.internalGraphitronVoucher
+  VOUCHER_TTL_INVALID,              BadTtl,     5 minutes
   """)
 
 extend schema @assertAbsent(relation: "graphitron_voucher_field", rows: """

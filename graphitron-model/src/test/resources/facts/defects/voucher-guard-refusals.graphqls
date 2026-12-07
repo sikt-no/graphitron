@@ -1,0 +1,64 @@
+extend schema @withConfiguration(sessionState: true)
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+"Where @requiresVoucher may stand, each refusal at the marker it is about. A marker guards what an accepting type reads with the voucher it receives, so one on a type with no @accept, or on a field of one, is refused. A field marker is refused where its type is marked whole, on a field of the type's key, which the representation carries, and on a non-null field, whose null answer would carry up. An accepting type nothing guards is refused at its @accept."
+type Unmarked @table(name: "language") @requiresVoucher {
+  name: String
+}
+
+type Stranded @table(name: "language") {
+  name: String @requiresVoucher
+}
+
+type Whole @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") @requiresVoucher {
+  filmId: ID! @field(name: "film_id")
+  title: String
+  description: String @requiresVoucher
+}
+
+type KeyMarked @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
+  filmId: ID @field(name: "film_id") @requiresVoucher
+  title: String @requiresVoucher
+}
+
+type NonNull @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
+  filmId: ID! @field(name: "film_id")
+  title: String
+  description: String! @requiresVoucher
+}
+
+type Unguarded @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
+  filmId: ID! @field(name: "film_id")
+  title: String
+}
+
+type Query {
+  unmarked: [Unmarked!]!
+  stranded: [Stranded!]!
+  whole: [Whole!]!
+  keyMarked: [KeyMarked!]!
+  nonNull: [NonNull!]!
+  unguarded: [Unguarded!]!
+}
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'VOUCHER_%'", rows: """
+  code,                         type_name, detail
+  VOUCHER_GUARD_WITHOUT_ACCEPT, Unmarked,  Unmarked
+  VOUCHER_GUARD_WITHOUT_ACCEPT, Stranded,  Stranded.name
+  VOUCHER_GUARD_BOTH_MODES,     Whole,     Whole.description
+  VOUCHER_GUARD_ON_KEY_FIELD,   KeyMarked, KeyMarked.filmId
+  VOUCHER_GUARD_NON_NULL,       NonNull,   NonNull.description
+  VOUCHER_ACCEPT_UNGUARDED,     Unguarded, Unguarded
+  """)
+
+# Each guard is stated where it is written, whatever is refused about it.
+extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """
+  coordinate
+  Unmarked
+  Stranded.name
+  Whole
+  Whole.description
+  KeyMarked.filmId
+  KeyMarked.title
+  NonNull.description
+  """)

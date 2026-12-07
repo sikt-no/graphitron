@@ -37,17 +37,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The accepting dispatch of the fact scenario {@code voucher-accept-subgraph}, driven through its
- * generated engine on plain representations with real keys and no database: the connection source
- * records the key it is asked for and refuses it, so a batch answers {@code null} without SQL and
- * what the test reads is which key the dispatch built. A voucher the codec decodes and checks, and
- * whose values the dispatcher coerces to their columns, is read on the operation's one vouched key,
- * carrying every vouched-for value the operation admitted; one that fails any check rejects the request
- * before any key is asked for, among plain-key and valid representations alike; a representation whose
- * vouched-for value is past the cap, or not in a set an earlier lookup field closed, fails alone, at its
- * own index, naming the limit and no value. A null voucher is none: the issuing
- * side gives a row it cannot sign none, so its slot is {@code null}, as a key value that is null matches
- * no row, and it never rejects the request.
+ * The accepting dispatch of the fact scenario {@code voucher-accept-subgraph}, whose accepting type the
+ * type marker guards, driven through its generated engine on representations with real keys and no
+ * database: the connection source records the key it is asked for and refuses it, so a batch answers
+ * {@code null} without SQL and what the test reads is which key the dispatch built. A representation
+ * matches its key alternative by its key fields, and only then is its voucher read: one the codec
+ * decodes and checks, and whose values the dispatcher coerces to their columns, is read on the
+ * operation's one vouched key, carrying every vouched-for value the operation admitted; one that fails
+ * any check rejects the request before any key is asked for; a representation whose vouched-for value
+ * is past the cap, or not in a set an earlier lookup field closed, fails alone, at its own index, naming
+ * the limit and no value. A representation with no voucher, or a null one, answers a null entity and
+ * asks for nothing: the guarded row is read only with the voucher's access.
  */
 @UnitTier
 class VoucherDispatchTest {
@@ -129,17 +129,20 @@ class VoucherDispatchTest {
         return VoucherCodec.issuer(keys, UUID.randomUUID(), scope, expires).sign(typeName, vouchedFor, lookup);
     }
 
-    private static String valid(String owner, String id) {
-        return voucher(TYPE, SCOPE, Instant.now().plus(Duration.ofMinutes(5)), Map.of("eierId", owner), Map.of("id", id));
+    private static String valid(String owner) {
+        return voucher(TYPE, SCOPE, Instant.now().plus(Duration.ofMinutes(5)), Map.of("eierId", owner), Map.of());
     }
 
-    private static Map<String, Object> rep(Object voucher) {
+    /** A representation as the router sends it: the key, and the voucher the guarded fields require. */
+    private static Map<String, Object> rep(String id, Object voucher) {
         var rep = new LinkedHashMap<String, Object>();
         rep.put("__typename", TYPE);
+        rep.put("id", id);
         rep.put("internalGraphitronVoucher", voucher);
         return rep;
     }
 
+    /** A representation carrying the key alone, as a caller reaching B directly might send it. */
     private static Map<String, Object> plain(String id) {
         return Map.of("__typename", TYPE, "id", id);
     }
@@ -155,7 +158,7 @@ class VoucherDispatchTest {
 
     @Test
     void aValidVoucherIsReadOnAKeyCarryingItsVouchedForValue() {
-        var result = present(List.of(rep(valid("olivia", "1")), rep(valid("olivia", "2"))));
+        var result = present(List.of(rep("1", valid("olivia")), rep("2", valid("olivia"))));
         assertThat(result.getErrors()).isEmpty();
         assertThat(asked).singleElement().satisfies(key -> {
             assertThat(key.vouchedFor()).containsExactly(new ConnectionKey.VouchedFor("olivia"));
@@ -164,56 +167,58 @@ class VoucherDispatchTest {
     }
 
     @Test
-    void aPlainKeyIsReadOnTheKeyWithNoParts_besideAVouchedOne() {
-        var result = present(List.of(plain("1"), rep(valid("olivia", "1"))));
+    @SuppressWarnings("unchecked")
+    void aRepresentationWithNoVoucherOrANullOneAnswersANullEntity_andAsksForNothing() {
+        var result = present(List.of(plain("1"), rep("4", null), rep("2", valid("olivia"))));
         assertThat(result.getErrors()).isEmpty();
-        assertThat(asked).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"));
+        var entities = (List<Object>) ((Map<String, Object>) result.getData()).get("_entities");
+        assertThat(entities).hasSize(3);
+        assertThat(entities.get(0)).isNull();
+        assertThat(entities.get(1)).isNull();
+        assertThat(asked).as("the guarded row is read only on the vouched key").containsExactly(owners("olivia"));
+        assertThat(auditLines()).as("a missing voucher is neither redeemed nor rejected").hasSize(1);
     }
 
     @Test
     void aVoucherJustPastItsExpiryIsAcceptedWithinTheSkew() {
-        var result = present(List.of(rep(voucher(TYPE, SCOPE, Instant.now().minusSeconds(10),
-            Map.of("eierId", "olivia"), Map.of("id", "1")))));
+        var result = present(List.of(rep("1", voucher(TYPE, SCOPE, Instant.now().minusSeconds(10),
+            Map.of("eierId", "olivia"), Map.of()))));
         assertThat(result.getErrors()).isEmpty();
         assertThat(asked).singleElement().isEqualTo(owners("olivia"));
     }
 
     @Test
     void vouchersForSeveralOwnersInOneLookupAreReadOnOneKeyCarryingEveryOwner_askedForOnce() {
-        var result = present(List.of(rep(valid("olivia", "1")), rep(valid("peter", "3")), plain("4"),
-            rep(valid("olivia", "2")), rep(valid("anna", "5"))));
+        var result = present(List.of(rep("1", valid("olivia")), rep("3", valid("peter")), plain("4"),
+            rep("2", valid("olivia")), rep("5", valid("anna"))));
         assertThat(result.getErrors()).isEmpty();
-        assertThat(asked).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia", "peter", "anna"));
-        assertThat(asked).filteredOn(ConnectionKey::hasVouchedFor).singleElement()
-            .satisfies(key -> assertThat(key.vouchedFor()).as("in representation order").containsExactly(
+        assertThat(asked).singleElement().satisfies(key -> assertThat(key.vouchedFor())
+            .as("in representation order").containsExactly(
                 new ConnectionKey.VouchedFor("olivia"), new ConnectionKey.VouchedFor("peter"),
                 new ConnectionKey.VouchedFor("anna")));
     }
 
     @Test
-    void everyFailedCheckRejectsTheRequestBeforeAnyKeyIsAskedFor_amongPlainAndValidRepresentations() {
+    void everyFailedCheckRejectsTheRequestBeforeAnyKeyIsAskedFor() {
         var later = Instant.now().plus(Duration.ofMinutes(5));
         var owner = Map.of("eierId", "olivia");
-        var lookup = Map.of("id", "1");
-        var good = valid("olivia", "2");
+        var good = valid("olivia");
         var tampered = good.substring(0, good.length() - 4) + "AAAA";
         var cases = new LinkedHashMap<Object, VoucherRejectedException.Reason>();
-        cases.put(voucher(TYPE, SCOPE, Instant.now().minus(Duration.ofMinutes(5)), owner, lookup),
+        cases.put(voucher(TYPE, SCOPE, Instant.now().minus(Duration.ofMinutes(5)), owner, Map.of()),
             VoucherRejectedException.Reason.EXPIRED);
-        cases.put(voucher(TYPE, "another-scope", later, owner, lookup), VoucherRejectedException.Reason.SCOPE);
-        cases.put(voucher("Detail", SCOPE, later, owner, lookup), VoucherRejectedException.Reason.SIGNATURE);
+        cases.put(voucher(TYPE, "another-scope", later, owner, Map.of()), VoucherRejectedException.Reason.SCOPE);
+        cases.put(voucher("Detail", SCOPE, later, owner, Map.of()), VoucherRejectedException.Reason.SIGNATURE);
         cases.put(tampered, VoucherRejectedException.Reason.SIGNATURE);
-        cases.put(voucher(TYPE, SCOPE, later, Map.of("owner", "olivia"), lookup),
+        cases.put(voucher(TYPE, SCOPE, later, Map.of("owner", "olivia"), Map.of()),
             VoucherRejectedException.Reason.VOUCHED_FOR);
-        cases.put(voucher(TYPE, SCOPE, later, Map.of(), lookup), VoucherRejectedException.Reason.VOUCHED_FOR);
-        cases.put(voucher(TYPE, SCOPE, later, owner, Map.of("resultId", "1")), VoucherRejectedException.Reason.KEY);
-        cases.put(voucher(TYPE, SCOPE, later, owner, Map.of("id", "one")), VoucherRejectedException.Reason.VALUE);
-        cases.put(voucher(TYPE, SCOPE, later, owner, Map.of("id", "99999999999")), VoucherRejectedException.Reason.VALUE);
+        cases.put(voucher(TYPE, SCOPE, later, Map.of(), Map.of()), VoucherRejectedException.Reason.VOUCHED_FOR);
+        cases.put(voucher(TYPE, SCOPE, later, owner, Map.of("id", "1")), VoucherRejectedException.Reason.KEY);
         cases.put("not a voucher", VoucherRejectedException.Reason.MALFORMED);
         cases.put(42, VoucherRejectedException.Reason.MALFORMED);
         cases.forEach((bad, reason) -> {
             asked.clear();
-            assertThatThrownBy(() -> present(List.of(plain("4"), rep(good), rep(bad))))
+            assertThatThrownBy(() -> present(List.of(plain("4"), rep("2", good), rep("3", bad))))
                 .as(reason.name())
                 .isInstanceOfSatisfying(VoucherRejectedException.class, e -> {
                     assertThat(e.reason()).isEqualTo(reason);
@@ -224,25 +229,11 @@ class VoucherDispatchTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void aNullVoucherIsNoVoucher_itsSlotIsNullAndTheRestOfTheRequestResolves() {
-        var result = present(List.of(rep(valid("olivia", "1")), rep(null), plain("4")));
-        assertThat(result.getErrors()).isEmpty();
-        var entities = (List<Object>) ((Map<String, Object>) result.getData()).get("_entities");
-        assertThat(entities).hasSize(3);
-        assertThat(entities.get(1)).isNull();
-        assertThat(asked).containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource());
-        assertThat(auditLines()).as("a null voucher is neither redeemed nor rejected").hasSize(1);
-    }
-
-    @Test
-    void aNullVoucherIsNeverResolvedPastByPlainKeyFields_itsSlotIsNullAndNothingIsAskedFor() {
-        var rep = rep(null);
-        rep.put("id", "4");
-        var result = present(List.of(rep));
+    void aVoucherIsReadOnlyAfterItsKeyMatched_aRepresentationWhoseKeyNoColumnTakesAnswersNull() {
+        var result = present(List.of(rep("not a number", valid("olivia"))));
         assertThat(result.getErrors()).isEmpty();
         assertThat(asked).isEmpty();
-        assertThat(auditLines()).isEmpty();
+        assertThat(auditLines()).as("the voucher was never read").isEmpty();
     }
 
     @Test
@@ -250,8 +241,8 @@ class VoucherDispatchTest {
         for (var owners : List.of(List.of("olivia", "peter", "anna"), List.of("peter", "olivia", "anna"))) {
             asked.clear();
             var result = present(capped, ENTITIES, Map.of("representations", List.of(
-                rep(valid(owners.get(0), "1")), rep(valid(owners.get(1), "3")), rep(valid(owners.get(2), "5")),
-                rep(valid(owners.get(0), "2")), plain("4"), rep(valid(owners.get(2), "6")))));
+                rep("1", valid(owners.get(0))), rep("3", valid(owners.get(1))), rep("5", valid(owners.get(2))),
+                rep("2", valid(owners.get(0))), plain("4"), rep("6", valid(owners.get(2))))));
             assertThat(result.getErrors()).as(owners.toString()).hasSize(2).allSatisfy(error -> {
                 assertThat(error.getMessage()).isEqualTo(VoucherRuntime.LIMIT_MESSAGE);
                 assertThat(error.getMessage()).doesNotContain("olivia").doesNotContain("peter").doesNotContain("anna");
@@ -261,17 +252,17 @@ class VoucherDispatchTest {
             @SuppressWarnings("unchecked")
             var entities = (List<Object>) ((Map<String, Object>) result.getData()).get("_entities");
             assertThat(entities).hasSize(6);
-            assertThat(asked).as("the admitted values' one key and the plain one are asked for, once each")
-                .containsExactlyInAnyOrder(owners(owners.get(0), owners.get(1)), ConnectionKey.defaultSource());
+            assertThat(asked).as("the admitted values' one key is asked for, once")
+                .containsExactly(owners(owners.get(0), owners.get(1)));
         }
     }
 
     @Test
     void aFailedCheckBehindAnAdmittedAndANotAdmittedValueStillRejectsTheRequest() {
-        var good = valid("olivia", "1");
+        var good = valid("olivia");
         var tampered = good.substring(0, good.length() - 4) + "AAAA";
         assertThatThrownBy(() -> present(capped, ENTITIES, Map.of("representations",
-                List.of(rep(good), rep(valid("peter", "3")), rep(valid("anna", "5")), rep(tampered)))))
+                List.of(rep("1", good), rep("3", valid("peter")), rep("5", valid("anna")), rep("7", tampered)))))
             .isInstanceOfSatisfying(VoucherRejectedException.class,
                 e -> assertThat(e.reason()).isEqualTo(VoucherRejectedException.Reason.SIGNATURE));
         assertThat(asked).isEmpty();
@@ -280,8 +271,8 @@ class VoucherDispatchTest {
     @Test
     void aSecondLookupFieldSeesTheSetClosed_aValueInItResolvesOnTheSameKey_anyOtherFailsAtItsOwnIndex() {
         var result = present(engine, TWO_LOOKUPS, Map.of(
-            "first", List.of(rep(valid("olivia", "1"))),
-            "second", List.of(rep(valid("peter", "3")), rep(valid("olivia", "2")))));
+            "first", List.of(rep("1", valid("olivia"))),
+            "second", List.of(rep("3", valid("peter")), rep("2", valid("olivia")))));
         assertThat(result.getErrors()).singleElement().satisfies(error -> {
             assertThat(error.getMessage()).isEqualTo(VoucherRuntime.LIMIT_MESSAGE);
             assertThat(error.getPath()).isEqualTo(List.of("second", 0));
@@ -292,35 +283,29 @@ class VoucherDispatchTest {
     @Test
     void aLookupFieldThatAdmittedNoVoucherLeavesTheSetOpenForALaterOne() {
         var result = present(engine, TWO_LOOKUPS, Map.of(
-            "first", List.of(plain("1"), rep(null)),
-            "second", List.of(rep(valid("peter", "3")), rep(valid("olivia", "2")))));
+            "first", List.of(plain("1"), rep("2", null)),
+            "second", List.of(rep("3", valid("peter")), rep("2", valid("olivia")))));
         assertThat(result.getErrors()).isEmpty();
-        assertThat(asked).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("peter", "olivia"));
+        assertThat(asked).containsExactly(owners("peter", "olivia"));
     }
 
     @Test
     void everyRedemptionAndRejectionIsAuditedAtInfoByVouchIdScopeAndOutcome_neverTheTokenOrItsValues() {
-        var good = valid("olivia", "1");
-        present(List.of(rep(good)));
+        var good = valid("olivia");
+        present(List.of(rep("1", good)));
         assertThat(audit.list).singleElement().satisfies(event -> {
             assertThat(event.getLevel()).isEqualTo(ch.qos.logback.classic.Level.INFO);
             assertThat(event.getFormattedMessage()).matches("Voucher redeemed: vouch id [0-9a-f-]{36}, scope " + SCOPE);
         });
         audit.list.clear();
         var tampered = good.substring(0, good.length() - 4) + "AAAA";
-        assertThatThrownBy(() -> present(List.of(rep(tampered)))).isInstanceOf(VoucherRejectedException.class);
+        assertThatThrownBy(() -> present(List.of(rep("1", tampered)))).isInstanceOf(VoucherRejectedException.class);
         assertThat(auditLines()).containsExactly("Voucher rejected: vouch id unknown, scope " + SCOPE + ", reason SIGNATURE");
         audit.list.clear();
-        assertThatThrownBy(() -> present(List.of(rep(voucher(TYPE, SCOPE, Instant.now().plus(Duration.ofMinutes(5)),
-            Map.of("eierId", "olivia"), Map.of("id", "one"))))));
-        assertThat(auditLines()).singleElement().asString()
-            .matches("Voucher rejected: vouch id [0-9a-f-]{36}, scope " + SCOPE + ", reason VALUE");
-        audit.list.clear();
         present(capped, ENTITIES, Map.of("representations",
-            List.of(rep(valid("olivia", "1")), rep(valid("peter", "3")), rep(valid("anna", "5")))));
+            List.of(rep("1", valid("olivia")), rep("3", valid("peter")), rep("5", valid("anna")))));
         assertThat(auditLines()).hasSize(3).last().asString()
             .matches("Voucher not admitted: vouch id [0-9a-f-]{36}, scope " + SCOPE + ", reason LIMIT");
-        assertThat(String.join("\n", auditLines())).doesNotContain(good).doesNotContain("olivia").doesNotContain("peter")
-            .doesNotContain("one,");
+        assertThat(String.join("\n", auditLines())).doesNotContain(good).doesNotContain("olivia").doesNotContain("peter");
     }
 }

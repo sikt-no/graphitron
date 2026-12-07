@@ -1,6 +1,5 @@
 package no.sikt.graphitron.rewrite.test.querydb;
 
-import graphql.ErrorType;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
 import no.sikt.graphitron.generated.issuing.Graphitron;
@@ -34,8 +33,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * The issuing side end to end, over the {@code issuing} package: every film a language returns gets a
  * voucher that the codec verifies for {@code FilmVoucher} under the field's scope, carrying the film's
- * title as vouched for and its id as its lookup part, each in the form the
- * field's scalar serializes it; all of one operation's vouchers share one vouch id and expire the
+ * title as vouched for, in the form the field's scalar serializes it, and no lookup part, the voucher
+ * keying nothing; all of one operation's vouchers share one vouch id and expire the
  * field's lifetime after the operation started, and another operation mints another vouch id. A
  * connection of films mints a voucher for each node it pages as the list does, under the same vouch id.
  */
@@ -43,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class VoucherIssueExecutionTest {
 
     private static final String CLAIMS = "{\"sub\":\"test-user\"}";
-    private static final String QUERY = "{ languages { films { internalGraphitronVoucher } } }";
+    private static final String QUERY = "{ languages { films { filmId internalGraphitronVoucher } } }";
 
     @AutoClose
     static DSLContext dsl;
@@ -78,13 +77,17 @@ class VoucherIssueExecutionTest {
         return Sources.issuing(CLAIMS, pool);
     }
 
-    @SuppressWarnings("unchecked")
     private static List<String> vouchers(ExecutionResult result) {
+        return films(result).stream().map(film -> (String) film.get("internalGraphitronVoucher")).toList();
+    }
+
+    /** Each film the languages return, its published id beside its voucher. */
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> films(ExecutionResult result) {
         assertThat(result.getErrors()).isEmpty();
         var languages = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("languages");
         return languages.stream()
             .flatMap(language -> ((List<Map<String, Object>>) language.get("films")).stream())
-            .map(film -> (String) film.get("internalGraphitronVoucher"))
             .toList();
     }
 
@@ -93,7 +96,7 @@ class VoucherIssueExecutionTest {
     }
 
     private static VoucherCodec.Token verify(VoucherCodec.Verifier verifier, String voucher) {
-        return verifier.verify("FilmVoucher", voucher, "films", Set.of("title"), Set.of("filmId"));
+        return verifier.verify("FilmVoucher", voucher, "films", Set.of("title"), Set.of());
     }
 
     /** The last of sakila's seeded film ids, 1 to 5; other execution tests write films of their own above it. */
@@ -104,20 +107,20 @@ class VoucherIssueExecutionTest {
      * the titles read beside it, so its voucher is verified and its vouched-for value left unjudged.
      */
     @Test
-    void everyFilmGetsAVoucherVouchingForItsTitleWithItsIdAsTheLookup() {
+    void everyFilmGetsAVoucherVouchingForItsTitleAndNoLookup() {
         var before = Instant.now().minusSeconds(1);
-        var vouchers = vouchers(run());
+        var films = films(run());
         var titles = dsl.select(FILM.FILM_ID, FILM.TITLE).from(FILM).fetchMap(FILM.FILM_ID, FILM.TITLE);
-        assertThat(vouchers).isNotEmpty();
+        assertThat(films).isNotEmpty();
         var verifier = VoucherCodec.verifier(keys, Instant.now());
-        for (var voucher : vouchers) {
-            var token = verify(verifier, voucher);
+        for (var film : films) {
+            var token = verify(verifier, (String) film.get("internalGraphitronVoucher"));
             assertThat(token.keyId()).isEqualTo("k1");
-            var filmId = token.lookup().get("filmId");
-            assertThat(filmId).as("an ID serializes as a string").isInstanceOf(String.class);
-            if (Integer.valueOf((String) filmId) <= LAST_SEEDED_FILM) {
+            assertThat(token.lookup()).isEmpty();
+            var filmId = (String) film.get("filmId");
+            if (Integer.valueOf(filmId) <= LAST_SEEDED_FILM) {
                 assertThat(token.vouchedFor())
-                    .containsExactly(Map.entry("title", titles.get(Integer.valueOf((String) filmId))));
+                    .containsExactly(Map.entry("title", titles.get(Integer.valueOf(filmId))));
             }
             assertThat(token.expires()).isBetween(before.plus(Duration.ofMinutes(5)).minusSeconds(1),
                 Instant.now().plus(Duration.ofMinutes(5)));
@@ -162,7 +165,7 @@ class VoucherIssueExecutionTest {
                 .map(java.lang.reflect.RecordComponent::getName))
             .doesNotContain("caller");
         assertThatThrownBy(() -> VoucherCodec.verifier(keys, Instant.now())
-                .verify("Film", voucher, "films", Set.of("title"), Set.of("filmId")))
+                .verify("Film", voucher, "films", Set.of("title"), Set.of()))
             .isInstanceOfSatisfying(VoucherRejectedException.class,
                 e -> assertThat(e.reason()).isEqualTo(VoucherRejectedException.Reason.SIGNATURE));
     }
@@ -182,10 +185,19 @@ class VoucherIssueExecutionTest {
     }
 
     /** The vouchers of a page's nodes, read off its edges, in page order. */
-    @SuppressWarnings("unchecked")
     private static List<String> edgeVouchers(Map<String, Object> page) {
+        return edgeNodes(page).stream().map(node -> (String) node.get("internalGraphitronVoucher")).toList();
+    }
+
+    /** The film ids of a page's nodes, read beside their vouchers, in page order. */
+    private static List<String> edgeFilmIds(Map<String, Object> page) {
+        return edgeNodes(page).stream().map(node -> (String) node.get("filmId")).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> edgeNodes(Map<String, Object> page) {
         return ((List<Map<String, Object>>) page.get("edges")).stream()
-            .map(edge -> (String) ((Map<String, Object>) edge.get("node")).get("internalGraphitronVoucher"))
+            .map(edge -> (Map<String, Object>) edge.get("node"))
             .toList();
     }
 
@@ -196,13 +208,13 @@ class VoucherIssueExecutionTest {
 
     private static ExecutionResult page(String arguments) {
         return graphql.execute(Graphitron.newOwnedExecutionInput(session()).query("{ languages { name filmsPage("
-            + arguments + ") { totalCount edges { cursor node { internalGraphitronVoucher } }"
+            + arguments + ") { totalCount edges { cursor node { filmId internalGraphitronVoucher } }"
             + " pageInfo { hasNextPage endCursor } } } }").build());
     }
 
     /**
      * Each node a connection of an issuing type pages gets a voucher that verifies as the list's do,
-     * carrying the film's id as its lookup part and its title as vouched for. English holds the seeded
+     * carrying the film's title as vouched for and no lookup part. English holds the seeded
      * films, the lowest ids, so its first page is films 1 and 2 by the key the connection orders on;
      * films other tests write are English too, so its count is at least the seeded five. Italian and
      * Japanese have no films, and their pages are empty, counting none.
@@ -215,7 +227,8 @@ class VoucherIssueExecutionTest {
         var english = pages.get("English");
         var verifier = VoucherCodec.verifier(keys, Instant.now());
         var tokens = edgeVouchers(english).stream().map(voucher -> verify(verifier, voucher)).toList();
-        assertThat(tokens).extracting(token -> token.lookup().get("filmId")).containsExactly("1", "2");
+        assertThat(edgeFilmIds(english)).containsExactly("1", "2");
+        assertThat(tokens).allSatisfy(token -> assertThat(token.lookup()).isEmpty());
         assertThat(tokens).extracting(VoucherCodec.Token::vouchedFor)
             .containsExactly(Map.<String, Object>of("title", titles.get(1)), Map.<String, Object>of("title", titles.get(2)));
         assertThat((Integer) english.get("totalCount")).isGreaterThanOrEqualTo(LAST_SEEDED_FILM);
@@ -239,7 +252,7 @@ class VoucherIssueExecutionTest {
             .fetchMap(FILM.FILM_ID, FILM.TITLE);
         var verifier = VoucherCodec.verifier(keys, Instant.now());
         var tokens = edgeVouchers(english).stream().map(voucher -> verify(verifier, voucher)).toList();
-        assertThat(tokens).extracting(token -> token.lookup().get("filmId")).containsExactly("3", "4");
+        assertThat(edgeFilmIds(english)).containsExactly("3", "4");
         assertThat(tokens).extracting(VoucherCodec.Token::vouchedFor)
             .containsExactly(Map.<String, Object>of("title", titles.get(3)), Map.<String, Object>of("title", titles.get(4)));
     }
@@ -253,45 +266,30 @@ class VoucherIssueExecutionTest {
     @SuppressWarnings("unchecked")
     void aConnectionAndAListOfAnIssuingTypeShareTheOperationsVouchId() {
         var result = graphql.execute(Graphitron.newOwnedExecutionInput(session()).query(
-            "{ languages { films { internalGraphitronVoucher } filmsPage(first: 3) { nodes { internalGraphitronVoucher } } } }")
+            "{ languages { films { filmId internalGraphitronVoucher } filmsPage(first: 3) { nodes { filmId internalGraphitronVoucher } } } }")
             .build());
         assertThat(result.getErrors()).isEmpty();
         var languages = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("languages");
         var verifier = VoucherCodec.verifier(keys, Instant.now());
-        var fromList = languages.stream()
+        var listedFilms = languages.stream()
             .flatMap(language -> ((List<Map<String, Object>>) language.get("films")).stream())
-            .map(film -> verify(verifier, (String) film.get("internalGraphitronVoucher")))
             .toList();
-        var fromPage = languages.stream()
+        var pagedFilms = languages.stream()
             .flatMap(language -> ((List<Map<String, Object>>) ((Map<String, Object>) language.get("filmsPage"))
                 .get("nodes")).stream())
-            .map(film -> verify(verifier, (String) film.get("internalGraphitronVoucher")))
             .toList();
-        assertThat(fromPage).isNotEmpty();
-        assertThat(java.util.stream.Stream.concat(fromList.stream(), fromPage.stream())
-                .map(VoucherCodec.Token::vouchId).distinct())
+        assertThat(pagedFilms).isNotEmpty();
+        assertThat(java.util.stream.Stream.concat(listedFilms.stream(), pagedFilms.stream())
+                .map(film -> verify(verifier, (String) film.get("internalGraphitronVoucher")).vouchId()).distinct())
             .hasSize(1);
-        var listed = fromList.stream().collect(Collectors.toMap(token -> token.lookup().get("filmId"),
-            VoucherCodec.Token::vouchedFor, (a, b) -> a));
-        for (var token : fromPage) {
-            if (Integer.valueOf((String) token.lookup().get("filmId")) <= LAST_SEEDED_FILM) {
-                assertThat(token.vouchedFor()).isEqualTo(listed.get(token.lookup().get("filmId")));
+        var listed = listedFilms.stream().collect(Collectors.toMap(film -> (String) film.get("filmId"),
+            film -> verify(verifier, (String) film.get("internalGraphitronVoucher")).vouchedFor(), (a, b) -> a));
+        for (var film : pagedFilms) {
+            var filmId = (String) film.get("filmId");
+            if (Integer.valueOf(filmId) <= LAST_SEEDED_FILM) {
+                assertThat(verify(verifier, (String) film.get("internalGraphitronVoucher")).vouchedFor())
+                    .isEqualTo(listed.get(filmId));
             }
         }
-    }
-
-    /**
-     * The absorbed fields stay withheld through the connection as everywhere: a node of the
-     * connection publishes the voucher alone, so selecting the title on it fails validation and
-     * nothing runs.
-     */
-    @Test
-    void anAbsorbedFieldIsWithheldOnTheConnectionsNodes() {
-        var result = graphql.execute(Graphitron.newOwnedExecutionInput(session())
-            .query("{ languages { filmsPage(first: 1) { nodes { title } } } }").build());
-        assertThat(result.getErrors()).isNotEmpty();
-        assertThat(result.getErrors()).allSatisfy(error ->
-            assertThat(error.getErrorType()).isEqualTo(ErrorType.ValidationError));
-        assertThat(result.<Object>getData()).isNull();
     }
 }

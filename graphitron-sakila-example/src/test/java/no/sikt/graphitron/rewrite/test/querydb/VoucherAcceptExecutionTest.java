@@ -165,18 +165,24 @@ class VoucherAcceptExecutionTest {
         return ConnectionKey.forVouchedFor(values);
     }
 
-    /** The vouchers the issuing side signs for one application's results. */
+    /**
+     * A voucher the issuing side signed, with the key it was fetched beside, as the router carries both.
+     * The voucher alone names no row: two results of one owner in one operation carry the same one.
+     */
+    private record Issued(String id, String voucher) {}
+
+    /** The vouchers the issuing side signs for one application's results, each with its result's id. */
     @SuppressWarnings("unchecked")
-    private static List<String> vouchers(int applicationId) {
+    private static List<Issued> vouchers(int applicationId) {
         var result = issuing.execute(no.sikt.graphitron.generated.issuing.Graphitron
             .newOwnedExecutionInput(Sources.issuing(CLAIMS, issuingPool))
-            .query("{ applications { applicationId results { internalGraphitronVoucher } } }").build());
+            .query("{ applications { applicationId results { id internalGraphitronVoucher } } }").build());
         assertThat(result.getErrors()).isEmpty();
         var applications = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("applications");
         return applications.stream()
             .filter(a -> ((Integer) a.get("applicationId")) == applicationId)
             .flatMap(a -> ((List<Map<String, Object>>) a.get("results")).stream())
-            .map(r -> (String) r.get("internalGraphitronVoucher"))
+            .map(r -> new Issued((String) r.get("id"), (String) r.get("internalGraphitronVoucher")))
             .toList();
     }
 
@@ -187,11 +193,16 @@ class VoucherAcceptExecutionTest {
             .sign(typeName, vouchedFor, lookup);
     }
 
-    private static Map<String, Object> voucherRep(String voucher) {
-        return Map.of("__typename", "VgsResultat", "internalGraphitronVoucher", voucher);
+    /** The representation the router sends for an issued voucher: the key it was fetched beside, and it. */
+    private static Map<String, Object> voucherRep(Issued issued) {
+        return voucherRep(issued.id(), issued.voucher());
     }
 
-    private static List<Map<String, Object>> representations(List<String> vouchers) {
+    private static Map<String, Object> voucherRep(String id, String voucher) {
+        return Map.of("__typename", "VgsResultat", "id", id, "internalGraphitronVoucher", voucher);
+    }
+
+    private static List<Map<String, Object>> representations(List<Issued> vouchers) {
         return vouchers.stream().map(VoucherAcceptExecutionTest::voucherRep).toList();
     }
 
@@ -403,21 +414,21 @@ class VoucherAcceptExecutionTest {
     }
 
     @Test
-    void aPlainKeyRepresentationResolvesOnTheRequestsOwnConnectionAndAddsNoAccess() {
+    void aRepresentationWithNoVoucherAnswersANullEntityAndTakesNoConnection() {
         var found = entities(present(ENTITIES, List.of(Map.of("__typename", "VgsResultat", "id", "1"))));
         assertThat(found).containsExactly((Map<String, Object>) null);
-        assertThat(LEASED).singleElement().isEqualTo(ConnectionKey.defaultSource());
+        assertThat(LEASED).isEmpty();
     }
 
     @Test
-    void aPlainKeyRepresentationBesideVouchersReadsOnTheRequestsOwnConnection_gainingNothingFromTheSet() {
+    void aRepresentationWithNoVoucherBesideVouchersAnswersNull_gainingNothingFromTheSet() {
         var representations = new ArrayList<>(representations(vouchers(1)));
         representations.add(Map.of("__typename", "VgsResultat", "id", "1"));
         var found = entities(present(ENTITIES, representations));
         assertThat(found).hasSize(3);
-        assertThat(found.get(2)).as("olivia's result, by its plain key, on the request's own connection").isNull();
+        assertThat(found.get(2)).as("olivia's result, by its key alone").isNull();
         assertThat(found.subList(0, 2)).extracting(e -> e.get("id")).containsExactlyInAnyOrder("1", "2");
-        assertThat(LEASED).containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource());
+        assertThat(LEASED).containsExactly(owners("olivia"));
     }
 
     @Test
@@ -439,7 +450,7 @@ class VoucherAcceptExecutionTest {
             .build();
         var later = Instant.now().plus(Duration.ofMinutes(5));
         var olivia = vouchers(1);
-        var quinn = voucherRep(forge("VgsResultat", SCOPE, later, Map.of("eierId", "quinn"), Map.of("id", "5")));
+        var quinn = voucherRep("5", forge("VgsResultat", SCOPE, later, Map.of("eierId", "quinn"), Map.of()));
         // olivia, peter, quinn, olivia, quinn: the cap of two admits olivia and peter, the first two in order.
         var representations = new ArrayList<Map<String, Object>>();
         representations.add(voucherRep(olivia.get(0)));
@@ -471,11 +482,11 @@ class VoucherAcceptExecutionTest {
     @Test
     void aTamperedVoucherAmongPlainAndValidOnesRejectsTheRequestBeforeAnyConnectionIsTaken() {
         var good = vouchers(1);
-        var tampered = good.get(0).substring(0, good.get(0).length() - 4) + "AAAA";
+        var tampered = good.get(0).voucher().substring(0, good.get(0).voucher().length() - 4) + "AAAA";
         var representations = new ArrayList<Map<String, Object>>();
         representations.add(Map.of("__typename", "VgsResultat", "id", "4"));
         representations.add(voucherRep(good.get(1)));
-        representations.add(voucherRep(tampered));
+        representations.add(voucherRep("1", tampered));
         assertThatThrownBy(() -> present(ENTITIES, representations))
             .isInstanceOfSatisfying(VoucherRejectedException.class,
                 e -> assertThat(e.reason()).isEqualTo(VoucherRejectedException.Reason.SIGNATURE))
@@ -487,7 +498,7 @@ class VoucherAcceptExecutionTest {
     void everyFailedCheckRejectsTheRequestAndTakesNoConnection() {
         var now = Instant.now();
         var owner = Map.of("eierId", "olivia");
-        var lookup = Map.of("id", "1");
+        Map<String, Object> lookup = Map.of();
         var cases = Map.of(
             VoucherRejectedException.Reason.EXPIRED,
             forge("VgsResultat", SCOPE, now.minus(Duration.ofMinutes(5)), owner, lookup),
@@ -498,13 +509,11 @@ class VoucherAcceptExecutionTest {
             VoucherRejectedException.Reason.VOUCHED_FOR,
             forge("VgsResultat", SCOPE, now.plus(Duration.ofMinutes(5)), Map.of("owner", "olivia"), lookup),
             VoucherRejectedException.Reason.KEY,
-            forge("VgsResultat", SCOPE, now.plus(Duration.ofMinutes(5)), owner, Map.of("resultId", "1")),
-            VoucherRejectedException.Reason.VALUE,
-            forge("VgsResultat", SCOPE, now.plus(Duration.ofMinutes(5)), owner, Map.of("id", "not a number")),
+            forge("VgsResultat", SCOPE, now.plus(Duration.ofMinutes(5)), owner, Map.of("id", "1")),
             VoucherRejectedException.Reason.MALFORMED, "not a voucher");
         cases.forEach((reason, voucher) -> {
             LEASED.clear();
-            assertThatThrownBy(() -> present(ENTITIES, List.of(voucherRep(voucher),
+            assertThatThrownBy(() -> present(ENTITIES, List.of(voucherRep("1", voucher),
                     Map.of("__typename", "VgsResultat", "id", "4"))))
                 .as(reason.name())
                 .isInstanceOfSatisfying(VoucherRejectedException.class, e -> assertThat(e.reason()).isEqualTo(reason));

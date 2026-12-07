@@ -1,0 +1,5 @@
+Reported at the marker, the detail naming the field.
+
+A field of the accepting type's `@key` is in the representation the router sends, so its value is never read with the voucher's access, and marking it guards nothing. Guarding the row is the type marker's.
+
+*Next step.* Mark the type `@requiresVoucher` to guard its row, or mark another field. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].

@@ -2623,30 +2623,47 @@ COMMENT ON COLUMN graphitron_ast_outbox_entry.event_ref IS 'the event argument e
 COMMENT ON COLUMN graphitron_ast_outbox_entry.argmapping IS 'the argMapping argument, kept as the one string the author typed; what its entries name is a question for the derivation over the argument-mapping pairs';
 COMMENT ON COLUMN graphitron_ast_outbox_entry.outcome_ref IS 'the on argument exactly as written, SUCCESS or ERROR, or NULL where the author left it out; what an omitted outcome defaults to is the message rule''s resolution, not a value to keep here';
 
+CREATE TABLE graphitron_ast_voucher_entry (
+  graph_name    VARCHAR NOT NULL,
+  source_name   VARCHAR NOT NULL,
+  source_line   INT     NOT NULL,
+  source_column INT     NOT NULL,
+  scope         VARCHAR,
+  vouches_for   VARCHAR,
+  PRIMARY KEY (graph_name, source_name, source_line, source_column),
+  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
+  FOREIGN KEY (graph_name, source_name, source_line, source_column)
+    REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_ast_voucher_entry IS 'What a voucher marker application says, @issue or @accept: the scope of the vouchers it issues or accepts and the vouched-for fields they carry, as written. For example voucher: String! @issue(scope: "results", ttl: "PT5M", vouchesFor: "ownerId") gives one row, and @accept(scope: "results", vouchesFor: "ownerId") another.';
+COMMENT ON COLUMN graphitron_ast_voucher_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph';
+COMMENT ON COLUMN graphitron_ast_voucher_entry.source_name IS 'the file the application was written in';
+COMMENT ON COLUMN graphitron_ast_voucher_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
+COMMENT ON COLUMN graphitron_ast_voucher_entry.source_column IS 'source column of the same; the four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry, whose name says whether it is an @issue or an @accept';
+COMMENT ON COLUMN graphitron_ast_voucher_entry.scope IS 'the scope argument as written, or NULL where it is missing';
+COMMENT ON COLUMN graphitron_ast_voucher_entry.vouches_for IS 'the vouchesFor argument, the field set as written, or NULL where it is missing; which fields it names is decided by the voucher stage';
+
 CREATE TABLE graphitron_ast_issue_entry (
   graph_name    VARCHAR NOT NULL,
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
   source_column INT     NOT NULL,
-  scope         VARCHAR,
   ttl           VARCHAR,
-  vouches_for   VARCHAR,
   PRIMARY KEY (graph_name, source_name, source_line, source_column),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
-    REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
+    REFERENCES graphitron_ast_voucher_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_ast_issue_entry IS 'What an @issue application says: the scope, the lifetime and the vouched-for fields of the vouchers it issues, as written. For example voucher: String! @issue(scope: "results", ttl: "PT5M", vouchesFor: "ownerId") gives one row.';
+COMMENT ON TABLE graphitron_ast_issue_entry IS 'What an @issue application says beyond what every voucher marker does: the lifetime of the vouchers it issues, as written. For example voucher: String! @issue(scope: "results", ttl: "PT5M", vouchesFor: "ownerId") gives one row reading PT5M.';
 COMMENT ON COLUMN graphitron_ast_issue_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN graphitron_ast_issue_entry.source_name IS 'the file the application was written in';
 COMMENT ON COLUMN graphitron_ast_issue_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphitron_ast_issue_entry.source_column IS 'source column of the same; the four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry';
-COMMENT ON COLUMN graphitron_ast_issue_entry.scope IS 'the scope argument as written, or NULL where it is missing';
+COMMENT ON COLUMN graphitron_ast_issue_entry.source_column IS 'source column of the same; the four key columns are the marker entry''s key, so a row here is an @issue and every @issue has one';
 COMMENT ON COLUMN graphitron_ast_issue_entry.ttl IS 'the ttl argument as written, an ISO-8601 duration, or NULL where it is missing; parsing it is the voucher stage''s';
-COMMENT ON COLUMN graphitron_ast_issue_entry.vouches_for IS 'the vouchesFor argument, the field set as written, or NULL where it is missing; which fields it names is decided by the voucher stage';
 
-CREATE TABLE graphitron_ast_issue_vouched_for_entry (
+CREATE TABLE graphitron_ast_vouched_for_entry (
   graph_name    VARCHAR NOT NULL,
   source_name   VARCHAR NOT NULL,
   source_line   INT     NOT NULL,
@@ -2657,89 +2674,18 @@ CREATE TABLE graphitron_ast_issue_vouched_for_entry (
   PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
-    REFERENCES graphitron_ast_issue_entry (graph_name, source_name, source_line, source_column)
+    REFERENCES graphitron_ast_voucher_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
   CHECK (position >= 0)
 );
-COMMENT ON TABLE graphitron_ast_issue_vouched_for_entry IS 'One selection an @issue''s vouchesFor field set parsed into, at its index in that parse. For example vouchesFor: "eierId" gives one row, eierId at position 0, not nested.';
-COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.source_name IS 'the @issue''s file';
-COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.source_line IS 'the @issue''s line';
-COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.source_column IS 'the @issue''s column';
-COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.position IS 'the selection''s place in the field set as written, numbered from zero';
-COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.field_name IS 'the selection''s first segment, the field it names on the issuing type';
-COMMENT ON COLUMN graphitron_ast_issue_vouched_for_entry.nested IS 'whether the selection goes on into a nested selection, which a vouched-for field cannot';
-
-CREATE TABLE graphitron_ast_accept_entry (
-  graph_name    VARCHAR NOT NULL,
-  source_name   VARCHAR NOT NULL,
-  source_line   INT     NOT NULL,
-  source_column INT     NOT NULL,
-  scope         VARCHAR,
-  key_fields    VARCHAR,
-  vouches_for   VARCHAR,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
-  FOREIGN KEY (graph_name, source_name, source_line, source_column)
-    REFERENCES graphql_ast_directive_application_entry (graph_name, source_name, source_line, source_column)
-    ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_ast_accept_entry IS 'What an @accept application says: the scope of the vouchers it accepts, the authored key they decode to and the vouched-for fields they carry, as written. For example voucher: String! @accept(scope: "results", vouchesFor: "ownerId") gives one row with no key.';
-COMMENT ON COLUMN graphitron_ast_accept_entry.graph_name IS 'the owning graph''s partition, anchored by store_graph';
-COMMENT ON COLUMN graphitron_ast_accept_entry.source_name IS 'the file the application was written in';
-COMMENT ON COLUMN graphitron_ast_accept_entry.source_line IS 'source line of the at sign, 1-based per the graphql-java convention';
-COMMENT ON COLUMN graphitron_ast_accept_entry.source_column IS 'source column of the same; the four key columns are the applied directive''s own key, so this row is the decode of exactly one row of graphql_ast_directive_application_entry';
-COMMENT ON COLUMN graphitron_ast_accept_entry.scope IS 'the scope argument as written, or NULL where it is missing';
-COMMENT ON COLUMN graphitron_ast_accept_entry.key_fields IS 'the key argument, the field set of the authored @key the vouchers decode to, as written, or NULL where the author left it out; which key it names is decided by the entity key stage';
-COMMENT ON COLUMN graphitron_ast_accept_entry.vouches_for IS 'the vouchesFor argument, the field set as written, or NULL where it is missing; which fields it names is decided by the voucher stage';
-
-CREATE TABLE graphitron_ast_accept_vouched_for_entry (
-  graph_name    VARCHAR NOT NULL,
-  source_name   VARCHAR NOT NULL,
-  source_line   INT     NOT NULL,
-  source_column INT     NOT NULL,
-  position      INT     NOT NULL,
-  field_name    VARCHAR NOT NULL,
-  nested        BOOLEAN NOT NULL,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
-  FOREIGN KEY (graph_name, source_name, source_line, source_column)
-    REFERENCES graphitron_ast_accept_entry (graph_name, source_name, source_line, source_column)
-    ON DELETE CASCADE,
-  CHECK (position >= 0)
-);
-COMMENT ON TABLE graphitron_ast_accept_vouched_for_entry IS 'One selection an @accept''s vouchesFor field set parsed into, at its index in that parse. For example vouchesFor: "eierId" gives one row, eierId at position 0, not nested.';
-COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.source_name IS 'the @accept''s file';
-COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.source_line IS 'the @accept''s line';
-COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.source_column IS 'the @accept''s column';
-COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.position IS 'the selection''s place in the field set as written, numbered from zero';
-COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.field_name IS 'the selection''s first segment, the field it names on the accepting type';
-COMMENT ON COLUMN graphitron_ast_accept_vouched_for_entry.nested IS 'whether the selection goes on into a nested selection, which a vouched-for field cannot';
-
-CREATE TABLE graphitron_ast_accept_key_entry (
-  graph_name    VARCHAR NOT NULL,
-  source_name   VARCHAR NOT NULL,
-  source_line   INT     NOT NULL,
-  source_column INT     NOT NULL,
-  position      INT     NOT NULL,
-  field_name    VARCHAR NOT NULL,
-  nested        BOOLEAN NOT NULL,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
-  FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name),
-  FOREIGN KEY (graph_name, source_name, source_line, source_column)
-    REFERENCES graphitron_ast_accept_entry (graph_name, source_name, source_line, source_column)
-    ON DELETE CASCADE,
-  CHECK (position >= 0)
-);
-COMMENT ON TABLE graphitron_ast_accept_key_entry IS 'One selection an @accept''s key field set parsed into, at its index in that parse. For example key: "id" gives one row, id at position 0, not nested; an @accept with no key gives none.';
-COMMENT ON COLUMN graphitron_ast_accept_key_entry.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_ast_accept_key_entry.source_name IS 'the @accept''s file';
-COMMENT ON COLUMN graphitron_ast_accept_key_entry.source_line IS 'the @accept''s line';
-COMMENT ON COLUMN graphitron_ast_accept_key_entry.source_column IS 'the @accept''s column';
-COMMENT ON COLUMN graphitron_ast_accept_key_entry.position IS 'the selection''s place in the field set as written, numbered from zero';
-COMMENT ON COLUMN graphitron_ast_accept_key_entry.field_name IS 'the selection''s first segment, the field it names on the accepting type';
-COMMENT ON COLUMN graphitron_ast_accept_key_entry.nested IS 'whether the selection goes on into a nested selection, which the voucher''s lookup part, top-level scalars, cannot fill';
+COMMENT ON TABLE graphitron_ast_vouched_for_entry IS 'One selection a voucher marker''s vouchesFor field set parsed into, at its index in that parse, for an @issue and an @accept alike. For example vouchesFor: "eierId" gives one row, eierId at position 0, not nested.';
+COMMENT ON COLUMN graphitron_ast_vouched_for_entry.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_ast_vouched_for_entry.source_name IS 'the marker''s file';
+COMMENT ON COLUMN graphitron_ast_vouched_for_entry.source_line IS 'the marker''s line';
+COMMENT ON COLUMN graphitron_ast_vouched_for_entry.source_column IS 'the marker''s column';
+COMMENT ON COLUMN graphitron_ast_vouched_for_entry.position IS 'the selection''s place in the field set as written, numbered from zero';
+COMMENT ON COLUMN graphitron_ast_vouched_for_entry.field_name IS 'the selection''s first segment, the field it names on the marked type';
+COMMENT ON COLUMN graphitron_ast_vouched_for_entry.nested IS 'whether the selection goes on into a nested selection, which a vouched-for field cannot';
 
 -- The input-value site's decode. One writer over the three parents the parser treats alike, a
 -- field's argument, an input object's field and a directive definition's own argument, every
@@ -3593,32 +3539,6 @@ CREATE INDEX graphitron_connection_carrier_connection_ix
   ON graphitron_connection_carrier (graph_name, connection_name);
 COMMENT ON INDEX graphitron_connection_carrier_connection_ix IS 'A connection type is asked whether some carrier mints it, which CONNECTION_FACETS_FIELD_DECLARED asks of every declared facets field, and the primary key, the carrier''s type and field names, does not serve.';
 
--- An @issue absorbs every field written on its type into the voucher: a member is withheld from the
--- emitted population, so the authored sets below anti-join it, and the transcription keeps it as
--- written. Decided from structure alone, before the population is built and independently of every
--- refusal, so a member whose column fails to resolve, or an @issue refused for any reason, still
--- absorbs: A never publishes what the voucher seals. The voucher field Graphitron mints is no
--- declaration and so no member. The one structural exception is a field declared at the minted name,
--- which is refused and stays the author's: absorbing it would leave its type with no field to
--- assemble, so the refused schema could not be captured to report the refusal.
-CREATE TABLE graphitron_voucher_member (
-  graph_name    VARCHAR NOT NULL,
-  type_name     VARCHAR NOT NULL,
-  field_name    VARCHAR NOT NULL,
-  coordinate    VARCHAR GENERATED ALWAYS AS (type_name || '.' || field_name) NOT NULL,
-  PRIMARY KEY (graph_name, type_name, field_name),
-  UNIQUE (graph_name, coordinate),
-  FOREIGN KEY (graph_name, type_name, field_name)
-    REFERENCES graphql_field_element (graph_name, type_name, field_name) ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, coordinate)
-    REFERENCES graphql_element (graph_name, coordinate) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_voucher_member IS 'One field declaration an @issue absorbs into its voucher, withheld from the emitted population. For example a VgsResultat marked @issue absorbs its id and eierId, two rows; the voucher field Graphitron mints on it is no declaration and no member.';
-COMMENT ON COLUMN graphitron_voucher_member.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_voucher_member.type_name IS 'the issuing type';
-COMMENT ON COLUMN graphitron_voucher_member.field_name IS 'the absorbed field, as the transcription declares it';
-COMMENT ON COLUMN graphitron_voucher_member.coordinate IS 'the absorbed field''s coordinate, the key spelled out and generated from it, so nothing writes it; the authored element set anti-joins on it';
-
 -- The voucher field Graphitron mints on a type marked @issue or @accept. An authored field of the name
 -- is refused at the marker rather than taken for the voucher, and keeps the coordinate, so the mint is
 -- withheld there; a type carrying both markers is refused at each, and given the issuing field.
@@ -3647,7 +3567,7 @@ COMMENT ON COLUMN graphitron_voucher_field.graph_name IS 'the owning graph''s pa
 COMMENT ON COLUMN graphitron_voucher_field.type_name IS 'the marked type, which carries one voucher field';
 COMMENT ON COLUMN graphitron_voucher_field.field_name IS 'the minted field''s name, the one name both subgraphs mint so they cannot disagree on it';
 COMMENT ON COLUMN graphitron_voucher_field.coordinate IS 'Type.internalGraphitronVoucher, generated from the two columns above, so nothing writes it; the minted field set and the binding claim join on it';
-COMMENT ON COLUMN graphitron_voucher_field.role IS 'ISSUE for a type marked @issue, ACCEPT for one marked @accept, on graphitron_minted_key.role''s terms';
+COMMENT ON COLUMN graphitron_voucher_field.role IS 'ISSUE for a type marked @issue, ACCEPT for one marked @accept: the side of the handover the field serves, which decides what is minted on it';
 COMMENT ON COLUMN graphitron_voucher_field.ordinal IS 'where the field sits among its type''s, after every field the author declared';
 COMMENT ON COLUMN graphitron_voucher_field.source_name IS 'the marker''s file, the first of the three columns naming its at sign, which is where the field''s binding claim is said to be written';
 COMMENT ON COLUMN graphitron_voucher_field.source_line IS 'the marker''s line';
@@ -3829,11 +3749,7 @@ SELECT f.graph_name, f.type_name, f.field_name, f.type_name || '.' || f.field_na
   LEFT JOIN store_graph_source_input s ON s.graph_name = f.graph_name AND s.source_name = f.source_name
  WHERE NOT EXISTS (SELECT 1 FROM graphitron_connection_carrier c
                     WHERE c.graph_name = f.graph_name AND c.type_name = f.type_name
-                      AND c.field_name = f.field_name)
-   -- A field an @issue absorbs is sealed into the voucher, not emitted.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_voucher_member m
-                    WHERE m.graph_name = f.graph_name AND m.type_name = f.type_name
-                      AND m.field_name = f.field_name);
+                      AND c.field_name = f.field_name);
 COMMENT ON VIEW graphitron_field_authored IS 'One of the two sets graphitron_field is the union of: a field an author declared that no expansion rewrote, carried across whole. For example the title in type Film { title: String }, where films: [Film!]! @asConnection is not here, the expansion having restated it.';
 -- COMMENT ON COLUMN graphitron_field_authored.graph_name IS 'the owning graph''s partition, carried from the transcription';
 -- COMMENT ON COLUMN graphitron_field_authored.type_name IS 'the type the field is declared on';
@@ -4030,11 +3946,7 @@ SELECT a.graph_name, a.type_name, a.field_name, a.argument_name,
        a.type_sdl, a.named_type, a.non_null, a.list_depth, a.item_non_null, a.default_value_sdl,
        a.description, s.description_note
   FROM graphql_argument a
-  LEFT JOIN store_graph_source_input s ON s.graph_name = a.graph_name AND s.source_name = a.source_name
- -- An argument of a field an @issue absorbs goes with its field.
- WHERE NOT EXISTS (SELECT 1 FROM graphitron_voucher_member m
-                    WHERE m.graph_name = a.graph_name AND m.type_name = a.type_name
-                      AND m.field_name = a.field_name);
+  LEFT JOIN store_graph_source_input s ON s.graph_name = a.graph_name AND s.source_name = a.source_name;
 COMMENT ON VIEW graphitron_argument_authored IS 'One of the two sets graphitron_argument is the union of: an argument an author declared, carried across whole. For example the lang in title(lang: Lang = NB): String, default included.';
 -- COMMENT ON COLUMN graphitron_argument_authored.note IS 'the note its file''s entry configures, which the anchor appends to the description, minting the one the generator emits; NULL where none is configured';
 -- COMMENT ON COLUMN graphitron_argument_authored.graph_name IS 'the owning graph''s partition, carried from the transcription';
@@ -6795,15 +6707,29 @@ CREATE TABLE graphitron_minted_key (
   UNIQUE (graph_name, type_name, ordinal),
   FOREIGN KEY (graph_name, type_name) REFERENCES graphitron_tabletype (graph_name, type_name)
     ON DELETE CASCADE,
-  CHECK (role IN ('NODE', 'ISSUE', 'ACCEPT'))
+  CHECK (role = 'NODE')
 );
 COMMENT ON TABLE graphitron_minted_key IS 'One federation key a graph mints on one of its table-bound types, with the rule that minted it. For example a node type of a federation-linked graph whose author wrote no id key carries one NODE row, fields id and resolvable.';
 COMMENT ON COLUMN graphitron_minted_key.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_minted_key.type_name IS 'the type the key is minted on. Into graphitron_tabletype because every rule minting a key mints it on a table-bound type, and cascading because a type that stops resolving to a table stops carrying one';
-COMMENT ON COLUMN graphitron_minted_key.role IS 'the rule that minted the key: NODE, federation''s entity rule, a resolvable node of a federated graph keyed by its id where no authored key spells id; ISSUE, the voucher key, the voucher field an @issue mints keying its type, not resolvable here; ACCEPT, the voucher key, the voucher field an @accept mints keying its type beside the authored key, resolvable here';
-COMMENT ON COLUMN graphitron_minted_key.fields IS 'the key''s field set as federation spells it inside @key(fields:), unquoted: id for a NODE key; internalGraphitronVoucher, the minted voucher field, for an ISSUE or ACCEPT key';
-COMMENT ON COLUMN graphitron_minted_key.resolvable IS 'what the key''s resolvable: argument says, whether this subgraph resolves the entity by it: true for a NODE key, a stub never being minted one, and for an ACCEPT key; false for an ISSUE key';
+COMMENT ON COLUMN graphitron_minted_key.role IS 'the rule that minted the key: NODE, federation''s entity rule, a resolvable node of a federated graph keyed by its id where no authored key spells id, the one rule that mints a key';
+COMMENT ON COLUMN graphitron_minted_key.fields IS 'the key''s field set as federation spells it inside @key(fields:), unquoted: id for a NODE key';
+COMMENT ON COLUMN graphitron_minted_key.resolvable IS 'what the key''s resolvable: argument says, whether this subgraph resolves the entity by it: true for a NODE key, a stub never being minted one';
 COMMENT ON COLUMN graphitron_minted_key.ordinal IS 'the key''s place among the type''s @key applications: after every key its author wrote, then in the order of the roles that minted keys on it. Stated here rather than counted by each set that renders the application, so the application and its arguments cannot disagree about which @key they are';
+
+-- Where the author wrote @requiresVoucher: a type whose row is read only with the voucher its @accept
+-- receives, or a field of it read only with that voucher. Definition-keyed: the element says whether a
+-- row marks a type or a field, and the field's type is the accepting type, so the guard repeats nothing.
+CREATE TABLE graphitron_voucher_guard (
+  graph_name VARCHAR NOT NULL,
+  coordinate VARCHAR NOT NULL,
+  PRIMARY KEY (graph_name, coordinate),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_element (graph_name, coordinate) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_voucher_guard IS 'A type or field the author marked as read only with a voucher''s access: one row per @requiresVoucher application. For example type Sak @accept(...) @requiresVoucher gives the row Sak, and hendelser: [Hendelse!] @requiresVoucher on Sak the row Sak.hendelser.';
+COMMENT ON COLUMN graphitron_voucher_guard.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_voucher_guard.coordinate IS 'the marked type''s name or the marked field''s Type.field; graphitron_element.element_kind says which, so the guard repeats no kind';
 
 CREATE VIEW graphitron_directive_application_minted
   (graph_name, coordinate, directive_name, ordinal, origin,
@@ -6831,15 +6757,47 @@ SELECT t.graph_name, t.type_name, 'nodeType',
    AND EXISTS (SELECT 1 FROM graphitron_ast_compose_directive_entry c
                 WHERE c.graph_name = t.graph_name AND c.directive_name = '@nodeType')
 UNION ALL
--- The voucher field of an ISSUE or ACCEPT key is kept from the client schema.
-SELECT k.graph_name, k.type_name || '.' || k.fields, 'inaccessible',
+-- The voucher field is kept from the client schema, after every authored @inaccessible on it.
+SELECT v.graph_name, v.coordinate, 'inaccessible',
        CAST((SELECT COUNT(*) FROM graphql_directive_application d
-              WHERE d.graph_name = k.graph_name AND d.coordinate = k.type_name || '.' || k.fields
+              WHERE d.graph_name = v.graph_name AND d.coordinate = v.coordinate
                 AND d.directive_name = 'inaccessible') AS INT),
        'MINTED', CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
-  FROM graphitron_minted_key k
-  JOIN graphitron_element e ON e.graph_name = k.graph_name AND e.coordinate = k.type_name || '.' || k.fields
- WHERE k.role IN ('ISSUE', 'ACCEPT');
+  FROM graphitron_voucher_field v
+  JOIN graphitron_element e ON e.graph_name = v.graph_name AND e.coordinate = v.coordinate
+UNION ALL
+-- On an accepting type, the transport: @external on its voucher field, which another subgraph resolves,
+-- and @requires(fields: "internalGraphitronVoucher") on each field the router hands the voucher to,
+-- every field outside the authored keys under a type marker and each marked field under field
+-- markers. Each after every authored application of the same directive on the field.
+SELECT f.graph_name, f.coordinate, CASE WHEN f.field_name = v.field_name THEN 'external' ELSE 'requires' END,
+       CAST((SELECT COUNT(*) FROM graphql_directive_application d
+              WHERE d.graph_name = f.graph_name AND d.coordinate = f.coordinate
+                AND d.directive_name = CASE WHEN f.field_name = v.field_name THEN 'external' ELSE 'requires' END) AS INT),
+       'MINTED', CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
+  FROM graphitron_voucher_field v
+  JOIN graphitron_field f ON f.graph_name = v.graph_name AND f.type_name = v.type_name
+  JOIN graphitron_element e ON e.graph_name = f.graph_name AND e.coordinate = f.coordinate
+ WHERE v.role = 'ACCEPT'
+   -- Only where a marker guards the type or a field of it: an unguarded @external is refused.
+   AND (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
+                 WHERE g.graph_name = v.graph_name AND g.coordinate = v.type_name)
+        OR EXISTS (SELECT 1 FROM graphitron_field gf
+                     JOIN graphitron_voucher_guard g ON g.graph_name = gf.graph_name AND g.coordinate = gf.coordinate
+                    WHERE gf.graph_name = v.graph_name AND gf.type_name = v.type_name))
+   AND (f.field_name = v.field_name
+        OR EXISTS (SELECT 1 FROM graphitron_voucher_guard g
+                    WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate)
+        OR (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
+                     WHERE g.graph_name = v.graph_name AND g.coordinate = v.type_name)
+            -- A field of an authored key is in every representation, never fetched through @requires.
+            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application k
+                              JOIN graphitron_ast_federation_key_segment_entry s
+                                ON s.graph_name = k.graph_name AND s.source_name = k.source_name
+                               AND s.source_line = k.source_line AND s.source_column = k.source_column
+                               AND s.segment_position = 0
+                             WHERE k.graph_name = f.graph_name AND k.coordinate = f.type_name
+                               AND k.directive_name = 'key' AND s.segment_name = f.field_name)));
 COMMENT ON VIEW graphitron_directive_application_minted IS 'One of the three sets graphitron_directive_application is the union of: an application macro expansion adds. For example @key(fields: "id") on a node type in a federation-linked graph whose author declared no id key, or the @tag a minted Connection inherits from its carrier.';
 -- COMMENT ON COLUMN graphitron_directive_application_minted.graph_name IS 'the owning graph''s partition';
 -- COMMENT ON COLUMN graphitron_directive_application_minted.coordinate IS 'the coordinate the macro applies the directive to';
@@ -6903,7 +6861,30 @@ SELECT t.graph_name, t.type_name, 'nodeType',
   JOIN graphitron_element e ON e.graph_name = t.graph_name AND e.coordinate = t.type_name
  WHERE t.resolvable
    AND EXISTS (SELECT 1 FROM graphitron_ast_compose_directive_entry c
-                WHERE c.graph_name = t.graph_name AND c.directive_name = '@nodeType');
+                WHERE c.graph_name = t.graph_name AND c.directive_name = '@nodeType')
+UNION ALL
+-- The voucher's @requires names the voucher field, which the router fetches from the issuing subgraph,
+-- on the fields graphitron_directive_application_minted's transport arm states, at the same ordinal.
+SELECT f.graph_name, f.coordinate, 'requires',
+       CAST((SELECT COUNT(*) FROM graphql_directive_application d
+              WHERE d.graph_name = f.graph_name AND d.coordinate = f.coordinate
+                AND d.directive_name = 'requires') AS INT),
+       'fields', '"internalGraphitronVoucher"'
+  FROM graphitron_voucher_field v
+  JOIN graphitron_field f ON f.graph_name = v.graph_name AND f.type_name = v.type_name
+  JOIN graphitron_element e ON e.graph_name = f.graph_name AND e.coordinate = f.coordinate
+ WHERE v.role = 'ACCEPT' AND f.field_name <> v.field_name
+   AND (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
+                 WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate)
+        OR (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
+                     WHERE g.graph_name = v.graph_name AND g.coordinate = v.type_name)
+            AND NOT EXISTS (SELECT 1 FROM graphql_directive_application k
+                              JOIN graphitron_ast_federation_key_segment_entry s
+                                ON s.graph_name = k.graph_name AND s.source_name = k.source_name
+                               AND s.source_line = k.source_line AND s.source_column = k.source_column
+                               AND s.segment_position = 0
+                             WHERE k.graph_name = f.graph_name AND k.coordinate = f.type_name
+                               AND k.directive_name = 'key' AND s.segment_name = f.field_name)));
 COMMENT ON VIEW graphitron_directive_application_arg_minted IS 'One of the three sets graphitron_directive_application_arg is the union of: an argument macro expansion passes to an application it adds. For example the fields: "id" and resolvable: true of a synthesised @key are two rows here.';
 -- COMMENT ON COLUMN graphitron_directive_application_arg_minted.graph_name IS 'the owning graph''s partition';
 -- COMMENT ON COLUMN graphitron_directive_application_arg_minted.coordinate IS 'the owning application''s coordinate';
@@ -11756,12 +11737,11 @@ CREATE TABLE graphitron_key_field_binding (
     ON DELETE CASCADE,
   CHECK (directive_name = 'key'),
   CHECK (position >= 0),
-  CHECK (kind IN ('COLUMN', 'NODE_ID', 'VOUCHER')),
-  -- The node id and the voucher bind only as a key's sole field; the rule writes the "sole" half,
-  -- which spans rows.
-  CHECK (kind NOT IN ('NODE_ID', 'VOUCHER') OR position = 0)
+  CHECK (kind IN ('COLUMN', 'NODE_ID')),
+  -- The node id binds only as a key's sole field; the rule writes the "sole" half, which spans rows.
+  CHECK (kind <> 'NODE_ID' OR position = 0)
 );
-COMMENT ON TABLE graphitron_key_field_binding IS 'One field a federation key selects on a table-bound object type, authored or synthesised, and how it binds at that type''s own table. For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row, or a COLUMN row where its id carries @field, and the @key(fields: "internalGraphitronVoucher") an @accept mints one VOUCHER row.';
+COMMENT ON TABLE graphitron_key_field_binding IS 'One field a federation key selects on a table-bound object type, authored or synthesised, and how it binds at that type''s own table. For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row, or a COLUMN row where its id carries @field.';
 COMMENT ON COLUMN graphitron_key_field_binding.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_key_field_binding.type_name IS 'the entity type the key is applied to, the coordinate of its directive application';
 COMMENT ON COLUMN graphitron_key_field_binding.directive_name IS 'always key; carried so the row references its directive application whole';
@@ -11770,7 +11750,7 @@ COMMENT ON COLUMN graphitron_key_field_binding.position IS 'the field''s place i
 COMMENT ON COLUMN graphitron_key_field_binding.field_name IS 'the field the key selects, a top-level field of the type';
 COMMENT ON COLUMN graphitron_key_field_binding.coordinate IS 'the field''s coordinate, type and field joined by a dot, as its occurrence binding spells it. Generated from type_name and field_name, so nothing writes it';
 COMMENT ON COLUMN graphitron_key_field_binding.bound IS 'the type''s own table, schema-qualified, as the binding spells it. Generated from table_schema and table_name, so nothing writes it';
-COMMENT ON COLUMN graphitron_key_field_binding.kind IS 'how the field binds there: COLUMN, a column of the table whose value the representation carries; NODE_ID, the node''s own id, the key''s only field, decoded into the node''s key columns; VOUCHER, an @accept''s voucher field, the minted key''s only field, verified and decoded into the columns of the authored key graphitron_accept_key names';
+COMMENT ON COLUMN graphitron_key_field_binding.kind IS 'how the field binds there: COLUMN, a column of the table whose value the representation carries; NODE_ID, the node''s own id, the key''s only field, decoded into the node''s key columns';
 COMMENT ON COLUMN graphitron_key_field_binding.table_source_name IS 'the catalog source of the type''s table';
 COMMENT ON COLUMN graphitron_key_field_binding.table_schema IS 'the schema of the type''s table';
 COMMENT ON COLUMN graphitron_key_field_binding.table_name IS 'the type''s table';
@@ -11803,73 +11783,12 @@ COMMENT ON COLUMN graphitron_entity_key.ordinal IS 'the key''s place among the t
 COMMENT ON COLUMN graphitron_entity_key.resolvable IS 'whether this subgraph resolves the entity by the key: an authored key''s resolvable: as written, true where the author left it out; a minted key''s as graphitron_minted_key states it';
 COMMENT ON COLUMN graphitron_entity_key.binds_in_full IS 'whether every field the key selects binds at the type''s own table, which graphitron_key_field_binding states: a binding at every position the key selects, an authored key selecting at least one and a minted key one, at 0. A resolvable key that does not is refused; a key that does not is no alternative of the entity dispatch';
 
--- The authored key each @accept's vouchers decode to: the one its key: names, field set for field set,
--- or, where the author left key: out, the type's one authored resolvable key. An @accept no key
--- answers draws no row, which is the entity key stage's refusal. The candidate keys come from
--- graphitron_entity_key, which the stage writes first: resolvable here and binding in full, so their
--- fields are read as they bind, graphitron_key_field_binding.
-CREATE TABLE graphitron_accept_key (
-  graph_name     VARCHAR NOT NULL,
-  source_name    VARCHAR NOT NULL,
-  source_line    INT     NOT NULL,
-  source_column  INT     NOT NULL,
-  type_name      VARCHAR NOT NULL,
-  directive_name VARCHAR NOT NULL,
-  ordinal        INT     NOT NULL,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column),
-  FOREIGN KEY (graph_name, source_name, source_line, source_column)
-    REFERENCES graphitron_ast_accept_entry (graph_name, source_name, source_line, source_column)
-    ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, type_name, directive_name, ordinal)
-    REFERENCES graphitron_directive_application (graph_name, coordinate, directive_name, ordinal)
-    ON DELETE CASCADE,
-  CHECK (directive_name = 'key')
-);
-COMMENT ON TABLE graphitron_accept_key IS 'The authored federation key one @accept''s vouchers decode to. For example voucher: String! @accept(scope: "results", vouchesFor: "ownerId") on a VgsResultat whose one authored key is @key(fields: "id") gives one row naming that key.';
-COMMENT ON COLUMN graphitron_accept_key.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_accept_key.source_name IS 'the @accept''s file';
-COMMENT ON COLUMN graphitron_accept_key.source_line IS 'the @accept''s line';
-COMMENT ON COLUMN graphitron_accept_key.source_column IS 'the @accept''s column; with the three before it, the application''s own key';
-COMMENT ON COLUMN graphitron_accept_key.type_name IS 'the accepting type, the coordinate of the key''s application';
-COMMENT ON COLUMN graphitron_accept_key.directive_name IS 'always key; carried so the row references the key''s application whole';
-COMMENT ON COLUMN graphitron_accept_key.ordinal IS 'the key''s place among the type''s @key applications, the authored application''s own ordinal';
-
--- A voucher member's column and scalar, resolved: what the issue emitter selects and how it
--- serializes the value. The column is the member's first @field(name:), else its name, matched on the
--- issuing type's table through the column-name relation. A member that is a list or an object, or
--- whose column does not resolve, draws no row and is refused by the voucher stage; it stays a member
--- all the same, so it is never published.
-CREATE TABLE graphitron_voucher_component (
-  graph_name        VARCHAR NOT NULL,
-  type_name         VARCHAR NOT NULL,
-  field_name        VARCHAR NOT NULL,
-  table_source_name VARCHAR NOT NULL,
-  table_schema      VARCHAR NOT NULL,
-  table_name        VARCHAR NOT NULL,
-  column_name       VARCHAR NOT NULL,
-  scalar_name       VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, type_name, field_name),
-  FOREIGN KEY (graph_name, type_name, field_name)
-    REFERENCES graphitron_voucher_member (graph_name, type_name, field_name) ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, type_name, table_source_name, table_schema, table_name)
-    REFERENCES graphitron_tabletype (graph_name, type_name, table_source_name, table_schema, table_name)
-    ON DELETE CASCADE,
-  FOREIGN KEY (table_source_name, table_schema, table_name, column_name)
-    REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_voucher_component IS 'One voucher member whose column and scalar resolved, the value the voucher carries for it. For example VgsResultat.id over @field(name: "vgs_resultat_id") reads vgs_resultat_id on the issuing table and serializes as an ID.';
-COMMENT ON COLUMN graphitron_voucher_component.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_voucher_component.type_name IS 'the issuing type';
-COMMENT ON COLUMN graphitron_voucher_component.field_name IS 'the member, the name the voucher carries its value under';
-COMMENT ON COLUMN graphitron_voucher_component.table_source_name IS 'the catalog source of the issuing type''s table';
-COMMENT ON COLUMN graphitron_voucher_component.table_schema IS 'the schema of that table';
-COMMENT ON COLUMN graphitron_voucher_component.table_name IS 'that table';
-COMMENT ON COLUMN graphitron_voucher_component.column_name IS 'the column the value is read from';
-COMMENT ON COLUMN graphitron_voucher_component.scalar_name IS 'the member''s scalar, the type that serializes the value into the voucher';
-
--- Which voucher member each vouched-for field of an @issue names: the vouched-for fields are decided into rows, so the codec,
--- the connection key's typing and the refusals read members rather than the string. A claim naming a
--- field that is no member, or a nested selection, draws no row and is refused by the voucher stage.
+-- Which field of the marked type each vouched-for field of an @issue or an @accept names: the
+-- vouched-for fields are decided into rows, so the codec, the connection key and the refusals read
+-- fields rather than the string. A claim naming no field of the type, the voucher field, or a nested
+-- selection, draws no row and is refused by the voucher stage. Which column the field reads is not
+-- decided here: a vouched-for field publishes like any field and binds like one, which the emit-side
+-- readers and the entity key stage read. Which marker a row is, is its application's.
 CREATE TABLE graphitron_voucher_vouched_for (
   graph_name    VARCHAR NOT NULL,
   source_name   VARCHAR NOT NULL,
@@ -11881,46 +11800,19 @@ CREATE TABLE graphitron_voucher_vouched_for (
   PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
   UNIQUE (graph_name, source_name, source_line, source_column, field_name),
   FOREIGN KEY (graph_name, source_name, source_line, source_column, position)
-    REFERENCES graphitron_ast_issue_vouched_for_entry (graph_name, source_name, source_line, source_column, position)
-    ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, type_name, field_name)
-    REFERENCES graphitron_voucher_member (graph_name, type_name, field_name) ON DELETE CASCADE
-);
-COMMENT ON TABLE graphitron_voucher_vouched_for IS 'One vouched-for field of an @issue, resolved to the voucher member it names. For example vouchesFor: "eierId" on a VgsResultat''s voucher gives one row naming the member VgsResultat.eierId.';
-COMMENT ON COLUMN graphitron_voucher_vouched_for.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_voucher_vouched_for.source_name IS 'the @issue''s file';
-COMMENT ON COLUMN graphitron_voucher_vouched_for.source_line IS 'the @issue''s line';
-COMMENT ON COLUMN graphitron_voucher_vouched_for.source_column IS 'the @issue''s column';
-COMMENT ON COLUMN graphitron_voucher_vouched_for.position IS 'the vouched-for field''s place in the field set as written';
-COMMENT ON COLUMN graphitron_voucher_vouched_for.type_name IS 'the issuing type';
-COMMENT ON COLUMN graphitron_voucher_vouched_for.field_name IS 'the member the vouched-for field names; unique per application, a field named twice being refused';
-
--- An @accept's vouchesFor names fields of its own type, which the voucher's vouched-for values parse into: ordinary
--- fields of the emitted population, unlike an @issue's, which are members withheld from it.
-CREATE TABLE graphitron_accept_vouched_for (
-  graph_name    VARCHAR NOT NULL,
-  source_name   VARCHAR NOT NULL,
-  source_line   INT     NOT NULL,
-  source_column INT     NOT NULL,
-  position      INT     NOT NULL,
-  type_name     VARCHAR NOT NULL,
-  field_name    VARCHAR NOT NULL,
-  PRIMARY KEY (graph_name, source_name, source_line, source_column, position),
-  UNIQUE (graph_name, source_name, source_line, source_column, field_name),
-  FOREIGN KEY (graph_name, source_name, source_line, source_column, position)
-    REFERENCES graphitron_ast_accept_vouched_for_entry (graph_name, source_name, source_line, source_column, position)
+    REFERENCES graphitron_ast_vouched_for_entry (graph_name, source_name, source_line, source_column, position)
     ON DELETE CASCADE,
   FOREIGN KEY (graph_name, type_name, field_name)
     REFERENCES graphitron_field (graph_name, type_name, field_name) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_accept_vouched_for IS 'One vouched-for field of an @accept, resolved to the field of its type it names. For example vouchesFor: "eierId" on a VgsResultat''s voucher gives one row naming the field VgsResultat.eierId.';
-COMMENT ON COLUMN graphitron_accept_vouched_for.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_accept_vouched_for.source_name IS 'the @accept''s file';
-COMMENT ON COLUMN graphitron_accept_vouched_for.source_line IS 'the @accept''s line';
-COMMENT ON COLUMN graphitron_accept_vouched_for.source_column IS 'the @accept''s column';
-COMMENT ON COLUMN graphitron_accept_vouched_for.position IS 'the vouched-for field''s place in the field set as written';
-COMMENT ON COLUMN graphitron_accept_vouched_for.type_name IS 'the accepting type';
-COMMENT ON COLUMN graphitron_accept_vouched_for.field_name IS 'the field the vouched-for field names; unique per application, a field named twice being refused';
+COMMENT ON TABLE graphitron_voucher_vouched_for IS 'One vouched-for field of an @issue or an @accept, resolved to the field of its type it names. For example vouchesFor: "eierId" on a VgsResultat''s voucher gives one row naming the field VgsResultat.eierId.';
+COMMENT ON COLUMN graphitron_voucher_vouched_for.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_voucher_vouched_for.source_name IS 'the marker''s file';
+COMMENT ON COLUMN graphitron_voucher_vouched_for.source_line IS 'the marker''s line';
+COMMENT ON COLUMN graphitron_voucher_vouched_for.source_column IS 'the marker''s column';
+COMMENT ON COLUMN graphitron_voucher_vouched_for.position IS 'the vouched-for field''s place in the field set as written';
+COMMENT ON COLUMN graphitron_voucher_vouched_for.type_name IS 'the marked type, issuing or accepting';
+COMMENT ON COLUMN graphitron_voucher_vouched_for.field_name IS 'the field the vouched-for field names; unique per application, a field named twice being refused';
 
 CREATE TABLE graphitron_accept_shape (
   graph_name    VARCHAR NOT NULL,
@@ -11930,11 +11822,12 @@ CREATE TABLE graphitron_accept_shape (
   field_name    VARCHAR NOT NULL,
   type_name     VARCHAR NOT NULL,
   binding_type  VARCHAR,
+  position      INT     NOT NULL,
   PRIMARY KEY (graph_name, source_name, source_line, source_column, field_name),
   -- The vouched-for field and the table binding of its type, so either going takes the row with it;
   -- the stage's prune removes one a reading no longer states.
   FOREIGN KEY (graph_name, source_name, source_line, source_column, field_name)
-    REFERENCES graphitron_accept_vouched_for (graph_name, source_name, source_line, source_column, field_name)
+    REFERENCES graphitron_voucher_vouched_for (graph_name, source_name, source_line, source_column, field_name)
     ON DELETE CASCADE,
   FOREIGN KEY (graph_name, type_name)
     REFERENCES graphitron_tabletype (graph_name, type_name) ON DELETE CASCADE
@@ -11946,6 +11839,7 @@ COMMENT ON COLUMN graphitron_accept_shape.source_line IS 'the @accept''s line';
 COMMENT ON COLUMN graphitron_accept_shape.source_column IS 'the @accept''s column';
 COMMENT ON COLUMN graphitron_accept_shape.field_name IS 'the field the vouched-for field names, by which two shapes are compared; completing the key';
 COMMENT ON COLUMN graphitron_accept_shape.type_name IS 'the accepting type, carried from the vouched-for field so the shape of the type every @accept is held to is found by its name';
+COMMENT ON COLUMN graphitron_accept_shape.position IS 'the field''s place in its @accept''s vouchesFor as written, numbered from zero. The graph''s vouched-for row takes its components in this order from the accepting type every @accept is held to, the first by name, so every reader building or naming one reads one order, never the fields'' names sorted';
 COMMENT ON COLUMN graphitron_accept_shape.binding_type IS 'the Java type jOOQ binds the column the field reads at its type''s table to, as sql_column.binding_type gives it; NULL where the field reads no one column there, which is refused on its own';
 
 -- The defects of what an input object is built into and how its fields fill it, read off the built
@@ -14846,7 +14740,7 @@ ALTER TABLE graphitron_defect ADD FOREIGN KEY (stage)
 -- The graphitron gatherer's anchor phase, in the order GraphitronAstCapture.STAGES runs it.
 INSERT INTO meta_stage VALUES
   ('anchor', 'graphitron', 0, 'no.sikt.graphitron.model.capture.document.GraphitronAnchor'),
-  ('voucher-members', 'graphitron', 1, 'no.sikt.graphitron.model.derive.VoucherMembers'),
+  ('voucher-fields', 'graphitron', 1, 'no.sikt.graphitron.model.derive.VoucherFields'),
   ('macro-expansion', 'graphitron', 2, 'no.sikt.graphitron.model.capture.document.MacroExpansion'),
   ('code-references', 'graphitron', 3, 'no.sikt.graphitron.model.capture.document.GraphitronCodeReferences'),
   ('argmapping-sites', 'graphitron', 4, 'no.sikt.graphitron.model.capture.document.GraphitronArgMappingSites'),
@@ -14996,12 +14890,10 @@ INSERT INTO meta_stage_write VALUES
   ('minted-keys', 'graphitron_minted_key'),
   ('minted-keys', 'graphitron_entry_defect'),
   ('minted-keys', 'graphitron_defect'),
-  ('voucher-members', 'graphitron_voucher_member'),
-  ('voucher-members', 'graphitron_voucher_field'),
-  ('voucher-members', 'graphitron_voucher_marker'),
-  ('vouchers', 'graphitron_voucher_component'),
+  ('voucher-fields', 'graphitron_voucher_field'),
+  ('voucher-fields', 'graphitron_voucher_marker'),
   ('vouchers', 'graphitron_voucher_vouched_for'),
-  ('vouchers', 'graphitron_accept_vouched_for'),
+  ('vouchers', 'graphitron_voucher_guard'),
   ('vouchers', 'graphitron_entry_defect'),
   ('vouchers', 'graphitron_defect'),
   ('argmapping-pairs', 'graphitron_entry_defect'),
@@ -15314,7 +15206,6 @@ INSERT INTO meta_stage_write VALUES
   ('entity-key-alternatives', 'graphitron_defect'),
   ('entity-key-alternatives', 'graphitron_key_field_binding'),
   ('entity-key-alternatives', 'graphitron_entity_key'),
-  ('entity-key-alternatives', 'graphitron_accept_key'),
   ('entity-key-alternatives', 'graphitron_accept_shape'),
   ('nodes-served-by-id', 'graphitron_node_served_by_id'),
   ('outbox', 'graphitron_entry_defect'),
@@ -15342,7 +15233,7 @@ INSERT INTO meta_stage_write VALUES
 INSERT INTO meta_stage_dependency VALUES
   ('graph-classes', 'class-exits'),
   ('argmapping-landings', 'field-targets'),
-  ('binding-claims', 'voucher-members'),
+  ('binding-claims', 'voucher-fields'),
   ('federation-vocabulary', 'federation-imports'),
   ('federation-vocabulary', 'federation-link'),
   ('fetchers', 'path-elements'),
@@ -15360,7 +15251,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('federation-imports', 'federation-link'),
   ('minted-keys', 'nodes'),
   ('minted-keys', 'table-types'),
-  ('minted-keys', 'voucher-members'),
+  ('minted-keys', 'voucher-fields'),
   ('nodes', 'table-types'),
   ('node-key-columns', 'nodes'),
   ('node-key-columns', 'table-types'),
@@ -15412,6 +15303,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('call-context-keys', 'code-references'),
   ('code-references', 'macro-expansion'),
   ('directive-applications', 'code-references'),
+  ('directive-applications', 'vouchers'),
   ('entity-key-alternatives', 'directive-applications'),
   ('entity-key-alternatives', 'federation-vocabulary'),
   ('entity-key-alternatives', 'field-targets'),
@@ -15453,8 +15345,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('spelled-tables', 'macro-expansion'),
   ('spelled-tables', 'table-types'),
   ('table-types', 'macro-expansion'),
-  ('vouchers', 'nodes'),
-  ('vouchers', 'voucher-members'),
+  ('vouchers', 'voucher-fields'),
   ('assert-types', 'federation-vocabulary'),
   ('assert-types', 'macro-expansion'),
   ('occurrence-bindings', 'argmapping-landings'),
@@ -16179,27 +16070,18 @@ INSERT INTO meta_grain VALUES
   ('connection-carrier',
    'one field @asConnection expands, in one graph',
    'graph_name, type_name, field_name', 'sdl'),
-  ('voucher-member',
-   'one field declaration an @issue absorbs into its voucher, in one graph',
-   'graph_name, type_name, field_name', 'sdl'),
   ('voucher-field',
    'one type a voucher marker mints the voucher field on, in one graph',
    'graph_name, type_name', 'sdl'),
-  ('voucher-component',
-   'one voucher member whose column and scalar resolved, in one graph',
-   'graph_name, type_name, field_name', 'sdl'),
   ('voucher-vouched-for',
-   'one vouched-for field one @issue names, at its place in the vouchesFor field set, in one graph',
+   'one vouched-for field one @issue or @accept names, at its place in the vouchesFor field set, in one graph',
    'graph_name, source_name, source_line, source_column, position', 'sdl'),
-  ('accept-vouched-for',
-   'one vouched-for field one @accept names, at its place in the vouchesFor field set, in one graph',
-   'graph_name, source_name, source_line, source_column, position', 'sdl'),
-  ('accept-key',
-   'one @accept and the authored key its vouchers decode to, in one graph',
-   'graph_name, source_name, source_line, source_column', 'sdl'),
   ('accept-shape',
    'one vouched-for field of one @accept on a table-bound type, by the field''s name, in one graph',
    'graph_name, source_name, source_line, source_column, field_name', 'sdl'),
+  ('voucher-guard',
+   'one type or field the author marked @requiresVoucher, in one graph',
+   'graph_name, coordinate', 'sdl'),
   ('synthesized-node-type-id',
    'one node type whose wire type id the emitted schema publishes, in one graph',
    'graph_name, type_name', 'sdl'),
@@ -17267,15 +17149,19 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('KEY_FIELD_MISSING', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_FIELD_MISSING',
    'A federation @key selects a field its type does not declare. The fields a key selects are fields of its type, whatever the type is bound to: declare the field, or name one the type has.'),
   ('VOUCHER_ACCEPT_WITHOUT_KEY', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ACCEPT_WITHOUT_KEY',
-   '@accept is on a type with no authored @key this subgraph resolves it by, and a voucher''s lookup part decodes to such a key: write the key.'),
-  ('VOUCHER_ACCEPT_KEY_AMBIGUOUS', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ACCEPT_KEY_AMBIGUOUS',
-   '@accept leaves key: out on a type with more than one authored resolvable @key, so which one the voucher decodes to is unsaid: name it with key:.'),
-  ('VOUCHER_ACCEPT_KEY_NESTED', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ACCEPT_KEY_NESTED',
-   '@accept''s key: has a nested selection, and a voucher''s lookup part carries top-level scalar fields: name a key of top-level fields.'),
-  ('VOUCHER_ACCEPT_KEY_UNKNOWN', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ACCEPT_KEY_UNKNOWN',
-   '@accept''s key: names no authored resolvable @key of the type, field set for field set: name the fields of one.'),
+   '@accept is on a type with no authored @key this subgraph resolves it by, and a router reaches an accepting entity by a key of its own: write the key.'),
+  ('VOUCHER_ACCEPT_UNGUARDED', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ACCEPT_UNGUARDED',
+   '@accept is on a type nothing marks @requiresVoucher, neither the type nor any of its fields, so nothing would require the voucher it receives: mark what the voucher grants access to.'),
+  ('VOUCHER_GUARD_WITHOUT_ACCEPT', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_GUARD_WITHOUT_ACCEPT',
+   '@requiresVoucher is on a type without @accept, or on a field of one, and the marker says what is read with the voucher that type accepts: add @accept to the type, or remove the marker.'),
+  ('VOUCHER_GUARD_BOTH_MODES', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_GUARD_BOTH_MODES',
+   '@requiresVoucher is on a field of a type marked @requiresVoucher itself, and everything below that type''s row is read with the voucher already: remove the field marker.'),
+  ('VOUCHER_GUARD_ON_KEY_FIELD', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_GUARD_ON_KEY_FIELD',
+   '@requiresVoucher is on a field of an accepting type''s @key, whose value the router already holds: mark the type to guard its row, or another field.'),
+  ('VOUCHER_GUARD_NON_NULL', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_GUARD_NON_NULL',
+   '@requiresVoucher is on a non-null field, and a marked field answers null where no voucher arrives: make the field nullable.'),
   ('VOUCHER_VOUCHED_FOR_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_VOUCHED_FOR_NOT_A_COLUMN',
-   '@accept''s vouchesFor names a field that does not read one column of the type''s own table, a list or a field read some other way, and the voucher''s vouched-for values parse into each as one scalar value, as a key field''s value does: vouched-for fields that read the table''s columns.'),
+   'A voucher marker''s vouchesFor names a field that does not read one column of the type''s own table, a list or a field read some other way, and the voucher carries each vouched-for value as one scalar value read off that column, as a key field''s value is: vouched-for fields that read the table''s columns.'),
   ('KEY_FIELD_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_FIELD_NOT_A_COLUMN',
    'A resolvable federation @key selects a field that is not a column of the entity''s own table, a nested selection or a field read some other way, and an entity is resolved by matching its resolvable key''s values against that table''s columns: key on fields that read the table''s columns, or on the node''s own id alone, or mark the key resolvable: false when another subgraph resolves the entity by it.'),
   ('COLUMN_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_COLUMN_UNRESOLVED',
@@ -17332,10 +17218,6 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A type is marked both @issue and @accept, and a type issues or accepts one voucher: keep one marker.'),
   ('VOUCHER_FIELD_NAME_TAKEN', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_FIELD_NAME_TAKEN',
    'A type marked @issue or @accept declares a field named internalGraphitronVoucher, the name Graphitron mints the voucher field under: rename or remove the field.'),
-  ('VOUCHER_ISSUE_ON_KEYED_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ISSUE_ON_KEYED_TYPE',
-   '@issue is on a type with an authored @key, which would let a router reach the other subgraph''s entity without the voucher: remove the @key.'),
-  ('VOUCHER_ISSUE_ON_NODE', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ISSUE_ON_NODE',
-   '@issue is on a node type, whose node key would name an id the voucher absorbs: issue from a type that is no node.'),
   ('VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS',
    'Two types marked @accept in one graph vouch for differently shaped values, and the graph''s vouched connections are keyed by one shape: name the same vouched-for fields, each reading a column of the same Java type, on every @accept.'),
   ('VOUCHER_ACCEPT_WITH_TENANT_COLUMN', 'error', 'UNSUPPORTED', 'GRAPHITRON_VOUCHER_ACCEPT_WITH_TENANT_COLUMN',
@@ -17344,20 +17226,10 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    '@issue''s ttl is not an ISO-8601 duration of hours, minutes and seconds, such as PT5M.'),
   ('VOUCHER_VOUCHES_FOR_EMPTY', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_VOUCHES_FOR_EMPTY',
    'A voucher marker''s vouchesFor selects no field, and a voucher says whose rows it vouches for through its vouchesFor: name them.'),
-  ('VOUCHER_VOUCHED_FOR_NOT_ABSORBED', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_VOUCHED_FOR_NOT_ABSORBED',
-   '@issue''s vouchesFor names something that is no absorbed field of the type: a name the type does not declare, the voucher field itself, or a nested selection.'),
   ('VOUCHER_VOUCHED_FOR_REPEATED', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_VOUCHED_FOR_REPEATED',
    'A voucher marker''s vouchesFor names a field twice: name it once.'),
   ('VOUCHER_VOUCHED_FOR_NOT_A_FIELD', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_VOUCHED_FOR_NOT_A_FIELD',
-   '@accept''s vouchesFor names something that is no field of the type for the voucher''s vouched-for values to parse into: a name the type does not declare, a voucher field, or a nested selection.'),
-  ('VOUCHER_MEMBER_NOT_SCALAR', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_MEMBER_NOT_SCALAR',
-   'A field @issue absorbs is a list, an object or an enum, and the voucher carries each absorbed field as one scalar value: absorb scalar fields only.'),
-  ('VOUCHER_MEMBER_COMPUTED', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_MEMBER_COMPUTED',
-   'A field @issue absorbs carries a directive that gives it a value of its own, and the voucher reads each absorbed field off the issuing row: absorb fields that read a column.'),
-  ('VOUCHER_MEMBER_COLUMN_UNRESOLVED', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_MEMBER_COLUMN_UNRESOLVED',
-   'A field @issue absorbs reads no column of the issuing type''s table: name its column with @field(name:).'),
-  ('VOUCHER_ISSUE_ON_ROOT_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ISSUE_ON_ROOT_TYPE',
-   'A root operation field returns a type with @issue, and a voucher vouches for rows reached below a parent A''s own rules admitted: return it from a field below one.'),
+   'A voucher marker''s vouchesFor names something that is no field of the type for the voucher''s vouched-for values to be read off or parse into: a name the type does not declare, the voucher field, or a nested selection.'),
   ('ROUTINE_ARGUMENT_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_ARGUMENT_PATH_UNSUPPORTED',
    'A root @routine parameter taking an array is bound along a path that reads through a list above its last name, and the call copies only the list the path ends on into the array: bind the list itself.'),
   ('ROUTINE_ENUM_ARRAY_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_ENUM_ARRAY_UNSUPPORTED',
@@ -18497,50 +18369,34 @@ INSERT INTO meta_relation VALUES
    'What an @asConnection application says: the page size the field defaults to and the Connection type name it overrides, as written.',
    'For example films: [Film!] @asConnection(defaultFirstValue: 25) gives one row reading 25.',
    'A decode of one directive application, keyed by the application''s own position. Both columns are nullable and the definition''s own defaults are not filled in, so a bare @asConnection is a row of two nulls: that row is what says the directive was applied with nothing said, which is a different fact from an application naming the default page size explicitly, and the fallback itself already stands in graphql_directive_argument.default_value_sdl. The connection name argument is deprecated and the deprecation is the directive definition''s to state; a transcription records what was written and says nothing about whether it should have been.'),
+  ('graphitron_ast_voucher_entry', 'sdl-declaration-site', 'graphitron',
+   'What a voucher marker application says, @issue or @accept: the scope of the vouchers it issues or accepts and the vouched-for fields they carry, as written.',
+   'For example voucher: String! @issue(scope: "results", ttl: "PT5M", vouchesFor: "ownerId") gives one row, and @accept(scope: "results", vouchesFor: "ownerId") another.',
+   'A decode of one directive application, keyed by the application''s own position, so the field it was written on is one join away rather than a column here. The supertype of the two markers: what both say is one relation, and the one argument only an @issue takes, its lifetime, is its subtype graphitron_ast_issue_entry. An @accept says nothing beyond what both say, so it has no subtype, and which marker a row is reads off the applied directive''s name. The arguments are kept as written: the vouched-for fields are resolved by the voucher stage, where a malformed value can be a defect at the application.'),
   ('graphitron_ast_issue_entry', 'sdl-declaration-site', 'graphitron',
-   'What an @issue application says: the scope, the lifetime and the vouched-for fields of the vouchers it issues, as written.',
-   'For example voucher: String! @issue(scope: "results", ttl: "PT5M", vouchesFor: "ownerId") gives one row.',
-   'A decode of one directive application, keyed by the application''s own position, so the field it was written on is one join away rather than a column here. The arguments are kept as written: the duration is parsed and the vouched-for fields resolved by the voucher stage, where a malformed value can be a defect at the application.'),
-  ('graphitron_ast_issue_vouched_for_entry', 'sdl-parsed-selection', 'graphitron',
-   'One selection an @issue''s vouchesFor field set parsed into, at its index in that parse.',
+   'What an @issue application says beyond what every voucher marker does: the lifetime of the vouchers it issues, as written.',
+   'For example voucher: String! @issue(scope: "results", ttl: "PT5M", vouchesFor: "ownerId") gives one row reading PT5M.',
+   'The subtype of graphitron_ast_voucher_entry for the marker that signs: keyed by the application and referencing its marker entry, so a row here is an @issue and the scope and the vouched-for fields are the supertype''s. The duration is kept as written and parsed by the voucher stage, where a malformed value can be a defect at the application. A reader wanting only the issuing side reads its markers through this relation.'),
+  ('graphitron_ast_vouched_for_entry', 'sdl-parsed-selection', 'graphitron',
+   'One selection a voucher marker''s vouchesFor field set parsed into, at its index in that parse, for an @issue and an @accept alike.',
    'For example vouchesFor: "eierId" gives one row, eierId at position 0, not nested.',
-   'The parse of the vouchesFor argument, on the federation key selection''s terms, keyed by the application and the index: what the author wrote, each selection''s first name and whether it nests. Which member a claim names is the voucher stage''s decision, read into graphitron_voucher_vouched_for.'),
-  ('graphitron_ast_accept_entry', 'sdl-declaration-site', 'graphitron',
-   'What an @accept application says: the scope of the vouchers it accepts, the authored key they decode to and the vouched-for fields they carry, as written.',
-   'For example voucher: String! @accept(scope: "results", vouchesFor: "ownerId") gives one row with no key.',
-   'A decode of one directive application, keyed by the application''s own position, so the field it was written on is one join away rather than a column here. The arguments are kept as written: the vouched-for fields are resolved by the voucher stage and the key to an authored key by the entity key stage, where a malformed value can be a defect at the application. An omitted key is a null, not the one authored key filled in: which key a bare @accept decodes to is the entity key stage''s decision.'),
-  ('graphitron_ast_accept_key_entry', 'sdl-parsed-selection', 'graphitron',
-   'One selection an @accept''s key field set parsed into, at its index in that parse.',
-   'For example key: "id" gives one row, id at position 0, not nested; an @accept with no key gives none.',
-   'The parse of the key argument, on graphitron_ast_issue_vouched_for_entry''s terms: what the author wrote, each selection''s first name and whether it nests. Which authored key it names is the entity key stage''s decision, read into graphitron_accept_key, field set against field set.'),
-  ('graphitron_ast_accept_vouched_for_entry', 'sdl-parsed-selection', 'graphitron',
-   'One selection an @accept''s vouchesFor field set parsed into, at its index in that parse.',
-   'For example vouchesFor: "eierId" gives one row, eierId at position 0, not nested.',
-   'The parse of the vouchesFor argument, on graphitron_ast_issue_vouched_for_entry''s terms: what the author wrote, each selection''s first name and whether it nests. Which field a claim names is the voucher stage''s decision. A relation of its own rather than a marker column on the issue''s parse, since each references its own application entry.'),
-  ('graphitron_voucher_component', 'voucher-component', 'graphitron',
-   'One voucher member whose column and scalar resolved, the value the voucher carries for it.',
-   'For example VgsResultat.id over @field(name: "vgs_resultat_id") reads vgs_resultat_id on the issuing table and serializes as an ID.',
-   'The issue emitter''s input: which column each member is read from and which scalar serializes it. A relation apart from the membership because it needs the issuing type''s table, which exists only after the population is built, while the membership must exist before; and because a member whose column fails to resolve is still a member, withheld and refused, never a row here and never published.'),
+   'The parse of the vouchesFor argument, on the federation key selection''s terms, keyed by the application and the index: what the author wrote, each selection''s first name and whether it nests. Both markers'' field sets parse on the same terms, so one relation hangs off the marker supertype rather than one per marker. Which field a claim names is the voucher stage''s decision, read into graphitron_voucher_vouched_for.'),
   ('graphitron_voucher_vouched_for', 'voucher-vouched-for', 'graphitron',
-   'One vouched-for field of an @issue, resolved to the voucher member it names.',
-   'For example vouchesFor: "eierId" on a VgsResultat''s voucher gives one row naming the member VgsResultat.eierId.',
-   'The vouched-for fields are decided into rows rather than re-parsed by each reader: the codec''s vouched-for section, the connection key''s typing and the refusals all read which member a claim names. Keyed by the application and the vouched-for field''s place, referencing the member, so a claim is an absorbed field by construction and a claim naming anything else draws no row, which is the refusal.'),
-  ('graphitron_accept_vouched_for', 'accept-vouched-for', 'graphitron',
-   'One vouched-for field of an @accept, resolved to the field of its type it names.',
+   'One vouched-for field of an @issue or an @accept, resolved to the field of its type it names.',
    'For example vouchesFor: "eierId" on a VgsResultat''s voucher gives one row naming the field VgsResultat.eierId.',
-   'The vouched-for fields are decided into rows rather than re-parsed by each reader: the connection key''s typing, the mount''s typed vouched-for values and the refusals all read which field a claim names. Keyed by the application and the vouched-for field''s place, referencing the field''s graphitron_field row, so a claim is a field of the accepting type by construction and a claim naming anything else draws no row, which is the refusal. Not graphitron_voucher_vouched_for with a marker column: an @issue''s claim references a member, which is no field, and an @accept''s a field, which is no member, so one relation would carry a foreign key null on every row of the other marker. Whether the field reads a column is not decided here: that is how the field binds, which the entity key stage reads.'),
-  ('graphitron_voucher_member', 'voucher-member', 'graphitron',
-   'One field declaration an @issue absorbs into its voucher, withheld from the emitted population.',
-   'For example a VgsResultat marked @issue absorbs its id and eierId, two rows; the voucher field Graphitron mints on it is no declaration and no member.',
-   'An absorbed field is not a field classified and then hidden: the store keeps no binding, claim or occurrence for a coordinate that is no graphitron_element row, so the membership is decided before the population is built and the authored sets anti-join it. Decided from structure alone, the issue application and the type''s transcribed fields, and independently of every refusal, so a resolution failure or a refused @issue is a defect and never a field A publishes. The exception is a field declared at the minted name internalGraphitronVoucher, refused and left the author''s, so a type whose every field would be absorbed still has one to assemble and the refusal can be captured. Written by its own stage ahead of macro-expansion, since it has to exist before the population does.'),
+   'The vouched-for fields are decided into rows rather than re-parsed by each reader: the codec''s vouched-for section, the connection key''s typing, the mount''s typed vouched-for values and the refusals all read which field a claim names. Keyed by the application and the vouched-for field''s place, referencing the field''s graphitron_field row, so a claim is a field of the marked type by construction and a claim naming anything else draws no row, which is the refusal. One relation for both markers because a claim is resolved on the same terms at either; a reader wanting one marker''s rows joins graphitron_ast_issue_entry for the issuing side or the applied directive''s name for the accepting side. Which column the field reads is not decided here: a vouched-for field publishes and binds like any field, so its column is its occurrence''s, which the emit-side readers and the entity key stage read downstream of the bindings.'),
+  ('graphitron_voucher_guard', 'voucher-guard', 'graphitron',
+   'A type or field the author marked as read only with a voucher''s access: one row per @requiresVoucher application.',
+   'For example type Sak @accept(...) @requiresVoucher gives the row Sak, and hendelser: [Hendelse!] @requiresVoucher on Sak the row Sak.hendelser.',
+   'The guard is what the author wrote; which fields carry the voucher there is the transport, which the directive applications derive from it. A field marker sits on a field of the accepting type itself, so the guard names no accepting type. Keyed by the element, whose kind says whether a row marks a type or a field. Written by the voucher stage, after macro expansion has stated the elements and before the directive applications read it.'),
   ('graphitron_voucher_field', 'voucher-field', 'graphitron',
    'The voucher field Graphitron mints on one type marked @issue or @accept.',
    'For example type VgsResultat @issue(...) gives one row, VgsResultat.internalGraphitronVoucher in the ISSUE role.',
-   'The voucher field is minted rather than written so the issuing and accepting subgraphs cannot disagree on its name or type, which neither build can check against the other. Stored rather than an arm of the connection field mint, whose position and carrier columns are the connection''s and whose rows stand down to an authored field; this one is withheld where the name is taken, with a defect at the marker. Written by the voucher-members stage beside the membership, from the transcription alone, ahead of macro expansion, which unions it into the minted field set; the binding claim, the minted keys and the emitters read it.'),
+   'The voucher field is minted rather than written so the issuing and accepting subgraphs cannot disagree on its name or type, which neither build can check against the other. Stored rather than an arm of the connection field mint, whose position and carrier columns are the connection''s and whose rows stand down to an authored field; this one is withheld where the name is taken, with a defect at the marker. Written by the voucher-fields stage, from the transcription alone, ahead of macro expansion, which unions it into the minted field set; the binding claim, the minted keys and the emitters read it.'),
   ('graphitron_voucher_marker', 'directive-application', 'graphitron',
    'One @issue or @accept applied to a type: one row per such application.',
    'For example type VgsResultat @issue(scope: "results", vouchesFor: "eierId") gives one row, at VgsResultat; an @issue applied anywhere but a type gives none.',
-   'Stated once because two rules build on it, the voucher stage''s refusals and its vouched-for refusals, which each spelled the set in a common table expression the rule files no longer hold. A derived fact the readers build on is stored by the stage that owns it, so it is written in voucher-members, the voucher family''s first stage, beside the voucher field it mints: its inputs, the directive applications and the type anchors, are the graphql gatherer''s, and the stage runs long before the voucher stage that reads it. Carries the application''s key and nothing else; where a marker was written is read off its application.'),
+   'Stated once because two rules build on it, the voucher stage''s refusals and its vouched-for refusals, which each spelled the set in a common table expression the rule files no longer hold. A derived fact the readers build on is stored by the stage that owns it, so it is written in voucher-fields, the voucher family''s first stage, beside the voucher field it mints: its inputs, the directive applications and the type anchors, are the graphql gatherer''s, and the stage runs long before the voucher stage that reads it. Carries the application''s key and nothing else; where a marker was written is read off its application.'),
   ('graphitron_ast_outbox_entry', 'sdl-declaration-site', 'graphitron',
    'What an @outbox application says: the event it names, the outcome it is written on and the mapping that builds its payload, as written.',
    'For example createFilm(in: FilmCreateInput!): Film @outbox(event: "FilmCreated", argMapping: "filmId: $result.id") gives one row.',
@@ -18845,7 +18701,7 @@ INSERT INTO meta_relation VALUES
    'Which nodes the node lookup serves, stated once for its two readers: the node fetcher judges an id against these nodes alone, and the entity dispatch gives each of them the node id alternative. A fact two uses need is a relation both read, so neither carries the predicate as a condition of its own. It is not a column on graphitron_node, whose stage runs before the occurrence bindings it reads exist; it is written from the rule beside it in a stage after them, referencing the id''s node id binding so that a node whose id stops carrying one stops being served.'),
   ('graphitron_key_field_binding', 'key-field', 'graphitron',
    'One field a federation key selects on a table-bound object type, authored or synthesised, and how it binds at that type''s own table.',
-   'For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row, or a COLUMN row where its id carries @field, and the @key(fields: "internalGraphitronVoucher") an @accept mints one VOUCHER row.',
+   'For example @key(fields: "tenantId sku") on a Product draws two COLUMN rows, the @key(fields: "id") synthesised for a node type one NODE_ID row, or a COLUMN row where its id carries @field.',
    'The one fact an entity key alternative needs that no other relation states: which of the type''s occurrence bindings each key field resolves to at the entity''s table. Everything else an alternative carries, the column, the node''s type id and key columns, the resolvability and whether the key binds in full (graphitron_entity_key), is stated elsewhere, so only the binding is stored and a reader composes the rest from the relations that state it. Keyed by the key''s directive application and the field''s place in the parse, since a key on an extension can name a field declared in another file; referencing the application, the occurrence binding (which carries the kind) and the type''s table, so a row is a binding at the type''s own table by construction. A selection with no row binds nothing there, which is the entity key stage''s refusal.'),
   ('graphitron_entity_key', 'entity-key', 'graphitron',
    'One federation key applied to a table-bound object type, authored or minted, with whether this subgraph resolves the entity by it and whether it binds in full.',
@@ -18855,10 +18711,6 @@ INSERT INTO meta_relation VALUES
    'One field of the shape an @accept on a table-bound type vouches for, with the Java type of the column it reads at that type''s table: one row per such @accept and vouched-for field, the type NULL where the field reads no one column there.',
    'For example vouchesFor: "eierId" on a VgsResultat''s voucher, where eierId reads the column eier_id bound to java.lang.Long, gives the row (eierId, VgsResultat, java.lang.Long).',
    'The vouched-for defect rule asks it four times in one arm, an @accept''s fields against the first accepting type''s and back, and spelled it as a common table expression the rule files no longer hold. Written by entity-key-alternatives once the occurrence columns are, before the defects that read it. Keyed by the field''s name rather than its place in the field set, since two shapes are compared field by field by name.'),
-  ('graphitron_accept_key', 'accept-key', 'graphitron',
-   'The authored federation key one @accept''s vouchers decode to.',
-   'For example voucher: String! @accept(scope: "results", vouchesFor: "ownerId") on a VgsResultat whose one authored key is @key(fields: "id") gives one row naming that key.',
-   'The one fact the voucher alternative needs beyond how the minted key''s field binds, which graphitron_key_field_binding states as a VOUCHER row: which authored key the lookup part decodes to, decided once from key: or the type''s one authored resolvable key. The alternative''s columns are that key''s, read through its own key field bindings, so nothing about the columns is restated here. Keyed by the @accept application, referencing the key''s application, so a decode onto a key that is gone cascades away. An @accept no key answers draws no row, which is the refusal.'),
   ('graphitron_minted_key', 'minted-key', 'graphitron',
    'One federation key a graph mints on one of its table-bound types, with the rule that minted it.',
    'For example a node type of a federation-linked graph whose author wrote no id key carries one NODE row, fields id and resolvable.',

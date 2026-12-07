@@ -1,0 +1,39 @@
+extend schema @withConfiguration(sessionState: true)
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+"A field marker on an accepting type: the case's own row and its other fields are read as any other, and only its events are read with the voucher the case received, so the router hands the voucher to the events field alone."
+type Sak @table(name: "language") @key(fields: "languageId") @accept(scope: "saker", vouchesFor: "name") {
+  languageId: ID! @field(name: "language_id")
+  name: String
+  hendelser: [Hendelse!] @reference(path: [{key: "film_language_id_fkey"}]) @requiresVoucher
+}
+
+type Hendelse @table(name: "film") {
+  title: String
+}
+
+type Query {
+  saker: [Sak!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """
+  coordinate
+  Sak.hendelser
+  """)
+
+# The voucher is required by the marked field alone; the key and the unmarked field need none.
+extend schema @expectEquals(relation: "graphitron_directive_application", where: "origin = 'MINTED' AND directive_name IN ('inaccessible', 'external', 'requires')", rows: """
+  coordinate,                    directive_name, ordinal
+  Sak.internalGraphitronVoucher, inaccessible,   0
+  Sak.internalGraphitronVoucher, external,       0
+  Sak.hendelser,                 requires,       0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_directive_application_arg", where: """
+  directive_name = 'requires' AND value_sdl = '"internalGraphitronVoucher"'
+  """, rows: """
+  coordinate,    directive_argument_name
+  Sak.hendelser, fields
+  """)

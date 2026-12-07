@@ -1,5 +1,5 @@
-Reported at the `@accept`, the detail naming the first such name.
+Reported at the `@issue` or the `@accept`, the detail naming the first such name.
 
-The voucher's vouched-for values parse into fields of the accepting type. A name the type does not declare, `internalGraphitronVoucher`, or a nested selection is no field for a value to parse into.
+The issuing subgraph reads each vouched-for value off a field of the issuing type, and the accepting subgraph parses each into a field of the accepting type. A name the type does not declare, `internalGraphitronVoucher`, or a nested selection is no field for a value to be read off or parse into.
 
-*Next step.* Name in `vouchesFor` top-level fields of the type, the same fields the issuing subgraph's `@issue(vouchesFor:)` names. See xref:directives/accept.adoc[`@accept`].
+*Next step.* Name in `vouchesFor` top-level fields of the type, the same fields on both sides. See xref:directives/issue.adoc[`@issue`] and xref:directives/accept.adoc[`@accept`].

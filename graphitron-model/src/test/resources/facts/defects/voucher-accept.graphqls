@@ -1,14 +1,14 @@
 extend schema @withConfiguration(sessionState: true)
 
-"A type marked @accept is an entity another subgraph vouches for: its application is captured as written, its vouchesFor parsed one selection per row, and the voucher field Graphitron mints on it binds by the voucher kind, so the column rule never looks for a voucher column. A type whose subtree its SELECT reads whole is not refused for want of a dispatch."
-type Film @table(name: "film") @key(fields: "filmId") @accept(scope: "films", vouchesFor: "languageId") {
+"A type marked @accept is an entity another subgraph vouches for: its application is captured as written, its vouchesFor parsed one selection per row, and the voucher field Graphitron mints on it binds by the voucher kind, so the column rule never looks for a voucher column. The voucher is carried only where @requiresVoucher asks for it, so an accepting type nothing guards is refused at its @accept."
+type Film @table(name: "film") @key(fields: "filmId") @accept(scope: "films", vouchesFor: "languageId") @requiresVoucher {
   filmId: ID! @field(name: "film_id")
   languageId: Int @field(name: "language_id")
   title: String
 }
 
-# A node may accept: its node key and its voucher key are both minted, numbered once after the key its
-# author wrote.
+# A node may accept: its node key is minted after the key its author wrote. Nothing here requires the
+# voucher, which is refused.
 type Store implements Node @table(name: "store") @node @key(fields: "managerStaffId") @accept(scope: "stores", vouchesFor: "addressId") {
   id: ID!
   managerStaffId: Int @field(name: "manager_staff_id")
@@ -26,30 +26,27 @@ type Query {
   stores: [Store!]!
 }
 
-extend schema @expectEquals(relation: "graphitron_ast_accept_entry", rows: """
+extend schema @expectEquals(relation: "graphitron_ast_voucher_entry", rows: """
   scope,  vouches_for
   films,  languageId
   stores, addressId
   """)
 
-# key: was left out, which is a null, not the one authored key filled in.
-extend schema @assertEmpty(relation: "graphitron_ast_accept_entry", where: "key_fields IS NOT NULL")
+# An @accept is no @issue: it says nothing beyond what every marker does.
+extend schema @assertEmpty(relation: "graphitron_ast_issue_entry")
 
-extend schema @expectEquals(relation: "graphitron_ast_accept_vouched_for_entry", rows: """
+extend schema @expectEquals(relation: "graphitron_ast_vouched_for_entry", rows: """
   position, field_name, nested
   0,        addressId,  FALSE
   0,        languageId, FALSE
   """)
 
 # Each vouched-for field resolved to the field of the accepting type it names.
-extend schema @expectEquals(relation: "graphitron_accept_vouched_for", rows: """
+extend schema @expectEquals(relation: "graphitron_voucher_vouched_for", rows: """
   position, type_name, field_name
   0,        Film,      languageId
   0,        Store,     addressId
   """)
-
-# The accepting type's other fields are fields like any other: an @accept absorbs nothing.
-extend schema @assertEmpty(relation: "graphitron_voucher_member")
 
 extend schema @expectEquals(relation: "graphitron_occurrence_binding", where: """
   kind = 'VOUCHER'
@@ -64,43 +61,41 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   COLUMN_UNRESOLVED, Film.internalGraphitronVoucher
   """)
 
-# The voucher keys its type as a key this subgraph resolves, beside the one its author wrote, and is
-# kept from clients.
-extend schema @expectEquals(relation: "graphitron_minted_key", rows: """
-  type_name, role,   fields,  resolvable, ordinal
-  Film,      ACCEPT, internalGraphitronVoucher, TRUE,       2
-  Store,     ACCEPT, internalGraphitronVoucher, TRUE,       2
-  Store,     NODE,   id,      TRUE,       1
+# The two accepting types vouch for fields of different names, so the second by name is held to the
+# first's shape and refused too.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'VOUCHER%'", rows: """
+  code,                               type_name, detail
+  VOUCHER_ACCEPT_UNGUARDED,           Store,     Store
+  VOUCHER_ACCEPT_VOUCHED_FOR_DIFFERS, Store,     Store
   """)
 
+# The voucher keys nothing; only the node key is minted.
+extend schema @expectEquals(relation: "graphitron_minted_key", rows: """
+  type_name, role, fields, resolvable, ordinal
+  Store,     NODE, id,     TRUE,       1
+  """)
+
+# Every voucher field is kept from clients. The guarded type's voucher field is another subgraph's to
+# resolve, and every field outside its authored key requires it.
 extend schema @expectEquals(relation: "graphitron_directive_application", where: """
-  origin = 'MINTED' AND directive_name IN ('key', 'inaccessible')
+  origin = 'MINTED' AND directive_name IN ('key', 'inaccessible', 'external', 'requires')
   """, rows: """
-  coordinate,    directive_name, ordinal
-  Film,          key,            2
+  coordinate,                      directive_name, ordinal
   Film.internalGraphitronVoucher,  inaccessible,   0
-  Store,         key,            1
-  Store,         key,            2
+  Film.internalGraphitronVoucher,  external,       0
+  Film.languageId,                 requires,       0
+  Film.title,                      requires,       0
+  Store,                           key,            1
   Store.internalGraphitronVoucher, inaccessible,   0
   """)
 
 extend schema @expectEquals(relation: "graphitron_directive_application_arg", where: """
-  coordinate = 'Film' AND directive_name = 'key' AND ordinal = 2 AND directive_argument_name = 'resolvable'
+  coordinate = 'Film.title' AND directive_name = 'requires'
+  AND value_sdl = '"internalGraphitronVoucher"'
   """, rows: """
-  value_sdl
-  true
+  directive_argument_name
+  fields
   """)
 
-# The voucher alternative, stated: the voucher key's one field binds the voucher, and each @accept decodes
-# to its type's one authored resolvable key, the one it names being left out.
-extend schema @expectEquals(relation: "graphitron_key_field_binding", where: "kind = 'VOUCHER'", rows: """
-  type_name, ordinal, position, field_name, kind,    bound
-  Film,      2,       0,        internalGraphitronVoucher,    VOUCHER, public.film
-  Store,     2,       0,        internalGraphitronVoucher,    VOUCHER, public.store
-  """)
-
-extend schema @expectEquals(relation: "graphitron_accept_key", rows: """
-  type_name, directive_name, ordinal
-  Film,      key,            0
-  Store,     key,            0
-  """)
+# No key binds the voucher: the accepting entity is reached by the key its author wrote.
+extend schema @assertEmpty(relation: "graphitron_key_field_binding", where: "kind = 'VOUCHER'")

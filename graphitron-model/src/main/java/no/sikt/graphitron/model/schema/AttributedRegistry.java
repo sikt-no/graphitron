@@ -21,7 +21,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
 
 
 /**
- * The walk's input: the schema capture composed as written, less the fields a voucher absorbs, with
+ * The walk's input: the schema capture composed as written, with the voucher fields Graphitron mints and
  * the federation keys {@link KeyNodeSynthesiser} synthesises over it. It goes with the walk, the emitted schema being
  * capture's own and the store minting the keys it carries.
  *
@@ -37,10 +37,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
  *
  * <p>{@code storeOwned} are the fields the store owns whole: the voucher field Graphitron mints on each
  * type a voucher marker sits on, as {@code graphitron_voucher_field} states them. They are added to the
- * registry so the walk's schema is the one the subgraph serves, an issuing type keeping a field once
- * its written ones are absorbed, and the walk's verdict on them stands down, the store's defects being
- * the only refusals they have. Read here, at the one point the walk is handed its registry, as the
- * membership removal is, so no consumer of the walk decides it for itself.
+ * registry so the walk's schema is the one the subgraph serves, and the walk's verdict on them stands
+ * down, the store's defects being the only refusals they have. Read here, at the one point the walk is
+ * handed its registry, so no consumer of the walk decides it for itself.
  */
 public record AttributedRegistry(TypeDefinitionRegistry registry,
                                  Set<String> injectedNames,
@@ -96,9 +95,7 @@ public record AttributedRegistry(TypeDefinitionRegistry registry,
      * The walk's input over the schema capture assembled.
      *
      * <p>Capture has parsed, reduced and composed the corpus and recorded what each stage refused;
-     * this withholds the voucher members, by the removal the emitted schema takes
-     * ({@code EmittedRegistry}'s, reading {@code graphitron_voucher_member}), adds the voucher fields
-     * Graphitron mints, and adds the key synthesis, and nothing else. A refusal of the loading rewrites throws, and
+     * this adds the voucher fields Graphitron mints, and adds the key synthesis, and nothing else. A refusal of the loading rewrites throws, and
      * the parser's and the reduce's ride along in {@link #read}.
      *
      * <p>The reading is not edited: synthesis runs on a copy of its composition, so one capture can
@@ -113,7 +110,6 @@ public record AttributedRegistry(TypeDefinitionRegistry registry,
         // Replayed through the reduce rather than TypeDefinitionRegistry.merge, which rebuilds the
         // parse order kind by kind and so hands back the same definitions in a different order.
         var registry = SchemaLoader.merge(List.of(composed.registry())).registry();
-        EmittedRegistry.withhold(registry, store);
         EmittedRegistry.mintVoucherFields(registry, store);
         if (!composed.injectedNames().isEmpty()) {
             KeyNodeSynthesiser.apply(registry, new NodeDeclaration(jooq));

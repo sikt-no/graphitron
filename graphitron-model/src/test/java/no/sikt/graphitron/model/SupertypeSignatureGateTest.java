@@ -293,17 +293,6 @@ class SupertypeSignatureGateTest {
         // @nodeId's key-column list, decoded the same way under a @nodeId application.
         Set.of("graphitron_ast_node_keycolumn_entry", "graphitron_ast_node_legacykeycolumn_entry",
             "graphitron_ast_foreign_node_id_keycolumn_entry"),
-        // The voucher markers' field-set arguments, each parsed on the same terms: both markers'
-        // vouched-for fields and an @accept's key. Siblings by decision: each references its own marker's entry,
-        // so a selection cannot hang off an application that is not that marker, which one relation
-        // keyed on the bare directive application could not say, and a vouched-for field and a key are read by
-        // different rules.
-        Set.of("graphitron_ast_issue_vouched_for_entry", "graphitron_ast_accept_vouched_for_entry",
-            "graphitron_ast_accept_key_entry"),
-        // And each resolved: an @issue's vouched-for field to the member it names, an @accept's to the field of
-        // its type. Siblings by decision: a member is no field and a field no member, so one relation
-        // would carry a foreign key null on every row of the other marker.
-        Set.of("graphitron_voucher_vouched_for", "graphitron_accept_vouched_for"),
         // One decode and one resolution of it, and the payload is one column because a deprecation
         // carries one thing: the replacement hint. The three anchors this used to name were one
         // relation each for a directive, an argument of one, and a field of an input object, and
@@ -361,11 +350,7 @@ class SupertypeSignatureGateTest {
         "graphitron_occurrence_ordering_key_column_rule|sql_constraint_column,sql_index_column",
         // A result step reads the last depth's rows with what each hands on: a table's row its table, a
         // pivot's row its field, columns the supertype graphitron_result does not hold.
-        "graphitron_result_step_rule|graphitron_result_pivot,graphitron_result_table",
-        // The voucher stage's refusals, which judge both markers' vouched-for fields by the rules they share,
-        // an empty or repeated claim: the vouched-for fields' rule reads the two entry relations. The
-        // supertype it reconstructs is the sibling pair recorded above, kept apart by decision.
-        "graphitron_voucher_field_entry_defect_rule|graphitron_ast_accept_vouched_for_entry,graphitron_ast_issue_vouched_for_entry");
+        "graphitron_result_step_rule|graphitron_result_pivot,graphitron_result_table");
 
 
 

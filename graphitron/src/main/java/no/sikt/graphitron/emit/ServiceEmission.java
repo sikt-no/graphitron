@@ -21,13 +21,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_ACCEPT_VOUCHED_FOR;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FETCHER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PARTICIPANT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_VOUCHED_FOR;
+import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_TENANT_COLUMN;
 
 /**
@@ -201,8 +202,12 @@ public final class ServiceEmission {
         if (store.dsl().fetchExists(tc, tc.GRAPH_NAME.eq(store.graphName()))) {
             return Set.of();
         }
-        var av = GRAPHITRON_ACCEPT_VOUCHED_FOR;
-        boolean accepting = store.dsl().fetchExists(av, av.GRAPH_NAME.eq(store.graphName()));
+        var av = GRAPHITRON_VOUCHER_VOUCHED_FOR;
+        var a = GRAPHQL_AST_DIRECTIVE_APPLICATION_ENTRY;
+        boolean accepting = store.dsl().fetchExists(org.jooq.impl.DSL.selectOne().from(av)
+            .join(a).on(a.GRAPH_NAME.eq(av.GRAPH_NAME), a.SOURCE_NAME.eq(av.SOURCE_NAME),
+                a.SOURCE_LINE.eq(av.SOURCE_LINE), a.SOURCE_COLUMN.eq(av.SOURCE_COLUMN), a.NAME.eq("accept"))
+            .where(av.GRAPH_NAME.eq(store.graphName())));
         var p = GRAPHITRON_OCCURRENCE_PRODUCER;
         return Set.copyOf(store.dsl().select(p.COORDINATE).from(p)
             .where(p.GRAPH_NAME.eq(store.graphName()), p.KIND.eq("SERVICE"),

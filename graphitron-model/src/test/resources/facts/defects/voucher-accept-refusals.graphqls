@@ -1,8 +1,7 @@
 extend schema @withConfiguration(sessionState: true)
 
 "The accepting side's refusals the voucher stage decides, each at the @accept. A type is marked once, @issue or @accept, and the name Graphitron mints the voucher field under is its own; the vouchesFor names fields of the accepting type, once each, never the voucher field or a nested selection, and name at least one."
-# Refused at each marker; and as the @issue absorbs every field, the accept's vouched-for field names a
-# member, which is no field of the type.
+# Refused at each marker.
 type Both @table(name: "film") @issue(scope: "s", ttl: "PT5M", vouchesFor: "filmId") @accept(scope: "s", vouchesFor: "filmId") {
   filmId: ID @field(name: "film_id")
 }
@@ -42,7 +41,6 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   """, rows: """
   code,                            type_name, detail
   VOUCHER_VOUCHES_FOR_EMPTY,       NoClaims,  NoClaims
-  VOUCHER_VOUCHED_FOR_NOT_A_FIELD, Both,      filmId
   VOUCHER_VOUCHED_FOR_NOT_A_FIELD, NotAField, city
   VOUCHER_VOUCHED_FOR_REPEATED,    Repeated,  name
   VOUCHER_MARKERS_BOTH,            Both,      Both
@@ -50,15 +48,15 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   VOUCHER_FIELD_NAME_TAKEN,        Taken,     Taken.internalGraphitronVoucher
   """)
 
-# A type marked both is given the issuing voucher field, which absorbs what it declares; a type whose
-# author took the name keeps the authored field, and is given none.
+# A type marked both is given the issuing voucher field; a type whose author took the name keeps the
+# authored field, and is given none.
 extend schema @expectEquals(relation: "graphitron_voucher_field", where: "type_name IN ('Both', 'Taken')", rows: """
   type_name, role
   Both,      ISSUE
   """)
 
 # The repeated field's first naming still resolves; a vouched-for field naming no field draws no row.
-extend schema @assertAbsent(relation: "graphitron_accept_vouched_for", rows: """
+extend schema @assertAbsent(relation: "graphitron_voucher_vouched_for", rows: """
   type_name, field_name
   NotAField, city
   NotAField, internalGraphitronVoucher

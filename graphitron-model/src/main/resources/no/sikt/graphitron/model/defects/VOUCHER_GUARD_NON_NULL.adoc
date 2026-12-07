@@ -1,0 +1,5 @@
+Reported at the marker, the detail naming the field.
+
+A marked field answers `null` where its entity's representation carries no voucher, or a `null` one. A non-null field would carry that `null` up to its entity, and in the router to whatever holds it.
+
+*Next step.* Make the field nullable. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].

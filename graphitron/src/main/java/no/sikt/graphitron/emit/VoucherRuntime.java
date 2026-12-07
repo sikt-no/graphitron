@@ -38,7 +38,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_MINTED_KEY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
 
 /**
  * The voucher runtime a vouching build writes into its {@code schema} package: the codec that owns the
@@ -113,7 +113,7 @@ public final class VoucherRuntime {
     /**
      * What a graph does with vouchers, read once per run and handed to every generator the answer
      * changes. {@code issues}: the issuers and their per-operation wiring. {@code accepts}: the voucher
-     * alternative and its dispatch. Either: the codec, the keys, the rejection arms and the runtime's
+     * step of the dispatch and of a marked field. Either: the codec, the keys, the rejection arms and the runtime's
      * voucher keys.
      */
     public record Roles(boolean issues, boolean accepts) {
@@ -129,17 +129,16 @@ public final class VoucherRuntime {
     }
 
     /**
-     * What the store's graph does with vouchers: whether it mints an {@code ISSUE} key on any type, and
-     * whether it mints an {@code ACCEPT} key. The minted key is the stored decision that a marker
-     * applies, made once by the {@code minted-keys} stage, and a marker it would not mint a key for (one
-     * in a graph with no federation link) is a defect that fails the build before anything is emitted.
+     * What the store's graph does with vouchers: whether it mints an issuing voucher field on any type,
+     * and whether it mints an accepting one. The voucher field is the stored decision that a marker
+     * applies, and a marker in a graph with no federation link is a defect that fails the build before
+     * anything is emitted.
      */
     public static Roles roles(StoreHandle store) {
-        var roles = store.dsl().selectDistinct(GRAPHITRON_MINTED_KEY.ROLE)
-            .from(GRAPHITRON_MINTED_KEY)
-            .where(GRAPHITRON_MINTED_KEY.GRAPH_NAME.eq(store.graphName()),
-                GRAPHITRON_MINTED_KEY.ROLE.in("ISSUE", "ACCEPT"))
-            .fetchSet(GRAPHITRON_MINTED_KEY.ROLE);
+        var roles = store.dsl().selectDistinct(GRAPHITRON_VOUCHER_FIELD.ROLE)
+            .from(GRAPHITRON_VOUCHER_FIELD)
+            .where(GRAPHITRON_VOUCHER_FIELD.GRAPH_NAME.eq(store.graphName()))
+            .fetchSet(GRAPHITRON_VOUCHER_FIELD.ROLE);
         return new Roles(roles.contains("ISSUE"), roles.contains("ACCEPT"));
     }
 

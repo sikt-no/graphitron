@@ -1,0 +1,5 @@
+Reported at the `@requiresVoucher` on the type, the detail naming the type.
+
+A type marker says the type's own row is read with the voucher's access, which is the voucher the type's `@accept` says it receives. A type with no `@accept` receives none.
+
+*Next step.* Add `@accept(scope:, vouchesFor:)` to the type, or mark the fields an accepting type reaches instead. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].

@@ -6,22 +6,21 @@ import org.jooq.Rows;
 
 import java.util.List;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_KEY_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_VOUCHED_FOR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ISSUE_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ISSUE_VOUCHED_FOR_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_VOUCHED_FOR_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_VOUCHER_ENTRY;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.applied;
 import static no.sikt.graphitron.model.capture.document.GraphitronAstEntries.string;
 import static org.jooq.impl.DSL.val;
 
 /**
- * The type site's decode of the two voucher markers, {@code @issue} and {@code @accept}: their scope,
- * lifetime, key and the field sets they parse, one relation per argument shape.
+ * The type site's decode of the two voucher markers, {@code @issue} and {@code @accept}: what both
+ * say, their scope and vouched-for field set, in one marker relation, the lifetime only an
+ * {@code @issue} takes in its subtype, and the vouched-for field set's parse once for both.
  *
  * <p>Keyed by the application's own position, as every site's decode is. Its own class beside
- * {@link GraphitronTypeEntries} because the five relations are one family read together by the
- * voucher stages, and their field-set parse is shared by both markers.
+ * {@link GraphitronTypeEntries} because the three relations are one family read together by the
+ * voucher stages.
  *
  * @see GraphitronAstEntries for what every site's decode holds in common
  */
@@ -36,12 +35,25 @@ final class GraphitronVoucherEntries {
     static void write(GraphitronEntryStage stage, String graph,
                       List<GraphQLAstEntries.Nested<Directive>> applications) {
         var issueApplications = applied(applications, "issue");
+        var markers = new java.util.ArrayList<Directive>(issueApplications);
+        markers.addAll(applied(applications, "accept"));
+        markers(stage, graph, markers);
         issues(stage, graph, issueApplications);
-        issueVouchesFor(stage, graph, issueApplications);
-        var acceptApplications = applied(applications, "accept");
-        accepts(stage, graph, acceptApplications);
-        acceptVouchesFor(stage, graph, acceptApplications);
-        acceptKeys(stage, graph, acceptApplications);
+        vouchesFor(stage, graph, markers);
+    }
+
+    private static void markers(GraphitronEntryStage stage, String graph,
+                                List<Directive> applications) {
+        var t = GRAPHITRON_AST_VOUCHER_ENTRY;
+        var rows = applications.stream().collect(Rows.toRowList(
+            application -> val(graph, t.GRAPH_NAME),
+            application -> GraphQLAstEntries.sourceName(application),
+            application -> GraphQLAstEntries.sourceLine(application),
+            application -> GraphQLAstEntries.sourceColumn(application),
+            application -> val(string(application, "scope"), t.SCOPE),
+            application -> val(string(application, "vouchesFor"), t.VOUCHES_FOR)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.SCOPE,
+            t.VOUCHES_FOR), rows);
     }
 
     private static void issues(GraphitronEntryStage stage, String graph,
@@ -52,17 +64,11 @@ final class GraphitronVoucherEntries {
             application -> GraphQLAstEntries.sourceName(application),
             application -> GraphQLAstEntries.sourceLine(application),
             application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(string(application, "scope"), t.SCOPE),
-            application -> val(string(application, "ttl"), t.TTL),
-            application -> val(string(application, "vouchesFor"), t.VOUCHES_FOR)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.SCOPE, t.TTL,
-            t.VOUCHES_FOR), rows);
+            application -> val(string(application, "ttl"), t.TTL)));
+        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.TTL), rows);
     }
 
-    /**
-     * One selection of a voucher marker's field-set argument, its vouchesFor or an {@code @accept}'s key,
-     * at its index in the parse, with its segments.
-     */
+    /** One selection of a voucher marker's vouchesFor field set, at its index in the parse, with its segments. */
     private record Claim(Directive application, int position, List<String> segments) {}
 
     /** Each selection of each application's vouchesFor field set, at its index in the parse. */
@@ -86,62 +92,17 @@ final class GraphitronVoucherEntries {
         return claims;
     }
 
-    private static void issueVouchesFor(GraphitronEntryStage stage, String graph,
-                                    List<Directive> applications) {
-        var t = GRAPHITRON_AST_ISSUE_VOUCHED_FOR_ENTRY;
-        var rows = claims(applications).stream().collect(Rows.toRowList(
-            claim -> val(graph, t.GRAPH_NAME),
-            claim -> GraphQLAstEntries.sourceName(claim.application()),
-            claim -> GraphQLAstEntries.sourceLine(claim.application()),
-            claim -> GraphQLAstEntries.sourceColumn(claim.application()),
-            claim -> val(claim.position(), t.POSITION),
-            claim -> val(claim.segments().getFirst(), t.FIELD_NAME),
-            claim -> val(claim.segments().size() > 1, t.NESTED)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.POSITION,
-            t.FIELD_NAME, t.NESTED), rows);
-    }
-
-    private static void accepts(GraphitronEntryStage stage, String graph,
-                                List<Directive> applications) {
-        var t = GRAPHITRON_AST_ACCEPT_ENTRY;
-        var rows = applications.stream().collect(Rows.toRowList(
-            application -> val(graph, t.GRAPH_NAME),
-            application -> GraphQLAstEntries.sourceName(application),
-            application -> GraphQLAstEntries.sourceLine(application),
-            application -> GraphQLAstEntries.sourceColumn(application),
-            application -> val(string(application, "scope"), t.SCOPE),
-            application -> val(string(application, "key"), t.KEY_FIELDS),
-            application -> val(string(application, "vouchesFor"), t.VOUCHES_FOR)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.SCOPE,
-            t.KEY_FIELDS, t.VOUCHES_FOR), rows);
-    }
-
-    private static void acceptVouchesFor(GraphitronEntryStage stage, String graph,
-                                     List<Directive> applications) {
-        var t = GRAPHITRON_AST_ACCEPT_VOUCHED_FOR_ENTRY;
-        var rows = claims(applications).stream().collect(Rows.toRowList(
-            claim -> val(graph, t.GRAPH_NAME),
-            claim -> GraphQLAstEntries.sourceName(claim.application()),
-            claim -> GraphQLAstEntries.sourceLine(claim.application()),
-            claim -> GraphQLAstEntries.sourceColumn(claim.application()),
-            claim -> val(claim.position(), t.POSITION),
-            claim -> val(claim.segments().getFirst(), t.FIELD_NAME),
-            claim -> val(claim.segments().size() > 1, t.NESTED)));
-        stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.POSITION,
-            t.FIELD_NAME, t.NESTED), rows);
-    }
-
-    private static void acceptKeys(GraphitronEntryStage stage, String graph,
+    private static void vouchesFor(GraphitronEntryStage stage, String graph,
                                    List<Directive> applications) {
-        var t = GRAPHITRON_AST_ACCEPT_KEY_ENTRY;
-        var rows = selections(applications, "key").stream().collect(Rows.toRowList(
-            key -> val(graph, t.GRAPH_NAME),
-            key -> GraphQLAstEntries.sourceName(key.application()),
-            key -> GraphQLAstEntries.sourceLine(key.application()),
-            key -> GraphQLAstEntries.sourceColumn(key.application()),
-            key -> val(key.position(), t.POSITION),
-            key -> val(key.segments().getFirst(), t.FIELD_NAME),
-            key -> val(key.segments().size() > 1, t.NESTED)));
+        var t = GRAPHITRON_AST_VOUCHED_FOR_ENTRY;
+        var rows = claims(applications).stream().collect(Rows.toRowList(
+            claim -> val(graph, t.GRAPH_NAME),
+            claim -> GraphQLAstEntries.sourceName(claim.application()),
+            claim -> GraphQLAstEntries.sourceLine(claim.application()),
+            claim -> GraphQLAstEntries.sourceColumn(claim.application()),
+            claim -> val(claim.position(), t.POSITION),
+            claim -> val(claim.segments().getFirst(), t.FIELD_NAME),
+            claim -> val(claim.segments().size() > 1, t.NESTED)));
         stage.add(t, List.of(t.GRAPH_NAME, t.SOURCE_NAME, t.SOURCE_LINE, t.SOURCE_COLUMN, t.POSITION,
             t.FIELD_NAME, t.NESTED), rows);
     }

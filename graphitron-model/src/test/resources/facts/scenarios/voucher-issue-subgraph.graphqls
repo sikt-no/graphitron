@@ -1,6 +1,6 @@
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
 
-"Subgraph A: an application's results, each vouched for to subgraph B. `id` and `eierId` are absorbed into the voucher under B's names and types, `eierId` being vouched for, and A publishes VgsResultat with the voucher alone."
+"Subgraph A: an application's results, each vouched for to subgraph B. VgsResultat is an entity of A sharing B's key, id; the voucher field beside its fields carries `eierId`, which B reads its row with."
 type Query {
   applications: [Application!]!
 }
@@ -10,54 +10,38 @@ type Application @table(name: "vouched_application") {
   results: [VgsResultat!]! @reference(path: [{key: "vouched_application_result_application_id_fkey"}])
 }
 
-type VgsResultat @table(name: "vouched_application_result") @issue(scope: "vgs-resultater", ttl: "PT5M", vouchesFor: "eierId") {
+type VgsResultat @table(name: "vouched_application_result") @key(fields: "id") @issue(scope: "vgs-resultater", ttl: "PT5M", vouchesFor: "eierId") {
   id: ID! @field(name: "result_id")
   eierId: String! @field(name: "owner_id")
 }
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
-# Every field written on the type is absorbed into the voucher; the minted voucher field is none.
-extend schema @expectEquals(relation: "graphitron_voucher_member", rows: """
-  type_name,   field_name
-  VgsResultat, eierId
-  VgsResultat, id
-  """)
-
-# Each absorbed field read off the issuing table, with the scalar that serializes it: the names and
-# types the accepting subgraph's key field and vouched-for field declare.
-extend schema @expectEquals(relation: "graphitron_voucher_component", rows: """
-  type_name,   field_name, table_name,                 column_name, scalar_name
-  VgsResultat, eierId,     vouched_application_result, owner_id,    String
-  VgsResultat, id,         vouched_application_result, result_id,   ID
-  """)
-
 extend schema @expectEquals(relation: "graphitron_voucher_vouched_for", rows: """
   position, type_name,   field_name
   0,        VgsResultat, eierId
   """)
 
-# The absorbed fields are no part of the published population; the voucher is.
-extend schema @assertAbsent(relation: "graphitron_element", rows: """
+# Its fields are published as written, beside the voucher.
+extend schema @assertContains(relation: "graphitron_element", rows: """
   coordinate
   VgsResultat.id
   VgsResultat.eierId
-  """)
-
-extend schema @assertContains(relation: "graphitron_element", rows: """
-  coordinate
   VgsResultat.internalGraphitronVoucher
   """)
 
-# The voucher keys the type, as a key this subgraph does not resolve, and is kept from clients.
-extend schema @expectEquals(relation: "graphitron_minted_key", rows: """
-  type_name,   role,  fields,  resolvable
-  VgsResultat, ISSUE, internalGraphitronVoucher, FALSE
-  """)
+# The voucher mints no key: the authored one is the entity's.
+extend schema @assertEmpty(relation: "graphitron_minted_key")
 
 # The minted voucher field is nullable here too: a row whose values cannot be signed has no voucher,
 # and the row itself is still answered.
 extend schema @expectEquals(relation: "graphitron_field", where: "coordinate = 'VgsResultat.internalGraphitronVoucher'", rows: """
   type_sdl, non_null
   String,   FALSE
+  """)
+
+# The voucher is kept from clients; an issuing type takes nothing else of Graphitron's making.
+extend schema @expectEquals(relation: "graphitron_directive_application", where: "origin = 'MINTED' AND directive_name IN ('inaccessible', 'external', 'requires')", rows: """
+  coordinate,                            directive_name, ordinal
+  VgsResultat.internalGraphitronVoucher, inaccessible,   0
   """)

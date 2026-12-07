@@ -1,7 +1,7 @@
 # Rendered by ManualExampleTest from voucher-handover.graphql. Do not edit.
 
 # tag::IssuingHandover[]
-"Subgraph A: an application's results, each vouched for to subgraph B. `id` and `eierId` are absorbed into the voucher under B's names and types, `eierId` being vouched for, and A publishes VgsResultat with the voucher alone."
+"Subgraph A: an application's results, each vouched for to subgraph B. VgsResultat is an entity of A sharing B's key, id; the voucher field beside its fields carries `eierId`, which B reads its row with."
 type Query {
   applications: [Application!]!
 }
@@ -13,6 +13,7 @@ type Application @table(name: "vouched_application") {
 
 type VgsResultat
     @table(name: "vouched_application_result")
+    @key(fields: "id")
     @issue(scope: "vgs-resultater", ttl: "PT5M", vouchesFor: "eierId") {
   id: ID! @field(name: "result_id")
   eierId: String! @field(name: "owner_id")
@@ -20,7 +21,7 @@ type VgsResultat
 # end::IssuingHandover[]
 
 # tag::AcceptingEntity[]
-"Subgraph B: the results themselves, resolved by their own key and by the voucher A signs, the details read in the same SELECT on the connection your source leases for the vouched-for owner."
+"Subgraph B: the results themselves, resolved by their own key, each guarded whole by the voucher A signs: the row and the details are read in the same SELECT on the connection your source leases for the vouched-for owner."
 type Query {
   results: [VgsResultat!]!
 }
@@ -28,7 +29,8 @@ type Query {
 type VgsResultat
     @table(name: "vouched_result")
     @key(fields: "id")
-    @accept(scope: "vgs-resultater", vouchesFor: "eierId") {
+    @accept(scope: "vgs-resultater", vouchesFor: "eierId")
+    @requiresVoucher {
   id: ID! @field(name: "result_id")
   eierId: String! @field(name: "owner_id") @inaccessible
   grade: Int!
@@ -41,33 +43,31 @@ type Detail @table(name: "vouched_result_detail") {
 # end::AcceptingEntity[]
 
 # tag::PerEntityIssuing[]
-"Subgraph A, vouching for each case by its own id: a case cannot issue itself, since a root field returns it, so the voucher sits on its event log, the same row read again by joining the case to itself over its primary key. Every absorbed field is vouched for, so the voucher's lookup section is empty."
+"Subgraph A, vouching for each case by its own id. The issuing type is an ordinary type, so a root field may return it: the case issues itself, sharing B's key."
 type Query {
   cases: [Case!]!
 }
 
-type Case @table(name: "vouched_case") {
-  title: String!
-  eventLog: CaseEventLog @reference(path: [{key : "vouched_case_pkey"}])
-}
-
-type CaseEventLog
+type Case
     @table(name: "vouched_case")
+    @key(fields: "caseId")
     @issue(scope: "case-events", ttl: "PT5M", vouchesFor: "caseId") {
   caseId: Int! @field(name: "case_id")
+  title: String!
 }
 # end::PerEntityIssuing[]
 
 # tag::PerEntityAccepting[]
-"Subgraph B, vouching for its own key: a case's event log is vouched for by the case's id, which is also the key the voucher decodes to, so the voucher's lookup section is empty and every row of a list presents a vouched-for value of its own. The events are read on the connection your source leases for the set of case ids the operation admitted."
+"Subgraph B, vouching for its own key: a case is vouched for by its own id, which is also its key, so every row of a list presents a vouched-for value of its own. The events are read on the connection your source leases for the set of case ids the operation admitted."
 type Query {
-  caseEventLogs: [CaseEventLog!]!
+  cases: [Case!]!
 }
 
-type CaseEventLog
+type Case
     @table(name: "vouched_case")
     @key(fields: "caseId")
-    @accept(scope: "case-events", vouchesFor: "caseId") {
+    @accept(scope: "case-events", vouchesFor: "caseId")
+    @requiresVoucher {
   caseId: Int! @field(name: "case_id") @inaccessible
   events: [CaseEvent!]! @reference(path: [{key : "vouched_case_event_case_id_fkey"}])
 }

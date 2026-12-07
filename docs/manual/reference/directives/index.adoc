@@ -9,7 +9,7 @@ Authoritative descriptions of every directive in the rewrite's `directives.graph
 a|
 == Alphabetical
 
-* xref:accept.adoc[`@accept`] _(refused until generated)_
+* xref:accept.adoc[`@accept`]
 * xref:asConnection.adoc[`@asConnection`]
 * xref:asFacet.adoc[`@asFacet`]
 * xref:assertType.adoc[`@assertType`]
@@ -38,6 +38,7 @@ a|
 * xref:record.adoc[`@record`] _(deprecated, ignored, remove from the schema)_
 * xref:reference.adoc[`@reference`]
 * xref:referenceFor.adoc[`@referenceFor`]
+* xref:requiresVoucher.adoc[`@requiresVoucher`]
 * xref:routine.adoc[`@routine`]
 * xref:scalarType.adoc[`@scalarType`]
 * xref:service.adoc[`@service`]
@@ -74,7 +75,7 @@ xref:discriminate.adoc[`@discriminate`], xref:discriminator.adoc[`@discriminator
 xref:node.adoc[`@node`], xref:nodeId.adoc[`@nodeId`]
 
 *Federation* +
-xref:issue.adoc[`@issue`], xref:accept.adoc[`@accept`] (`@accept` refused until generated)
+xref:issue.adoc[`@issue`], xref:accept.adoc[`@accept`], xref:requiresVoucher.adoc[`@requiresVoucher`]
 
 *Rejected by the rewrite* +
 xref:notGenerated.adoc[`@notGenerated`], xref:multitableReference.adoc[`@multitableReference`] (remove from the schema)

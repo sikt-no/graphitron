@@ -35,27 +35,27 @@ import java.util.List;
  *       path, reads the rest through {@code loadSlot}, and combines the slots in representation
  *       order ({@code inOrder}) into a {@code CompletableFuture<DataFetcherResult<List<Object>>>}.</li>
  *   <li>{@code load(rep, env)}: dispatches on {@code __typename} to {@code load<TypeName>}, which
- *       selects the resolvable key alternative (a voucher first, then the most specific), decodes the
+ *       selects the resolvable key alternative (the most specific), decodes the
  *       rep into the alternative's key values (DIRECT: {@code ColumnValues.coerce}; NODE_ID:
  *       {@code NodeIdEncoder.decodeColumns}) and loads them, with a per-rep environment, from the
  *       positional loader for (field path, type, alternative, connection key), named by
  *       {@code OwnedConnections.entityLoaderName} and built with the request's
  *       {@code DataLoaderOptions}, so a {@code BatchSizeLimit} bounds it. A plain key and a node id
  *       give the connection key with no parts.</li>
- *   <li>In a build that accepts vouchers, a representation carrying a voucher is verified: the codec
- *       decodes and checks it ({@code VoucherCodec.Verifier.verify}: format, signature over the token
- *       and the {@code __typename}, expiry, scope, and the fields each section names), the dispatcher
- *       coerces each vouched-for value once and each lookup value to its column through the column's
- *       {@code DataType}, fills the authored key's columns each from the section that supplies it, and
- *       admits the vouched-for values into the operation's set ({@code OwnedConnections.admitVouched}):
- *       the first values in representation order fill it, up to the runtime's
- *       {@code VouchedValueLimit}. An admitted representation answers a pending load, and once
- *       {@code fetchEntities} has walked every representation it closes the set and registers the
- *       pending loads under the operation's one vouched key, in the loader for the authored key each
- *       voucher decodes onto, reusing that key's batch and SELECT: one lease for every admitted value.
- *       A voucher that fails any check, or carries a value no column takes, rejects the request
- *       through the carrier's one rejection slot; registration happens before any loader dispatches,
- *       so nothing is acquired after it. A verified voucher whose value is past the cap fails its own
+ *   <li>For an entity {@code @requiresVoucher} marks, the alternative is chosen by the key fields as for
+ *       any entity, and only then is the representation's voucher read: the codec decodes and checks it
+ *       ({@code VoucherCodec.Verifier.verify}: format, signature over the token and the {@code __typename},
+ *       expiry, scope, and the fields its vouched-for section names), the dispatcher coerces each
+ *       vouched-for value to its column through the column's {@code DataType}, and admits the values into
+ *       the operation's set ({@code OwnedConnections.admitVouched}): the first values in representation
+ *       order fill it, up to the runtime's {@code VouchedValueLimit}. An admitted representation answers a
+ *       pending load, and once {@code fetchEntities} has walked every representation it closes the set and
+ *       registers the pending loads under the operation's one vouched key, in the chosen alternative's
+ *       loader, reusing its batch and SELECT: one lease for every admitted value. A representation with no
+ *       voucher, or a null one, answers a null entity. A voucher that fails any check, or carries a value
+ *       no column takes, rejects the request through the carrier's one rejection slot; registration
+ *       happens before any loader dispatches, so nothing is acquired after it. A verified voucher whose
+ *       value is past the cap fails its own
  *       slot alone with the generated client exception, naming the limit and no value, and takes no
  *       connection. Every redemption, rejection and representation the cap turns away is logged on
  *       {@value #VOUCHER_AUDIT_LOGGER} at INFO by vouch id, scope and outcome, never the token, its
@@ -183,8 +183,7 @@ public final class EntityFetcherDispatchClassGenerator {
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
 
         if (!multiTenant) {
-            boolean accepts = entities.stream().flatMap(e -> e.alternatives().stream())
-                .anyMatch(EntityKeyQuery.Alternative.Voucher.class::isInstance);
+            boolean accepts = entities.stream().anyMatch(e -> e.accept().isPresent());
             var loaders = new EntityLoaders(outputPackage, nodeIdEncoder, ownedConnections, accepts);
             if (accepts) {
                 spec.addField(FieldSpec.builder(SLF4J_LOGGER, "VOUCHER_AUDIT",
@@ -211,9 +210,7 @@ public final class EntityFetcherDispatchClassGenerator {
                 spec.addMethod(loaders.loadType(entity));
                 for (int i = 0; i < entity.alternatives().size(); i++) {
                     var alt = entity.alternatives().get(i);
-                    // A voucher alternative loads through the authored key it decodes onto, with that
-                    // key's batch and SELECT, so it has none of its own.
-                    if (!alt.resolvable() || alt instanceof EntityKeyQuery.Alternative.Voucher) continue;
+                    if (!alt.resolvable()) continue;
                     spec.addMethod(loaders.batch(entity, i));
                     spec.addMethod(buildSelectMethod(entity, alt, i, outputPackage, null));
                 }
@@ -600,10 +597,15 @@ public final class EntityFetcherDispatchClassGenerator {
             var b = CodeBlock.builder();
             var skip = CodeBlock.of("return $T.completedFuture(null)", CF);
             HandleMethodBody.emitAlternativeCascade(b, entity, nodeIdEncoder, skip, (arm, alt, altIndex) -> {
+                if (entity.typeGuarded()) {
+                    // The row is read with the voucher's access, on the operation's vouched key.
+                    emitGuardStep(arm, entity, entity.accept().orElseThrow(), altIndex);
+                    return;
+                }
                 // A plain key's and a node id's connection key has no parts.
                 arm.addStatement("$T key = $T.defaultSource()", connectionKey, connectionKey);
                 emitLoad(arm, entity, altIndex);
-            }, (arm, voucher) -> emitVoucherArm(arm, entity, voucher));
+            });
             b.addStatement("return $T.completedFuture(null)", CF);
             var method = MethodSpec.methodBuilder("load" + entity.typeName())
                 .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
@@ -637,65 +639,48 @@ public final class EntityFetcherDispatchClassGenerator {
         }
 
         /**
-         * A representation carrying a voucher, {@code rep} and {@code pending} in scope: the codec decodes
+         * The guard step of an entity {@code @requiresVoucher} marks, inside the key alternative the
+         * representation matched, {@code rep}, {@code cols}, {@code repEnv} and {@code pending} in scope:
+         * the alternative is chosen by the key fields, and only then is the voucher read. The codec decodes
          * and checks it, each vouched-for value is coerced once to its column through the column's
-         * {@code DataType}, the authored key's columns are filled each from the section that supplies it
-         * (a vouched-for key field from its coerced value, every other from the lookup section), and the
-         * vouched-for values are admitted into the operation's set. An admitted representation answers a
-         * pending load, which {@code fetchEntities} registers under the operation's vouched key once every
-         * representation was admitted, in the loader for the authored key the voucher decodes onto. A
-         * failed check, or a value no column takes, rejects the request ({@code rejectVoucher}); a value
-         * past the cap fails this representation alone; a null voucher is none, and its slot is
-         * {@code null}, as a key value that is null matches no row. The per-type data (scope, the fields
-         * each section names, their columns) is read off the voucher alternative, its key fields in the
-         * order the authored key's SELECT binds them.
+         * {@code DataType}, in vouchesFor order, and the values are admitted into the operation's set. An
+         * admitted representation answers a pending load, which {@code fetchEntities} registers under the
+         * operation's vouched key once every representation was admitted, in the chosen alternative's
+         * loader. A failed check, or a value no column takes, rejects the request ({@code rejectVoucher}); a
+         * value past the cap fails this representation alone; a representation with no voucher, or a null
+         * one, answers a null entity and acquires nothing.
          */
-        private void emitVoucherArm(CodeBlock.Builder arm, EntityKeyQuery.Entity entity,
-                                    EntityKeyQuery.Alternative.Voucher voucher) {
-            var authored = entity.alternative(voucher.decodesOnto());
-            if (!(authored instanceof EntityKeyQuery.Alternative.Direct lookup)) {
-                throw new IllegalStateException("Entity '" + entity.typeName() + "' accepts vouchers decoding onto "
-                    + voucher.decodesOnto() + ", which is not a key over its columns");
-            }
-            if (lookup.fields().size() != voucher.key().size()) {
-                throw new IllegalStateException("Entity '" + entity.typeName() + "' accepts vouchers decoding onto "
-                    + voucher.decodesOnto() + ", whose " + lookup.fields().size() + " fields the voucher fills "
-                    + voucher.key().size() + " of");
-            }
-            int lookupIndex = entity.indexOf(voucher.decodesOnto());
+        private void emitGuardStep(CodeBlock.Builder arm, EntityKeyQuery.Entity entity,
+                                   no.sikt.graphitron.emit.EntityAcceptQuery.Accept accept, int altIndex) {
             var pkg = outputPackage + ".schema";
             var codec = ClassName.get(pkg, no.sikt.graphitron.emit.VoucherRuntime.CODEC);
             var rejected = ClassName.get(pkg, no.sikt.graphitron.emit.VoucherRuntime.REJECTED);
             var reason = rejected.nestedClass("Reason");
             var columnValues = ClassName.get(nodeIdEncoder.packageName(), ColumnValuesClassGenerator.CLASS_NAME);
             var set = ClassName.get("java.util", "Set");
-            var vouchedForNames = voucher.vouchedFor().stream().map(f -> CodeBlock.of("$S", f.fieldName()))
+            var vouchedForNames = accept.vouchedFor().stream().map(f -> CodeBlock.of("$S", f.fieldName()))
                 .collect(CodeBlock.joining(", "));
-            var lookupNames = voucher.lookupFields().stream().map(name -> CodeBlock.of("$S", name))
-                .collect(CodeBlock.joining(", "));
-            arm.addStatement("Object presented = rep.get($S)", voucher.voucherField());
-            arm.add("// A null voucher is none: the issuing side gives a row it cannot sign none, and a key value\n");
-            arm.add("// that is null matches no row, so the slot is null and nothing is checked or acquired.\n");
+            arm.addStatement("Object presented = rep.get($S)", accept.voucherField());
+            arm.add("// A representation with no voucher, or a null one, answers a null entity: the row is read only\n");
+            arm.add("// with the voucher's access, and nothing is checked or acquired.\n");
             arm.beginControlFlow("if (presented == null)");
             arm.addStatement("return $T.completedFuture(null)", CF);
             arm.endControlFlow();
-            arm.add("// A voucher is verified, never matched: checked whole, or the request is rejected.\n");
+            arm.add("// A voucher is verified whole, or the request is rejected.\n");
             arm.addStatement("$T token", codec.nestedClass("Token"));
             arm.beginControlFlow("try");
             arm.beginControlFlow("if (!(presented instanceof String voucher))");
             arm.addStatement("throw new $T($T.MALFORMED)", rejected, reason);
             arm.endControlFlow();
-            arm.addStatement("token = $T.of(env).voucherVerifier().verify($S, voucher, $S, $T.of($L), $T.of($L))",
-                ownedConnections, entity.typeName(), voucher.scope(), set, vouchedForNames, set, lookupNames);
+            arm.addStatement("token = $T.of(env).voucherVerifier().verify($S, voucher, $S, $T.of($L), $T.of())",
+                ownedConnections, entity.typeName(), accept.scope(), set, vouchedForNames, set);
             arm.nextControlFlow("catch ($T failed)", rejected);
-            arm.addStatement("return rejectVoucher(env, $S, null, failed)", voucher.scope());
+            arm.addStatement("return rejectVoucher(env, $S, null, failed)", accept.scope());
             arm.endControlFlow();
-            arm.add("// Each value takes its column's coercion, a representation's own; one no column takes is a\n");
-            arm.add("// failed check, not a row that does not exist. A vouched-for value is coerced once, for both\n");
-            arm.add("// the connection key and, where it is a key field, the row.\n");
+            arm.add("// Each value takes its column's coercion; one no column takes is a failed check.\n");
             var parts = new java.util.ArrayList<CodeBlock>();
-            for (int i = 0; i < voucher.vouchedFor().size(); i++) {
-                var field = voucher.vouchedFor().get(i);
+            for (int i = 0; i < accept.vouchedFor().size(); i++) {
+                var field = accept.vouchedFor().get(i);
                 var column = HandleMethodBody.columnRef(entity, EntityKeys.columnRef(field.column()));
                 String local = "vouched" + i;
                 var type = no.sikt.graphitron.render.CatalogRefs.decodeBindingType(field.column().bindingType());
@@ -707,27 +692,9 @@ public final class EntityFetcherDispatchClassGenerator {
                     type.isPrimitive() ? type.box() : type, local, columnValues, column, field.fieldName());
                 arm.beginControlFlow("if ($L == null)", local);
                 arm.addStatement("return rejectVoucher(env, $S, token.vouchId(), new $T($T.VALUE))",
-                    voucher.scope(), rejected, reason);
+                    accept.scope(), rejected, reason);
                 arm.endControlFlow();
                 parts.add(CodeBlock.of("$L", local));
-            }
-            arm.add("// The authored key's columns, in the order its SELECT binds them, each from the section that\n");
-            arm.add("// supplies it: a vouched-for key field finds the row and decides access, the rest navigate.\n");
-            arm.addStatement("Object[] cols = new Object[$L]", voucher.key().size());
-            for (int i = 0; i < voucher.key().size(); i++) {
-                switch (voucher.key().get(i)) {
-                    case EntityKeyQuery.KeySource.VouchedFor vouched ->
-                        arm.addStatement("cols[$L] = vouched$L", i, vouched.component());
-                    case EntityKeyQuery.KeySource.Lookup field -> {
-                        arm.addStatement("cols[$L] = $T.coerce($L.getDataType(), token.lookup().get($S))", i,
-                            columnValues, HandleMethodBody.columnRef(entity, EntityKeys.columnRef(field.column())),
-                            field.fieldName());
-                        arm.beginControlFlow("if (cols[$L] == null)", i);
-                        arm.addStatement("return rejectVoucher(env, $S, token.vouchId(), new $T($T.VALUE))",
-                            voucher.scope(), rejected, reason);
-                        arm.endControlFlow();
-                    }
-                }
             }
             arm.add("// The vouched-for values are admitted into the operation's set here, in representation\n");
             arm.add("// order, and only once the voucher verified: one past the cap fails alone, naming no value,\n");
@@ -735,18 +702,17 @@ public final class EntityFetcherDispatchClassGenerator {
             arm.beginControlFlow("if (!$T.of(env).admitVouched(new $T($L), env))", ownedConnections,
                 ConnectionKeyShape.vouchedForClassName(outputPackage), CodeBlock.join(parts, ", "));
             arm.addStatement("VOUCHER_AUDIT.info($S, token.vouchId(), $S)",
-                "Voucher not admitted: vouch id {}, scope {}, reason LIMIT", voucher.scope());
+                "Voucher not admitted: vouch id {}, scope {}, reason LIMIT", accept.scope());
             arm.addStatement("return $T.failedFuture(new $T($S))", CF, clientException,
                 no.sikt.graphitron.emit.VoucherRuntime.LIMIT_MESSAGE);
             arm.endControlFlow();
             arm.addStatement("VOUCHER_AUDIT.info($S, token.vouchId(), $S)", "Voucher redeemed: vouch id {}, scope {}",
-                voucher.scope());
-            arm.addStatement("$T repEnv = $T.newDataFetchingEnvironment(env).arguments(rep).build()", ENV, ENV_IMPL);
+                accept.scope());
             arm.add("// Loaded under the operation's vouched key once the field closes the set: every admitted\n");
             arm.add("// representation of every accepting type shares that key, one loader per type, one lease.\n");
             arm.add("return pending.defer(key -> {\n");
             arm.indent();
-            emitLoad(arm, entity, lookupIndex);
+            emitLoad(arm, entity, altIndex);
             arm.unindent();
             arm.add("});\n");
         }

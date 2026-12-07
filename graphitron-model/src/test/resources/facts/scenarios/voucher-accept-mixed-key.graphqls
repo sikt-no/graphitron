@@ -1,11 +1,11 @@
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible"])
 
-"Subgraph B, vouching for part of its key: an enrolment is keyed by its organisation and case, and its voucher vouches for the organisation and the person, so the key's orgId is supplied by the vouched-for section, its caseId by the lookup section, and personId only narrows access. The source sets each voucher's (organisation, person) pair, and the policy tests the row's pair against the set."
+"Subgraph B, vouching for part of its key: an enrolment is keyed by its organisation and case, and its voucher vouches for the organisation and the person, so orgId is both a key field and vouched for, and personId only narrows access. The source sets each voucher's (organisation, person) pair, and the policy tests the row's pair against the set."
 type Query {
   enrolments: [Enrolment!]!
 }
 
-type Enrolment @table(name: "vouched_enrolment") @key(fields: "orgId caseId") @accept(scope: "enrolments", vouchesFor: "orgId personId") {
+type Enrolment @table(name: "vouched_enrolment") @key(fields: "orgId caseId") @accept(scope: "enrolments", vouchesFor: "orgId personId") @requiresVoucher {
   orgId: Int! @field(name: "org_id")
   caseId: Int! @field(name: "case_id")
   personId: Int! @field(name: "person_id") @inaccessible
@@ -14,13 +14,18 @@ type Enrolment @table(name: "vouched_enrolment") @key(fields: "orgId caseId") @a
 
 extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 
-extend schema @expectEquals(relation: "graphitron_accept_key", rows: """
-  type_name, directive_name, ordinal
-  Enrolment, key,            0
+# The type marker carries the voucher through every field outside the key; the key's own fields are
+# in every representation.
+extend schema @expectEquals(relation: "graphitron_directive_application", where: "origin = 'MINTED' AND directive_name IN ('inaccessible', 'external', 'requires')", rows: """
+  coordinate,                          directive_name, ordinal
+  Enrolment.internalGraphitronVoucher, inaccessible,   0
+  Enrolment.internalGraphitronVoucher, external,       0
+  Enrolment.personId,                  requires,       0
+  Enrolment.status,                    requires,       0
   """)
 
 # Two vouched-for fields, the key's orgId among them: the connection key's row has a component for each.
-extend schema @expectEquals(relation: "graphitron_accept_vouched_for", rows: """
+extend schema @expectEquals(relation: "graphitron_voucher_vouched_for", rows: """
   type_name, field_name
   Enrolment, orgId
   Enrolment, personId

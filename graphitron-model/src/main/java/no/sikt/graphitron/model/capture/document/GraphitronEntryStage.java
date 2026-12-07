@@ -17,9 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_KEY_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ACCEPT_VOUCHED_FOR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_PAIR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ARGMAPPING_UNPARSED_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_BINDING_ENTRY;
@@ -46,7 +43,6 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_INDEX_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_INPUT_VALUE_CONDITION_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_INPUT_VALUE_DEPRECATED_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ISSUE_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ISSUE_VOUCHED_FOR_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_LINK_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_LINK_IMPORT_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_MUTATION_ENTRY;
@@ -68,6 +64,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ROUTINE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_SCALAR_TYPE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_SERVICE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_TABLE_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_VOUCHED_FOR_ENTRY;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_VOUCHER_ENTRY;
 
 /**
  * The rows one reading states for the decode, gathered across every document it opened and then
@@ -96,8 +94,7 @@ final class GraphitronEntryStage {
         GRAPHITRON_AST_DISCRIMINATE_ENTRY, GRAPHITRON_AST_DISCRIMINATOR_ENTRY,
         GRAPHITRON_AST_FEDERATION_KEY_ENTRY, GRAPHITRON_AST_FEDERATION_KEY_SELECTION_ENTRY,
         GRAPHITRON_AST_FEDERATION_KEY_SEGMENT_ENTRY,
-        GRAPHITRON_AST_ISSUE_ENTRY, GRAPHITRON_AST_ISSUE_VOUCHED_FOR_ENTRY, GRAPHITRON_AST_ACCEPT_ENTRY,
-        GRAPHITRON_AST_ACCEPT_VOUCHED_FOR_ENTRY, GRAPHITRON_AST_ACCEPT_KEY_ENTRY,
+        GRAPHITRON_AST_VOUCHER_ENTRY, GRAPHITRON_AST_ISSUE_ENTRY, GRAPHITRON_AST_VOUCHED_FOR_ENTRY,
         GRAPHITRON_AST_FIELD_CONDITION_ENTRY, GRAPHITRON_AST_CONNECTION_ENTRY, GRAPHITRON_AST_MUTATION_ENTRY,
         GRAPHITRON_AST_SERVICE_ENTRY, GRAPHITRON_AST_ROUTINE_ENTRY, GRAPHITRON_AST_OUTBOX_ENTRY,
         GRAPHITRON_AST_INPUT_VALUE_CONDITION_ENTRY, GRAPHITRON_AST_INPUT_VALUE_DEPRECATED_ENTRY,

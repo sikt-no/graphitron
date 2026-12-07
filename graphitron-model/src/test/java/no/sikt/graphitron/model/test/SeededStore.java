@@ -6,7 +6,7 @@ import no.sikt.graphitron.model.derive.ColumnSpellings;
 import no.sikt.graphitron.model.derive.ReferentialReaches;
 import no.sikt.graphitron.model.derive.RowIdentifyingKeys;
 import no.sikt.graphitron.model.derive.MintedKeys;
-import no.sikt.graphitron.model.derive.VoucherMembers;
+import no.sikt.graphitron.model.derive.VoucherFields;
 import no.sikt.graphitron.model.derive.NameMatchedKeys;
 import no.sikt.graphitron.model.derive.Nodes;
 import no.sikt.graphitron.model.derive.NodeKeyColumns;
@@ -134,7 +134,7 @@ public final class SeededStore {
                 .fetch(STORE_GRAPH.GRAPH_NAME)) {
             // The voucher members the expansion withholds, the expanded schema, then the minted keys
             // its minted applications render, then those.
-            VoucherMembers.derive(dsl, graph);
+            VoucherFields.derive(dsl, graph);
             MacroExpansion.derive(dsl, graph, SEED_INSTANT);
             MintedKeys.derive(dsl, graph);
             MacroExpansion.directives(dsl, graph, SEED_INSTANT);

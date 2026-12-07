@@ -1,10 +1,10 @@
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
 
 # Issuing fixture (VoucherIssueExecutionTest). A film below its language vouches for itself to
-# another subgraph: the voucher absorbs the film's id and title, the title being vouched for, and the
-# subgraph publishes FilmVoucher with the voucher alone. A language's films are reached as a list and
-# as a connection, whose every node carries a voucher as the list's elements do. Kept out of the shared
-# schemas, since a build that vouches takes voucher keys on every runtime.
+# another subgraph: the voucher carries the title it vouches for, and the subgraph publishes FilmVoucher
+# with its fields as written and the voucher Graphitron mints beside them. A language's films are reached
+# as a list and as a connection, whose every node carries a voucher as the list's elements do. Kept out of
+# the shared schemas, since a build that vouches takes a voucher secret on every runtime.
 
 type Query {
   languages: [Language!]!
@@ -31,13 +31,14 @@ type FilmVoucher @table(name: "film") @issue(scope: "films", ttl: "PT5M", vouche
 }
 
 # The voucher handover (VoucherAcceptExecutionTest): an application's results, written the way the
-# accepting graph's key looks. Each result vouches for its owner, and its id is the lookup part.
+# accepting graph's key looks. Each result vouches for its owner, and is an entity sharing the accepting
+# side's key, resolvable here, so the router can fetch the voucher beside the id from wherever it starts.
 type Application @table(name: "vouched_application") {
   applicationId: Int! @field(name: "application_id")
   results: [VgsResultat!]! @reference(path: [{key: "vouched_application_result_application_id_fkey"}])
 }
 
-type VgsResultat @table(name: "vouched_application_result") @issue(scope: "vgs-resultater", ttl: "PT5M", vouchesFor: "eierId") {
+type VgsResultat @table(name: "vouched_application_result") @key(fields: "id") @issue(scope: "vgs-resultater", ttl: "PT5M", vouchesFor: "eierId") {
   id: ID! @field(name: "result_id")
   eierId: String! @field(name: "owner_id")
 }

@@ -1,0 +1,42 @@
+extend schema @withConfiguration(sessionState: true)
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+
+"An issuing type is an ordinary type, so it may be an entity keyed by its author, a node keyed by its id, or a type a root field returns: the voucher is one more field beside the type's own, and the router reaches the type as it reaches any other."
+type Keyed @table(name: "language") @key(fields: "languageId") @issue(scope: "s", ttl: "PT5M", vouchesFor: "languageId") {
+  languageId: Int @field(name: "language_id")
+  name: String
+}
+
+type Person implements Node @table(name: "actor") @node @issue(scope: "s", ttl: "PT5M", vouchesFor: "firstName") {
+  id: ID!
+  firstName: String @field(name: "first_name")
+}
+
+interface Node {
+  id: ID!
+}
+
+type Rooted @table(name: "city") @issue(scope: "s", ttl: "PT5M", vouchesFor: "cityId") {
+  cityId: Int @field(name: "city_id")
+}
+
+type Query {
+  keyed: [Keyed!]!
+  people: [Person!]!
+  rooted: [Rooted!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+# The node key is minted as it is on any node; the voucher keys nothing.
+extend schema @expectEquals(relation: "graphitron_minted_key", rows: """
+  type_name, role, fields, resolvable, ordinal
+  Person,    NODE, id,     TRUE,       0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_directive_application", where: "origin = 'MINTED' AND directive_name IN ('inaccessible', 'external', 'requires')", rows: """
+  coordinate,                       directive_name, ordinal
+  Keyed.internalGraphitronVoucher,  inaccessible,   0
+  Person.internalGraphitronVoucher, inaccessible,   0
+  Rooted.internalGraphitronVoucher, inaccessible,   0
+  """)

@@ -127,40 +127,46 @@ class EntityKeyQueryTest {
     }
 
     @Test
-    void aVoucherKeyFieldNotVouchedForIsSuppliedByTheLookupSection() {
-        var voucher = voucherOf(FACTS.read("scenarios/voucher-accept-subgraph",
+    void aVoucherIsNoKey_theAcceptingEntityIsReachedByItsAuthoredKey() {
+        var entity = entity(FACTS.read("scenarios/voucher-accept-subgraph",
             graph -> EntityKeyQuery.read(graph.handle())), "VgsResultat");
-        assertThat(voucher.vouchedFor()).extracting(f -> f.fieldName()).containsExactly("eierId");
-        assertThat(voucher.key()).singleElement().isInstanceOfSatisfying(EntityKeyQuery.KeySource.Lookup.class,
-            lookup -> assertThat(lookup.fieldName()).isEqualTo("id"));
-        assertThat(voucher.lookupFields()).containsExactly("id");
+        assertThat(entity.alternatives()).singleElement().isInstanceOfSatisfying(Alternative.Direct.class,
+            direct -> assertThat(direct.fields()).extracting(f -> f.fieldName()).containsExactly("id"));
+        var accept = entity.accept().orElseThrow();
+        assertThat(accept.voucherField()).isEqualTo("internalGraphitronVoucher");
+        assertThat(accept.scope()).isEqualTo("vgs-resultater");
+        assertThat(accept.vouchedFor()).extracting(f -> f.fieldName()).containsExactly("eierId");
+        assertThat(entity.typeGuarded()).isTrue();
     }
 
     @Test
-    void aKeyWhollyVouchedForIsSuppliedByTheVouchedForSection_leavingTheLookupSectionEmpty() {
-        var voucher = voucherOf(FACTS.read("scenarios/voucher-accept-per-entity",
-            graph -> EntityKeyQuery.read(graph.handle())), "CaseEventLog");
-        assertThat(voucher.vouchedFor()).extracting(f -> f.fieldName()).containsExactly("caseId");
-        assertThat(voucher.key()).containsExactly(new EntityKeyQuery.KeySource.VouchedFor(0));
-        assertThat(voucher.lookupFields()).isEmpty();
+    void theVouchedForFieldsAreInVouchesForOrder() {
+        var accept = entity(FACTS.read("scenarios/voucher-accept-mixed-key",
+            graph -> EntityKeyQuery.read(graph.handle())), "Enrolment").accept().orElseThrow();
+        assertThat(accept.vouchedFor()).extracting(f -> f.fieldName()).containsExactly("orgId", "personId");
+        assertThat(accept.vouchedFor()).extracting(f -> f.column().columnName()).containsExactly("org_id", "person_id");
+    }
+
+    /**
+     * Every accepting type builds the one connection key, whose components follow the first accepting
+     * type's order, so a second type vouching for the same fields in another order reads them in the
+     * first's: in its own, the values would land in each other's components.
+     */
+    @Test
+    void aSecondAcceptingTypesFieldsAreInTheFirstTypesOrder() {
+        var entities = FACTS.read("scenarios/voucher-accept-two-orders", graph -> EntityKeyQuery.read(graph.handle()));
+        for (var type : new String[] {"Enrolment", "Registration"}) {
+            assertThat(entity(entities, type).accept().orElseThrow().vouchedFor())
+                .as(type).extracting(f -> f.fieldName()).containsExactly("orgId", "personId");
+        }
     }
 
     @Test
-    void aMixedKeyTakesEachFieldFromItsOwnSection_inKeyOrder() {
-        var voucher = voucherOf(FACTS.read("scenarios/voucher-accept-mixed-key",
-            graph -> EntityKeyQuery.read(graph.handle())), "Enrolment");
-        assertThat(voucher.vouchedFor()).extracting(f -> f.fieldName()).containsExactly("orgId", "personId");
-        assertThat(voucher.key()).hasSize(2);
-        assertThat(voucher.key().get(0)).isEqualTo(new EntityKeyQuery.KeySource.VouchedFor(0));
-        assertThat(voucher.key().get(1)).isInstanceOfSatisfying(EntityKeyQuery.KeySource.Lookup.class,
-            lookup -> assertThat(lookup.column().columnName()).isEqualTo("case_id"));
-        assertThat(voucher.lookupFields()).containsExactly("caseId");
-    }
-
-    private static Alternative.Voucher voucherOf(List<Entity> entities, String typeName) {
-        return entity(entities, typeName).alternatives().stream()
-            .filter(Alternative.Voucher.class::isInstance).map(Alternative.Voucher.class::cast)
-            .findFirst().orElseThrow();
+    void anAcceptingTypeGuardedByItsFieldsIsNoGuardedEntity() {
+        var entity = entity(FACTS.read("scenarios/voucher-guard-field",
+            graph -> EntityKeyQuery.read(graph.handle())), "Sak");
+        assertThat(entity.accept()).isPresent();
+        assertThat(entity.typeGuarded()).isFalse();
     }
 
     /** The type id of the entity's one alternative, which must be a resolvable node id alternative. */

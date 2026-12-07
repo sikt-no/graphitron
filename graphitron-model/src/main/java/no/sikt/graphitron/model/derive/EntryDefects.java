@@ -273,7 +273,7 @@ public final class EntryDefects {
     public static final Rule ENTITY_KEYS =
         Rule.file("graphitron", "entity-key-alternatives", "graphitron_entity_key_entry_defect_rule");
 
-    /** An @accept's vouchers and the key they resolve the type by. */
+    /** An @accept's key: the type has an authored key this subgraph resolves it by. */
     public static final Rule ENTITY_KEY_ACCEPTS =
         Rule.file("graphitron", "entity-key-alternatives", "graphitron_entity_key_accept_entry_defect_rule");
 
@@ -300,6 +300,10 @@ public final class EntryDefects {
     /** The fields a voucher vouches for or carries. */
     public static final Rule VOUCHER_FIELDS =
         Rule.file("graphitron", "vouchers", "graphitron_voucher_field_entry_defect_rule");
+
+    /** Where {@code @requiresVoucher} is written: the guard's refusals, read off the guard and the reach. */
+    public static final Rule VOUCHER_GUARDS =
+        Rule.file("graphitron", "vouchers", "graphitron_voucher_guard_entry_defect_rule");
 
     /**
      * The argMapping pairs stage's rule: a {@code $tenant} where nothing reads it, and the session,

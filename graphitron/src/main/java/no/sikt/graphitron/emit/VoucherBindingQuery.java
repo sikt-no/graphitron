@@ -10,11 +10,13 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_AST_ISSUE_ENTRY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_COMPONENT;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_COLUMN;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_MEMBER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_VOUCHED_FOR;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
 
 /**
@@ -25,7 +27,8 @@ import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
  * and the projection's columns, is read here, from the fact the flipped tiers will read.
  *
  * <p>One statement at the grain of a voucher field's component: the binding names the field, its
- * members' components name the columns. Small by construction.
+ * type's vouched-for fields name the columns, each its occurrence column at the bound table. An
+ * accepting type's voucher field is signed over nothing here and has no columns. Small by construction.
  */
 public final class VoucherBindingQuery {
 
@@ -33,7 +36,7 @@ public final class VoucherBindingQuery {
 
     /**
      * The voucher fields by type and field name, each with the columns it is signed over in
-     * component order.
+     * vouchesFor order.
      */
     public record Rows(Map<String, Map<String, List<ColumnRef>>> byType) {
         public Rows {
@@ -67,20 +70,26 @@ public final class VoucherBindingQuery {
         var b = GRAPHITRON_OCCURRENCE_BINDING;
         var o = GRAPHITRON_OCCURRENCE;
         var v = GRAPHITRON_VOUCHER_FIELD;
-        var m = GRAPHITRON_VOUCHER_MEMBER;
-        var c = GRAPHITRON_VOUCHER_COMPONENT;
+        var c = GRAPHITRON_VOUCHER_VOUCHED_FOR;
+        var i = GRAPHITRON_AST_ISSUE_ENTRY;
+        var f = GRAPHITRON_FIELD;
+        var oc = GRAPHITRON_OCCURRENCE_COLUMN;
         var col = SQL_COLUMN;
-        var rows = store.dsl().selectDistinct(v.TYPE_NAME, v.FIELD_NAME, c.FIELD_NAME, col.COLUMN_NAME,
+        var rows = store.dsl().selectDistinct(v.TYPE_NAME, v.FIELD_NAME, c.POSITION, col.COLUMN_NAME,
                 col.JOOQ_NAME, col.BINDING_TYPE, col.DATABASE_TYPE)
             .from(b)
             .join(o).on(o.GRAPH_NAME.eq(b.GRAPH_NAME), o.COORDINATE.eq(b.COORDINATE))
             .join(v).on(v.GRAPH_NAME.eq(o.GRAPH_NAME), v.COORDINATE.eq(o.ELEMENT_COORDINATE))
-            .join(m).on(m.GRAPH_NAME.eq(v.GRAPH_NAME), m.TYPE_NAME.eq(v.TYPE_NAME))
-            .join(c).on(c.GRAPH_NAME.eq(m.GRAPH_NAME), c.TYPE_NAME.eq(m.TYPE_NAME), c.FIELD_NAME.eq(m.FIELD_NAME))
-            .join(col).on(col.SOURCE_NAME.eq(c.TABLE_SOURCE_NAME), col.TABLE_SCHEMA.eq(c.TABLE_SCHEMA),
-                col.TABLE_NAME.eq(c.TABLE_NAME), col.COLUMN_NAME.eq(c.COLUMN_NAME))
+            .join(c).on(c.GRAPH_NAME.eq(v.GRAPH_NAME), c.TYPE_NAME.eq(v.TYPE_NAME))
+            // An @issue's vouched-for fields alone: an @accept's sign nothing.
+            .join(i).on(i.GRAPH_NAME.eq(c.GRAPH_NAME), i.SOURCE_NAME.eq(c.SOURCE_NAME),
+                i.SOURCE_LINE.eq(c.SOURCE_LINE), i.SOURCE_COLUMN.eq(c.SOURCE_COLUMN))
+            .join(f).on(f.GRAPH_NAME.eq(c.GRAPH_NAME), f.TYPE_NAME.eq(c.TYPE_NAME), f.FIELD_NAME.eq(c.FIELD_NAME))
+            .join(oc).on(oc.GRAPH_NAME.eq(f.GRAPH_NAME), oc.COORDINATE.eq(f.COORDINATE), oc.BOUND.eq(b.BOUND))
+            .join(col).on(col.SOURCE_NAME.eq(oc.TABLE_SOURCE_NAME), col.TABLE_SCHEMA.eq(oc.TABLE_SCHEMA),
+                col.TABLE_NAME.eq(oc.TABLE_NAME), col.COLUMN_NAME.eq(oc.COLUMN_NAME))
             .where(b.GRAPH_NAME.eq(store.graphName()), b.KIND.eq("VOUCHER"))
-            .orderBy(v.TYPE_NAME, v.FIELD_NAME, c.FIELD_NAME)
+            .orderBy(v.TYPE_NAME, v.FIELD_NAME, c.POSITION)
             .fetch();
         var byType = new LinkedHashMap<String, Map<String, List<ColumnRef>>>();
         for (var r : rows) {

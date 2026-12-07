@@ -13,22 +13,20 @@
 |===
 // end::IssuingHandover-graphitron_voucher_vouched_for[]
 
-// tag::IssuingHandover-graphitron_minted_key[]
-[cols="1,1,1,1",options="header"]
+// tag::IssuingHandover-graphitron_directive_application[]
+[cols="1,1,1",options="header"]
 |===
-| type_name
-| role
-| fields
-| resolvable
+| coordinate
+| directive_name
+| ordinal
 
-| `VgsResultat`
-| `ISSUE`
-| `internalGraphitronVoucher`
-| `FALSE`
+| `VgsResultat.internalGraphitronVoucher`
+| `inaccessible`
+| `0`
 |===
-// end::IssuingHandover-graphitron_minted_key[]
+// end::IssuingHandover-graphitron_directive_application[]
 
-// tag::AcceptingEntity-graphitron_accept_vouched_for[]
+// tag::AcceptingEntity-graphitron_voucher_vouched_for[]
 [cols="1,1",options="header"]
 |===
 | type_name
@@ -37,30 +35,48 @@
 | `VgsResultat`
 | `eierId`
 |===
-// end::AcceptingEntity-graphitron_accept_vouched_for[]
+// end::AcceptingEntity-graphitron_voucher_vouched_for[]
 
-// tag::AcceptingEntity-graphitron_minted_key[]
-[cols="1,1,1,1",options="header"]
+// tag::AcceptingEntity-graphitron_directive_application[]
+[cols="1,1,1",options="header"]
 |===
-| type_name
-| role
-| fields
-| resolvable
+| coordinate
+| directive_name
+| ordinal
 
-| `VgsResultat`
-| `ACCEPT`
-| `internalGraphitronVoucher`
-| `TRUE`
+| `VgsResultat.internalGraphitronVoucher`
+| `inaccessible`
+| `0`
+
+| `VgsResultat.internalGraphitronVoucher`
+| `external`
+| `0`
+
+| `VgsResultat.eierId`
+| `requires`
+| `0`
+
+| `VgsResultat.grade`
+| `requires`
+| `0`
+
+| `VgsResultat.details`
+| `requires`
+| `0`
+
+| `VgsResultat.servicedDetails`
+| `requires`
+| `0`
 |===
-// end::AcceptingEntity-graphitron_minted_key[]
+// end::AcceptingEntity-graphitron_directive_application[]
 
-// tag::PerEntityAccepting-graphitron_accept_vouched_for[]
+// tag::PerEntityAccepting-graphitron_voucher_vouched_for[]
 [cols="1,1",options="header"]
 |===
 | type_name
 | field_name
 
-| `CaseEventLog`
+| `Case`
 | `caseId`
 |===
-// end::PerEntityAccepting-graphitron_accept_vouched_for[]
+// end::PerEntityAccepting-graphitron_voucher_vouched_for[]

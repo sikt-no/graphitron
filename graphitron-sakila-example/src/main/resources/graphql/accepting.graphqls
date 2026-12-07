@@ -6,14 +6,16 @@ extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["
 # connections read, their counts among them, are read on the operation's one vouched connection, mounted
 # for every owner its vouchers carry, where the policies testing membership in app.vouched_owners admit
 # them. Query.results and Query.resultsPage read outside any vouched subtree, on the request's own
-# connection, where the policies admit nothing.
+# connection, where the policies admit nothing. The type marker @requiresVoucher guards every field
+# outside the key, so the router fetches the voucher from the issuing subgraph beside the key and hands
+# both over in one representation; one without a voucher answers a null entity.
 
 type Query {
   results: [VgsResultat!]!
   resultsPage: [VgsResultat!]! @asConnection
 }
 
-type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope: "vgs-resultater", vouchesFor: "eierId") {
+type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope: "vgs-resultater", vouchesFor: "eierId") @requiresVoucher {
   id: ID! @field(name: "result_id")
   eierId: String! @field(name: "owner_id") @inaccessible
   grade: Int!

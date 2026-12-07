@@ -5,9 +5,6 @@
 -- @node(resolvable: false), is another subgraph's to resolve, and that subgraph publishes its key. The key
 -- comes after every key the author wrote. Decided from the transcription, the node relation and the
 -- link, all upstream of the emitted population; the application sets join the element themselves.
--- Each key is numbered by its role's order after every key the author wrote, so two roles minting on
--- one type cannot collide: a node key or an issuing key first, which never share a type, then an
--- accepting key, whose number stays unused below it where neither is minted.
 SELECT n.graph_name, n.type_name, 'NODE' AS role, 'id' AS fields, TRUE AS resolvable,
        CAST((SELECT COUNT(*) FROM graphql_directive_application k
               WHERE k.graph_name = n.graph_name AND k.coordinate = n.type_name
@@ -37,29 +34,3 @@ SELECT n.graph_name, n.type_name, 'NODE' AS role, 'id' AS fields, TRUE AS resolv
                                          AND h.source_line = g.source_line
                                          AND h.source_column = g.source_column AND h.position = 0
                                          AND h.segment_position = 1)))
-UNION ALL
--- @issue: the minted voucher field keys the issuing type, not resolvable here, so a router can reach
--- the other subgraph's entity from this one only through the voucher. Not on a node, which the
--- voucher stage refuses, so the type carries no node key beside it.
-SELECT tt.graph_name, tt.type_name, 'ISSUE', v.field_name, FALSE,
-       CAST((SELECT COUNT(*) FROM graphql_directive_application k
-              WHERE k.graph_name = tt.graph_name AND k.coordinate = tt.type_name
-                AND k.directive_name = 'key') AS INT)
-  FROM graphitron_voucher_field v
-  JOIN graphitron_tabletype tt ON tt.graph_name = v.graph_name AND tt.type_name = v.type_name
- WHERE v.graph_name = ?1 AND (v.role = 'ISSUE'
-   AND EXISTS (SELECT 1 FROM graphitron_federation_link l WHERE l.graph_name = tt.graph_name)
-   AND NOT EXISTS (SELECT 1 FROM graphitron_node n
-                    WHERE n.graph_name = tt.graph_name AND n.type_name = tt.type_name))
-UNION ALL
--- @accept: the minted voucher field keys the accepting type, resolvable here, beside the key the
--- author wrote, so a router hands this subgraph the voucher it fetched from the issuing one. A node
--- may accept, so its node key and this one are both minted, numbered one apart.
-SELECT tt.graph_name, tt.type_name, 'ACCEPT', v.field_name, TRUE,
-       CAST((SELECT COUNT(*) FROM graphql_directive_application k
-              WHERE k.graph_name = tt.graph_name AND k.coordinate = tt.type_name
-                AND k.directive_name = 'key') AS INT) + 1
-  FROM graphitron_voucher_field v
-  JOIN graphitron_tabletype tt ON tt.graph_name = v.graph_name AND tt.type_name = v.type_name
- WHERE v.graph_name = ?1 AND (v.role = 'ACCEPT'
-   AND EXISTS (SELECT 1 FROM graphitron_federation_link l WHERE l.graph_name = tt.graph_name))

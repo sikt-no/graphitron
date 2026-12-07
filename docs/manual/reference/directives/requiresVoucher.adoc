@@ -1,0 +1,55 @@
+= @requiresVoucher
+:description: Mark an accepting type, or a field of one, as read only with the access of the voucher the type accepts.
+:!toc:
+
+Marks what an accepting subgraph reads with a voucher's access. An accepting type is one marked xref:accept.adoc[`@accept`]: the router hands it the voucher it fetched from the issuing subgraph, and the voucher's *vouched-for values* key the connection your connection source leases. `@requiresVoucher` says where that connection is used.
+
+* On the accepting type itself, a *type marker*: the entity's row is read with the voucher's access, and so is every field of the type and everything below it. A representation that carries no voucher, or a `null` one, answers a `null` entity.
+* On a field of the accepting type, a *field marker*: the entity's row and its other fields are read on the request's own connection, and the marked field is read in a query of its own on the voucher's connection, with everything below it. A marked field whose entity carries no voucher answers `null`.
+
+Graphitron carries the voucher to where it is needed through federation's `@requires`: it mints `@requires(fields: "internalGraphitronVoucher")` on every field of the accepting type outside its keys under a type marker, and on each marked field under field markers.
+
+== SDL signature
+
+[source,graphql]
+----
+directive @requiresVoucher on OBJECT | FIELD_DEFINITION
+----
+
+The directive takes no arguments: the scope and the vouched-for fields are the accepting type's, stated once in its `@accept`.
+
+== Canonical examples
+
+A field marker, when only the events need the voucher's access:
+
+[source,graphql]
+----
+type Sak @table(name: "sak") @key(fields: "id")
+    @accept(scope: "sakshendelser", vouchesFor: "id") {
+  id: ID!
+  status: String!
+  hendelser: [Sakshendelse!] @reference(path: [{key: "sakshendelse_sak_fkey"}]) @requiresVoucher
+}
+----
+
+A type marker, when the row itself may be seen only with the voucher:
+
+[source,graphql]
+----
+type Sak @table(name: "sak") @key(fields: "id")
+    @accept(scope: "sakshendelser", vouchesFor: "id") @requiresVoucher {
+  id: ID!
+  status: String!
+}
+----
+
+== Constraints
+
+* A marker is on a type marked `@accept`, or on a field of one; one elsewhere is refused (`VOUCHER_GUARD_WITHOUT_ACCEPT`).
+* A field marker is never on a field of the type's `@key` (`VOUCHER_GUARD_ON_KEY_FIELD`), and is on a nullable field (`VOUCHER_GUARD_NON_NULL`).
+* A type marked `@requiresVoucher` takes no field markers (`VOUCHER_GUARD_BOTH_MODES`).
+* An `@accept` type with no marker, on itself or a field of its own, is refused (`VOUCHER_ACCEPT_UNGUARDED`).
+
+A field marker on a type the accepting type reaches through its fields, rather than on the accepting type itself, is not supported yet.
+
+See xref:../../how-to/voucher-handover.adoc[How-to: Voucher handover].
