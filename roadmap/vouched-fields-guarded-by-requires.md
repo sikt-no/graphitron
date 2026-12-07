@@ -321,3 +321,58 @@ Defect codes: `VOUCHER_ISSUE_ON_KEYED_TYPE`, `VOUCHER_ISSUE_ON_NODE`, `VOUCHER_I
 `VOUCHER_MEMBER_NOT_SCALAR`, `VOUCHER_MEMBER_COMPUTED`, `VOUCHER_MEMBER_COLUMN_UNRESOLVED`;
 `VOUCHER_VOUCHED_FOR_NOT_ABSORBED`; `VOUCHER_ACCEPT_KEY_AMBIGUOUS`, `VOUCHER_ACCEPT_KEY_NESTED`,
 `VOUCHER_ACCEPT_KEY_UNKNOWN`.
+
+## Reviewer findings
+
+### Round 1: Spec → Ready, request revisions (session_01WkW2JGrf27ThBhCLpdX5nu, 2026-12-07)
+
+The goal is well communicated and, as far as the tree can check it, viable: an issuer becomes an ordinary
+entity, B marks the fields the voucher guards, and a client reads them without a hop through an issuing
+type. Every code symbol, table, rule file and defect code the spec names exists under that name, apart
+from the new `graphitron_voucher_guard` and the already-deleted `graphitron_accept_reach`, which the spec
+names as such. Two points fail question 2. In each, an implementer following the plan as written would
+have to redesign it partway.
+
+1. **The dispatch reads a null voucher in the way the rulings reject.** The Goal, *Why `@requires` is
+   correct* and Alf's ruling say that a guarded field reached with a key and a `null` voucher answers
+   `null`. *Other solutions we've considered* rejects reading such a field under the caller's own access.
+   But *Dispatch* says "a `null` voucher is none" (step 1), picks the key alternative (step 2), and reads
+   "on the request's own connection otherwise" (step 3). Followed literally, that is the rejected
+   alternative: `hendelser` resolves under the caller's own row-level security. The plan never says where
+   the `null` is produced. The dispatch only sees a representation, not the field the router wants. One
+   option is to tell a representation whose voucher field is present but `null` (a `@requires` fetch)
+   apart from one without the field (a plain key jump), and answer the first with a `null` entity as
+   today's `emitVoucherArm` does. Another is to have the guarded field's own fetcher answer `null` when its
+   entity was not admitted. The open router-proof question, whether an unguarded field can ride in the
+   fetch that carries the voucher, decides which of these is correct: a `null` entity would also null any
+   unguarded field in that fetch. The unit test "`id` with a `null` voucher" names no expected outcome.
+   *Satisfied by:* a Dispatch section that says how a null voucher at a guarded field becomes `null`, and
+   which representation shape triggers it. It should hold for either outcome of the ride-along question,
+   or say which outcome it depends on. The unit test should state the expected result.
+
+2. **Two store relations read from stages that run after them.** By `meta_gatherer`'s roster,
+   `graphitron_voucher_field` is written by `voucher-members` (ordinal 1), and `graphitron_field` by
+   `macro-expansion` (ordinal 2). So `graphitron_voucher_guard` cannot be written by "the stage that
+   writes `graphitron_voucher_field`" and also carry a foreign key to `graphitron_field`: the referenced
+   rows do not exist yet when that stage runs. In the same way, `graphitron_voucher_vouched_for` is
+   written by `vouchers` (ordinal 9), but the A side says it "reads the column from
+   `graphitron_occurrence_column`", which `occurrence-bindings` writes at ordinal 39. `EntityKeyQuery`
+   can read that relation only because it is an emit-side reader that runs after every stage. B's
+   `VOUCHER_VOUCHED_FOR_NOT_A_COLUMN` is raised in `entity-key-alternatives` (ordinal 48) for the same
+   reason, so "which A now raises as B does" needs a stage too. CLAUDE.md's modeling discipline is that
+   reads go upstream only. *Satisfied by:* naming the stage that writes the guard (it must come after
+   `graphitron_field`'s writer and before `directive-applications`, which reads it for the minted
+   `@requires`). Also say where A's vouched-for column is resolved and refused: either a stored relation
+   in a stage downstream of `occurrence-bindings`, or the emit-side reader alone, with
+   `graphitron_voucher_vouched_for` keeping only the field reference. Once members retire, also say
+   whether `voucher-members` still has a reason to run before `macro-expansion`.
+
+Non-blocking:
+
+* The A side says A writes its own `@key` "(resolvable or not)". If B has a root field returning `Sak`, a
+  guarded field reached from it needs the router to jump to A for the voucher. With A's key
+  `resolvable: false`, that jump does not exist and composition will likely refuse the supergraph as
+  unsatisfiable. That is worth adding to the router proof and to the how-to, since Graphitron cannot see
+  across subgraphs to refuse it.
+* `graphitron_key_field_binding`'s `kind` CHECK keeps `'VOUCHER'` only for the `ACCEPT` arm that retires.
+  It could join the retired vocabulary.
