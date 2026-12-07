@@ -714,6 +714,11 @@ static method needs no holder.
   written and the slots bind no column. Deferred past the flip: no FS-plattform graph uses `@pivot`,
   so the flip states it as a deferral, a stored defect of basis `UNSUPPORTED`, until this lands
   (Alf, 2026-11-13).
+* **A written `$session.<m>` names its member once, wherever it is written** `open`. An argMapping
+  pair's member is stored at the pair, but an outbox payload key can come from the configured common
+  payload, which is no pair, so the outbox key and outbox pair defect rules still take the member
+  from the `$session.` spelling. The member becomes a fact of the written value both sources share,
+  read by the fills and the outbox rules alike, and the last string parse goes.
 * **What a filter means does not depend on where it is written** `open`, off the critical path.
   Today an empty list drops its predicate where a polymorphic participant's all-foreign ids answer
   `falseCondition()`, the lenient node-id decode drops a malformed id with one of another type, a
