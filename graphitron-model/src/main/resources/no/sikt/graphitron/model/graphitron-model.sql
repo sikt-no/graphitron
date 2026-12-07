@@ -747,6 +747,10 @@ CREATE TABLE graphql_type_declaration (
   FOREIGN KEY (graph_name, source_name, source_line, source_column)
     REFERENCES graphql_ast_type_declaration_entry (graph_name, source_name, source_line, source_column)
     ON DELETE CASCADE,
+  -- The source the site was read from. Every schema-level row names one, what Graphitron adds to a
+  -- schema itself being read as a file of its own, so the reference is total and a source that goes
+  -- takes the sites read from it.
+  FOREIGN KEY (source_name) REFERENCES store_source (source_name) ON DELETE CASCADE,
   CHECK (kind IN ('OBJECT', 'INTERFACE', 'UNION', 'ENUM', 'INPUT_OBJECT', 'SCALAR'))
 );
 -- The position without the type name, which is what GraphQLAstCapture.directiveApplications
@@ -759,7 +763,7 @@ CREATE INDEX graphql_type_declaration_position_ix
 COMMENT ON TABLE graphql_type_declaration IS 'A declaration site of a type: the base definition or one extension, at the position it was written. For example type Film in film.graphqls and extend type Film in rental.graphqls are two rows, the first with is_extension false.';
 COMMENT ON COLUMN graphql_type_declaration.graph_name IS 'the owning graph''s partition, anchored by store_graph; the leading key dimension that keeps one workspace''s graphs apart';
 COMMENT ON COLUMN graphql_type_declaration.type_name IS 'the type this site declares or extends';
-COMMENT ON COLUMN graphql_type_declaration.source_name IS 'the site''s file; a site is a syntactic occurrence, so its location is its identity, though the key leads with the type name';
+COMMENT ON COLUMN graphql_type_declaration.source_name IS 'the site''s file, anchored by store_source: every schema-level row names the source it was read from, the bundled vocabulary, the specification''s own declarations and whatever Graphitron adds being sources of their own. A site is a syntactic occurrence, so its location is its identity, though the key leads with the type name';
 COMMENT ON COLUMN graphql_type_declaration.source_line IS 'line of the site, 1-based';
 COMMENT ON COLUMN graphql_type_declaration.source_column IS 'in the key because a line does not identify a site: two extensions of one type can share a line in minified SDL';
 COMMENT ON COLUMN graphql_type_declaration.merge_ordinal IS 'capture-assigned position in merge order: the base definition, then extensions in document order; on a base-less chain the first extension holds 0. Dense per type (a gate), and the order behind every element ordinal';
