@@ -96,6 +96,8 @@ Every fact in the store is there because somebody decided it was worth capturing
 
 **Anchor into a table, never a view.** A table carries a primary key, foreign keys, uniques and checks, which is how integrity rules live in the database rather than in the code that fills it. A view carries none of them.
 
+**A relation filled from several sources is a supertype with a subtype per source,** each written by its owner; a view unioning the sources states a missing supertype.
+
 **Reads go upstream only.** `meta_gatherer_dependency` names the upstream families a gatherer may reach during anchoring. Reading a family that runs later does not work: best case the rows are not there yet, worst case they are there and subtly wrong.
 
 **A stored relation owes three things:** an owner, which is the code that writes it, declared in `meta_relation`; a grain, said as a sentence that finishes cleanly; and a mark and a sweep, which is what makes deletion work, since the sweep is what lets `ON DELETE CASCADE` collect anything that hung off a thing the corpus no longer has.
