@@ -7,7 +7,7 @@ priority: 1
 theme: model-cleanup
 depends-on: []
 created: 2026-12-01
-last-updated: 2026-12-02
+last-updated: 2026-12-07
 ---
 
 # Generated code is emitted from the store, each emitter owning its query and its side of every seam
@@ -856,8 +856,10 @@ the store is not, each emitter's query being its own.
     whose path starts at the routine.
   * **A connection-typed field's fetcher is emitted from the store, on its stated connection**
     `blocked`, on "The projection units are rendered from the store" and "The root query fetchers are emitted from the store". A connection field and its count and facet siblings read
-    their query and connection off the store; it releases R1119's slice 8e.3 for connection-typed
-    fields below a vouched entity.
+    their query and connection off the store. R1119's slice 8e.3 shipped ahead of it on the walk (Alf,
+    2026-12-07): the walk's count and facets closures capture the producer's `dsl` wherever the
+    `ConnectionKey` has parts, so this node takes a connection below a vouched entity over from the walk
+    on the `INHERIT` connection the store already states for it.
 * **A multi-row write returning a list emits a list** `blocked`, on "A DML write's fetcher is
   emitted from the store": the walk is not fixed (Alf, 2026-12-03). The generator accepts a multi-row
   `DELETE` or `UPDATE` whose field returns a list of node ids and emits Java that does not compile:

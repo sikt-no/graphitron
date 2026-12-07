@@ -7,7 +7,7 @@ priority: 3
 theme: service
 depends-on: []
 created: 2026-10-28
-last-updated: 2026-11-23
+last-updated: 2026-12-07
 ---
 
 # Signed voucher handover: one subgraph vouches, another grants through RLS
@@ -110,14 +110,14 @@ both as an `ID`. A client that wants the result's `id` gets it from B, through t
 
 ### Where it stands
 
-Slices 1 to 8h are on trunk, 8e.3 aside: A issues vouchers end to end, B verifies them and reads the vouched
-entity and every field below it on the vouched connection, except a connection-typed field, which
-`VOUCHER_ACCEPT_NOT_GENERATED` still refuses below an accepting type; and both markers sit on the type,
+Slices 1 to 8h are on trunk: A issues vouchers end to end, B verifies them and reads the vouched
+entity and every field below it on the vouched connection, a connection's page and its count and facets
+included (8e.3, ahead of R876's node for connection fetchers); and both markers sit on the type,
 with the voucher field minted (*Rulings*, 2026-11-18); and a lookup whose vouchers carry more than one
 vouched-for value resolves the first value's representations and fails each other one alone (8g); and
 the voucher field is nullable on both sides, a null voucher in a representation being no voucher (8h).
-What remains is 8e.3, connection-typed fields, which waits on R876's node for their fetchers. See
-*Slices*.
+What remains is what 8e.3 lists before Done: the composition check, the docs move, the issue-side audit
+line and the tenant-part ruling. See *Slices*.
 
 The *Implementation* text below the *Rulings* was written for the field markers and describes some
 mechanisms in that form (the membership's `issuing_field`, the claim read off a field-level
@@ -508,7 +508,7 @@ Decisions the user made on this item; each is stated where it applies below.
   both are handed their registry (`AttributedRegistry.of`), rather than a filter in each, which would be a
   second removal site for one fact and a branch in the walk being drained. The `@issue` field itself is
   the store's whole: the walk leaves it unclassified, and the store-rendered `Vouchers` unit
-  (`VoucherIssueEmitter` over `VoucherIssueQuery`) holds its fetcher and registration. `FactCapture.derive`, through `ClassificationDomainCapture`, reads the
+  (`VoucherIssueEmitter` over `VoucherIssueQuery`) holds its fetcher and registration. `FactCapture.derive`, through `graphitron_type_schema_reach`, reads the
   written assembly, not the emitted one; absorbed scalar fields are harmless there, and a test pins that
   they classify without effect. No reader derives "is this absorbed" from the `@issue` entry on its own;
   each queries the membership. The LSP and MCP keep reading the authored transcription for the author's
@@ -731,7 +731,7 @@ every owned-connection build, as the connection contract is every build's.
 | 8d.2. Vouchers on it | The voucher alternative, the codec's check and the dispatcher's key, the limit, the sealed request rejection; the how-to and both halves as fact documents | `26b15d3`, `dc0c7a7`, `d5d1e83`, `ccd0b98` |
 | 8e.1. The grain and a `@service` below | A field below a vouched entity is handed the entity's key; a child `@service` reads on it | `8bb6d38`, `3f44811` |
 | 8e.2. The walk reads the handed-down key | A split query and a polymorphic field below a vouched entity read on the key it hands down | `c0f511d`, `420ba54` |
-| 8e.3. Connection-typed fields | Pending on R876; below | |
+| 8e.3. Connection-typed fields | A connection below a vouched entity pages and counts on the key it hands down; `VOUCHER_ACCEPT_NOT_GENERATED` and `graphitron_accept_reach` gone | `985d185431` |
 | 8f. Markers on the type | `@issue` and `@accept` on the type, `internalGraphitronVoucher` minted on both sides | see *Slice 8f* |
 | 8g. The limit fails per representation | A representation past the one-value limit fails alone at its index, naming no value; admission at registration; `VouchedValueLimitExceededException` retired | `0c5ed78` |
 | 8h. Nullable on both sides | `internalGraphitronVoucher` is `String` on an issuing type too; a null voucher in a representation is no voucher | see *Slice 8h* |
@@ -900,15 +900,24 @@ exception R876 records in its flips in flight, gone with the walk's read path.
 * Execution tests: a split query and a polymorphic child below the entity read on the owner's one lease;
   a root handed no key reads on the key with no parts.
 
-*8e.3, connection-typed fields.* Waits on R876's node "A connection-typed field's fetcher is emitted
-from the store, on its stated connection": a connection's count and facets resolve their own
-`DSLContext`, which the walk's handed-down read does not reach.
+*8e.3, connection-typed fields*, shipped at `985d185431`, on the walk ahead of R876's node "A
+connection-typed field's fetcher is emitted from the store, on its stated connection" (Alf,
+2026-12-07). A connection's page already read on the handed-down key; its count and facets resolved the
+request's own `DSLContext`.
 
-* A connection-typed field under the entity acquires from the inherited key.
-* `VOUCHER_ACCEPT_NOT_GENERATED` goes, with the "refused for now" sentence in `accept.adoc` and the
-  directive definition.
-* The remaining execution tests under *Tests*: a nested read through fields with their own fetchers, a
-  field outside the subtree, release.
+* As built: the walk's carrier is routed wherever the build's `ConnectionKey` has parts, so a
+  connection's count and facets closures capture the producer's own `dsl`, the lease below a vouched
+  entity and the request's own at a root; the multi-table polymorphic emitter's two count closures read
+  `readsHandedDownKey` beside `isMultiTenant`. The store already states `INHERIT` for every child
+  producer of an accepting graph, which R876's node reads when it takes the fetcher over.
+* `VOUCHER_ACCEPT_NOT_GENERATED` is gone, with the "refused for now" sentence in `accept.adoc` and the
+  directive definition, and `graphitron_accept_reach`, which only its refusal read. A `@service`
+  returning a connection stays refused there as everywhere, by `SERVICE_CONNECTION_UNSUPPORTED`.
+  `facts/defects/voucher-accept-subtree` became `facts/scenarios/voucher-accept-subtree`.
+* Execution tests in `VoucherAcceptExecutionTest`: a table and an interface connection below a vouched
+  result count every admitted row on the one lease; two owners' results count on one lease, a
+  count-only selection included; a root connection outside the subtree counts on the request's own
+  connection in the same request.
 * Before Done: the composition check against the fixture's two served SDLs, recorded in the item (see
   *Tests*, Served SDL), and the first-client docs draft moved into `federation-keys.adoc` and the security
   guide (the how-to with a worked connection source and policies shipped beside slice 8d.2, as
@@ -1238,7 +1247,8 @@ want to see the plan.
 * The walk's stand-down for B's voucher field, which goes with the walk.
 * The temporary refusals of `@issue` and `@accept` that slices 4 and 7 add and slices 6 and 8e remove,
   `VOUCHER_ISSUE_NOT_GENERATED` and `VOUCHER_ACCEPT_NOT_GENERATED`, and the "refused for now" sentences
-  of their reference pages and directive definitions.
+  of their reference pages and directive definitions; and `graphitron_accept_reach`, its start and step
+  rules and its grain `accept-reach`, which only the last refusal read.
 * `VOUCHER_ISSUE_TWICE`, folded into `VOUCHER_FIELD_REPEATED` in slice 7.
 * `VouchedValueLimitExceededException`, its arm of the sealed `RequestRejectedException`,
   `GlobalUnitKind.VOUCHED_VALUE_LIMIT_EXCEPTION` and `VoucherRuntime.LIMIT`: the one-value limit fails a
