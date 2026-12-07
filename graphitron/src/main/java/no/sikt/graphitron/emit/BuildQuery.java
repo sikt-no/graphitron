@@ -31,6 +31,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_MEMBER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BUILT_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
 import static no.sikt.graphitron.model.Tables.SQL_COLUMN;
@@ -257,13 +258,17 @@ public final class BuildQuery {
         var pj = GRAPHITRON_OCCURRENCE_NODE_ID_SLOT_PROJECTION;
         var kp = GRAPHITRON_OCCURRENCE_NODE_ID;
         var col = SQL_COLUMN;
+        var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
         var out = new HashMap<Root, SlotShapes>();
-        store.dsl().select(c.COORDINATE, c.POSITION, c.LANDING_COORDINATE, d.DECODE_SHAPE, d.BOUND, col.JOOQ_NAME,
+        store.dsl().select(c.COORDINATE, c.POSITION, b.COORDINATE, d.DECODE_SHAPE, d.BOUND, col.JOOQ_NAME,
                 sl.ERASED_CLASS)
             .from(sp)
             // The service call's parameter, so another kind's fills stay out.
             .join(c).on(c.GRAPH_NAME.eq(sp.GRAPH_NAME), c.COORDINATE.eq(sp.CALL_COORDINATE), c.CALL.eq(sp.CALL),
                 c.POSITION.eq(sp.POSITION), c.CALL_KIND.eq("SERVICE"))
+            // The argument the parameter binds, where an argument fills it.
+            .leftJoin(b).on(b.GRAPH_NAME.eq(c.GRAPH_NAME), b.CALL_COORDINATE.eq(c.COORDINATE), b.CALL.eq(c.CALL),
+                b.POSITION.eq(c.POSITION))
             .join(sl).on(sl.GRAPH_NAME.eq(sp.GRAPH_NAME), sl.COORDINATE.eq(sp.COORDINATE), sl.SLOT.eq(sp.SLOT))
             .leftJoin(d).on(d.GRAPH_NAME.eq(sp.GRAPH_NAME), d.COORDINATE.eq(sp.COORDINATE), d.SLOT.eq(sp.SLOT))
             .leftJoin(pj).on(pj.GRAPH_NAME.eq(sp.GRAPH_NAME), pj.CALL_COORDINATE.eq(sp.CALL_COORDINATE),
@@ -342,15 +347,19 @@ public final class BuildQuery {
         var la = GRAPHITRON_ARGUMENT;
         var lf = GRAPHITRON_FIELD;
         var t = GRAPHITRON_TYPE;
+        var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
         var out = new HashMap<Root, Rooted>();
-        store.dsl().select(c.COORDINATE, c.POSITION, c.LANDING_COORDINATE,
+        store.dsl().select(c.COORDINATE, c.POSITION, b.COORDINATE,
                 coalesce(p.ELEMENT_CLASS, p.ERASED_CLASS), s.CALL_KIND)
             .from(c)
             .join(s).on(s.GRAPH_NAME.eq(c.GRAPH_NAME), s.COORDINATE.eq(c.COORDINATE), s.CALL.eq(c.CALL),
                 s.CALL_KIND.in("SERVICE", "CONDITION"))
             .join(p).on(p.SOURCE_NAME.eq(s.METHOD_SOURCE_NAME), p.CLASS_NAME.eq(s.METHOD_CLASS_NAME),
                 p.METHOD_NAME.eq(s.METHOD_NAME), p.DESCRIPTOR.eq(s.METHOD_DESCRIPTOR), p.POSITION.eq(c.POSITION))
-            .join(lo).on(lo.GRAPH_NAME.eq(c.GRAPH_NAME), lo.COORDINATE.eq(c.LANDING_COORDINATE))
+            // The argument or input field the parameter binds.
+            .join(b).on(b.GRAPH_NAME.eq(c.GRAPH_NAME), b.CALL_COORDINATE.eq(c.COORDINATE), b.CALL.eq(c.CALL),
+                b.POSITION.eq(c.POSITION))
+            .join(lo).on(lo.GRAPH_NAME.eq(b.GRAPH_NAME), lo.COORDINATE.eq(b.COORDINATE))
             .leftJoin(la).on(la.GRAPH_NAME.eq(lo.GRAPH_NAME), la.COORDINATE.eq(lo.ELEMENT_COORDINATE))
             .leftJoin(lf).on(lf.GRAPH_NAME.eq(lo.GRAPH_NAME), lf.COORDINATE.eq(lo.ELEMENT_COORDINATE))
             .join(t).on(t.GRAPH_NAME.eq(lo.GRAPH_NAME), t.TYPE_NAME.eq(coalesce(la.NAMED_TYPE, lf.NAMED_TYPE)))

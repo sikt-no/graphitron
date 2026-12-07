@@ -814,7 +814,7 @@ public final class RootQuery {
         var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
         var e = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
         var parameters = store.dsl()
-            .select(sp.POSITION, sp.JOOQ_NAME, sp.BINDING_TYPE, cp.FILL, cp.LANDING_COORDINATE, e.EXTRACTION)
+            .select(sp.POSITION, sp.JOOQ_NAME, sp.BINDING_TYPE, cp.FILL, b.COORDINATE, e.EXTRACTION)
             .from(sp)
             .leftJoin(cp).on(cp.GRAPH_NAME.eq(graph), cp.COORDINATE.eq(coordinate), cp.CALL_KIND.eq("ROUTINE"),
                 cp.POSITION.eq(sp.POSITION))

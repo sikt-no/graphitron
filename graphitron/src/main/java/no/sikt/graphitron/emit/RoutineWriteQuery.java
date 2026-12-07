@@ -705,10 +705,10 @@ public final class RoutineWriteQuery {
         var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
         var e = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
         var coordinates = admitted.stream().map(o -> o.typeName() + "." + o.fieldName()).toList();
-        var scalar = GeneratedScalarQuery.decodeAt(c.GRAPH_NAME, c.LANDING_COORDINATE);
+        var scalar = GeneratedScalarQuery.decodeAt(b.GRAPH_NAME, b.COORDINATE);
         var path = multiset(select(st.NAME, st.IS_LIST)
                 .from(st)
-                .where(st.GRAPH_NAME.eq(c.GRAPH_NAME), st.COORDINATE.eq(c.LANDING_COORDINATE))
+                .where(st.GRAPH_NAME.eq(b.GRAPH_NAME), st.COORDINATE.eq(b.COORDINATE))
                 .orderBy(st.DEPTH))
             .convertFrom(r -> r.map(Records.mapping(Step::new)));
         var byKey = new LinkedHashMap<String, List<Argument>>();

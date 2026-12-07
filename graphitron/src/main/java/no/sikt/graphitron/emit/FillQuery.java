@@ -178,7 +178,7 @@ public final class FillQuery {
         var decodes = GeneratedScalarQuery.decodes(store);
         var fills = multiset(
             select(c.POSITION, c.PARAMETER_NAME, p.PARAMETER_TYPE, p.ERASED_CLASS, c.FILL,
-                c.CONTEXT_KEY, c.SESSION_MEMBER, c.LANDING_COORDINATE, lt.KIND,
+                c.CONTEXT_KEY, c.SESSION_MEMBER, b.COORDINATE, lt.KIND,
                 field(e.EXTRACTION.eq("NODE_ID_RECORD")), when(e.EXTRACTION.eq("SCALAR_COMPONENT"), e.COMPONENT))
                 .from(c)
                 .join(p).on(p.SOURCE_NAME.eq(s.METHOD_SOURCE_NAME), p.CLASS_NAME.eq(s.METHOD_CLASS_NAME),
@@ -189,7 +189,7 @@ public final class FillQuery {
                     b.CALL.eq(c.CALL), b.POSITION.eq(c.POSITION))
                 .leftJoin(e).on(e.GRAPH_NAME.eq(b.GRAPH_NAME), e.COORDINATE.eq(b.COORDINATE), e.BOUND.eq(b.BOUND))
                 // What the landing is: an argument's or an input field's declared type, and its kind.
-                .leftJoin(lo).on(lo.GRAPH_NAME.eq(c.GRAPH_NAME), lo.COORDINATE.eq(c.LANDING_COORDINATE))
+                .leftJoin(lo).on(lo.GRAPH_NAME.eq(b.GRAPH_NAME), lo.COORDINATE.eq(b.COORDINATE))
                 .leftJoin(la).on(la.GRAPH_NAME.eq(lo.GRAPH_NAME), la.COORDINATE.eq(lo.ELEMENT_COORDINATE))
                 .leftJoin(lf).on(lf.GRAPH_NAME.eq(lo.GRAPH_NAME), lf.COORDINATE.eq(lo.ELEMENT_COORDINATE))
                 .leftJoin(lt).on(lt.GRAPH_NAME.eq(lo.GRAPH_NAME),

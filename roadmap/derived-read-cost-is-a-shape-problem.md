@@ -716,8 +716,15 @@ static method needs no holder.
   (Alf, 2026-11-13).
 * **An argument binds the call parameter it supplies** `open`. Each `ARGUMENT` fill is also a
   `PARAMETER` binding in `graphitron_occurrence_binding_parameter`, written by the stage owning
-  the call's kind (Alf, 2026-11-13); its readers move off the fill's `landing_coordinate`, which
-  then goes, after the flips.
+  the call's kind (Alf, 2026-11-13), and the store-fed emitters read the argument off the binding.
+  Which occurrence supplies a parameter is still stated twice, as the binding's coordinate and as
+  the fill's `landing_coordinate`, which the rules read, so the fill carries a subtype it does not
+  name: the landing, the record table, `extraction` and `value_class` are all `ARGUMENT`-only. The
+  fill rule stages one row set carrying them, `graphitron_occurrence_call_parameter` and the binding
+  both derived from it with the landing on the binding alone, and `extraction` and `value_class` go
+  where they restate `graphitron_occurrence_call_declared_parameter`'s. The bindings are staged
+  ahead of the pairs, the one in-stage reader before them today, so every rule reads the binding.
+  It waits on no flip; once the fill no longer cascades from its argument, only the binding does.
 * **What a filter means does not depend on where it is written** `open`, off the critical path.
   Today an empty list drops its predicate where a polymorphic participant's all-foreign ids answer
   `falseCondition()`, the lenient node-id decode drops a malformed id with one of another type, a

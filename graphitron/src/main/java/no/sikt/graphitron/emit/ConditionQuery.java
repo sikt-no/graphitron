@@ -488,12 +488,12 @@ public final class ConditionQuery {
                         .when(be.EXTRACTION.eq("ENUM_CONSTANT"), inline("ENUM_VALUE_OF"))
                         .otherwise(inline("DIRECT")),
                     coalesce(cp.FILL, inline("UNFILLED")),
-                    cp.LANDING_COORDINATE, lty.KIND,
+                    bp.COORDINATE, lty.KIND,
                     field(coalesce(be.EXTRACTION, inline("")).eq("NODE_ID_RECORD")), cp.CONTEXT_KEY, cp.SESSION_MEMBER,
                     coalesce(mp.ELEMENT_CLASS, mp.ERASED_CLASS),
                     field(exists(selectOne().from(GRAPHITRON_OCCURRENCE_LIST_ELEMENT)
                         .where(GRAPHITRON_OCCURRENCE_LIST_ELEMENT.GRAPH_NAME.eq(cp.GRAPH_NAME),
-                            GRAPHITRON_OCCURRENCE_LIST_ELEMENT.COORDINATE.eq(cp.LANDING_COORDINATE)))),
+                            GRAPHITRON_OCCURRENCE_LIST_ELEMENT.COORDINATE.eq(bp.COORDINATE)))),
                     shapes)
                 .from(mp)
                 .leftJoin(cp).on(cp.GRAPH_NAME.eq(cc.GRAPH_NAME), cp.COORDINATE.eq(cc.COORDINATE), cp.CALL.eq(cc.CALL),
@@ -502,7 +502,7 @@ public final class ConditionQuery {
                 .leftJoin(bp).on(bp.GRAPH_NAME.eq(cp.GRAPH_NAME), bp.CALL_COORDINATE.eq(cp.COORDINATE),
                     bp.CALL.eq(cp.CALL), bp.POSITION.eq(cp.POSITION))
                 .leftJoin(be).on(be.GRAPH_NAME.eq(bp.GRAPH_NAME), be.COORDINATE.eq(bp.COORDINATE), be.BOUND.eq(bp.BOUND))
-                .leftJoin(lo).on(lo.GRAPH_NAME.eq(cp.GRAPH_NAME), lo.COORDINATE.eq(cp.LANDING_COORDINATE))
+                .leftJoin(lo).on(lo.GRAPH_NAME.eq(bp.GRAPH_NAME), lo.COORDINATE.eq(bp.COORDINATE))
                 .leftJoin(la).on(la.GRAPH_NAME.eq(lo.GRAPH_NAME), la.COORDINATE.eq(lo.ELEMENT_COORDINATE))
                 .leftJoin(lf).on(lf.GRAPH_NAME.eq(lo.GRAPH_NAME), lf.COORDINATE.eq(lo.ELEMENT_COORDINATE))
                 .leftJoin(lty).on(lty.GRAPH_NAME.eq(lo.GRAPH_NAME), lty.TYPE_NAME.eq(coalesce(la.NAMED_TYPE, lf.NAMED_TYPE)))
