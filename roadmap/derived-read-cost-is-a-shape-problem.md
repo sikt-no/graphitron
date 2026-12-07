@@ -1172,11 +1172,6 @@ classified records have no reader left and can go with the walk.
   * **A record's method beside its components is a read slot** `open`. A record offers only its
     components, so `FilmCardData.example()` backs nothing and `RecordExample` holds an OBJECT of no
     class, where the classifier reads it through that accessor.
-* **What an occurrence takes is a binding, claimed by C** `open`. The `COLUMN`, `NODE_ID`, `TABLE`,
-  `VALUE` and `MEMBER` bindings are written; an argument a call consumes binds none, the call's
-  parameter fill naming it. What is left is `EXPRESSION`, which has only its kind in the binding's
-  check and no writer: the projection census's `EXPRESSION` line, an `@externalField` whose method
-  nothing binds at its occurrence, which blocks R1228's "The projection units are rendered from the store".
 * **The result relations dissolve into the producer's result, claimed by B** `open`. The key-row half has
   landed; `graphitron_result`, `_result_table`, `_result_class` and `_result_pivot` remain, saying per
   type what the producer's result says per producer, and go with the result rule's fixpoint, their
@@ -1963,7 +1958,7 @@ Stating the seeded cases as documents put real schemas in front of rules that ha
 hand-written rows, and six of those rules answered wrongly, threw, or never fired. Each is fixed
 here with a document that shows it.
 
-* **A `@nodeId` beside `@field(name:)` names a target of the decode's shape** `blocked`, on "A table class's column fields are stated" and "What an occurrence takes is a binding, claimed by C".
+* **A `@nodeId` beside `@field(name:)` names a target of the decode's shape** `blocked`, on "A table class's column fields are stated".
   The name is the `NODE_ID` claim's target: under a table source a column, under an object source a
   member, and its type, a column's generated `Field<T>` or the member's, matches the shape the encode
   or decode needs, a mismatch the defect (Alf, 2026-11-05).

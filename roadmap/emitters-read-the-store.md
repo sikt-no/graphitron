@@ -74,8 +74,7 @@ The walk's read path is gone
     │   ├── The root's @orderBy helper calls its choices' order methods
     │   ├── A child list's choices call their order methods
     │   └── A connection page calls its order's method
-    ├── A sort key's table element infers its key at the element (R876)
-    └── What an occurrence takes is a binding (R876)
+    └── A sort key's table element infers its key at the element (R876)
 ```
 
 Every other branch is a supporting track: worked when it unblocks this path, or when its own cost or
@@ -278,7 +277,10 @@ consider an sql query a private thing and each emitter should have its own").
     graphitron selected as under a record.
     `ProjectionQuery` decides a field's alias owner itself, the declaring interface where a
     discriminating participant recognises the type; a stored owner per field occurrence is read
-    instead.
+    instead. Left (`EXPRESSION`): an `@externalField`, which the store states whole, the emitter
+    reading `graphitron_occurrence_expression` for the table its method takes and
+    `graphitron_occurrence_call_method` under its call for the method, rendered as the method called
+    on that table's alias, its `Field<T>` read off `code_method`.
   * **A child read inline is emitted from the store** `blocked`, on "An inline list is emitted from the store in its stated or chosen order" and "A single child is looked up by its keys". A
     `NESTED` occurrence read down a path rather than off its parent's row, a table-bound type joined
     or listed, or a plain type over a routine's rows, is rendered by `ProjectionEmitter` as a single
