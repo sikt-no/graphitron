@@ -14,6 +14,10 @@ type Film @table(name: "film") {
   readTwice: String
     @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions", method: "isEnglish"})
     @nodeId
+  "An ID the @externalField reads, named for its node: the read and the encoded id are two claims."
+  readNamedId: ID
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmExtensions", method: "isEnglish"})
+    @nodeId(typeName: "Film")
   "A @service with @nodeId on the same field: the producer's value and the encoded id are two claims."
   serviceAndNodeId: ID
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
@@ -73,6 +77,7 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   CLAIMS_CONFLICT,         Failure
   CLAIMS_CONFLICT,         Misspelt
   CLAIMS_CONFLICT,         Film.namedAndComputed
+  CLAIMS_CONFLICT,         Film.readNamedId
   CLAIMS_CONFLICT,         Film.readTwice
   CLAIMS_CONFLICT,         Film.serviceAndNodeId
   CLAIMS_CONFLICT,         Film.serviceAndLateral
@@ -95,6 +100,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_claim", rows: """
   CLAIMS_CONFLICT,         Misspelt,                    TABLE_TYPE
   CLAIMS_CONFLICT,         Film.namedAndComputed,       COLUMN
   CLAIMS_CONFLICT,         Film.namedAndComputed,       EXPRESSION
+  CLAIMS_CONFLICT,         Film.readNamedId,            EXPRESSION
+  CLAIMS_CONFLICT,         Film.readNamedId,            NODE_ID
   CLAIMS_CONFLICT,         Film.readTwice,              EXPRESSION
   CLAIMS_CONFLICT,         Film.readTwice,              NODE_ID
   CLAIMS_CONFLICT,         Film.serviceAndNodeId,       NODE_ID

@@ -11,7 +11,6 @@ import graphql.schema.GraphQLFieldDefinition;
 import graphql.schema.GraphQLFieldsContainer;
 import graphql.schema.GraphQLInputObjectType;
 import graphql.schema.GraphQLInterfaceType;
-import graphql.schema.GraphQLNamedType;
 import graphql.schema.GraphQLObjectType;
 import graphql.schema.GraphQLScalarType;
 import graphql.schema.GraphQLSchema;
@@ -354,11 +353,10 @@ public class GraphitronSchemaBuilder {
         bctx.typeBuilder = typeBuilder;
         // The types-only half of the single walk: classify the reachable composites on enter
         // (a ClassifyingVisitor with no FieldBuilder, so no field-classification side effects
-        // and no connection synthesis), then the post-walk type-level work.
+        // and no connection synthesis).
         typeBuilder.prepareForWalk();
         SchemaReachability.walk(bctx.schema, bctx.nodeDeclaration,
             new ClassifyingVisitor(bctx, typeBuilder, null, null));
-        typeBuilder.finishTypeClassification();
         return bctx;
     }
 
@@ -378,10 +376,6 @@ public class GraphitronSchemaBuilder {
         var synthesisAccumulator = new ConnectionSynthesisRelation.Builder();
         SchemaReachability.walk(ctx.schema, ctx.nodeDeclaration, new ClassifyingVisitor(
             ctx, typeBuilder, fieldBuilder, synthesisAccumulator));
-        // The post-walk type-level work: the global validation reductions over the finished
-        // registry. Field classification is registry-read-free, so running the reductions after
-        // the walk changes no verdict.
-        typeBuilder.finishTypeClassification();
         // The relation seals against the finished registry view: the coordinate-keyed sidecar
         // the rebuild, the facet-misuse reduction and the plan's facet producers all read.
         var connectionSynthesis = synthesisAccumulator.build(ctx.types);
@@ -408,7 +402,6 @@ public class GraphitronSchemaBuilder {
         // rejectCaseInsensitiveTypeCollisions.
         rejectCaseInsensitiveTypeCollisions(ctx);
         emitTableOnInputDeprecationWarnings(ctx);
-        rejectNonIdNodeId(ctx);
         rejectFacetMisuse(ctx, connectionSynthesis);
         var classifiedFields = ctx.fieldRegistry.entries();
         Map<String, EntityResolution> entitiesByType =
@@ -1109,7 +1102,7 @@ public class GraphitronSchemaBuilder {
     /**
      * The actionable tier of the {@code @table}-on-input deprecation signal. Walks every
      * {@code INPUT_OBJECT} that declares {@code @table} (read off {@code ctx.schema} applied
-     * directives, like {@link #rejectNonIdNodeId}) and emits a non-fatal
+     * directives, like {@link #rejectFacetMisuse}) and emits a non-fatal
      * {@link BuildWarning.NoRule} advisory per usage. No input is carved out: DELETE, INSERT, and
      * UPDATE all have field-relative write-target paths, so the warning fires on every
      * author-written {@code @table} input and names the per-verb replacement explicitly.
@@ -1192,82 +1185,6 @@ public class GraphitronSchemaBuilder {
     }
 
     /**
-     * Rejects every {@code @nodeId} application whose coordinate does not have an unwrapped
-     * SDL type of {@code ID}. The SDL directive permits {@code @nodeId} on {@code FIELD_DEFINITION |
-     * INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION} with no {@code ID} restriction, but every
-     * decode/encode arm in the generator is gated on {@code "ID".equals(...)}; on a non-{@code ID}
-     * coordinate the directive is silently dropped and the raw base64 wire String is bound undecoded,
-     * a green build with a production failure.
-     *
-     * <p>Unlike its sibling reductions ({@link #rejectCaseInsensitiveTypeCollisions},
-     * {@link #collectDomainReturnTypeConflicts}), this pass reads {@code ctx.schema} applied
-     * directives rather than the classified registries: a dropped {@code @nodeId} leaves <em>no
-     * trace</em> on the classified field (that absence is the bug), so there is nothing in the
-     * registry to walk. {@link BuildContext} is a permitted raw-schema holder, so reading
-     * {@code ctx.schema} here is sound. Registers a build-time diagnostic on the
-     * shared channel that {@link GraphitronSchemaValidator} drains; it demotes no verdict.
-     *
-     * <p>The three {@code on} locations map onto the schema as: object/interface field definitions
-     * ({@code FIELD_DEFINITION}, the encode side), their arguments ({@code ARGUMENT_DEFINITION}, a
-     * decode side), and input-object fields ({@code INPUT_FIELD_DEFINITION}, the other decode side).
-     */
-    private static void rejectNonIdNodeId(BuildContext ctx) {
-        for (var type : ctx.schema.getAllTypesAsList()) {
-            switch (type) {
-                case GraphQLObjectType obj -> {
-                    for (var field : obj.getFieldDefinitions()) {
-                        checkNodeIdFieldAndArguments(ctx, obj.getName(), field);
-                    }
-                }
-                case GraphQLInterfaceType iface -> {
-                    for (var field : iface.getFieldDefinitions()) {
-                        checkNodeIdFieldAndArguments(ctx, iface.getName(), field);
-                    }
-                }
-                case GraphQLInputObjectType input -> {
-                    for (var field : input.getFieldDefinitions()) {
-                        if (!field.hasAppliedDirective(DIR_NODE_ID)) continue;
-                        String unwrapped = unwrappedTypeName(field.getType());
-                        if ("ID".equals(unwrapped)) continue;
-                        ctx.addDiagnostic(ValidationError.forField(
-                            input.getName() + "." + field.getName(),
-                            Rejection.invalidSchema(nonIdNodeIdMessage(unwrapped)),
-                            locationOf(field)));
-                    }
-                }
-                default -> { /* scalars, enums, unions carry no @nodeId-bearing coordinate */ }
-            }
-        }
-    }
-
-    /**
-     * Checks a single object/interface field for a non-{@code ID} {@code @nodeId} (the encode side,
-     * {@code FIELD_DEFINITION}) and each of its arguments (a decode side,
-     * {@code ARGUMENT_DEFINITION}). Argument rejections attach to the parent field's qualified name
-     * (the coordinate {@code UnclassifiedArg} surfaces on) and name the argument in the message.
-     */
-    private static void checkNodeIdFieldAndArguments(BuildContext ctx, String parentTypeName, GraphQLFieldDefinition field) {
-        if (field.hasAppliedDirective(DIR_NODE_ID)) {
-            String unwrapped = unwrappedTypeName(field.getType());
-            if (!"ID".equals(unwrapped)) {
-                ctx.addDiagnostic(ValidationError.forField(
-                    parentTypeName + "." + field.getName(),
-                    Rejection.invalidSchema(nonIdNodeIdMessage(unwrapped)),
-                    locationOf(field)));
-            }
-        }
-        for (var arg : field.getArguments()) {
-            if (!arg.hasAppliedDirective(DIR_NODE_ID)) continue;
-            String unwrapped = unwrappedTypeName(arg.getType());
-            if ("ID".equals(unwrapped)) continue;
-            ctx.addDiagnostic(ValidationError.forField(
-                parentTypeName + "." + field.getName(),
-                Rejection.invalidSchema("argument '" + arg.getName() + "': " + nonIdNodeIdMessage(unwrapped)),
-                argLocation(arg)));
-        }
-    }
-
-    /**
      * Rejects every misused {@code @asFacet} application. The rejection split follows a
      * definition-keyed / use-keyed axis: the binding checks (a facet must be a plain
      * {@code @field}-bound scalar/enum column, optionally through {@code @reference};
@@ -1292,7 +1209,7 @@ public class GraphitronSchemaBuilder {
      * <p>The carrier scan is sourced off the connection-synthesis relation's directive-driven
      * rows (the validator mirrors the classifier: exactly the carriers the walk promoted are the
      * carriers whose filter inputs can surface facets), while the per-application binding checks
-     * still read {@code ctx.schema} applied directives, like {@link #rejectNonIdNodeId}: the
+     * still read {@code ctx.schema} applied directives, like {@link #emitTableOnInputDeprecationWarnings}: the
      * promoter's facet walk skips malformed applications, so they leave no trace on the
      * classified model. Registers build-time diagnostics on the shared channel that
      * {@link GraphitronSchemaValidator} drains; it demotes no verdict.
@@ -1445,22 +1362,6 @@ public class GraphitronSchemaBuilder {
                 + "replaces that filter. Remove @reference or @asFacet, or the override";
         }
         return null;
-    }
-
-    private static String unwrappedTypeName(GraphQLType type) {
-        return ((GraphQLNamedType) GraphQLTypeUtil.unwrapAll(type)).getName();
-    }
-
-    private static SourceLocation argLocation(GraphQLArgument arg) {
-        var def = arg.getDefinition();
-        return def != null ? def.getSourceLocation() : null;
-    }
-
-    private static String nonIdNodeIdMessage(String actualType) {
-        return "@nodeId is only valid on a field/argument of type ID (got '" + actualType + "'). "
-            + "Every @nodeId decode/encode arm is gated on the ID type, so on a non-ID coordinate the "
-            + "directive is silently dropped and the raw base64 wire value is bound undecoded. Change "
-            + "the type to ID, or remove @nodeId.";
     }
 
     /**

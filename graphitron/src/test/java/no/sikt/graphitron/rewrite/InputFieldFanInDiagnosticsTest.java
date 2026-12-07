@@ -77,8 +77,8 @@ class InputFieldFanInDiagnosticsTest {
         // squiggle on the consuming field. Nothing pinned this before.
         String sdl = """
             input PlainFilter {
-              aRef: ID @nodeId(typeName: "NoSuchTypeA")
-              bRef: ID @nodeId(typeName: "NoSuchTypeB")
+              aCol: String @field(name: "no_such_a") @reference(path: [{key: "film_language_id_fkey"}])
+              bCol: String @field(name: "no_such_b") @reference(path: [{key: "film_language_id_fkey"}])
             }
             """ + FILM + """
             type Query { films(filter: PlainFilter): [Film!]! }
@@ -86,9 +86,9 @@ class InputFieldFanInDiagnosticsTest {
         var schema = TestSchemaHelper.buildSchema(sdl);
         int prelude = TestSchemaHelper.preludeLineCount(sdl);
 
-        assertThat(diagnosticsFor(schema, "PlainFilter.aRef").getFirst().location().getLine())
+        assertThat(diagnosticsFor(schema, "PlainFilter.aCol").getFirst().location().getLine())
             .isEqualTo(prelude + 2);
-        assertThat(diagnosticsFor(schema, "PlainFilter.bRef").getFirst().location().getLine())
+        assertThat(diagnosticsFor(schema, "PlainFilter.bCol").getFirst().location().getLine())
             .isEqualTo(prelude + 3);
     }
 
@@ -98,7 +98,9 @@ class InputFieldFanInDiagnosticsTest {
         // build the fact from the input field's own facts, so the two mints are one value and
         // collapse at the mint boundary.
         var schema = TestSchemaHelper.buildSchema("""
-            input PlainFilter { aRef: ID @nodeId(typeName: "NoSuchTypeA") }
+            input PlainFilter {
+              aCol: String @field(name: "no_such_a") @reference(path: [{key: "film_language_id_fkey"}])
+            }
             """ + FILM + """
             type Query {
               films(filter: PlainFilter): [Film!]!
@@ -106,7 +108,7 @@ class InputFieldFanInDiagnosticsTest {
             }
             """);
 
-        assertThat(diagnosticsFor(schema, "PlainFilter.aRef")).hasSize(1);
+        assertThat(diagnosticsFor(schema, "PlainFilter.aCol")).hasSize(1);
         assertThat(schema.field("Query", "films")).isInstanceOf(UnclassifiedField.class);
         assertThat(schema.field("Query", "moreFilms")).isInstanceOf(UnclassifiedField.class);
     }
@@ -117,8 +119,7 @@ class InputFieldFanInDiagnosticsTest {
         // genuinely different (each names the table it failed against), so dedup must not collapse
         // them. Neither actor nor category has an FK to language.
         var schema = TestSchemaHelper.buildSchema("""
-            type Language implements Node @table(name: "language") @node { id: ID! @nodeId name: String }
-            input PlainFilter { languageIds: [ID!] @nodeId(typeName: "Language") }
+            input PlainFilter { aCol: String @field(name: "name") @reference(path: [{table: "language"}]) }
             type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
             type Category @table(name: "category") { name: String }
             type Query {
@@ -127,7 +128,7 @@ class InputFieldFanInDiagnosticsTest {
             }
             """);
 
-        var minted = diagnosticsFor(schema, "PlainFilter.languageIds");
+        var minted = diagnosticsFor(schema, "PlainFilter.aCol");
         assertThat(minted).hasSize(2);
         assertThat(minted).anySatisfy(d -> assertThat(d.message()).contains("'actor'"));
         assertThat(minted).anySatisfy(d -> assertThat(d.message()).contains("'category'"));
@@ -272,14 +273,6 @@ class InputFieldFanInDiagnosticsTest {
                 "PlainFilter.aCol", "multiple foreign keys found",
                 Rejection.AuthorError.Structural.class,
                 "boundary wrap: ParsedPath still reports prose"),
-
-            new ProducerCase("@nodeId(typeName:) naming no type",
-                """
-                input PlainFilter { aRef: ID @nodeId(typeName: "NoSuchTypeA") }
-                """ + FILM + "type Query { films(filter: PlainFilter): [Film!]! }\n",
-                "PlainFilter.aRef", "does not exist in the schema",
-                Rejection.AuthorError.Structural.class,
-                "the arm is NodeIdLeafResolver's to type, not this path's"),
 
             new ProducerCase("nesting consequence",
                 """

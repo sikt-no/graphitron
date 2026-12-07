@@ -40,9 +40,7 @@ import no.sikt.graphitron.model.grammar.NodeDeclaration;
  *
  * <p>Nodehood is asked of {@link NodeDeclaration} rather than read off {@code @node}, so a node
  * inferred from {@code implements Node} plus catalog metadata self-seeds exactly like a declared
- * one. That equality is load-bearing beyond reachability itself:
- * {@code TypeBuilder.validateNodeTypeIdUniqueness} iterates the <em>pruned</em> registry, so a node
- * that failed to seed and is reached through no field would escape the typeId-collision check.
+ * one.
  *
  * <h3>Descent edges</h3>
  * The walk follows the output-structure edges (field output target, union member, interface

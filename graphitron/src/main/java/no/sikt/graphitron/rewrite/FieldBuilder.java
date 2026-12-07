@@ -1485,9 +1485,7 @@ class FieldBuilder {
             var wrapper = buildWrapper(fieldDef);
             // Build the TableBoundReturnType from the index verdict's table directly
             // rather than casting ctx.resolveReturnType (which reads the registry). The pure TableIndex
-            // keeps a typeId-collided node visible here, whereas validateNodeTypeIdUniqueness has
-            // already demoted it in the registry; resolveReturnType would yield a ScalarReturnType and
-            // the cast would crash. The collision still hard-fails the build at the validation pass.
+            // carries the verdict this field needs without a registry read.
             var returnType = new ReturnTypeRef.TableBoundReturnType(elementTypeName, tbt.table(), wrapper);
             var referencePath = ctx.parsePath(fieldDef, name, parentTableType.table().tableName(), returnType.table().tableName(), returnType.table(), wrapper.isList(),
                 /*admitPrimaryKey=*/true, /*inferSelfKey=*/true);
@@ -2103,7 +2101,6 @@ class FieldBuilder {
                                               GraphQLArgument arg, ArgumentRef ref) {
         var rejection = switch (ref) {
             case ArgumentRef.UnclassifiedArg u -> u.rejection();
-            case ArgumentRef.ScalarArg.UnboundArg u -> Rejection.structural(u.reason());
             default -> null;
         };
         if (rejection == null) {
@@ -2382,18 +2379,10 @@ class FieldBuilder {
                 // differs is which rule stated the instruction, and a basis is not a rail.
                 var implicitAt = new no.sikt.graphitron.model.diagnostics.NodeIdDecodeCoordinate
                     .Argument(parentTypeName, fieldDef.getName(), name);
-                // Resolves ahead of the column lookup below, so a real column of this name is a
-                // rejection rather than a contest either reading wins. Same answer as the output
-                // coordinate, on purpose: shadowing is one question.
-                var shadowed = ctx.catalog.findColumn(rt.tableName(), name);
-                if (shadowed.isPresent()) {
-                    // Blank coordinate: projectFilters already prefixes this rejection with
-                    // `argument '<name>': `, and the enclosing field is named by the
-                    // ValidationError's own coordinate, so a self-prefix here would say it twice.
-                    var rejection = BuildContext.rejectShadowedNodeId(
-                        "", name, node, shadowed.get().sqlName());
-                    ctx.decodeLedger().recordRefusal(implicitAt, rejection);
-                    return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list, rejection);
+                if (ctx.catalog.findColumn(rt.tableName(), name).isPresent()) {
+                    throw new IllegalStateException("argument '" + name + "' of '" + parentTypeName + "."
+                        + fieldDef.getName() + "' names both the node id and a column of '" + rt.tableName()
+                        + "', which the store refuses as NODE_ID_SHADOWS_COLUMN before the walk reads it");
                 }
                 boolean isLookupKey = arg.hasAppliedDirective(DIR_LOOKUP_KEY);
                 // Key columns come off the NodeType, which is TypeBuilder's reconciled answer for
@@ -3770,33 +3759,7 @@ class FieldBuilder {
                     + "polymorphic fields, non-polymorphic fields, and root fields have no participant "
                     + "set to bind a path to). Remove the @referenceFor directive."));
         }
-        // Placement gate: @nodeId on an output field whose value an @externalField method returns.
-        // The @externalField classifier answers the producer directive and returns before reaching
-        // its @nodeId arm, so the directive would be dropped and the producer's own value would reach
-        // the consumer where an encoded id was asked for. A coordinate that already failed keeps its
-        // own rejection, which is the more specific one. (A @service carrying @nodeId is the store's:
-        // the two are conflicting claims there.)
-        if (fieldDef.hasAppliedDirective(DIR_NODE_ID)
-                && !(result instanceof UnclassifiedField)
-                && fieldDef.hasAppliedDirective(DIR_EXTERNAL_FIELD)) {
-            return new UnclassifiedField(parentTypeName, fieldDef.getName(), locationOf(fieldDef),
-                producerBackedNodeIdDeferral());
-        }
         return result;
-    }
-
-    /**
-     * The deferral for {@code @nodeId} at a coordinate whose value an {@code @externalField} method
-     * returns. Deferred rather than structural because the shape is one graphitron means to carry
-     * out: the producer hands back one value and encoding it is the same helper call every other
-     * carrier makes, so what is missing is an emitter and not the author's understanding.
-     */
-    private static Rejection producerBackedNodeIdDeferral() {
-        return Rejection.deferred("@nodeId classifies but does not encode at a coordinate whose value @"
-            + DIR_EXTERNAL_FIELD + " produces, so the producer's own value would reach the consumer unencoded"
-            + ". Until that encode lands, drop @nodeId here and encode from a field the parent's own key"
-            + " columns back; an @externalField method returns a jOOQ expression rather than a value it"
-            + " could encode itself.");
     }
 
     private GraphitronField classifyFieldInner(GraphQLFieldDefinition fieldDef, String parentTypeName, GraphitronType parentType,
@@ -5019,10 +4982,7 @@ class FieldBuilder {
             var wrapper = buildWrapper(fieldDef);
             // Build the TableBoundReturnType from the index verdict's table directly
             // rather than casting ctx.resolveReturnType (which reads the registry). The pure TableIndex
-            // keeps a typeId-collided node visible here, whereas validateNodeTypeIdUniqueness has
-            // already demoted it in the registry, so resolveReturnType would yield a ScalarReturnType
-            // and the cast would crash. The field resolves cleanly against the index verdict; the
-            // collision still hard-fails the build at validateNodeTypeIdUniqueness before generation.
+            // carries the verdict this field needs without a registry read.
             var returnType = new ReturnTypeRef.TableBoundReturnType(elementTypeName, tbt.table(), wrapper);
             var components = resolveTableFieldComponents(parentTypeName, fieldDef, returnType.table(), elementTypeName,
                 buildNodeIdArgPlan(fieldDef, returnType.table(), null));
@@ -7619,10 +7579,8 @@ class FieldBuilder {
      * registry). An absent index entry that nonetheless names an existing SDL object is the
      * "does not have @node" rejection; an absent entry naming nothing is the "does not exist in
      * the schema" rejection. SDL presence ({@code getType != null}) is read-free and covers every
-     * classified target (objects, interfaces, scalars alike). The {@code NodeIndex} carries no
-     * typeId-uniqueness exclusion, so a typeId-collided node resolves here and proceeds; the
-     * collision still fails the build at {@code validateNodeTypeIdUniqueness} before generation,
-     * so this is sound.
+     * classified target (objects, interfaces, scalars alike). A typeId collision is the store's
+     * {@code NODE_TYPE_ID_SHARED}, which stops the build before the walk.
      *
      * <p>The "did you mean" candidate set is sourced off the schema, not {@code ctx.types.keySet()}:
      * under the single classify-and-emit walk the registry is only partially populated when a field
@@ -7700,14 +7658,10 @@ class FieldBuilder {
             return new ReadWireDirection.AsRead();
         }
         Optional<String> typeName = argString(fieldDef, DIR_NODE_ID, ARG_TYPE_NAME);
-        if (typeName.isEmpty()) {
-            return new ReadWireDirection.Refused(Rejection.structural(
-                "field '" + parentTypeName + "." + name + "': bare `@nodeId` inherits its node from"
-                + " the enclosing type, and '" + parentTypeName + "' stands for no table, so its"
-                + " fields are read rather than projected and there is no node to inherit."
-                + " Add `typeName:` to name the node this field identifies."));
-        }
-        var target = resolveNodeIdTarget(typeName.get());
+        var target = resolveNodeIdTarget(typeName.orElseThrow(() -> new IllegalStateException(
+            "field '" + parentTypeName + "." + name + "' carries a bare @nodeId on a type that stands"
+            + " for no table, which the store refuses as NODE_ID_CONTAINING_TYPE_NOT_NODE before the"
+            + " walk reads it")));
         if (target instanceof NodeIdTarget.Refused refused) {
             return new ReadWireDirection.Refused(refused.rejection());
         }

@@ -22,7 +22,6 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
 import static org.assertj.core.api.Assertions.assertThat;
 import no.sikt.graphitron.model.grammar.NodeDeclaration;
 import no.sikt.graphitron.model.config.RunContext;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 
 /**
@@ -141,63 +140,6 @@ class NodeInferencePipelineTest {
     }
 
     // ===== The typeId-collision hazard =====
-
-    @Test
-    void inferredTypeIdCollisionIsDiagnosedAndAttributedToTheCatalog() {
-        // Two tables sharing __NODE_TYPE_ID. Neither type names a typeId, so the uniqueness
-        // reduction is the only thing standing between this and a nondeterministic Query.node.
-        var schema = schema("""
-            type CollideA implements Node @table(name: "collide_a") { id: ID! name: String }
-            type CollideB implements Node @table(name: "collide_b") { id: ID! name: String }
-            type Query { a: CollideA b: CollideB }
-            """);
-
-        assertThat(schema.type("CollideA")).isInstanceOf(GraphitronType.NodeType.class);
-        assertThat(schema.type("CollideB")).isInstanceOf(GraphitronType.NodeType.class);
-
-        assertThat(new GraphitronSchemaValidator().validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("typeId '195'")
-                // The message must not claim the value was "declared": nothing declared it. It
-                // names the constant and the table an author would have to change.
-                && m.contains("CollideA via __NODE_TYPE_ID on table 'collide_a'")
-                && m.contains("CollideB via __NODE_TYPE_ID on table 'collide_b'")
-                && m.contains("nondeterministic"));
-    }
-
-    @Test
-    void anInferredCollisionIsCaughtEvenWhenNoFieldReturnsEitherType() {
-        // The reachability hole this item had to close. validateNodeTypeIdUniqueness iterates the
-        // *pruned* registry, so a node that failed to self-seed and is returned by no field would
-        // escape the check entirely. Nothing here returns CollideA or CollideB.
-        var schema = schema("""
-            type CollideA implements Node @table(name: "collide_a") { id: ID! }
-            type CollideB implements Node @table(name: "collide_b") { id: ID! }
-            type Qux @table(name: "qux") { name: String }
-            type Query { qux: Qux }
-            """);
-
-        assertThat(schema.type("CollideA"))
-            .as("an inferred node self-seeds reachability, so it survives the registry prune")
-            .isInstanceOf(GraphitronType.NodeType.class);
-        assertThat(new GraphitronSchemaValidator().validate(schema))
-            .extracting(ValidationError::message)
-            .anyMatch(m -> m.contains("typeId '195'") && m.contains("nondeterministic"));
-    }
-
-    @Test
-    void pinningOneSideOfAnInferredCollisionResolvesIt() {
-        // The escape hatch the collision message names, exercised against an inferred sibling.
-        var schema = schema("""
-            type CollideA implements Node @table(name: "collide_a") @node(typeId: "A") { id: ID! }
-            type CollideB implements Node @table(name: "collide_b") { id: ID! }
-            type Query { a: CollideA b: CollideB }
-            """);
-
-        assertThat(new GraphitronSchemaValidator().validate(schema))
-            .extracting(ValidationError::message)
-            .noneMatch(m -> m.contains("nondeterministic"));
-    }
 
     @Test
     void inferringASecondNodeOverOneTableTurnsAResolvedDecodeSiteIntoARejection() {
@@ -398,25 +340,8 @@ class NodeInferencePipelineTest {
 
     // ===== The shadowed `id` column, at the other two coordinates =====
     //
-    // The same triple as the output rows above, at the input-field and argument coordinates. Sited
-    // together deliberately: asserting all three coordinates in one place is what pins the
-    // uniformity, and a test covering only one would not catch a later coordinate-specific
-    // divergence, which is the failure mode this rule exists to prevent.
-
-    @Test
-    void inputField_bazBareIdIsAmbiguousAndRejects() {
-        var schema = schema("""
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
-            input BazSelector { id: ID! }
-            type Query { baz(in: BazSelector): Baz }
-            """);
-
-        assertThat(TestSchemaHelper.diagnosticMessages(schema))
-            .contains("input field 'BazSelector.id'")
-            .contains("'id' is ambiguous")
-            .contains("`@nodeId`")
-            .contains("`@field(name: \"id\")`");
-    }
+    // The two remedies the output rows above pin, at the input-field and argument coordinates. The
+    // bare `id` itself is the store's NODE_ID_SHADOWS_COLUMN at every coordinate.
 
     @Test
     void inputField_fieldDirectiveSelectsTheColumnAndNodeIdSelectsTheNode() {
@@ -440,21 +365,6 @@ class NodeInferencePipelineTest {
     }
 
     @Test
-    void argument_bazBareIdIsAmbiguousAndRejects() {
-        var schema = schema("""
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
-            type Query { baz(id: ID): Baz }
-            """);
-
-        assertThat(((GraphitronField.UnclassifiedField) schema.field("Query", "baz")).reason())
-            // Named once, by the projection's own prefix rather than by the rejection body.
-            .contains("argument 'id':")
-            .contains("'id' is ambiguous")
-            .contains("`@nodeId`")
-            .contains("`@field(name: \"id\")`");
-    }
-
-    @Test
     void argument_fieldDirectiveSelectsTheColumnAndNodeIdSelectsTheNode() {
         var column = schema("""
             type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
@@ -467,28 +377,6 @@ class NodeInferencePipelineTest {
             type Query { baz(id: ID @nodeId): Baz }
             """);
         assertThat(new GraphitronSchemaValidator().validate(node)).isEmpty();
-    }
-
-    @Test
-    void argument_theShadowingAnswerDoesNotDependOnTheReturnTypeWrapper() {
-        // The wrapper is not a coordinate. An `@asConnection` field's arguments bind against the
-        // same element table as the plain-list spelling, so wrapping the return type must not
-        // change whether `id` is the node id or the column. Pinned because the target used to be
-        // read off `fieldDef.getType()`, which sees `BazConnection` where the rest of the
-        // classifier has already unwrapped to `Baz`, and the arm silently missed.
-        var connection = schema("""
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
-            type BazConnection { edges: [BazEdge!]! pageInfo: PageInfo! }
-            type BazEdge { node: Baz! cursor: String! }
-            type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
-            type Query { bazes(id: ID, first: Int, after: String): BazConnection @asConnection }
-            """);
-
-        assertThat(((GraphitronField.UnclassifiedField) connection.field("Query", "bazes")).reason())
-            .as("the connection spelling must reject exactly as the plain-list one does")
-            .contains("'id' is ambiguous")
-            .contains("`@nodeId`")
-            .contains("`@field(name: \"id\")`");
     }
 
     // ===== The Relay root fields =====

@@ -4965,28 +4965,6 @@ class GraphitronSchemaBuilderTest {
                     .isInstanceOf(no.sikt.graphitron.rewrite.model.CallSiteExtraction.ThrowOnMismatch.class);
             }),
 
-        ID_REFERENCE_AMBIGUOUS_FK(
-            "[ID!] @nodeId with multiple FKs from source to target → consumer rejects as UnclassifiedField (needs @reference)",
-            """
-            type Language implements Node @table(name: "language") @node { id: ID! @nodeId name: String }
-            type Film @table(name: "film") { title: String }
-            input FilmFilterInput {
-              languageIds: [ID!] @nodeId(typeName: "Language")
-            }
-            type Query { films(in: FilmFilterInput): [Film!]! }
-            """,
-            schema -> {
-                var uf = (UnclassifiedField) schema.field("Query", "films");
-                assertThat(uf.reason()).contains("1 input field could not be resolved");
-                assertThat(TestSchemaHelper.diagnosticMessages(schema))
-                    .contains("Input field 'FilmFilterInput.languageIds'")
-                    .contains("multiple foreign keys found between tables 'film' and 'language'")
-                    // Both candidates named, and one of them spelled as the @reference that works.
-                    .contains("film_language_id_fkey")
-                    .contains("film_original_language_id_fkey")
-                    .contains("@reference(path: [{key:");
-            }),
-
         ID_REFERENCE_BAD_KEY(
             "[ID!] @nodeId + @reference to nonexistent FK key → consumer rejects as UnclassifiedField",
             """
@@ -5003,26 +4981,6 @@ class GraphitronSchemaBuilderTest {
                 assertThat(uf.reason()).contains("1 input field could not be resolved");
                 // The cause is reported at the input field carrying it, not on the consumer.
                 assertThat(TestSchemaHelper.diagnosticMessages(schema)).contains("no_such_fkey");
-            }),
-
-        ID_REFERENCE_NO_FK_TO_TARGET(
-            "[ID!] @nodeId where no FK connects the two tables at all → refused naming the multi-hop remedy",
-            """
-            type Language implements Node @table(name: "language") @node { id: ID! @nodeId name: String }
-            type Actor @table(name: "actor") { firstName: String }
-            input ActorFilterInput {
-              languageIds: [ID!] @nodeId(typeName: "Language")
-            }
-            type Query { actors(in: ActorFilterInput): [Actor!]! }
-            """,
-            schema -> {
-                var uf = (UnclassifiedField) schema.field("Query", "actors");
-                assertThat(uf.reason()).contains("1 input field could not be resolved");
-                assertThat(TestSchemaHelper.diagnosticMessages(schema))
-                    .contains("Input field 'ActorFilterInput.languageIds'")
-                    .contains("no foreign key found between tables 'actor' and 'language'")
-                    // Nothing to disambiguate here, so the remedy offered is the chain, not a name.
-                    .contains("one '{key: \"<fk-name>\"}' element per hop");
             }),
 
         ID_REFERENCE_FK_ON_TARGET_SIDE(
@@ -8323,27 +8281,6 @@ class GraphitronSchemaBuilderTest {
             }) {
             @Override public Set<Class<?>> variants() { return Set.of(MutationField.DmlTableField.class); }
         },
-
-        DML_NESTING_UNRESOLVABLE_LEAF(
-            "R186: an unresolvable nested leaf (here a @nodeId to a non-existent type) propagates through "
-                + "the NestingField as an unresolvable-fields rejection on the consuming mutation field → "
-                + "UnclassifiedField (input fields resolve per consuming field)",
-            """
-            type Film @table(name: "film") { title: String }
-            input FilmDetails { ref: ID! @nodeId(typeName: "NoSuchType") }
-            input FilmInput { filmId: Int! @field(name: "film_id"), details: FilmDetails }
-            type Query { x: String }
-            type Mutation { createFilm(in: FilmInput!): Film @mutation(typeName: INSERT) }
-            """,
-            schema -> {
-                var f = (UnclassifiedField) schema.field("Mutation", "createFilm");
-                assertThat(f.reason()).contains("1 input field could not be resolved");
-                // The nesting level states its own consequence; the leaf cause is reported at the
-                // nested input field, so neither is quoted inside the other any more.
-                assertThat(TestSchemaHelper.diagnosticMessages(schema))
-                    .contains("nested input type 'FilmDetails' has 1 unresolvable field")
-                    .contains("Input field 'FilmDetails.ref'");
-            }),
 
         DML_NESTING_LIST_REJECTED_UPDATE(
             "R186: a list-typed nested input on an UPDATE field is rejected with UpdateRowsError.UnsupportedInputFieldShape naming R186",

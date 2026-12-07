@@ -234,20 +234,6 @@ class NodeIdParticipantRoutePipelineTest {
     }
 
     @Test
-    void everyParticipantUnresolvedWithoutOverrideStillFails() {
-        // The boundary pair: the same leaf without override: true is the shape that fails today, and
-        // still does. override: false means the implicit column predicate has to compose, and there
-        // is no route for it to compose over.
-        assertThat(rejectionFor("""
-            input StockFilter {
-                languageId: ID @nodeId(typeName: "Language")
-                    @condition(condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "argConditionTypeUnique"}, override: false)
-            }
-            type Query { stock(filter: StockFilter): [Stock!]! }
-            """)).isNotBlank();
-    }
-
-    @Test
     void aSplitBetweenTheTwoContractsIsRejectedNamingTheParticipants() {
         // Film's route resolves, so its method would receive the language table; Inventory's does
         // not, so its method would receive inventory. One method cannot mean both, and nothing
@@ -389,32 +375,6 @@ class NodeIdParticipantRoutePipelineTest {
         assertThat(message).contains("argument 'id'");
         assertThat(message).contains("different");
         assertThat(message).contains("@nodeId(typeName:");
-    }
-
-    // ===== Aggregation =====
-
-    @Test
-    void everyFailingParticipantSurfacesRatherThanTheFirst() {
-        // Three participants, none of which can reach language, and no override. Each cause is minted
-        // at its own participant coordinate and the field keeps one consequence rejection, rather
-        // than the author learning about one participant per build.
-        var schema = TestSchemaHelper.buildSchema("""
-            type Language implements Node @table(name: "language") @node { id: ID! @nodeId }
-            type Inventory @table(name: "inventory") { inventoryId: ID! @field(name: "inventory_id") }
-            type Rental @table(name: "rental") { rentalId: ID! @field(name: "rental_id") }
-            type Payment @table(name: "payment") { paymentId: ID! @field(name: "payment_id") }
-            union Unreachable = Inventory | Rental | Payment
-            input UnreachableFilter {
-                languageId: ID @nodeId(typeName: "Language")
-            }
-            type Query { unreachable(filter: UnreachableFilter): [Unreachable!]! }
-            """);
-
-        var field = schema.field("Query", "unreachable");
-        assertThat(field).isInstanceOf(GraphitronField.UnclassifiedField.class);
-        assertThat(((GraphitronField.UnclassifiedField) field).reason())
-            .contains("3 participants could not be lowered")
-            .contains("Inventory").contains("Rental").contains("Payment");
     }
 
     // ===== Helpers =====

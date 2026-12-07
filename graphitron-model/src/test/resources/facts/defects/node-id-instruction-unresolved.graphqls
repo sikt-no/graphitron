@@ -57,6 +57,15 @@ type PlainNode implements Node @table(name: "plain_id") @node {
 
 input PlainFilter { id: ID }
 
+"Stands for no table: a bare @nodeId on its field has no node to inherit."
+type Reader { filmRef: ID @nodeId @field(name: "film_id") }
+
+"Neither a node nor a table: a typeName: naming it names no key."
+type Plain { name: String }
+
+"An input field naming a type no schema declares."
+input NopeFilter { ref: ID @nodeId(typeName: "Nope") }
+
 "An input object marked @nodeId: what arrives is a map of its fields, no id to decode."
 input NodeClaimInput { title: String, duration: DurationInput @nodeId(typeName: "Film") }
 input DurationInput { minutes: Int }
@@ -70,7 +79,16 @@ type Query {
   cardsBy(where: CardFilter): [FilmCard!]!
   "An input id named for its target, over plain_id."
   plains(where: PlainFilter): [PlainNode!]!
+  "An argument id named for its target, over plain_id."
+  plain(id: ID): PlainNode
+  "The same under a connection: the wrapper is no coordinate."
+  plainsPaged(id: ID): [PlainNode!]! @asConnection
   films: [Film!]!
+  "Not an ID: an argument's @nodeId binds the wire value undecoded too."
+  filmsByTitle(title: String @nodeId(typeName: "Film")): [Film!]!
+  "Names a type that is no node."
+  filmsByPlain(id: ID @nodeId(typeName: "Plain")): [Film!]!
+  filmsByNope(where: NopeFilter): [Film!]!
   filmAliases: [FilmAlias!]!
   languages: [Language!]!
   filmActors: [FilmActor!]!
@@ -118,11 +136,17 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   Inventory.filmNode,         NODE_ID_CONTAINING_TYPE_NOT_NODE, Inventory
   Inventory.nowhere,          NODE_ID_TYPE_NAME_NOT_NODE,       Nope
   Inventory.storeId,          NODE_ID_TYPE_NAME_NOT_NODE,       Store
+  NopeFilter.ref,             NODE_ID_TYPE_NAME_NOT_NODE,       Nope
+  Query.filmsByPlain(id:),    NODE_ID_TYPE_NAME_NOT_NODE,       Plain
+  Query.filmsByTitle(title:), NODE_ID_NOT_ID_TYPE,              String
+  Reader.filmRef,             NODE_ID_CONTAINING_TYPE_NOT_NODE, Reader
   Language.id,                NODE_ID_TYPE_NAME_ON_OWN_ID,      Language
   Mutation.deleteFilmCard,    NODE_ID_TARGET_AMBIGUOUS,         Mutation.deleteFilmCard
   Mutation.deleteInventory,   NODE_ID_TARGET_UNRESOLVED,        Mutation.deleteInventory
   PlainFilter.id,             NODE_ID_SHADOWS_COLUMN,           id
   PlainNode.id,               NODE_ID_SHADOWS_COLUMN,           id
+  Query.plain(id:),           NODE_ID_SHADOWS_COLUMN,           id
+  Query.plainsPaged(id:),     NODE_ID_SHADOWS_COLUMN,           id
   Query.cards(filmId:),       NODE_ID_TARGET_AMBIGUOUS,         Query.cards(filmId:)
   Query.inventories(filmId:), NODE_ID_TARGET_UNRESOLVED,        Query.inventories(filmId:)
   Query.modifyCard(in:),      NODE_ID_TARGET_AMBIGUOUS,         Query.modifyCard(in:)

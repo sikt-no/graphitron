@@ -17,12 +17,10 @@ import no.sikt.graphitron.model.grammar.NodeDeclaration;
  * terms as a declared {@code @node}.
  *
  * <p>The index is <b>pure</b>: it carries no classification duty (no demotion, no reachability
- * prune, no typeId-uniqueness exclusion). {@code validateNodeTypeIdUniqueness} is the sole owner of
- * typeId uniqueness, so a typeId-collided node still appears here; a lookup that resolves one is
- * sound because the collision fails the build at validation, before generation. The superset needs
- * no reachability pruning because a node self-seeds reachability, so the index and the pruned
- * registry agree on the consulted domain. That seeding is load-bearing for the uniqueness reduction,
- * which iterates the pruned registry: {@link SchemaReachability} therefore seeds on
+ * prune, no typeId-uniqueness exclusion). Two nodes sharing a typeId are the store's
+ * {@code NODE_TYPE_ID_SHARED}, which stops the build before the walk, so no lookup here meets one.
+ * The superset needs no reachability pruning because a node self-seeds reachability, so the index
+ * and the pruned registry agree on the consulted domain: {@link SchemaReachability} seeds on
  * {@link NodeDeclaration}, the same predicate the classifier's promotion gate uses, rather than on
  * {@code @node} presence.
  *

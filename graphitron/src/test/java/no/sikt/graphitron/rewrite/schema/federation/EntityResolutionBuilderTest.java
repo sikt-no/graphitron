@@ -293,24 +293,6 @@ class EntityResolutionBuilderTest {
     }
 
     @Test
-    void keyOnNodeTypeWithUnresolvableKeyColumn_preservesUnresolvedColumnRejection() {
-        // A @node(keyColumns: [...]) referencing an unknown column makes TypeBuilder
-        // produce an UnclassifiedType carrying the key-column-error message. The downstream
-        // EntityResolutionBuilder must not overwrite that with its own guess.
-        var schema = TestSchemaHelper.buildSchema(FEDERATION_DIRECTIVES + """
-            type Query { customer: Customer }
-            type Customer implements Node @key(fields: "id") @node(keyColumns: ["definitely_not_a_column"]) @table(name: "customer") {
-                id: ID! @nodeId
-            }
-            """);
-        assertThat(schema.type("Customer")).isInstanceOf(UnclassifiedType.class);
-        var unclassified = (UnclassifiedType) schema.type("Customer");
-        assertThat(unclassified.reason())
-            .contains("key column 'definitely_not_a_column' in @node could not be resolved")
-            .doesNotContain("has no @table directive");
-    }
-
-    @Test
     void resolvableFalseKeyOnRecordType_isAcceptedAsReferenceOnlyStub() {
         // A @key(resolvable: false) declares a reference-only entity stub — this subgraph
         // does not own its resolution and emits no _entities handler, so it needs no backing

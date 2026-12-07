@@ -23,7 +23,6 @@ import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_
 import static org.assertj.core.api.Assertions.assertThat;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import no.sikt.graphitron.model.config.RunContext;
-import no.sikt.graphitron.model.diagnostics.ValidationError;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 
 /**
@@ -197,8 +196,7 @@ class NodeIdPipelineTest {
 
         TYPE_ID_COLLISION_DEMOTES_BOTH(
             "two NodeTypes with the same typeId → both keep their NodeType verdict; the collision "
-                + "surfaces as a validation diagnostic, not a registry demotion (R317 slice 5 "
-                + "immutable validate phase; was R4a registry-uniqueness demotion to UnclassifiedType)",
+                + "itself is the store's NODE_TYPE_ID_SHARED, not a registry demotion",
             """
             type Foo implements Node @table(name: "bar") @node(typeId: "Shared") { id: ID! name: String }
             type Zed implements Node @table(name: "qux") @node(typeId: "Shared") { id: ID! name: String }
@@ -207,15 +205,6 @@ class NodeIdPipelineTest {
             schema -> {
                 assertThat(schema.type("Foo")).isInstanceOf(GraphitronType.NodeType.class);
                 assertThat(schema.type("Zed")).isInstanceOf(GraphitronType.NodeType.class);
-                // The build still fails: the validator emits one typeId-collision diagnostic
-                // per colliding type.
-                assertThat(new GraphitronSchemaValidator().validate(schema))
-                    .extracting(ValidationError::message)
-                    .anyMatch(m -> m.contains("typeId 'Shared'")
-                        // Each member is attributed to where its typeId came from, so the message
-                        // does not claim a value was "declared" when nothing declared it.
-                        && m.contains("Foo via @node(typeId:), Zed via @node(typeId:)")
-                        && m.contains("nondeterministic"));
             }),
 
         MULTIPLE_NODE_TYPES_PER_TABLE_ALLOWED(
@@ -1201,29 +1190,6 @@ class NodeIdPipelineTest {
                     .findFirst().orElseThrow();
                 var skip = (CallSiteExtraction.ThrowOnMismatch) bp.extraction();
                 assertThat(skip.decodeMethod().methodName()).isEqualTo("decodeBar");
-            }),
-
-        T_NOT_IN_SCHEMA(
-            "@nodeId(typeName: \"DoesNotExist\") → UnclassifiedField (target type not in schema)",
-            """
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
-            type Query { bazById(id: ID @nodeId(typeName: "DoesNotExist")): Baz }
-            """,
-            schema -> {
-                var f = (GraphitronField.UnclassifiedField) schema.field("Query", "bazById");
-                assertThat(f.reason()).contains("@nodeId(typeName:) type 'DoesNotExist'");
-            }),
-
-        T_NOT_TABLE_ANNOTATED(
-            "@nodeId(typeName: T) where T is not @table-annotated → UnclassifiedField",
-            """
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
-            type Plain { name: String }
-            type Query { bazById(id: ID @nodeId(typeName: "Plain")): Baz }
-            """,
-            schema -> {
-                var f = (GraphitronField.UnclassifiedField) schema.field("Query", "bazById");
-                assertThat(f.reason()).contains("not @table-annotated");
             }),
 
         SAME_TABLE_WITH_FILTER_SIBLING(

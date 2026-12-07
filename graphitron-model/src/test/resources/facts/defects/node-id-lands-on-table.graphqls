@@ -55,6 +55,15 @@ type CustomerRow implements Node @table(name: "customer") @node { id: ID! }
 type StaffPlain @table(name: "staff") { staffId: Int! @field(name: "staff_id") }
 union CustomerOrStaff = CustomerRow | StaffPlain
 
+# A named id over a union is judged per participant, each with no route written: film has two keys to
+# language and inventory and rental none, so every branch here fails to reach it.
+type FilmPlain @table(name: "film") { title: String }
+type InventoryPlain @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
+type RentalPlain @table(name: "rental") { rentalId: Int @field(name: "rental_id") }
+union FilmOrInventory = FilmPlain | InventoryPlain
+union InventoryOrRental = InventoryPlain | RentalPlain
+input StockFilter { languageId: ID @nodeId(typeName: "Language") }
+
 "A film_actor id built into a film record, reached only by the key film_actor declares to film."
 input FilmRecordPairInput { title: String @field(name: "title"), pairing: ID @nodeId(typeName: "FilmActor") }
 
@@ -126,6 +135,8 @@ type Query {
     @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.FilmConditions",
                            method: "byLanguage", argMapping: "languageId: where.languageId"})
   customersOrStaff(ids: [ID] @nodeId): [CustomerOrStaff!]!
+  stock(filter: StockFilter): [FilmOrInventory!]!
+  unreachable(languageId: ID @nodeId(typeName: "Language")): [InventoryOrRental!]!
   filmsServed(languageId: ID @nodeId(typeName: "Language")): [Film!]!
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmsByIds"})
   countRecordLanguages(in: [FilmRecordLanguageInput!]!): FilmDraftsCountedPayload @service(service: {
@@ -160,6 +171,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: """
   FilmFilter.languageId,     NODE_ID_LANDS_ON_TABLE, public.film
   LanguageFilter.languageId, NODE_ID_LANDS_ON_TABLE, public.film
   Query.customersOrStaff(ids:), NODE_ID_LANDS_ON_TABLE, public.staff
+  Query.unreachable(languageId:), NODE_ID_LANDS_ON_TABLE, public.inventory
+  StockFilter.languageId,    NODE_ID_LANDS_ON_TABLE, public.film
   FilmRecordLanguageInput.languageId, NODE_ID_LANDS_ON_TABLE, public.film
   FilmRecordPairInput.pairing,    NODE_ID_LANDS_ON_TABLE, public.film
   FilmRecordRefsInput.storeId,    NODE_ID_LANDS_ON_TABLE, public.film

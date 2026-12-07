@@ -87,7 +87,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.DIR_TABLE;
 import static no.sikt.graphitron.rewrite.BuildContext.argString;
 import static no.sikt.graphitron.rewrite.BuildContext.argStringList;
 import static no.sikt.graphitron.rewrite.BuildContext.asMap;
-import static no.sikt.graphitron.rewrite.BuildContext.candidateHint;
 import static no.sikt.graphitron.rewrite.BuildContext.locationOf;
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.schema.DirectiveSupportTypes;
@@ -215,9 +214,6 @@ class TypeBuilder {
      * verdict from the registry under construction; it recomputes through
      * {@link #lookAheadVerdict} (see {@link BuildContext#lookAheadVerdict}), so a leaf may be
      * visited after the field that references it.
-     *
-     * <p>The one validation reduction that depends on the walk's output
-     * ({@link #validateNodeTypeIdUniqueness}) runs after it ({@link #finishTypeClassification}).
      */
     void prepareForWalk() {
         bindings = new RecordBindingResolver(ctx, svc);
@@ -308,21 +304,6 @@ class TypeBuilder {
             return null;
         }
         return new UnclassifiedType(typeName, locationOf(named), rejection);
-    }
-
-    /**
-     * The one validation reduction that runs after the single walk, because it depends
-     * on the composite types the walk classifies. Field classification reads node membership through
-     * the pure {@link NodeIndex} (which carries no typeId exclusion), so running this demotion after
-     * the field walk leaves field classification unchanged.
-     */
-    void finishTypeClassification() {
-        // NodeType typeId uniqueness: two types cannot share a typeId because Query.node(id:)
-        // dispatch extracts the typeId prefix and routes to one GraphQL type. Colliding nodes keep
-        // their NodeType verdict; the collision surfaces as a build-time diagnostic the validator
-        // drains, so the build fails before generation while a verdict read after the walk equals
-        // the verdict classification produced.
-        validateNodeTypeIdUniqueness();
     }
 
     /**
@@ -581,44 +562,6 @@ class TypeBuilder {
         return routineReturnVerdict(typeName);
     }
 
-    private void validateNodeTypeIdUniqueness() {
-        var byTypeId = new LinkedHashMap<String, List<NodeType>>();
-        for (var type : ctx.typeRegistry.entries().values()) {
-            if (type instanceof NodeType nt) {
-                byTypeId.computeIfAbsent(nt.typeId(), k -> new ArrayList<>()).add(nt);
-            }
-        }
-        for (var entry : byTypeId.entrySet()) {
-            if (entry.getValue().size() < 2) continue;
-            String typeId = entry.getKey();
-            // "declared on" would be wrong for a typeId the author never wrote, which is the common
-            // shape once nodehood can be inferred: two types over tables that share
-            // `__NODE_TYPE_ID` collide without either one naming the value. Attribute each member to
-            // where its typeId actually came from, so the message points at the fact to change.
-            String others = entry.getValue().stream()
-                .sorted(java.util.Comparator.comparing(NodeType::name))
-                .map(TypeBuilder::describeTypeIdSource)
-                .collect(Collectors.joining(", "));
-            for (var nt : entry.getValue()) {
-                // Register a diagnostic instead of demoting the NodeType; ValidationError.forType
-                // applies the standard "Type '<name>': " prefix.
-                ctx.addDiagnostic(ValidationError.forType(nt.name(),
-                    Rejection.structural("typeId '" + typeId + "' is used by multiple types (" + others
-                    + ") — Query.node dispatch would be nondeterministic; pick one via @node(typeId:)"),
-                    nt.location()));
-            }
-        }
-    }
-
-    /** {@code "Foo"} with the origin of its typeId appended, for the collision diagnostic above. */
-    private static String describeTypeIdSource(NodeType nt) {
-        return switch (nt.provenance().typeId()) {
-            case DECLARED -> nt.name() + " via @node(typeId:)";
-            case METADATA -> nt.name() + " via __NODE_TYPE_ID on table '" + nt.table().tableName() + "'";
-            case DEFAULTED -> nt.name() + " defaulted from the type name";
-        };
-    }
-
     /**
      * Builds the fixed-point reverse indices ({@link BuildContext#nodes},
      * {@link BuildContext#tables}, {@link BuildContext#errors},
@@ -632,8 +575,8 @@ class TypeBuilder {
      * <p>All the indices are built over <b>all</b> declared types (a superset of the
      * reachable set), which lets them be built before the walk, and are <b>pure</b>: no demotion,
      * no reachability prune, and no typeId-uniqueness exclusion
-     * ({@link #validateNodeTypeIdUniqueness} is the sole owner of uniqueness, as a validation
-     * reduction over the registry). The superset is sound because every type a field read actually
+     * (two nodes sharing a typeId are the store's {@code NODE_TYPE_ID_SHARED}, which stops
+     * the build before the walk). The superset is sound because every type a field read actually
      * queries is already reachable; the extra entries are never read.
      *
      * <p>Node membership in {@link BuildContext#nodes} is driven off the {@code classifyType}
@@ -1564,19 +1507,12 @@ class TypeBuilder {
         // Resolve SDL-declared values.
         String sdlTypeId = argString(objType, DIR_NODE, ARG_TYPE_ID).orElse(null);
         List<String> sdlKeyColumnNames = argStringList(objType, DIR_NODE, ARG_KEY_COLUMNS);
-        var keyColumnErrors = new ArrayList<String>();
         var sdlKeyColumns = new ArrayList<ColumnRef>();
         for (String colName : sdlKeyColumnNames) {
-            Optional<ColumnRef> kc = svc.resolveKeyColumn(colName, tableRef.tableName());
-            if (kc.isEmpty()) {
-                keyColumnErrors.add("key column '" + colName + "' in @node could not be resolved in the jOOQ table"
-                    + candidateHint(colName, ctx.catalog.columnJavaNamesOf(tableRef.tableName())));
-            } else {
-                sdlKeyColumns.add(kc.get());
-            }
-        }
-        if (!keyColumnErrors.isEmpty()) {
-            return new UnclassifiedType(name, location, Rejection.structural(String.join("; ", keyColumnErrors)));
+            sdlKeyColumns.add(svc.resolveKeyColumn(colName, tableRef.tableName())
+                .orElseThrow(() -> new IllegalStateException("key column '" + colName + "' in @node on " + name
+                    + " does not resolve on '" + tableRef.tableName()
+                    + "', which the store refuses as NODE_KEY_COLUMN_UNRESOLVED before the walk reads it")));
         }
 
         if (metadata.isEmpty()) {
@@ -1594,9 +1530,9 @@ class TypeBuilder {
                     .map(e -> new ColumnRef(e.sqlName(), e.javaName(), e.columnClass(), e.databaseType()))
                     .toList();
                 if (pk.isEmpty()) {
-                    return new UnclassifiedType(name, location, Rejection.structural(
-                        "@node on " + name + " omits keyColumns but table '" + tableRef.tableName()
-                        + "' has no primary key — declare `keyColumns:` on @node or add a primary key"));
+                    throw new IllegalStateException("@node on " + name + " omits keyColumns over '"
+                        + tableRef.tableName() + "', which has no primary key; the store refuses that as"
+                        + " NODE_WITHOUT_KEY before the walk reads it");
                 }
                 resolvedKeyColumns = pk;
             }

@@ -194,26 +194,6 @@ class NodeIdReadEncodePipelineTest {
             .contains("column 'title' on this record binds as java.lang.String");
     }
 
-    /**
-     * Bare {@code @nodeId} inherits its node from the enclosing type, and a read-backed type
-     * stands for no table, so nothing here could ever supply one. A distinct refusal from the
-     * column-backed arm's, which is about a parent that could have carried {@code @node} and does
-     * not.
-     */
-    @Test
-    void bareNodeIdOnAReadCoordinate_isRefusedNamingTheArgumentThatWouldWork() {
-        var schema = TestSchemaHelper.buildSchema(schemaFor("""
-            type Reader {
-                filmRef: ID @nodeId @field(name: "filmKey")
-            }
-            """, "makeFilmKeyHolder"));
-
-        var f = (UnclassifiedField) schema.field("Reader", "filmRef");
-        assertThat(f.reason())
-            .contains("stands for no table")
-            .contains("typeName:");
-    }
-
     // ===== Fixture =====
 
     private static ChildField.RecordReadField recordRead(

@@ -76,8 +76,7 @@ import no.sikt.graphitron.model.grammar.ConnectionDefaults;
  * {@link FieldBuilder}, and {@link ServiceCatalog}.
  *
  * <p>{@link #types} is a live view of the type registry, empty until the single classification walk
- * (see {@link TypeBuilder#classifyAndRegister} and {@link TypeBuilder#finishTypeClassification()})
- * populates it. Field classification reads it only for the field's own parent verdict, never a
+ * (see {@link TypeBuilder#classifyAndRegister}) populates it. Field classification reads it only for the field's own parent verdict, never a
  * not-yet-visited sibling's (every cross-type read is registry-free).
  */
 class BuildContext {
@@ -170,8 +169,7 @@ class BuildContext {
     final RunContext ctx;
     /**
      * Type-axis classification registry. The single classification walk
-     * ({@link TypeBuilder#classifyAndRegister} on the walk, {@link TypeBuilder#finishTypeClassification()}
-     * after it) populates it via
+     * ({@link TypeBuilder#classifyAndRegister} on the walk) populates it via
      * {@link TypeRegistry#classify}, {@link TypeRegistry#enrich}, {@link TypeRegistry#demote},
      * and {@link TypeRegistry#synthesize}; downstream code reads
      * via {@link TypeRegistry#get} / {@link TypeRegistry#entries}. The backing map is private,
@@ -3315,15 +3313,10 @@ class BuildContext {
             var nodesOnTable = nodes.forTable(tableName);
             if (nodesOnTable.size() == 1) {
                 NodeType node = nodesOnTable.get(0);
-                // Ahead of the column lookup, so a real column of this name is a rejection rather
-                // than a contest either reading wins. Identical answer at all three coordinates.
-                var shadowed = catalog.findColumn(tableName, name);
-                if (shadowed.isPresent()) {
-                    var rejection = rejectShadowedNodeId(
-                        "input field '" + parentTypeName + "." + name + "'",
-                        name, node, shadowed.get().sqlName());
-                    recordImplicitRefusal(ctx, parentTypeName, name, rejection);
-                    return unresolved(field, name, rejection);
+                if (catalog.findColumn(tableName, name).isPresent()) {
+                    throw new IllegalStateException("input field '" + parentTypeName + "." + name
+                        + "' names both the node id and a column of '" + tableName
+                        + "', which the store refuses as NODE_ID_SHADOWS_COLUMN before the walk reads it");
                 }
                 Optional<ArgConditionRef> nodeIdCond = buildInputFieldCondition(field, parentTypeName, name, conditionFailures);
                 var extraction = new no.sikt.graphitron.rewrite.model.CallSiteExtraction.ThrowOnMismatch(node.decodeMethod());

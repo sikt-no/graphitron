@@ -293,10 +293,7 @@ final class NodeIdLeafResolver {
      *
      * <p>{@code participant} is the participant of a multi-table interface / union the consuming
      * field is standing on, or {@code null} at a single-table coordinate. It selects the
-     * {@code @referenceFor} route for that participant and scopes the auto-discovery refusals'
-     * remedies, which is the whole of why it is threaded: without it the refusal at a per-participant
-     * coordinate can only name {@code @reference}, a remedy that is stated once and cannot describe
-     * two differently-keyed tables.
+     * {@code @referenceFor} route for that participant.
      *
      * <p>{@code authorOwnedPredicate} is the leaf's own {@code @condition(override: true)}, read by
      * the caller off the directive rather than off a built condition (condition resolution stays the
@@ -311,28 +308,15 @@ final class NodeIdLeafResolver {
             return new Resolved.Rejected(Rejection.structural(typeNameInference.error()));
         }
         String refTypeName = typeNameInference.typeName();
-        var rawGqlType = ctx.schema.getType(refTypeName);
-        if (rawGqlType == null) {
-            return new Resolved.Rejected(Rejection.structural("@nodeId(typeName:) type '" + refTypeName + "' does not exist in the schema"));
-        }
-        if (!(rawGqlType instanceof GraphQLObjectType targetObj)
-                || !targetObj.hasAppliedDirective(DIR_TABLE)) {
-            // A multitable interface or union is named on purpose, so "is not @table-annotated"
-            // describes a mistake that author did not make: what is wrong is where the type was
-            // named, not what it is. The accurate refusal says the polymorphic spelling is a
-            // @service slot rule and this coordinate is not one, which is the same fact the store's
-            // CONTAINER_NOT_AT_A_SLOT verdict states, so the walk and the store agree at the refused
-            // coordinates and not only at the reached ones.
-            if (rawGqlType instanceof graphql.schema.GraphQLInterfaceType
-                    || rawGqlType instanceof graphql.schema.GraphQLUnionType) {
-                return new Resolved.Rejected(Rejection.structural("@nodeId(typeName: '"
-                    + refTypeName + "') names a polymorphic container, and a polymorphic node id is"
-                    + " decoded into a @service slot typed as a record supertype. At '" + leafName
-                    + "' the value binds a table predicate rather than reaching Java, so there is no"
-                    + " slot to decode into; name one node type here, or move the polymorphic"
-                    + " spelling to the @service input that receives the id"));
-            }
-            return new Resolved.Rejected(Rejection.structural("@nodeId(typeName:) type '" + refTypeName + "' is not @table-annotated"));
+        if (!(ctx.schema.getType(refTypeName) instanceof GraphQLObjectType targetObj
+                && targetObj.hasAppliedDirective(DIR_TABLE))) {
+            // A name no type carries, or a type no table stands for, is NODE_ID_TYPE_NAME_NOT_NODE;
+            // an interface or union named where no @service slot receives the id is
+            // NODE_ID_CONTAINER_NOT_AT_A_SLOT. The store's container rule is silent on a @routine or
+            // @externalField field, so the walk still meets an interface or union there and refuses
+            // it itself.
+            return new Resolved.Rejected(Rejection.structural("@nodeId(typeName: '" + refTypeName
+                + "') at '" + leafName + "' names no @table object type"));
         }
         String targetTableName = argString(targetObj, DIR_TABLE, ARG_NAME)
             .orElse(refTypeName.toLowerCase());
@@ -394,7 +378,7 @@ final class NodeIdLeafResolver {
         }
 
         var walk = resolveFkJoinPath(route, leaf, leafName, containingTable, targetTableName,
-            targetTable, keys.keyColumns(), participant);
+            targetTable, keys.keyColumns());
         if (walk instanceof PathResolution.Refused refused) {
             // The author-owned escape sits exactly here: after the leaf's own shape is settled (the
             // node type exists, is a node, and its key fits a typed Row) and only the route from this
@@ -573,7 +557,12 @@ final class NodeIdLeafResolver {
      *       reaches in.</li>
      *   <li>Neither: the one foreign key between the two tables, in either direction, via
      *       {@link JooqCatalog#findForeignKeysBetweenTables}. Multi-hop is always explicit;
-     *       auto-discovery does not search past one hop.</li>
+     *       auto-discovery does not search past one hop. None or several is refused here without
+     *       remedy prose: where the id binds a table predicate the store refuses the shape as
+     *       {@code NODE_ID_LANDS_ON_TABLE} before the walk reads it, so the walk meets it only where
+     *       the store exempts the id (its own {@code @condition(override: true)}, an
+     *       {@code argMapping} entry handing it to a call, a {@code @service} argument), and there
+     *       the refusal is a result for the caller to weigh, not a verdict for an author.</li>
      * </ul>
      *
      * <p>Every step of an explicit path must join on {@link On.ColumnPairs}; condition-only steps are
@@ -587,8 +576,7 @@ final class NodeIdLeafResolver {
     private PathResolution resolveFkJoinPath(Route route, GraphQLDirectiveContainer leaf,
                                              String leafName, TableRef containingTable,
                                              String targetTableName, TableRef targetTable,
-                                             List<ColumnRef> keyColumns,
-                                             ParticipantRef.TableBound participant) {
+                                             List<ColumnRef> keyColumns) {
         switch (route) {
             case Route.Refused refused -> throw new IllegalStateException(
                 "unreachable: resolve() rejects a malformed route before walking one");
@@ -623,8 +611,8 @@ final class NodeIdLeafResolver {
                 var between = ctx.catalog.findForeignKeysBetweenTables(
                     containingTable.tableName(), targetTableName);
                 if (between.size() != 1) {
-                    return refuse(autoDiscoveryRefusal(between, containingTable.tableName(),
-                        targetTableName, participant));
+                    return refuse("no one foreign key joins '" + containingTable.tableName() + "' and '"
+                        + targetTableName + "'");
                 }
                 // The search resolved endpoints by class and answers with the FK object itself; hand
                 // it straight to synthesizeFkJoin rather than round-tripping through a bare-name
@@ -670,78 +658,6 @@ final class NodeIdLeafResolver {
      */
     private static PathResolution refuse(String reason) {
         return new PathResolution.Refused(Rejection.structural(reason));
-    }
-
-    /**
-     * The prose for a single-hop auto-discovery that found no one foreign key between the two
-     * tables, in either direction, one sentence per cause because the remedy differs by cause.
-     * Several candidates is a disambiguation and names them. None is not: the remedy is a path
-     * through the tables in between, or a corrected {@code typeName:}.
-     *
-     * <p>The vocabulary is {@link BuildContext#fkCountMessage}'s: "no foreign key found between
-     * tables", "multiple foreign keys found", candidates named, one worked spelling. Two deliberate
-     * divergences from that message: the chained remedy names {@code { key: ... }} per hop rather
-     * than a two-element example, and the condition-step escape hatch is not offered, because a
-     * {@code @nodeId} path rejects condition steps.
-     *
-     * <p>Which directive the remedy spells follows the coordinate, which is the whole point of
-     * threading the participant this far: under a participant a {@code @reference} is stated once and
-     * applies to every branch, so it cannot describe two differently-keyed tables and naming it would
-     * be advice that cannot be taken. The participant-scoped wording names {@code @referenceFor} for
-     * this branch and the {@code @condition(override: true)} escape for the case where no generated
-     * route fits any branch. Single-table wording is unchanged.
-     *
-     * @param between     the foreign keys joining the two tables, either declaring; never one
-     * @param source      the table the search departed from, the table the slot's own parent is on
-     * @param target      the node type's table
-     * @param participant the participant the consuming field is standing on, or {@code null} at a
-     *                    single-table coordinate
-     */
-    private static String autoDiscoveryRefusal(List<org.jooq.ForeignKey<?, ?>> between,
-                                               String source, String target,
-                                               ParticipantRef.TableBound participant) {
-        if (between.size() == 1) {
-            throw new IllegalStateException("unreachable: the caller resolves the one key instead of refusing it");
-        }
-        if (!between.isEmpty()) {
-            var names = between.stream().map(org.jooq.ForeignKey::getName).toList();
-            return "multiple foreign keys found between tables '" + source + "' and '" + target
-                + "'; " + disambiguationRemedy(participant, names.get(0))
-                + ". Candidates: " + String.join(", ", names);
-        }
-        return "no foreign key found between tables '" + source + "' and '" + target
-            + "'; auto-discovery is single-hop, so reach '" + target + "' through the tables"
-            + " in between with one '{key: \"<fk-name>\"}' element per hop"
-            + (participant == null ? "" : " stated as " + referenceForSketch(participant, "<fk-name>"))
-            + ", or correct @nodeId(typeName:) if '" + target + "' is not the type this filter"
-            + " means" + overrideEscape(participant);
-    }
-
-    /** "add a @reference / state this participant's path" half of the several-candidates arm. */
-    private static String disambiguationRemedy(ParticipantRef.TableBound participant, String exampleFk) {
-        return participant == null
-            ? "add a @reference directive to specify which one (e.g. '@reference(path: [{key: \""
-                + exampleFk + "\"}])')"
-            : "state this participant's path with " + referenceForSketch(participant, exampleFk)
-                + overrideEscape(participant);
-    }
-
-    /** One worked {@code @referenceFor} spelling for the participant in scope. */
-    private static String referenceForSketch(ParticipantRef.TableBound participant, String exampleFk) {
-        return "'@referenceFor(type: \"" + participant.typeName() + "\", path: [{key: \""
-            + exampleFk + "\"}])'";
-    }
-
-    /**
-     * The second remedy, offered only under a participant: where no generated route fits any branch,
-     * the authored method takes the whole predicate. The build's own column-miss guidance has
-     * promised this sentence for a while; at this coordinate it is now true.
-     */
-    private static String overrideEscape(ParticipantRef.TableBound participant) {
-        return participant == null ? ""
-            : ", or set @condition(override: true) on this leaf so your condition method owns the"
-                + " whole WHERE predicate (it receives each branch's own table and the decoded key"
-                + " of the leaf's node type)";
     }
 
     /**
