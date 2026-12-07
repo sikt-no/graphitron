@@ -260,11 +260,29 @@ public class GraphitronSchemaBuilder {
                                      java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
                                      java.util.Set<String> generatedScalars,
                                      java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds) {
+        return buildBundle(attributed, assembled, ctx, authoredTenants, rowTenants, serviceConnections,
+            contextKeys, generatedScalars, foreignNodeIds, java.util.Set.of());
+    }
+
+    /**
+     * {@link #buildBundle(AttributedRegistry, GraphQLSchema, RunContext, java.util.Set, java.util.Map, java.util.Map, java.util.List, java.util.Set, java.util.List)},
+     * classifying each field {@code vouchedRoutes} names, by coordinate, as read in a query of its own:
+     * the store routes it by the voucher its parent entity was handed, whatever is written on it.
+     */
+    public static Bundle buildBundle(AttributedRegistry attributed, GraphQLSchema assembled, RunContext ctx,
+                                     java.util.Set<String> authoredTenants,
+                                     java.util.Map<String, String> rowTenants,
+                                     java.util.Map<String, java.util.Set<no.sikt.graphitron.emit.ConnectionQuery.Outcome>> serviceConnections,
+                                     java.util.List<no.sikt.graphitron.emit.FillQuery.ContextKey> contextKeys,
+                                     java.util.Set<String> generatedScalars,
+                                     java.util.List<no.sikt.graphitron.emit.NodeIdEncoderQuery.Foreign> foreignNodeIds,
+                                     java.util.Set<String> vouchedRoutes) {
         var registry = attributed.registry();
         boolean federationLink = attributed.federationLink();
         var bctx = new BuildContext(assembled, new JooqCatalog(ctx.jooqPackage(), ctx.codegenLoader()), ctx);
         bctx.authoredTenants = java.util.Set.copyOf(authoredTenants);
         bctx.rowTenants = java.util.Map.copyOf(rowTenants);
+        bctx.vouchedRoutes = java.util.Set.copyOf(vouchedRoutes);
         bctx.serviceConnections = java.util.Map.copyOf(serviceConnections);
         bctx.contextKeys = java.util.List.copyOf(contextKeys);
         bctx.generatedScalars = java.util.Set.copyOf(generatedScalars);
@@ -421,7 +439,7 @@ public class GraphitronSchemaBuilder {
         // with the shape facts, read through GraphitronSchema.deliveryOf; anchor-hood (the
         // launcher membership predicate) is its first view.
         var deliveryFacts = DeliveryFactRelation.compute(
-            ctx.schema, classifiedFields, ctx.types, ctx.facts);
+            ctx.schema, classifiedFields, ctx.types, ctx.facts, ctx.vouchedRoutes);
         // The per-field tenant-binding fold. Ancestor-context fact (Inherited needs every
         // reaching path bound), so it is computed post-walk; read by the validator's tenant
         // mirror and the routing emitters.

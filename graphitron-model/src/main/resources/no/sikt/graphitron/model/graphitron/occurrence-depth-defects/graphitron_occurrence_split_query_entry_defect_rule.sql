@@ -49,3 +49,16 @@ SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
                     WHERE p.graph_name = da.graph_name AND p.coordinate = da.coordinate
                       AND p.directive_name = 'service'))
+UNION ALL
+-- A @splitQuery on a field a voucher guards: its rows are read on the connection the parent's voucher
+-- keys, which one statement shared with the parent, read on the caller's own, cannot do, so the field is
+-- fetched in a query of its own whether the directive is written or not. A field with its own @service
+-- is a producer of its own and its @splitQuery is that producer's.
+SELECT da.graph_name, da.source_name, da.source_line, da.source_column,
+       'SPLIT_QUERY_REDUNDANT', CAST(NULL AS VARCHAR), 'occurrence-depth-defects'
+  FROM graphitron_directive_application da
+  JOIN graphitron_voucher_guard g ON g.graph_name = da.graph_name AND g.coordinate = da.coordinate
+ WHERE da.graph_name = ?1 AND (da.directive_name = 'splitQuery' AND da.origin = 'AUTHORED' AND da.source_name IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application p
+                    WHERE p.graph_name = da.graph_name AND p.coordinate = da.coordinate
+                      AND p.directive_name = 'service'))

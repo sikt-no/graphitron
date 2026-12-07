@@ -1445,6 +1445,32 @@ CREATE POLICY vouched_result_note_result ON public.vouched_result_note
     USING (EXISTS (SELECT 1 FROM public.vouched_result r
                     WHERE r.result_id = vouched_result_note.result_id));
 
+-- The field marker's fixture: a report read on the reader's own connection, with no policy, whose
+-- entries are read under the owner policy of a vouched result, so only a field reading the entries with
+-- a voucher for the report's owner sees them.
+CREATE TABLE public.vouched_report (
+    report_id INTEGER PRIMARY KEY,
+    owner_id  TEXT NOT NULL,
+    title     TEXT NOT NULL
+);
+
+CREATE TABLE public.vouched_report_entry (
+    entry_id  INTEGER PRIMARY KEY,
+    report_id INTEGER NOT NULL REFERENCES public.vouched_report (report_id),
+    owner_id  TEXT NOT NULL,
+    line      TEXT NOT NULL
+);
+
+INSERT INTO public.vouched_report (report_id, owner_id, title) VALUES
+    (1, 'olivia', 'spring'), (2, 'peter', 'autumn'), (3, 'olivia', 'summer');
+INSERT INTO public.vouched_report_entry (entry_id, report_id, owner_id, line) VALUES
+    (1, 1, 'olivia', 'passed math'), (2, 1, 'olivia', 'passed english'), (3, 2, 'peter', 'passed art'),
+    (4, 3, 'olivia', 'passed history');
+
+ALTER TABLE public.vouched_report_entry ENABLE ROW LEVEL SECURITY;
+CREATE POLICY vouched_report_entry_owner ON public.vouched_report_entry
+    USING (owner_id IN (SELECT unnest(coalesce(nullif(current_setting('app.vouched_owners', true), ''), '{}')::text[])));
+
 -- The per-entity voucher's fixture: a case vouched for by its own id, so a list of cases presents one
 -- vouched-for value per row, and the events below a case. Both are read under a policy testing the
 -- case id's membership in the set of case ids the vouched connection's source sets

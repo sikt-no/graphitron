@@ -1380,7 +1380,7 @@ public final class ConnectionRuntimeClassGenerator {
         var admittedField = FieldSpec.builder(ParameterizedTypeName.get(SET, vouchedForType),
                 "admittedVouchedFor", Modifier.PRIVATE, Modifier.FINAL)
             .initializer("new $T<>()", LINKED_HASH_SET)
-            .addJavadoc("The vouched-for values this operation admitted, in representation order\n"
+            .addJavadoc("The vouched-for values of the operation's current vouched-for set, in admission order\n"
                 + "({@link #admitVouched}); guarded by this carrier's lock.\n")
             .build();
         var capField = FieldSpec.builder(int.class, "vouchedValueCap", Modifier.PRIVATE)
@@ -1389,10 +1389,17 @@ public final class ConnectionRuntimeClassGenerator {
                 + "{@code VouchedValueLimit} at the first admission and held for the operation; {@code -1}\n"
                 + "until then. Guarded by this carrier's lock.\n")
             .build();
-        var vouchedKeyField = FieldSpec.builder(keyType, "vouchedKey", Modifier.PRIVATE, Modifier.VOLATILE)
-            .addJavadoc("The operation's vouched key, the admitted set as a {@code ConnectionKey}, set when the set\n"
-                + "closes ({@link #closeVouched}) and {@code null} while it is open. Written under this\n"
-                + "carrier's lock; read by acquisition without it.\n")
+        var vouchedKeyField = FieldSpec.builder(keyType, "vouchedKey", Modifier.PRIVATE)
+            .addJavadoc("The current vouched-for set's key, the admitted set as a {@code ConnectionKey}, set when\n"
+                + "the set closes ({@link #closeVouched}) and {@code null} while it is open. Guarded by this\n"
+                + "carrier's lock.\n")
+            .build();
+        var vouchedKeysField = FieldSpec.builder(ParameterizedTypeName.get(SET, keyType), "vouchedKeys",
+                Modifier.PRIVATE, Modifier.FINAL)
+            .initializer("$T.newKeySet()", CONCURRENT_HASH_MAP)
+            .addJavadoc("Every vouched key a set of this operation closed into, in any order: the keys acquisition\n"
+                + "admits with vouched-for parts. Written under this carrier's lock; read by acquisition\n"
+                + "without it.\n")
             .build();
         var keyIndexesField = FieldSpec.builder(ParameterizedTypeName.get(MAP, keyType, ClassName.get(Integer.class)),
                 "keyIndexes", Modifier.PRIVATE, Modifier.FINAL)
@@ -1493,13 +1500,12 @@ public final class ConnectionRuntimeClassGenerator {
             .endControlFlow();
         if (accepts) {
             entryForBuilder
-                .addComment("One vouched connection per operation, for every value it admitted. The dispatch closes")
-                .addComment("the admitted set into the operation's vouched key before any representation loads under")
-                .addComment("it, and nothing else builds a key with vouched-for parts, so any other one here is a")
-                .addComment("generator fault, not a request to refuse.")
-                .beginControlFlow("if (key.hasVouchedFor() && !key.equals(vouchedKey))")
+                .addComment("One vouched connection per vouched-for set, for every value it admitted. A set is closed")
+                .addComment("into its vouched key before anything loads under it, and nothing else builds a key with")
+                .addComment("vouched-for parts, so any other one here is a generator fault, not a request to refuse.")
+                .beginControlFlow("if (key.hasVouchedFor() && !vouchedKeys.contains(key))")
                 .addStatement("throw new $T($S)", IllegalStateException.class,
-                    "A key with vouched-for parts reached acquisition without being the operation's vouched key")
+                    "A key with vouched-for parts reached acquisition without being a vouched key of the operation")
                 .endControlFlow();
         }
         entryForBuilder
@@ -1800,6 +1806,7 @@ public final class ConnectionRuntimeClassGenerator {
             carrier.addField(admittedField)
                 .addField(capField)
                 .addField(vouchedKeyField)
+                .addField(vouchedKeysField)
                 .addMethod(admitVouched(vouchedForType))
                 .addMethod(vouchedValueCap(runtime, vouchedValueLimit, errorRouter))
                 .addMethod(closeVouched(keyType));
@@ -1923,6 +1930,9 @@ public final class ConnectionRuntimeClassGenerator {
                 .addMethod(staticHandedDownDsl(self, connectionKey))
                 .addMethod(loaderName())
                 .addMethod(handedDownLoaderName(self, connectionKey));
+        }
+        if (accepts) {
+            carrier.addMethod(voucherHandedDown(connectionKey));
         }
         return carrier.build();
     }
@@ -2154,13 +2164,16 @@ public final class ConnectionRuntimeClassGenerator {
                     .addJavadoc("The key of {@code tenant}'s connection.\n"
                         + "@param tenant the tenant, never null\n")
                     .build())
+                .addMethod(keyIn(self, false))
                 .addMethod(MethodSpec.methodBuilder("tenantIn")
                     .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
                     .returns(tenantKey)
                     .addParameter(Object.class, "localContext")
-                    .addStatement("return localContext instanceof $T key ? key.tenant().orElse(null) : null", self)
+                    .addStatement("$T key = keyIn(localContext)", self)
+                    .addStatement("return key == null ? null : key.tenant().orElse(null)")
                     .addJavadoc("The tenant a subtree inherited, read off the {@code localContext} value graphql-java\n"
-                        + "handed the field, or {@code null} when it carries no key or the key with no parts.\n"
+                        + "handed the field through {@link #keyIn}, or {@code null} when it carries no key or the\n"
+                        + "key with no parts.\n"
                         + "@param localContext the field's {@code localContext}\n")
                     .build());
             toString.addStatement("return tenant.isPresent() ? $S : $S", "ConnectionKey[tenant]", "ConnectionKey[]");
@@ -2210,7 +2223,9 @@ public final class ConnectionRuntimeClassGenerator {
                     .returns(boolean.class)
                     .addStatement("return !vouchedFor.isEmpty()")
                     .addJavadoc("Whether this is a vouched connection's key, carrying vouched-for values.\n")
-                    .build());
+                    .build())
+                .addType(carried(self))
+                .addMethod(keyIn(self, true));
             toString.addStatement("return vouchedFor.isEmpty() ? $S : $S", "ConnectionKey[]",
                 "ConnectionKey[" + names + "]");
         } else {
@@ -2233,6 +2248,68 @@ public final class ConnectionRuntimeClassGenerator {
                 .addJavadoc("Names the parts this key carries and never their values, so a key reaching a log or\n"
                     + "a message carries nothing of the request's identity.\n")
                 .build())
+            .build();
+    }
+
+    /**
+     * {@code record Carried(ConnectionKey key, Object voucher)}, nested in the key of a build that accepts
+     * vouchers: what the entity dispatch hands down the slot of an entity a field of which the parent
+     * entity's voucher routes, the key the row was read on together with the voucher the representation
+     * carried, raw, so the guarded field verifies it and can reject a malformed one. The key's own
+     * equality is untouched: a carried key is never a map key, and every reader unwraps it
+     * ({@code keyIn}) before keying by it.
+     */
+    private static TypeSpec carried(ClassName connectionKey) {
+        var self = connectionKey.nestedClass(ConnectionKeyShape.CARRIED_CLASS_NAME);
+        return TypeSpec.recordBuilder(self)
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addJavadoc("The key an entity's row was read on, carried with the voucher its representation was\n"
+                + "handed, so a field the voucher routes can verify and admit it. Its {@code toString} names\n"
+                + "neither, as the key's does, since a voucher is a credential.\n"
+                + "@param key the key the row was read on, never null\n"
+                + "@param voucher the representation's voucher as received, or {@code null} where it carried none\n")
+            .recordConstructor(MethodSpec.constructorBuilder()
+                .addParameter(connectionKey, "key")
+                .addParameter(Object.class, "voucher")
+                .build())
+            .addMethod(MethodSpec.compactConstructorBuilder()
+                .addModifiers(Modifier.PUBLIC)
+                .addStatement("$T.requireNonNull(key, $S)", OBJECTS, "key")
+                .build())
+            .addMethod(MethodSpec.methodBuilder("toString")
+                .addAnnotation(Override.class)
+                .addModifiers(Modifier.PUBLIC)
+                .returns(String.class)
+                .addStatement("return $S", ConnectionKeyShape.CARRIED_CLASS_NAME + "[key, voucher]")
+                .addJavadoc("Names the parts and never their values.\n")
+                .build())
+            .build();
+    }
+
+    /**
+     * {@code static ConnectionKey keyIn(Object localContext)}: the one read of a key off graphql-java's
+     * {@code localContext} slot, every reader going through it, so a key carried with a voucher is never
+     * invisible to one. In a build that accepts vouchers it unwraps a {@code Carried}.
+     */
+    private static MethodSpec keyIn(ClassName connectionKey, boolean carries) {
+        var method = MethodSpec.methodBuilder("keyIn")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(connectionKey)
+            .addParameter(Object.class, "localContext")
+            .beginControlFlow("if (localContext instanceof $T key)", connectionKey)
+            .addStatement("return key")
+            .endControlFlow();
+        if (carries) {
+            method.beginControlFlow("if (localContext instanceof $T carried)",
+                    connectionKey.nestedClass(ConnectionKeyShape.CARRIED_CLASS_NAME))
+                .addStatement("return carried.key()")
+                .endControlFlow();
+        }
+        return method.addStatement("return null")
+            .addJavadoc("The key a subtree was handed in graphql-java's {@code localContext}"
+                + (carries ? ", unwrapped from the\n{@code " + ConnectionKeyShape.CARRIED_CLASS_NAME + "} an entity's slot carries it in," : ",")
+                + " or {@code null} where the slot carries none.\n"
+                + "@param localContext the field's {@code localContext}\n")
             .build();
     }
 
@@ -2529,11 +2606,15 @@ public final class ConnectionRuntimeClassGenerator {
     /**
      * {@code public synchronized boolean admitVouched(VouchedFor value, DataFetchingEnvironment env)}: the
      * cap on the operation's vouched-for set, in an accepting build, and the one site that decides it. A
-     * value already in the set is admitted again; while the set is open a new value is admitted if the set
-     * has room under the cap, asked once at the first admission; once the set is closed nothing new is
-     * admitted, whatever room it has, since representations already registered under the operation's
-     * vouched key cannot move to another. The dispatch asks while it walks the representations, in their
-     * order, so which values are admitted never depends on loader dispatch order.
+     * value already in the open set is admitted again; a new value is admitted if the set has room under
+     * the cap, asked once at the first admission and applied per set. Once the current set is closed, an
+     * admission starts the next set, open and empty, rather than being refused: each {@code _entities}
+     * fetch is its own request, and within it the dispatch closes the set it admitted for a type marker
+     * before a field the voucher routes admits its parents' vouchers, a level later, so whether the two
+     * share one fetch, which is the router's plan, decides nothing. Loads already registered under a
+     * closed set's key keep it. The dispatch asks while it walks the representations, in their order, and
+     * a routed field's fetcher once per parent, so which values are admitted never depends on loader
+     * dispatch order.
      */
     private static MethodSpec admitVouched(ClassName vouchedForType) {
         return MethodSpec.methodBuilder("admitVouched")
@@ -2542,12 +2623,14 @@ public final class ConnectionRuntimeClassGenerator {
             .addParameter(vouchedForType, "value")
             .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
             .addStatement("$T.requireNonNull(value, $S)", OBJECTS, "value")
+            .beginControlFlow("if (vouchedKey != null)")
+            .addComment("The current set closed before this admission: its loads keep its key, and this value")
+            .addComment("starts the next set.")
+            .addStatement("admittedVouchedFor.clear()")
+            .addStatement("vouchedKey = null")
+            .endControlFlow()
             .beginControlFlow("if (admittedVouchedFor.contains(value))")
             .addStatement("return true")
-            .endControlFlow()
-            .beginControlFlow("if (vouchedKey != null)")
-            .addComment("The set closed when the first lookup field that admitted a voucher registered its loads.")
-            .addStatement("return false")
             .endControlFlow()
             .beginControlFlow("if (vouchedValueCap < 0)")
             .addStatement("vouchedValueCap = vouchedValueCap(env)")
@@ -2557,13 +2640,14 @@ public final class ConnectionRuntimeClassGenerator {
             .endControlFlow()
             .addStatement("admittedVouchedFor.add(value)")
             .addStatement("return true")
-            .addJavadoc("Admits {@code value} into the operation's vouched-for set: a value already in it, or a new\n"
-                + "one while the set is open and has room under the cap. The cap is asked of the runtime's\n"
-                + "{@code VouchedValueLimit} at the first admission and held for the operation. Every admitted\n"
-                + "representation of the operation reads on one vouched connection, mounted for the whole set.\n"
+            .addJavadoc("Admits {@code value} into the operation's current vouched-for set: a value already in it,\n"
+                + "or a new one while the set has room under the cap. Once the current set is closed, the\n"
+                + "admission starts the next one. The cap is asked of the runtime's {@code VouchedValueLimit}\n"
+                + "at the first admission and held for the operation, each set capped by it. Every value of\n"
+                + "one set reads on one vouched connection, mounted for the whole set.\n"
                 + "@param value the vouched-for values of a verified voucher\n"
-                + "@param env the environment of the lookup field presenting it, which the limit is asked with\n"
-                + "@return whether the representation may load; {@code false} fails it alone, past the cap\n")
+                + "@param env the environment of the field presenting it, which the limit is asked with\n"
+                + "@return whether the value may load; {@code false} fails it alone, past the cap\n")
             .build();
     }
 
@@ -2592,10 +2676,11 @@ public final class ConnectionRuntimeClassGenerator {
     }
 
     /**
-     * {@code public synchronized ConnectionKey closeVouched()}: closes the operation's vouched-for set and
-     * answers its vouched key, the same key on every later call. The dispatch closes it once a lookup
-     * field that admitted a voucher has walked its representations, and registers their loads under the
-     * key; a field that admitted none does not close it.
+     * {@code public synchronized ConnectionKey closeVouched()}: closes the operation's current vouched-for
+     * set and answers its vouched key, the same key on every later call until an admission starts the
+     * next set. The dispatch closes it once a lookup field that admitted a voucher has walked its
+     * representations, and registers their loads under the key; a field that admitted none does not close
+     * it. A field the voucher routes closes it from its batch, after every parent of the level admitted.
      */
     private static MethodSpec closeVouched(TypeName keyType) {
         return MethodSpec.methodBuilder("closeVouched")
@@ -2608,13 +2693,14 @@ public final class ConnectionRuntimeClassGenerator {
                     + " leaves it open")
             .endControlFlow()
             .addStatement("vouchedKey = $T.forVouchedFor(admittedVouchedFor)", keyType)
+            .addStatement("vouchedKeys.add(vouchedKey)")
             .endControlFlow()
             .addStatement("return vouchedKey")
-            .addJavadoc("Closes the operation's vouched-for set, if open, and answers the operation's vouched key:\n"
-                + "every value it admitted, as one {@code ConnectionKey}. A value not in the set is admitted no\n"
-                + "more once it is closed, since the key is a value the admitted representations already load\n"
+            .addJavadoc("Closes the operation's current vouched-for set, if open, and answers its vouched key:\n"
+                + "every value it admitted, as one {@code ConnectionKey}. A later admission starts the next\n"
+                + "set rather than joining this one, since the key is a value the admitted loads already read\n"
                 + "under.\n"
-                + "@return the operation's vouched key\n"
+                + "@return the current set's vouched key\n"
                 + "@throws IllegalStateException when nothing was admitted, which leaves the set open\n")
             .build();
     }
@@ -3617,7 +3703,8 @@ public final class ConnectionRuntimeClassGenerator {
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(connectionKey)
             .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
-            .beginControlFlow("if (env.getLocalContext() instanceof $T key)", connectionKey)
+            .addStatement("$T key = $T.keyIn(env.getLocalContext())", connectionKey, connectionKey)
+            .beginControlFlow("if (key != null)")
             .addStatement("return key")
             .endControlFlow();
         if (multiTenant) {
@@ -3629,6 +3716,36 @@ public final class ConnectionRuntimeClassGenerator {
             .addJavadoc("The key the parent handed down"
                 + (multiTenant ? ", refused where none was" : ", or the request's own where none was")
                 + ".\n@param env the field's {@code DataFetchingEnvironment}\n")
+            .build();
+    }
+
+    /**
+     * {@code static Object voucherHandedDown(DataFetchingEnvironment env)}: the voucher the entity
+     * dispatch carried onto the slot of the entity a field belongs to, read by a field the voucher routes.
+     * Only a field of the entity the dispatch answered reads it: the voucher was handed for that entity,
+     * so a field reached below it, through a child that passes its parent's slot on, an accepting type's
+     * field among them, reads none.
+     */
+    private static MethodSpec voucherHandedDown(ClassName connectionKey) {
+        var stepInfo = ClassName.get("graphql.execution", "ExecutionStepInfo");
+        return MethodSpec.methodBuilder("voucherHandedDown")
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .returns(Object.class)
+            .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
+            .beginControlFlow("if (!(env.getLocalContext() instanceof $T carried))",
+                connectionKey.nestedClass(ConnectionKeyShape.CARRIED_CLASS_NAME))
+            .addStatement("return null")
+            .endControlFlow()
+            .addComment("The entity's own slot: the field's parent is an element of the dispatching field.")
+            .addStatement("$T parent = env.getExecutionStepInfo().getParent()", stepInfo)
+            .beginControlFlow("if (parent == null || parent.getFieldDefinition() == null\n"
+                + "    || !$S.equals(parent.getFieldDefinition().getName()))", "_entities")
+            .addStatement("return null")
+            .endControlFlow()
+            .addStatement("return carried.voucher()")
+            .addJavadoc("The voucher the entity's representation carried, as received, or {@code null} where it\n"
+                + "carried none or the field is not one of the entity the dispatch answered.\n"
+                + "@param env the field's {@code DataFetchingEnvironment}\n")
             .build();
     }
 

@@ -1519,9 +1519,11 @@ class FieldBuilder {
             if (components instanceof TableFieldComponents.Rejected rj) return new UnclassifiedField(parentTypeName, name, location, rj.rejection());
             var tfc = (TableFieldComponents.Ok) components;
             // A child connection is always fetched in a query of its own, @splitQuery written or
-            // not, so the connection wrapper forces the batched arm as the marker does.
+            // not, so the connection wrapper forces the batched arm as the marker does; so does a
+            // field the store routes by its parent entity's voucher, read on a connection of its own.
             boolean hasSplitQuery = forcesSplitDelivery(fieldDef)
-                || returnType.wrapper() instanceof FieldWrapper.Connection;
+                || returnType.wrapper() instanceof FieldWrapper.Connection
+                || routedByVoucher(parentTypeName, name);
             boolean hasLookupKey  = hasLookupKeyAnywhere(fieldDef);
             boolean isList = returnType.wrapper().isList();
             // Synthesise the step-0 parent correlation once per carrier — both inline and
@@ -4304,7 +4306,8 @@ class FieldBuilder {
                 // anchor as the marker does; the batched leaf pages a routine chain as it pages a
                 // table one.
                 boolean hasSplitQuery = ctx.facts.delivery().splitQuery(fieldDef)
-                    || walk.tb().returnType().wrapper() instanceof FieldWrapper.Connection;
+                    || walk.tb().returnType().wrapper() instanceof FieldWrapper.Connection
+                    || routedByVoucher(parentTypeName, name);
                 // @splitQuery forces the batched keyed re-query anchor, which needs a key. A
                 // routine-headed chain's batch key is the routine's column-bound inputs (design
                 // note on deriveSplitQuerySource); an uncorrelated routine head has none, so the
@@ -6149,6 +6152,16 @@ class FieldBuilder {
     }
 
     /**
+     * Whether the store routes {@code parentTypeName.fieldName} by the voucher its parent entity was
+     * handed ({@link no.sikt.graphitron.emit.VoucherRouteQuery}): such a field is read in a query of its
+     * own, on the vouched key, whatever is written on it, so it classifies batched as a child connection
+     * does. Read off the stored route, never the guard or the directive.
+     */
+    private boolean routedByVoucher(String parentTypeName, String fieldName) {
+        return ctx.vouchedRoutes.contains(parentTypeName + "." + fieldName);
+    }
+
+    /**
      * The author error for a split-delivered field whose return type is bound to its parent's
      * table with no {@code @reference}: the path is empty, so the batch has no parent key. Names
      * the delivery markers the coordinate actually carries (the union {@link #forcesSplitDelivery}
@@ -6157,10 +6170,11 @@ class FieldBuilder {
      */
     private String uncorrelatedSameTableSplitMessage(GraphQLFieldDefinition fieldDef,
             String parentTypeName, String returnTypeName, String tableName) {
-        var row = ctx.facts.delivery().rowFor(fieldDef).orElseThrow();
+        var row = ctx.facts.delivery().rowFor(fieldDef);
         var markers = new ArrayList<String>();
-        if (row.splitQuery()) markers.add("@" + DIR_SPLIT_QUERY);
-        if (row.tenantFanOut()) markers.add("@" + DIR_TENANT_FAN_OUT);
+        if (row.isPresent() && row.get().splitQuery()) markers.add("@" + DIR_SPLIT_QUERY);
+        if (row.isPresent() && row.get().tenantFanOut()) markers.add("@" + DIR_TENANT_FAN_OUT);
+        if (routedByVoucher(parentTypeName, fieldDef.getName())) markers.add("@requiresVoucher");
         String applied = String.join(" and ", markers);
         String verb = markers.size() == 1 ? "fetches" : "fetch";
         var primaryKey = ctx.catalog.primaryKeyName(tableName, false);

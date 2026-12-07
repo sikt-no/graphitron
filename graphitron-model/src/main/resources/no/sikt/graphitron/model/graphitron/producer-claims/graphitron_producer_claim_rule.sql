@@ -63,9 +63,9 @@ SELECT f.graph_name, f.coordinate,
                            < (da.source_name, da.source_line, da.source_column)
                         OR (e.source_name IS NULL AND da.source_name IS NULL AND e.ordinal < da.ordinal))))
 UNION ALL
--- @lookupKey on an argument, at the query root or on a split child, where the argument's
--- application was written; inline below a root, the keys narrow the parent's statement and the
--- field reads.
+-- @lookupKey on an argument, at the query root or on a split child, a field a voucher guards being
+-- split whether @splitQuery is written or not, where the argument's application was written; inline
+-- below a root, the keys narrow the parent's statement and the field reads.
 SELECT f.graph_name, f.coordinate, 'LOOKUP', a.coordinate, CAST(0 AS INTEGER), 'producer-claims',
        da.source_name, da.source_line, da.source_column, f.graph_name, f.coordinate
   FROM graphitron_field f
@@ -79,7 +79,9 @@ SELECT f.graph_name, f.coordinate, 'LOOKUP', a.coordinate, CAST(0 AS INTEGER), '
                   AND ro.operation = 'QUERY')
     OR EXISTS (SELECT 1 FROM graphitron_directive_application s
                 WHERE s.graph_name = f.graph_name AND s.coordinate = f.coordinate
-                  AND s.directive_name = 'splitQuery'))
+                  AND s.directive_name = 'splitQuery')
+    OR EXISTS (SELECT 1 FROM graphitron_voucher_guard g
+                WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate))
    AND NOT EXISTS (SELECT 1 FROM graphitron_directive_application e
                     WHERE e.graph_name = da.graph_name AND e.coordinate = da.coordinate
                       AND e.directive_name = da.directive_name

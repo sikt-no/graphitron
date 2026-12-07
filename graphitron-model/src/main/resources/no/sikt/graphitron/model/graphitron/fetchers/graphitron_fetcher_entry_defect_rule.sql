@@ -151,3 +151,23 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column,
                       JOIN graphitron_claim_kind k ON k.kind = c.kind AND k.family = 'PRODUCER'
                     WHERE c.graph_name = f.graph_name AND c.coordinate = f.coordinate
                       AND c.kind IN ('UPSERT', 'WRITE')))
+UNION ALL
+-- A field marker on a field no split can take: no table-bound target, a scalar read off the entity's
+-- own row say, which has no query of its own to read it on the connection the voucher keys, or a
+-- @service of its own, whose call the voucher does not reach yet. Reported at the marker, and only where the vouchers stage refuses
+-- nothing else about it: a nullable field of an accepting type not marked whole.
+SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUARD_NOT_SPLITTABLE',
+       g.coordinate, 'fetchers'
+  FROM graphitron_voucher_guard g
+  JOIN graphitron_field f ON f.graph_name = g.graph_name AND f.coordinate = g.coordinate
+  JOIN graphql_directive_application s
+    ON s.graph_name = g.graph_name AND s.coordinate = g.coordinate
+   AND s.directive_name = 'requiresVoucher' AND s.ordinal = 0
+ WHERE g.graph_name = ?1 AND f.non_null = FALSE
+   AND EXISTS (SELECT 1 FROM graphql_directive_application a
+                WHERE a.graph_name = f.graph_name AND a.coordinate = f.type_name AND a.directive_name = 'accept')
+   AND NOT EXISTS (SELECT 1 FROM graphitron_voucher_guard tg
+                    WHERE tg.graph_name = f.graph_name AND tg.coordinate = f.type_name)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_producer_candidate c
+                    WHERE c.graph_name = f.graph_name AND c.type_name = f.type_name
+                      AND c.field_name = f.field_name AND c.kind IN ('SELECT', 'LOOKUP'))

@@ -45,8 +45,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * decodes and checks, and whose values the dispatcher coerces to their columns, is read on the
  * operation's one vouched key, carrying every vouched-for value the operation admitted; one that fails
  * any check rejects the request before any key is asked for; a representation whose vouched-for value
- * is past the cap, or not in a set an earlier lookup field closed, fails alone, at its own index, naming
- * the limit and no value. A representation with no voucher, or a null one, answers a null entity and
+ * is past the cap fails alone, at its own index, naming the limit and no value; a value admitted after
+ * an earlier lookup field closed its set starts the next set, read on a key of its own. A representation with no voucher, or a null one, answers a null entity and
  * asks for nothing: the guarded row is read only with the voucher's access.
  */
 @UnitTier
@@ -269,15 +269,13 @@ class VoucherDispatchTest {
     }
 
     @Test
-    void aSecondLookupFieldSeesTheSetClosed_aValueInItResolvesOnTheSameKey_anyOtherFailsAtItsOwnIndex() {
+    void aSecondLookupFieldAfterTheSetClosedStartsTheNextSet_readOnAKeyOfItsOwn() {
         var result = present(engine, TWO_LOOKUPS, Map.of(
             "first", List.of(rep("1", valid("olivia"))),
             "second", List.of(rep("3", valid("peter")), rep("2", valid("olivia")))));
-        assertThat(result.getErrors()).singleElement().satisfies(error -> {
-            assertThat(error.getMessage()).isEqualTo(VoucherRuntime.LIMIT_MESSAGE);
-            assertThat(error.getPath()).isEqualTo(List.of("second", 0));
-        });
-        assertThat(asked).as("one vouched key for the operation").containsExactly(owners("olivia"));
+        assertThat(result.getErrors()).isEmpty();
+        assertThat(asked).as("the first field's set, then the next set the second field admitted into")
+            .containsExactlyInAnyOrder(owners("olivia"), owners("peter", "olivia"));
     }
 
     @Test

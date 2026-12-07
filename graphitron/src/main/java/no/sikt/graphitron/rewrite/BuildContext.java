@@ -383,6 +383,13 @@ class BuildContext {
     java.util.Map<String, String> rowTenants = java.util.Map.of();
 
     /**
+     * The fields routed by the voucher their parent entity was handed, as the store states them, by schema
+     * coordinate: each is read in a query of its own, whatever is written on it. Empty where the build was
+     * handed none.
+     */
+    java.util.Set<String> vouchedRoutes = java.util.Set.of();
+
+    /**
      * The connections the store states for each {@code @service} field, by schema coordinate, one
      * outcome per occurrence; the tenant fold reads what each such field hands its subtree off them.
      * Empty where the build was handed none.

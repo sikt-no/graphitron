@@ -448,6 +448,54 @@ final class TenantDslEmitter {
                 .build());
     }
 
+    /**
+     * Whether the store routes {@code fieldName} of the context's type by the voucher its parent entity
+     * was handed ({@link ConnectionKeyShape#vouchedRoute}): its fetcher admits the voucher and its rows
+     * method reads on the vouched key ({@link #vouchedRead}) rather than the key its parent was read on.
+     */
+    static boolean routesByVoucher(TypeFetcherEmissionContext ctx, String fieldName) {
+        return ctx.parentTypeName() != null
+            && ctx.connectionKeyShape().vouchedRoute(ctx.parentTypeName() + "." + fieldName);
+    }
+
+    /**
+     * The rows-method read of a field the voucher routes: the current vouched-for set, which every parent
+     * of the batch admitted into from its fetcher, closed into its vouched key and acquired on.
+     */
+    static CodeBlock vouchedRead(String outputPackage) {
+        var ownedConnections = ownedConnectionsClass(outputPackage);
+        return CodeBlock.builder()
+            .addStatement("$T dsl = $T.dslFor(env, $T.of(env).closeVouched())",
+                DSL_CONTEXT, ownedConnections, ownedConnections)
+            .build();
+    }
+
+    /**
+     * The voucher step a fetcher of a field the voucher routes runs per parent, ahead of its key
+     * extraction: the voucher the entity dispatch carried onto the slot of {@code parentTypeName}'s row,
+     * none answering {@code null} without a loader or a connection, otherwise admitted through the
+     * dispatch's shared admission, which throws on a failed check or a value past the cap.
+     */
+    static CodeBlock voucherAdmission(String parentTypeName, String outputPackage) {
+        var ownedConnections = ownedConnectionsClass(outputPackage);
+        var dispatch = ClassName.get(outputPackage + ".util",
+            no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator.CLASS_NAME);
+        return CodeBlock.builder()
+            .addStatement("Object voucher = $T.voucherHandedDown(env)", ownedConnections)
+            .beginControlFlow("if (voucher == null)")
+            .addStatement("return $T.completedFuture(null)", ClassName.get("java.util.concurrent", "CompletableFuture"))
+            .endControlFlow()
+            .addStatement("$T.$L(env, voucher)", dispatch,
+                no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator
+                    .admitVoucherMethodName(parentTypeName))
+            .build();
+    }
+
+    /** The hand-down of a field the voucher routes: the vouched key its batch read on. */
+    static ConnectionKeyHandDown vouchedKeyHandDown(String outputPackage) {
+        return ConnectionKeyHandDown.ofVouchedKey(ownedConnectionsClass(outputPackage));
+    }
+
     private static Resolution inheritedRead(ClassName ownedConnections) {
         return new Resolution(
             CodeBlock.builder()

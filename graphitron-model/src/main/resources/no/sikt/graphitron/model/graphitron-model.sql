@@ -12438,7 +12438,7 @@ CREATE TABLE graphitron_occurrence_connection (
 COMMENT ON TABLE graphitron_occurrence_connection IS 'The connection one producer of a graph whose ConnectionKey has a part runs on: one row per producer the generated code can say that for. For example Mutation.rateFilms runs on a connection keyed by the tenant its input''s film ids name, Film.servedBy on the key its parent handed down, Language.servedBy on the key with an empty tenant part, and Query.filmsEverywhere on each tenant''s key in turn.';
 COMMENT ON COLUMN graphitron_occurrence_connection.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_connection.coordinate IS 'the producer''s occurrence; with the graph, the key';
-COMMENT ON COLUMN graphitron_occurrence_connection.outcome IS 'ROUTED, a root''s connection keyed by the parts beneath it; INHERIT, a child''s run on the whole key its producer chain hands down; UNSCOPED, the key with an empty tenant part: a child whose rows lie in no tenant scope, or a root that reads or writes global data, or needs no tenant and names none or names one only through values that may all be left out; SCATTER, a read marked @tenantFanOut, run once on each tenant''s key the request may see, each of its rows handing its own tenant''s key down';
+COMMENT ON COLUMN graphitron_occurrence_connection.outcome IS 'ROUTED, a connection keyed by the parts beneath it: a root''s, a child''s routed by its parent row''s tenant, or a field a voucher guards, keyed by the parent''s voucher; INHERIT, a child''s run on the whole key its producer chain hands down; UNSCOPED, the key with an empty tenant part: a child whose rows lie in no tenant scope, or a root that reads or writes global data, or needs no tenant and names none or names one only through values that may all be left out; SCATTER, a read marked @tenantFanOut, run once on each tenant''s key the request may see, each of its rows handing its own tenant''s key down';
 
 CREATE TABLE graphitron_occurrence_connection_part (
   graph_name VARCHAR   NOT NULL,
@@ -12450,15 +12450,15 @@ CREATE TABLE graphitron_occurrence_connection_part (
   FOREIGN KEY (graph_name, coordinate, outcome)
     REFERENCES graphitron_occurrence_connection (graph_name, coordinate, outcome) ON DELETE CASCADE,
   CHECK (outcome = 'ROUTED'),
-  CHECK (part IN ('TENANT')),
-  CHECK (when_empty IN ('UNREACHABLE', 'EMPTY', 'REFUSE'))
+  CHECK (part IN ('TENANT', 'VOUCHED_FOR')),
+  CHECK (when_empty IN ('UNREACHABLE', 'EMPTY', 'REFUSE', 'NULL'))
 );
 COMMENT ON TABLE graphitron_occurrence_connection_part IS 'One part of the key a routed call''s connection is keyed by: one row per routed call and part. For example Mutation.rateFilms''s connection has a TENANT part, read from its tenant slots, which a call naming no tenant cannot reach.';
 COMMENT ON COLUMN graphitron_occurrence_connection_part.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_connection_part.coordinate IS 'the producer''s occurrence; with the part, the key';
-COMMENT ON COLUMN graphitron_occurrence_connection_part.part IS 'which part of the key: TENANT, the tenant, read at a root from the producer''s call''s rows of graphitron_occurrence_tenant_slot, and under an object off the parent row, from the column graphitron_field_tenant_fan_out names for the producer''s field; with the producer, the key';
+COMMENT ON COLUMN graphitron_occurrence_connection_part.part IS 'which part of the key: TENANT, the tenant, read at a root from the producer''s call''s rows of graphitron_occurrence_tenant_slot, and under an object off the parent row, from the column graphitron_field_tenant_fan_out names for the producer''s field; VOUCHED_FOR, the vouched-for values of the voucher the parent entity was handed, for a field graphitron_voucher_guard marks; with the producer, the key';
 COMMENT ON COLUMN graphitron_occurrence_connection_part.outcome IS 'ROUTED, pinned so the foreign key holds the part to a routed connection';
-COMMENT ON COLUMN graphitron_occurrence_connection_part.when_empty IS 'what a call whose sources name none gets: UNREACHABLE where a source is always there, a parent column that may not be null among them; EMPTY where every source is read per element of its own argument''s list and the producer has an empty answer, which it returns without a connection, or where the parent row''s column may be null, its child then answering empty; REFUSE otherwise, a client error naming the arguments';
+COMMENT ON COLUMN graphitron_occurrence_connection_part.when_empty IS 'what a call whose sources name none gets: UNREACHABLE where a source is always there, a parent column that may not be null among them; EMPTY where every source is read per element of its own argument''s list and the producer has an empty answer, which it returns without a connection, or where the parent row''s column may be null, its child then answering empty; REFUSE otherwise, a client error naming the arguments; NULL where the parent carries no voucher, the field then answering null without a connection';
 
 
 
@@ -15240,6 +15240,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('fetchers', 'routine-results'),
   ('producer-claims', 'directive-applications'),
   ('producer-claims', 'macro-expansion'),
+  ('producer-claims', 'vouchers'),
   ('type-claims', 'directive-applications'),
   ('type-claims', 'federation-vocabulary'),
   ('type-claims', 'macro-expansion'),
@@ -15324,6 +15325,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('fetchers', 'federation-vocabulary'),
   ('fetchers', 'field-targets'),
   ('fetchers', 'macro-expansion'),
+  ('fetchers', 'vouchers'),
   ('fetchers', 'path-claims'),
   ('fetchers', 'producer-claims'),
   ('fetchers', 'spelled-tables'),
@@ -15406,6 +15408,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('occurrence-depth-defects', 'occurrence-producers'),
   ('occurrence-depth-defects', 'occurrence-source-claims'),
   ('occurrence-depth-defects', 'occurrences'),
+  ('occurrence-depth-defects', 'vouchers'),
   ('occurrence-depth-defects', 'path-claims'),
   ('occurrence-depth-defects', 'table-types'),
   ('occurrence-depth-defects', 'type-backings'),
@@ -17160,6 +17163,8 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    '@requiresVoucher is on a field of an accepting type''s @key, whose value the router already holds: mark the type to guard its row, or another field.'),
   ('VOUCHER_GUARD_NON_NULL', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_GUARD_NON_NULL',
    '@requiresVoucher is on a non-null field, and a marked field answers null where no voucher arrives: make the field nullable.'),
+  ('VOUCHER_GUARD_NOT_SPLITTABLE', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_GUARD_NOT_SPLITTABLE',
+   '@requiresVoucher is on a field that reads no table''s rows of its own, a scalar read off the entity''s own row or a field a @service answers, and a marked field is read in a query of its own on the connection the voucher keys, while the entity''s row is read on the caller''s own: mark the type to read its row with the voucher, or a field that reads a table''s rows.'),
   ('VOUCHER_VOUCHED_FOR_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_VOUCHED_FOR_NOT_A_COLUMN',
    'A voucher marker''s vouchesFor names a field that does not read one column of the type''s own table, a list or a field read some other way, and the voucher carries each vouched-for value as one scalar value read off that column, as a key field''s value is: vouched-for fields that read the table''s columns.'),
   ('KEY_FIELD_NOT_A_COLUMN', 'error', 'GRAPHITRON', 'GRAPHITRON_KEY_FIELD_NOT_A_COLUMN',

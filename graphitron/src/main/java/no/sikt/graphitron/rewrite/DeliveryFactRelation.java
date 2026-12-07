@@ -64,15 +64,20 @@ public record DeliveryFactRelation(Map<FieldCoordinates, DeliveryFact> byCoordin
         return byCoordinate.getOrDefault(coord, DeliveryFact.Inline.INSTANCE);
     }
 
-    /** Mints the relation over the flat classified index (see the domain boundary above). */
+    /**
+     * Mints the relation over the flat classified index (see the domain boundary above);
+     * {@code vouchedRoutes} names, by coordinate, the fields the store routes by their parent
+     * entity's voucher, which split as the classifier splits them.
+     */
     static DeliveryFactRelation compute(GraphQLSchema preRewriteSchema,
                                         Map<FieldCoordinates, GraphitronField> fields,
                                         Map<String, GraphitronType> types,
-                                        GatheredFacts facts) {
+                                        GatheredFacts facts,
+                                        java.util.Set<String> vouchedRoutes) {
         var rows = new LinkedHashMap<FieldCoordinates, DeliveryFact>();
         for (var entry : fields.entrySet()) {
             if (entry.getValue() instanceof OutputField out) {
-                rows.put(entry.getKey(), mint(preRewriteSchema, types, facts, out));
+                rows.put(entry.getKey(), mint(preRewriteSchema, types, facts, vouchedRoutes, out));
             }
         }
         return new DeliveryFactRelation(Map.copyOf(rows));
@@ -80,7 +85,8 @@ public record DeliveryFactRelation(Map<FieldCoordinates, DeliveryFact> byCoordin
 
     private static DeliveryFact mint(GraphQLSchema preRewriteSchema,
                                      Map<String, GraphitronType> types,
-                                     GatheredFacts facts, OutputField leaf) {
+                                     GatheredFacts facts, java.util.Set<String> vouchedRoutes,
+                                     OutputField leaf) {
         // Roots are the entry points: nothing arrives, so nothing splits.
         if (!(leaf instanceof ChildField child)) {
             return DeliveryFact.Inline.INSTANCE;
@@ -117,6 +123,12 @@ public record DeliveryFactRelation(Map<FieldCoordinates, DeliveryFact> byCoordin
         // it precedes the marker reads so a redundant @splitQuery cannot claim the trigger.
         if (shape instanceof TargetShape.Connection && tableAnchoredChild) {
             return new DeliveryFact.Batched(DeliveryFact.Trigger.PagedChild.INSTANCE);
+        }
+        // A field the store routes by its parent entity's voucher is read on a connection of its
+        // own, so it splits whatever is written. The stored route is what splits it, not a marker:
+        // it rides the Authored arm only because nothing reads the trigger apart.
+        if (tableAnchoredChild && vouchedRoutes.contains(child.parentTypeName() + "." + child.name())) {
+            return new DeliveryFact.Batched(DeliveryFact.Trigger.Authored.INSTANCE);
         }
         if (fieldDef != null) {
             var markers = facts.delivery().rowFor(fieldDef).orElse(null);

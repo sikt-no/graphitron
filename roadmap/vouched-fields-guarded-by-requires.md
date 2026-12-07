@@ -783,6 +783,22 @@ Where the implementation departs from the plan above, as landed:
 * *A spec tension left as is.* The type marker's multi-tenant passage describes a voucher beside a
   tenant, but `VOUCHER_ACCEPT_WITH_TENANT_COLUMN` still refuses `@accept` in a build with a
   `<tenantColumn>`, so that path is unreachable until the refusal is lifted.
+* *A value admitted after the vouched set closed starts the next set* (Alf, 2026-12-07). Each
+  `_entities` fetch is its own request, so the request is all the context there is. Within it, the
+  dispatch closes the set it admitted for a type marker before its loads run, and a marked field's
+  fetcher admits its parents' vouchers a level later; that admission starts the next set, with its own
+  vouched key and connection, rather than being refused as past the cap, so whether a type-guarded and
+  a field-guarded entity share one fetch, which is the router's plan, decides nothing. One batch still
+  reads on one connection.
+* *A marked field reads a table's rows.* `VOUCHER_GUARD_NOT_SPLITTABLE` refuses a field marker on a
+  scalar off the entity's row and, in this first version, on a field a `@service` of its own answers:
+  the walk emits the voucher step only for a batched table child, and a service's call does not reach
+  the voucher yet.
+* *The voucher reaches a marked field only directly under `_entities`.* An occurrence is kept per
+  field, not per path, so the store cannot say a marked field is routed when reached through
+  `_entities` and not when reached from a root; it routes the field, and the runtime hands the voucher
+  down only from an `_entities` slot, so the field reached any other way answers null. The batched
+  child's flip to the store carries that check over until occurrences are kept per path.
 * *The root-connection refusal retires with its code.* The branch the Tests section expected landed
   on trunk before this step: `VOUCHER_ISSUE_ON_ROOT_TYPE` had gained a root-connection case and the
   sakila `issuing` schema a `Language.filmsPage` connection. The code retires as planned, the

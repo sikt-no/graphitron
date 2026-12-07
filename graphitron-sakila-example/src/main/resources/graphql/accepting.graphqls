@@ -13,6 +13,7 @@ extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["
 type Query {
   results: [VgsResultat!]!
   resultsPage: [VgsResultat!]! @asConnection
+  reports: [VgsRapport!]!
 }
 
 type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope: "vgs-resultater", vouchesFor: "eierId") @requiresVoucher {
@@ -36,4 +37,19 @@ type Detail implements VouchedItem @table(name: "vouched_result_detail") {
 
 type Note implements VouchedItem @table(name: "vouched_result_note") {
   subject: String!
+}
+
+# A field marker: a report is read on the reader's own connection, its title with it, and only its
+# entries are read with the voucher the report's representation carried, on the vouched connection for
+# the owners the operation's report vouchers vouch for. A representation with no voucher answers the
+# report with its entries null.
+type VgsRapport @table(name: "vouched_report") @key(fields: "id") @accept(scope: "vgs-rapporter", vouchesFor: "eierId") {
+  id: ID! @field(name: "report_id")
+  eierId: String! @field(name: "owner_id") @inaccessible
+  title: String!
+  entries: [RapportLinje!] @reference(path: [{key: "vouched_report_entry_report_id_fkey"}]) @requiresVoucher
+}
+
+type RapportLinje @table(name: "vouched_report_entry") {
+  line: String!
 }

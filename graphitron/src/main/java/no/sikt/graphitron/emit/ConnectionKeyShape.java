@@ -8,6 +8,7 @@ import no.sikt.graphitron.render.CatalogRefs;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The shape of the generated {@code ConnectionKey}, the value a build keys its per-request connections
@@ -24,16 +25,28 @@ import java.util.Optional;
  * key can be anything but the empty one.
  *
  * @param tenant     the tenant part's type, boxed, where the build has a tenant column
- * @param vouchedFor the components of a vouched-for row in name order, empty where the build accepts no
- *                   vouchers
+ * @param vouchedFor    the components of a vouched-for row in name order, empty where the build accepts no
+ *                      vouchers
+ * @param vouchedRoutes the fields whose connection the parent entity's voucher keys, by schema coordinate
+ *                      ({@code Type.field}), as {@link VoucherRouteQuery} reads them: each is read in a query
+ *                      of its own, on the vouched key its parents' vouchers are admitted into, rather than
+ *                      on the key its parent was read on; empty where the build accepts no vouchers or
+ *                      guards no field
  */
-public record ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart> vouchedFor) {
+public record ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart> vouchedFor,
+                                 Set<String> vouchedRoutes) {
 
     /** The generated record's simple name, in the runtime's {@code schema} package. */
     public static final String CLASS_NAME = "ConnectionKey";
 
     /** The simple name of the vouched-for row, a record nested in the key, in a build that accepts vouchers. */
     public static final String VOUCHED_FOR_CLASS_NAME = "VouchedFor";
+
+    /**
+     * The simple name of the record nested in the key of a build that accepts vouchers which carries a key
+     * with the voucher an entity's representation was handed down its slot.
+     */
+    public static final String CARRIED_CLASS_NAME = "Carried";
 
     /**
      * One component of the vouched-for row: the vouched-for field's name, which is the record component's,
@@ -51,10 +64,20 @@ public record ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart>
         Objects.requireNonNull(tenant, "tenant");
         tenant = tenant.map(t -> t.isPrimitive() ? t.box() : t);
         vouchedFor = List.copyOf(vouchedFor);
+        vouchedRoutes = Set.copyOf(vouchedRoutes);
         if (tenant.isPresent() && !vouchedFor.isEmpty()) {
             throw new IllegalArgumentException("A key has a tenant part or vouched-for parts, not both: a build"
                 + " that accepts vouchers has no tenant column");
         }
+        if (vouchedFor.isEmpty() && !vouchedRoutes.isEmpty()) {
+            throw new IllegalArgumentException("A field is routed by a voucher only in a build that accepts"
+                + " vouchers");
+        }
+    }
+
+    /** A shape with {@code tenant} and {@code vouchedFor} and no field routed by a voucher. */
+    public ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart> vouchedFor) {
+        this(tenant, vouchedFor, Set.of());
     }
 
     /** A key with no part. */
@@ -73,15 +96,25 @@ public record ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart>
     }
 
     /**
+     * {@link #vouchedFor(List)}, with the fields {@code vouchedRoutes} names, by coordinate, routed by
+     * their parent entity's voucher.
+     */
+    public static ConnectionKeyShape vouchedFor(List<VouchedForPart> vouchedFor, Set<String> vouchedRoutes) {
+        return new ConnectionKeyShape(Optional.empty(), vouchedFor, vouchedRoutes);
+    }
+
+    /**
      * The build's shape: the tenant part from {@code tenantKeyType}, null in a build without a tenant
-     * column, and the vouched-for parts read off the store's accepting types ({@link AcceptVouchedForQuery}),
-     * none where the graph accepts no vouchers.
+     * column, the vouched-for parts read off the store's accepting types ({@link AcceptVouchedForQuery}),
+     * none where the graph accepts no vouchers, and the fields the store routes by their parent entity's
+     * voucher ({@link VoucherRouteQuery}).
      */
     public static ConnectionKeyShape read(StoreHandle store, TypeName tenantKeyType) {
         var parts = AcceptVouchedForQuery.read(store).stream()
             .map(field -> new VouchedForPart(field.fieldName(), typeOf(field)))
             .toList();
-        return new ConnectionKeyShape(Optional.ofNullable(tenantKeyType), parts);
+        return new ConnectionKeyShape(Optional.ofNullable(tenantKeyType), parts,
+            parts.isEmpty() ? Set.of() : VoucherRouteQuery.read(store));
     }
 
     private static TypeName typeOf(AcceptVouchedForQuery.Field field) {
@@ -96,6 +129,17 @@ public record ConnectionKeyShape(Optional<TypeName> tenant, List<VouchedForPart>
     /** Whether the key has a tenant part: whether the build runs the tenant machinery and writes the slot. */
     public boolean hasTenant() {
         return tenant.isPresent();
+    }
+
+    /** Whether {@code coordinate} ({@code Type.field}) is a field the parent entity's voucher routes. */
+    public boolean vouchedRoute(String coordinate) {
+        return vouchedRoutes.contains(coordinate);
+    }
+
+    /** Whether any field of {@code typeName} is routed by the voucher its entity was handed. */
+    public boolean routesByVoucher(String typeName) {
+        var prefix = typeName + ".";
+        return vouchedRoutes.stream().anyMatch(c -> c.startsWith(prefix));
     }
 
     /** Whether the key has any part, a tenant or a vouched-for value. */

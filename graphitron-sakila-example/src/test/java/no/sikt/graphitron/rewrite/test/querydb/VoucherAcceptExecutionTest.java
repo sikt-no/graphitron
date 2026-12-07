@@ -49,6 +49,10 @@ import static org.assertj.core.groups.Tuple.tuple;
  * session set {@code app.vouched_owners} to a set naming the result's owner; the test's source sets it
  * from the key's vouched-for set, as the how-to writes it, and to the empty set for the key with no
  * parts, so a read outside a vouched subtree is admitted nothing.
+ *
+ * <p>{@code VgsRapport} is the field marker's case: a report is read on the caller's own connection, its
+ * title with it, and only its entries, the field {@code @requiresVoucher} marks, are read on the vouched
+ * key the report representations' vouchers are admitted into.
  */
 @ExecutionTier
 class VoucherAcceptExecutionTest {
@@ -86,7 +90,8 @@ class VoucherAcceptExecutionTest {
         SakilaDatabase.roleDdl(tx -> {
             dropProbeRole(tx);
             tx.execute("create role " + PROBE_USER + " login password '" + PROBE_PASSWORD + "'");
-            tx.execute("grant select on vouched_result, vouched_result_detail, vouched_result_note to " + PROBE_USER);
+            tx.execute("grant select on vouched_result, vouched_result_detail, vouched_result_note,"
+                + " vouched_report, vouched_report_entry to " + PROBE_USER);
         });
 
         pair = KeyPairGenerator.getInstance(VoucherKeys.ALGORITHM).generateKeyPair();
@@ -519,5 +524,129 @@ class VoucherAcceptExecutionTest {
                 .isInstanceOfSatisfying(VoucherRejectedException.class, e -> assertThat(e.reason()).isEqualTo(reason));
             assertThat(LEASED).as(reason.name()).isEmpty();
         });
+    }
+
+    private static final String REPORT_SCOPE = "vgs-rapporter";
+    private static final String REPORTS = """
+        query ($representations: [_Any!]!) {
+          _entities(representations: $representations) {
+            ... on VgsRapport { id title entries { line } }
+          }
+        }""";
+
+    /** A report voucher for {@code owner}, signed with the shared key. */
+    private static String reportVoucher(String owner) {
+        return forge("VgsRapport", REPORT_SCOPE, Instant.now().plus(Duration.ofMinutes(5)), Map.of("eierId", owner),
+            Map.of());
+    }
+
+    /** A report representation, the key and the voucher its entries require; a null voucher is left out. */
+    private static Map<String, Object> reportRep(String id, Object voucher) {
+        var rep = new java.util.LinkedHashMap<String, Object>();
+        rep.put("__typename", "VgsRapport");
+        rep.put("id", id);
+        if (voucher != null) {
+            rep.put("internalGraphitronVoucher", voucher);
+        }
+        return rep;
+    }
+
+    /** The lines of the entries {@code entity} answered, or {@code null} where it answered none. */
+    @SuppressWarnings("unchecked")
+    private static List<Object> lines(Map<String, Object> entity) {
+        var entries = (List<Map<String, Object>>) entity.get("entries");
+        return entries == null ? null : entries.stream().map(e -> e.get("line")).toList();
+    }
+
+    @Test
+    void aFieldMarkerReadsTheRowAndItsUnmarkedFieldsOnTheCallersOwnConnection_andTheMarkedFieldOnTheVouchedKey() {
+        var found = entities(present(REPORTS, List.of(reportRep("1", reportVoucher("olivia")),
+            reportRep("2", reportVoucher("peter")), reportRep("3", reportVoucher("olivia")))));
+        assertThat(found).extracting(e -> e.get("id"), e -> e.get("title"), VoucherAcceptExecutionTest::lines)
+            .containsExactly(
+                tuple("1", "spring", List.of("passed math", "passed english")),
+                tuple("2", "autumn", List.of("passed art")),
+                tuple("3", "summer", List.of("passed history")));
+        assertThat(LEASED).as("the rows on the caller's own connection, every report's entries on one vouched key")
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia", "peter"));
+        assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
+    }
+
+    @Test
+    void withoutAVoucherTheMarkedFieldAnswersNull_theRowStillRead_andNoVouchedConnectionIsTaken() {
+        var withNull = new java.util.HashMap<String, Object>(reportRep("2", null));
+        withNull.put("internalGraphitronVoucher", null);
+        var found = entities(present(REPORTS, List.of(reportRep("1", null), withNull)));
+        assertThat(found).extracting(e -> e.get("id"), e -> e.get("title"), VoucherAcceptExecutionTest::lines)
+            .containsExactly(tuple("1", "spring", null), tuple("2", "autumn", null));
+        assertThat(LEASED).containsExactly(ConnectionKey.defaultSource());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aReportReachedFromARootCarriesNoVoucher_itsMarkedFieldAnswersNull() {
+        var result = accepting.execute(Graphitron.newOwnedExecutionInput(acceptingSource())
+            .query("{ reports { id entries { line } } }").build());
+        assertThat(result.getErrors()).isEmpty();
+        var reports = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("reports");
+        assertThat(reports).hasSize(3).allSatisfy(r -> assertThat(r.get("entries")).isNull());
+        assertThat(LEASED).containsExactly(ConnectionKey.defaultSource());
+    }
+
+    @Test
+    void aTamperedVoucherOnTheMarkedFieldRejectsTheRequest_andNoVouchedConnectionIsTaken() {
+        var good = reportVoucher("olivia");
+        var tampered = good.substring(0, good.length() - 4) + "AAAA";
+        assertThatThrownBy(() -> present(REPORTS, List.of(reportRep("1", good), reportRep("3", tampered))))
+            .isInstanceOfSatisfying(VoucherRejectedException.class,
+                e -> assertThat(e.reason()).isEqualTo(VoucherRejectedException.Reason.SIGNATURE))
+            .hasMessageNotContaining(tampered);
+        assertThat(LEASED).as("the rows were read on the caller's own connection, and nothing vouched")
+            .noneMatch(ConnectionKey::hasVouchedFor);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void oneFetchHoldingATypeMarkedAndAFieldMarkedEntityAnswersBoth_theFieldStartingTheNextVouchedSet() {
+        var representations = new ArrayList<Map<String, Object>>(representations(vouchers(1)));
+        representations.add(reportRep("2", reportVoucher("peter")));
+        var found = entities(present("""
+                query ($representations: [_Any!]!) {
+                  _entities(representations: $representations) {
+                    ... on VgsResultat { id grade details { subject } }
+                    ... on VgsRapport { id title entries { line } }
+                  }
+                }""", representations));
+        assertThat(found).hasSize(3);
+        assertThat(found.subList(0, 2)).extracting(e -> e.get("id"), e -> e.get("grade"))
+            .containsExactlyInAnyOrder(tuple("1", 5), tuple("2", 4));
+        assertThat(found.get(2)).extracting(e -> e.get("title"), VoucherAcceptExecutionTest::lines)
+            .containsExactly("autumn", List.of("passed art"));
+        assertThat(LEASED).as("the type marker's set, the report's row on the caller's own, the field's next set")
+            .containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource(), owners("peter"));
+        assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aReportVoucherPastTheCapFailsItsMarkedFieldAlone_namingNoValue() {
+        var capped = Graphitron.runtime(SQLDialect.POSTGRES, acceptingKeys)
+            .withVouchedValueLimit(env -> 1)
+            .newGraphQL(Graphitron.buildSchema(b -> {}))
+            .build();
+        var result = capped.execute(Graphitron.newOwnedExecutionInput(acceptingSource())
+            .query(REPORTS)
+            .variables(Map.of("representations", List.of(reportRep("1", reportVoucher("olivia")),
+                reportRep("2", reportVoucher("peter")))))
+            .build());
+        var found = (List<Map<String, Object>>) ((Map<String, Object>) result.getData()).get("_entities");
+        assertThat(found).extracting(e -> e.get("title"), VoucherAcceptExecutionTest::lines)
+            .containsExactly(tuple("spring", List.of("passed math", "passed english")), tuple("autumn", null));
+        assertThat(result.getErrors()).singleElement().satisfies(error -> {
+            assertThat(error.getMessage()).isEqualTo(no.sikt.graphitron.emit.VoucherRuntime.LIMIT_MESSAGE)
+                .doesNotContain("peter");
+            assertThat(error.getPath()).isEqualTo(List.of("_entities", 1, "entries"));
+        });
+        assertThat(LEASED).containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"));
     }
 }

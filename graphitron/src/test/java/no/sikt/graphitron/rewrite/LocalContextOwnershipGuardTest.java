@@ -15,9 +15,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Structural guard: graphql-java's per-subtree {@code localContext} slot carries the generated
- * {@code ConnectionKey} in generated code, and nothing else. The routing resolvers write it (the
- * divined key a routed fetcher hands down, the per-row key a fanned fetcher or the dispatch stamps)
- * and the inherited acquisitions read it back; errors travel on the payload's {@code Outcome}. A
+ * {@code ConnectionKey} in generated code, optionally carried with the voucher an entity's
+ * representation was handed ({@code ConnectionKey.Carried}), and nothing else. The routing resolvers
+ * write it (the divined key a routed fetcher hands down, the per-row key a fanned fetcher or the
+ * dispatch stamps) and the inherited acquisitions read it back through the key's one unwrapping read
+ * ({@code ConnectionKey.keyIn}); errors travel on the payload's {@code Outcome}. A
  * second writer would make every read below it see the wrong value, which is how an errors list
  * once arrived where a tenant key was expected.
  *

@@ -41,7 +41,11 @@ public sealed interface DeliveryFact {
     /** What names the batched delivery: the provenance disjunction, one arm per trigger fact. */
     sealed interface Trigger {
 
-        /** An authored delivery marker ({@code @splitQuery}; {@code @tenantFanOut} on a table child). */
+        /**
+         * An authored delivery marker ({@code @splitQuery}; {@code @tenantFanOut} on a table child).
+         * A field the store routes by its parent entity's voucher is split by that stored route, and
+         * names this arm too, no reader telling the two apart.
+         */
         record Authored() implements Trigger {
             public static final Authored INSTANCE = new Authored();
         }

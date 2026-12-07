@@ -9,8 +9,10 @@ import com.palantir.javapoet.CodeBlock;
  * otherwise.
  *
  * <p>graphql-java gives each field one per-subtree value slot, {@code localContext}, and in generated
- * code that slot carries the generated {@code ConnectionKey} and nothing else; errors travel on the
- * payload's {@code Outcome}. This type is how the invariant reaches the emitters: the success envelope
+ * code that slot carries a generated {@code ConnectionKey}, optionally carried with the voucher its
+ * entity was handed ({@code ConnectionKey.Carried}, in a build that accepts vouchers), and nothing else;
+ * errors travel on the payload's {@code Outcome}. Every reader unwraps the slot through the key's one
+ * read ({@code ConnectionKey.keyIn}), so a carried key is never invisible to one. This type is how the invariant reaches the emitters: the success envelope
  * ({@link FetcherResult#success}) and every helper threading toward it take a hand-down rather than a
  * free builder tail, and the one keyed factory builds the {@code ConnectionKey} itself, so neither a
  * non-routing writer nor a routing one can put anything else in the slot. The factories are public
@@ -51,6 +53,31 @@ public final class ConnectionKeyHandDown {
      */
     public static ConnectionKeyHandDown ofKey(String keyLocal) {
         return new ConnectionKeyHandDown(CodeBlock.of(".localContext($L)", keyLocal));
+    }
+
+    /**
+     * Hands down the connection key held in {@code keyLocal} carried with the voucher held in
+     * {@code voucherLocal}: the entity dispatch's slot for an entity a field of which the voucher routes,
+     * so that field can read the voucher back, while every other reader reads the key.
+     *
+     * @param keyLocal the local holding the built {@code ConnectionKey}
+     * @param voucherLocal the local holding the representation's voucher as received, possibly null
+     * @param connectionKey the build's generated {@code ConnectionKey}
+     */
+    public static ConnectionKeyHandDown ofKeyCarrying(String keyLocal, String voucherLocal, ClassName connectionKey) {
+        return new ConnectionKeyHandDown(CodeBlock.of(".localContext(new $T($L, $L))",
+            connectionKey.nestedClass(no.sikt.graphitron.emit.ConnectionKeyShape.CARRIED_CLASS_NAME), keyLocal, voucherLocal));
+    }
+
+    /**
+     * Hands down the vouched key a field the voucher routes read on: the current vouched-for set's key,
+     * which its batch closed before reading, asked of the carrier once the load completed, so its rows'
+     * subtree reads on the same key.
+     *
+     * @param ownedConnections the build's generated {@code OwnedConnections} carrier
+     */
+    public static ConnectionKeyHandDown ofVouchedKey(ClassName ownedConnections) {
+        return new ConnectionKeyHandDown(CodeBlock.of(".localContext($T.of(env).closeVouched())", ownedConnections));
     }
 
     /** The {@code DataFetcherResult} builder call this hand-down appends; empty for {@link #none()}. */

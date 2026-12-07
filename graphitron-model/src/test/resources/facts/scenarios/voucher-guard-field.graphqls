@@ -37,3 +37,20 @@ extend schema @expectEquals(relation: "graphitron_directive_application_arg", wh
   coordinate,    directive_argument_name
   Sak.hendelser, fields
   """)
+
+# The marked field is read in a query of its own whatever is written, on a connection keyed by the
+# vouched-for values of the voucher its parent case was handed; a case handed none answers it null.
+extend schema @expectEquals(relation: "graphitron_producer_candidate", where: "type_name = 'Sak'", rows: """
+  field_name, kind
+  hendelser,  SELECT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection", where: "coordinate LIKE 'Sak.%'", rows: """
+  coordinate,    outcome
+  Sak.hendelser, ROUTED
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_connection_part", rows: """
+  coordinate,    part,        when_empty
+  Sak.hendelser, VOUCHED_FOR, NULL
+  """)

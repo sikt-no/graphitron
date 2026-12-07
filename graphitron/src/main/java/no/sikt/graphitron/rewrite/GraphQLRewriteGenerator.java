@@ -556,7 +556,8 @@ public class GraphQLRewriteGenerator {
             no.sikt.graphitron.emit.ConnectionQuery.serviceOutcomes(store),
             no.sikt.graphitron.emit.FillQuery.contextKeys(store),
             no.sikt.graphitron.emit.GeneratedScalarQuery.read(store).names(),
-            no.sikt.graphitron.emit.NodeIdEncoderQuery.readForeign(store));
+            no.sikt.graphitron.emit.NodeIdEncoderQuery.readForeign(store),
+            no.sikt.graphitron.emit.VoucherRouteQuery.read(store));
         var schema = bundle.model();
         boolean federationLink = bundle.federationLink();
         var assembled = emittedSchema();

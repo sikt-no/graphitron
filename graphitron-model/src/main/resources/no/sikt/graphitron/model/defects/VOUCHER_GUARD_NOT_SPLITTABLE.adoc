@@ -1,0 +1,5 @@
+Reported at the marker, the detail naming the field.
+
+A marked field is read in a query of its own, on the connection the parent entity's voucher keys, while the entity's row itself is read on the caller's own connection. A field with no table-bound target, a scalar read off the entity's row say, has no query of its own to read it in: its value comes from the row the caller's own connection read. A field a `@service` of its own answers is refused too, its call not yet reached by the voucher.
+
+*Next step.* Mark the type `@requiresVoucher` to read its row, and every field outside its key, with the voucher's access, or move the marker to a field that reads a table's rows. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].

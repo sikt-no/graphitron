@@ -280,14 +280,22 @@ class RequestRejectionCarrierTest {
     }
 
     @Test
-    void onceClosed_aValueInTheSetIsAdmittedAndNoOtherWhateverRoomTheCapHas() throws Throwable {
-        var carrier = carrier(null);
+    void onceClosed_anAdmissionStartsTheNextSet_andEveryClosedKeyStaysAcquirable() throws Throwable {
+        var carrier = carrier(env -> 2);
         assertThat(admitVouched(carrier, row("olivia", 1))).isTrue();
-        Object key = closeVouched(carrier);
-        assertThat(admitVouched(carrier, row("olivia", 1))).as("a later lookup field's value in the set").isTrue();
-        assertThat(admitVouched(carrier, row("peter", 1))).as("the key is a value, so it cannot grow").isFalse();
-        assertThat(closeVouched(carrier)).as("the same key on every close").isEqualTo(key);
-        assertThat(vouchedForOf(key)).containsExactly(row("olivia", 1));
+        Object first = closeVouched(carrier);
+        assertThat(closeVouched(carrier)).as("the same key on every close until a new admission").isEqualTo(first);
+        assertThat(admitVouched(carrier, row("peter", 1))).as("the closed key is a value, so the next set opens")
+            .isTrue();
+        assertThat(admitVouched(carrier, row("olivia", 1))).as("the cap counts the open set alone").isTrue();
+        assertThat(admitVouched(carrier, row("quinn", 1))).isFalse();
+        Object second = closeVouched(carrier);
+        assertThat(vouchedForOf(first)).containsExactly(row("olivia", 1));
+        assertThat(second).isEqualTo(vouchedKey(row("olivia", 1), row("peter", 1)));
+        dslFor(carrier, first);
+        dslFor(carrier, second);
+        assertThat(asked).containsExactly(first, second);
+        assertThat(requestRejection(carrier)).isEmpty();
         releaseAll(carrier);
     }
 

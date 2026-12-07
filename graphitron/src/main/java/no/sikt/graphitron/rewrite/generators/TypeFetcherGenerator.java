@@ -847,7 +847,9 @@ public class TypeFetcherGenerator {
                             + " the producer's membership and this dispatch have drifted"));
                     builder.addMethod(buildBatchedDataFetcher(ctx, btf, btf.returnType(), btf.sourceKey(), btf.lift(), parentTable, resultType, parentSource, outputPackage, batchedRow,
                         presenceCollapse(ctx, btf)));
-                    var dslDeclaration = batchedRow.tenancy()
+                    var dslDeclaration = TenantDslEmitter.routesByVoucher(ctx, btf.name())
+                        ? TenantDslEmitter.vouchedRead(outputPackage)
+                        : batchedRow.tenancy()
                             instanceof no.sikt.graphitron.command.TenantStrategy.Single
                         ? TenantDslEmitter.resolve(ctx, btf, outputPackage).declaration()
                         : com.palantir.javapoet.CodeBlock.of("");
@@ -6222,6 +6224,38 @@ public class TypeFetcherGenerator {
                 keyExtraction,
                 CodeBlock.builder().add(collapse)
                     .add(asyncWrapTail(resultValueType, outputPackage, handDown.handDown()))
+                    .build(),
+                dataLoaderSyncCatchBody(resultValueType, outputPackage),
+                TenantDslEmitter.loaderNameDeclaration(ctx, field.name(), "name", outputPackage),
+                ErrorRouterClassGenerator.routerClass(outputPackage));
+        }
+        if (TenantDslEmitter.routesByVoucher(ctx, field.name())) {
+            // The parent entity's voucher routes the field: per parent, the voucher its slot carries is
+            // verified and admitted into the operation's vouched-for set before the load, and the batch
+            // reads on the set's key; a parent carrying none answers null without a loader or a
+            // connection. The admission throws inside the fetcher's guard, so a failed check rejects
+            // the request and a value past the cap fails this field alone, as the dispatch's do.
+            if (!(parentSource instanceof ParentSourceBinding.TableRow)) {
+                throw new IllegalStateException(
+                    "Graphitron generator bug (voucher routing): '" + field.parentTypeName() + "."
+                    + field.name() + "' is routed by its entity's voucher but its parent is not a table row");
+            }
+            keyExtraction = CodeBlock.builder()
+                .add(TenantDslEmitter.voucherAdmission(field.parentTypeName(), outputPackage))
+                .add(isList
+                    ? GeneratorUtils.buildKeyExtraction(sourceKey, parentTable)
+                    : GeneratorUtils.buildKeyExtractionWithNullCheck(sourceKey, parentTable))
+                .build();
+            return DataLoaderFetcherEmitter.buildKeyFirst(
+                field.name(),
+                keyType, valueType, asyncResultType(resultValueType),
+                registration,
+                RowsMethodCall.batchLoaderLambda(rowsMethodName, keyType, registration),
+                CodeBlock.of(""),
+                keyExtraction,
+                CodeBlock.builder().add(collapse)
+                    .add(asyncWrapTail(resultValueType, outputPackage,
+                        TenantDslEmitter.vouchedKeyHandDown(outputPackage)))
                     .build(),
                 dataLoaderSyncCatchBody(resultValueType, outputPackage),
                 TenantDslEmitter.loaderNameDeclaration(ctx, field.name(), "name", outputPackage),

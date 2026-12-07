@@ -156,13 +156,20 @@ SELECT x.graph_name, x.coordinate, x.outcome
          WHERE p.graph_name = ?1 AND p.start = 'CHILD') x
  WHERE x.graph_name = ?1 AND x.outcome IS NOT NULL
 UNION ALL
--- A child producer of a graph that accepts vouchers, which has no tenant column, the two never meeting:
--- on the key its parent row was handed, the vouched-for values' where the parent is a vouched entity
--- read by _entities. Every child, an occurrence being kept per field rather than per path; one reached
--- with no key handed down runs on the request's own connection, the rule for a field outside a vouched
--- entity's subtree. Roots and _entities have no row: a root runs on the request's connection, and a
--- vouched key is only ever handed down by _entities.
-SELECT p.graph_name, p.coordinate, 'INHERIT'
+-- A child producer of a graph that accepts vouchers, which has no tenant column, the two never meeting.
+-- A field a voucher guards is routed: its connection is keyed by the vouched-for values of the voucher
+-- its parent entity was handed. Every other child runs on the key its parent row was handed, the
+-- vouched-for values' where the parent is read on a vouched key, every child, an occurrence being kept
+-- per field rather than per path; one reached with no key handed down runs on the request's own
+-- connection, the rule for a field outside a vouched subtree. Roots and _entities have no row: a root
+-- runs on the request's connection, and a vouched key is minted in two places only, by _entities for a
+-- type a voucher guards and by a guarded field's own producer.
+SELECT p.graph_name, p.coordinate,
+       CASE WHEN EXISTS (SELECT 1 FROM graphitron_occurrence o
+                           JOIN graphitron_voucher_guard g
+                             ON g.graph_name = o.graph_name AND g.coordinate = o.element_coordinate
+                          WHERE o.graph_name = p.graph_name AND o.coordinate = p.coordinate)
+            THEN 'ROUTED' ELSE 'INHERIT' END
   FROM graphitron_occurrence_producer p
  WHERE p.graph_name = ?1 AND p.start = 'CHILD'
    AND EXISTS (SELECT 1 FROM graphitron_voucher_vouched_for av

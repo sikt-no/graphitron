@@ -18,7 +18,27 @@ type Whole @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouch
 
 type KeyMarked @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
   filmId: ID @field(name: "film_id") @requiresVoucher
-  title: String @requiresVoucher
+  title: String
+  language: Tongue @reference(path: [{key: "film_language_id_fkey"}]) @requiresVoucher
+}
+
+# A field marker on a scalar read off the entity's own row, which no query of its own reads; the key
+# field marked above is one too, and is refused for both.
+type OwnRow @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
+  filmId: ID! @field(name: "film_id")
+  title: String
+  description: String @requiresVoucher
+}
+
+# A marked field is split whatever is written, so a written @splitQuery changes nothing.
+type Split @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
+  filmId: ID! @field(name: "film_id")
+  title: String
+  language: Tongue @reference(path: [{key: "film_language_id_fkey"}]) @splitQuery @requiresVoucher
+}
+
+type Tongue @table(name: "language") {
+  name: String
 }
 
 type NonNull @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
@@ -38,6 +58,8 @@ type Query {
   whole: [Whole!]!
   keyMarked: [KeyMarked!]!
   nonNull: [NonNull!]!
+  ownRow: [OwnRow!]!
+  split: [Split!]!
   unguarded: [Unguarded!]!
 }
 
@@ -47,7 +69,9 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   VOUCHER_GUARD_WITHOUT_ACCEPT, Stranded,  Stranded.name
   VOUCHER_GUARD_BOTH_MODES,     Whole,     Whole.description
   VOUCHER_GUARD_ON_KEY_FIELD,   KeyMarked, KeyMarked.filmId
+  VOUCHER_GUARD_NOT_SPLITTABLE, KeyMarked, KeyMarked.filmId
   VOUCHER_GUARD_NON_NULL,       NonNull,   NonNull.description
+  VOUCHER_GUARD_NOT_SPLITTABLE, OwnRow,    OwnRow.description
   VOUCHER_ACCEPT_UNGUARDED,     Unguarded, Unguarded
   """)
 
@@ -59,6 +83,14 @@ extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """
   Whole
   Whole.description
   KeyMarked.filmId
-  KeyMarked.title
+  KeyMarked.language
   NonNull.description
+  OwnRow.description
+  Split.language
+  """)
+
+# The written @splitQuery on a marked field is redundant, the field being split whatever is written.
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code = 'SPLIT_QUERY_REDUNDANT'", rows: """
+  code,                  type_name
+  SPLIT_QUERY_REDUNDANT, Split
   """)
