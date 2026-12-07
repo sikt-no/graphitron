@@ -21,9 +21,9 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R776` | An agent cannot run SQL against the fact store, only the queries we anticipated | Spec | 2026-08-21 | [plan](store-query-mcp-tool.md) |
 | `R877` | The graphitron-model house cleaning party: relation descriptions are argument transcripts, so nobody reads them and the same fact gets a second relation | Spec | 2026-10-29 <sub>created 2026-08-29</sub> | [plan](graphitron-model-house-cleaning.md) |
 | `R872` | The keys say what a source owns, and the gatherer decides how to refresh it | Spec | 2026-09-25 <sub>created 2026-08-28</sub> | [plan](warm-capture-empties-unpartitioned-catalog-relations.md) |
+| `R1207` | A field marked @requiresVoucher is guarded by @requires, so an issuer can be an ordinary entity | Spec | 2026-12-07 <sub>created 2026-11-23</sub> | [plan](vouched-fields-guarded-by-requires.md) |
 | `R899` | A registration's alternative is counted from the schema, so the last lever stops being the first one reached for | Spec | 2026-09-08 <sub>created 2026-08-31</sub> | [plan](read-budget-with-nothing-materialized.md) |
 | `R942` | A rule that evaluates an unregistered view once per driving row fails the build, whoever writes the next one | Spec | 2026-09-09 | [plan](per-row-view-naming-fails-the-build.md) |
-| `R1207` | An accepting type guards its vouched fields with @requires, so an issuer can be an ordinary entity | Spec | 2026-12-07 <sub>created 2026-11-23</sub> | [plan](vouched-fields-guarded-by-requires.md) |
 | `R1205` | An unrouted @nodeId argument under a field-level @condition(override: true) is refused, though the override suppresses the predicate a route would serve | Spec | 2026-12-01 <sub>created 2026-11-23</sub> | [plan](unrouted-nodeid-under-field-level-override-refused.md) |
 | `R1099` | Inputs navigate through output fields, and argMapping names its source <sub>blocked by: [derived-read-cost-is-a-shape-problem](derived-read-cost-is-a-shape-problem.md)</sub> | Spec | 2026-11-03 <sub>created 2026-10-24</sub> | [plan](input-navigation-through-output-fields.md) |
 | `R816` | Refuse a routine write's first-hop condition instead of deferring it | Spec | 2026-08-24 <sub>created 2026-08-23</sub> | [plan](routine-write-reread-drops-first-hop-condition.md) |
@@ -567,7 +567,7 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 ### service
 
 - `R1206` [**A class in a declared dependency is nameable where the schema names it**](declared-dependency-class-nameable.md) — Ready, feature
-- `R1207` [**An accepting type guards its vouched fields with @requires, so an issuer can be an ordinary entity**](vouched-fields-guarded-by-requires.md) — Spec, feature
+- `R1207` [**A field marked @requiresVoucher is guarded by @requires, so an issuer can be an ordinary entity**](vouched-fields-guarded-by-requires.md) — Spec, feature
 - `R703` [**Generated list-valued bean members emit an unchecked cast that fails a consumer build under -Werror**](list-valued-bean-member-unchecked-cast.md) — Backlog, bug
 - `R694` [**Key the @service input-bean helper dedup on binding shape, the member-axis twin of R437**](service-bean-helper-dedup-by-binding-shape.md) — Backlog, architecture
 - `R1119` [**Signed voucher handover: one subgraph vouches, another grants through RLS**](signed-reference-entities-across-subgraphs.md) — In Progress, feature
