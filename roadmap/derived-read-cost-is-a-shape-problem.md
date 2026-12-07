@@ -1277,6 +1277,110 @@ classified records have no reader left and can go with the walk.
   though no representation this subgraph resolves carries it, a nested key field's other subfields
   likewise, and the minted node key's `id` is no key field to the voucher's rules, so it gets one.
 
+### A relation filled from several sources is a supertype with a subtype per source `open`
+
+A union of sources is no legal view (Alf, 2026-12-07):
+"Union av kilder er ikke lovlige views. Dette er manglende supertype og en modelleringslukt."
+The relation holds the key and the columns every row has; each source is a stored subtype at the
+same key, its foreign key to the supertype `ON DELETE CASCADE`, written by the source's owner
+together with its supertype rows; a reader wanting every row reads the supertype and one needing a
+source's own columns joins its subtype (`modeling-discipline.adoc` § "A relation filled from several sources is a supertype").
+The views unioning the sources go, and the merges staged from them. `graphitron_type` already has
+the shape: `graphitron_type_authored` and `_minted` staged by `macro-expansion` (2) from their rule
+files, `_federation` by `federation-vocabulary` (14), the supertype split between them by `origin`
+in `meta_stage_write_kind`. Owners write in stage order, so a supertype's rows stand before its
+first reader, and an owner reads upstream only. Alf approved the plan as
+"plankekjøring og enkel rydding" (2026-12-07).
+
+* **The directive applications are a supertype with a subtype per source** `open`. First, being
+  the deepest and grown by R1207. Today `directive-applications` (12, `MacroExpansion.applications`)
+  unions `graphitron_directive_application_authored`, `_configured` and `_minted` into its stage
+  table, prunes the graph's rows and merges, and `graphitron_directive_application_arg` the same way
+  from `_arg_authored`, `_arg_configured` and `_arg_minted`. The authored set is
+  `graphql_directive_application` (graphql-source capture) at a coordinate `graphitron_element`
+  holds, the configured set `graphitron_configured_tag` (`macro-expansion`, 2). The `_minted` view
+  is five arms, each its own source: the node key over `graphitron_minted_key` (`minted-keys`, 11);
+  the tags and `@shareable` a minted type inherits over `graphitron_inherited_directive`
+  (`macro-expansion`); `@nodeType` over `graphitron_node` (`nodes`, 8) where the graph composes it
+  (`graphitron_ast_compose_directive_entry`, capture); the voucher field's `@inaccessible` over
+  `graphitron_voucher_field` (`voucher-fields`, 1); and the voucher transport, `@external` on an
+  accepting type's voucher field and `@requires` on each guarded field, over
+  `graphitron_voucher_field`, `graphitron_voucher_guard` (`vouchers`, 9) and `graphitron_field`.
+  `_arg_minted` is five arms over the same sources: the key's `fields` and `resolvable`, an
+  inherited tag's `name`, `@nodeType`'s `typeId` and `@requires`' `fields`. The target keeps the
+  key and `origin` on the supertype with a column naming the source, unique with the key for the
+  subtypes' foreign keys as on `graphitron_type`. The authored subtype holds `source_name`,
+  `source_line` and `source_column`, which every other row leaves null under the `CHECK` saying so;
+  each minted subtype has a foreign key to its source row `ON DELETE CASCADE`, so the source's sweep
+  takes its applications. Each owner writes its subtype, the supertype rows and their arguments,
+  the supertype split by the source column in `meta_stage_write_kind`: `macro-expansion` the
+  configured and inherited ones, `nodes` `@nodeType`, `minted-keys` the key, `vouchers` the
+  transport and the `@inaccessible`, whose field's element is written at `macro-expansion`, after
+  `voucher-fields`; the authored subtype by `macro-expansion` after its elements, or by
+  `directive-applications` keeping only that one, settled at take-up. Every reader runs at
+  `directive-applications` or later (`federation-imports`, 13, then `producer-claims`, 22, onward),
+  so every owner writes upstream of them. The readers joining an application by its written
+  position switch to the authored subtype: about fifty rule files from `producer-claims` to
+  `entity-key-alternatives` (48), the editor's `DiagnosticFacts` and the MCP's `DiagnosticFacets`
+  among the Java ones; readers asking `origin` (`EmittedRegistry`, the editor's `TypeInformation`,
+  `FieldInformation`, `InlayFacts`) stay on the supertype. Deleted: the six views, their
+  `meta_relation` rows and `RelationRegistrationGateTest` registrations, and the unions and merges
+  of `MacroExpansion.applications`, the five-arm unions among them. The transport arm's key-field spelling is "A field of an authored key is stated once, and every rule asking reads it"'s, and whichever lands second carries it; the minted ordinals stay counted as
+  today until "The emitted applications number their own".
+* **The fields are a supertype with a subtype per source** `open`. Today `macro-expansion` (2,
+  `MacroExpansion.stageFields`, merged in `schema`) unions `graphitron_field_authored`, over
+  `graphql_field` (graphql-source capture) less the carriers a mint rewrites, and
+  `graphitron_field_minted`, itself two arms: the connection mint's fields over
+  `graphitron_field_minted_candidate` (`macro-expansion`) less what a conflict, an authored field or
+  an authored type withholds, and the voucher field over `graphitron_voucher_field`
+  (`voucher-fields`, 1). The target is three subtypes at the field's key on `graphitron_type`'s
+  terms, the supertype gaining the `origin` only `graphitron_element` holds today: authored, holding
+  `default_value_sdl`, null on every minted field by kind, and the file its note comes from; minted,
+  holding `rewrite`; voucher, a foreign key to `graphitron_voucher_field` `ON DELETE CASCADE`. The
+  authored and minted subtypes are staged from rule files in `macro-expansion`'s folder as
+  `graphitron_type_authored_rule` and `_minted_rule` are, each with the `@field(name:)` binding it
+  joins today. A voucher field's row needs its type, written at `macro-expansion`, so that stage
+  writes the voucher subtype from `graphitron_voucher_field`, or `voucher-fields` moves after it,
+  settled at take-up. Nothing but `stageFields` reads the two views; the supertype's readers stay,
+  except `graphitron_occurrence_ordering_rule.sql` and
+  `graphitron_occurrence_order_default_entry_defect_rule.sql` (`occurrence-orderings`, 41), which
+  read `graphitron_field.default_value_sdl` and join the authored subtype. Deleted: the two views,
+  their `meta_relation` rows and registrations, and the union in `stageFields`.
+* **The arguments are a supertype with a subtype per source** `open`. Today `macro-expansion` (2,
+  `MacroExpansion.stageArguments`, merged in `schema`) unions `graphitron_argument_authored`, over
+  `graphql_argument` (graphql-source capture) with its file's note, and `graphitron_argument_minted`,
+  a carrier's `first` and `after` over `graphitron_argument_minted_candidate` (`macro-expansion`)
+  less what a conflict or an authored argument withholds. The target is an authored and a minted
+  subtype on the fields' terms, the supertype gaining `origin`, the authored one holding the file its
+  note comes from, each staged from a rule file in `macro-expansion`'s folder. Nothing but
+  `stageArguments` reads the views, and the supertype's readers (`EmittedRegistry` among them) stay.
+  Deleted: the two views, their `meta_relation` rows and registrations, and the union in
+  `stageArguments`. With or after the fields, an argument keying into its field.
+* **The enum values are staged from a rule into an authored subtype** `open`. Today `macro-expansion`
+  (2, `MacroExpansion.stageEnumValues`, merged in `schema`) fills `graphitron_enum_value` from the
+  one view `graphitron_enum_value_authored`, over `graphql_enum_value` (graphql-source capture), its
+  file's note from `store_graph_source_input` and its `runtime_name` from the first `@field(name:)`
+  through `graphitron_ast_binding_entry`. One source, so no union, but still a source set held as a
+  view a stage merges from. On `graphitron_type_authored`'s terms it becomes an authored subtype
+  staged from a rule file in `macro-expansion`'s folder, the supertype gaining `origin`, so a second
+  source, a mint or the federation vocabulary's enums whose values have no row today, arrives as a
+  sibling subtype rather than an arm. Nothing but `stageEnumValues` reads the view; the supertype's
+  readers stay. Deleted: the view, its `meta_relation` row and registration.
+* **Whether the other union views are missing supertypes is settled, view by view** `open`. Five
+  views union relations as a read surface rather than as one relation's sources feeding a merge:
+  `diagnostic` (six `UNION`s over `rejection_validation_error`, `lint_finding`,
+  `build_warning_no_rule`, `graphql_schema_problem`, `javac_diagnostic`,
+  `graphitron_entry_defect_site` and `graphitron_module_defect`, read by the MCP's and the editor's
+  diagnostics), which looks like a supertype missing over the defect families, `graphitron_defect`
+  already being one for two of its arms; `lint_violation` (thirteen, an arm per lint rule over the
+  AST entries, as much a derivation stored nowhere as a union); `graphql_poly_member` (union
+  membership and interface implementation, whose comment argues their declaring ends differ in
+  key); `graphql_element_field` (the field and argument subtypes of `graphql_element`, projected to
+  their field parts); and `graphitron_entry_defect_hint` (two kinds of hint over
+  `graphitron_entry_defect_column`). Each ends as subtype nodes here, or as a reason stated in the
+  view's comment that it is a read window over relations rightly apart. The `intent_` views are out
+  of scope, that family dissolving.
+
 ### Validate is a query over the store, and runs against the model alone `open`
 
 `validate` opens the store, captures, reads its verdict from the store and closes it, naming
