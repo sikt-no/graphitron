@@ -222,6 +222,30 @@ Two useful consequences of the split. What an author got wrong is the anti-join 
 halves, and it is the only place a diagnostic can find it. And a corpus that does not build still has
 anchors, because they are derived from the entries rather than from a successful assembly.
 
+=== A relation filled from several sources is a supertype
+
+A relation filled from several sources is a supertype with a subtype per source, each written by
+its owner. The supertype holds the key and the columns every row has; each source's subtype is a
+stored relation at the same key holding what only that source states, its foreign key to the
+supertype `ON DELETE CASCADE`. The owner of a source writes its subtype's rows and their supertype
+rows in its own stage. A reader wanting every row reads the supertype; one needing a source's own
+columns joins its subtype.
+
+A view that unions the sources of one relation states a missing supertype. The union gives no row
+an owner, holds no key or foreign key across its arms, and whatever is filled from it needs a merge
+that works out again from the arms what each owner knew when it wrote them. With a subtype per
+source every row has an owner, the integrity between the sources lives in the tables, and nothing
+merges. It is the same split as the columns a row leaves null by its kind, which
+xref:fact-model.adoc[the fact model] makes a subtype at the same key, and as the defects, a
+supertype with a subtype per kind of place (xref:defects-as-facts.adoc[Defects as facts]).
+
+A field is the example. The generator's fields are the ones an author declared and the ones a
+macro minted, so `graphitron_field` holds the key and the type expression every field has, an
+authored subtype holds what only a declaration states, its default and its file's note, and a
+minted subtype holds what only a mint states, whether it rewrote the author's field. The stage
+reading the declarations writes the authored rows and the mint writes the minted ones, each with
+its supertype rows. `graphitron_type` already has this shape, a subtype per origin.
+
 == What a stored relation owes
 
 Anything the store keeps rows for owes three things.
@@ -302,6 +326,10 @@ What does not hold:
   reader's query first is what exposes a wrong key.
 * Roughly half the schema stands on the undeclared roster, so a claim about "every relation" is today
   a claim about the declared half.
+* *Some relations are still filled from a union of their sources' views.* `graphitron_field`,
+  `graphitron_argument`, `graphitron_enum_value` and `graphitron_directive_application` are staged
+  from views of their sources and merged, rather than written as subtypes by each source's owner,
+  and no gate refuses the shape.
 
 The declaration is a gate rather than a mechanism: nothing that runs reads `meta_relation`. That is
 still worth doing, because the gate is what stops a relation arriving unowned, but it is not
