@@ -64,6 +64,10 @@
 | `requires`
 | `0`
 
+| `VgsResultat.splitDetails`
+| `requires`
+| `0`
+
 | `VgsResultat.servicedDetails`
 | `requires`
 | `0`

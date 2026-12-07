@@ -12,6 +12,7 @@ type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope
   eierId: String! @field(name: "owner_id") @inaccessible
   grade: Int!
   details: [Detail!]! @reference(path: [{key: "vouched_result_detail_result_id_fkey"}])
+  splitDetails: [Detail!]! @splitQuery @reference(path: [{key: "vouched_result_detail_result_id_fkey"}])
   servicedDetails: [Detail!]! @service(service: {className: "no.sikt.graphitron.rewrite.test.services.VouchedResultService",
     method: "servicedDetails"})
 }
@@ -33,6 +34,7 @@ extend schema @expectEquals(relation: "graphitron_directive_application", where:
   VgsResultat.eierId,                    requires,       0
   VgsResultat.grade,                     requires,       0
   VgsResultat.details,                   requires,       0
+  VgsResultat.splitDetails,              requires,       0
   VgsResultat.servicedDetails,           requires,       0
   """)
 
@@ -58,12 +60,18 @@ extend schema @expectEquals(relation: "graphitron_voucher_vouched_for", rows: ""
   VgsResultat, eierId
   """)
 
-# The child service inherits the connection the vouched entity hands down; the roots, the root
-# service among them, run on the request's own, so they have no row.
+# Every producer below the type inherits the connection the vouched entity hands down, the split
+# query and the child service alike; the roots, the root service among them, run on the request's
+# own, so they have no row.
 extend schema @expectEquals(relation: "graphitron_occurrence_connection", rows: """
   coordinate,                  outcome
+  VgsResultat.splitDetails,    INHERIT
   VgsResultat.servicedDetails, INHERIT
   """)
+
+# The type marker routes nothing by the voucher: the entrance reads the row on the vouched key and
+# hands it down, so no producer has a vouched part of its own.
+extend schema @assertEmpty(relation: "graphitron_occurrence_connection_part")
 
 # The minted voucher field is nullable here: this subgraph receives a voucher in a representation but
 # never computes one, so a row it reads by any other route has none to give.

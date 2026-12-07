@@ -782,7 +782,9 @@ Where the implementation departs from the plan above, as landed:
   returning the type (*A side*). The model neither requires nor checks this; composition does.
 * *A spec tension left as is.* The type marker's multi-tenant passage describes a voucher beside a
   tenant, but `VOUCHER_ACCEPT_WITH_TENANT_COLUMN` still refuses `@accept` in a build with a
-  `<tenantColumn>`, so that path is unreachable until the refusal is lifted.
+  `<tenantColumn>`, so that path is unreachable until the refusal is lifted. The routing source
+  reading the representation's voucher beside `Source.KeyColumn` is not built here, since no valid
+  schema could reach it; it is owed with lifting the refusal, filed as R1239.
 * *A value admitted after the vouched set closed starts the next set* (Alf, 2026-12-07). Each
   `_entities` fetch is its own request, so the request is all the context there is. Within it, the
   dispatch closes the set it admitted for a type marker before its loads run, and a marked field's
@@ -794,6 +796,12 @@ Where the implementation departs from the plan above, as landed:
   scalar off the entity's row and, in this first version, on a field a `@service` of its own answers:
   the walk emits the voucher step only for a batched table child, and a service's call does not reach
   the voucher yet.
+* *The marked field's fetcher is run under its compiled engine, `_entities` stubbed.* Its unit tests
+  (`VoucherFieldDispatchTest`) answer `_entities` with a fetcher handing each parent the slot the
+  dispatch hands it, the row and the representation's voucher, and let the compiled fetcher run with
+  the environment graphql-java builds; a hand-built environment would restate the request context the
+  runtime installs. The dispatch's own half runs whole against a refusing source, so the slot's
+  content is read through the field rather than inspected.
 * *The voucher reaches a marked field only directly under `_entities`.* An occurrence is kept per
   field, not per path, so the store cannot say a marked field is routed when reached through
   `_entities` and not when reached from a root; it routes the field, and the runtime hands the voucher
