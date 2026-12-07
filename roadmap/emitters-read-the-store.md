@@ -893,8 +893,13 @@ the store is not, each emitter's query being its own.
   paired with the store's keys by field list, a disagreement failing the build; filled from the
   store, `EntityResolutionBuilder`, `TenantBinding.EntityRepBound` and the fold's entity arm go
   together, the builder's deletion having moved here from R1119.
-* **A root `@routine`'s call is emitted from the store, as a service call's is** `blocked`, on R876's "A routine call is stated per occurrence, as a service call is, claimed by C".
+* **A root `@routine`'s call is emitted from the store, as a service call's is** `open`.
   The routine's call is rendered from its stated parameter fills as `CallEmitter` renders a service call's, and the walk's root routine path goes with "The walk's root read arm retires, but for the fan-out".
+  The call carries each parameter's coercion as `graphitron_occurrence_binding_extraction` states it,
+  an enum's constant by name and a list copied into an array among them, which the walk's emitter
+  reads directly and so defers; that deferral and the walk's root refusals, each stored at the
+  call's fills, go with the walk's root routine path. A path through a list above an array
+  parameter's last step stays the store's `ROUTINE_ARGUMENT_PATH_UNSUPPORTED`.
 
 ## The order model (2026-12-02)
 

@@ -926,24 +926,6 @@ static method needs no holder.
 * **A stored defect offers its fix as an editor action** `open`, off the critical path. The walk's lints carry a `LintFix` the language server offers as a code action, deleting a bare redundant directive among them; a stored defect has its message and guidance and no edit. The redundant `@splitQuery` under a class-backed parent lost its action when it became `SPLIT_QUERY_REDUNDANT` (Alf, 2026-11-19: "It's ok to remove"). An edit at the defect's position needs where the directive application ends, which `graphql_ast_entry` does not capture; that input fact comes first, then an edit stated at the code's grain, which the language server and the MCP server both read.
 * **A payload's data field bound to another table than its service's records is refused in the store** `open`, off the critical path. A `@service` handing back a table's records into a payload whose data field's type carries `@table` lifts them for that field by their keys, which holds only where the two tables are one. The walk refuses the other case at the carrier; in the store `SERVICE_RETURN_MISMATCH` checks a bound type only and `SERVICE_PAYLOAD_IN_A_LIST` its own list case, and no rule compares the data field's table with the records'. A document first finds what, if anything, fires there; then one rule raises it at the data field.
 * **An empty routed answer over a non-lifted jOOQ Result names its table** `open`, off the critical path. `ConnectionQuery` builds a service's empty `RESULT` answer over the producer result's table, which is its lift. Since a service is lifted only where its field's type is (Alf, 2026-11-18), a `Result` of a table's records under a type without `@table` has a `RESULT` row and no lifted table, so a call naming no tenant would build its empty answer over nothing. No document reaches it yet (a type without `@table` is unscoped unless `$tenant` names one); the record's own table, read off its class, is what the empty answer needs.
-* **A routine call is stated per occurrence, as a service call is, claimed by C** `open`.
-  A root `@routine` is the producer call: its parameters are filled per occurrence in
-  `graphitron_occurrence_call_parameter`, widened from service calls to any producer's call; its call
-  is emitted from the store as R1228's "A root `@routine`'s call is emitted from the store, as a service call's is". A child `@routine`, split or not, is never a
-  producer but a join step of the path; split, or as a child connection, the producer is a `SELECT` whose
-  path starts at the routine.
-  How a client's value reaches each call parameter is `graphitron_occurrence_binding_extraction`, and a
-  node id's call parameter it states no way of reaching is refused by that absence, the code chosen by
-  a `CASE` over stored facts. The tuple arm of that `CASE` re-derives the key's degree with two `EXISTS`
-  probes; if more such probes gather there, the key's degree is stored once upstream at the node id's
-  own grain instead (architect, 2026-11-26).
-  Before the root read's flip deletes the walk's root routine path, the store also refuses an input
-  cycle in a filter argument the routine does not take, which only the walk refuses today
-  (`BuildContext.classifyInputField`, "circular input type reference"): `INPUT_CYCLE_EXPANDED`'s
-  filter arm reads `graphitron_occurrence_row_input`, which holds no row for such an argument at a
-  root routine read, either its `graphitron_occurrence_source_table` or the field's
-  `graphitron_occurrence_binding_table` missing there. Read which, fix that side, and pin
-  `Query.byCycledFilter` in `root-routine-read.graphqls`.
 * **A routine step's argument coordinate is stated once** `open`, off the critical path.
   `graphitron_join_path_step_parameter` splits into a column and an argument subtype (Alf,
   2026-11-25, recorded in fact-model). The argument subtype's coordinate restates the landing's
@@ -1116,7 +1098,8 @@ pass and no stratum that clears and recomputes.
     `ROUTINE_BOUND_INPUT_FILTERED`, and a parameter bound to an input object `PARAMETER_MISMATCH`,
     each an arm of `graphitron_occurrence_routine_parameter_defect_rule`, the walk standing aside
     at a root and keeping its checks below one. A path through a list and a coercing extraction
-    stay the walk's deferrals until "A routine call is stated per occurrence, as a service call is, claimed by C" decides whether the call path carries them.
+    stay the walk's deferrals at a child step; at a root the call path carries a coercing
+    extraction, as R1228's "A root `@routine`'s call is emitted from the store, as a service call's is" states.
   * **What a producer's object result holds is judged by the families it is stated in** `open`.
     The walk's single-channel rules for the type a write, a routine or a service returns are no
     rule of the model: each field under the result is an occurrence with its own lift off its parent, so two
