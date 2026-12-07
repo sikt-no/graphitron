@@ -1142,6 +1142,13 @@ pass and no stratum that clears and recomputes.
   path defects among them, since one declaration reused under several fields fails at some and not
   others; one about what was written stays at its position.
 * **Each stratum step moves into its owner's anchor phase, marked and swept** `open`.
+* **Federation-only applications are minted after the occurrences, so the voucher reach dissolves** `open`.
+  `directive-applications` (12) mints the voucher's `@requires` from `graphitron_voucher_reach`, a
+  stepped fixpoint `vouchers` (9) writes because no occurrence exists before 12, and stating which
+  types an accepting type's fields lead to a second time beside `graphitron_occurrence`; minted after
+  `occurrences` (28), the applications only federation reads would take each marked field's entity
+  ancestor off the occurrences and the reach would go (Alf, 2026-12-07). Its first step lists who reads
+  those applications before 28; the reach exists once R1207 lands.
 
 ### The classified model dissolves into the store `open`
 
@@ -1274,6 +1281,17 @@ classified records have no reader left and can go with the walk.
   spelling, shared by the `@table` defects and the field scope, routine element, write producer and
   code-reference rules, where each site could resolve its own as `graphitron_path_element_table`
   does, the resolution rule stated once.
+* **A field taken out of its parent's statement is stated once, with its reason** `open`. Three
+  rules spell the predicate apart: `graphitron_producer_candidate_rule.sql` (`fetchers`) for an
+  authored `@splitQuery` or `@tenantFanOut`, a child connection or a `graphitron_field_tenant_fan_out`
+  row, the `@lookupKey` arm of `graphitron_producer_claim_rule.sql` (`producer-claims`) for a
+  `@splitQuery` application alone, and `graphitron_occurrence_split_query_entry_defect_rule.sql` with a
+  redundancy list of its own (a child connection, a re-read of a handed record); one stored
+  field-grain relation, its reason a column, is read by all three, R1207's voucher guard being one more
+  reason and the walk's `DeliveryFacts` going with the walk (Alf, 2026-12-07). The first step checks
+  whether the disagreement misbehaves today, a `@lookupKey` child connection without `@splitQuery`
+  claiming no `LOOKUP` say, which is a regression fixed first; the tenant fan-out row is written by
+  `path-claims` (30), after `producer-claims` (22) reads, so the writer's stage is settled at take-up.
 
 ### Validate is a query over the store, and runs against the model alone `open`
 
