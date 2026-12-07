@@ -46,7 +46,7 @@ public final class OccurrenceNodeIds {
     /** The decision rule files, one per rule that decides. */
     private static final List<String> DECISIONS = Stream.of(
             "explicit_node", "explicit_container", "containing_node", "reference_table", "own_id_field",
-            "target_table", "record_parameter", "record_member", "target_id_name", "written_table")
+            "target_table", "service_record", "target_id_name", "written_table")
         .map(d -> "graphitron_occurrence_node_id_type_" + d + "_rule")
         .toList();
 

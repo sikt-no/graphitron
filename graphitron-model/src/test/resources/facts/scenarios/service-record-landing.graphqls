@@ -139,3 +139,14 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call_declared_param
   Query.describeEmailReply,         0,        TRUE
   Query.describeEndorsement,        0,        TRUE
   """)
+
+# The service takes each record argument as its table's records, stated once for every reader; the
+# plain class countFilmDrafts takes is no record.
+extend schema @expectEquals(relation: "graphitron_occurrence_service_record", rows: """
+  coordinate,                            table_name
+  Query.countFilmRecordDrafts(in:),      film
+  Query.countFilmRecordNested(in:),      film
+  Query.countFilmRecordTableDrafts(in:), film
+  Query.describeEmailReply(in:),         email
+  Query.describeEndorsement(in:),        film_endorsement
+  """)

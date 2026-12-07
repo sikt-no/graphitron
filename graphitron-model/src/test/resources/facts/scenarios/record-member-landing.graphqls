@@ -33,3 +33,9 @@ extend schema @expectEquals(relation: "graphitron_occurrence_binding_member", wh
   Query.filmRecordBundle(in.name:),  ,             SERVICE
   Query.filmRecordBundle(in.films:), film,         SERVICE
   """)
+
+# The service takes the films member as film's records, and the name member as no record.
+extend schema @expectEquals(relation: "graphitron_occurrence_service_record", where: "coordinate LIKE 'Query.filmRecordBundle%'", rows: """
+  coordinate,                        table_name
+  Query.filmRecordBundle(in.films:), film
+  """)

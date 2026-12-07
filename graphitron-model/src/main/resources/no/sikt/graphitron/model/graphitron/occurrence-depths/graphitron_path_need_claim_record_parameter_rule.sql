@@ -14,15 +14,10 @@ SELECT DISTINCT o.graph_name, o.coordinate, COALESCE(ra.named_type, rf.named_typ
   JOIN graphitron_occurrence_built_class bc
     ON bc.graph_name = o.graph_name AND bc.coordinate = o.coordinate AND bc.stated_by = 'SERVICE'
    AND bc.record_table IS NOT NULL
-   -- A member a service's bean takes, or a service's own parameter; a write's record is not this rule's.
-   AND (bc.declared_via = 'MEMBER'
-        OR bc.declared_via = 'PARAMETER'
-           AND EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter c
-                        JOIN graphitron_occurrence_call_declared_parameter cd
-                          ON cd.graph_name = c.graph_name AND cd.coordinate = c.call_coordinate AND cd.call = c.call
-                         AND cd.position = c.position
-                        WHERE c.graph_name = o.graph_name AND c.coordinate = o.coordinate
-                          AND c.call_kind = 'SERVICE' AND cd.record_table IS NOT NULL))
+   -- A record a service takes, as a member of its bean or as its own parameter; a write's record is
+   -- not this rule's.
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_service_record r
+                WHERE r.graph_name = o.graph_name AND r.coordinate = o.coordinate)
   LEFT JOIN graphitron_argument ra ON ra.graph_name = o.graph_name AND ra.coordinate = o.element_coordinate
   LEFT JOIN graphitron_field rf ON rf.graph_name = o.graph_name AND rf.coordinate = o.element_coordinate
   LEFT JOIN graphitron_join_path_claim cl ON cl.graph_name = o.graph_name AND cl.element_coordinate = o.element_coordinate AND (cl.claim_kind <> 'REFERENCE_FOR' OR cl.target_type = COALESCE(ra.named_type, rf.named_type))

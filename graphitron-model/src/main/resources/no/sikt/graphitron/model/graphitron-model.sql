@@ -10799,6 +10799,25 @@ COMMENT ON COLUMN graphitron_occurrence_binding_parameter.fill IS 'ARGUMENT, pin
 COMMENT ON COLUMN graphitron_occurrence_binding_parameter.kind IS 'PARAMETER, pinned so the foreign key holds it to a binding of that kind';
 COMMENT ON COLUMN graphitron_occurrence_binding_parameter.bound IS 'the parameter spelled from its key, the call''s occurrence, the call and the position; with the coordinate the key';
 
+CREATE TABLE graphitron_occurrence_service_record (
+  graph_name        VARCHAR   NOT NULL,
+  coordinate        VARCHAR   NOT NULL,
+  table_source_name VARCHAR   NOT NULL,
+  table_schema      VARCHAR   NOT NULL,
+  table_name        VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, table_source_name, table_schema, table_name),
+  FOREIGN KEY (graph_name, coordinate)
+    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
+  FOREIGN KEY (table_source_name, table_schema, table_name)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_service_record IS 'One argument or input field and one table whose generated record a @service takes it as, as a call parameter or as a member of a bean the service takes: one row per occurrence and table whose record a service takes it as. For example Query.describeEndorsement(in:) is taken as a record of film_endorsement by its service''s parameter, and Query.countFilmRecordDrafts(in:) as records of film, a list of them.';
+COMMENT ON COLUMN graphitron_occurrence_service_record.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_service_record.coordinate IS 'the argument or input-field occurrence the service takes: one bound to a SERVICE call''s parameter whose declaration takes a record, or bound to a member of a SERVICE call''s bean that takes one';
+COMMENT ON COLUMN graphitron_occurrence_service_record.table_source_name IS 'the catalog partition of the table whose record it is taken as; with the schema and the name, a sql_table key completing the row''s';
+COMMENT ON COLUMN graphitron_occurrence_service_record.table_schema IS 'the SQL schema of that table';
+COMMENT ON COLUMN graphitron_occurrence_service_record.table_name IS 'the table, the declared parameter''s record_table or the member binding''s';
+
 CREATE TABLE graphitron_occurrence_call_parameter_pair (
   graph_name      VARCHAR   NOT NULL,
   coordinate      VARCHAR   NOT NULL,
@@ -15164,6 +15183,7 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-producers', 'graphitron_occurrence_binding_parameter'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_defect'),
   ('occurrence-producers', 'graphitron_occurrence_value_place'),
+  ('occurrence-producers', 'graphitron_occurrence_service_record'),
   ('occurrence-producers', 'graphitron_occurrence_value_slot'),
   ('occurrence-producers', 'graphitron_occurrence_value_slot_parameter'),
   ('occurrence-producers', 'graphitron_occurrence_value_slot_member'),
@@ -15968,6 +15988,9 @@ INSERT INTO meta_grain VALUES
    'graph_name, element_coordinate, target_type', 'sdl'),
   ('occurrence-source-table',
    'one table one occurrence''s values are rows of, in one graph',
+   'graph_name, coordinate, table_source_name, table_schema, table_name', 'sdl'),
+  ('occurrence-service-record',
+   'one argument or input-field occurrence and one table whose generated record a @service takes it as, in one graph',
    'graph_name, coordinate, table_source_name, table_schema, table_name', 'sdl'),
   ('path-need',
    'one type one occurrence must reach, in one graph',
@@ -17450,6 +17473,10 @@ INSERT INTO meta_relation VALUES
    'The jOOQ record a node id''s parent input object is built into: one row per node id occurrence and record class its parent is built into.',
    'For example Query.countFilmRecordDatedDrafts(in.filmId:) lands on the FilmRecord its input object is built into.',
    'The RECORD subtype of graphitron_occurrence_node_id_slot, keyed by the record class its parent is built into, which is the slot; held to that built class.'),
+  ('graphitron_occurrence_service_record', 'occurrence-service-record', 'graphitron',
+   'One argument or input field and one table whose generated record a @service takes it as, as a call parameter or as a member of a bean the service takes: one row per occurrence and table whose record a service takes it as.',
+   'For example Query.describeEndorsement(in:) is taken as a record of film_endorsement by its service''s parameter, and Query.countFilmRecordDrafts(in:) as records of film, a list of them.',
+   'Which records a @service takes an occurrence as was spelled again in a dozen rules, the node id decisions and their defects, the source and path need claims, each a union of the call parameters taking a record and the bean members taking one. Stated once here, by occurrence-producers once the service calls'' bindings and their beans'' member bindings are, read by the later stages as one relation. A table is part of the key, an occurrence a service takes as records of two tables having two rows, which is what the node id rules ask about.'),
   ('graphitron_occurrence_value_place', 'occurrence-value-place', 'graphitron',
    'The place a value that is no node id may land on in Java, and the class arriving there: one row per occurrence and call parameter or built class member an argument or input field fills, whether or not a known class answers its type.',
    'For example Query.filmsForActor(actorId:) may land on the routine parameter pActorId of public.films_for_actor, which takes one java.lang.Integer, and no generated scalar''s component arrives there.',

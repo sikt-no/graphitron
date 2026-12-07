@@ -12,6 +12,7 @@ import java.util.List;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_LANDING_DEFERRAL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_SERVICE_RECORD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_CONNECTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_EMPTY;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
@@ -68,6 +69,12 @@ public final class OccurrenceProducers {
         // the depth loop, which reads a record's table off them for its fields.
         OccurrenceBuilds.write(dsl, graph, OccurrenceBuilds.SERVICE);
         OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.MEMBER, OccurrenceBuilds.SERVICE);
+        // The tables whose record a service takes each occurrence as, by a parameter or a bean member,
+        // once both bindings are, for the node id decisions and the claims of the later stages.
+        var sr = GRAPHITRON_OCCURRENCE_SERVICE_RECORD;
+        var serviceRecordKey = List.of(sr.GRAPH_NAME, sr.COORDINATE, sr.TABLE_SOURCE_NAME, sr.TABLE_SCHEMA,
+            sr.TABLE_NAME);
+        stage(dsl, sr, serviceRecordKey, serviceRecordKey, "graphitron_occurrence_service_record_rule", graph);
         // The generated scalar components landing at a call not rendered from the store yet, off the
         // routine calls this stage now holds, for the later stages' generated scalar defects.
         var d = GRAPHITRON_ARGMAPPING_LANDING_DEFERRAL;
