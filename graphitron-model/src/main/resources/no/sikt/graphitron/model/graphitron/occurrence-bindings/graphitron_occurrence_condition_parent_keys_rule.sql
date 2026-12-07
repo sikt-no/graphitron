@@ -12,9 +12,7 @@ SELECT DISTINCT m.graph_name,
        mp.position,
        mp.parameter_name,
        'SOURCE' AS fill,
-       CAST(NULL AS VARCHAR) AS landing_coordinate,
-       CAST(NULL AS VARCHAR) AS context_key,
-       CAST(NULL AS VARCHAR) AS session_member
+       CAST(NULL AS VARCHAR) AS landing_coordinate
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence o ON o.graph_name = m.graph_name AND o.coordinate = m.coordinate
   JOIN graphitron_occurrence_call oc

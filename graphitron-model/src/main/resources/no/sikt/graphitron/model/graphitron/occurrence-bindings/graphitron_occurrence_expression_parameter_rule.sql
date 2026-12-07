@@ -7,8 +7,6 @@ SELECT p.graph_name,
        p.position,
        p.parameter_name,
        'TABLE' AS fill,
-       CAST(NULL AS VARCHAR) AS landing_coordinate,
-       CAST(NULL AS VARCHAR) AS context_key,
-       CAST(NULL AS VARCHAR) AS session_member
+       CAST(NULL AS VARCHAR) AS landing_coordinate
   FROM graphitron_occurrence_call_declared_parameter p
  WHERE p.graph_name = ?1 AND p.call_kind = 'EXPRESSION'

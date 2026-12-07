@@ -45,7 +45,13 @@ extend schema @expectEquals(relation: "graphitron_occurrence_row_input",
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "coordinate LIKE '%.shelf.customers' AND fill = 'SESSION_MEMBER'", rows: """
-  coordinate,               call,                     position, fill,           session_member
-  Payment.shelf.customers,  condition:public.customer, 1,       SESSION_MEMBER, principal
-  Rental.shelf.customers,   condition:public.customer, 1,       SESSION_MEMBER, principal
+  coordinate,               call,                     position, fill
+  Payment.shelf.customers,  condition:public.customer, 1,       SESSION_MEMBER
+  Rental.shelf.customers,   condition:public.customer, 1,       SESSION_MEMBER
+  """)
+
+# The member both SESSION_MEMBER fills read, stated once at the pair the condition's mapping writes.
+extend schema @expectEquals(relation: "graphitron_argmapping_pair_session_member", rows: """
+  coordinate,             directive_name, target_name, member_name
+  CustomerShelf.customers, condition,     principal,   principal
   """)

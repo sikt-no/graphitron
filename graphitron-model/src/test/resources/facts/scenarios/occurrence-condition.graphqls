@@ -125,22 +125,22 @@ extend schema @assertContains(relation: "graphitron_occurrence_call_parameter", 
 # What fills each condition parameter that is not the table.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "call_kind = 'CONDITION' AND fill <> 'TABLE'", rows: """
-  coordinate,                                            call,                      position, fill,        context_key
-  Query.customersSeen,                                   condition:public.customer, 1,        CONTEXT_KEY, userId
-  Query.filmsByBean,                                     condition:public.film,     1,        ARGUMENT,
-  Query.filmsByField,                                    condition:public.film,     1,        ARGUMENT,
-  Query.filmsByPath,                                     condition:public.film,     1,        ARGUMENT,
-  Query.filmsByPrefix(titlePrefix:),                     condition:public.film,     1,        ARGUMENT,
-  Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film,     1,        ARGUMENT,
-  Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film,     2,        ARGUMENT,
-  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film,     1,        ARGUMENT,
-  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film,     2,        ARGUMENT,
-  Query.filmsByType,                                     condition:public.film,     1,        ARGUMENT,
-  Query.filmsByTypePaged,                                condition:public.film,     1,        ARGUMENT,
-  Query.occupantsByMixedNamePrefix(firstName:),          condition:public.customer, 1,        ARGUMENT,
-  Query.occupantsByMixedNamePrefix(firstName:),          condition:public.staff,    1,        ARGUMENT,
-  Query.occupantsByTypedNamePrefix(firstName:),          condition:public.customer, 1,        ARGUMENT,
-  Query.occupantsByTypedNamePrefix(firstName:),          condition:public.staff,    1,        ARGUMENT,
+  coordinate,                                            call,                      position, fill
+  Query.customersSeen,                                   condition:public.customer, 1,        CONTEXT_KEY
+  Query.filmsByBean,                                     condition:public.film,     1,        ARGUMENT
+  Query.filmsByField,                                    condition:public.film,     1,        ARGUMENT
+  Query.filmsByPath,                                     condition:public.film,     1,        ARGUMENT
+  Query.filmsByPrefix(titlePrefix:),                     condition:public.film,     1,        ARGUMENT
+  Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film,     1,        ARGUMENT
+  Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film,     2,        ARGUMENT
+  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film,     1,        ARGUMENT
+  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film,     2,        ARGUMENT
+  Query.filmsByType,                                     condition:public.film,     1,        ARGUMENT
+  Query.filmsByTypePaged,                                condition:public.film,     1,        ARGUMENT
+  Query.occupantsByMixedNamePrefix(firstName:),          condition:public.customer, 1,        ARGUMENT
+  Query.occupantsByMixedNamePrefix(firstName:),          condition:public.staff,    1,        ARGUMENT
+  Query.occupantsByTypedNamePrefix(firstName:),          condition:public.customer, 1,        ARGUMENT
+  Query.occupantsByTypedNamePrefix(firstName:),          condition:public.staff,    1,        ARGUMENT
   """)
 
 # Which argument each ARGUMENT fill takes is its binding's.

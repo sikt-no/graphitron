@@ -14,12 +14,15 @@ import java.util.Optional;
 import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_WRITTEN_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
@@ -36,7 +39,8 @@ import static org.jooq.impl.DSL.when;
  * from the argument down to the input field taken, what kind of type the value there is, and
  * whether it is a node id or a generated scalar's component, read off
  * {@code graphitron_occurrence_binding_extraction}, which states once how a value reaches its
- * parameter.
+ * parameter. A context key's fill reads the key written for its parameter, and a session member's
+ * the member its pair names, each by the call's application and the parameter's name.
  *
  * <p>A call some position of which nothing fills is still read, marked incomplete, so a caller can
  * say which call it cannot emit rather than emit one with a parameter missing.
@@ -137,15 +141,18 @@ public final class FillQuery {
      * The context keys the graph's service and condition calls read, one per declared element, key,
      * parameter type and method, ordered by key, then type, then element, then method. A condition's
      * call is made once per table its occurrence binds, and each reads the same key; the distinct
-     * read folds them.
+     * read folds them. The key is the one written for the parameter, by the call's application and
+     * the parameter's name.
      */
     public static List<ContextKey> contextKeys(StoreHandle store) {
         var s = GRAPHITRON_OCCURRENCE_CALL_METHOD;
         var o = GRAPHITRON_OCCURRENCE;
         var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
         var p = CODE_METHOD_PARAMETER;
+        var oc = GRAPHITRON_OCCURRENCE_CALL;
+        var w = GRAPHITRON_CALL_WRITTEN_PARAMETER;
         return store.dsl()
-            .selectDistinct(c.CONTEXT_KEY, p.PARAMETER_TYPE, o.ELEMENT_COORDINATE, s.METHOD_CLASS_NAME,
+            .selectDistinct(w.CONTEXT_KEY, p.PARAMETER_TYPE, o.ELEMENT_COORDINATE, s.METHOD_CLASS_NAME,
                 s.METHOD_NAME)
             .from(s)
             .join(o).on(o.GRAPH_NAME.eq(s.GRAPH_NAME), o.COORDINATE.eq(s.COORDINATE))
@@ -153,9 +160,13 @@ public final class FillQuery {
             .join(p).on(p.SOURCE_NAME.eq(s.METHOD_SOURCE_NAME), p.CLASS_NAME.eq(s.METHOD_CLASS_NAME),
                 p.METHOD_NAME.eq(s.METHOD_NAME), p.DESCRIPTOR.eq(s.METHOD_DESCRIPTOR),
                 p.POSITION.eq(c.POSITION))
+            .join(oc).on(oc.GRAPH_NAME.eq(c.GRAPH_NAME), oc.COORDINATE.eq(c.COORDINATE), oc.CALL.eq(c.CALL))
+            .join(w).on(w.GRAPH_NAME.eq(oc.GRAPH_NAME), w.COORDINATE.eq(oc.APPLICATION_COORDINATE),
+                w.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), w.ORDINAL.eq(oc.APPLICATION_ORDINAL),
+                w.OWNER.eq(oc.APPLICATION_OWNER), w.PARAMETER_NAME.eq(c.PARAMETER_NAME))
             .where(s.GRAPH_NAME.eq(store.graphName()), s.CALL_KIND.in("SERVICE", "CONDITION"),
                 c.FILL.eq("CONTEXT_KEY"))
-            .orderBy(c.CONTEXT_KEY, p.PARAMETER_TYPE, o.ELEMENT_COORDINATE, s.METHOD_CLASS_NAME,
+            .orderBy(w.CONTEXT_KEY, p.PARAMETER_TYPE, o.ELEMENT_COORDINATE, s.METHOD_CLASS_NAME,
                 s.METHOD_NAME)
             .fetch(rec -> new ContextKey(rec.value1(), SessionIdentityRows.typeOf(rec.value2()), rec.value3(),
                 rec.value4(), rec.value5()));
@@ -173,17 +184,31 @@ public final class FillQuery {
         var lt = GRAPHITRON_TYPE;
         var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
         var e = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
+        var oc = GRAPHITRON_OCCURRENCE_CALL;
+        var w = GRAPHITRON_CALL_WRITTEN_PARAMETER;
+        var sm = GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER;
         var graph = store.graphName();
         var paths = landingPaths(store);
         var decodes = GeneratedScalarQuery.decodes(store);
         var fills = multiset(
             select(c.POSITION, c.PARAMETER_NAME, p.PARAMETER_TYPE, p.ERASED_CLASS, c.FILL,
-                c.CONTEXT_KEY, c.SESSION_MEMBER, b.COORDINATE, lt.KIND,
+                w.CONTEXT_KEY, sm.MEMBER_NAME, b.COORDINATE, lt.KIND,
                 field(e.EXTRACTION.eq("NODE_ID_RECORD")), when(e.EXTRACTION.eq("SCALAR_COMPONENT"), e.COMPONENT))
                 .from(c)
                 .join(p).on(p.SOURCE_NAME.eq(s.METHOD_SOURCE_NAME), p.CLASS_NAME.eq(s.METHOD_CLASS_NAME),
                     p.METHOD_NAME.eq(s.METHOD_NAME), p.DESCRIPTOR.eq(s.METHOD_DESCRIPTOR),
                     p.POSITION.eq(c.POSITION))
+                // What the call's application writes for the parameter: the key a context key's fill
+                // reads, and the member a session member's pair names.
+                .join(oc).on(oc.GRAPH_NAME.eq(c.GRAPH_NAME), oc.COORDINATE.eq(c.COORDINATE), oc.CALL.eq(c.CALL))
+                .leftJoin(w).on(w.GRAPH_NAME.eq(oc.GRAPH_NAME), w.COORDINATE.eq(oc.APPLICATION_COORDINATE),
+                    w.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), w.ORDINAL.eq(oc.APPLICATION_ORDINAL),
+                    w.OWNER.eq(oc.APPLICATION_OWNER), w.PARAMETER_NAME.eq(c.PARAMETER_NAME),
+                    c.FILL.eq("CONTEXT_KEY"))
+                .leftJoin(sm).on(sm.GRAPH_NAME.eq(oc.GRAPH_NAME), sm.COORDINATE.eq(oc.APPLICATION_COORDINATE),
+                    sm.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), sm.ORDINAL.eq(oc.APPLICATION_ORDINAL),
+                    sm.OWNER.eq(oc.APPLICATION_OWNER), sm.TARGET_KIND.eq("NAME"),
+                    sm.TARGET_NAME.eq(c.PARAMETER_NAME), c.FILL.eq("SESSION_MEMBER"))
                 // How the value reaches the parameter, as the store states it for the binding.
                 .leftJoin(b).on(b.GRAPH_NAME.eq(c.GRAPH_NAME), b.CALL_COORDINATE.eq(c.COORDINATE),
                     b.CALL.eq(c.CALL), b.POSITION.eq(c.POSITION))

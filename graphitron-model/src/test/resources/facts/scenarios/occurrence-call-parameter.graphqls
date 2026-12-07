@@ -144,44 +144,57 @@ type Query {
 }
 
 extend schema @assertContains(relation: "graphitron_occurrence_call_parameter", rows: """
-  coordinate,                   position, parameter_name, fill,           context_key, session_member
-  Query.callFilms,              0,        dsl,            DSL_CONTEXT,    ,
-  Query.callFilms,              1,        ids,            ARGUMENT,       ,
-  Query.callFilmsRenamed,       0,        dsl,            DSL_CONTEXT,    ,
-  Query.callFilmsRenamed,       1,        filmIds,        ARGUMENT,       ,
-  Query.callFilmsByPath,        1,        filmIds,        ARGUMENT,       ,
-  Query.callFilmsByListPath,    1,        filmIds,        ARGUMENT,       ,
-  Query.callGreeting,           0,        userId,         CONTEXT_KEY,    userId,
-  Query.callPrincipal,          0,        dsl,            DSL_CONTEXT,    ,
-  Query.callPrincipal,          1,        summary,        SESSION,        ,
-  Query.callCountOn,            0,        configuration,  DSL_CONTEXT,    ,
-  Query.callFilmsOnTwoContexts, 0,        dsl,            DSL_CONTEXT,    ,
-  Query.callFilmsOnTwoContexts, 1,        other,          DSL_CONTEXT,    ,
-  Query.callFilmsOnTwoContexts, 2,        ids,            ARGUMENT,       ,
-  Query.callFilmsByType,        1,        filmIds,        ARGUMENT,       ,
-  Query.countDrafts,            0,        drafts,         ARGUMENT,       ,
-  Query.holderOne,              0,        filmId,         ARGUMENT,       ,
-  Query.holderOne,              1,        dsl,            DSL_CONTEXT,    ,
-  Film.titleUppercase,          0,        filmIds,        SOURCE,         ,
-  Film.titleUppercase,          1,        dsl,            DSL_CONTEXT,    ,
-  Film.titleLowercase,          0,        filmIds,        SOURCE,         ,
-  Film.titleTitlecase,          0,        films,          SOURCE,         ,
-  Film.sessionLabel,            0,        films,          SOURCE,         ,
-  Film.sessionLabel,            1,        dsl,            DSL_CONTEXT,    ,
-  Film.sessionLabel,            2,        label,          SESSION_MEMBER, ,            label
-  Film.contextLabel,            0,        films,          SOURCE,         ,
-  Film.contextLabel,            1,        dsl,            DSL_CONTEXT,    ,
-  Film.contextLabel,            2,        label,          CONTEXT_KEY,    label,
-  Film.titlesSince,             0,        films,          SOURCE,         ,
-  Film.titlesSince,             1,        since,          ARGUMENT,       ,
-  Film.titlesLabelledSince,     1,        since,          ARGUMENT,       ,
-  Film.titlesLabelledSince,     2,        label,          ARGUMENT,       ,
-  Query.censusPayload.census,   0,        keys,           SOURCE,         ,
-  Query.censusPayload.census,   1,        dsl,            DSL_CONTEXT,    ,
-  Query.summaries.keyCensus,    0,        keys,           SOURCE,         ,
-  Query.summaries.keyCensus,    1,        dsl,            DSL_CONTEXT,    ,
-  NamedCity.names.uppercase,    0,        cities,         SOURCE,         ,
-  NamedCity.names.uppercase,    1,        dsl,            DSL_CONTEXT,    ,
+  coordinate,                   position, parameter_name, fill
+  Query.callFilms,              0,        dsl,            DSL_CONTEXT
+  Query.callFilms,              1,        ids,            ARGUMENT
+  Query.callFilmsRenamed,       0,        dsl,            DSL_CONTEXT
+  Query.callFilmsRenamed,       1,        filmIds,        ARGUMENT
+  Query.callFilmsByPath,        1,        filmIds,        ARGUMENT
+  Query.callFilmsByListPath,    1,        filmIds,        ARGUMENT
+  Query.callGreeting,           0,        userId,         CONTEXT_KEY
+  Query.callPrincipal,          0,        dsl,            DSL_CONTEXT
+  Query.callPrincipal,          1,        summary,        SESSION
+  Query.callCountOn,            0,        configuration,  DSL_CONTEXT
+  Query.callFilmsOnTwoContexts, 0,        dsl,            DSL_CONTEXT
+  Query.callFilmsOnTwoContexts, 1,        other,          DSL_CONTEXT
+  Query.callFilmsOnTwoContexts, 2,        ids,            ARGUMENT
+  Query.callFilmsByType,        1,        filmIds,        ARGUMENT
+  Query.countDrafts,            0,        drafts,         ARGUMENT
+  Query.holderOne,              0,        filmId,         ARGUMENT
+  Query.holderOne,              1,        dsl,            DSL_CONTEXT
+  Film.titleUppercase,          0,        filmIds,        SOURCE
+  Film.titleUppercase,          1,        dsl,            DSL_CONTEXT
+  Film.titleLowercase,          0,        filmIds,        SOURCE
+  Film.titleTitlecase,          0,        films,          SOURCE
+  Film.sessionLabel,            0,        films,          SOURCE
+  Film.sessionLabel,            1,        dsl,            DSL_CONTEXT
+  Film.sessionLabel,            2,        label,          SESSION_MEMBER
+  Film.contextLabel,            0,        films,          SOURCE
+  Film.contextLabel,            1,        dsl,            DSL_CONTEXT
+  Film.contextLabel,            2,        label,          CONTEXT_KEY
+  Film.titlesSince,             0,        films,          SOURCE
+  Film.titlesSince,             1,        since,          ARGUMENT
+  Film.titlesLabelledSince,     1,        since,          ARGUMENT
+  Film.titlesLabelledSince,     2,        label,          ARGUMENT
+  Query.censusPayload.census,   0,        keys,           SOURCE
+  Query.censusPayload.census,   1,        dsl,            DSL_CONTEXT
+  Query.summaries.keyCensus,    0,        keys,           SOURCE
+  Query.summaries.keyCensus,    1,        dsl,            DSL_CONTEXT
+  NamedCity.names.uppercase,    0,        cities,         SOURCE
+  NamedCity.names.uppercase,    1,        dsl,            DSL_CONTEXT
+  """)
+
+# The key each CONTEXT_KEY fill reads is the one written for its parameter, and the member the
+# SESSION_MEMBER fill reads the one its pair names.
+extend schema @assertContains(relation: "graphitron_call_written_parameter", rows: """
+  coordinate,         parameter_name, context_key
+  Query.callGreeting, userId,         userId
+  Film.contextLabel,  label,          label
+  """)
+
+extend schema @assertContains(relation: "graphitron_argmapping_pair_session_member", rows: """
+  coordinate,        target_name, member_name
+  Film.sessionLabel, label,       label
   """)
 
 # Which argument each ARGUMENT fill takes is its binding's.

@@ -6,11 +6,10 @@
 -- What an author writes for a parameter fills it where it is the one thing written for it: a
 -- parameter written twice is PARAMETER_FILLED_TWICE, stored before the fills, and filled by neither.
 -- What is written for a parameter, by name, is graphitron_call_written_parameter's, w.
--- $session, or one member of it, named by a pair: the pair's stored member, sm, where it names one.
+-- $session, or one member of it, named by a pair: a member where the pair's stored member, sm, is.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name,
        CASE WHEN sm.member_name IS NULL THEN 'SESSION' ELSE 'SESSION_MEMBER' END AS fill,
-       CAST(NULL AS VARCHAR) AS landing_coordinate, CAST(NULL AS VARCHAR) AS context_key,
-       sm.member_name AS session_member
+       CAST(NULL AS VARCHAR) AS landing_coordinate
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -32,7 +31,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
 UNION
 -- An argument path a pair names, where it lands under this occurrence of the call.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
-       l.landing_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       l.landing_coordinate
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -50,7 +49,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
 UNION
 -- A context key, from a $context pair or a contextArguments element.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'CONTEXT_KEY',
-       CAST(NULL AS VARCHAR), k.context_key, CAST(NULL AS VARCHAR)
+       CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -74,8 +73,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
        CASE WHEN cp.role IN ('DSL_CONTEXT', 'CONFIGURATION') THEN 'DSL_CONTEXT'
             WHEN a.argument_coordinate IS NOT NULL THEN 'ARGUMENT'
             ELSE 'SOURCE' END,
-       CASE WHEN cp.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION') THEN a.argument_coordinate END,
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CASE WHEN cp.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION') THEN a.argument_coordinate END
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -111,7 +109,7 @@ UNION
 -- Last, by type: a parameter and an argument that are each other's only candidate at the method the
 -- call pinned.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
-       c.argument_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       c.argument_coordinate
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call

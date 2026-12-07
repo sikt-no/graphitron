@@ -5,8 +5,7 @@
 -- open parameter p, that parameter's declaration as the call states it, mp, the open element e and the
 -- field t inside it.
 SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, mp.parameter_name, 'ARGUMENT' AS fill,
-       t.coordinate AS landing_coordinate, CAST(NULL AS VARCHAR) AS context_key,
-       CAST(NULL AS VARCHAR) AS session_member
+       t.coordinate AS landing_coordinate
   FROM graphitron_occurrence_condition_open_parameter p
   JOIN graphitron_occurrence_call_declared_parameter mp
     ON mp.graph_name = p.graph_name AND mp.coordinate = p.coordinate AND mp.call = p.call

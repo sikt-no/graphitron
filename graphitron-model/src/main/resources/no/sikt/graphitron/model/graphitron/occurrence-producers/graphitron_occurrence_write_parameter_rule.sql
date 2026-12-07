@@ -9,9 +9,7 @@ SELECT w.graph_name,
        a.ordinal AS position,
        a.argument_name AS parameter_name,
        'ARGUMENT' AS fill,
-       o.coordinate AS landing_coordinate,
-       CAST(NULL AS VARCHAR) AS context_key,
-       CAST(NULL AS VARCHAR) AS session_member
+       o.coordinate AS landing_coordinate
   FROM graphitron_occurrence_producer_write w
   JOIN graphitron_occurrence_call_argument ca
     ON ca.graph_name = w.graph_name AND ca.coordinate = w.coordinate AND ca.call_kind = 'WRITE'

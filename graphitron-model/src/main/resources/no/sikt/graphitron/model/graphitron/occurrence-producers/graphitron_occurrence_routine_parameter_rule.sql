@@ -13,9 +13,7 @@ SELECT oc.graph_name,
        d.position,
        d.parameter_name,
        'ARGUMENT' AS fill,
-       COALESCE(l.landing_coordinate, a.argument_coordinate) AS landing_coordinate,
-       CAST(NULL AS VARCHAR) AS context_key,
-       CAST(NULL AS VARCHAR) AS session_member
+       COALESCE(l.landing_coordinate, a.argument_coordinate) AS landing_coordinate
   FROM graphitron_occurrence_call oc
   JOIN graphitron_occurrence_call_declared_parameter d
     ON d.graph_name = oc.graph_name AND d.coordinate = oc.coordinate AND d.call = oc.call

@@ -15,7 +15,13 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "call_kind = 'CONDITION'", rows: """
-  coordinate,                     call,                      position, fill,        context_key
-  Query.customersSeenAs(userId:), condition:public.customer, 0,        TABLE,
-  Query.customersSeenAs(userId:), condition:public.customer, 1,        CONTEXT_KEY, userId
+  coordinate,                     call,                      position, fill
+  Query.customersSeenAs(userId:), condition:public.customer, 0,        TABLE
+  Query.customersSeenAs(userId:), condition:public.customer, 1,        CONTEXT_KEY
+  """)
+
+# The key the CONTEXT_KEY fill reads, written for the parameter under the condition's reference.
+extend schema @expectEquals(relation: "graphitron_call_written_parameter", rows: """
+  coordinate,                     directive_name, parameter_name, bound_to, context_key
+  Query.customersSeenAs(userId:), condition,      userId,         ,         userId
   """)

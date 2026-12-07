@@ -13,6 +13,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_WRITTEN_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_DIRECTIVE_APPLICATION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_FACET;
@@ -20,6 +22,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
@@ -480,6 +483,9 @@ public final class ConditionQuery {
             .convertFrom(r -> r.map(Records.mapping(NodeIdShape::new)));
         var bp = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER.as("bp");
         var be = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION.as("be");
+        var ocl = GRAPHITRON_OCCURRENCE_CALL.as("ocl");
+        var cw = GRAPHITRON_CALL_WRITTEN_PARAMETER.as("cw");
+        var csm = GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER.as("csm");
         var fills = multiset(
             select(mp.POSITION, mp.PARAMETER_TYPE,
                     // An argument's as the binding's extraction states it; a context key's or a session
@@ -489,7 +495,7 @@ public final class ConditionQuery {
                         .otherwise(inline("DIRECT")),
                     coalesce(cp.FILL, inline("UNFILLED")),
                     bp.COORDINATE, lty.KIND,
-                    field(coalesce(be.EXTRACTION, inline("")).eq("NODE_ID_RECORD")), cp.CONTEXT_KEY, cp.SESSION_MEMBER,
+                    field(coalesce(be.EXTRACTION, inline("")).eq("NODE_ID_RECORD")), cw.CONTEXT_KEY, csm.MEMBER_NAME,
                     coalesce(mp.ELEMENT_CLASS, mp.ERASED_CLASS),
                     field(exists(selectOne().from(GRAPHITRON_OCCURRENCE_LIST_ELEMENT)
                         .where(GRAPHITRON_OCCURRENCE_LIST_ELEMENT.GRAPH_NAME.eq(cp.GRAPH_NAME),
@@ -498,6 +504,18 @@ public final class ConditionQuery {
                 .from(mp)
                 .leftJoin(cp).on(cp.GRAPH_NAME.eq(cc.GRAPH_NAME), cp.COORDINATE.eq(cc.COORDINATE), cp.CALL.eq(cc.CALL),
                     cp.POSITION.eq(mp.POSITION))
+                // What the call's application writes for the parameter: the key a context key's fill
+                // reads, and the member a session member's pair names.
+                .leftJoin(ocl).on(ocl.GRAPH_NAME.eq(cp.GRAPH_NAME), ocl.COORDINATE.eq(cp.COORDINATE),
+                    ocl.CALL.eq(cp.CALL))
+                .leftJoin(cw).on(cw.GRAPH_NAME.eq(ocl.GRAPH_NAME), cw.COORDINATE.eq(ocl.APPLICATION_COORDINATE),
+                    cw.DIRECTIVE_NAME.eq(ocl.APPLICATION_DIRECTIVE), cw.ORDINAL.eq(ocl.APPLICATION_ORDINAL),
+                    cw.OWNER.eq(ocl.APPLICATION_OWNER), cw.PARAMETER_NAME.eq(cp.PARAMETER_NAME),
+                    cp.FILL.eq("CONTEXT_KEY"))
+                .leftJoin(csm).on(csm.GRAPH_NAME.eq(ocl.GRAPH_NAME), csm.COORDINATE.eq(ocl.APPLICATION_COORDINATE),
+                    csm.DIRECTIVE_NAME.eq(ocl.APPLICATION_DIRECTIVE), csm.ORDINAL.eq(ocl.APPLICATION_ORDINAL),
+                    csm.OWNER.eq(ocl.APPLICATION_OWNER), csm.TARGET_KIND.eq("NAME"),
+                    csm.TARGET_NAME.eq(cp.PARAMETER_NAME), cp.FILL.eq("SESSION_MEMBER"))
                 // How an argument's value reaches the parameter, as the store states it for the binding.
                 .leftJoin(bp).on(bp.GRAPH_NAME.eq(cp.GRAPH_NAME), bp.CALL_COORDINATE.eq(cp.COORDINATE),
                     bp.CALL.eq(cp.CALL), bp.POSITION.eq(cp.POSITION))

@@ -26,10 +26,11 @@ extend schema @expectEquals(relation: "graphitron_call_context_key", rows: """
   Query.greetingByViewer,    service,        0,       service,   userId,         viewerId,    PAIR,              0
   """)
 
-# The call reads the parameter from the key the pair names, not from one spelt as the parameter.
+# The call reads the parameter from a context key, the one the pair names, not one spelt as the
+# parameter: the key written for userId below, viewerId.
 extend schema @assertContains(relation: "graphitron_occurrence_call_parameter", rows: """
-  coordinate,             position, fill,        context_key
-  Query.greetingByViewer, 0,        CONTEXT_KEY, viewerId
+  coordinate,             position, fill
+  Query.greetingByViewer, 0,        CONTEXT_KEY
   """)
 
 # What is written for each parameter by name, which every call kind's parameter rules read: a key
