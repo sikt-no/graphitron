@@ -1681,10 +1681,6 @@ today is in `roadmap/audits/2026-10-19-where-a-dev-round-spends-its-time-on-sis.
     * **The service source and parent-keys rules judge "not keys" alike** `open`. One tests Set or
       List by name and the other `code_delivery_container.multiplies`, over the same SOURCE fill,
       method parameter and record-table chain; one stored judgement, after checking which is right.
-    * **A routine's pair blocks a parameter's own name only under its own application** `open`. The
-      routine parameter rule's check that no pair names a parameter ignores which `@routine` the pair
-      is written in, so a pair under another `@routine` on the field stops the fallback; a fact
-      document shows which is meant before it changes.
     * **A value slot reads its class off its place** `open`. `graphitron_occurrence_value_slot`
       keeps its own element class and takes-many columns beside `graphitron_occurrence_value_place`,
       which now states them; the copies go and the slot's readers join the place.

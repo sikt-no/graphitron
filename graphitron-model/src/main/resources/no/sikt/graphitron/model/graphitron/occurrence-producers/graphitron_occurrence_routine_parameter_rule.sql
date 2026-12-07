@@ -2,7 +2,9 @@
 -- What a root @routine's parameters take: the argument its argMapping entry lands on, else the
 -- argument the call sees named exactly as the parameter, an unmentioned parameter binding as if
 -- mapped to its own name. A parameter an entry names but lands nowhere is the entry's defect, so it
--- falls back to no name. A root has no row for $source, so an argument is all a parameter can take.
+-- falls back to no name; only the call's own application can name it, a pair under another
+-- @routine on the field binding that routine's parameter and not this one's. A root has no row for
+-- $source, so an argument is all a parameter can take.
 -- How the argument is coerced, and into what, is the declared parameter's.
 SELECT oc.graph_name,
        oc.coordinate,
@@ -37,7 +39,8 @@ SELECT oc.graph_name,
                   AND ao.name = d.parameter_name)
    AND NOT EXISTS (SELECT 1 FROM graphitron_argmapping_pair pp
                     WHERE pp.graph_name = oc.graph_name AND pp.coordinate = oc.application_coordinate
-                      AND pp.directive_name = oc.application_directive AND pp.owner = oc.application_owner
+                      AND pp.directive_name = oc.application_directive
+                      AND pp.ordinal = oc.application_ordinal AND pp.owner = oc.application_owner
                       AND pp.target_kind = 'NAME' AND pp.target_name = d.parameter_name)
  WHERE oc.graph_name = ?1 AND oc.call_kind = 'ROUTINE'
    AND COALESCE(l.landing_coordinate, a.argument_coordinate) IS NOT NULL

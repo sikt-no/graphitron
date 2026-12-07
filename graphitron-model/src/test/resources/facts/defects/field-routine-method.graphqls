@@ -10,6 +10,12 @@ type Query {
   filmsBound(actorId: Int!, pMinLength: Int!): [String]
     @routine(name: "films_for_actor", argMapping: "pActorId: actorId")
   chained: [String] @routine(name: "films_for_actor") @routine(name: "rent_film")
+  # A pair binds a parameter of the routine whose argMapping it is written in. The chain's second
+  # routine names pActorId in its own argMapping, which names nothing of the first's: the first's
+  # pActorId, unmapped in its own, reads the argument of its name as its pMinLength does.
+  chainedOwnPairs(pActorId: Int!, pMinLength: Int!): [String]
+    @routine(name: "films_for_actor")
+    @routine(name: "films_for_actor", argMapping: "pActorId: $source.film_id")
   missing: [String] @routine(name: "no_such_routine")
   notCallable: [String] @routine(name: "film")
   ambiguous: [String] @routine(name: "ms_ping")
@@ -85,8 +91,9 @@ extend schema @assertAbsent(relation: "graphitron_spelled_table", rows: """
 # same code at its own @routine; and
 # the two names that resolve to nothing are each a name claimed that does not exist, at the @routine
 # that claims it; the name two schemas declare says nothing of which it calls; and a root field calls
-# one routine, so the chain's two are one too many. That each list here states no order is
-# ordering-refusals' to pin, and that each returns no object type root-routine-read's.
+# one routine, so the chain's two are one too many, at Query.chained as at Query.chainedOwnPairs,
+# whose call is filled. That each list here states no order is ordering-refusals' to pin, and that
+# each returns no object type root-routine-read's.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site",
     where: "code NOT IN ('LIST_ORDER_UNDETERMINED', 'ROUTINE_RETURN_NOT_OBJECT')", rows: """
   code,                   coordinate
@@ -94,7 +101,17 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   PARAMETER_UNFILLED,     Query.chained
   PARAMETER_UNFILLED,     Query.chained
   MULTIPLE_ROUTINE_NODES, Query.chained
+  MULTIPLE_ROUTINE_NODES, Query.chainedOwnPairs
   ELEMENT_UNRESOLVED,     Query.missing
   ELEMENT_UNRESOLVED,     Query.notCallable
   ROUTINE_AMBIGUOUS,      Query.ambiguous
+  """)
+
+# The root call is the field's first routine, and each of its parameters reads the argument of its
+# own name: the second routine's pairs bind the second's.
+extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
+    where: "coordinate = 'Query.chainedOwnPairs'", rows: """
+  parameter_name, fill,     landing_coordinate
+  pActorId,       ARGUMENT, Query.chainedOwnPairs(pActorId:)
+  pMinLength,     ARGUMENT, Query.chainedOwnPairs(pMinLength:)
   """)
