@@ -24,11 +24,10 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
    AND pc.takes_table
 UNION ALL
--- $session, or one member of it, named by a pair.
+-- $session, or one member of it, named by a pair: the pair's stored member, sm, where it names one.
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name,
-       CASE WHEN w.bound_to = '$session' THEN 'SESSION' ELSE 'SESSION_MEMBER' END,
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CASE WHEN w.bound_to <> '$session' THEN SUBSTRING(w.bound_to, 10) END
+       CASE WHEN sm.member_name IS NULL THEN 'SESSION' ELSE 'SESSION_MEMBER' END,
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), sm.member_name
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -41,8 +40,12 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
     ON w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
    AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal
    AND w.owner = oc.application_owner AND w.parameter_name = p.parameter_name
+  LEFT JOIN graphitron_argmapping_pair_session_member sm
+    ON sm.graph_name = w.graph_name AND sm.coordinate = w.coordinate AND sm.directive_name = w.directive_name
+   AND sm.ordinal = w.ordinal AND sm.owner = w.owner AND sm.target_kind = 'NAME'
+   AND sm.target_name = w.parameter_name
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
-   AND (w.bound_to = '$session' OR w.bound_to LIKE '$session.%')
+   AND (w.bound_to = '$session' OR sm.member_name IS NOT NULL)
    AND NOT pc.takes_table
 )
 UNION ALL

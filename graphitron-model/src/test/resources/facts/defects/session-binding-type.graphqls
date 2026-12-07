@@ -30,3 +30,13 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
   SESSION_BINDING_TYPE_MISMATCH, Query.sokerPrimitive
   SESSION_MEMBER_UNKNOWN,        Query.brukerUnknown
   """)
+
+# Each pair written $session.<member> states the member it names once, the unknown one included,
+# which the defect above judges against the handle; the fills of the calls read the same row.
+extend schema @expectEquals(relation: "graphitron_argmapping_pair_session_member", rows: """
+  coordinate,            target_name, member_name
+  Query.brukerBoxed,     brukerId,    brukerId
+  Query.brukerPrimitive, brukerId,    brukerId
+  Query.brukerUnknown,   brukerId,    nope
+  Query.sokerPrimitive,  sokerId,     sokerId
+  """)

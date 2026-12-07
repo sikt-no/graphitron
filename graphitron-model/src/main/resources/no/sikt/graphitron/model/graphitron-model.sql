@@ -4237,6 +4237,31 @@ COMMENT ON COLUMN graphitron_argmapping_pair.source_line IS 'source line of the 
 COMMENT ON COLUMN graphitron_argmapping_pair.source_column IS 'source column of the mapping string';
 COMMENT ON COLUMN graphitron_argmapping_pair.position IS 'the pair''s position in its mapping';
 
+CREATE TABLE graphitron_argmapping_pair_session_member (
+  graph_name     VARCHAR   NOT NULL,
+  coordinate     VARCHAR   NOT NULL,
+  directive_name VARCHAR   NOT NULL,
+  ordinal        INT       NOT NULL,
+  owner          VARCHAR   NOT NULL,
+  target_kind    VARCHAR   NOT NULL,
+  target_name    VARCHAR   NOT NULL,
+  member_name    VARCHAR   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name),
+  -- The pair whose right-hand side names the member, so the member goes with what an author wrote.
+  FOREIGN KEY (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
+    REFERENCES graphitron_argmapping_pair (graph_name, coordinate, directive_name, ordinal, owner, target_kind, target_name)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_argmapping_pair_session_member IS 'The member of the session handle one argMapping pair binds its parameter to: one row per pair written $session.<member>. For example brukerId: $session.brukerId on @service at Query.brukerBoxed names the member brukerId, and a pair written $session, the handle whole, has no row.';
+COMMENT ON COLUMN graphitron_argmapping_pair_session_member.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_argmapping_pair_session_member.coordinate IS 'the element the mapping''s application is on; with the directive, the ordinal, the owner and the parameter, its graphitron_argmapping_pair';
+COMMENT ON COLUMN graphitron_argmapping_pair_session_member.directive_name IS 'the mapping''s directive';
+COMMENT ON COLUMN graphitron_argmapping_pair_session_member.ordinal IS 'its application''s ordinal';
+COMMENT ON COLUMN graphitron_argmapping_pair_session_member.owner IS 'what the mapping is written under in its application';
+COMMENT ON COLUMN graphitron_argmapping_pair_session_member.target_kind IS 'what the pair''s left side is, as on graphitron_ast_argmapping_pair_entry; with its name, the pair''s part of the key';
+COMMENT ON COLUMN graphitron_argmapping_pair_session_member.target_name IS 'the pair''s left side, completing the pair''s key';
+COMMENT ON COLUMN graphitron_argmapping_pair_session_member.member_name IS 'what follows $session. on the pair''s right-hand side, the property of the handle it reads, as graphitron_session_handle_member names one; matched against the handle''s members by its readers, since a member name is deliberately not unique there';
+
 
 -- Each written argMapping entry binding a parameter to an argument path, under each occurrence of its
 -- call, which the argmapping-landings stage's step heads and its unresolved-path refusal both start from.
@@ -14917,6 +14942,7 @@ INSERT INTO meta_stage_write VALUES
   ('code-references', 'graphitron_defect'),
   ('argmapping-sites', 'graphitron_argmapping_site'),
   ('argmapping-pairs', 'graphitron_argmapping_pair'),
+  ('argmapping-pairs', 'graphitron_argmapping_pair_session_member'),
   ('argmapping-pairs', 'graphitron_argmapping_pair_defect'),
   ('call-context-keys', 'graphitron_call_context_key'),
   ('call-context-keys', 'graphitron_call_context_key_type'),
@@ -18095,6 +18121,10 @@ INSERT INTO meta_relation VALUES
    'One pair of a written argMapping, named by its mapping and the parameter it binds: one row per mapping and parameter.',
    'For example input.ids on @service at Query.filmsByPath is the pair (Query.filmsByPath, service, 0, service, ids).',
    'The pair a reader means when it asks what a call''s parameter is bound to, by the call''s names rather than by where the string sits, so the landing, the steps and the fills key by what was written and an edit above it in the file changes no row. Stored as the target the landing and the steps reference, cascading from the mapping and from the entry, whose position rides along for a defect.'),
+  ('graphitron_argmapping_pair_session_member', 'graph-argmapping-pair', 'graphitron',
+   'The member of the session handle one argMapping pair binds its parameter to: one row per pair written $session.<member>.',
+   'For example brukerId: $session.brukerId on @service at Query.brukerBoxed names the member brukerId, and a pair written $session, the handle whole, has no row.',
+   'A subtype of graphitron_argmapping_pair at its key, since only a pair reading one member of the session handle names one, rather than a column every other pair leaves null. Stored once so the fills of a call''s parameter, which tell SESSION from SESSION_MEMBER by whether this row exists, the emitters reading the member a fill reads, and the argmapping-pairs defects judging the member against the handle read one fact rather than each parsing the right-hand side again. Written by the argmapping-pairs stage off the pairs it has just merged, staged whole per graph; a pair that goes takes its row by the cascade.'),
   ('graphitron_argmapping_site', 'graph-argmapping-site', 'graphitron',
    'Where one written argMapping sits: the directive and its repeat, the element it is written on, the code reference it is a field of and the path element that reference sits in.',
    'For example @reference(path: [{table: "film", condition: {className: "no.example.Conditions", method: "byActor", argMapping: "actorId: id"}}]) on Actor.films sits under reference at ordinal 0, on Actor.films, in the condition''s reference, at step 0.',
