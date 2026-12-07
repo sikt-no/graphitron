@@ -714,10 +714,6 @@ static method needs no holder.
   written and the slots bind no column. Deferred past the flip: no FS-plattform graph uses `@pivot`,
   so the flip states it as a deferral, a stored defect of basis `UNSUPPORTED`, until this lands
   (Alf, 2026-11-13).
-* **A fill's context key and session member are subtypes of their own** `open`.
-  `graphitron_occurrence_call_parameter` still carries `context_key` and `session_member`, columns
-  the fill's kind decides are null; under the fact model's rule on null-by-kind columns each becomes
-  a subtype at the fill's key, as `graphitron_occurrence_binding_parameter` is for an `ARGUMENT` fill.
 * **What a filter means does not depend on where it is written** `open`, off the critical path.
   Today an empty list drops its predicate where a polymorphic participant's all-foreign ids answer
   `falseCondition()`, the lenient node-id decode drops a malformed id with one of another type, a
