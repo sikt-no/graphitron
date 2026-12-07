@@ -766,7 +766,7 @@ COMMENT ON COLUMN graphql_type_declaration.type_name IS 'the type this site decl
 COMMENT ON COLUMN graphql_type_declaration.source_name IS 'the site''s file, anchored by store_source: every schema-level row names the source it was read from, the bundled vocabulary, the specification''s own declarations and whatever Graphitron adds being sources of their own. A site is a syntactic occurrence, so its location is its identity, though the key leads with the type name';
 COMMENT ON COLUMN graphql_type_declaration.source_line IS 'line of the site, 1-based';
 COMMENT ON COLUMN graphql_type_declaration.source_column IS 'in the key because a line does not identify a site: two extensions of one type can share a line in minified SDL';
-COMMENT ON COLUMN graphql_type_declaration.merge_ordinal IS 'capture-assigned position in merge order: the base definition, then extensions in document order; on a base-less chain the first extension holds 0. Dense per type (a gate), and the order behind every element ordinal';
+COMMENT ON COLUMN graphql_type_declaration.merge_ordinal IS 'capture-assigned position in merge order: the base definition, then extensions in document order; on a base-less chain the first extension holds 0. The order behind every element ordinal; numbered from zero per type, though nothing reads its density';
 COMMENT ON COLUMN graphql_type_declaration.is_extension IS 'FALSE exactly at merge_ordinal 0 on a well-formed schema; a base-less extension chain is an author error a detection reports, never a constraint';
 COMMENT ON COLUMN graphql_type_declaration.kind IS 'the declaration form written at this site; a mismatch against the type row''s kind is a detection';
 
