@@ -745,7 +745,7 @@ generated Java or SQL as text.
   anchor under a global terminus or the table an object result's re-reading child reads, comes out
   `UNSCOPED`; the walk's tenant binding still refuses those until it goes, and the rule reads every
   table the write's re-read touches first.
-* **A `Mutation` root's `@routine` is store-owned** `blocked`, on R876's "A routine write's refusals are codes a stage writes", R876's "A root routine's refusals are codes a stage writes, claimed by C" and R876's "What the model admits the emitters follow". The walk maps a `Mutation` field led by `@routine` to
+* **A `Mutation` root's `@routine` is store-owned** `blocked`, on R876's "A routine write's refusals are codes a stage writes" and R876's "What the model admits the emitters follow". The walk maps a `Mutation` field led by `@routine` to
   `StoreOwnedField` by its directive alone, as it does a `@service`, neither resolving nor judging it.
   Fetcher ownership and the silencing of walk errors cover routine-write occurrences as they cover
   service ones. Dispatch renders `RoutineWriteQuery`'s row by coordinate, and the edge target and the

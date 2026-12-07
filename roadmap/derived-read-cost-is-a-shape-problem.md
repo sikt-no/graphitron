@@ -1082,24 +1082,13 @@ pass and no stratum that clears and recomputes.
     is admitted silently. `MutationInputResolver.validateReturnType` also refuses a `@splitQuery` on
     a write payload's data field, a valid schema since the store admits it with the warning
     `SPLIT_QUERY_REDUNDANT` (Alf, 2026-11-19); that refusal goes with the walk, not into the store.
-  * **A root routine's refusals are codes a stage writes, claimed by C** `open`.
-    `RoutineDirectiveResolver`'s GRAPHITRON refusals, a parameter nothing binds, an argMapping
-    naming no IN parameter, a non-scalar leaf, `$source` at a root, an unknown or mistyped
-    `$source` column and `@field` or `@condition` on a bound leaf, and its UNSUPPORTED deferrals, a
-    path through a list, a coercing extraction and `$source` under a record-backed parent, each
-    become a stored defect read off the routine's parameter bindings before the walk's routine
-    path goes; a parameter nothing binds is `PARAMETER_UNFILLED`, raised where the root call's fills
-    are. A filter input reaching its own type again under the routine root is among them, the
-    walk's alone where `INPUT_CYCLE_EXPANDED`'s filter arm reads a field that reads, looks up or
-    counts and a routine's producer is none of those. At a root the store already raises an
-    unparseable argMapping, an unresolved or non-table-valued routine (`ELEMENT_UNRESOLVED`), an
-    argMapping naming no IN parameter and a parameter nothing binds; `$source` at a root is
-    `ROUTINE_SOURCE_AT_ROOT`, `@field` or `@condition` on a bound argument or input field
-    `ROUTINE_BOUND_INPUT_FILTERED`, and a parameter bound to an input object `PARAMETER_MISMATCH`,
-    each an arm of `graphitron_occurrence_routine_parameter_defect_rule`, the walk standing aside
-    at a root and keeping its checks below one. A path through a list and a coercing extraction
-    stay the walk's deferrals at a child step; at a root the call path carries a coercing
-    extraction, as R1228's "A root `@routine`'s call is emitted from the store, as a service call's is" states.
+  * **A child routine step's refusals are codes a stage writes** `open`. At a root every refusal of
+    a `@routine`'s parameters is stored where the call's fills are, and the walk's
+    `RoutineDirectiveResolver` judges a child step's alone: a `$source` column whose class is not
+    the parameter's, `$source` under a parent with no catalog table, `@field` or `@condition` on an
+    input the step binds, a path through a list and a coercing extraction. Each becomes a stored
+    defect read off `graphitron_join_path_step_parameter`, where the step's parameters are, before
+    the walk's child routine path goes.
   * **What a producer's object result holds is judged by the families it is stated in** `open`.
     The walk's single-channel rules for the type a write, a routine or a service returns are no
     rule of the model: each field under the result is an occurrence with its own lift off its parent, so two
