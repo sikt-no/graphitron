@@ -1,13 +1,13 @@
 ---
 id: R1207
 title: "An accepting type guards its vouched fields with @requires, so an issuer can be an ordinary entity"
-status: Backlog
+status: Spec
 bucket: feature
 priority: 3
 theme: service
 depends-on: []
 created: 2026-11-23
-last-updated: 2026-11-24
+last-updated: 2026-12-07
 ---
 
 # An accepting type guards its vouched fields with @requires, so an issuer can be an ordinary entity
