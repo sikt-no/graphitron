@@ -46,23 +46,6 @@ class FieldRegistryTest {
     }
 
     @Test
-    void classify_duplicateCoordinates_recordsConflictWithoutThrowing() {
-        // A double-classification is a generator conflict, but it must not abort
-        // the classification pass (which would hide every other diagnostic). classify records the
-        // colliding coordinate as an UnclassifiedField — surfaced cleanly by the validator — and
-        // continues, rather than throwing an IllegalStateException.
-        var registry = new FieldRegistry();
-        var field = simpleColumnField("FilmInput", "title");
-        registry.classify(coords("FilmInput", "title"), field);
-        registry.classify(coords("FilmInput", "title"), field);
-
-        var entry = registry.get(coords("FilmInput", "title"));
-        assertThat(entry).isInstanceOf(no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField.class);
-        assertThat(((no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField) entry).rejection().message())
-            .contains("classified more than once");
-    }
-
-    @Test
     void classifyInput_acceptsResolved_withoutCentralStorage() {
         var registry = new FieldRegistry();
         var resolution = new InputFieldResolution.Resolved(simpleColumnField("FilmInput", "title"));

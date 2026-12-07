@@ -2582,6 +2582,25 @@ class BuildContext {
     }
 
     /**
+     * {@link #buildParentCorrelation} for a carrier on a table-backed parent: the parent table is
+     * always present there, so the parent-anchor arm always has a row to anchor and
+     * {@link ParentCorrelationResolution.AuthorError} cannot arise. Returns {@code null} for an
+     * empty joinPath, as {@link #buildParentCorrelation} does.
+     */
+    no.sikt.graphitron.rewrite.model.ParentCorrelation tableParentCorrelation(
+            List<JoinStep> joinPath, TableRef parentTable) {
+        if (parentTable == null) {
+            throw new IllegalStateException(
+                "a table-backed parent without a table, which the walk resolves before it reads the field");
+        }
+        return switch (buildParentCorrelation(joinPath, parentTable)) {
+            case ParentCorrelationResolution.Resolved r -> r.correlation();
+            case ParentCorrelationResolution.AuthorError e -> throw new IllegalStateException(
+                "a parent correlation refused on a table-backed parent: " + e.message());
+        };
+    }
+
+    /**
      * The declared target a chain-ending path element may read: the carrier field's return-type
      * {@code @table} name resolved to a {@link TableRef}, or {@code null} when the site has no
      * such binding (every filter site) or the name is not in the catalog. Nullable rather than

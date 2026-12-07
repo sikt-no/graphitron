@@ -117,15 +117,6 @@ class RejectionRenderingTest {
     }
 
     @Test
-    void unknownDmlKindFactoryTagsAttemptKindDmlKind() {
-        var r = (Rejection.AuthorError.UnknownName) Rejection.unknownDmlKind(
-            "unknown @mutation(typeName:) value 'BOGUS'",
-            "BOGUS", List.of("INSERT", "UPDATE", "DELETE"));
-        assertThat(r.attemptKind()).isEqualTo(Rejection.AttemptKind.DML_KIND);
-        assertThat(r.candidates()).containsExactly("INSERT", "UPDATE", "DELETE");
-    }
-
-    @Test
     void prefixedWithPreservesUnknownNameTypedFields() {
         var inner = (Rejection.AuthorError.UnknownName) Rejection.unknownColumn(
             "column 'titel' not found on table 'film'", "titel", List.of("title", "title_ft"));

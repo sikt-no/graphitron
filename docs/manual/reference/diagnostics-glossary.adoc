@@ -117,15 +117,6 @@ Under an input object built into a jOOQ record, a nested input groups onto the r
 
 *Next step.* Correct case (jOOQ-generated identifiers are usually upper-snake) or update the list after a schema change. xref:directives/node.adoc[`@node` directive reference] covers the `keyColumns:` and `legacyKeyColumns:` contracts.
 
-[#attempt-dml-kind]
-=== dml-kind
-
-*Sample line.* `[author-error] @mutation typeName 'CREATE' is not a supported DML kind; did you mean: INSERT`.
-
-*Cause.* A `@mutation` directive's `typeName:` argument did not match the closed set of supported DML kinds.
-
-*Next step.* Use one of the supported values (`INSERT`, `UPDATE`, `DELETE`, `UPSERT`). xref:directives/mutation.adoc[`@mutation` directive reference] covers the supported kinds.
-
 == Drift protection
 
 `DiagnosticsDocCoverageTest` asserts every value of `RejectionKind` and `Rejection.AttemptKind` has an anchored `=== <kebab-case-name>` heading on this page, and every such heading corresponds to an enum value. A new diagnostic added to one of these enums cannot land green without a doc paragraph; an obsolete code's removal forces the heading's removal.

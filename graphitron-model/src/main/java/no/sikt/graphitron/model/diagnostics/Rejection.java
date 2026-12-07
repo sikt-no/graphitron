@@ -459,7 +459,7 @@ public sealed interface Rejection permits Rejection.AuthorError, Rejection.Inval
      */
     enum AttemptKind {
         COLUMN, TABLE, FOREIGN_KEY,
-        ENUM_CONSTANT, TYPE_NAME, NODEID_KEY_COLUMN, DML_KIND
+        ENUM_CONSTANT, TYPE_NAME, NODEID_KEY_COLUMN
     }
 
     /**
@@ -602,10 +602,5 @@ public sealed interface Rejection permits Rejection.AuthorError, Rejection.Inval
     /** {@link AuthorError.UnknownName} factory for {@code @node} key-column lookups. */
     static Rejection unknownNodeIdKeyColumn(String summary, String attempt, List<String> candidates) {
         return new AuthorError.UnknownName(summary, AttemptKind.NODEID_KEY_COLUMN, attempt, candidates);
-    }
-
-    /** {@link AuthorError.UnknownName} factory for {@code @mutation(typeName:)} DML-kind lookups. */
-    static Rejection unknownDmlKind(String summary, String attempt, List<String> candidates) {
-        return new AuthorError.UnknownName(summary, AttemptKind.DML_KIND, attempt, candidates);
     }
 }

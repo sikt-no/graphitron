@@ -1529,12 +1529,8 @@ class FieldBuilder {
             // The split-query batch grain is a projection off this arm
             // (ParentCorrelation.parentKeyColumns), so build the correlation first and read the
             // entry columns off it rather than re-deriving them from the path.
-            var tbtPcResolution = ctx.buildParentCorrelation(
+            var tbtParentCorrelation = ctx.tableParentCorrelation(
                 referencePath.elements(), parentTableType.table());
-            if (tbtPcResolution instanceof BuildContext.ParentCorrelationResolution.AuthorError e) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(e.message()));
-            }
-            var tbtParentCorrelation = ((BuildContext.ParentCorrelationResolution.Resolved) tbtPcResolution).correlation();
             // A same-table field with no @reference and no one self-referencing key to infer has an
             // empty path and so no correlation: the batch a split anchor keys on each parent's
             // correlation to the child has nothing to key on. Rejected ahead of the lookup gate so the plain and lookup reads share one
@@ -1624,13 +1620,8 @@ class FieldBuilder {
             // reports as its parent-row demand), derived through the plain batched child's
             // producer, so a composite FK keys and correlates on every slot.
             if (wrapper.isList()) {
-                var interfacePcResolution = ctx.buildParentCorrelation(
+                var interfaceCorrelation = ctx.tableParentCorrelation(
                     referencePath.elements(), parentTableType.table());
-                if (interfacePcResolution instanceof BuildContext.ParentCorrelationResolution.AuthorError e) {
-                    return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(e.message()));
-                }
-                var interfaceCorrelation =
-                    ((BuildContext.ParentCorrelationResolution.Resolved) interfacePcResolution).correlation();
                 var interfaceSplitSource = deriveSplitQuerySource(
                     interfaceCorrelation, interfaceReturnType);
                 return new no.sikt.graphitron.rewrite.model.ChildField.BatchedTableInterfaceField(
@@ -1984,12 +1975,7 @@ class FieldBuilder {
             }
         }
 
-        var pcResolution = ctx.buildParentCorrelation(elements, parentTableType.table());
-        if (pcResolution instanceof BuildContext.ParentCorrelationResolution.AuthorError e) {
-            return new UnclassifiedField(parentTypeName, name, location,
-                Rejection.structural(e.message()));
-        }
-        var correlation = ((BuildContext.ParentCorrelationResolution.Resolved) pcResolution).correlation();
+        var correlation = ctx.tableParentCorrelation(elements, parentTableType.table());
 
         var pivot = new OperationMember.Pivot(pivotTable, discriminator.get(), value.get(),
             tokenBySlot);
@@ -4285,12 +4271,7 @@ class FieldBuilder {
                 // Build the step-0 correlation first; the split batch grain is a projection off
                 // it (ParentCorrelation.parentKeyColumns), so it must exist before the grain
                 // is derived and the uncorrelated-routine check below can read the derived key.
-                var pcResolution = ctx.buildParentCorrelation(walk.steps(), tbt.table());
-                if (pcResolution instanceof BuildContext.ParentCorrelationResolution.AuthorError ae) {
-                    yield new UnclassifiedField(parentTypeName, name, location,
-                        Rejection.structural(ae.message()));
-                }
-                var pc = ((BuildContext.ParentCorrelationResolution.Resolved) pcResolution).correlation();
+                var pc = ctx.tableParentCorrelation(walk.steps(), tbt.table());
                 var splitSource = hasSplitQuery
                     ? deriveSplitQuerySource(pc, walk.tb().returnType())
                     : null;
@@ -5143,13 +5124,6 @@ class FieldBuilder {
             switch (MutationInputResolver.parseDmlKind(fieldDef)) {
                 case MutationInputResolver.DmlKindResult.Absent a -> kind = null;
                 case MutationInputResolver.DmlKindResult.Kind k -> kind = k.kind();
-                case MutationInputResolver.DmlKindResult.Unknown u -> {
-                    List<String> dmlCandidates = Arrays.stream(DmlKind.values())
-                        .map(Enum::name).toList();
-                    return new UnclassifiedField(parentTypeName, name, location, Rejection.unknownDmlKind(
-                        "unknown @mutation(typeName:) value '" + u.raw() + "'",
-                        u.raw(), dmlCandidates));
-                }
             }
             if (kind != null) {
                 // @mutation(table:) is wired only for the verbs in
@@ -7223,10 +7197,11 @@ class FieldBuilder {
             participants = unionType.participants();
             isInterface = false;
         } else {
-            return new UnclassifiedField(parentTypeName, name, location,
-                Rejection.structural("polymorphic return type '" + elementTypeName
-                    + "' is neither a multi-table interface nor a union; cannot classify "
-                    + "polymorphic child field on record-backed parent"));
+            // BuildContext.resolveReturnType answers PolymorphicReturnType only for an
+            // InterfaceType or a UnionType verdict, and the look-ahead verdict is memoized.
+            throw new IllegalStateException("polymorphic return type '" + elementTypeName
+                + "' is neither a multi-table interface nor a union, which resolveReturnType "
+                + "never answers as polymorphic");
         }
 
         String accessorBaseName = fieldDef.hasAppliedDirective(DIR_FIELD)
@@ -7603,11 +7578,7 @@ class FieldBuilder {
                     "column '" + columnName + "' could not be resolved in the jOOQ table",
                     columnName, candidates));
             }
-            var crfPcResolution = ctx.buildParentCorrelation(refPath.elements(), tableType.table());
-            if (crfPcResolution instanceof BuildContext.ParentCorrelationResolution.AuthorError e) {
-                return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(e.message()));
-            }
-            var crfParentCorrelation = ((BuildContext.ParentCorrelationResolution.Resolved) crfPcResolution).correlation();
+            var crfParentCorrelation = ctx.tableParentCorrelation(refPath.elements(), tableType.table());
             return new ColumnBackedReferenceField(parentTypeName, name, location, List.of(column.get()), refPath.elements(),
                 databaseReadCompaction(fieldDef, column.get()),
                 crfParentCorrelation, aliasOwnerOf(parentTypeName, name),
@@ -7854,13 +7825,9 @@ class FieldBuilder {
         // Non-FK-mirror (rooted-at-parent or multi-hop / condition-join). Carry the target's
         // keyColumns plus the joinPath; emitter resolves the parent alias from joinPath when it
         // implements the JOIN-with-projection form.
-        // parentTable is the @nodeId carrier's parent NodeType.table() — always non-null at
-        // this site, so the buildParentCorrelation AuthorError arm (gated on parentTable
-        // == null when the first hop is a condition join) is unreachable here. The cast is
-        // a structural safety net rather than runtime branching. The derivation is
-        // arity-independent and runs for every arity.
-        var nodeRefPcResolution = ctx.buildParentCorrelation(joinPath, parentTable);
-        var nodeRefParentCorrelation = ((BuildContext.ParentCorrelationResolution.Resolved) nodeRefPcResolution).correlation();
+        // parentTable is the @nodeId carrier's parent table, so the correlation is the
+        // table-backed one. The derivation is arity-independent and runs for every arity.
+        var nodeRefParentCorrelation = ctx.tableParentCorrelation(joinPath, parentTable);
         return new ColumnBackedReferenceField(parentTypeName, name, location, keys, joinPath, compaction,
             nodeRefParentCorrelation, aliasOwnerOf(parentTypeName, name),
                 aliasScopeOf(parentTypeName));
@@ -8051,12 +8018,9 @@ class FieldBuilder {
         // independent (one per participant); a duplicate type: is a build error, not a merge.
         var explicitRoutes = new java.util.LinkedHashMap<String, List<?>>();
         for (var app : fieldDef.getAppliedDirectives(DIR_REFERENCE_FOR)) {
-            var typeArg = app.getArgument(ARG_TYPE);
-            String type = typeArg != null && typeArg.getValue() != null ? typeArg.getValue().toString() : null;
-            if (type == null || type.isBlank()) {
-                return ChildPolymorphicJoinPaths.fail(Rejection.structural(
-                    "a @referenceFor application is missing its 'type' argument."));
-            }
+            // `type:` is declared String!, so graphql-java refuses a missing or null value; a blank
+            // one names no participant and is refused below.
+            String type = app.getArgument(ARG_TYPE).getValue().toString();
             if (explicitRoutes.containsKey(type)) {
                 return ChildPolymorphicJoinPaths.fail(Rejection.structural(
                     "@referenceFor names participant '" + type + "' more than once. "
@@ -8196,16 +8160,12 @@ class FieldBuilder {
                     + "to auto-discover. State the correlation with "
                     + "@referenceFor(type: \"" + type + "\", path: [{condition: ...}])."));
             }
-            var pairs = singleHopFkColumnPairs(parsed.elements());
-            if (pairs.isEmpty()) {
-                // Unreachable with rule 1a in place: auto-discovery only produces a single-hop FK hop. Kept
-                // so the KeyTupleWhere non-empty-slots invariant is never violated by a future producer
-                // change rather than crashing in the emitter.
-                return ParticipantRouteOutcome.fail(Rejection.structural(
-                    "participant '" + type + "' resolved to an unsupported multi-table child "
-                    + "join shape (only a single-hop foreign key is auto-discovered). " + REFERENCE_FOR_USAGE_SKETCH));
-            }
-            correlation = new no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere(pairs.get());
+            // With rule 1a in place auto-discovery only produces a single-hop FK hop; anything else
+            // is a producer change that must not reach the emitter's KeyTupleWhere invariant.
+            var pairs = singleHopFkColumnPairs(parsed.elements()).orElseThrow(() -> new IllegalStateException(
+                "participant '" + type + "' auto-discovered a route other than a single-hop foreign key, "
+                + "which the path parser never infers"));
+            correlation = new no.sikt.graphitron.rewrite.model.ParticipantCorrelation.KeyTupleWhere(pairs);
         }
         Rejection gapC = parentHoldsFkListReject(isList, correlation, tb, parentTable);
         if (gapC != null) return ParticipantRouteOutcome.fail(gapC);

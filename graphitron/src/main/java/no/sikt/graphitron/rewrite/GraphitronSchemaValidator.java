@@ -904,19 +904,6 @@ public class GraphitronSchemaValidator {
         }
     }
 
-    private void validateReferenceLeadsToType(String fieldName, SourceLocation location, List<JoinStep> path, String typeName, no.sikt.graphitron.model.jooq.TableRef targetTable, List<ValidationError> errors) {
-        if (path.isEmpty()) return; // classifier guarantees non-empty for this variant; skip in isolated validator unit tests
-        // Every JoinStep permit implements HasTargetTable. The comparison is
-        // uniform across permits.
-        var lastStep = (JoinStep.HasTargetTable) path.getLast();
-        if (!lastStep.targetTable().denotesSameTableAs(targetTable)) {
-            errors.add(new ValidationError(
-                fieldName,
-                Rejection.structural("Field '" + fieldName + "': @reference path does not lead to the table of type '" + typeName + "'"),
-                location
-            ));
-        }
-    }
     private void validateTableField(no.sikt.graphitron.rewrite.model.ChildField.TableField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
         validateReferencePath(field.qualifiedName(), field.location(), field.joinPath(), errors);
         if (field.lookup().isKeyed()) {

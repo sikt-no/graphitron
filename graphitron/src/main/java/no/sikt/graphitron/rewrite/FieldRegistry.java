@@ -39,26 +39,20 @@ public final class FieldRegistry {
     private final Map<FieldCoordinates, GraphitronField> fields = new LinkedHashMap<>();
 
     /**
-     * Register an output field. A double-classification is a generator-internal conflict, but it
-     * must not abort the whole classification/validation pass (which would hide every other
-     * diagnostic). Instead the colliding coordinate is recorded as an
-     * {@link GraphitronField.UnclassifiedField} so the validator surfaces it as a clean build error
-     * and classification continues, mirroring how reflection/binding failures already degrade.
+     * Register an output field. No schema reaches a double-classification: the per-type pass
+     * classifies each type's fields once, and graphql-java refuses a type declaring one field name
+     * twice. A second write to a coordinate is therefore a generator bug and throws; a pass that
+     * legitimately replaces a classification goes through {@link #reclassify}.
      */
     public void classify(FieldCoordinates coords, GraphitronField field) {
         Objects.requireNonNull(coords, "coords");
         Objects.requireNonNull(field, "field");
         var existing = fields.get(coords);
         if (existing != null) {
-            var conflict = new GraphitronField.UnclassifiedField(
-                coords.getTypeName(), coords.getFieldName(), field.location(),
-                no.sikt.graphitron.model.diagnostics.Rejection.structural(
-                    "field classified more than once (generator conflict): already "
-                        + existing.getClass().getSimpleName() + ", attempted "
-                        + field.getClass().getSimpleName()));
-            fields.put(coords, conflict);
-            traceOutput(conflict);
-            return;
+            throw new IllegalStateException("field " + coords + " classified more than once: already "
+                + existing.getClass().getSimpleName() + ", attempted "
+                + field.getClass().getSimpleName()
+                + ", which neither the per-type pass nor graphql-java's schema admits");
         }
         fields.put(coords, field);
         traceOutput(field);

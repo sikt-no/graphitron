@@ -47,21 +47,21 @@ import static no.sikt.graphitron.rewrite.BuildContext.argString;
 final class MutationInputResolver {
 
     /**
-     * Outcome of {@link #parseDmlKind}. Three terminal arms:
+     * Outcome of {@link #parseDmlKind}. Two terminal arms:
      *
      * <ul>
      *   <li>{@link Absent}: {@code @mutation} or its {@code typeName:} argument is unset; the
      *       caller falls through to its surrounding "directive missing" rejection.</li>
      *   <li>{@link Kind}: the argument resolves to a {@link DmlKind}.</li>
-     *   <li>{@link Unknown}: the argument is set but matches no {@link DmlKind}; the caller
-     *       surfaces an {@link no.sikt.graphitron.rewrite.model.GraphitronField.UnclassifiedField}
-     *       carrying the raw value.</li>
      * </ul>
+     *
+     * <p>No arm carries an unknown value: the argument is typed {@code MutationType!}, whose
+     * values match {@link DmlKind} one to one, so graphql-java refuses any other value before
+     * the walk reads it.
      */
     sealed interface DmlKindResult {
         record Absent() implements DmlKindResult {}
         record Kind(DmlKind kind) implements DmlKindResult {}
-        record Unknown(String raw) implements DmlKindResult {}
     }
 
     private static final DmlKindResult ABSENT = new DmlKindResult.Absent();
@@ -83,11 +83,7 @@ final class MutationInputResolver {
             : value instanceof String s ? s
             : null;
         if (raw == null) return ABSENT;
-        try {
-            return new DmlKindResult.Kind(DmlKind.valueOf(raw));
-        } catch (IllegalArgumentException e) {
-            return new DmlKindResult.Unknown(raw);
-        }
+        return new DmlKindResult.Kind(DmlKind.valueOf(raw));
     }
 
     /**
@@ -598,9 +594,10 @@ final class MutationInputResolver {
                 }
                 continue;
             }
-            return Rejection.structural(
-                "@mutation input '" + typeName + "' field '" + f.name()
-                + "': input field shape " + f.getClass().getSimpleName() + " is not yet supported");
+            // The arms above cover every record InputField permits.
+            throw new IllegalStateException("@mutation input '" + typeName + "' field '" + f.name()
+                + "': input field shape " + f.getClass().getSimpleName()
+                + " is not a record InputField permits");
         }
         return null;
     }
