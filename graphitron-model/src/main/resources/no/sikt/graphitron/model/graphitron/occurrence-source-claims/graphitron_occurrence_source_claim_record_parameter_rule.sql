@@ -8,6 +8,9 @@ SELECT DISTINCT o.graph_name, o.coordinate, 'recordParameter' AS rule, 'TABLE' A
    AND (bc.declared_via = 'MEMBER'
         OR bc.declared_via = 'PARAMETER'
            AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
+                        JOIN graphitron_occurrence_call_declared_parameter cd
+                          ON cd.graph_name = c.graph_name AND cd.coordinate = c.coordinate AND cd.call = c.call
+                         AND cd.position = c.position
                         WHERE c.graph_name = o.graph_name AND c.landing_coordinate = o.coordinate
-                          AND c.call_kind = 'SERVICE' AND c.record_table IS NOT NULL))
+                          AND c.call_kind = 'SERVICE' AND cd.record_table IS NOT NULL))
  WHERE o.graph_name = ?1 AND (o.kind IN ('FIELD_ARGUMENT', 'INPUT_FIELD'))

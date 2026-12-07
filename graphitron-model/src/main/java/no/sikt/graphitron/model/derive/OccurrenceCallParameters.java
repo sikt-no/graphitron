@@ -25,8 +25,8 @@ import static org.jooq.impl.DSL.selectOne;
  * Writes {@code graphitron_occurrence_call_parameter}: what fills each parameter of each call, from
  * the call kind's rule for the method the call pinned, staged, pruned and merged. An {@code ARGUMENT}
  * fill names the occurrence it takes by its {@code landing_coordinate}, which is where a reader at an
- * argument asks for its parameter. An {@code ARGUMENT} fill whose parameter takes a table's generated
- * jOOQ record, itself or as its element type, carries that table: the occurrence taken lands there.
+ * argument asks for its parameter. The table whose generated jOOQ record a parameter takes is the
+ * declared parameter's, {@code graphitron_occurrence_call_declared_parameter}, never a fill's.
  *
  * <p>Each {@code ARGUMENT} fill is also the {@code PARAMETER} binding of the occurrence it takes, into
  * {@code graphitron_occurrence_binding_parameter}, staged beside the fill, the
@@ -65,10 +65,7 @@ public final class OccurrenceCallParameters {
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CALL_KIND, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.POSITION,
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER.PARAMETER_NAME, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.FILL,
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER.LANDING_COORDINATE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CONTEXT_KEY,
-        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.SESSION_MEMBER, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.RECORD_SOURCE_NAME,
-        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.RECORD_SCHEMA, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.RECORD_TABLE,
-        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.RECORD_SOURCE_REF, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.RECORD_SCHEMA_REF,
-        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.RECORD_TABLE_REF);
+        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.SESSION_MEMBER);
 
     private static final List<Field<?>> PAIR_KEY = List.of(GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR.GRAPH_NAME,
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR.COORDINATE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR.CALL,
@@ -107,8 +104,7 @@ public final class OccurrenceCallParameters {
 
     /**
      * States what fills each parameter of the service calls, the method each took, from the stage's
-     * rule file {@code graphitron_occurrence_call_parameter_rule}, which states the method's fills and
-     * the record table each takes. Two statements write the service calls' defects: the parameters
+     * rule file {@code graphitron_occurrence_call_parameter_rule}, which states the method's fills. Two statements write the service calls' defects: the parameters
      * an author wrote two fills for first, which the fills leave unfilled, then the rest once the fills
      * are merged, each pruning its own codes.
      */

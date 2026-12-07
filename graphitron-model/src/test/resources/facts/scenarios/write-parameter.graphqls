@@ -30,8 +30,21 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call", where: "call
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter", where: "call_kind = 'WRITE'", rows: """
-  coordinate,          call,     position, parameter_name, fill,     landing_coordinate,     record_table
-  Mutation.createFilm, producer, 0,        in,             ARGUMENT, Mutation.createFilm(in:), film
+  coordinate,          call,     position, parameter_name, fill,     landing_coordinate
+  Mutation.createFilm, producer, 0,        in,             ARGUMENT, Mutation.createFilm(in:)
+  """)
+
+# A write declares its parameters as every call does: its one argument, an input object, takes a
+# record of the table written.
+extend schema @expectEquals(relation: "graphitron_occurrence_call_declared_parameter", where: "call_kind = 'WRITE'", rows: """
+  coordinate,          call,     position, declared_in, parameter_name, takes_many, record_table
+  Mutation.createFilm, producer, 0,        WRITE,       in,             FALSE,      film
+  """)
+
+# Its declaration is its field's, which states no class: only a Java method's or a routine's does.
+extend schema @assertAbsent(relation: "graphitron_occurrence_call_declared_parameter_class", rows: """
+  coordinate
+  Mutation.createFilm
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_binding_parameter", rows: """

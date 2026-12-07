@@ -9,8 +9,11 @@ SELECT m.graph_name, m.coordinate, m.call, p.position
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
+  JOIN graphitron_occurrence_call_declared_parameter_class pc
+    ON pc.graph_name = p.graph_name AND pc.coordinate = p.coordinate AND pc.call = p.call
+   AND pc.position = p.position
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION' AND p.parameter_name IS NOT NULL
-   AND NOT p.takes_table
+   AND NOT pc.takes_table
    AND NOT EXISTS (SELECT 1 FROM graphitron_call_written_parameter w
                     WHERE w.graph_name = oc.graph_name AND w.coordinate = oc.application_coordinate
                       AND w.directive_name = oc.application_directive AND w.ordinal = oc.application_ordinal

@@ -12,5 +12,8 @@ SELECT m.graph_name, m.coordinate, m.call, s.argument_coordinate AS slot_coordin
  WHERE m.graph_name = ?1 AND m.call_kind = 'CONDITION'
    AND NOT s.landed
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_declared_parameter p
+                     JOIN graphitron_occurrence_call_declared_parameter_class pc
+                       ON pc.graph_name = p.graph_name AND pc.coordinate = p.coordinate AND pc.call = p.call
+                      AND pc.position = p.position
                     WHERE p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
-                      AND p.parameter_name = t.name AND NOT p.takes_table)
+                      AND p.parameter_name = t.name AND NOT pc.takes_table)

@@ -18,16 +18,22 @@ SELECT DISTINCT o.graph_name,
    AND o.kind IN ('INPUT_FIELD', 'FIELD_ARGUMENT')
   JOIN graphitron_occurrence_call_parameter cp
     ON cp.graph_name = o.graph_name AND cp.landing_coordinate = o.coordinate
-   AND cp.fill = 'ARGUMENT' AND cp.call_kind = 'SERVICE' AND cp.record_table IS NOT NULL
+   AND cp.fill = 'ARGUMENT' AND cp.call_kind = 'SERVICE'
+  JOIN graphitron_occurrence_call_declared_parameter cpd
+    ON cpd.graph_name = cp.graph_name AND cpd.coordinate = cp.coordinate AND cpd.call = cp.call
+   AND cpd.position = cp.position AND cpd.record_table IS NOT NULL
   JOIN graphitron_node_table nt
-    ON nt.graph_name = cp.graph_name AND nt.table_source_name = cp.record_source_name
-   AND nt.table_schema = cp.record_schema AND nt.table_name = cp.record_table AND nt.node_count = 1
+    ON nt.graph_name = cpd.graph_name AND nt.table_source_name = cpd.record_source_name
+   AND nt.table_schema = cpd.record_schema AND nt.table_name = cpd.record_table AND nt.node_count = 1
  WHERE o.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c2
+                    JOIN graphitron_occurrence_call_declared_parameter c2d
+                      ON c2d.graph_name = c2.graph_name AND c2d.coordinate = c2.coordinate AND c2d.call = c2.call
+                     AND c2d.position = c2.position
                     WHERE c2.graph_name = o.graph_name AND c2.landing_coordinate = o.coordinate
-                      AND c2.fill = 'ARGUMENT' AND c2.call_kind = 'SERVICE' AND c2.record_table IS NOT NULL
-                      AND NOT (c2.record_source_name = nt.table_source_name
-                               AND c2.record_schema = nt.table_schema AND c2.record_table = nt.table_name))
+                      AND c2.fill = 'ARGUMENT' AND c2.call_kind = 'SERVICE' AND c2d.record_table IS NOT NULL
+                      AND NOT (c2d.record_source_name = nt.table_source_name
+                               AND c2d.record_schema = nt.table_schema AND c2d.record_table = nt.table_name))
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_member m2
                     WHERE m2.graph_name = o.graph_name AND m2.coordinate = o.coordinate
                       AND m2.stated_by = 'SERVICE' AND m2.record_table IS NOT NULL

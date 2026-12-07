@@ -93,15 +93,19 @@ SELECT el.graph_name,
        MIN(v.coordinate),
        'occurrence-producers'
   FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence_call_declared_parameter dp
+  JOIN graphitron_occurrence_call_declared_parameter_class dp
     ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate AND dp.call = cp.call
-   AND dp.position = cp.position AND dp.extraction = 'ENUM_VALUE_OF'
+   AND dp.position = cp.position
   JOIN graphitron_occurrence_input_type it
     ON it.graph_name = cp.graph_name AND it.coordinate = cp.landing_coordinate AND it.type_kind = 'ENUM'
   JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
   JOIN graphitron_occurrence co ON co.graph_name = cp.graph_name AND co.coordinate = cp.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = co.graph_name AND el.coordinate = co.element_coordinate
  WHERE cp.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'ROUTINE') AND cp.fill = 'ARGUMENT'
+   -- Taken as a constant of its class, as the declaration states.
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_declared_parameter de
+                WHERE de.graph_name = dp.graph_name AND de.coordinate = dp.coordinate AND de.call = dp.call
+                  AND de.position = dp.position AND de.extraction = 'ENUM_VALUE_OF')
    AND EXISTS (SELECT 1 FROM code_classpath_class g
                  JOIN code_enum_constant k0 ON k0.source_name = g.source_name AND k0.class_name = g.class_name
                 WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)

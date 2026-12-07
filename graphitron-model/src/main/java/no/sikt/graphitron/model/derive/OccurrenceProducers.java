@@ -23,6 +23,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_ARGUMENT;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER_CANDIDATE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER_SERVICE;
@@ -136,10 +137,11 @@ public final class OccurrenceProducers {
         arguments(dsl, graph, "WRITE", STAGE, "graphitron_occurrence_producer_call_argument_rule", "WRITE");
         arguments(dsl, graph, "ROUTINE", STAGE, "graphitron_occurrence_producer_call_argument_rule", "ROUTINE");
         // The parameter list of what each service and root routine call makes, once both are pinned,
-        // before any of their fills reads it.
+        // and of each write, its field's arguments, before any of their fills reads it.
         declaredParameters(dsl, graph, SERVICE, STAGE, "graphitron_occurrence_call_declared_parameter_rule", SERVICE);
         declaredParameters(dsl, graph, "ROUTINE", STAGE, "graphitron_occurrence_call_declared_parameter_rule",
             "ROUTINE");
+        declaredParameters(dsl, graph, "WRITE", STAGE, "graphitron_occurrence_write_declared_parameter_rule");
     }
 
     /** The call kind of a service producer's call, and of its candidates and method. */
@@ -285,29 +287,90 @@ public final class OccurrenceProducers {
         GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.GRAPH_NAME, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.COORDINATE,
         GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.CALL, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.POSITION);
 
-    /** The columns every declared parameter rule names, in order. */
+    /** The declared parameter's columns, which its merge writes. */
     private static final List<Field<?>> DECLARED_PARAMETER_COLUMNS = List.of(
         GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.GRAPH_NAME, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.COORDINATE,
         GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.CALL, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.CALL_KIND,
         GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.POSITION, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.DECLARED_IN,
         GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.PARAMETER_NAME,
-        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.DECLARED_CLASS,
-        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.ELEMENT_CLASS, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.TAKES_MANY,
-        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.ELEMENT_STATED,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.TAKES_MANY,
         GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.TAKES_INPUT_OBJECT,
-        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.ROLE, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.EXTRACTION,
-        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.TAKES_TABLE);
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.EXTRACTION,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_SOURCE_NAME,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_SCHEMA,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_TABLE,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_SOURCE_REF,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_SCHEMA_REF,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_TABLE_REF);
+
+    /**
+     * The columns every declared parameter rule names, in order: the declared parameter's, with the
+     * class a JAVA or SQL declaration states among them, which the stage table carries and the class
+     * subtype is read off.
+     */
+    private static final List<Field<?>> DECLARED_PARAMETER_RULE_COLUMNS = List.of(
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.GRAPH_NAME, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.COORDINATE,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.CALL, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.CALL_KIND,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.POSITION, GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.DECLARED_IN,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.PARAMETER_NAME,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.DECLARED_CLASS,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.ELEMENT_CLASS,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.TAKES_MANY,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.ELEMENT_STATED,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.TAKES_INPUT_OBJECT,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.EXTRACTION,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.TAKES_TABLE,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_SOURCE_NAME,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_SCHEMA,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_TABLE,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_SOURCE_REF,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_SCHEMA_REF,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.RECORD_TABLE_REF);
+
+    private static final List<Field<?>> DECLARED_CLASS_KEY = List.of(
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.COORDINATE,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.CALL,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.POSITION);
+
+    /** The class subtype's columns, in the order {@link #declaredParameters} reads them off the stage. */
+    private static final List<Field<?>> DECLARED_CLASS_COLUMNS = List.of(
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.COORDINATE,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.CALL,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.CALL_KIND,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.POSITION,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.DECLARED_CLASS,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.ELEMENT_CLASS,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.ELEMENT_STATED,
+        GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS.TAKES_TABLE);
 
     /**
      * Stages the parameter lists of the calls of {@code callKind}, what each pinned, from
      * {@code stage}'s rule file {@code rule}, the kind's slice, so the rules binding those calls read
-     * this reading's list. {@code parameters} bind {@code ?2} and on.
+     * this reading's list: the declared parameters, and the class each JAVA or SQL declaration
+     * states, read off the same staged rows, a write's declaration stating none. Pruned leaf to root,
+     * merged root to leaf. {@code parameters} bind {@code ?2} and on.
      */
     static void declaredParameters(DSLContext dsl, String graph, String callKind, String stage, String rule,
                                    Object... parameters) {
         var d = GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
-        RuleText.stage(dsl, d, DECLARED_PARAMETER_KEY, DECLARED_PARAMETER_COLUMNS, d.CALL_KIND.eq(callKind),
-            "graphitron", stage, rule, withGraph(graph, parameters));
+        var c = GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER_CLASS;
+        RuleText.fill(dsl, d, DECLARED_PARAMETER_KEY, DECLARED_PARAMETER_RULE_COLUMNS, "graphitron", stage, rule,
+            withGraph(graph, parameters));
+        RuleText.fill(dsl, c, DECLARED_CLASS_KEY, DECLARED_CLASS_COLUMNS, dsl
+            .select(DECLARED_CLASS_COLUMNS.stream().map(OccurrenceProducers::staged).toList())
+            .from(RuleText.staged(d).as("s"))
+            .where(staged(d.DECLARED_IN).in("JAVA", "SQL")));
+        RuleText.prune(dsl, c, DECLARED_CLASS_KEY, c.CALL_KIND.eq(callKind), graph);
+        RuleText.prune(dsl, d, DECLARED_PARAMETER_KEY, d.CALL_KIND.eq(callKind), graph);
+        RuleText.merge(dsl, d, DECLARED_PARAMETER_KEY, DECLARED_PARAMETER_KEY, DECLARED_PARAMETER_COLUMNS, graph);
+        RuleText.merge(dsl, c, DECLARED_CLASS_KEY, DECLARED_CLASS_KEY, DECLARED_CLASS_COLUMNS, graph);
+    }
+
+    /** {@code column}, by its name, of a stage table under the alias {@code s}. */
+    private static <T> Field<T> staged(Field<T> column) {
+        return DSL.field(DSL.name("s", column.getName()), column.getDataType());
     }
 
     private static Object[] withGraph(String graph, Object... parameters) {

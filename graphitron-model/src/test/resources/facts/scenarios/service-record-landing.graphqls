@@ -91,15 +91,39 @@ extend schema @expectEquals(relation: "graphitron_occurrence_column",
   Query.describeEndorsement(in.note:),     film_endorsement, note
   """)
 
-# The fill states the table whose record its parameter takes, itself or as a list's element; a
-# parameter taking a plain class states none.
+# Each argument fills the service's parameter of its name.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "fill = 'ARGUMENT'", rows: """
-  coordinate,                  position, landing_coordinate,                record_table
-  Query.countFilmDrafts,       0,        Query.countFilmDrafts(in:),
-  Query.countFilmRecordDrafts, 0,        Query.countFilmRecordDrafts(in:),  film
-  Query.countFilmRecordNested, 0,        Query.countFilmRecordNested(in:),  film
-  Query.countFilmRecordTableDrafts, 0,   Query.countFilmRecordTableDrafts(in:), film
-  Query.describeEmailReply,    0,        Query.describeEmailReply(in:),     email
-  Query.describeEndorsement,   0,        Query.describeEndorsement(in:),    film_endorsement
+  coordinate,                  position, landing_coordinate
+  Query.countFilmDrafts,       0,        Query.countFilmDrafts(in:)
+  Query.countFilmRecordDrafts, 0,        Query.countFilmRecordDrafts(in:)
+  Query.countFilmRecordNested, 0,        Query.countFilmRecordNested(in:)
+  Query.countFilmRecordTableDrafts, 0,   Query.countFilmRecordTableDrafts(in:)
+  Query.describeEmailReply,    0,        Query.describeEmailReply(in:)
+  Query.describeEndorsement,   0,        Query.describeEndorsement(in:)
+  """)
+
+# The declared parameter states the table whose record it takes, itself or as a list's element; a
+# parameter taking a plain class states none.
+extend schema @expectEquals(relation: "graphitron_occurrence_call_declared_parameter",
+    where: "call_kind = 'SERVICE' AND position = 0", rows: """
+  coordinate,                       position, record_table
+  Query.countFilmDrafts,            0,
+  Query.countFilmRecordDrafts,      0,        film
+  Query.countFilmRecordNested,      0,        film
+  Query.countFilmRecordTableDrafts, 0,        film
+  Query.describeEmailReply,         0,        email
+  Query.describeEndorsement,        0,        film_endorsement
+  """)
+
+# Each Java parameter's declaration states the class it takes, its element among it.
+extend schema @expectEquals(relation: "graphitron_occurrence_call_declared_parameter_class",
+    where: "call_kind = 'SERVICE' AND position = 0", rows: """
+  coordinate,                       position, element_stated
+  Query.countFilmDrafts,            0,        TRUE
+  Query.countFilmRecordDrafts,      0,        TRUE
+  Query.countFilmRecordNested,      0,        TRUE
+  Query.countFilmRecordTableDrafts, 0,        TRUE
+  Query.describeEmailReply,         0,        TRUE
+  Query.describeEndorsement,        0,        TRUE
   """)

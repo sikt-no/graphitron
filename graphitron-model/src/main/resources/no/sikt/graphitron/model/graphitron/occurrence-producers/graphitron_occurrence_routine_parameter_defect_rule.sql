@@ -79,10 +79,13 @@ SELECT DISTINCT cp.graph_name,
   JOIN graphitron_occurrence_call_declared_parameter d
     ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
    AND d.position = cp.position
+  JOIN graphitron_occurrence_call_declared_parameter_class dc
+    ON dc.graph_name = d.graph_name AND dc.coordinate = d.coordinate AND dc.call = d.call
+   AND dc.position = d.position
  WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.fill = 'ARGUMENT' AND d.takes_many
    AND EXISTS (SELECT 1 FROM code_classpath_class g
                  JOIN code_enum_constant k ON k.source_name = g.source_name AND k.class_name = g.class_name
-                WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND g.class_name = d.element_class)
+                WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND g.class_name = dc.element_class)
 UNION ALL
 -- A root routine call's array parameter an argument fills along a path reading through a list above
 -- its last step: the call copies the list the path ends on into the array, and no other.

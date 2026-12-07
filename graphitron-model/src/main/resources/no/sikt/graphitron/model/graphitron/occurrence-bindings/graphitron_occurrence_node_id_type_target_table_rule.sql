@@ -33,8 +33,11 @@ SELECT DISTINCT o.graph_name,
                       AND p2.reached_node_type_name <> pn.reached_node_type_name)
    -- A record a @service takes decides ahead of every need, in its own rule files.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter rp
+                    JOIN graphitron_occurrence_call_declared_parameter rpd
+                      ON rpd.graph_name = rp.graph_name AND rpd.coordinate = rp.coordinate AND rpd.call = rp.call
+                     AND rpd.position = rp.position
                     WHERE rp.graph_name = o.graph_name AND rp.landing_coordinate = o.coordinate
-                      AND rp.fill = 'ARGUMENT' AND rp.call_kind = 'SERVICE' AND rp.record_table IS NOT NULL)
+                      AND rp.fill = 'ARGUMENT' AND rp.call_kind = 'SERVICE' AND rpd.record_table IS NOT NULL)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_member rm
                     WHERE rm.graph_name = o.graph_name AND rm.coordinate = o.coordinate
                       AND rm.stated_by = 'SERVICE' AND rm.record_table IS NOT NULL))

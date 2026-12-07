@@ -15,7 +15,7 @@ SELECT cp.graph_name,
        cp.call,
        cp.position,
        CAST(NULL AS VARCHAR) AS bound,
-       d.element_class,
+       dc.element_class,
        d.takes_many,
        -- One pair fills a parameter; two are the parameter's own defect, and the class is then either.
        (SELECT MAX(gc.java_class)
@@ -33,10 +33,13 @@ SELECT cp.graph_name,
   JOIN graphitron_occurrence_call_declared_parameter d
     ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
    AND d.position = cp.position
+  JOIN graphitron_occurrence_call_declared_parameter_class dc
+    ON dc.graph_name = d.graph_name AND dc.coordinate = d.coordinate AND dc.call = d.call
+   AND dc.position = d.position
   JOIN graphitron_occurrence lo ON lo.graph_name = cp.graph_name AND lo.coordinate = cp.landing_coordinate
   JOIN graphitron_occurrence_input_type it ON it.graph_name = lo.graph_name AND it.coordinate = lo.coordinate
  WHERE cp.graph_name = ?1 AND cp.call_kind = ?2
-   AND cp.fill = 'ARGUMENT' AND d.element_stated
+   AND cp.fill = 'ARGUMENT' AND dc.element_stated
    AND (d.takes_input_object OR it.type_kind <> 'INPUT_OBJECT')
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = lo.graph_name AND x.coordinate = lo.element_coordinate

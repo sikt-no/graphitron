@@ -10006,7 +10006,7 @@ COMMENT ON COLUMN graphitron_occurrence_binding_member.slot_descriptor IS 'that 
 COMMENT ON COLUMN graphitron_occurrence_binding_member.slot_position IS 'the argument of the call carrying the member';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_source_name IS 'the catalog partition of the table whose generated jOOQ record the member takes, itself or as its element type; NULL where it takes no table''s record';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_schema IS 'the SQL schema of that table';
-COMMENT ON COLUMN graphitron_occurrence_binding_member.record_table IS 'the table whose record the member takes, as graphitron_occurrence_call_parameter.record_table states it for a parameter. NULL where the member takes no table''s record';
+COMMENT ON COLUMN graphitron_occurrence_binding_member.record_table IS 'the table whose record the member takes, as graphitron_occurrence_call_declared_parameter.record_table states it for a parameter. NULL where the member takes no table''s record';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_source_ref IS 'the catalog half of the record table''s sql_table key, nullable so the table''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_schema_ref IS 'the schema half of the record table''s key, equal to record_schema while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_binding_member.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
@@ -10570,41 +10570,79 @@ CREATE TABLE graphitron_occurrence_call_declared_parameter (
   position           INT       NOT NULL,
   declared_in        VARCHAR   NOT NULL,
   parameter_name     VARCHAR,
-  declared_class     VARCHAR   NOT NULL,
-  element_class      VARCHAR   NOT NULL,
   takes_many         BOOLEAN   NOT NULL,
-  element_stated     BOOLEAN   NOT NULL,
   takes_input_object BOOLEAN   NOT NULL,
-  role               VARCHAR,
   extraction         VARCHAR   NOT NULL,
-  takes_table        BOOLEAN   NOT NULL,
+  record_source_name VARCHAR,
+  record_schema      VARCHAR,
+  record_table       VARCHAR,
+  record_source_ref  VARCHAR,
+  record_schema_ref  VARCHAR,
+  record_table_ref   VARCHAR,
   PRIMARY KEY (graph_name, coordinate, call, position),
   -- The call whose declaration it is, of whatever kind, so a call that goes takes its list with it;
   -- the kind's prune removes a position a reading no longer finds.
   FOREIGN KEY (graph_name, coordinate, call, call_kind)
     REFERENCES graphitron_occurrence_call (graph_name, coordinate, call, call_kind) ON DELETE CASCADE,
-  CHECK (declared_in IN ('JAVA', 'SQL')),
-  CHECK (role IN ('DSL_CONTEXT', 'CONFIGURATION', 'TABLE_CONCRETE', 'TABLE_ANY', 'OTHER')),
-  CHECK ((role IS NULL) = (declared_in = 'SQL')),
+  -- What the class a JAVA or SQL declaration states references, the call's kind its owner beside it.
+  UNIQUE (graph_name, coordinate, call, position, call_kind),
+  CHECK (declared_in IN ('JAVA', 'SQL', 'WRITE')),
   CHECK (extraction IN ('DIRECT', 'ENUM_VALUE_OF')),
-  CHECK (NOT takes_table OR declared_in = 'JAVA')
+  -- The table whose jOOQ record the parameter takes, through the row's own copy of its key: the
+  -- prune removes the row the reading no longer states.
+  FOREIGN KEY (record_source_ref, record_schema_ref, record_table_ref)
+    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE SET NULL,
+  CHECK ((record_source_name IS NULL) = (record_table IS NULL)),
+  CHECK ((record_schema IS NULL) = (record_table IS NULL)),
+  CHECK (record_table IS NULL OR declared_in <> 'SQL'),
+  CHECK (record_source_ref IS NULL OR record_source_ref = record_source_name),
+  CHECK (record_schema_ref IS NULL OR record_schema_ref = record_schema),
+  CHECK (record_table_ref IS NULL OR record_table_ref = record_table)
 );
-COMMENT ON TABLE graphitron_occurrence_call_declared_parameter IS 'One position in the parameter list of what one call makes, as its declaration states it: one row per call that has a declaration and position. For example Query.filmsByPath''s producer call declares FilmService#filmsByIds''s position 0, ids, a List<Integer> taking java.lang.Integer many, and a root @routine call on films_for_actor declares its position 0, pActorId, one java.lang.Integer.';
+COMMENT ON TABLE graphitron_occurrence_call_declared_parameter IS 'One position in the parameter list of what one call makes, as its declaration states it: one row per call that has a declaration and position. For example Query.filmsByPath''s producer call declares FilmService#filmsByIds''s position 0, ids, taking java.lang.Integer many, and Mutation.createFilm''s write declares its position 0, in, taking a record of film.';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.coordinate IS 'the occurrence making the call, at its nested coordinate';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call spells it';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.call_kind IS 'the call''s kind, carried so the foreign key holds the row to the call it names and each stage prunes the kinds it writes';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.position IS 'the parameter''s position, 0-based, completing the key: a fill of the call at this position binds it';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.declared_in IS 'where the declaration is read: JAVA, the method the call pinned, a code_method_parameter; SQL, the routine a root routine call makes, a sql_routine_parameter. Provenance, which the columns after it state the answers of, so no reader asks it';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.parameter_name IS 'the name the parameter is bound under: the Java parameter''s, NULL where the class was compiled without -parameters, or the name jOOQ gives a routine''s parameter in its generated method';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.declared_class IS 'the type declared at the position: the Java parameter''s type, Outer<A>.Inner and String[] written as the code family writes them, or the class jOOQ binds a routine''s parameter to';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.element_class IS 'the class the parameter takes one value as: a Java parameter''s element class, else its erased class, else its declared type for a primitive; a routine''s parameter''s class once an array is peeled off it. What an argument filling it is coerced into';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.takes_many IS 'whether the parameter takes many of its element class: a Java parameter delivering MANY, or a routine''s array parameter';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.element_stated IS 'whether the declaration states the element it takes: false for a Java array, whose component the code family does not peel yet, so the element class is the array''s own type; true otherwise';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.declared_in IS 'where the declaration is read: JAVA, the method the call pinned, a code_method_parameter; SQL, the routine a root routine call makes, a sql_routine_parameter; WRITE, the arguments of a write''s field, which it takes whole, as a method extracted from its body would. Provenance, which the columns after it state the answers of, so no reader asks it; a JAVA or SQL declaration also states the class it takes, in graphitron_occurrence_call_declared_parameter_class';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.parameter_name IS 'the name the parameter is bound under: the Java parameter''s, NULL where the class was compiled without -parameters, the name jOOQ gives a routine''s parameter in its generated method, or a write''s argument''s';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.takes_many IS 'whether the parameter takes many values: a Java parameter delivering MANY, a routine''s array parameter, or a write''s list argument';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.takes_input_object IS 'whether the parameter can take an input object: a Java parameter can, as a record or a bean graphitron builds; a routine''s parameter cannot, the function taking one value of its type';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.role IS 'what a Java parameter''s type alone says the position is for, code_method_parameter.role; NULL for a routine''s parameter, whose role no rule asks';
 COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.extraction IS 'how an argument is coerced into the parameter: ENUM_VALUE_OF where it takes one value of a Java enum, Enum.valueOf of the bound name, DIRECT otherwise. A Java parameter''s is code_method_parameter.extraction; a routine''s is ENUM_VALUE_OF where it takes one value of a class the graph read that declares enum constants';
-COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.takes_table IS 'whether the parameter takes a table, the one the call is applied to: graphitron_call_parameter_table states a CLASS or JOOQ_TYPE fit at the position. That fit holds per graph, method and position, and is copied here per call so a call''s rules ask their own list; false for a routine''s parameter';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_source_name IS 'the catalog partition of the table whose generated jOOQ record the parameter takes, itself or as its element type; NULL where it takes no table''s record';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_schema IS 'the SQL schema of that table';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_table IS 'the table whose record the parameter takes, itself or as its element type: for a Java parameter graphitron_call_parameter_table''s RECORD fit at the method and position, for a write''s input object argument the table written. An argument binding the parameter lands there, the input filling that record. Decided by the method and the position, not by what fills it, so stated here once and never on a fill. NULL where the parameter takes no table''s record, and always for a routine''s';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_source_ref IS 'the catalog half of the record table''s sql_table key, nullable so the table''s removal sets the reference null rather than cascading';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_schema_ref IS 'the schema half of the record table''s key, equal to record_schema while the table stands';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
+
+CREATE TABLE graphitron_occurrence_call_declared_parameter_class (
+  graph_name     VARCHAR   NOT NULL,
+  coordinate     VARCHAR   NOT NULL,
+  call           VARCHAR   NOT NULL,
+  call_kind      VARCHAR   NOT NULL,
+  position       INT       NOT NULL,
+  declared_class VARCHAR   NOT NULL,
+  element_class  VARCHAR   NOT NULL,
+  element_stated BOOLEAN   NOT NULL,
+  takes_table    BOOLEAN   NOT NULL,
+  PRIMARY KEY (graph_name, coordinate, call, position),
+  -- The declared parameter it states the class of, and its call's kind, which each stage prunes by.
+  FOREIGN KEY (graph_name, coordinate, call, position, call_kind)
+    REFERENCES graphitron_occurrence_call_declared_parameter (graph_name, coordinate, call, position, call_kind)
+    ON DELETE CASCADE
+);
+COMMENT ON TABLE graphitron_occurrence_call_declared_parameter_class IS 'The class one position of a Java method''s or a routine''s parameter list takes, as its declaration states it: one row per call and position whose declaration states a class. For example Query.filmsByPath''s producer call declares FilmService#filmsByIds''s position 0 a List<Integer>, taking java.lang.Integer, and a write''s argument, whose declaration is its field''s, states none.';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.graph_name IS 'the owning graph''s partition';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.coordinate IS 'the occurrence making the call; with the call and the position, the declared parameter';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call spells it';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.call_kind IS 'the call''s kind, carried so the foreign key holds the row to its declared parameter and each stage prunes the kinds it writes';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.position IS 'the parameter''s position, 0-based, completing the key';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.declared_class IS 'the type declared at the position: the Java parameter''s type, Outer<A>.Inner and String[] written as the code family writes them, or the class jOOQ binds a routine''s parameter to';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.element_class IS 'the class the parameter takes one value as: a Java parameter''s element class, else its erased class, else its declared type for a primitive; a routine''s parameter''s class once an array is peeled off it. What an argument filling it is coerced into';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.element_stated IS 'whether the declaration states the element it takes: false for a Java array, whose component the code family does not peel yet, so the element class is the array''s own type; true otherwise';
+COMMENT ON COLUMN graphitron_occurrence_call_declared_parameter_class.takes_table IS 'whether the parameter takes a table, the one the call is applied to: graphitron_call_parameter_table states a CLASS or JOOQ_TYPE fit at the position. That fit holds per graph, method and position, and is copied here per call so a call''s rules ask their own list; false for a routine''s parameter';
 
 CREATE TABLE graphitron_occurrence_producer_service (
   graph_name              VARCHAR   NOT NULL,
@@ -10653,12 +10691,6 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   landing_coordinate VARCHAR,
   context_key        VARCHAR,
   session_member     VARCHAR,
-  record_source_name VARCHAR,
-  record_schema      VARCHAR,
-  record_table       VARCHAR,
-  record_source_ref  VARCHAR,
-  record_schema_ref  VARCHAR,
-  record_table_ref   VARCHAR,
   PRIMARY KEY (graph_name, coordinate, call, position),
   -- The call it fills, of whatever kind, so a fill cannot outlive it.
   FOREIGN KEY (graph_name, coordinate, call, call_kind)
@@ -10677,16 +10709,6 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   CHECK ((landing_coordinate IS NOT NULL) = (fill = 'ARGUMENT')),
   CHECK ((context_key IS NOT NULL) = (fill = 'CONTEXT_KEY')),
   CHECK ((session_member IS NOT NULL) = (fill = 'SESSION_MEMBER')),
-  -- The table whose jOOQ record the parameter takes, through the fill's own copy of its key: the
-  -- prune removes the fill the reading no longer states.
-  FOREIGN KEY (record_source_ref, record_schema_ref, record_table_ref)
-    REFERENCES sql_table (source_name, table_schema, table_name) ON DELETE SET NULL,
-  CHECK (record_table IS NULL OR fill = 'ARGUMENT'),
-  CHECK ((record_source_name IS NULL) = (record_table IS NULL)),
-  CHECK ((record_schema IS NULL) = (record_table IS NULL)),
-  CHECK (record_source_ref IS NULL OR record_source_ref = record_source_name),
-  CHECK (record_schema_ref IS NULL OR record_schema_ref = record_schema),
-  CHECK (record_table_ref IS NULL OR record_table_ref = record_table),
   -- What a PARAMETER binding references, so only a parameter an argument supplies can be bound.
   UNIQUE (graph_name, coordinate, call, position, call_kind, fill)
 );
@@ -10701,12 +10723,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter.fill IS 'what supplies th
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.landing_coordinate IS 'on ARGUMENT, the argument or input-field occurrence taken; a reader at that occurrence asks here for the parameter it fills';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.context_key IS 'on CONTEXT_KEY, the key the request context carries the value under';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.session_member IS 'on SESSION_MEMBER, the member of the session handle, as written after $session.';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_source_name IS 'on ARGUMENT, the catalog partition of the table whose generated jOOQ record the parameter takes, itself or as its element type; NULL where it takes no table''s record';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_schema IS 'on ARGUMENT, the SQL schema of that table';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_table IS 'on ARGUMENT, the table whose record the parameter takes, where the occurrence taken lands: the input fills that record. NULL where the parameter takes no table''s record';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_source_ref IS 'the catalog half of the record table''s sql_table key, nullable so the table''s removal sets the reference null rather than cascading';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_schema_ref IS 'the schema half of the record table''s key, equal to record_schema while the table stands';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
 
 -- The $parentKeys pairs the fill rule wrote a SOURCE fill for, by the parameter filled and the table
 -- the batch is keyed on, which the stage's pair defect rule judges in three arms.
@@ -15132,6 +15148,8 @@ INSERT INTO meta_stage_write VALUES
   ('occurrence-bindings', 'graphitron_occurrence_call_method'),
   ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter'),
   ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter'),
+  ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter_class'),
+  ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter_class'),
   ('occurrence-producers', 'graphitron_occurrence_call_parameter_pair'),
   ('occurrence-bindings', 'graphitron_occurrence_call_parameter_pair'),
   ('occurrence-bindings', 'graphitron_argmapping_landing_key_column'),
@@ -15558,8 +15576,13 @@ INSERT INTO meta_stage_write_kind VALUES
   ('occurrence-bindings', 'graphitron_occurrence_call_method', 'call_kind', 'EXPRESSION'),
   ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'SERVICE'),
   ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'ROUTINE'),
+  ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'WRITE'),
   ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'CONDITION'),
   ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter', 'call_kind', 'EXPRESSION'),
+  ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter_class', 'call_kind', 'SERVICE'),
+  ('occurrence-producers', 'graphitron_occurrence_call_declared_parameter_class', 'call_kind', 'ROUTINE'),
+  ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter_class', 'call_kind', 'CONDITION'),
+  ('occurrence-bindings', 'graphitron_occurrence_call_declared_parameter_class', 'call_kind', 'EXPRESSION'),
   ('occurrence-producers', 'graphitron_occurrence_call_argument', 'call_kind', 'SERVICE'),
   ('occurrence-producers', 'graphitron_occurrence_call_argument', 'call_kind', 'WRITE'),
   ('occurrence-producers', 'graphitron_occurrence_call_argument', 'call_kind', 'ROUTINE'),
@@ -17379,8 +17402,12 @@ INSERT INTO meta_relation VALUES
    'The occurrence-bindings pair defect rule judges these rows three ways, the parameter''s shape, the table of the records it takes, and whether one field is keyed on several tables, and spelled them as a common table expression the rule files no longer hold. The SOURCE fills of graphitron_occurrence_call_parameter state which parameters are filled, at each occurrence; this states them at the pair, beside the table the batch is keyed on, which the field''s load or lift states. Written by occurrence-bindings once the fills are, before the defects that read it, staged whole per graph. Keyed by every column, since a pair whose field is reached under parents keyed apart is one row per table.'),
   ('graphitron_occurrence_call_declared_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'One position in the parameter list of what one call makes, as its declaration states it: one row per call that has a declaration and position.',
-   'For example Query.filmsByPath''s producer call declares FilmService#filmsByIds''s position 0, ids, a List<Integer> taking java.lang.Integer many, and a root @routine call on films_for_actor declares its position 0, pActorId, one java.lang.Integer.',
-   'Every rule binding a call''s parameters opened by joining the declaration itself, the pinned method''s code_method_parameter or the routine''s sql_routine_parameter, and spelled again the class a parameter takes one value as, whether it takes a table and how an argument is coerced; the value place rule held an arm for each source. Stated once per call, the source a column of the row, so the rules of every kind read one list. Written by each stage for the kinds it owns, once the call pins what it makes: occurrence-producers its service and root routine calls'', occurrence-bindings its condition and expression calls''. A write declares nothing and has no rows.'),
+   'For example Query.filmsByPath''s producer call declares FilmService#filmsByIds''s position 0, ids, taking java.lang.Integer many, and Mutation.createFilm''s write declares its position 0, in, taking a record of film.',
+   'Every rule binding a call''s parameters opened by joining the declaration itself, the pinned method''s code_method_parameter or the routine''s sql_routine_parameter, and spelled again the class a parameter takes one value as, whether it takes a table and how an argument is coerced; the value place rule held an arm for each source. Stated once per call, the source a column of the row, so the rules of every kind read one list. The table whose record a parameter takes is decided by the method and the position, not by what fills it, so it is stated here and never on a fill. Written by each stage for the kinds it owns, once the call pins what it makes: occurrence-producers its service, root routine and write calls'', occurrence-bindings its condition and expression calls''. A write declares its parameters as every call does, its field''s arguments, an input object taking a record of the table written.'),
+  ('graphitron_occurrence_call_declared_parameter_class', 'graph-occurrence-call-parameter', 'graphitron',
+   'The class one position of a Java method''s or a routine''s parameter list takes, as its declaration states it: one row per call and position whose declaration states a class.',
+   'For example Query.filmsByPath''s producer call declares FilmService#filmsByIds''s position 0 a List<Integer>, taking java.lang.Integer, and a write''s argument, whose declaration is its field''s, states none.',
+   'A write declares its parameters as every call does, but no class: its arguments are its field''s, taken whole. Stated on the declared parameter, the class columns were empty for every write row while the row said its declaration stated an element, so what only a JAVA or SQL declaration states is a subtype at the declaration''s key, written beside it from the same rule rows by the stage owning the call''s kind, and every rule asking a parameter''s class or whether it takes a table reads it here.'),
   ('graphitron_occurrence_call_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'What fills one parameter of one call: one row per call and parameter position some fill reaches.',
    'For example Query.filmsByPath''s parameter ids takes Query.filmsByPath(input.ids:), and a DSLContext parameter takes the jOOQ context.',

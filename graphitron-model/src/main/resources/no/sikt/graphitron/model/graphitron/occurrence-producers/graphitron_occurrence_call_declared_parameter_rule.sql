@@ -1,7 +1,9 @@
 -- Declared parameter rule: the rows the occurrence-producers stage writes into
 -- graphitron_occurrence_call_declared_parameter for the calls of the kind ?2, once they pin what they
 -- make: the parameter list every rule binding the call reads. A service's is the Java method its call
--- pinned; a root routine's is the routine its producer calls, as jOOQ's generated method takes it. The
+-- pinned, with the table whose record each parameter takes, graphitron_call_parameter_table's RECORD
+-- fit; a root routine's is the routine its producer calls, as jOOQ's generated method takes it, and
+-- takes no record. A write's arguments are its own file's. The
 -- occurrence-bindings stage writes the @condition and @externalField calls' lists from a file of its
 -- own, the same way.
 SELECT m.graph_name,
@@ -16,17 +18,27 @@ SELECT m.graph_name,
        COALESCE(p.delivery, '') = 'MANY' AS takes_many,
        p.parameter_type NOT LIKE '%[]' AS element_stated,
        TRUE AS takes_input_object,
-       p.role,
        p.extraction,
        EXISTS (SELECT 1 FROM graphitron_call_parameter_table pt
                 WHERE pt.graph_name = m.graph_name AND pt.fit <> 'RECORD'
                   AND pt.source_name = p.source_name AND pt.class_name = p.class_name
                   AND pt.method_name = p.method_name AND pt.descriptor = p.descriptor
-                  AND pt.position = p.position) AS takes_table
+                  AND pt.position = p.position) AS takes_table,
+       rt.table_source_name AS record_source_name,
+       rt.table_schema AS record_schema,
+       rt.table_name AS record_table,
+       rt.table_source_name AS record_source_ref,
+       rt.table_schema AS record_schema_ref,
+       rt.table_name AS record_table_ref
   FROM graphitron_occurrence_call_method m
   JOIN code_method_parameter p
     ON p.source_name = m.method_source_name AND p.class_name = m.method_class_name
    AND p.method_name = m.method_name AND p.descriptor = m.method_descriptor
+  -- The table whose generated record the parameter takes, itself or as its element type.
+  LEFT JOIN graphitron_call_parameter_table rt
+    ON rt.graph_name = m.graph_name AND rt.fit = 'RECORD'
+   AND rt.source_name = p.source_name AND rt.class_name = p.class_name
+   AND rt.method_name = p.method_name AND rt.descriptor = p.descriptor AND rt.position = p.position
  WHERE m.graph_name = ?1 AND m.call_kind = ?2
 UNION ALL
 -- A routine's parameter taking one value of a class the graph read that declares enum constants is
@@ -43,14 +55,15 @@ SELECT oc.graph_name,
        sp.delivery = 'MANY',
        TRUE,
        FALSE,
-       CAST(NULL AS VARCHAR),
        CASE WHEN sp.delivery = 'DIRECT'
              AND EXISTS (SELECT 1 FROM code_classpath_class g
                            JOIN code_enum_constant k
                              ON k.source_name = g.source_name AND k.class_name = g.class_name
                           WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND g.class_name = sp.element_class)
             THEN 'ENUM_VALUE_OF' ELSE 'DIRECT' END,
-       FALSE
+       FALSE,
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call oc
   JOIN graphitron_occurrence_producer_routine pr
     ON pr.graph_name = oc.graph_name AND pr.coordinate = oc.coordinate

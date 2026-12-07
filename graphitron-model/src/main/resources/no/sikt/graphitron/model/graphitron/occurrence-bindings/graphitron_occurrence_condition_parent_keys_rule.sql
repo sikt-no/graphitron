@@ -14,13 +14,7 @@ SELECT DISTINCT m.graph_name,
        'SOURCE' AS fill,
        CAST(NULL AS VARCHAR) AS landing_coordinate,
        CAST(NULL AS VARCHAR) AS context_key,
-       CAST(NULL AS VARCHAR) AS session_member,
-       CAST(NULL AS VARCHAR) AS record_source_name,
-       CAST(NULL AS VARCHAR) AS record_schema,
-       CAST(NULL AS VARCHAR) AS record_table,
-       CAST(NULL AS VARCHAR) AS record_source_ref,
-       CAST(NULL AS VARCHAR) AS record_schema_ref,
-       CAST(NULL AS VARCHAR) AS record_table_ref
+       CAST(NULL AS VARCHAR) AS session_member
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence o ON o.graph_name = m.graph_name AND o.coordinate = m.coordinate
   JOIN graphitron_occurrence_call oc

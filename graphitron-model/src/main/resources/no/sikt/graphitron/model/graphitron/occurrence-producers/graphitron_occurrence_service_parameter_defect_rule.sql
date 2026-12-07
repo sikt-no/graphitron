@@ -36,7 +36,7 @@ SELECT DISTINCT cp.graph_name,
        cp.parameter_name,
        'PARAMETER_MISMATCH'
   FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence_call_declared_parameter d
+  JOIN graphitron_occurrence_call_declared_parameter_class d
     ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
    AND d.position = cp.position
   JOIN graphitron_occurrence_call_parameter_pair pp

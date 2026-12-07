@@ -1,40 +1,34 @@
 -- The first two by-type steps of the manual's @condition reference, staged after the named rungs into
 -- graphitron_occurrence_call_parameter: an open parameter, graphitron_occurrence_condition_open_parameter's,
 -- takes an open element, graphitron_occurrence_condition_open_slot's, only where nothing else could be
--- meant. Each arm reads the open parameter p of the call whose pinned method is m, that parameter's
--- declaration as the call states it, mp, and the open element e with its input type ei; the fill carries the table whose
--- generated record the parameter takes, graphitron_call_parameter_table's RECORD fit. An element's Java type is graphitron_occurrence_input_type.java_type, and the
--- input objects inside it a search may enter are graphitron_occurrence_condition_reach's.
+-- meant. Each arm reads the open parameter p, that parameter's declaration as the call states it, mp,
+-- and the open element e with its input type ei. An element's Java type is
+-- graphitron_occurrence_input_type.java_type, and the input objects inside it a search may enter are
+-- graphitron_occurrence_condition_reach's.
 -- Step one: one parameter and one element left, the element an input object or an enum, the
 -- parameter no scalar's class, and no field inside the element of the parameter's type.
-SELECT p.graph_name, p.coordinate, p.call, m.call_kind, p.position, mp.parameter_name, 'ARGUMENT' AS fill,
+SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, mp.parameter_name, 'ARGUMENT' AS fill,
        e.slot_coordinate AS landing_coordinate, CAST(NULL AS VARCHAR) AS context_key,
-       CAST(NULL AS VARCHAR) AS session_member, rt.table_source_name AS record_source_name,
-       rt.table_schema AS record_schema, rt.table_name AS record_table,
-       rt.table_source_name AS record_source_ref, rt.table_schema AS record_schema_ref,
-       rt.table_name AS record_table_ref
+       CAST(NULL AS VARCHAR) AS session_member
   FROM graphitron_occurrence_condition_open_parameter p
-  JOIN graphitron_occurrence_call_method m
-    ON m.graph_name = p.graph_name AND m.coordinate = p.coordinate AND m.call = p.call
   JOIN graphitron_occurrence_call_declared_parameter mp
     ON mp.graph_name = p.graph_name AND mp.coordinate = p.coordinate AND mp.call = p.call
    AND mp.position = p.position
+  JOIN graphitron_occurrence_call_declared_parameter_class mpc
+    ON mpc.graph_name = mp.graph_name AND mpc.coordinate = mp.coordinate AND mpc.call = mp.call
+   AND mpc.position = mp.position
   JOIN graphitron_occurrence_condition_open_slot e
     ON e.graph_name = p.graph_name AND e.coordinate = p.coordinate AND e.call = p.call
   JOIN graphitron_occurrence_input_type ei ON ei.graph_name = e.graph_name AND ei.coordinate = e.slot_coordinate
-  LEFT JOIN graphitron_call_parameter_table rt
-    ON rt.graph_name = p.graph_name AND rt.fit = 'RECORD'
-   AND rt.source_name = m.method_source_name AND rt.class_name = m.method_class_name
-   AND rt.method_name = m.method_name AND rt.descriptor = m.method_descriptor AND rt.position = mp.position
  WHERE p.graph_name = ?1 AND ei.type_kind IN ('INPUT_OBJECT', 'ENUM')
    AND NOT EXISTS (SELECT 1 FROM graphitron_scalar_class j
-                    WHERE j.graph_name = p.graph_name AND j.java_class = mp.declared_class)
+                    WHERE j.graph_name = p.graph_name AND j.java_class = mpc.declared_class)
    -- A field inside the element, at any depth, of the parameter's type.
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_condition_reach r
                      JOIN graphitron_occurrence t ON t.graph_name = r.graph_name AND t.parent_coordinate = r.coordinate
                      JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
                     WHERE r.graph_name = e.graph_name AND r.slot_coordinate = e.slot_coordinate
-                      AND ti.java_type = mp.declared_class)
+                      AND ti.java_type = mpc.declared_class)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_condition_open_parameter q
                     WHERE q.graph_name = p.graph_name AND q.coordinate = p.coordinate AND q.call = p.call
                       AND q.position <> p.position)
@@ -44,31 +38,26 @@ SELECT p.graph_name, p.coordinate, p.call, m.call_kind, p.position, mp.parameter
 UNION ALL
 -- Step two: a Java type once among the parameters and once among the elements, no field inside an
 -- element having it too.
-SELECT p.graph_name, p.coordinate, p.call, m.call_kind, p.position, mp.parameter_name, 'ARGUMENT',
-       e.slot_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       rt.table_source_name, rt.table_schema, rt.table_name, rt.table_source_name, rt.table_schema,
-       rt.table_name
+SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, mp.parameter_name, 'ARGUMENT',
+       e.slot_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_condition_open_parameter p
-  JOIN graphitron_occurrence_call_method m
-    ON m.graph_name = p.graph_name AND m.coordinate = p.coordinate AND m.call = p.call
   JOIN graphitron_occurrence_call_declared_parameter mp
     ON mp.graph_name = p.graph_name AND mp.coordinate = p.coordinate AND mp.call = p.call
    AND mp.position = p.position
+  JOIN graphitron_occurrence_call_declared_parameter_class mpc
+    ON mpc.graph_name = mp.graph_name AND mpc.coordinate = mp.coordinate AND mpc.call = mp.call
+   AND mpc.position = mp.position
   JOIN graphitron_occurrence_condition_open_slot e
     ON e.graph_name = p.graph_name AND e.coordinate = p.coordinate AND e.call = p.call
   JOIN graphitron_occurrence_input_type ei
-    ON ei.graph_name = e.graph_name AND ei.coordinate = e.slot_coordinate AND ei.java_type = mp.declared_class
-  LEFT JOIN graphitron_call_parameter_table rt
-    ON rt.graph_name = p.graph_name AND rt.fit = 'RECORD'
-   AND rt.source_name = m.method_source_name AND rt.class_name = m.method_class_name
-   AND rt.method_name = m.method_name AND rt.descriptor = m.method_descriptor AND rt.position = mp.position
+    ON ei.graph_name = e.graph_name AND ei.coordinate = e.slot_coordinate AND ei.java_type = mpc.declared_class
  WHERE p.graph_name = ?1
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_condition_open_parameter q
-                     JOIN graphitron_occurrence_call_declared_parameter qp
+                     JOIN graphitron_occurrence_call_declared_parameter_class qp
                        ON qp.graph_name = q.graph_name AND qp.coordinate = q.coordinate AND qp.call = q.call
                       AND qp.position = q.position
                     WHERE q.graph_name = p.graph_name AND q.coordinate = p.coordinate AND q.call = p.call
-                      AND q.position <> p.position AND qp.declared_class = mp.declared_class)
+                      AND q.position <> p.position AND qp.declared_class = mpc.declared_class)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_condition_open_slot f
                      JOIN graphitron_occurrence_input_type fi
                        ON fi.graph_name = f.graph_name AND fi.coordinate = f.slot_coordinate
@@ -81,4 +70,4 @@ SELECT p.graph_name, p.coordinate, p.call, m.call_kind, p.position, mp.parameter
                      JOIN graphitron_occurrence t ON t.graph_name = r.graph_name AND t.parent_coordinate = r.coordinate
                      JOIN graphitron_occurrence_input_type ti ON ti.graph_name = t.graph_name AND ti.coordinate = t.coordinate
                     WHERE f.graph_name = p.graph_name AND f.coordinate = p.coordinate AND f.call = p.call
-                      AND ti.java_type = mp.declared_class)
+                      AND ti.java_type = mpc.declared_class)

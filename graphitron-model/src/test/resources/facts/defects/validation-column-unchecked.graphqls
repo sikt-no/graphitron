@@ -46,11 +46,17 @@ type Mutation {
       method: "count", argMapping: "drafts: in"})
 }
 
-# The call's one parameter takes the argument as renamed_getter_draft's records.
+# The call's one parameter takes the argument, as renamed_getter_draft's records.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "coordinate = 'Mutation.saveDrafts'", rows: """
-  coordinate,          position, fill,     landing_coordinate,      record_table
-  Mutation.saveDrafts, 0,        ARGUMENT, Mutation.saveDrafts(in:), renamed_getter_draft
+  coordinate,          position, fill,     landing_coordinate
+  Mutation.saveDrafts, 0,        ARGUMENT, Mutation.saveDrafts(in:)
+  """)
+
+extend schema @expectEquals(relation: "graphitron_occurrence_call_declared_parameter",
+    where: "coordinate = 'Mutation.saveDrafts'", rows: """
+  coordinate,          position, record_table
+  Mutation.saveDrafts, 0,        renamed_getter_draft
   """)
 
 # Both input fields bind a column of the record's table, the one with no getter included: which

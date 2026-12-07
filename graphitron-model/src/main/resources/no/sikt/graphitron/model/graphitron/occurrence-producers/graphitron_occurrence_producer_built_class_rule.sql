@@ -50,13 +50,16 @@ SELECT DISTINCT r.graph_name,
          GROUP BY cp.graph_name, cp.landing_coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class)
         UNION ALL
         -- A call pinning no method, a write, binds an input object against the record of the table its
-        -- fill names, so that table's generated record is the class.
+        -- declared parameter names, so that table's generated record is the class.
         SELECT cp.graph_name, cp.landing_coordinate, o.depth, st.record_class_fqn, 'PARAMETER', 'BOUND',
                cp.landing_coordinate, 'SERVICE'
           FROM graphitron_occurrence_call_parameter cp
+          JOIN graphitron_occurrence_call_declared_parameter dp
+            ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate AND dp.call = cp.call
+           AND dp.position = cp.position
           JOIN sql_table st
-            ON st.source_name = cp.record_source_name AND st.table_schema = cp.record_schema
-           AND st.table_name = cp.record_table
+            ON st.source_name = dp.record_source_name AND st.table_schema = dp.record_schema
+           AND st.table_name = dp.record_table
           JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
          WHERE cp.graph_name = ?1 AND o.depth = ?2 AND cp.fill = 'ARGUMENT'
            AND cp.call_kind NOT IN ('CONDITION', 'EXPRESSION')

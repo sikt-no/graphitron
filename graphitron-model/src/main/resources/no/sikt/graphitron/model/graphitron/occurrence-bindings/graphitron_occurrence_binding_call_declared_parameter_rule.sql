@@ -1,6 +1,7 @@
 -- Declared parameter rule: the rows the occurrence-bindings stage writes into
 -- graphitron_occurrence_call_declared_parameter for the @condition or @externalField calls of the kind
--- ?2, once they pin their methods: the parameter list of the Java method each call pinned, which every
+-- ?2, once they pin their methods: the parameter list of the Java method each call pinned, with the
+-- table whose record each parameter takes, graphitron_call_parameter_table's RECORD fit, which every
 -- rule binding the call reads. The occurrence-producers stage writes the service and root routine
 -- calls' lists from a file of its own, the same way.
 SELECT m.graph_name,
@@ -15,15 +16,25 @@ SELECT m.graph_name,
        COALESCE(p.delivery, '') = 'MANY' AS takes_many,
        p.parameter_type NOT LIKE '%[]' AS element_stated,
        TRUE AS takes_input_object,
-       p.role,
        p.extraction,
        EXISTS (SELECT 1 FROM graphitron_call_parameter_table pt
                 WHERE pt.graph_name = m.graph_name AND pt.fit <> 'RECORD'
                   AND pt.source_name = p.source_name AND pt.class_name = p.class_name
                   AND pt.method_name = p.method_name AND pt.descriptor = p.descriptor
-                  AND pt.position = p.position) AS takes_table
+                  AND pt.position = p.position) AS takes_table,
+       rt.table_source_name AS record_source_name,
+       rt.table_schema AS record_schema,
+       rt.table_name AS record_table,
+       rt.table_source_name AS record_source_ref,
+       rt.table_schema AS record_schema_ref,
+       rt.table_name AS record_table_ref
   FROM graphitron_occurrence_call_method m
   JOIN code_method_parameter p
     ON p.source_name = m.method_source_name AND p.class_name = m.method_class_name
    AND p.method_name = m.method_name AND p.descriptor = m.method_descriptor
+  -- The table whose generated record the parameter takes, itself or as its element type.
+  LEFT JOIN graphitron_call_parameter_table rt
+    ON rt.graph_name = m.graph_name AND rt.fit = 'RECORD'
+   AND rt.source_name = p.source_name AND rt.class_name = p.class_name
+   AND rt.method_name = p.method_name AND rt.descriptor = p.descriptor AND rt.position = p.position
  WHERE m.graph_name = ?1 AND m.call_kind = ?2
