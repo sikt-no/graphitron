@@ -92,10 +92,9 @@ tested by running it (xref:../explanation/pipeline-overview.adoc#planning-joins[
 owns its query, and the rows it answers, `FrameQuery`, `FillQuery` and `BuildQuery` among them,
 are read from a fact document through `FactGraphs`, never built by hand, since a literal can state a
 row no capture produces; such a test reads a store, so it sits in the pipeline tier. The code the
-emitter writes is tested by running it: an execution test over a scenario's generated package,
-never an assertion on its text. A literal stays only for an input with no store origin: a stand-in
-for generated runtime code, or a shape the model or the generator refuses, which the test's javadoc
-says.
+emitter writes is tested by running it, never by an assertion on its text, as the next paragraph
+says. A literal stays only for an input with no store origin: a stand-in for generated runtime code,
+or a shape the model or the generator refuses, which the test's javadoc says.
 
 *Every emitted unit runs at the unit tier (Alf, 2026-11-22).* A unit an emitter writes, a decoder, a
 check, a helper, a fill, gets a test that compiles the emitter's output and calls it: read the rows

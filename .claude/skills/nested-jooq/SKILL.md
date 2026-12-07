@@ -119,9 +119,9 @@ A query is not done when it returns the right rows once.
 - **A deep derivation owes a cost warning in its own comment**, because the cost is invisible at the call
   site. Say which shape is expensive and why; point at the page for the general rule rather than
   restating its measurements.
-- **On the emitter surface**, the rows and the round trips are the pin, asserted at the execution tier
-  over a scenario's generated package; the rendered SQL text is never asserted (`testing.adoc`,
-  "Execution tier").
+- **On the emitter surface**, the query's rows are pinned by a fact document's claim, and the emitted
+  unit by compiling and calling it (`testing.adoc`, "Every emitted unit runs at the unit tier"); the
+  rendered SQL text is never asserted.
 
 ## 6. Smells, with a live exemplar each
 
