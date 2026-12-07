@@ -76,21 +76,20 @@ SELECT DISTINCT c.graph_name,
        'SERVICE_ARGUMENT_PATH_UNSUPPORTED' AS code,
        CAST(NULL AS VARCHAR) AS detail,
        'occurrence-bindings' AS stage
-  FROM graphitron_occurrence_call_parameter c
+  FROM graphitron_occurrence_binding_parameter c
   JOIN graphitron_occurrence_call_method m
-    ON m.graph_name = c.graph_name AND m.coordinate = c.coordinate AND m.call = c.call AND m.call_kind = 'SERVICE'
-  JOIN graphitron_occurrence lo ON lo.graph_name = c.graph_name AND lo.coordinate = c.landing_coordinate
+    ON m.graph_name = c.graph_name AND m.coordinate = c.call_coordinate AND m.call = c.call AND m.call_kind = 'SERVICE'
+  JOIN graphitron_occurrence lo ON lo.graph_name = c.graph_name AND lo.coordinate = c.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = lo.graph_name AND el.coordinate = lo.element_coordinate
   LEFT JOIN graphitron_argument la ON la.graph_name = lo.graph_name AND la.coordinate = lo.element_coordinate
   LEFT JOIN graphitron_field lf ON lf.graph_name = lo.graph_name AND lf.coordinate = lo.element_coordinate
   JOIN graphitron_type lt ON lt.graph_name = lo.graph_name AND lt.type_name = COALESCE(la.named_type, lf.named_type)
- WHERE c.graph_name = ?1 AND (c.fill = 'ARGUMENT'
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
-                WHERE st.graph_name = c.graph_name AND st.coordinate = c.landing_coordinate AND st.is_list
+ WHERE c.graph_name = ?1 AND (EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
+                WHERE st.graph_name = c.graph_name AND st.coordinate = c.coordinate AND st.is_list
                   AND st.depth < (SELECT MAX(st2.depth) FROM graphitron_occurrence_argument_step st2
                                    WHERE st2.graph_name = st.graph_name AND st2.coordinate = st.coordinate))
    AND (EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n
-                 WHERE n.graph_name = c.graph_name AND n.coordinate = c.landing_coordinate)
+                 WHERE n.graph_name = c.graph_name AND n.coordinate = c.coordinate)
         OR NOT (lt.kind = 'SCALAR'
                 OR lt.kind = 'ENUM'
                    AND EXISTS (SELECT 1 FROM code_method_parameter mp
@@ -104,14 +103,14 @@ SELECT DISTINCT c.graph_name,
                       AND (mp.erased_class IS DISTINCT FROM 'java.util.List'
                            OR mp.first_argument_class IS DISTINCT FROM 'java.util.List'
                               AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
-                                           WHERE st.graph_name = c.graph_name AND st.coordinate = c.landing_coordinate
+                                           WHERE st.graph_name = c.graph_name AND st.coordinate = c.coordinate
                                              AND st.is_list
                                              AND st.depth < (SELECT MAX(st2.depth) FROM graphitron_occurrence_argument_step st2
                                                               WHERE st2.graph_name = st.graph_name
                                                                 AND st2.coordinate = st.coordinate)
                                            GROUP BY st.graph_name, st.coordinate HAVING COUNT(*) > 1)
                            OR EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
-                                       WHERE st.graph_name = c.graph_name AND st.coordinate = c.landing_coordinate
+                                       WHERE st.graph_name = c.graph_name AND st.coordinate = c.coordinate
                                          AND st.is_list
                                          AND st.depth < (SELECT MAX(st2.depth) FROM graphitron_occurrence_argument_step st2
                                                           WHERE st2.graph_name = st.graph_name

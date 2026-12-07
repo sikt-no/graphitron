@@ -125,22 +125,42 @@ extend schema @assertContains(relation: "graphitron_occurrence_call_parameter", 
 # What fills each condition parameter that is not the table.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "call_kind = 'CONDITION' AND fill <> 'TABLE'", rows: """
-  coordinate,                                   call,                      position, fill,        landing_coordinate,                           context_key
-  Query.customersSeen,                          condition:public.customer, 1,        CONTEXT_KEY, ,                                             userId
-  Query.filmsByBean,                            condition:public.film,     1,        ARGUMENT,    Query.filmsByBean(input:),
-  Query.filmsByField,                           condition:public.film,     1,        ARGUMENT,    Query.filmsByField(filter.titlePrefix:),
-  Query.filmsByPath,                            condition:public.film,     1,        ARGUMENT,    Query.filmsByPath(filter.titlePrefix:),
-  Query.filmsByPrefix(titlePrefix:),            condition:public.film,     1,        ARGUMENT,    Query.filmsByPrefix(titlePrefix:),
-  Query.filmsByRentalRateBounds(filter.bounds:), condition:public.film, 1, ARGUMENT, Query.filmsByRentalRateBounds(filter.bounds.fraVerdi:),
-  Query.filmsByRentalRateBounds(filter.bounds:), condition:public.film, 2, ARGUMENT, Query.filmsByRentalRateBounds(filter.bounds.tilVerdi:),
-  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film, 1, ARGUMENT, Query.filmsByRentalRateRange(filter.rentalRateRange.fra:),
-  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film, 2, ARGUMENT, Query.filmsByRentalRateRange(filter.rentalRateRange.til:),
-  Query.filmsByType,                            condition:public.film,     1,        ARGUMENT,    Query.filmsByType(title:),
-  Query.filmsByTypePaged,                       condition:public.film,     1,        ARGUMENT,    Query.filmsByTypePaged(title:),
-  Query.occupantsByMixedNamePrefix(firstName:), condition:public.customer, 1,        ARGUMENT,    Query.occupantsByMixedNamePrefix(firstName:),
-  Query.occupantsByMixedNamePrefix(firstName:), condition:public.staff,    1,        ARGUMENT,    Query.occupantsByMixedNamePrefix(firstName:),
-  Query.occupantsByTypedNamePrefix(firstName:), condition:public.customer, 1,        ARGUMENT,    Query.occupantsByTypedNamePrefix(firstName:),
-  Query.occupantsByTypedNamePrefix(firstName:), condition:public.staff,    1,        ARGUMENT,    Query.occupantsByTypedNamePrefix(firstName:),
+  coordinate,                                            call,                      position, fill,        context_key
+  Query.customersSeen,                                   condition:public.customer, 1,        CONTEXT_KEY, userId
+  Query.filmsByBean,                                     condition:public.film,     1,        ARGUMENT,
+  Query.filmsByField,                                    condition:public.film,     1,        ARGUMENT,
+  Query.filmsByPath,                                     condition:public.film,     1,        ARGUMENT,
+  Query.filmsByPrefix(titlePrefix:),                     condition:public.film,     1,        ARGUMENT,
+  Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film,     1,        ARGUMENT,
+  Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film,     2,        ARGUMENT,
+  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film,     1,        ARGUMENT,
+  Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film,     2,        ARGUMENT,
+  Query.filmsByType,                                     condition:public.film,     1,        ARGUMENT,
+  Query.filmsByTypePaged,                                condition:public.film,     1,        ARGUMENT,
+  Query.occupantsByMixedNamePrefix(firstName:),          condition:public.customer, 1,        ARGUMENT,
+  Query.occupantsByMixedNamePrefix(firstName:),          condition:public.staff,    1,        ARGUMENT,
+  Query.occupantsByTypedNamePrefix(firstName:),          condition:public.customer, 1,        ARGUMENT,
+  Query.occupantsByTypedNamePrefix(firstName:),          condition:public.staff,    1,        ARGUMENT,
+  """)
+
+# Which argument each ARGUMENT fill takes is its binding's.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_parameter",
+    where: "call_kind = 'CONDITION'", rows: """
+  coordinate,                                                call_coordinate,                                       call,                      position
+  Query.filmsByBean(input:),                                 Query.filmsByBean,                                     condition:public.film,     1
+  Query.filmsByField(filter.titlePrefix:),                   Query.filmsByField,                                    condition:public.film,     1
+  Query.filmsByPath(filter.titlePrefix:),                    Query.filmsByPath,                                     condition:public.film,     1
+  Query.filmsByPrefix(titlePrefix:),                         Query.filmsByPrefix(titlePrefix:),                     condition:public.film,     1
+  Query.filmsByRentalRateBounds(filter.bounds.fraVerdi:),    Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film,     1
+  Query.filmsByRentalRateBounds(filter.bounds.tilVerdi:),    Query.filmsByRentalRateBounds(filter.bounds:),         condition:public.film,     2
+  Query.filmsByRentalRateRange(filter.rentalRateRange.fra:), Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film,     1
+  Query.filmsByRentalRateRange(filter.rentalRateRange.til:), Query.filmsByRentalRateRange(filter.rentalRateRange:), condition:public.film,     2
+  Query.filmsByType(title:),                                 Query.filmsByType,                                     condition:public.film,     1
+  Query.filmsByTypePaged(title:),                            Query.filmsByTypePaged,                                condition:public.film,     1
+  Query.occupantsByMixedNamePrefix(firstName:),              Query.occupantsByMixedNamePrefix(firstName:),          condition:public.customer, 1
+  Query.occupantsByMixedNamePrefix(firstName:),              Query.occupantsByMixedNamePrefix(firstName:),          condition:public.staff,    1
+  Query.occupantsByTypedNamePrefix(firstName:),              Query.occupantsByTypedNamePrefix(firstName:),          condition:public.customer, 1
+  Query.occupantsByTypedNamePrefix(firstName:),              Query.occupantsByTypedNamePrefix(firstName:),          condition:public.staff,    1
   """)
 
 extend schema @assertContains(relation: "code_scalar_constant", rows: """

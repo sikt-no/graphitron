@@ -13,25 +13,25 @@ SELECT DISTINCT el.graph_name,
        oc.table_schema,
        oc.table_name,
        oc.column_name
-  FROM graphitron_occurrence_call_parameter cp
+  FROM graphitron_occurrence_binding_parameter cp
   JOIN graphitron_occurrence_call_declared_parameter dp
-    ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate AND dp.call = cp.call
+    ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.call_coordinate AND dp.call = cp.call
    AND dp.position = cp.position AND dp.record_table IS NOT NULL
-  JOIN graphitron_occurrence fo ON fo.graph_name = cp.graph_name AND fo.coordinate = cp.coordinate
+  JOIN graphitron_occurrence fo ON fo.graph_name = cp.graph_name AND fo.coordinate = cp.call_coordinate
   JOIN graphql_ast_element_entry el
     ON el.graph_name = fo.graph_name AND el.coordinate = fo.element_coordinate
   JOIN graphitron_occurrence w
-    ON w.graph_name = cp.graph_name AND w.parent_coordinate = cp.landing_coordinate
+    ON w.graph_name = cp.graph_name AND w.parent_coordinate = cp.coordinate
   JOIN graphitron_occurrence_column oc
     ON oc.graph_name = w.graph_name AND oc.coordinate = w.coordinate
    AND oc.table_source_name = dp.record_source_name AND oc.table_schema = dp.record_schema
    AND oc.table_name = dp.record_table
- WHERE cp.graph_name = ?1 AND cp.fill = 'ARGUMENT'
+ WHERE cp.graph_name = ?1
    -- A call at a validating root service's field.
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_service v
                  JOIN graphitron_occurrence_producer p
                    ON p.graph_name = v.graph_name AND p.coordinate = v.coordinate AND p.start = 'ROOT'
-                WHERE v.graph_name = cp.graph_name AND v.coordinate = cp.coordinate AND v.validates)
+                WHERE v.graph_name = cp.graph_name AND v.coordinate = cp.call_coordinate AND v.validates)
    -- The defect the stage raised at the field.
    AND EXISTS (SELECT 1 FROM graphitron_entry_defect d
                 WHERE d.graph_name = el.graph_name AND d.source_name = el.source_name

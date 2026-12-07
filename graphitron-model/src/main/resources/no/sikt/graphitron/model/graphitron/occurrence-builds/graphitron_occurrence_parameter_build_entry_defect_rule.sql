@@ -12,15 +12,15 @@ SELECT cp.graph_name,
        'SERVICE_INPUT_AS_MAP' AS code,
        MIN(mp.parameter_type) AS detail,
        'occurrence-builds' AS stage
-  FROM graphitron_occurrence_call_parameter cp
+  FROM graphitron_occurrence_binding_parameter cp
   JOIN graphitron_occurrence_call_method s
-    ON s.graph_name = cp.graph_name AND s.coordinate = cp.coordinate AND s.call = cp.call
+    ON s.graph_name = cp.graph_name AND s.coordinate = cp.call_coordinate AND s.call = cp.call
    AND s.call_kind = 'SERVICE'
   JOIN code_method_parameter mp
     ON mp.source_name = s.method_source_name AND mp.class_name = s.method_class_name
    AND mp.method_name = s.method_name AND mp.descriptor = s.method_descriptor
    AND mp.position = cp.position
-  JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
+  JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
   -- The occurrence's element is an argument or an input field, never both, so at most one of these
   -- matches; the type it names must be an input object. Joined rather than tested in a correlated
@@ -30,7 +30,7 @@ SELECT cp.graph_name,
   JOIN graphitron_type t
     ON t.graph_name = o.graph_name AND t.type_name = COALESCE(a.named_type, f.named_type)
    AND t.kind = 'INPUT_OBJECT'
- WHERE cp.graph_name = ?1 AND cp.fill = 'ARGUMENT'
+ WHERE cp.graph_name = ?1
    -- The map or Object itself, whatever it holds, or a list of either.
    AND (mp.erased_class IN ('java.util.Map', 'java.lang.Object')
         OR mp.element_class IN ('java.util.Map', 'java.lang.Object'))
@@ -46,12 +46,12 @@ SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
   JOIN graphql_ast_element_entry el ON el.graph_name = o.graph_name AND el.coordinate = o.element_coordinate
  WHERE b.graph_name = ?1 AND b.declared_via = 'PARAMETER'
    AND b.record_table IS NOT NULL
-   AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter cp
+   AND EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter cp
                  JOIN graphitron_occurrence_call_method s
-                   ON s.graph_name = cp.graph_name AND s.coordinate = cp.coordinate AND s.call = cp.call
+                   ON s.graph_name = cp.graph_name AND s.coordinate = cp.call_coordinate AND s.call = cp.call
                   AND s.call_kind = 'CONDITION'
-                WHERE cp.graph_name = b.graph_name AND cp.landing_coordinate = b.coordinate
-                  AND cp.fill = 'ARGUMENT')
+                WHERE cp.graph_name = b.graph_name AND cp.coordinate = b.coordinate
+                 )
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- A validating root @service whose call takes a jOOQ record one of whose written columns the record
@@ -61,25 +61,25 @@ UNION ALL
 -- columns are graphitron_entry_defect_column's, the detail the first.
 SELECT el.graph_name, el.source_name, el.source_line, el.source_column,
        'VALIDATION_COLUMN_UNCHECKED', MIN(oc.column_name), 'occurrence-builds'
-  FROM graphitron_occurrence_call_parameter cp
+  FROM graphitron_occurrence_binding_parameter cp
   JOIN graphitron_occurrence_call_declared_parameter dp
-    ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate AND dp.call = cp.call
+    ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.call_coordinate AND dp.call = cp.call
    AND dp.position = cp.position AND dp.record_table IS NOT NULL
-  JOIN graphitron_occurrence fo ON fo.graph_name = cp.graph_name AND fo.coordinate = cp.coordinate
+  JOIN graphitron_occurrence fo ON fo.graph_name = cp.graph_name AND fo.coordinate = cp.call_coordinate
   JOIN graphql_ast_element_entry el
     ON el.graph_name = fo.graph_name AND el.coordinate = fo.element_coordinate
   JOIN graphitron_occurrence w
-    ON w.graph_name = cp.graph_name AND w.parent_coordinate = cp.landing_coordinate
+    ON w.graph_name = cp.graph_name AND w.parent_coordinate = cp.coordinate
   JOIN graphitron_occurrence_column oc
     ON oc.graph_name = w.graph_name AND oc.coordinate = w.coordinate
    AND oc.table_source_name = dp.record_source_name AND oc.table_schema = dp.record_schema
    AND oc.table_name = dp.record_table
- WHERE cp.graph_name = ?1 AND cp.fill = 'ARGUMENT'
+ WHERE cp.graph_name = ?1
    -- A call at a validating root service's field.
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_producer_service v
                  JOIN graphitron_occurrence_producer p
                    ON p.graph_name = v.graph_name AND p.coordinate = v.coordinate AND p.start = 'ROOT'
-                WHERE v.graph_name = cp.graph_name AND v.coordinate = cp.coordinate AND v.validates)
+                WHERE v.graph_name = cp.graph_name AND v.coordinate = cp.call_coordinate AND v.validates)
    AND NOT EXISTS (SELECT 1 FROM sql_column_record_accessor a
                     WHERE a.source_name = oc.table_source_name AND a.table_schema = oc.table_schema
                       AND a.table_name = oc.table_name AND a.column_name = oc.column_name)

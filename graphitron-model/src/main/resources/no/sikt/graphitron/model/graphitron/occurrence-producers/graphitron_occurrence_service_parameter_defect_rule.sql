@@ -21,7 +21,7 @@ SELECT DISTINCT vp.graph_name,
    AND vs.kind = vp.kind AND vs.stated_by = vp.stated_by
   JOIN graphitron_occurrence_call_parameter cp
     ON cp.graph_name = vp.graph_name AND cp.coordinate = vp.call_coordinate AND cp.call = vp.call
-   AND cp.position = vp.position AND cp.landing_coordinate = vp.coordinate
+   AND cp.position = vp.position
  WHERE vp.graph_name = ?1 AND vp.stated_by = 'SERVICE' AND NOT vs.fits
 UNION ALL
 -- A parameter of a service's call taking a Java array that a pair fills with a generated scalar's

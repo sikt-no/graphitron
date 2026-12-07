@@ -17,11 +17,11 @@ SELECT DISTINCT o.graph_name, o.coordinate, COALESCE(ra.named_type, rf.named_typ
    -- A member a service's bean takes, or a service's own parameter; a write's record is not this rule's.
    AND (bc.declared_via = 'MEMBER'
         OR bc.declared_via = 'PARAMETER'
-           AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter c
+           AND EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter c
                         JOIN graphitron_occurrence_call_declared_parameter cd
-                          ON cd.graph_name = c.graph_name AND cd.coordinate = c.coordinate AND cd.call = c.call
+                          ON cd.graph_name = c.graph_name AND cd.coordinate = c.call_coordinate AND cd.call = c.call
                          AND cd.position = c.position
-                        WHERE c.graph_name = o.graph_name AND c.landing_coordinate = o.coordinate
+                        WHERE c.graph_name = o.graph_name AND c.coordinate = o.coordinate
                           AND c.call_kind = 'SERVICE' AND cd.record_table IS NOT NULL))
   LEFT JOIN graphitron_argument ra ON ra.graph_name = o.graph_name AND ra.coordinate = o.element_coordinate
   LEFT JOIN graphitron_field rf ON rf.graph_name = o.graph_name AND rf.coordinate = o.element_coordinate

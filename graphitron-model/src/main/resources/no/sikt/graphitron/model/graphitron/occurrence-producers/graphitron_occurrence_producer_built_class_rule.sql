@@ -29,42 +29,42 @@ SELECT DISTINCT r.graph_name,
         -- Every service, write or routine call's ARGUMENT fill at the occurrence it lands on, stated with
         -- the service by occurrence-producers, which holds these calls and no condition's: the class the
         -- parameter takes, its members named by their bound names.
-        SELECT cp.graph_name, cp.landing_coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class),
-               'PARAMETER', 'BOUND', cp.landing_coordinate, 'SERVICE'
-          FROM graphitron_occurrence_call_parameter cp
+        SELECT cp.graph_name, cp.coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class),
+               'PARAMETER', 'BOUND', cp.coordinate, 'SERVICE'
+          FROM graphitron_occurrence_binding_parameter cp
           JOIN graphitron_occurrence_call_method s
-            ON s.graph_name = cp.graph_name AND s.coordinate = cp.coordinate AND s.call = cp.call
+            ON s.graph_name = cp.graph_name AND s.coordinate = cp.call_coordinate AND s.call = cp.call
           JOIN code_method_parameter mp
             ON mp.source_name = s.method_source_name AND mp.class_name = s.method_class_name
            AND mp.method_name = s.method_name AND mp.descriptor = s.method_descriptor
            AND mp.position = cp.position
-          JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
+          JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.coordinate
           LEFT JOIN graphitron_argument a ON a.graph_name = o.graph_name AND a.coordinate = o.element_coordinate
           LEFT JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
           JOIN graphitron_type t
             ON t.graph_name = o.graph_name AND t.type_name = COALESCE(a.named_type, f.named_type)
            AND t.kind = 'INPUT_OBJECT'
-         WHERE cp.graph_name = ?1 AND o.depth = ?2 AND cp.fill = 'ARGUMENT'
+         WHERE cp.graph_name = ?1 AND o.depth = ?2
            AND s.call_kind NOT IN ('CONDITION', 'EXPRESSION')
            AND COALESCE(mp.element_class, mp.erased_class) NOT IN ('java.util.Map', 'java.lang.Object')
-         GROUP BY cp.graph_name, cp.landing_coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class)
+         GROUP BY cp.graph_name, cp.coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class)
         UNION ALL
         -- A call pinning no method, a write, binds an input object against the record of the table its
         -- declared parameter names, so that table's generated record is the class.
-        SELECT cp.graph_name, cp.landing_coordinate, o.depth, st.record_class_fqn, 'PARAMETER', 'BOUND',
-               cp.landing_coordinate, 'SERVICE'
-          FROM graphitron_occurrence_call_parameter cp
+        SELECT cp.graph_name, cp.coordinate, o.depth, st.record_class_fqn, 'PARAMETER', 'BOUND',
+               cp.coordinate, 'SERVICE'
+          FROM graphitron_occurrence_binding_parameter cp
           JOIN graphitron_occurrence_call_declared_parameter dp
-            ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate AND dp.call = cp.call
+            ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.call_coordinate AND dp.call = cp.call
            AND dp.position = cp.position
           JOIN sql_table st
             ON st.source_name = dp.record_source_name AND st.table_schema = dp.record_schema
            AND st.table_name = dp.record_table
-          JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
-         WHERE cp.graph_name = ?1 AND o.depth = ?2 AND cp.fill = 'ARGUMENT'
+          JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.coordinate
+         WHERE cp.graph_name = ?1 AND o.depth = ?2
            AND cp.call_kind NOT IN ('CONDITION', 'EXPRESSION')
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_method s
-                            WHERE s.graph_name = cp.graph_name AND s.coordinate = cp.coordinate
+                            WHERE s.graph_name = cp.graph_name AND s.coordinate = cp.call_coordinate
                               AND s.call = cp.call)
         UNION ALL
         SELECT m.graph_name, m.coordinate, o.depth, COALESCE(w.element_class, w.erased_class), 'MEMBER',

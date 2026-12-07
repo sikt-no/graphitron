@@ -5,6 +5,7 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.impl.DSL;
+import org.jooq.impl.SQLDataType;
 
 import java.util.Collections;
 import java.util.List;
@@ -17,20 +18,24 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMET
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_OPEN_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION_OPEN_SLOT;
 import static org.jooq.impl.DSL.exists;
+import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.not;
 import static org.jooq.impl.DSL.selectOne;
 
 /**
  * Writes {@code graphitron_occurrence_call_parameter}: what fills each parameter of each call, from
- * the call kind's rule for the method the call pinned, staged, pruned and merged. An {@code ARGUMENT}
- * fill names the occurrence it takes by its {@code landing_coordinate}, which is where a reader at an
- * argument asks for its parameter. The table whose generated jOOQ record a parameter takes is the
- * declared parameter's, {@code graphitron_occurrence_call_declared_parameter}, never a fill's.
+ * the call kind's rule for the method the call pinned, staged, pruned and merged. The table whose
+ * generated jOOQ record a parameter takes is the declared parameter's,
+ * {@code graphitron_occurrence_call_declared_parameter}, never a fill's.
  *
- * <p>Each {@code ARGUMENT} fill is also the {@code PARAMETER} binding of the occurrence it takes, into
- * {@code graphitron_occurrence_binding_parameter}, staged beside the fill, the
- * {@code graphitron_occurrence_binding} rows derived from the staged parameters.
+ * <p>Each {@code ARGUMENT} fill is also the {@code PARAMETER} binding of the occurrence it takes, in
+ * {@code graphitron_occurrence_binding_parameter}, which alone states which occurrence supplies the
+ * parameter: a reader at an argument asks its binding for the parameter it fills. A fill rule names
+ * that occurrence as its {@code landing_coordinate}, a column of the fills' stage table and of no
+ * stored relation; one statement stages the fills, the bindings read off its {@code ARGUMENT} rows and
+ * the {@code graphitron_occurrence_binding} rows they hang under, then prunes and merges all three,
+ * so the next statement or rule reading a landing reads this one's.
  *
  * <p>Two stages own the rows, by call kind, the kind being each prune's slice, and a binding's the
  * call kind of the parameter beneath it. The service, write and
@@ -59,13 +64,25 @@ public final class OccurrenceCallParameters {
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER.COORDINATE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CALL,
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER.POSITION);
 
-    /** The columns every fill rule names, in order. */
+    /** The fill's columns, which the merge writes. */
     private static final List<Field<?>> FILL_COLUMNS = List.of(GRAPHITRON_OCCURRENCE_CALL_PARAMETER.GRAPH_NAME,
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER.COORDINATE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CALL,
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CALL_KIND, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.POSITION,
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER.PARAMETER_NAME, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.FILL,
-        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.LANDING_COORDINATE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CONTEXT_KEY,
-        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.SESSION_MEMBER);
+        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CONTEXT_KEY, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.SESSION_MEMBER);
+
+    /**
+     * The occurrence an {@code ARGUMENT} fill takes, NULL for every other fill: a column of the fills'
+     * stage table, from which the {@code PARAMETER} binding is read, and of no stored relation.
+     */
+    private static final Field<String> LANDING = DSL.field(DSL.name("LANDING_COORDINATE"), SQLDataType.VARCHAR);
+
+    /** The columns every fill rule names, in order: the fill's, the landing beside its fill. */
+    private static final List<Field<?>> FILL_RULE_COLUMNS = List.of(GRAPHITRON_OCCURRENCE_CALL_PARAMETER.GRAPH_NAME,
+        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.COORDINATE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CALL,
+        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CALL_KIND, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.POSITION,
+        GRAPHITRON_OCCURRENCE_CALL_PARAMETER.PARAMETER_NAME, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.FILL,
+        LANDING, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.CONTEXT_KEY, GRAPHITRON_OCCURRENCE_CALL_PARAMETER.SESSION_MEMBER);
 
     private static final List<Field<?>> PAIR_KEY = List.of(GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR.GRAPH_NAME,
         GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR.COORDINATE, GRAPHITRON_OCCURRENCE_CALL_PARAMETER_PAIR.CALL,
@@ -84,7 +101,7 @@ public final class OccurrenceCallParameters {
         GRAPHITRON_OCCURRENCE_BINDING_PARAMETER.GRAPH_NAME, GRAPHITRON_OCCURRENCE_BINDING_PARAMETER.COORDINATE,
         GRAPHITRON_OCCURRENCE_BINDING_PARAMETER.BOUND);
 
-    /** The columns every parameter binding rule names, in order; the key's bound is generated. */
+    /** The parameter binding's columns, as {@link #fills} reads them off the staged fills; the bound is generated. */
     private static final List<Field<?>> BINDING_PARAMETER_COLUMNS = List.of(
         GRAPHITRON_OCCURRENCE_BINDING_PARAMETER.GRAPH_NAME,
         GRAPHITRON_OCCURRENCE_BINDING_PARAMETER.COORDINATE, GRAPHITRON_OCCURRENCE_BINDING_PARAMETER.CALL_COORDINATE,
@@ -104,9 +121,10 @@ public final class OccurrenceCallParameters {
 
     /**
      * States what fills each parameter of the service calls, the method each took, from the stage's
-     * rule file {@code graphitron_occurrence_call_parameter_rule}, which states the method's fills. Two statements write the service calls' defects: the parameters
-     * an author wrote two fills for first, which the fills leave unfilled, then the rest once the fills
-     * are merged, each pruning its own codes.
+     * rule file {@code graphitron_occurrence_call_parameter_rule}, which states the method's fills,
+     * with the bindings of the arguments they take. Two statements write the service calls' defects:
+     * the parameters an author wrote two fills for first, which the fills leave unfilled, then the rest
+     * once the fills are merged, each pruning its own codes.
      */
     public static void writeServices(DSLContext dsl, String graph) {
         var d = GRAPHITRON_OCCURRENCE_CALL_PARAMETER_DEFECT;
@@ -114,89 +132,99 @@ public final class OccurrenceCallParameters {
         defects(dsl, graph, "SERVICE", twice, PRODUCERS, "graphitron_occurrence_service_parameter_filled_twice_rule");
         fills(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_call_parameter_rule");
         pairs(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_call_parameter_pair_rule", "SERVICE");
-        bindings(dsl, graph, "SERVICE", PRODUCERS, "graphitron_occurrence_binding_parameter_rule", "SERVICE");
         OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.PARAMETER, "SERVICE");
         defects(dsl, graph, "SERVICE", not(twice), PRODUCERS, "graphitron_occurrence_service_parameter_defect_rule");
     }
 
     /**
      * States what fills each parameter of the write calls: each argument of the write's field, an input
-     * object bound against the record of the table written. A write pins no method, so its fills are
-     * the rule's rows as they stand.
+     * object bound against the record of the table written, with its binding. A write pins no method,
+     * so its fills are the rule's rows as they stand.
      */
     public static void writeWrites(DSLContext dsl, String graph) {
         fills(dsl, graph, "WRITE", PRODUCERS, "graphitron_occurrence_write_parameter_rule");
-        bindings(dsl, graph, "WRITE", PRODUCERS, "graphitron_occurrence_binding_parameter_rule", "WRITE");
     }
 
     /**
      * States what fills each parameter of the root routine calls: the argument each parameter's
-     * argMapping entry lands on, or the argument of its own name. A routine pins no method, so its
-     * fills are the rule's rows as they stand.
+     * argMapping entry lands on, or the argument of its own name, with its binding. A routine pins no
+     * method, so its fills are the rule's rows as they stand.
      */
     public static void writeRoutines(DSLContext dsl, String graph) {
         fills(dsl, graph, "ROUTINE", PRODUCERS, "graphitron_occurrence_routine_parameter_rule");
         pairs(dsl, graph, "ROUTINE", PRODUCERS, "graphitron_occurrence_call_parameter_pair_rule", "ROUTINE");
-        bindings(dsl, graph, "ROUTINE", PRODUCERS, "graphitron_occurrence_binding_parameter_rule", "ROUTINE");
         OccurrenceValueSlots.write(dsl, graph, OccurrenceValueSlots.PARAMETER, "ROUTINE");
         defects(dsl, graph, "ROUTINE", PRODUCERS, "graphitron_occurrence_routine_parameter_defect_rule");
     }
 
     /**
      * Stages the fills of the calls of {@code callKind} from {@code stage}'s rule files {@code rules},
-     * the kind's slice. Before the prune, the parameter bindings of those calls whose fill the stage
-     * no longer states as the argument it lands on go: a binding names its fill, so one whose fill
-     * changes away goes before the fill is rewritten, and one whose fill stays is left as it is. The
-     * cascade takes the deleted bindings' extractions, which occurrence-builds states again later in
-     * the same reading; {@link #bindings} states any new binding once the fills are merged.
+     * with the bindings of the arguments they take, the kind's slice.
      */
     private static void fills(DSLContext dsl, String graph, String callKind, String stage, String... rules) {
-        fills(dsl, graph, callKind, noCondition(), stage, rules);
+        fills(dsl, graph, callKind, Rung.WHOLE, stage, rules);
+    }
+
+    /**
+     * Which of a call kind's fills, and of the bindings beneath them, one statement of several writing
+     * the kind's fills states: {@code fill} a condition on {@code graphitron_occurrence_call_parameter},
+     * unaliased, and {@code binding} the same rows asked of
+     * {@code graphitron_occurrence_binding_parameter}, unaliased, the binding standing for the fill
+     * whose parameter it binds.
+     */
+    private record Rung(Condition fill, Condition binding) {
+        /** The one statement writing all of a kind's fills. */
+        static final Rung WHOLE = new Rung(noCondition(), noCondition());
     }
 
     /**
      * {@link #fills(DSLContext, String, String, String, String...)} for one statement of several
-     * writing the kind's fills, {@code only} saying which of the kind's rows this statement states:
-     * a condition on {@code graphitron_occurrence_call_parameter}, unaliased, that narrows both the
-     * prune and the bindings that go before it to this statement's rows, and those whose key the
-     * statement now states.
+     * writing the kind's fills, {@code rung} saying which of the kind's rows it states. The rules'
+     * rows are staged with the landing each {@code ARGUMENT} fill takes; the
+     * {@code PARAMETER} bindings are read off the staged {@code ARGUMENT} rows, and the bindings they
+     * hang under off those. Then, leaf to root, the fills of the rung the stage lacks go, the cascade
+     * taking their bindings; the bindings of the rung, or at a parameter the statement now fills, that
+     * the stage lacks, one whose landing changed among them; and the {@code PARAMETER} bindings left
+     * with no parameter beneath. Last, root to leaf, the fills, the bindings and the parameter bindings
+     * are merged, so a rule reading a landing after this statement reads this reading's.
      */
-    private static void fills(DSLContext dsl, String graph, String callKind, Condition only, String stage,
+    private static void fills(DSLContext dsl, String graph, String callKind, Rung rung, String stage,
                               String... rules) {
         var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
-        RuleText.fill(dsl, c, FILL_KEY, FILL_COLUMNS, "graphitron", stage, List.of(rules),
-            Collections.nCopies(rules.length, new Object[] {graph}));
         var p = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-        dsl.deleteFrom(p)
-            .where(p.GRAPH_NAME.eq(graph), p.CALL_KIND.eq(callKind))
-            .and(exists(selectOne().from(RuleText.staged(c).as("s"))
-                    .where(p.CALL_COORDINATE.eq(staged("COORDINATE", String.class)),
-                        p.CALL.eq(staged("CALL", String.class)),
-                        p.POSITION.eq(staged("POSITION", Integer.class))))
-                .or(exists(selectOne().from(c)
-                    .where(c.GRAPH_NAME.eq(p.GRAPH_NAME), c.COORDINATE.eq(p.CALL_COORDINATE), c.CALL.eq(p.CALL),
-                        c.POSITION.eq(p.POSITION), only))))
-            .andNotExists(selectOne().from(RuleText.staged(c).as("s"))
-                .where(p.CALL_COORDINATE.eq(staged("COORDINATE", String.class)),
-                    p.CALL.eq(staged("CALL", String.class)),
-                    p.POSITION.eq(staged("POSITION", Integer.class)),
-                    p.CALL_KIND.eq(staged("CALL_KIND", String.class)),
-                    p.FILL.eq(staged("FILL", String.class)),
-                    p.COORDINATE.isNotDistinctFrom(staged("LANDING_COORDINATE", String.class))))
-            .execute();
-        RuleText.prune(dsl, c, FILL_KEY, c.CALL_KIND.eq(callKind).and(only), graph);
+        var b = GRAPHITRON_OCCURRENCE_BINDING;
+        RuleText.fill(dsl, c, FILL_KEY, FILL_RULE_COLUMNS, "graphitron", stage, List.of(rules),
+            Collections.nCopies(rules.length, new Object[] {graph}));
+        RuleText.fill(dsl, p, BINDING_PARAMETER_KEY, BINDING_PARAMETER_COLUMNS, dsl
+            .select(staged(c.GRAPH_NAME), staged(LANDING), staged(c.COORDINATE), staged(c.CALL),
+                staged(c.POSITION), staged(c.CALL_KIND), staged(c.FILL), inline(PARAMETER))
+            .from(RuleText.staged(c).as("s"))
+            .where(staged(c.FILL).eq("ARGUMENT")));
+        RuleText.fill(dsl, b, OccurrenceBindings.BINDING_KEY, OccurrenceBindings.BINDING_KEY, dsl
+            .selectDistinct(staged(b.GRAPH_NAME), staged(b.COORDINATE), staged(b.BOUND), staged(b.KIND))
+            .from(RuleText.staged(p).as("s")));
+        RuleText.prune(dsl, c, FILL_KEY, c.CALL_KIND.eq(callKind).and(rung.fill()), graph);
+        RuleText.prune(dsl, p, BINDING_PARAMETER_KEY, p.CALL_KIND.eq(callKind)
+            .and(rung.binding().or(exists(selectOne().from(RuleText.staged(c).as("s"))
+                .where(staged(c.COORDINATE).eq(p.CALL_COORDINATE), staged(c.CALL).eq(p.CALL),
+                    staged(c.POSITION).eq(p.POSITION))))), graph);
+        RuleText.prune(dsl, b, OccurrenceBindings.BINDING_KEY, b.KIND.eq(PARAMETER).andNotExists(selectOne().from(p)
+            .where(p.GRAPH_NAME.eq(b.GRAPH_NAME), p.COORDINATE.eq(b.COORDINATE), p.BOUND.eq(b.BOUND))), graph);
         RuleText.merge(dsl, c, FILL_KEY, FILL_KEY, FILL_COLUMNS, graph);
+        RuleText.merge(dsl, b, OccurrenceBindings.BINDING_KEY, OccurrenceBindings.BINDING_KEY,
+            OccurrenceBindings.BINDING_KEY, graph);
+        RuleText.merge(dsl, p, BINDING_PARAMETER_KEY, BINDING_PARAMETER_KEY, BINDING_PARAMETER_COLUMNS, graph);
     }
 
-    /** A column of the staged fills, under the alias {@link #fills} gives them. */
-    private static <T> Field<T> staged(String column, Class<T> type) {
-        return DSL.field(DSL.name("s", column), type);
+    /** {@code column}, by its name, of a stage table under the alias {@link #fills} gives it. */
+    private static <T> Field<T> staged(Field<T> column) {
+        return DSL.field(DSL.name("s", column.getName()), column.getDataType());
     }
 
     /**
      * States what fills each parameter of the {@code @condition} calls, after the bindings decide which
-     * tables they are applied to; then, from the stage's rule files, the pairs the fills came from, the
-     * {@code PARAMETER} bindings of the occurrences they take and the parameters nothing binds.
+     * tables they are applied to, with the bindings of the arguments they take; then, from the stage's
+     * rule files, the pairs the fills came from and the parameters nothing binds.
      */
     public static void writeConditions(DSLContext dsl, String graph) {
         // A parameter a $parentKeys pair names, which the parameter rule leaves: the batch's keys, where
@@ -212,49 +240,37 @@ public final class OccurrenceCallParameters {
             List.of(os.GRAPH_NAME, os.COORDINATE, os.CALL, os.SLOT_COORDINATE), noCondition(), "graphitron",
             BINDINGS, "graphitron_occurrence_condition_open_slot_rule", graph);
         var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
-        var open = exists(selectOne().from(op)
+        var p = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
+        // Whether a fill's parameter is open, and whether the argument binding it is an open element:
+        // for a fill, through the binding of its parameter; for a binding, its own.
+        var landed = p.as("landed");
+        var fillOpen = exists(selectOne().from(op)
             .where(op.GRAPH_NAME.eq(c.GRAPH_NAME), op.COORDINATE.eq(c.COORDINATE), op.CALL.eq(c.CALL),
                 op.POSITION.eq(c.POSITION)));
-        var onOpenSlot = exists(selectOne().from(os)
-            .where(os.GRAPH_NAME.eq(c.GRAPH_NAME), os.COORDINATE.eq(c.COORDINATE), os.CALL.eq(c.CALL),
-                os.SLOT_COORDINATE.eq(c.LANDING_COORDINATE)));
+        var fillOnOpenSlot = exists(selectOne().from(landed)
+            .join(os).on(os.GRAPH_NAME.eq(landed.GRAPH_NAME), os.COORDINATE.eq(landed.CALL_COORDINATE),
+                os.CALL.eq(landed.CALL), os.SLOT_COORDINATE.eq(landed.COORDINATE))
+            .where(landed.GRAPH_NAME.eq(c.GRAPH_NAME), landed.CALL_COORDINATE.eq(c.COORDINATE),
+                landed.CALL.eq(c.CALL), landed.POSITION.eq(c.POSITION)));
+        var bindingOpen = exists(selectOne().from(op)
+            .where(op.GRAPH_NAME.eq(p.GRAPH_NAME), op.COORDINATE.eq(p.CALL_COORDINATE), op.CALL.eq(p.CALL),
+                op.POSITION.eq(p.POSITION)));
+        var bindingOnOpenSlot = exists(selectOne().from(os)
+            .where(os.GRAPH_NAME.eq(p.GRAPH_NAME), os.COORDINATE.eq(p.CALL_COORDINATE), os.CALL.eq(p.CALL),
+                os.SLOT_COORDINATE.eq(p.COORDINATE)));
         // A precedence ladder of three statements, each owning the fills of its rung: the named rungs
         // every fill whose parameter is not open; the steps by one and by type the open parameters'
         // fills landing on an open element; the step by field, which reads what those two stored, the
         // open parameters' fills landing inside one.
-        fills(dsl, graph, "CONDITION", not(open), BINDINGS, "graphitron_occurrence_condition_parameter_rule",
-            "graphitron_occurrence_condition_parent_keys_rule");
-        fills(dsl, graph, "CONDITION", open.and(onOpenSlot), BINDINGS,
-            "graphitron_occurrence_condition_parameter_by_type_rule");
-        fills(dsl, graph, "CONDITION", open.and(not(onOpenSlot)), BINDINGS,
+        fills(dsl, graph, "CONDITION", new Rung(not(fillOpen), not(bindingOpen)), BINDINGS,
+            "graphitron_occurrence_condition_parameter_rule", "graphitron_occurrence_condition_parent_keys_rule");
+        fills(dsl, graph, "CONDITION", new Rung(fillOpen.and(fillOnOpenSlot), bindingOpen.and(bindingOnOpenSlot)),
+            BINDINGS, "graphitron_occurrence_condition_parameter_by_type_rule");
+        fills(dsl, graph, "CONDITION",
+            new Rung(fillOpen.and(not(fillOnOpenSlot)), bindingOpen.and(not(bindingOnOpenSlot))), BINDINGS,
             "graphitron_occurrence_condition_parameter_by_field_rule");
         pairs(dsl, graph, "CONDITION", BINDINGS, "graphitron_occurrence_condition_parameter_pair_rule");
-        bindings(dsl, graph, "CONDITION", BINDINGS, "graphitron_occurrence_condition_binding_parameter_rule");
         defects(dsl, graph, "CONDITION", BINDINGS, "graphitron_occurrence_condition_parameter_defect_rule");
-    }
-
-    /**
-     * The {@code PARAMETER} binding of each occurrence an {@code ARGUMENT} fill of the calls of
-     * {@code callKind} takes, read off the fills just merged, from {@code stage}'s rule file
-     * {@code rule}, staged with the bindings derived from them. The slice is the kind's parameters, and the
-     * {@code PARAMETER} bindings with no parameter of another call kind beneath them: a binding left
-     * with none, its parameter pruned just before it, is this stage's to prune whichever stage wrote it.
-     * {@code parameters} bind {@code ?2} and on.
-     */
-    private static void bindings(DSLContext dsl, String graph, String callKind, String stage, String rule,
-                                 Object... parameters) {
-        var b = GRAPHITRON_OCCURRENCE_BINDING;
-        var p = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
-        var other = p.as("other");
-        var bound = new Object[1 + parameters.length];
-        bound[0] = graph;
-        System.arraycopy(parameters, 0, bound, 1, parameters.length);
-        OccurrenceBindings.stageSubtype(dsl, graph, p, BINDING_PARAMETER_KEY, BINDING_PARAMETER_COLUMNS,
-            p.CALL_KIND.eq(callKind),
-            b.KIND.eq(PARAMETER).andNotExists(selectOne().from(other)
-                .where(other.GRAPH_NAME.eq(b.GRAPH_NAME), other.COORDINATE.eq(b.COORDINATE), other.BOUND.eq(b.BOUND),
-                    other.CALL_KIND.ne(callKind))),
-            stage, rule, bound);
     }
 
     /**

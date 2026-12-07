@@ -10688,16 +10688,12 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   position           INT       NOT NULL,
   parameter_name     VARCHAR,
   fill               VARCHAR   NOT NULL,
-  landing_coordinate VARCHAR,
   context_key        VARCHAR,
   session_member     VARCHAR,
   PRIMARY KEY (graph_name, coordinate, call, position),
   -- The call it fills, of whatever kind, so a fill cannot outlive it.
   FOREIGN KEY (graph_name, coordinate, call, call_kind)
     REFERENCES graphitron_occurrence_call (graph_name, coordinate, call, call_kind) ON DELETE CASCADE,
-  -- The argument it takes, so a place the corpus no longer reaches takes the fill with it.
-  FOREIGN KEY (graph_name, landing_coordinate)
-    REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
   CHECK (fill IN ('DSL_CONTEXT', 'SESSION', 'SESSION_MEMBER', 'CONTEXT_KEY', 'ARGUMENT', 'SOURCE',
                   'TABLE')),
   -- The batch's keys fill only a call made in a producer's batch: a child @service's, or a
@@ -10706,13 +10702,13 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   -- The table a condition or an expression is applied to, the call's own bound table, fills only
   -- theirs.
   CHECK (fill <> 'TABLE' OR call_kind IN ('CONDITION', 'EXPRESSION')),
-  CHECK ((landing_coordinate IS NOT NULL) = (fill = 'ARGUMENT')),
   CHECK ((context_key IS NOT NULL) = (fill = 'CONTEXT_KEY')),
   CHECK ((session_member IS NOT NULL) = (fill = 'SESSION_MEMBER')),
-  -- What a PARAMETER binding references, so only a parameter an argument supplies can be bound.
+  -- What a PARAMETER binding references, so only a parameter an argument supplies can be bound, and
+  -- a fill that goes takes its binding with it; which argument supplies it is the binding's alone.
   UNIQUE (graph_name, coordinate, call, position, call_kind, fill)
 );
-COMMENT ON TABLE graphitron_occurrence_call_parameter IS 'What fills one parameter of one call: one row per call and parameter position some fill reaches. For example Query.filmsByPath''s parameter ids takes Query.filmsByPath(input.ids:), and a DSLContext parameter takes the jOOQ context.';
+COMMENT ON TABLE graphitron_occurrence_call_parameter IS 'What fills one parameter of one call: one row per call and parameter position some fill reaches. For example Query.filmsByPath''s parameter ids takes an argument, Query.filmsByPath(input.ids:) as its binding says, and a DSLContext parameter takes the jOOQ context.';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.coordinate IS 'the occurrence making the call, at its nested coordinate: a call under a nested type is made once per parent and filled under each';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call spells it';
@@ -10720,7 +10716,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter.call_kind IS 'the call''s
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.position IS 'the parameter''s position in the method the call resolved, completing the key';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.parameter_name IS 'the parameter''s name, NULL where the class was compiled without -parameters, which only a fill decided by type or shape can then reach';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.fill IS 'what supplies the value. Written: SESSION, the session handle; SESSION_MEMBER, one member of it; CONTEXT_KEY, a value the request context carries; ARGUMENT, an argument or input field a pair names. Inferred where nothing is written: DSL_CONTEXT, the jOOQ context, by the parameter''s type; ARGUMENT, the call''s own argument of the parameter''s name; SOURCE, the batch keys of the producer whose statement makes the call: inferred by a collection''s shape for a @service, the source''s keys or the target''s where the source states them, which the split decides and building judges; written as $parentKeys for a @condition, the parents'' primary keys; TABLE, on a @condition''s or an @externalField''s call, the table it is applied to, by a table parameter';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.landing_coordinate IS 'on ARGUMENT, the argument or input-field occurrence taken; a reader at that occurrence asks here for the parameter it fills';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.context_key IS 'on CONTEXT_KEY, the key the request context carries the value under';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.session_member IS 'on SESSION_MEMBER, the member of the session handle, as written after $session.';
 
@@ -10781,6 +10776,8 @@ CREATE TABLE graphitron_occurrence_binding_parameter (
   PRIMARY KEY (graph_name, coordinate, bound),
   -- A parameter is bound by one occurrence.
   UNIQUE (graph_name, call_coordinate, call, position),
+  -- What a value place at the parameter references, by the occurrence and the parameter it binds.
+  UNIQUE (graph_name, coordinate, call_coordinate, call, position),
   FOREIGN KEY (graph_name, coordinate, bound, kind)
     REFERENCES graphitron_occurrence_binding (graph_name, coordinate, bound, kind) ON DELETE CASCADE,
   -- The parameter it binds, which an argument supplies; the call's kind is the owner beside the
@@ -10854,10 +10851,11 @@ CREATE TABLE graphitron_occurrence_value_place (
   PRIMARY KEY (graph_name, coordinate, slot),
   FOREIGN KEY (graph_name, coordinate)
     REFERENCES graphitron_occurrence (graph_name, coordinate) ON DELETE CASCADE,
-  -- The parameter or the member binding the place is, so a place the corpus no longer reaches goes
-  -- with it, its value slot by the cascade.
-  FOREIGN KEY (graph_name, call_coordinate, call, position)
-    REFERENCES graphitron_occurrence_call_parameter (graph_name, coordinate, call, position) ON DELETE CASCADE,
+  -- The parameter binding or the member binding the place is, so a place the corpus no longer
+  -- reaches goes with it, its value slot by the cascade.
+  FOREIGN KEY (graph_name, coordinate, call_coordinate, call, position)
+    REFERENCES graphitron_occurrence_binding_parameter (graph_name, coordinate, call_coordinate, call, position)
+    ON DELETE CASCADE,
   FOREIGN KEY (graph_name, coordinate, bound)
     REFERENCES graphitron_occurrence_binding_member (graph_name, coordinate, bound) ON DELETE CASCADE,
   CHECK (kind IN ('PARAMETER', 'MEMBER')),
@@ -17410,8 +17408,8 @@ INSERT INTO meta_relation VALUES
    'A write declares its parameters as every call does, but no class: its arguments are its field''s, taken whole. Stated on the declared parameter, the class columns were empty for every write row while the row said its declaration stated an element, so what only a JAVA or SQL declaration states is a subtype at the declaration''s key, written beside it from the same rule rows by the stage owning the call''s kind, and every rule asking a parameter''s class or whether it takes a table reads it here.'),
   ('graphitron_occurrence_call_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'What fills one parameter of one call: one row per call and parameter position some fill reaches.',
-   'For example Query.filmsByPath''s parameter ids takes Query.filmsByPath(input.ids:), and a DSLContext parameter takes the jOOQ context.',
-   'Stored because the call emitter reads it position by position, and an argument''s fill names the occurrence it takes. Keyed at the producer occurrence rather than the declared field, since a call under a nested type is made once per parent and its arguments are reached under each.'),
+   'For example Query.filmsByPath''s parameter ids takes an argument, Query.filmsByPath(input.ids:) as its binding says, and a DSLContext parameter takes the jOOQ context.',
+   'Stored because the call emitter reads it position by position. Which occurrence an ARGUMENT fill takes is its PARAMETER binding''s, graphitron_occurrence_binding_parameter, stated there alone, as what the parameter takes as a record and how an argument is coerced into it are its declaration''s. Keyed at the producer occurrence rather than the declared field, since a call under a nested type is made once per parent and its arguments are reached under each.'),
   ('graphitron_occurrence_call_parameter_defect', 'graph-occurrence-call-parameter-defect', 'graphitron',
    'A parameter of a call that nothing binds, that two fills bind, or that cannot take what fills it: one row per occurrence, call, parameter and code.',
    'For example a method taking String query on a field with no argument by that name and no pair naming it is PARAMETER_UNFILLED at that parameter, under each occurrence of the call.',
@@ -17695,7 +17693,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_binding_parameter', 'graph-occurrence-binding', 'graphitron',
    'The call parameter an argument or input field supplies: one row per occurrence and parameter it binds.',
    'For example Query.filmsByService(ids:) binds the ids parameter of SampleQueryService.filmsByService.',
-   'Every producer is a call, so what an argument does for a call is a binding like any other rather than the absence of one: a reader at an argument asks its bindings what takes it. Written from the ARGUMENT fills by the stage owning the call''s kind, the service calls'' with the producers ahead of the depth loop and the condition calls'' with the bindings after it, each pruning its own call kind''s, the binding derived from the staged rows; the fill''s landing_coordinate stays beside it until its readers move.'),
+   'Every producer is a call, so what an argument does for a call is a binding like any other rather than the absence of one: a reader at an argument asks its bindings what takes it. Written from the ARGUMENT fills by the stage owning the call''s kind, the service calls'' with the producers ahead of the depth loop and the condition calls'' with the bindings after it, each pruning its own call kind''s, the binding derived from the staged rows. The fill does not restate the argument: which occurrence supplies a parameter is stated here alone, the fill and its binding staged from one row set so a later rule reading the binding reads this reading''s.'),
   ('graphitron_occurrence_binding_value', 'graph-occurrence-binding', 'graphitron',
    'The member an occurrence''s value is read by off the object it reads from: one row per VALUE binding, the class read from, the class of the value and the member''s code_read_slot row, none where the object passes through.',
    'For example Query.filmBlurbHolder.blurb binds FilmBlurbHolder#blurb, a FilmBlurb, and a payload''s data element that its producer''s class backs binds that class itself.',

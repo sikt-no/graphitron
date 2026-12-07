@@ -1,6 +1,6 @@
 -- The written argMapping pair a service's or root routine's call of the kind ?2 filled a parameter
--- from: an ARGUMENT fill whose landing is the pair's under the call's occurrence, the pair of the
--- application the call came from, joined by the key the call carries. A fill a name or a type
+-- from: an ARGUMENT fill whose binding's argument is the pair's landing under the call's occurrence,
+-- the pair of the application the call came from, joined by the key the call carries. A fill a name or a type
 -- inferred has none.
 SELECT c.graph_name,
        c.coordinate,
@@ -13,6 +13,10 @@ SELECT c.graph_name,
        l.target_kind,
        l.target_name
   FROM graphitron_occurrence_call_parameter c
+  -- The argument the fill's binding takes.
+  JOIN graphitron_occurrence_binding_parameter b
+    ON b.graph_name = c.graph_name AND b.call_coordinate = c.coordinate AND b.call = c.call
+   AND b.position = c.position
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = c.graph_name AND oc.coordinate = c.coordinate AND oc.call = c.call
   JOIN graphitron_argmapping_landing l
@@ -20,5 +24,5 @@ SELECT c.graph_name,
    AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
    AND l.owner = oc.application_owner
    AND l.target_kind = 'NAME' AND l.target_name = c.parameter_name AND l.call_coordinate = c.coordinate
-   AND l.landing_coordinate = c.landing_coordinate
- WHERE c.graph_name = ?1 AND c.call_kind = ?2 AND c.fill = 'ARGUMENT'
+   AND l.landing_coordinate = b.coordinate
+ WHERE c.graph_name = ?1 AND c.call_kind = ?2

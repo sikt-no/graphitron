@@ -29,9 +29,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call", where: "call
   Mutation.createFilm, producer, WRITE
   """)
 
-extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter", where: "call_kind = 'WRITE'", rows: """
-  coordinate,          call,     position, parameter_name, fill,     landing_coordinate
-  Mutation.createFilm, producer, 0,        in,             ARGUMENT, Mutation.createFilm(in:)
+extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
+    where: "call_kind = 'WRITE'", rows: """
+  coordinate,          call,     position, parameter_name, fill
+  Mutation.createFilm, producer, 0,        in,             ARGUMENT
   """)
 
 # A write declares its parameters as every call does: its one argument, an input object, takes a

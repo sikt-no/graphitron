@@ -7,10 +7,10 @@
 -- states, its CONDITION rows, whose service and root routine places the occurrence-producers stage
 -- writes from a file of its own.
 SELECT cp.graph_name,
-       cp.landing_coordinate AS coordinate,
+       cp.coordinate AS coordinate,
        'PARAMETER' AS kind,
        cp.call_kind AS stated_by,
-       cp.coordinate AS call_coordinate,
+       cp.call_coordinate AS call_coordinate,
        cp.call,
        cp.position,
        CAST(NULL AS VARCHAR) AS bound,
@@ -26,19 +26,19 @@ SELECT cp.graph_name,
            AND l.call_coordinate = pp.coordinate
           JOIN graphitron_generated_scalar_component gc
             ON gc.kind = l.component_kind AND gc.component = l.trailing_name
-         WHERE pp.graph_name = cp.graph_name AND pp.coordinate = cp.coordinate AND pp.call = cp.call
+         WHERE pp.graph_name = cp.graph_name AND pp.coordinate = cp.call_coordinate AND pp.call = cp.call
            AND pp.position = cp.position) AS component_class
-  FROM graphitron_occurrence_call_parameter cp
+  FROM graphitron_occurrence_binding_parameter cp
   JOIN graphitron_occurrence_call_declared_parameter d
-    ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
+    ON d.graph_name = cp.graph_name AND d.coordinate = cp.call_coordinate AND d.call = cp.call
    AND d.position = cp.position
   JOIN graphitron_occurrence_call_declared_parameter_class dc
     ON dc.graph_name = d.graph_name AND dc.coordinate = d.coordinate AND dc.call = d.call
    AND dc.position = d.position
-  JOIN graphitron_occurrence lo ON lo.graph_name = cp.graph_name AND lo.coordinate = cp.landing_coordinate
+  JOIN graphitron_occurrence lo ON lo.graph_name = cp.graph_name AND lo.coordinate = cp.coordinate
   JOIN graphitron_occurrence_input_type it ON it.graph_name = lo.graph_name AND it.coordinate = lo.coordinate
  WHERE cp.graph_name = ?1 AND cp.call_kind = 'CONDITION'
-   AND cp.fill = 'ARGUMENT' AND dc.element_stated
+   AND dc.element_stated
    AND NOT EXISTS (SELECT 1 FROM graphitron_binding_claim x
                     WHERE x.graph_name = lo.graph_name AND x.coordinate = lo.element_coordinate
                       AND x.kind = 'NODE_ID')

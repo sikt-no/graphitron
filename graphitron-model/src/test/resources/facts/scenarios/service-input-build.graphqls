@@ -81,16 +81,30 @@ type Mutation {
 
 # Each call's one parameter takes its argument whole; what the argument is built into is the build.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter", rows: """
-  coordinate,                 position, parameter_name, fill,     landing_coordinate
-  Query.countFilmDrafts,      0,        drafts,         ARGUMENT, Query.countFilmDrafts(in:)
-  Query.countFilmBundleDraft, 0,        bundle,         ARGUMENT, Query.countFilmBundleDraft(in:)
-  Query.countFilmRecordDrafts, 0,       drafts,         ARGUMENT, Query.countFilmRecordDrafts(in:)
-  Query.countFilmRecordDatedDrafts, 0,  drafts,         ARGUMENT, Query.countFilmRecordDatedDrafts(in:)
-  Query.countFilmSurvey,      0,        survey,         ARGUMENT, Query.countFilmSurvey(in:)
-  Query.countFilmPanel,       0,        panel,          ARGUMENT, Query.countFilmPanel(in:)
-  Query.consumeFilm,          0,        in,             ARGUMENT, Query.consumeFilm(in:)
-  Mutation.draftFilms,        0,        drafts,         ARGUMENT, Mutation.draftFilms(in:)
-  Mutation.keyFilm,           0,        in,             ARGUMENT, Mutation.keyFilm(in:)
+  coordinate,                       position, parameter_name, fill
+  Query.countFilmDrafts,            0,        drafts,         ARGUMENT
+  Query.countFilmBundleDraft,       0,        bundle,         ARGUMENT
+  Query.countFilmRecordDrafts,      0,        drafts,         ARGUMENT
+  Query.countFilmRecordDatedDrafts, 0,        drafts,         ARGUMENT
+  Query.countFilmSurvey,            0,        survey,         ARGUMENT
+  Query.countFilmPanel,             0,        panel,          ARGUMENT
+  Query.consumeFilm,                0,        in,             ARGUMENT
+  Mutation.draftFilms,              0,        drafts,         ARGUMENT
+  Mutation.keyFilm,                 0,        in,             ARGUMENT
+  """)
+
+# Which argument each ARGUMENT fill takes is its binding's.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_parameter", rows: """
+  coordinate,                            call_coordinate,                  position
+  Query.countFilmDrafts(in:),            Query.countFilmDrafts,            0
+  Query.countFilmBundleDraft(in:),       Query.countFilmBundleDraft,       0
+  Query.countFilmRecordDrafts(in:),      Query.countFilmRecordDrafts,      0
+  Query.countFilmRecordDatedDrafts(in:), Query.countFilmRecordDatedDrafts, 0
+  Query.countFilmSurvey(in:),            Query.countFilmSurvey,            0
+  Query.countFilmPanel(in:),             Query.countFilmPanel,             0
+  Query.consumeFilm(in:),                Query.consumeFilm,                0
+  Mutation.draftFilms(in:),              Mutation.draftFilms,              0
+  Mutation.keyFilm(in:),                 Mutation.keyFilm,                 0
   """)
 
 # The class each input object is built into: the parameter's at the argument, a list's element; a

@@ -49,8 +49,15 @@ type Mutation {
 # The call's one parameter takes the argument, as renamed_getter_draft's records.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "coordinate = 'Mutation.saveDrafts'", rows: """
-  coordinate,          position, fill,     landing_coordinate
-  Mutation.saveDrafts, 0,        ARGUMENT, Mutation.saveDrafts(in:)
+  coordinate,          position, fill
+  Mutation.saveDrafts, 0,        ARGUMENT
+  """)
+
+# Which argument each ARGUMENT fill takes is its binding's.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_parameter",
+    where: "call_coordinate = 'Mutation.saveDrafts'", rows: """
+  coordinate,               call_coordinate,     position
+  Mutation.saveDrafts(in:), Mutation.saveDrafts, 0
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_declared_parameter",

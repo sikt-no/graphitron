@@ -123,13 +123,12 @@ UNION ALL
 -- single value for it.
 SELECT DISTINCT c.graph_name, c.coordinate, 'LIST_CONDITION_BELOW_LIST'
   FROM graphitron_occurrence_condition c
-  JOIN graphitron_occurrence_call_parameter p
-    ON p.graph_name = c.graph_name AND p.coordinate = c.coordinate AND p.call = c.call
-   AND p.fill = 'ARGUMENT'
+  JOIN graphitron_occurrence_binding_parameter p
+    ON p.graph_name = c.graph_name AND p.call_coordinate = c.coordinate AND p.call = c.call
   JOIN graphitron_occurrence_list_element le
-    ON le.graph_name = p.graph_name AND le.coordinate = p.landing_coordinate
+    ON le.graph_name = p.graph_name AND le.coordinate = p.coordinate
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_list_element own
                     WHERE own.graph_name = c.graph_name AND own.coordinate = c.coordinate
                       AND own.list_coordinate = le.list_coordinate)
  WHERE c.graph_name = ?1 AND EXISTS (SELECT 1 FROM graphitron_occurrence_row_input ri
-                WHERE ri.graph_name = p.graph_name AND ri.coordinate = p.landing_coordinate)
+                WHERE ri.graph_name = p.graph_name AND ri.coordinate = p.coordinate)

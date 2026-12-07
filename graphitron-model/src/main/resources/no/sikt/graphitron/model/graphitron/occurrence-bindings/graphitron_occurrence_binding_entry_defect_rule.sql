@@ -22,22 +22,22 @@ SELECT da.graph_name,
     ON da.graph_name = cl.graph_name AND da.coordinate = cl.coordinate
    AND da.directive_name = 'nodeId' AND da.ordinal = 0
  WHERE da.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NULL AND da.source_line IS NOT NULL
-   AND (((EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter rp
+   AND (((EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter rp
                      JOIN graphitron_occurrence_call_declared_parameter rpd
-                       ON rpd.graph_name = rp.graph_name AND rpd.coordinate = rp.coordinate AND rpd.call = rp.call
+                       ON rpd.graph_name = rp.graph_name AND rpd.coordinate = rp.call_coordinate AND rpd.call = rp.call
                       AND rpd.position = rp.position
-                     WHERE rp.graph_name = o.graph_name AND rp.landing_coordinate = o.coordinate
-                       AND rp.fill = 'ARGUMENT' AND rp.call_kind = 'SERVICE'
+                     WHERE rp.graph_name = o.graph_name AND rp.coordinate = o.coordinate
+                       AND rp.call_kind = 'SERVICE'
                        AND rpd.record_table IS NOT NULL)
              OR EXISTS (SELECT 1 FROM graphitron_occurrence_binding_member rm
                          WHERE rm.graph_name = o.graph_name AND rm.coordinate = o.coordinate
                            AND rm.stated_by = 'SERVICE' AND rm.record_table IS NOT NULL))
-         AND NOT (EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter qp
+         AND NOT (EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter qp
                      JOIN graphitron_occurrence_call_declared_parameter qpd
-                       ON qpd.graph_name = qp.graph_name AND qpd.coordinate = qp.coordinate AND qpd.call = qp.call
+                       ON qpd.graph_name = qp.graph_name AND qpd.coordinate = qp.call_coordinate AND qpd.call = qp.call
                       AND qpd.position = qp.position
-                     WHERE qp.graph_name = o.graph_name AND qp.landing_coordinate = o.coordinate
-                       AND qp.fill = 'ARGUMENT' AND qp.call_kind = 'SERVICE'
+                     WHERE qp.graph_name = o.graph_name AND qp.coordinate = o.coordinate
+                       AND qp.call_kind = 'SERVICE'
                        AND qpd.record_table IS NOT NULL
                        AND EXISTS (SELECT 1 FROM graphitron_node_table nt
                                     WHERE nt.graph_name = qp.graph_name
@@ -52,19 +52,19 @@ SELECT da.graph_name,
                                       AND nt.table_source_name = qm.record_source_name
                                       AND nt.table_schema = qm.record_schema
                                       AND nt.table_name = qm.record_table))))
-     OR (NOT (EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter sp
+     OR (NOT (EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter sp
                      JOIN graphitron_occurrence_call_declared_parameter spd
-                       ON spd.graph_name = sp.graph_name AND spd.coordinate = sp.coordinate AND spd.call = sp.call
+                       ON spd.graph_name = sp.graph_name AND spd.coordinate = sp.call_coordinate AND spd.call = sp.call
                       AND spd.position = sp.position
-                     WHERE sp.graph_name = o.graph_name AND sp.landing_coordinate = o.coordinate
-                       AND sp.fill = 'ARGUMENT' AND sp.call_kind = 'SERVICE'
+                     WHERE sp.graph_name = o.graph_name AND sp.coordinate = o.coordinate
+                       AND sp.call_kind = 'SERVICE'
                        AND spd.record_table IS NOT NULL)
              OR EXISTS (SELECT 1 FROM graphitron_occurrence_binding_member sm
                          WHERE sm.graph_name = o.graph_name AND sm.coordinate = o.coordinate
                            AND sm.stated_by = 'SERVICE' AND sm.record_table IS NOT NULL))
-         AND (EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter tp
-                       WHERE tp.graph_name = o.graph_name AND tp.landing_coordinate = o.coordinate
-                         AND tp.fill = 'ARGUMENT' AND tp.call_kind = 'SERVICE')
+         AND (EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter tp
+                       WHERE tp.graph_name = o.graph_name AND tp.coordinate = o.coordinate
+                         AND tp.call_kind = 'SERVICE')
               OR EXISTS (SELECT 1 FROM graphitron_occurrence_binding_member tm
                           WHERE tm.graph_name = o.graph_name AND tm.coordinate = o.coordinate
                             AND tm.stated_by = 'SERVICE'))
@@ -74,12 +74,12 @@ SELECT da.graph_name,
                   AND jp.target_type = pn.target_type
                 WHERE pn.graph_name = o.graph_name AND pn.coordinate = o.coordinate
                   AND COALESCE(jp.target_table, pn.landing_table) IS NOT NULL))
-     OR (NOT (EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter up
+     OR (NOT (EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter up
                      JOIN graphitron_occurrence_call_declared_parameter upd
-                       ON upd.graph_name = up.graph_name AND upd.coordinate = up.coordinate AND upd.call = up.call
+                       ON upd.graph_name = up.graph_name AND upd.coordinate = up.call_coordinate AND upd.call = up.call
                       AND upd.position = up.position
-                     WHERE up.graph_name = o.graph_name AND up.landing_coordinate = o.coordinate
-                       AND up.fill = 'ARGUMENT' AND up.call_kind = 'SERVICE'
+                     WHERE up.graph_name = o.graph_name AND up.coordinate = o.coordinate
+                       AND up.call_kind = 'SERVICE'
                        AND upd.record_table IS NOT NULL)
              OR EXISTS (SELECT 1 FROM graphitron_occurrence_binding_member um
                          WHERE um.graph_name = o.graph_name AND um.coordinate = o.coordinate
@@ -127,12 +127,12 @@ SELECT da.graph_name,
  WHERE da.graph_name = ?1 AND (cl.kind = 'NODE_ID' AND cl.named IS NULL AND da.source_line IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id b
                     WHERE b.graph_name = o.graph_name AND b.coordinate = o.coordinate)
-   AND ((EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter rp
+   AND ((EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter rp
                      JOIN graphitron_occurrence_call_declared_parameter rpd
-                       ON rpd.graph_name = rp.graph_name AND rpd.coordinate = rp.coordinate AND rpd.call = rp.call
+                       ON rpd.graph_name = rp.graph_name AND rpd.coordinate = rp.call_coordinate AND rpd.call = rp.call
                       AND rpd.position = rp.position
-                     WHERE rp.graph_name = o.graph_name AND rp.landing_coordinate = o.coordinate
-                       AND rp.fill = 'ARGUMENT' AND rp.call_kind = 'SERVICE'
+                     WHERE rp.graph_name = o.graph_name AND rp.coordinate = o.coordinate
+                       AND rp.call_kind = 'SERVICE'
                        AND rpd.record_table IS NOT NULL
                        AND EXISTS (SELECT 1 FROM graphitron_node_table nt
                                     WHERE nt.graph_name = rp.graph_name
@@ -147,12 +147,12 @@ SELECT da.graph_name,
                                       AND nt.table_source_name = rm.record_source_name
                                       AND nt.table_schema = rm.record_schema
                                       AND nt.table_name = rm.record_table)))
-     OR (NOT (EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter sp
+     OR (NOT (EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter sp
                      JOIN graphitron_occurrence_call_declared_parameter spd
-                       ON spd.graph_name = sp.graph_name AND spd.coordinate = sp.coordinate AND spd.call = sp.call
+                       ON spd.graph_name = sp.graph_name AND spd.coordinate = sp.call_coordinate AND spd.call = sp.call
                       AND spd.position = sp.position
-                     WHERE sp.graph_name = o.graph_name AND sp.landing_coordinate = o.coordinate
-                       AND sp.fill = 'ARGUMENT' AND sp.call_kind = 'SERVICE'
+                     WHERE sp.graph_name = o.graph_name AND sp.coordinate = o.coordinate
+                       AND sp.call_kind = 'SERVICE'
                        AND spd.record_table IS NOT NULL)
              OR EXISTS (SELECT 1 FROM graphitron_occurrence_binding_member sm
                          WHERE sm.graph_name = o.graph_name AND sm.coordinate = o.coordinate

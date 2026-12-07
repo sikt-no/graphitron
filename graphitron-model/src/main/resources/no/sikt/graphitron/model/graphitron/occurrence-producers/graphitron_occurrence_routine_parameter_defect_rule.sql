@@ -63,7 +63,7 @@ SELECT DISTINCT vp.graph_name,
    AND vs.kind = vp.kind AND vs.stated_by = vp.stated_by
   JOIN graphitron_occurrence_call_parameter cp
     ON cp.graph_name = vp.graph_name AND cp.coordinate = vp.call_coordinate AND cp.call = vp.call
-   AND cp.position = vp.position AND cp.landing_coordinate = vp.coordinate
+   AND cp.position = vp.position
  WHERE vp.graph_name = ?1 AND vp.stated_by = 'ROUTINE' AND NOT vs.fits
 UNION ALL
 -- A root routine call's parameter taking an array of a Java enum's constants: the call copies a list
@@ -97,12 +97,15 @@ SELECT DISTINCT cp.graph_name,
        cp.parameter_name,
        'ROUTINE_ARGUMENT_PATH_UNSUPPORTED'
   FROM graphitron_occurrence_call_parameter cp
+  JOIN graphitron_occurrence_binding_parameter b
+    ON b.graph_name = cp.graph_name AND b.call_coordinate = cp.coordinate AND b.call = cp.call
+   AND b.position = cp.position
   JOIN graphitron_occurrence_call_declared_parameter d
     ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
    AND d.position = cp.position
- WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.fill = 'ARGUMENT' AND d.takes_many
+ WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND d.takes_many
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_argument_step st
-                WHERE st.graph_name = cp.graph_name AND st.coordinate = cp.landing_coordinate AND st.is_list
+                WHERE st.graph_name = cp.graph_name AND st.coordinate = b.coordinate AND st.is_list
                   AND st.depth < (SELECT MAX(st2.depth) FROM graphitron_occurrence_argument_step st2
                                    WHERE st2.graph_name = st.graph_name AND st2.coordinate = st.coordinate))
 UNION ALL
@@ -116,9 +119,12 @@ SELECT DISTINCT cp.graph_name,
        cp.parameter_name,
        'PARAMETER_MISMATCH'
   FROM graphitron_occurrence_call_parameter cp
+  JOIN graphitron_occurrence_binding_parameter b
+    ON b.graph_name = cp.graph_name AND b.call_coordinate = cp.coordinate AND b.call = cp.call
+   AND b.position = cp.position
   JOIN graphitron_occurrence_input_type it
-    ON it.graph_name = cp.graph_name AND it.coordinate = cp.landing_coordinate
- WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.fill = 'ARGUMENT' AND it.type_kind = 'INPUT_OBJECT'
+    ON it.graph_name = cp.graph_name AND it.coordinate = b.coordinate
+ WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND it.type_kind = 'INPUT_OBJECT'
 UNION ALL
 -- A root routine call's parameter bound to an argument or input field carrying @field or
 -- @condition: the call spends the value on the parameter, so the filter the directive asks for is
@@ -131,8 +137,11 @@ SELECT DISTINCT cp.graph_name,
        cp.parameter_name,
        'ROUTINE_BOUND_INPUT_FILTERED'
   FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence lo ON lo.graph_name = cp.graph_name AND lo.coordinate = cp.landing_coordinate
+  JOIN graphitron_occurrence_binding_parameter b
+    ON b.graph_name = cp.graph_name AND b.call_coordinate = cp.coordinate AND b.call = cp.call
+   AND b.position = cp.position
+  JOIN graphitron_occurrence lo ON lo.graph_name = cp.graph_name AND lo.coordinate = b.coordinate
   JOIN graphitron_directive_application d
     ON d.graph_name = lo.graph_name AND d.coordinate = lo.element_coordinate
    AND d.directive_name IN ('field', 'condition')
- WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE' AND cp.fill = 'ARGUMENT'
+ WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE'

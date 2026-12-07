@@ -111,7 +111,15 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
 # own name: the second routine's pairs bind the second's.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "coordinate = 'Query.chainedOwnPairs'", rows: """
-  parameter_name, fill,     landing_coordinate
-  pActorId,       ARGUMENT, Query.chainedOwnPairs(pActorId:)
-  pMinLength,     ARGUMENT, Query.chainedOwnPairs(pMinLength:)
+  parameter_name, fill
+  pActorId,       ARGUMENT
+  pMinLength,     ARGUMENT
+  """)
+
+# Which argument each ARGUMENT fill takes is its binding's.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_parameter",
+    where: "call_coordinate = 'Query.chainedOwnPairs'", rows: """
+  coordinate
+  Query.chainedOwnPairs(pActorId:)
+  Query.chainedOwnPairs(pMinLength:)
   """)

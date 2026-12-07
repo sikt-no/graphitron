@@ -26,11 +26,11 @@ SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, mp.paramete
                 WHERE sei.graph_name = e.graph_name AND sei.coordinate = e.slot_coordinate
                   AND sei.type_kind = 'INPUT_OBJECT' AND NOT sei.is_list)
    -- Bound by a step before: a fill stored for it landing on an open element.
-   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter b
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_binding_parameter b
                      JOIN graphitron_occurrence_condition_open_slot bs
-                       ON bs.graph_name = b.graph_name AND bs.coordinate = b.coordinate AND bs.call = b.call
-                      AND bs.slot_coordinate = b.landing_coordinate
-                    WHERE b.graph_name = p.graph_name AND b.coordinate = p.coordinate AND b.call = p.call
+                       ON bs.graph_name = b.graph_name AND bs.coordinate = b.call_coordinate AND bs.call = b.call
+                      AND bs.slot_coordinate = b.coordinate
+                    WHERE b.graph_name = p.graph_name AND b.call_coordinate = p.coordinate AND b.call = p.call
                       AND b.position = p.position)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_condition_open_slot f
                      JOIN graphitron_occurrence_input_type fsi

@@ -4,15 +4,15 @@
 -- The subtype's rows, written once their slots are, after the routine producer it reads for a
 -- routine's parameters.
 SELECT cp.graph_name,
-       cp.coordinate AS call_coordinate,
+       cp.call_coordinate AS call_coordinate,
        cp.call,
        cp.position,
-       cp.landing_coordinate AS coordinate,
+       cp.coordinate AS coordinate,
        'PARAMETER' AS kind
-  FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
+  FROM graphitron_occurrence_binding_parameter cp
+  JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.coordinate
   JOIN graphitron_occurrence_call_method m
-    ON m.graph_name = cp.graph_name AND m.coordinate = cp.coordinate AND m.call = cp.call
+    ON m.graph_name = cp.graph_name AND m.coordinate = cp.call_coordinate AND m.call = cp.call
   JOIN code_method_parameter mp
     ON mp.source_name = m.method_source_name AND mp.class_name = m.method_class_name
    AND mp.method_name = m.method_name AND mp.descriptor = m.method_descriptor
@@ -21,7 +21,7 @@ SELECT cp.graph_name,
   LEFT JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
  -- A node id: one written with @nodeId, whether or not it binds a node table, or one the
  -- binding infers, an id: ID with neither @nodeId nor @field.
- WHERE cp.graph_name = ?1 AND cp.fill = 'ARGUMENT'
+ WHERE cp.graph_name = ?1
    AND (EXISTS (SELECT 1 FROM graphitron_binding_claim cl
                  WHERE cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate
                    AND cl.kind = 'NODE_ID')
@@ -31,18 +31,18 @@ UNION ALL
 -- A root @routine's parameter, a position of the generated method the routine is called through:
 -- its class is the binding type the catalog states, one value and never a collection, and it names
 -- no declared type the code census decomposes.
-SELECT cp.graph_name, cp.coordinate, cp.call, cp.position, cp.landing_coordinate, 'PARAMETER'
-  FROM graphitron_occurrence_call_parameter cp
-  JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
+SELECT cp.graph_name, cp.call_coordinate, cp.call, cp.position, cp.coordinate, 'PARAMETER'
+  FROM graphitron_occurrence_binding_parameter cp
+  JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.coordinate
   JOIN graphitron_occurrence_producer_routine pr
-    ON pr.graph_name = cp.graph_name AND pr.coordinate = cp.coordinate
+    ON pr.graph_name = cp.graph_name AND pr.coordinate = cp.call_coordinate
   JOIN sql_routine_parameter rp
     ON rp.source_name = pr.routine_source_name AND rp.table_schema = pr.table_schema
    AND rp.routine_name = pr.routine_name AND rp.position = cp.position
   LEFT JOIN graphitron_argument a ON a.graph_name = o.graph_name AND a.coordinate = o.element_coordinate
   LEFT JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
  -- A node id, as above.
- WHERE cp.graph_name = ?1 AND cp.fill = 'ARGUMENT' AND cp.call_kind = 'ROUTINE'
+ WHERE cp.graph_name = ?1 AND cp.call_kind = 'ROUTINE'
    AND (EXISTS (SELECT 1 FROM graphitron_binding_claim cl
                  WHERE cl.graph_name = o.graph_name AND cl.coordinate = o.element_coordinate
                    AND cl.kind = 'NODE_ID')

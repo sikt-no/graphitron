@@ -94,13 +94,25 @@ extend schema @expectEquals(relation: "graphitron_occurrence_column",
 # Each argument fills the service's parameter of its name.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "fill = 'ARGUMENT'", rows: """
-  coordinate,                  position, landing_coordinate
-  Query.countFilmDrafts,       0,        Query.countFilmDrafts(in:)
-  Query.countFilmRecordDrafts, 0,        Query.countFilmRecordDrafts(in:)
-  Query.countFilmRecordNested, 0,        Query.countFilmRecordNested(in:)
-  Query.countFilmRecordTableDrafts, 0,   Query.countFilmRecordTableDrafts(in:)
-  Query.describeEmailReply,    0,        Query.describeEmailReply(in:)
-  Query.describeEndorsement,   0,        Query.describeEndorsement(in:)
+  coordinate,                       position
+  Query.countFilmDrafts,            0
+  Query.countFilmRecordDrafts,      0
+  Query.countFilmRecordNested,      0
+  Query.countFilmRecordTableDrafts, 0
+  Query.describeEmailReply,         0
+  Query.describeEndorsement,        0
+  """)
+
+# Which argument each ARGUMENT fill takes is its binding's.
+extend schema @expectEquals(relation: "graphitron_occurrence_binding_parameter",
+    where: "call_kind = 'SERVICE'", rows: """
+  coordinate,                            call_coordinate,                  position
+  Query.countFilmDrafts(in:),            Query.countFilmDrafts,            0
+  Query.countFilmRecordDrafts(in:),      Query.countFilmRecordDrafts,      0
+  Query.countFilmRecordNested(in:),      Query.countFilmRecordNested,      0
+  Query.countFilmRecordTableDrafts(in:), Query.countFilmRecordTableDrafts, 0
+  Query.describeEmailReply(in:),         Query.describeEmailReply,         0
+  Query.describeEndorsement(in:),        Query.describeEndorsement,        0
   """)
 
 # The declared parameter states the table whose record it takes, itself or as a list's element; a

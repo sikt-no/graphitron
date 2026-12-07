@@ -144,44 +144,60 @@ type Query {
 }
 
 extend schema @assertContains(relation: "graphitron_occurrence_call_parameter", rows: """
-  coordinate,                   position, parameter_name, fill,           landing_coordinate,            context_key, session_member
-  Query.callFilms,              0,        dsl,            DSL_CONTEXT,    ,                              ,
-  Query.callFilms,              1,        ids,            ARGUMENT,       Query.callFilms(ids:),         ,
-  Query.callFilmsRenamed,       0,        dsl,            DSL_CONTEXT,    ,                              ,
-  Query.callFilmsRenamed,       1,        filmIds,        ARGUMENT,       Query.callFilmsRenamed(ids:),  ,
-  Query.callFilmsByPath,        1,        filmIds,        ARGUMENT,       Query.callFilmsByPath(input.ids:), ,
-  Query.callFilmsByListPath,    1,        filmIds,        ARGUMENT,       Query.callFilmsByListPath(input.items.id:), ,
-  Query.callGreeting,           0,        userId,         CONTEXT_KEY,    ,                              userId,
-  Query.callPrincipal,          0,        dsl,            DSL_CONTEXT,    ,                              ,
-  Query.callPrincipal,          1,        summary,        SESSION,        ,                              ,
-  Query.callCountOn,            0,        configuration,  DSL_CONTEXT,    ,                              ,
-  Query.callFilmsOnTwoContexts, 0,        dsl,            DSL_CONTEXT,    ,                              ,
-  Query.callFilmsOnTwoContexts, 1,        other,          DSL_CONTEXT,    ,                              ,
-  Query.callFilmsOnTwoContexts, 2,        ids,            ARGUMENT,       Query.callFilmsOnTwoContexts(ids:), ,
-  Query.callFilmsByType,        1,        filmIds,        ARGUMENT,       Query.callFilmsByType(wanted:), ,
-  Query.countDrafts,            0,        drafts,         ARGUMENT,       Query.countDrafts(in:),        ,
-  Query.holderOne,              0,        filmId,         ARGUMENT,       Query.holderOne(filmId:),      ,
-  Query.holderOne,              1,        dsl,            DSL_CONTEXT,    ,                              ,
-  Film.titleUppercase,          0,        filmIds,        SOURCE,         ,                              ,
-  Film.titleUppercase,          1,        dsl,            DSL_CONTEXT,    ,                              ,
-  Film.titleLowercase,          0,        filmIds,        SOURCE,         ,                              ,
-  Film.titleTitlecase,          0,        films,          SOURCE,         ,                              ,
-  Film.sessionLabel,            0,        films,          SOURCE,         ,                              ,
-  Film.sessionLabel,            1,        dsl,            DSL_CONTEXT,    ,                              ,
-  Film.sessionLabel,            2,        label,          SESSION_MEMBER, ,                              ,            label
-  Film.contextLabel,            0,        films,          SOURCE,         ,                              ,
-  Film.contextLabel,            1,        dsl,            DSL_CONTEXT,    ,                              ,
-  Film.contextLabel,            2,        label,          CONTEXT_KEY,    ,                              label,
-  Film.titlesSince,             0,        films,          SOURCE,         ,                              ,
-  Film.titlesSince,             1,        since,          ARGUMENT,       Film.titlesSince(on:),         ,
-  Film.titlesLabelledSince,     1,        since,          ARGUMENT,       Film.titlesLabelledSince(on:), ,
-  Film.titlesLabelledSince,     2,        label,          ARGUMENT,       Film.titlesLabelledSince(tag:), ,
-  Query.censusPayload.census,   0,        keys,           SOURCE,         ,                              ,
-  Query.censusPayload.census,   1,        dsl,            DSL_CONTEXT,    ,                              ,
-  Query.summaries.keyCensus,    0,        keys,           SOURCE,         ,                              ,
-  Query.summaries.keyCensus,    1,        dsl,            DSL_CONTEXT,    ,                              ,
-  NamedCity.names.uppercase,    0,        cities,         SOURCE,         ,                              ,
-  NamedCity.names.uppercase,    1,        dsl,            DSL_CONTEXT,    ,                              ,
+  coordinate,                   position, parameter_name, fill,           context_key, session_member
+  Query.callFilms,              0,        dsl,            DSL_CONTEXT,    ,
+  Query.callFilms,              1,        ids,            ARGUMENT,       ,
+  Query.callFilmsRenamed,       0,        dsl,            DSL_CONTEXT,    ,
+  Query.callFilmsRenamed,       1,        filmIds,        ARGUMENT,       ,
+  Query.callFilmsByPath,        1,        filmIds,        ARGUMENT,       ,
+  Query.callFilmsByListPath,    1,        filmIds,        ARGUMENT,       ,
+  Query.callGreeting,           0,        userId,         CONTEXT_KEY,    userId,
+  Query.callPrincipal,          0,        dsl,            DSL_CONTEXT,    ,
+  Query.callPrincipal,          1,        summary,        SESSION,        ,
+  Query.callCountOn,            0,        configuration,  DSL_CONTEXT,    ,
+  Query.callFilmsOnTwoContexts, 0,        dsl,            DSL_CONTEXT,    ,
+  Query.callFilmsOnTwoContexts, 1,        other,          DSL_CONTEXT,    ,
+  Query.callFilmsOnTwoContexts, 2,        ids,            ARGUMENT,       ,
+  Query.callFilmsByType,        1,        filmIds,        ARGUMENT,       ,
+  Query.countDrafts,            0,        drafts,         ARGUMENT,       ,
+  Query.holderOne,              0,        filmId,         ARGUMENT,       ,
+  Query.holderOne,              1,        dsl,            DSL_CONTEXT,    ,
+  Film.titleUppercase,          0,        filmIds,        SOURCE,         ,
+  Film.titleUppercase,          1,        dsl,            DSL_CONTEXT,    ,
+  Film.titleLowercase,          0,        filmIds,        SOURCE,         ,
+  Film.titleTitlecase,          0,        films,          SOURCE,         ,
+  Film.sessionLabel,            0,        films,          SOURCE,         ,
+  Film.sessionLabel,            1,        dsl,            DSL_CONTEXT,    ,
+  Film.sessionLabel,            2,        label,          SESSION_MEMBER, ,            label
+  Film.contextLabel,            0,        films,          SOURCE,         ,
+  Film.contextLabel,            1,        dsl,            DSL_CONTEXT,    ,
+  Film.contextLabel,            2,        label,          CONTEXT_KEY,    label,
+  Film.titlesSince,             0,        films,          SOURCE,         ,
+  Film.titlesSince,             1,        since,          ARGUMENT,       ,
+  Film.titlesLabelledSince,     1,        since,          ARGUMENT,       ,
+  Film.titlesLabelledSince,     2,        label,          ARGUMENT,       ,
+  Query.censusPayload.census,   0,        keys,           SOURCE,         ,
+  Query.censusPayload.census,   1,        dsl,            DSL_CONTEXT,    ,
+  Query.summaries.keyCensus,    0,        keys,           SOURCE,         ,
+  Query.summaries.keyCensus,    1,        dsl,            DSL_CONTEXT,    ,
+  NamedCity.names.uppercase,    0,        cities,         SOURCE,         ,
+  NamedCity.names.uppercase,    1,        dsl,            DSL_CONTEXT,    ,
+  """)
+
+# Which argument each ARGUMENT fill takes is its binding's.
+extend schema @assertContains(relation: "graphitron_occurrence_binding_parameter", rows: """
+  coordinate,                                 call_coordinate,              position
+  Query.callFilms(ids:),                      Query.callFilms,              1
+  Query.callFilmsRenamed(ids:),               Query.callFilmsRenamed,       1
+  Query.callFilmsByPath(input.ids:),          Query.callFilmsByPath,        1
+  Query.callFilmsByListPath(input.items.id:), Query.callFilmsByListPath,    1
+  Query.callFilmsOnTwoContexts(ids:),         Query.callFilmsOnTwoContexts, 2
+  Query.callFilmsByType(wanted:),             Query.callFilmsByType,        1
+  Query.countDrafts(in:),                     Query.countDrafts,            0
+  Query.holderOne(filmId:),                   Query.holderOne,              0
+  Film.titlesSince(on:),                      Film.titlesSince,             1
+  Film.titlesLabelledSince(on:),              Film.titlesLabelledSince,     1
+  Film.titlesLabelledSince(tag:),             Film.titlesLabelledSince,     2
   """)
 
 # Nothing in this document is unfilled or filled twice.

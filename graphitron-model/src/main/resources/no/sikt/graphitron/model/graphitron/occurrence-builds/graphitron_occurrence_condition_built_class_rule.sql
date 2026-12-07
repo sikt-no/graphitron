@@ -27,33 +27,33 @@ SELECT DISTINCT r.graph_name,
   FROM (
         -- Every condition or expression call's ARGUMENT fill, stated by occurrence-builds where no service
         -- call takes the same class at the landing: a condition names members by their GraphQL names.
-        SELECT cp.graph_name, cp.landing_coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class),
+        SELECT cp.graph_name, cp.coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class),
                'PARAMETER',
                CASE WHEN MIN(s.call_kind) = 'CONDITION' AND MAX(s.call_kind) = 'CONDITION'
                     THEN 'GRAPHQL' ELSE 'BOUND' END,
-               cp.landing_coordinate, 'CONDITION'
-          FROM graphitron_occurrence_call_parameter cp
+               cp.coordinate, 'CONDITION'
+          FROM graphitron_occurrence_binding_parameter cp
           JOIN graphitron_occurrence_call_method s
-            ON s.graph_name = cp.graph_name AND s.coordinate = cp.coordinate AND s.call = cp.call
+            ON s.graph_name = cp.graph_name AND s.coordinate = cp.call_coordinate AND s.call = cp.call
           JOIN code_method_parameter mp
             ON mp.source_name = s.method_source_name AND mp.class_name = s.method_class_name
            AND mp.method_name = s.method_name AND mp.descriptor = s.method_descriptor
            AND mp.position = cp.position
-          JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.landing_coordinate
+          JOIN graphitron_occurrence o ON o.graph_name = cp.graph_name AND o.coordinate = cp.coordinate
           LEFT JOIN graphitron_argument a ON a.graph_name = o.graph_name AND a.coordinate = o.element_coordinate
           LEFT JOIN graphitron_field f ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
           JOIN graphitron_type t
             ON t.graph_name = o.graph_name AND t.type_name = COALESCE(a.named_type, f.named_type)
            AND t.kind = 'INPUT_OBJECT'
-         WHERE cp.graph_name = ?1 AND o.depth = ?2 AND cp.fill = 'ARGUMENT'
+         WHERE cp.graph_name = ?1 AND o.depth = ?2
            AND s.call_kind IN ('CONDITION', 'EXPRESSION')
            -- A class a service call takes at the landing is stated with the service, by the stage before.
            AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_built_class sb
-                            WHERE sb.graph_name = cp.graph_name AND sb.coordinate = cp.landing_coordinate
+                            WHERE sb.graph_name = cp.graph_name AND sb.coordinate = cp.coordinate
                               AND sb.class_name = COALESCE(mp.element_class, mp.erased_class)
                               AND sb.stated_by = 'SERVICE')
            AND COALESCE(mp.element_class, mp.erased_class) NOT IN ('java.util.Map', 'java.lang.Object')
-         GROUP BY cp.graph_name, cp.landing_coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class)
+         GROUP BY cp.graph_name, cp.coordinate, o.depth, COALESCE(mp.element_class, mp.erased_class)
         UNION ALL
         SELECT m.graph_name, m.coordinate, o.depth, COALESCE(w.element_class, w.erased_class), 'MEMBER',
                pr.member_names, m.coordinate, pr.stated_by

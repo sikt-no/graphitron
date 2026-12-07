@@ -137,7 +137,7 @@ SELECT vp.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source
    AND vs.kind = vp.kind AND vs.stated_by = vp.stated_by
   JOIN graphitron_occurrence_call_parameter cp
     ON cp.graph_name = vp.graph_name AND cp.coordinate = vp.call_coordinate AND cp.call = vp.call
-   AND cp.position = vp.position AND cp.landing_coordinate = vp.coordinate
+   AND cp.position = vp.position
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = cp.graph_name AND oc.coordinate = cp.coordinate AND oc.call = cp.call
   JOIN graphitron_directive_application da

@@ -15,7 +15,7 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "call_kind = 'CONDITION'", rows: """
-  coordinate,                     call,                      position, fill,        landing_coordinate, context_key
-  Query.customersSeenAs(userId:), condition:public.customer, 0,        TABLE,       ,
-  Query.customersSeenAs(userId:), condition:public.customer, 1,        CONTEXT_KEY, ,                   userId
+  coordinate,                     call,                      position, fill,        context_key
+  Query.customersSeenAs(userId:), condition:public.customer, 0,        TABLE,
+  Query.customersSeenAs(userId:), condition:public.customer, 1,        CONTEXT_KEY, userId
   """)

@@ -92,16 +92,16 @@ SELECT el.graph_name,
        'ENUM_CONSTANT_MISSING',
        MIN(v.coordinate),
        'occurrence-producers'
-  FROM graphitron_occurrence_call_parameter cp
+  FROM graphitron_occurrence_binding_parameter cp
   JOIN graphitron_occurrence_call_declared_parameter_class dp
-    ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate AND dp.call = cp.call
+    ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.call_coordinate AND dp.call = cp.call
    AND dp.position = cp.position
   JOIN graphitron_occurrence_input_type it
-    ON it.graph_name = cp.graph_name AND it.coordinate = cp.landing_coordinate AND it.type_kind = 'ENUM'
+    ON it.graph_name = cp.graph_name AND it.coordinate = cp.coordinate AND it.type_kind = 'ENUM'
   JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
-  JOIN graphitron_occurrence co ON co.graph_name = cp.graph_name AND co.coordinate = cp.coordinate
+  JOIN graphitron_occurrence co ON co.graph_name = cp.graph_name AND co.coordinate = cp.call_coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = co.graph_name AND el.coordinate = co.element_coordinate
- WHERE cp.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'ROUTINE') AND cp.fill = 'ARGUMENT'
+ WHERE cp.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'ROUTINE')
    -- Taken as a constant of its class, as the declaration states.
    AND EXISTS (SELECT 1 FROM graphitron_occurrence_call_declared_parameter de
                 WHERE de.graph_name = dp.graph_name AND de.coordinate = dp.coordinate AND de.call = dp.call
