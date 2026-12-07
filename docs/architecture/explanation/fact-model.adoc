@@ -347,6 +347,13 @@ subtype, where two relations would carry one payload and every reader asking "wh
 call make" would union them. A kind's subtype keeps only what is that kind's own: a condition its
 bound table, a service producer its constructor (Alf, 2026-11-10).
 
+So does what a call declares of its parameters. Which table a parameter takes as a record depends
+on the method and the position, not on the argument bound to it, so it is a fact of
+`graphitron_occurrence_call_declared_parameter` beside `takes_table`, never restated on each fill.
+A write declares its parameters as every other call does: it has no Java method, and its record
+parameter is the written table, so a reader finds a parameter's record table in one place whatever
+kind of call it belongs to.
+
 The same holds one grain further down, for a value an `argMapping` path projects out of a node id.
 Which key column the parameter takes is decided by the written pair, the call occurrence it is
 resolved under and the node binding at the landing, never by the method or by which of a

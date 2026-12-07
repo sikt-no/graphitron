@@ -240,7 +240,9 @@ reading stamps every row it wrote and deletes the rows of its slice carrying ano
 which is where every stage-written relation is going (Alf, 2026-11-29), the stage computes its rows
 in a stage table, merges them in, writing only the rows that differ, and deletes the rows of its
 slice the stage table lacks; an unchanged reading writes nothing. A stage table is the writer's
-mechanism: it owes no owner, grain or sweep of its own, and is no relation to declare.
+mechanism: it owes no owner, grain or sweep of its own, and is no relation to declare. A stage table
+several stages write into belongs to the gatherer those stages run under; stages of different
+gatherers do not share one, and what they would have shared splits into a subtype per gatherer.
 
 So a deleted row unwinds everything downstream: an entry, and a derived relation, references what
 it hangs off `ON DELETE CASCADE`. An anchor is the exception. It establishes a new key and may
