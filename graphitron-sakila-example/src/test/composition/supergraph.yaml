@@ -1,0 +1,13 @@
+# The issuing and accepting fixtures as two subgraphs of one supergraph, for `rover supergraph compose`:
+# CI composes the federation service SDL the build writes for each, and fails on any composition error.
+# Schema paths are relative to this file. federation_version pins the composition Rover runs.
+federation_version: =2.15.8
+subgraphs:
+  issuing:
+    routing_url: http://issuing
+    schema:
+      file: ../../../target/generated-resources/graphitron/no/sikt/graphitron/generated/issuing/schema.graphqls
+  accepting:
+    routing_url: http://accepting
+    schema:
+      file: ../../../target/generated-resources/graphitron/no/sikt/graphitron/generated/accepting/schema.graphqls

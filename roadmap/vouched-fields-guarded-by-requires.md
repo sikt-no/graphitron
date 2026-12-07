@@ -602,8 +602,8 @@ item is taken up.
 
 What Graphitron publishes is checked against the federation spec, not against a router: the issuing
 and accepting fixtures in `graphitron-sakila-example` are two subgraphs of one supergraph, and CI
-composes the federation service SDL the build writes for each with Apollo's composition library (the
-check Rover runs; `src/test/composition/compose.mjs`). A router run would test the router's query
+composes the federation service SDL the build writes for each with `rover supergraph compose`
+(`src/test/composition/supergraph.yaml`). A router run would test the router's query
 planning, which is the router's to get right (Alf, 2026-12-07: "We program against the spec. The
 router should handle the rest."). What composition settled:
 

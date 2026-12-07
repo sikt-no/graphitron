@@ -21,6 +21,11 @@ Pivoted 2026-07-14. This item was filed as a one-shot manual verification (build
 
 ### 1. Local composition check in CI (no GraphOS account needed)
 
+*Partly in place (2026-12-07).* The CI build job composes the issuing and accepting fixtures as a
+two-subgraph supergraph with `rover supergraph compose` (`graphitron-sakila-example/src/test/composition/supergraph.yaml`,
+Rover 1.1.0 and the `supergraph` plugin pinned), and `testing.adoc` § Composition check states it. This
+package extends that step to the federated fixture rather than adding a second one.
+
 Compose the generated federated subgraph SDL from the `rewrite-generate-federated` fixture as a single-subgraph supergraph on every trunk push, catching composition-breaking emitter regressions (invalid `@key`/`@tag`/link-spec/directive-definition output). No exporter work is needed: `SchemaSdlEmitter.emit` already writes the federation SDL to `target/generated-resources/graphitron/<outputPackage>/schema.graphqls` at generate time.
 
 Two interchangeable engines, decided at Spec time (hands-on findings, 2026-07-14, rover 0.41.0):

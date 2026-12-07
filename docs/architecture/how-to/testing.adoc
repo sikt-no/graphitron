@@ -361,16 +361,14 @@ Banned: assertions on the text of the SQL that generated code sends, whether one
 
 == Composition check
 
-Federated output is checked against the federation spec, never against a router. `graphitron-sakila-example`'s issuing and accepting fixtures are two subgraphs of one supergraph, and the CI build composes the federation service SDL the build writes for each (`target/generated-resources/graphitron/.../schema.graphqls`) with Apollo's composition library, the check Rover runs. A composition error fails the build: a federation directive the link does not import, an `@external` field nothing requires, a field two subgraphs resolve that is not shareable, a guarded field no query plan can satisfy. How a router plans and routes a query is the router's to get right, so no test here starts one; what the subgraph does with the representation it receives is the execution tier's.
+Federated output is checked against the federation spec, never against a router. `graphitron-sakila-example`'s issuing and accepting fixtures are two subgraphs of one supergraph, and the CI build composes the federation service SDL the build writes for each (`target/generated-resources/graphitron/.../schema.graphqls`) with `rover supergraph compose`, configured by `src/test/composition/supergraph.yaml`. A composition error fails the build: a federation directive the link does not import, an `@external` field nothing requires, a field two subgraphs resolve that is not shareable, a guarded field no query plan can satisfy. How a router plans and routes a query is the router's to get right, so no test here starts one; what the subgraph does with the representation it receives is the execution tier's.
 
-The check needs Node, which the verification build does not, so it runs in CI after the reactor build rather than in Maven. To run it locally after a build of `graphitron-sakila-example`:
+The check needs Rover and its `supergraph` plugin, which the verification build does not, so it runs in CI after the reactor build rather than in Maven. The workflow pins both: Rover by its installer's version, the plugin by `federation_version` in `supergraph.yaml`. To run it locally after a build of `graphitron-sakila-example`, with Rover installed and Apollo's licence for the plugin accepted:
 
 [source,bash]
 ----
 cd graphitron-sakila-example/src/test/composition
-npm ci
-g=../../../target/generated-resources/graphitron/no/sikt/graphitron/generated
-node compose.mjs issuing=$g/issuing/schema.graphqls accepting=$g/accepting/schema.graphqls
+APOLLO_ELV2_LICENSE=accept rover supergraph compose --config supergraph.yaml > /dev/null
 ----
 
 == Module location vs. tier (`graphitron-sakila-example`)
