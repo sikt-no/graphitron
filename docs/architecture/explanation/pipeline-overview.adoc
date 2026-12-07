@@ -66,6 +66,7 @@ Above the base relations the DDL defines the `intent_` family as views, a family
 
 `GraphitronSchemaValidator` derives the run's verdict from the classified model, fused with the store-derived violations from the conflict detection. Rejection is a typed value end to end, never parsed prose; the taxonomy and its contract are xref:typed-rejection.adoc[Typed rejection]. A failing verdict throws before any file is written.
 
+[#planning-joins]
 == Planning joins
 
 `EmitPlan.produce` joins the model's facts into the command relations the run will render: the launcher relation (one row per covered coordinate), the condition relation (one row per filtered coordinate and resolved table), the projection relation (one row per projection unit), the fetcher-edge relation, the type-unit relation, and the global commands. Commands are complete rows; the completeness law, the package triangle that enforces the producer/consumer split, and the naming regime are xref:fact-model.adoc[The fact model].
