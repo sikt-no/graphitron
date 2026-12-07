@@ -31,7 +31,7 @@ import java.util.Set;
  * Produces the {@link UpdateRows} carrier for an {@code @mutation(typeName: UPDATE)} field
  * that returns its {@code @table} type directly. The walker's load-bearing claim is PK-or-UK
  * identification: it queries jOOQ's {@code Table.getPrimaryKey()} / {@code Table.getKeys()} (via
- * {@link JooqCatalog#candidateKeys(String)}) and picks the first candidate (PK preferred) whose
+ * {@link MatchedKeys#candidates}, which resolves the table by its class identity) and picks the first candidate (PK preferred) whose
  * column set is a subset of the input-covered columns, then partitions the input fields into the
  * WHERE (matched-key) and SET (everything else) halves.
  *

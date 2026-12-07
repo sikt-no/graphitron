@@ -227,6 +227,53 @@ class JooqCatalogMultiSchemaTest {
         assertThat(multi().findTable("multischema_a", "gadget")).isEmpty();
     }
 
+    // ---- findTable(TableRef): class identity ----
+
+    /** The two schemas' 'event' tables as refs carrying the same bare name, as a FK hop holds them. */
+    private static TableRef eventRef(String schema) {
+        return multi().findTable(schema, "event").orElseThrow().toTableRef("event");
+    }
+
+    @Test
+    void findTable_byRef_resolvesSameBareNameToEachSchemasOwnEntry() {
+        var catalog = multi();
+        var a = catalog.findTable(eventRef("multischema_a")).orElseThrow();
+        var b = catalog.findTable(eventRef("multischema_b")).orElseThrow();
+        assertThat(a.table().getSchema().getName()).isEqualTo("multischema_a");
+        assertThat(b.table().getSchema().getName()).isEqualTo("multischema_b");
+        assertThat(a.tableClassName()).isNotEqualTo(b.tableClassName());
+    }
+
+    @Test
+    void findTable_byRef_classNamingNoGeneratedTable_isEmpty() {
+        var cn = "fixture.NoSuchTable";
+        assertThat(multi().findTable(new TableRef("event", "EVENT", cn, cn, cn,
+            java.util.List.of(), java.util.List.of()))).isEmpty();
+    }
+
+    @Test
+    void matchedKeysCandidates_sameBareNameAcrossSchemas_readEachTablesOwnPrimaryKey() {
+        // The bare name 'event' is ambiguous, so a name lookup finds no table and no key; the ref's
+        // class identity reads each schema's own primary key.
+        var catalog = multi();
+        for (var schema : java.util.List.of("multischema_a", "multischema_b")) {
+            var keys = no.sikt.graphitron.rewrite.walker.MatchedKeys.candidates(catalog, eventRef(schema));
+            assertThat(keys).as(schema).singleElement()
+                .isInstanceOfSatisfying(no.sikt.graphitron.model.diagnostics.MatchedKey.PrimaryKey.class,
+                    pk -> assertThat(pk.columns()).extracting(ColumnRef::sqlName).containsExactly("event_id"));
+        }
+    }
+
+    @Test
+    void matchedKeysCandidates_refNamingNoGeneratedTable_throws() {
+        var cn = "fixture.NoSuchTable";
+        var ref = new TableRef("event", "EVENT", cn, cn, cn, java.util.List.of(), java.util.List.of());
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> no.sikt.graphitron.rewrite.walker.MatchedKeys.candidates(multi(), ref))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("fixture.NoSuchTable");
+    }
+
     // ---- TableResolution.asEntry() projection ----
 
     @Test

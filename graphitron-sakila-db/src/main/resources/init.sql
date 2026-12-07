@@ -2376,6 +2376,13 @@ INSERT INTO multischema_b.gadget (gadget_id, widget_id, note) VALUES (101, 1, 's
 INSERT INTO multischema_a.note (note_id, event_id, body) VALUES (200, 10, 'note-a');
 INSERT INTO multischema_b.note (note_id, event_id, body) VALUES (300, 20, 'note-b');
 
+-- A second schema-A event and note, the event's name sorting before 'launch-a' while its note's id
+-- sorts after 'note-a': a list of notes ordered by their event's name (a sort key path: over
+-- note_event_fk into 'event', a table name both schemas declare) comes back in a different order
+-- from its ids.
+INSERT INTO multischema_a.event  (event_id,  name) VALUES (11, 'kickoff-a');
+INSERT INTO multischema_a.note (note_id, event_id, body) VALUES (201, 11, 'note-kickoff');
+
 -- R395 seed: two ALERT rows (one of which a NoticeSignal does not match) and one NOTICE row, with
 -- the ALERT rows carrying an FK to the seeded widget so the cross-table @reference resolves.
 INSERT INTO multischema_a.signal (signal_id, signal_kind, label, widget_id) VALUES (1, 'ALERT',  'disk-full', 1);

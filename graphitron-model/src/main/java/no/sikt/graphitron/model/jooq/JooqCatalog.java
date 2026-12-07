@@ -157,6 +157,23 @@ public class JooqCatalog {
     }
 
     /**
+     * The entry a {@link TableRef} was built from, found by its generated table class name
+     * ({@link TableRef#tableClassName()}) across every schema: the string form of
+     * {@link #findTableByClass}, for a consumer past the parse boundary that holds the ref and not
+     * the loaded class. Unlike {@link #findTable(String)} on the ref's bare
+     * {@link TableRef#tableName()}, this never collapses two schemas' same-named tables, since each
+     * generated class belongs to one schema. Empty only when no generated table has that class
+     * name, which a catalog-built ref never meets.
+     */
+    public Optional<TableEntry> findTable(TableRef ref) {
+        if (catalog == null || ref == null || ref.tableClassName() == null) return Optional.empty();
+        return catalog.schemaStream()
+            .flatMap(this::entriesIn)
+            .filter(e -> ref.tableClassName().equals(e.tableClassName()))
+            .findFirst();
+    }
+
+    /**
      * Resolves a {@code @routine(name:)} value against the catalog as a table-valued read function.
      * jOOQ models such a function as a first-class catalog {@code Table<R>} tagged
      * {@code TableOptions.function()}, plus a convenience method on the schema's global

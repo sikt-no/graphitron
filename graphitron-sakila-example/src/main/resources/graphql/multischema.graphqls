@@ -47,6 +47,15 @@ type Query {
     events: [Event!]!
     gadgets: [Gadget!]!
     signals: [Signal!]!
+    # A sort key on another table, reached over a to-one key into 'event', a table name both
+    # schemas declare: the hop is to-one because note_event_fk lands on multischema_a.event's
+    # primary key, which only the target's own class identity can tell apart from multischema_b's.
+    notes: [Note!]! @defaultOrder(fields: [{name: "name", path: [{key: "multischema_a.note_event_fk"}]}])
+}
+
+type Note @table(name: "multischema_a.note") {
+    noteId: Int! @field(name: "note_id")
+    body: String!
 }
 
 type Widget @table(name: "widget") {

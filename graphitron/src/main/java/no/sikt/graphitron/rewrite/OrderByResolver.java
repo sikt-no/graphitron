@@ -550,32 +550,35 @@ final class OrderByResolver {
             }
             if (!(hop.on() instanceof On.ColumnPairs pairs)) {
                 return new SortKeyResolution.Failed(where + " joins a routine result, which carries no"
-                    + " key to prove the hop to-one; derive the sort key in a method: instead");
+                    + " key to prove the hop to-one; " + VIEW_OR_COMPUTED_COLUMN);
             }
             if (fansOut(hop, pairs)) {
                 return new SortKeyResolution.Failed(where + " via " + pairs.keying().describe()
                     + " is to-many: one '" + hop.originTable().tableName() + "' row has many '"
                     + hop.targetTable().tableName() + "' rows. An ordering path may only follow to-one"
-                    + " hops. To sort by a value derived from many related rows, supply it through"
-                    + " method:, or make the hop to-one with a view that has a unique key on the"
-                    + " parent's id plus a jOOQ synthetic foreign key to it");
+                    + " hops. To sort by a value derived from many related rows, put it in a view or a"
+                    + " jOOQ computed column on the field's table and name it with name:, or make the"
+                    + " hop to-one with a view that has a unique key on the parent's id plus a jOOQ"
+                    + " synthetic foreign key to it");
             }
             hops.add(hop);
         }
         var landing = hops.getLast().targetTable();
-        var ceOpt = ctx.catalog.findColumn(landing.tableName(), colName);
-        if (ceOpt.isEmpty()) {
+        var column = landing.column(colName);
+        if (column.isEmpty()) {
             return new SortKeyResolution.Failed("sort column '" + colName + "' is not a column of '"
                 + landing.tableName() + "', the table the path: lands on");
         }
-        var ce = ceOpt.get();
-        return new SortKeyResolution.Ok(new OrderBySpec.SortKey.Path(hops,
-            new ColumnRef(ce.sqlName(), ce.javaName(), ce.columnClass(), ce.databaseType())));
+        return new SortKeyResolution.Ok(new OrderBySpec.SortKey.Path(hops, column.get()));
     }
 
+    /** The remedy for a sort key no to-one, unconditioned key path reaches. */
+    private static final String VIEW_OR_COMPUTED_COLUMN = "put the value in a view or a jOOQ computed"
+        + " column on the field's table and name it with name:";
+
     private static String conditionRefusal(String where) {
-        return where + " carries a condition:; an ordering path follows key joins only, and the rule"
-            + " for which related row counts belongs in a method: that returns the sort key";
+        return where + " carries a condition:; an ordering path follows key joins only, so where the"
+            + " rule for which related row counts matters, " + VIEW_OR_COMPUTED_COLUMN;
     }
 
     /**

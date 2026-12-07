@@ -1,0 +1,20 @@
+# A sort key's path over a key into a table whose name another schema also declares. 'event' sits in
+# both multischema_a and multischema_b, and multischema_a.note's note_event_fk lands on
+# multischema_a.event's primary key, so the hop is to-one and the notes sort by their event's name.
+# The near miss of defects/sort-key-path-refusals: the store names the schema it reaches and states
+# the hop to-one, and draws no to-many and no off-path refusal for a bare name it cannot resolve.
+
+type Note @table(name: "multischema_a.note") {
+    body: String
+}
+
+type Query {
+    notesByEventName: [Note!]! @defaultOrder(fields: [{name: "name", path: [{key: "multischema_a.note_event_fk"}]}])
+}
+
+extend schema @expectEquals(relation: "graphitron_order_sort_key_hop", rows: """
+  choice,                 hop, constraint_name, direction, to_schema,     to_table, to_one
+  Query.notesByEventName, 0,   note_event_fk,   FORWARD,   multischema_a, event,    TRUE
+  """)
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect", where: "code IN ('SORT_KEY_PATH_TO_MANY', 'SORT_KEY_COLUMN_OFF_PATH')")

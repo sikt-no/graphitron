@@ -134,7 +134,8 @@ class SortKeyOrderPipelineTest {
             """), "Query", "films");
         assertThat(message)
             .contains("hop 1", "'film' to 'film_actor'", "is to-many", "one 'film' row has many 'film_actor' rows")
-            .contains("method:")
+            .contains("a view or a jOOQ computed column on the field's table", "name it with name:")
+            .doesNotContain("method:")
             .contains("synthetic foreign key");
     }
 
@@ -146,7 +147,8 @@ class SortKeyOrderPipelineTest {
                     path: [{condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "join"}}]}])
             }
             """), "Query", "films");
-        assertThat(message).contains("hop 1", "carries a condition:", "method:");
+        assertThat(message).contains("hop 1", "carries a condition:",
+            "a view or a jOOQ computed column on the field's table").doesNotContain("method:");
     }
 
     @Test
@@ -158,7 +160,8 @@ class SortKeyOrderPipelineTest {
                             condition: {className: "no.sikt.graphitron.rewrite.TestConditionStub", method: "join"}}]}])
             }
             """), "Query", "films");
-        assertThat(message).contains("hop 1", "carries a condition:", "method:");
+        assertThat(message).contains("hop 1", "carries a condition:",
+            "a view or a jOOQ computed column on the field's table").doesNotContain("method:");
     }
 
     @Test

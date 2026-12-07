@@ -32,7 +32,8 @@ import static org.assertj.core.api.InstanceOfAssertFactories.list;
  *
  * <p>The seed data lives in {@code graphitron-sakila-db/src/main/resources/init.sql}:
  * one row in {@code multischema_a.widget}, two rows in {@code multischema_b.gadget}
- * pointing at it, plus one row in each {@code event} collision table.
+ * pointing at it, two rows in {@code multischema_a.event} and one in {@code multischema_b.event},
+ * and a note per event.
  *
  * <p>The single test exercises the cross-schema FK that motivated the multi-schema table-resolution fix: a query for
  * {@code gadgets { id widget { id } }} that drills from {@code multischema_b.gadget}
@@ -106,10 +107,22 @@ class MultiSchemaQueryTest {
         // the multischema_b.event collision; this returns the schema-A row, not the B row.
         Map<String, Object> data = execute("{ events { eventId name } }");
 
-        assertThat(data).extractingByKey("events", as(LIST))
-            .singleElement(as(MAP))
-            .containsEntry("eventId", 10)
-            .containsEntry("name", "launch-a");
+        assertThat(data).extractingByKey("events", as(list(Map.class)))
+            .extracting(e -> ((Map<String, Object>) e).get("name"))
+            .containsExactlyInAnyOrder("launch-a", "kickoff-a");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void notesSortByTheirEventsNameOverAToOneKeyIntoACollidingTableName() {
+        // 'event' is declared in both schemas, so its bare name is ambiguous; the sort key path's
+        // hop over note_event_fk is to-one only on multischema_a.event's own primary key. The notes
+        // come back in event-name order (kickoff-a, launch-a), which is not their id order.
+        Map<String, Object> data = execute("{ notes { noteId body } }");
+
+        assertThat(data).extractingByKey("notes", as(list(Map.class)))
+            .extracting(n -> ((Map<String, Object>) n).get("noteId"))
+            .containsExactly(201, 200);
     }
 
     @Test

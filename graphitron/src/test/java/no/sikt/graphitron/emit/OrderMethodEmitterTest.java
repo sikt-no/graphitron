@@ -443,7 +443,7 @@ class OrderMethodEmitterTest {
 
     @Test
     void twoTablesOfOneNameInTwoSchemasAreEachReadThroughTheirOwnSchemasUnit() throws Exception {
-        assertThat(page(events, "multischema_a", 10).ids()).containsExactly(10);
+        assertThat(page(events, "multischema_a", 10).ids()).containsExactly(10, 11);
         assertThat(page(events, "multischema_b", 10).ids()).containsExactly(20);
     }
 

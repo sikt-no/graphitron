@@ -32,9 +32,17 @@ public final class MatchedKeys {
      * declaration order, deduplicated on column set), each lifted into a {@link MatchedKey} arm.
      * The empty list is the degenerate keyless-table case the {@code NoUniqueKeyCoverage} diagnostics
      * report.
+     *
+     * <p>The table resolves by the ref's class identity ({@link JooqCatalog#findTable(TableRef)}),
+     * not its bare name, so a table whose name another schema shares reads its own keys. A ref no
+     * generated table answers to is not a keyless table and is not reported as one: every ref
+     * classification holds was built from the catalog, so a miss is a generator bug and throws.
      */
     public static List<MatchedKey> candidates(JooqCatalog catalog, TableRef table) {
-        return catalog.candidateKeys(table.tableName()).stream().map(MatchedKeys::toMatchedKey).toList();
+        var entry = catalog.findTable(table).orElseThrow(() -> new IllegalStateException(
+            "no generated jOOQ table has class '" + table.tableClassName() + "' (table '"
+                + table.tableName() + "'); a TableRef is built from the catalog"));
+        return catalog.candidateKeys(entry.table()).stream().map(MatchedKeys::toMatchedKey).toList();
     }
 
     /**

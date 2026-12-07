@@ -80,11 +80,11 @@ class BuiltInScalarRegistrationExecutionTest {
         Map<String, Object> data = result.getData();
         assertThat(data).extractingByKey("eventsA", as(MAP))
             .satisfies(connection -> {
-                assertThat(connection).extractingByKey("totalCount", as(INTEGER)).isEqualTo(1);
+                assertThat(connection).extractingByKey("totalCount", as(INTEGER)).isEqualTo(2);
                 assertThat(connection).extractingByKey("pageInfo", as(MAP))
                     .containsEntry("hasNextPage", false);
                 assertThat(connection).extractingByKey("edges", as(LIST))
-                    .hasSize(1)
+                    .hasSize(2)
                     .allSatisfy(edge -> assertThat(edge).asInstanceOf(MAP)
                         .extractingByKey("cursor").isInstanceOf(String.class));
             });

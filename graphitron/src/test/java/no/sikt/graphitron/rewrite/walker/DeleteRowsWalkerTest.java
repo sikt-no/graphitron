@@ -367,8 +367,7 @@ class DeleteRowsWalkerTest {
     @Test
     void directReturnDelete_admitsAnIdempotentByPrimaryKeyCarrier() {
         var filmId = col(PUBLIC, "film", "film_id");
-        var filmTable = new TableRef("film", "FILM", "fixture.T", "fixture.T", "fixture.T",
-            List.of(filmId), List.of(filmId));
+        var filmTable = table("film");
         var carrier = new DeleteRows.IdempotentByPrimaryKey(
             new MatchedKey.PrimaryKey(List.of(filmId), "film_pkey"),
             List.of(new KeyColumn("filmId", filmId, new CallSiteExtraction.Direct(), 0)), List.of(), List.of());
@@ -513,9 +512,21 @@ class DeleteRowsWalkerTest {
 
     // --- fixture builders (shared shape with UpdateRowsWalkerTest) ---
 
+    private static final JooqCatalog CATALOG = new JooqCatalog(DEFAULT_JOOQ_PACKAGE);
+
+    /**
+     * The table a decode helper's node type reads, which the walker carries and never resolves; a
+     * placeholder, unlike the walked table, which the walker resolves its keys from.
+     */
+    private static final TableRef DECODED_NODE_TABLE =
+        new TableRef("type", "TYPE", "fixture.T", "fixture.T", "fixture.T", List.of(), List.of());
+
+    /**
+     * A catalog-built ref, as classification hands the walker one: the walker resolves the table's
+     * keys by the ref's class identity, which a hand-built placeholder class would not answer to.
+     */
     private static TableRef table(String sqlName) {
-        var cn = "fixture.T";
-        return new TableRef(sqlName, sqlName.toUpperCase(), cn, cn, cn, List.of(), List.of());
+        return CATALOG.findTable(sqlName).asEntry().orElseThrow().toTableRef(sqlName);
     }
 
     private static ColumnRef col(JooqCatalog catalog, String table, String name) {
@@ -557,7 +568,7 @@ class DeleteRowsWalkerTest {
     private static CallSiteExtraction.NodeIdDecodeKeys dummyDecode(List<ColumnRef> columns) {
         return new CallSiteExtraction.NodeIdDecodeKeys.ThrowOnMismatch(
             new HelperRef.Decode(ClassName.bestGuess("fixture.Enc"), "decode", columns, "Type",
-                table("type")));
+                DECODED_NODE_TABLE));
     }
 
     private static SourceLocation loc() {
