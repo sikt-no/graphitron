@@ -1,0 +1,26 @@
+# The legacy generator's @notGenerated and @multitableReference, which graphitron no longer declares.
+# An application of either is a directive nothing declares, which the toolchain refuses while making
+# the schema and capture records, once per application: on an output field, on an input field, and
+# @multitableReference with its routes. Film.title, written plain, is the near miss.
+extend schema @withFacts(docs: [{path: "layouts/anchor"}])
+
+type Film @table(name: "film") {
+  title: String
+  rating: String @notGenerated
+  related: [Film!] @multitableReference(routes: [{typeName: "Film", path: [{table: "film"}]}])
+}
+
+input FilmFilter {
+  title: String @notGenerated
+}
+
+type Query {
+  films(filter: FilmFilter): [Film!]!
+}
+
+extend schema @expectEquals(relation: "graphql_schema_problem", rows: """
+  stage,    error_class,              source_line
+  ASSEMBLY, DirectiveUndeclaredError, 9
+  ASSEMBLY, DirectiveUndeclaredError, 10
+  ASSEMBLY, DirectiveUndeclaredError, 14
+  """)

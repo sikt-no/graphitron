@@ -58,20 +58,6 @@ final class DirectiveSupportReport {
     ) {}
 
     /**
-     * Directives declared in the rewrite's {@code directives.graphqls} only so the parser
-     * still accepts legacy schemas and the classifier can emit a friendly migration message;
-     * applying either is a hard build error. They are not part of the supported surface, so the
-     * migration fragment lists them under "Removed / rejected" rather than "Supported", so a
-     * migrating consumer is told to delete them. See roadmap item R400.
-     *
-     * <p>{@code @record} is deliberately <em>not</em> in this set: it is deprecated but still
-     * silently tolerated (ignored with a build warning, not rejected), so it is neither removed
-     * nor advertised here. Per the R400 decision it keeps its current behaviour for v1.
-     */
-    static final java.util.Set<String> REJECTED_ON_USE =
-        java.util.Set.of("notGenerated", "multitableReference");
-
-    /**
      * Directives the rewrite declares and implements (or partially wires) but that are
      * deliberately not advertised in the first release:
      * {@code @experimental_constructType} has no emitter yet (R69). They are withheld from the
@@ -593,7 +579,7 @@ final class DirectiveSupportReport {
 
         out.append("=== Supported directives\n\n");
         // Criterion is "declared by the rewrite generator and on the v1 advertised surface"
-        // (the list gates on rewriteByName.containsKey minus the rejected/withheld sets below),
+        // (the list gates on rewriteByName.containsKey minus the withheld set below),
         // not "exercised by a fixture": migration mode never computes the fixture-use signal into
         // this list, so claiming per-directive fixture coverage here asserts an invariant nothing
         // pins (R346, decision 2). The "documented in the architecture chapter" clause stays: it
@@ -602,27 +588,11 @@ final class DirectiveSupportReport {
            .append("Each is documented in the architecture chapter:\n\n");
         var supported = allNames.stream()
             .filter(n -> rewriteByName.containsKey(n))
-            .filter(n -> !REJECTED_ON_USE.contains(n))
             .filter(n -> !WITHHELD_FROM_V1.contains(n))
             .sorted()
             .toList();
         for (String name : supported) {
             out.append("* `@").append(name).append("`\n");
-        }
-
-        var rejected = allNames.stream()
-            .filter(n -> rewriteByName.containsKey(n))
-            .filter(REJECTED_ON_USE::contains)
-            .sorted()
-            .toList();
-        if (!rejected.isEmpty()) {
-            out.append("\n=== Removed / rejected directives\n\n");
-            out.append("These directives are still declared so existing schemas parse, but the rewrite ")
-               .append("no longer supports them: applying one is a build error. ")
-               .append("Remove them from your schema (see the migration guide for replacements):\n\n");
-            for (String name : rejected) {
-                out.append("* `@").append(name).append("`\n");
-            }
         }
 
         out.append("\n=== Legacy-only directives\n\n");
@@ -647,9 +617,8 @@ final class DirectiveSupportReport {
             Directive r = rewriteByName.get(name);
             if (l == null || r == null) continue;
             // Don't advertise argument-shape changes for directives we no longer present as
-            // supported: removed/rejected ones must just be deleted, and withheld ones are
-            // outside the v1 surface (R400).
-            if (REJECTED_ON_USE.contains(name) || WITHHELD_FROM_V1.contains(name)) continue;
+            // supported: withheld ones are outside the v1 surface (R400).
+            if (WITHHELD_FROM_V1.contains(name)) continue;
             List<String> diff = argShapeDiff(l, r);
             if (!diff.isEmpty()) changes.add(new Row(name, true, true, fixtureUses.contains(name), diff));
         }

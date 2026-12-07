@@ -26,11 +26,9 @@ a|
 * xref:index-directive.adoc[`@index`] _(deprecated, use `@order(index:)`)_
 * xref:issue.adoc[`@issue`]
 * xref:lookupKey.adoc[`@lookupKey`]
-* xref:multitableReference.adoc[`@multitableReference`] _(rejected, remove from the schema)_
 * xref:mutation.adoc[`@mutation`]
 * xref:node.adoc[`@node`]
 * xref:nodeId.adoc[`@nodeId`]
-* xref:notGenerated.adoc[`@notGenerated`] _(rejected, remove from the schema)_
 * xref:order.adoc[`@order`]
 * xref:orderBy.adoc[`@orderBy`]
 * xref:outbox.adoc[`@outbox`]
@@ -76,9 +74,6 @@ xref:node.adoc[`@node`], xref:nodeId.adoc[`@nodeId`]
 
 *Federation* +
 xref:issue.adoc[`@issue`], xref:accept.adoc[`@accept`], xref:requiresVoucher.adoc[`@requiresVoucher`]
-
-*Rejected by the rewrite* +
-xref:notGenerated.adoc[`@notGenerated`], xref:multitableReference.adoc[`@multitableReference`] (remove from the schema)
 
 |===
 

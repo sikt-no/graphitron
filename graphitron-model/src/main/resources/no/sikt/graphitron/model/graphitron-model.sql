@@ -2012,10 +2012,9 @@ COMMENT ON COLUMN graphitron_ast_error_database_handler_entry.description IS 'th
 
 -- The field site's decode. Every relation below is keyed by the position of the @ token, which is
 -- graphql_ast_directive_application_entry's key, so a row is the decode of exactly one application there
--- and carries no type name, no field name and no file: all three are one join away. Four of the
--- site's sixteen directive names get no relation at all. @splitQuery and @tenantFanOut declare no
--- argument, and @multitableReference is rejected before anything reads its one argument, so a row
--- under any of the three would carry its key and nothing else, which is what
+-- and carries no type name, no field name and no file: all three are one join away. Some of the
+-- site's directive names get no relation at all. @splitQuery and @tenantFanOut declare no
+-- argument, so a row under either would carry its key and nothing else, which is what
 -- the applied-directive row already says. @reference and @referenceFor are not decoded here: a path
 -- is one grammar wherever it is written, so the path family below decodes both directives at every
 -- site at once.
@@ -3195,12 +3194,8 @@ COMMENT ON COLUMN graphitron_root_routine_head.ordinal IS 'the head application'
 -- Retired directives get no relation of their own; graphql_directive_application holds their
 -- applications.
 --
--- @notGenerated, like @experimental_constructType above, is not a graphitron directive and its
--- declaration in directives.graphqls is a bug, so it gets no relations. Once the stray
--- declaration is removed its applications take the graphql_ fidelity path, and the current
--- hard rejection ("no longer supported") becomes, if it is kept at all, a detection over the
--- directive name in the graphql_ rows; whether to keep steering on a name graphitron does not
--- own is a directive-lifecycle question outside this spec.
+-- @notGenerated and @multitableReference are no longer declared, so a schema applying either
+-- meets graphql-java's refusal of an unknown directive.
 
 -- ==== The element family the generator emits ======================================
 -- Every schema element the generator works with, the author's and the ones macro expansion minted,
@@ -13517,9 +13512,9 @@ SELECT p.graph_name, p.source_name, p.source_line, p.source_column, p.position,
    AND fn.field_name = COALESCE(ce.name, ch.name)
  WHERE (ce.path IS NOT NULL OR ch.path IS NOT NULL)
    -- A mapping inside a @reference path element binds against the step's table, not the field's
-   -- arguments, and @externalField and @multitableReference bind against the source row.
+   -- arguments, and @externalField binds against the source row.
    AND s.directive_name IN ('routine', 'service', 'condition');
-COMMENT ON VIEW graphitron_argmapping_match IS 'Where a written argMapping right-hand side landed: one row per entry whose path names a candidate at its coordinate, or whose path names one thing beyond one. The resolved member of the argMapping triple, over graphitron_ast_argmapping_pair_entry, where each mapping sits in graphitron_argmapping_site, and graphitron_argmapping_candidate. A resolution and not a rejection. An entry naming nothing at its coordinate has no row, which is the membership condition the refusal readers key on. Two readings and no ranking: the written path is a candidate, or it is not and its head is, and the second is what trailing_name reports. That is the whole rule, because the candidate relation holds every spelling an author may write at a coordinate, including the one that repeats the coordinate''s own name; the scope tests this view used to spell as a comparison of a head against an argument or field name are that membership now, and the prefix probe it used to rank is one equality. What a path may name follows from the coordinate and needs no arm per site. What remains driven by where the mapping sits is a different question and the only one left here: a mapping in @routine, @service or @condition binds a field''s own arguments, while one in a @reference path element binds against the step''s table and one in @externalField or @multitableReference against the source row, so the three directives are listed rather than filtered by a rule about heads. Named match rather than leaf because a leaf in the candidate tree is a candidate with no children, while this states where a written path landed, routinely at an interior candidate. It is graphitron''s rather than intent''s because every relation it reads is graphitron''s, so that is the gatherer that can settle it.';
+COMMENT ON VIEW graphitron_argmapping_match IS 'Where a written argMapping right-hand side landed: one row per entry whose path names a candidate at its coordinate, or whose path names one thing beyond one. The resolved member of the argMapping triple, over graphitron_ast_argmapping_pair_entry, where each mapping sits in graphitron_argmapping_site, and graphitron_argmapping_candidate. A resolution and not a rejection. An entry naming nothing at its coordinate has no row, which is the membership condition the refusal readers key on. Two readings and no ranking: the written path is a candidate, or it is not and its head is, and the second is what trailing_name reports. That is the whole rule, because the candidate relation holds every spelling an author may write at a coordinate, including the one that repeats the coordinate''s own name; the scope tests this view used to spell as a comparison of a head against an argument or field name are that membership now, and the prefix probe it used to rank is one equality. What a path may name follows from the coordinate and needs no arm per site. What remains driven by where the mapping sits is a different question and the only one left here: a mapping in @routine, @service or @condition binds a field''s own arguments, while one in a @reference path element binds against the step''s table and one in @externalField against the source row, so the three directives are listed rather than filtered by a rule about heads. Named match rather than leaf because a leaf in the candidate tree is a candidate with no children, while this states where a written path landed, routinely at an interior candidate. It is graphitron''s rather than intent''s because every relation it reads is graphitron''s, so that is the gatherer that can settle it.';
 -- COMMENT ON COLUMN graphitron_argmapping_match.graph_name IS 'the owning graph''s partition, carried from the entry';
 -- COMMENT ON COLUMN graphitron_argmapping_match.source_name IS 'the file the mapping string was written in, the first of the four columns that are its key in graphitron_ast_argmapping_pair_entry; with the line, the column and the position the grain, and where a message about the pair points';
 -- COMMENT ON COLUMN graphitron_argmapping_match.source_line IS 'source line of the mapping string, 1-based; part of its key';

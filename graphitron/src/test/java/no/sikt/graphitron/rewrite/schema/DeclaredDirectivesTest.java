@@ -21,8 +21,8 @@ class DeclaredDirectivesTest {
         assertThat(DeclaredDirectives.names()).containsExactlyInAnyOrder(
             "accept", "asConnection", "assertType", "asFacet", "condition", "defaultOrder", "defaultTenant", "discriminate",
             "discriminator", "enum", "error", "experimental_constructType", "externalField",
-            "field", "generatedScalar", "index", "issue", "lookupKey", "multitableReference", "mutation", "node",
-            "nodeId", "notGenerated", "order", "orderBy", "outbox", "pivot", "record", "reference",
+            "field", "generatedScalar", "index", "issue", "lookupKey", "mutation", "node",
+            "nodeId", "order", "orderBy", "outbox", "pivot", "record", "reference",
             "referenceFor", "requiresVoucher", "routine", "scalarType", "service", "splitQuery",
             "table", "tenant", "tenantFanOut"
         );

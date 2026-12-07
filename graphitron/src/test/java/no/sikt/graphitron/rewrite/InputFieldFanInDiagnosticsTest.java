@@ -239,14 +239,6 @@ class InputFieldFanInDiagnosticsTest {
                 "PlainFilter.aCol", "no column 'no_such_a' reachable",
                 Rejection.AuthorError.UnknownName.class, null),
 
-            new ProducerCase("retired @notGenerated",
-                """
-                input Inner { hidden: String @notGenerated }
-                input PlainFilter { inner: Inner }
-                """ + FILM + "type Query { films(filter: PlainFilter): [Film!]! }\n",
-                "Inner.hidden", "@notGenerated is no longer supported",
-                Rejection.InvalidSchema.DirectiveConflict.class, null),
-
             new ProducerCase("@condition reflection failure",
                 """
                 input PlainFilter {

@@ -45,7 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * resolves every {@code xref:} target in the manual, so link <em>validity</em> is covered
  * there; what this class adds is <em>completeness</em>, which no walk of existing links can
  * see. The editorial annotations the landing carries next to an entry ("(deprecated,
- * ignored)", "(rejected, remove from the schema)") are prose and stay unguarded here;
+ * ignored)", "(no longer supported)") are prose and stay unguarded here;
  * {@link DeprecationsDocCoverageTest} is the seam that pins deprecation status against the
  * SDL markers.
  */
@@ -63,7 +63,7 @@ class DirectiveDocCoverageTest {
 
     /**
      * Generated migration fragment listing the advertised directive surface (Supported +
-     * Removed/rejected + shape-changes), rendered by {@code DirectiveSupportReport}.
+     * legacy-only + shape-changes), rendered by {@code DirectiveSupportReport}.
      */
     private static final String SUPPORTED_DIRECTIVES_FRAGMENT =
         "docs/manual/_generated/supported-directives.adoc";

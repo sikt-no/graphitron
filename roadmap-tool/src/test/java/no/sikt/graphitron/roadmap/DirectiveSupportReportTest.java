@@ -174,43 +174,27 @@ class DirectiveSupportReportTest {
     }
 
     @Test
-    void renderMigrationWithholdsNotInUseAndRejectedDirectivesFromSupported() {
+    void renderMigrationWithholdsNotInUseDirectivesFromSupported() {
         // A rewrite that declares a genuinely-supported directive (table), the withheld-but-declared
-        // one (experimental_constructType), the hard-rejected retirements
-        // (notGenerated, multitableReference), and @record (deprecated + silently ignored, kept
-        // as-is for v1, NOT dropped).
+        // one (experimental_constructType), and @record (deprecated + silently ignored, kept as-is
+        // for v1, NOT dropped).
         java.util.function.Function<String, DirectiveSupportReport.Directive> d =
             name -> new DirectiveSupportReport.Directive(name, List.of(), List.of("FIELD_DEFINITION"));
         var declared = List.of(
             d.apply("table"),
             d.apply("experimental_constructType"),
-            d.apply("notGenerated"),
-            d.apply("multitableReference"),
             d.apply("record"));
 
         String fragment = DirectiveSupportReport.renderMigration(declared, declared, java.util.Set.of());
 
-        // Genuinely supported directive is advertised.
-        assertThat(fragment).contains("=== Supported directives").contains("`@table`");
-        // Withheld and rejected directives never appear under "Supported".
         var supportedSection = fragment.substring(
             fragment.indexOf("=== Supported directives"),
-            fragment.indexOf("=== Removed / rejected directives"));
-        assertThat(supportedSection)
-            .doesNotContain("`@experimental_constructType`")
-            .doesNotContain("`@notGenerated`")
-            .doesNotContain("`@multitableReference`");
-        // @record is kept as-is (deprecated + silently ignored, not dropped): it is neither
-        // withheld nor moved to the rejected list, so it stays where it was — under Supported.
-        assertThat(supportedSection).contains("`@record`");
-        // The two hard-rejected retirements are surfaced under "Removed / rejected" so migrating
-        // consumers are told to delete them; withheld-but-usable directives and @record are not.
-        var rejectedSection = fragment.substring(fragment.indexOf("=== Removed / rejected directives"));
-        assertThat(rejectedSection)
-            .contains("`@notGenerated`")
-            .contains("`@multitableReference`")
-            .doesNotContain("`@experimental_constructType`")
-            .doesNotContain("`@record`");
+            fragment.indexOf("=== Legacy-only directives"));
+        // Genuinely supported directive is advertised; @record is kept as-is (deprecated + silently
+        // ignored, not dropped), so it stays under Supported too.
+        assertThat(supportedSection).contains("`@table`").contains("`@record`");
+        // The withheld directive never appears under "Supported".
+        assertThat(supportedSection).doesNotContain("`@experimental_constructType`");
     }
 
     @Test

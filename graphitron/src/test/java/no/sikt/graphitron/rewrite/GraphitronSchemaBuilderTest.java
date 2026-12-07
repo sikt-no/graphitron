@@ -526,54 +526,6 @@ class GraphitronSchemaBuilderTest {
         tc.assertions.accept(build(tc.sdl));
     }
 
-    // ===== @multitableReference (deprecated: rejected by the classifier) =====
-
-    enum MultitableReferenceFieldCase implements ClassificationCase {
-        REJECTED(
-            "@multitableReference is no longer supported → UnclassifiedField with reason saying so",
-            """
-            type Film @table(name: "film") {
-              other: String @multitableReference(routes: [{typeName: "X", path: [{key: "K"}]}])
-            }
-            type Query { film: Film }
-            """,
-            schema -> {
-                assertThat(schema.field("Film", "other")).isInstanceOf(UnclassifiedField.class);
-                assertThat(((UnclassifiedField) schema.field("Film", "other")).reason())
-                    .contains("@multitableReference", "no longer supported");
-            }),
-
-        REJECTED_WINS_OVER_CONFLICT(
-            "@multitableReference + @service → UnclassifiedField with deprecation reason, not a mutual-exclusivity reason",
-            """
-            type Language @table(name: "language") { name: String }
-            type Film @table(name: "film") {
-                language: Language @multitableReference @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "get"})
-            }
-            type Query { film: Film }
-            """,
-            schema -> {
-                assertThat(schema.field("Film", "language")).isInstanceOf(UnclassifiedField.class);
-                assertThat(((UnclassifiedField) schema.field("Film", "language")).reason())
-                    .contains("@multitableReference", "no longer supported");
-            });
-
-        final String sdl;
-        final Consumer<GraphitronSchema> assertions;
-        MultitableReferenceFieldCase(String description, String sdl, Consumer<GraphitronSchema> assertions) {
-            this.sdl = sdl;
-            this.assertions = assertions;
-        }
-        @Override public Set<Class<?>> variants() { return Set.of(UnclassifiedField.class); }
-        @Override public String toString() { return name().toLowerCase().replace('_', ' '); }
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(MultitableReferenceFieldCase.class)
-    void multitableReferenceFieldClassification(MultitableReferenceFieldCase tc) {
-        tc.assertions.accept(build(tc.sdl));
-    }
-
     // ===== Output-side NodeId carrier (ChildField.ColumnBackedField with NodeIdEncodeKeys compaction) =====
 
     enum NodeIdFieldCase implements ClassificationCase {
@@ -4988,44 +4940,6 @@ class GraphitronSchemaBuilderTest {
             type Query { films(filter: FilterInput): [Film] }
             """,
             schema -> assertThat(schema.type("FilterInput")).isInstanceOf(PojoInputType.class)),
-
-        NOT_GENERATED_REJECTED_INPUT_FIELD(
-            "@notGenerated on an input field → the consuming field rejects as UnclassifiedField "
-                + "with reason saying so",
-            """
-            input CustomerInput {
-                customerId: Int! @field(name: "customer_id")
-                hidden: String @notGenerated
-            }
-            type Customer @table(name: "customer") { customerId: Int! @field(name: "customer_id") }
-            type Query { customers(in: CustomerInput): [Customer!]! }
-            """,
-            schema -> {
-                var uf = (UnclassifiedField) schema.field("Query", "customers");
-                assertThat(uf.reason()).contains("@notGenerated", "no longer supported");
-            }),
-
-        NOT_GENERATED_REJECTED_NESTED_INPUT(
-            "@notGenerated on a field of a nested plain input → the consuming field rejects as "
-                + "UnclassifiedField with reason saying so",
-            """
-            input InnerFilter { hidden: String @notGenerated }
-            input CustomerInput {
-                customerId: Int! @field(name: "customer_id")
-                inner: InnerFilter
-            }
-            type Customer @table(name: "customer") { customerId: Int! @field(name: "customer_id") }
-            type Query { customers(in: CustomerInput): [Customer!]! }
-            """,
-            schema -> {
-                var uf = (UnclassifiedField) schema.field("Query", "customers");
-                assertThat(uf.reason()).contains("1 input field could not be resolved");
-                // Nested: the cause is reported at the nested input field carrying the directive.
-                assertThat(TestSchemaHelper.diagnosticMessages(schema))
-                    .contains("Input field 'InnerFilter.hidden'")
-                    .contains("@notGenerated")
-                    .contains("no longer supported");
-            }),
 
         // ===== Canonical [ID!] @nodeId(typeName: T) =====
 
@@ -9753,33 +9667,7 @@ class GraphitronSchemaBuilderTest {
             type Untyped { value: String }
             type Query { data: Untyped }
             """,
-            schema -> assertThat(schema.field("Untyped", "value")).isNull()),
-
-        NOT_GENERATED_DIRECTIVE_REJECTED(
-            "@notGenerated is no longer supported → UnclassifiedField with reason saying so",
-            """
-            type Film @table(name: "film") { title: String @notGenerated }
-            type Query { film: Film }
-            """,
-            schema -> {
-                assertThat(schema.field("Film", "title")).isInstanceOf(UnclassifiedField.class);
-                assertThat(((UnclassifiedField) schema.field("Film", "title")).reason())
-                    .contains("@notGenerated", "no longer supported");
-            }),
-
-        NOT_GENERATED_REJECTED_PLAIN_INPUT_ARG(
-            "@notGenerated on a plain input-arg field → surrounding query field is UnclassifiedField with reason saying so",
-            """
-            input FilmFilter { title: String, hidden: String @notGenerated }
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
-            type Query { films(f: FilmFilter): [Film] }
-            """,
-            schema -> {
-                var f = schema.field("Query", "films");
-                assertThat(f).isInstanceOf(UnclassifiedField.class);
-                assertThat(((UnclassifiedField) f).reason())
-                    .contains("@notGenerated", "no longer supported");
-            });
+            schema -> assertThat(schema.field("Untyped", "value")).isNull());
 
         final String sdl;
         final Consumer<GraphitronSchema> assertions;

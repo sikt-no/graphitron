@@ -1512,8 +1512,6 @@ public class GraphitronSchemaBuilder {
         assertDirective(ctx, DIR_DISCRIMINATE, ARG_ON);
         assertDirective(ctx, DIR_DISCRIMINATOR, ARG_VALUE);
         assertDirective(ctx, DIR_NODE, ARG_TYPE_ID, ARG_KEY_COLUMNS);
-        assertDirective(ctx, DIR_NOT_GENERATED);
-        assertDirective(ctx, DIR_MULTITABLE_REFERENCE);
         assertDirective(ctx, DIR_NODE_ID, ARG_TYPE_NAME);
         assertDirective(ctx, DIR_FIELD, ARG_NAME);
         assertDirective(ctx, DIR_REFERENCE, ARG_PATH);

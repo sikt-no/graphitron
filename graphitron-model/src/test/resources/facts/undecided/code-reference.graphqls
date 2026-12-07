@@ -26,8 +26,8 @@ input FilmFilter {
     @condition(condition: {className: "example.Ref", method: "conditionOnInputField"})
 }
 
-# A path element's condition, under each directive that writes a path. The multitable one sits two
-# input types deep, which is what makes the vocabulary rather than a list of sites the rule.
+# A path element's condition, under each directive that writes a path. A path's step sits an input
+# type deep, which is what makes the vocabulary rather than a list of sites the rule.
 type Actor @table(name: "actor") {
   actorId: ID
   films: [Film!]!
@@ -35,8 +35,6 @@ type Actor @table(name: "actor") {
   filmsFor(filter: String @reference(path: [{table: "film", condition: {className: "example.Ref", method: "referenceStepOnArgument"}}])): [Film!]!
   owned: [Film!]!
     @referenceFor(type: "Film", path: [{table: "film", condition: {className: "example.Ref", method: "referenceForStepOnField"}}])
-  anything: [Film!]!
-    @multitableReference(routes: [{typeName: "Film", path: [{table: "film", condition: {className: "example.Ref", method: "multitableStepOnField"}}]}])
 }
 
 input ActorFilter {
@@ -75,7 +73,6 @@ extend schema @expectEquals(relation: "graphitron_ast_code_reference_entry", row
   example.Ref,        referenceStepOnField
   example.Ref,        referenceStepOnArgument
   example.Ref,        referenceForStepOnField
-  example.Ref,        multitableStepOnField
   example.Ref,        referenceStepOnInputField
   example.RatingEnum,
   """)

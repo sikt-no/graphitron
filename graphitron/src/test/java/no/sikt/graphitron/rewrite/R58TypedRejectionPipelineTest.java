@@ -118,31 +118,6 @@ class R58TypedRejectionPipelineTest {
     }
 
     @Test
-    void retiredDirectiveOnInputField_carriesTypedDirectiveName() {
-        // A retired directive on an input field is one cause with one identity: the name rides on
-        // DirectiveConflict.directives rather than only inside the sentence, so a consumer counting
-        // rejections per directive sees one cause where it used to see prose.
-        var schema = TestSchemaHelper.buildSchema("""
-            input PlainFilter { title: String @notGenerated }
-            type Film @table(name: "film") { filmId: Int! @field(name: "film_id") }
-            type Query { films(filter: PlainFilter): [Film!]! }
-            """);
-
-        var field = schema.field("Query", "films");
-        assertThat(field).isInstanceOf(UnclassifiedField.class);
-
-        var rejection = ((UnclassifiedField) field).rejection();
-        assertThat(rejection).isInstanceOf(Rejection.InvalidSchema.DirectiveConflict.class);
-        assertThat(((Rejection.InvalidSchema.DirectiveConflict) rejection).directives())
-            .containsExactly("notGenerated");
-        // Reached through the pre-emptive retired-directive scan on the argument's input type
-        // (which runs before the classifier), so the rendered prose is the argument site's.
-        assertThat(rejection.message())
-            .startsWith("argument 'filter': input field 'title': ")
-            .contains("@notGenerated is no longer supported");
-    }
-
-    @Test
     void unknownColumn_throughNestedRewrapPreservesTypedShape() {
         // Phase E: classifyChildFieldOnTableType rewraps a nested UnclassifiedField with a
         // "nested type 'X' field 'Y': " prefix. Pre-Phase-E this collapsed any inner

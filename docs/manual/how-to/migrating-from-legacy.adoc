@@ -39,20 +39,16 @@ Writing xref:../reference/directives/nodeId.adoc[`@nodeId`] on that field is sti
 
 The implicit reading stops at `Node.id`. A *different* bare `ID` field on the same type (`externalId: ID`) used to be synthesised into a second global-ID carrier with a WARN; it is an ordinary column-mapped scalar now, so a field with no column of that name fails with `column 'externalId' could not be resolved` instead of silently encoding. Add `@nodeId` if you meant a node id, or `@field(name: "…")` to point at the column.
 
+[#hard-removals]
 == Hard removals
 
-Two directives the rewrite refuses to accept, one argument it no longer declares, one inference it no longer performs, and one implicit join it no longer reads. The two directives stay declared so the SDL still parses, but every application is rejected at classify time with a "no longer supported" message. The argument is a harder break: the schema does not load at all. The retired inference is quieter than either, and is called out as such below.
+Two directives and one argument the rewrite no longer declares, one inference it no longer performs, and one implicit join it no longer reads. A schema that applies either directive or writes the argument does not load: graphql-java refuses the undeclared name. The retired inference is quieter than either, and is called out as such below.
 
 === `@notGenerated`
 
-Legacy schemas used it to mark fields the developer would wire by hand through `RuntimeWiring`; the rewrite requires every field to be fully described by the schema. Any application is rejected at build time:
+Legacy schemas used it to mark fields the developer would wire by hand through `RuntimeWiring`; the rewrite requires every field to be fully described by the schema. The directive is not declared, so any application fails the build with graphql-java's error for an undeclared directive, naming `notGenerated` and the element it sits on.
 
-[source,text]
-----
-@notGenerated is no longer supported. Remove the directive; fields must be fully described by the schema.
-----
-
-The directive is still *parsed* (so the SDL still validates), but every classify-time application fails with that message. The migration is a one-step delete-and-replace: remove the `@notGenerated` and add the directive that names the actual data source.
+The migration is a one-step delete-and-replace: remove the `@notGenerated` and add the directive that names the actual data source.
 
 [cols="2,2,3",options="header"]
 |===
@@ -64,22 +60,15 @@ The directive is still *parsed* (so the SDL still validates), but every classify
 | `interface T @notGenerated` / `union U @notGenerated` | (no replacement needed) | The legacy "skip interface/union wiring" axis was always tied to `RuntimeWiring`-side type resolvers; the rewrite always generates these from xref:../reference/directives/discriminate.adoc[`@discriminate`] / xref:../reference/directives/discriminator.adoc[`@discriminator`]. Remove the directive.
 |===
 
-The xref:../reference/directives/notGenerated.adoc[`@notGenerated` reference page] carries the same matrix; this recipe expands the right-hand column with cross-links to the recipe each replacement is best documented in.
-
 === `@multitableReference`
 
-Legacy schemas used `@multitableReference(routes: [...])` to declare per-implementation join paths for a field returning a multi-table interface or union. The rewrite generates multi-table interface dispatch from xref:../reference/directives/discriminate.adoc[`@discriminate`] / xref:../reference/directives/discriminator.adoc[`@discriminator`] (with `@reference` for the FK-driven join) and does not need a separate per-route description. Any application is rejected at build time:
+Legacy schemas used `@multitableReference(routes: [...])` to declare per-implementation join paths for a field returning a multi-table interface or union. The rewrite generates multi-table interface dispatch from xref:../reference/directives/discriminate.adoc[`@discriminate`] / xref:../reference/directives/discriminator.adoc[`@discriminator`] (with `@reference` for the FK-driven join) and does not need a separate per-route description. The directive is not declared, so any application fails the build with graphql-java's error for an undeclared directive.
 
-[source,text]
-----
-@multitableReference is no longer supported. Remove the directive; the rewrite generates multi-table interface dispatch from @discriminate / @discriminator without an explicit multitable-reference path.
-----
-
-Migration is a one-step delete-and-rebuild: drop the `@multitableReference` directive (and its `ReferencesForType` argument tree) and model the multi-table dispatch through `@discriminate` / `@discriminator`. xref:polymorphic-types.adoc[How-to: Polymorphic types] covers the supported shapes.
+Migration is a one-step delete-and-rebuild: drop the `@multitableReference` directive (and its `ReferencesForType` argument tree) and model the multi-table dispatch through `@discriminate` / `@discriminator`. Where auto-discovery cannot derive a participant's join, xref:../reference/directives/referenceFor.adoc[`@referenceFor`] states it, one application per participant. xref:polymorphic-types.adoc[How-to: Polymorphic types] covers the supported shapes.
 
 === `name:` on `ExternalCodeReference`
 
-Unlike the two directives above, this one is not even parsed: the argument is undeclared, so the schema fails to load before classification runs.
+Like the two directives above, the argument is undeclared, so the schema fails to load before classification runs.
 
 [source,graphql]
 ----
@@ -286,17 +275,17 @@ Every other directive on the legacy surface reads under the rewrite the same way
 The recommended order, from least invasive to most:
 
 . Migrate `name:` to `className:` on every `ExternalCodeReference` instance and drop the corresponding entries from `externalReferences:` plugin config. Do this first: the argument is undeclared, so the schema does not load at all until it lands, and none of the later steps can be observed before it does.
-. Run a `mvn install` to surface every `@notGenerated` and `@multitableReference` rejection, and every `@table`-on-input warning. Replace each `@notGenerated` with the directive named in the matrix above. The build won't compile under the rewrite until the two rejections are cleared; the `@table`-on-input warnings do not block it, but clear them too (per the per-consumer steps above) before the location is rejected in a future release.
+. Run a `mvn install` to surface every `@notGenerated` and `@multitableReference` application, which graphql-java refuses as undeclared, and every `@table`-on-input warning. Replace each `@notGenerated` with the directive named in the matrix above. The schema won't load under the rewrite until the two directives are gone; the `@table`-on-input warnings do not block it, but clear them too (per the per-consumer steps above) before the location is rejected in a future release.
 . Audit input types and arguments for `ID`-typed slots carrying `@field(name:)` on a foreign-key column; replace with `@nodeId(typeName: "T")`. Nothing in the build points at these: the inference that used to decode them was removed, so they now bind the raw column and resolve without an error. This is the one step you cannot drive from the build output.
 . Drop `connectionName:` arguments from `@asConnection` and let each field own its connection type.
 . Migrate `@index` to `@order(index:)` on enum values.
 . If your schema uses `@condition(override: true)` with nested inputs that carry their own `@condition`, audit whether the legacy "outer owns everything" semantics were load-bearing. If they were, the SQL will change; rewrite the inner annotations to express the intended predicate set explicitly.
 
-Step 1 is non-optional and comes first (the schema does not load at all). Step 2's two rejections are non-optional too (the build fails); its `@table`-on-input half warns only, and will become non-optional when that location is rejected. Step 3 is the one to do deliberately rather than reactively, since a schema that skips it keeps building and changes meaning. Steps 4-5 produce deprecation notices but no failures. Step 6 only matters for schemas that relied on the divergence; most schemas don't.
+Step 1 is non-optional and comes first (the schema does not load at all). Step 2's two directives are non-optional too (the schema does not load); its `@table`-on-input half warns only, and will become non-optional when that location is rejected. Step 3 is the one to do deliberately rather than reactively, since a schema that skips it keeps building and changes meaning. Steps 4-5 produce deprecation notices but no failures. Step 6 only matters for schemas that relied on the divergence; most schemas don't.
 
 == Pitfalls
 
-* *`@notGenerated` is parsed but always rejected.* Removing the directive is the only fix; there is no warn-only mode and no migration shim. Schemas that still carry it will not compile.
+* *`@notGenerated` is undeclared.* Removing the directive is the only fix; there is no warn-only mode and no migration shim. Schemas that still carry it will not load.
 * *The `@field(name:)` inference removal leaves no trace to grep for.* An `ID` slot that used to decode a global ID now binds its column, and both readings resolve, so neither the build log nor the language server flags it. Auditing the SDL is the only way to find these; see step 3 of the sequence above.
 * *`@table` alone no longer auto-promotes to `NodeType`.* If a previously-promoted type breaks under the rewrite (typically: `Query.node` returns `null` for what used to resolve, or `@nodeId` synthesis stops firing), add `implements Node` to opt in. Add `@node` on top of that only if the backing jOOQ class publishes no `__NODE_*` metadata.
 * *Deprecated arguments still work; removed ones do not.* A deprecation notice from graphql-java is informational, not blocking, so those migrations are your call until the deprecation flips to removal in a future release. `ExternalCodeReference.name:` has already made that flip: it is undeclared, and a schema carrying it does not load.
@@ -306,7 +295,6 @@ Step 1 is non-optional and comes first (the schema does not load at all). Step 2
 
 == See also
 
-* xref:../reference/directives/notGenerated.adoc[`@notGenerated`] is the directive surface this recipe expands; it carries the abridged migration matrix in tabular form.
 * xref:condition-cascade.adoc[How-to: Stacking and overriding conditions] covers the `@condition` cascade divergence end-to-end.
 * xref:handle-services.adoc[How-to: Handle services] is the destination for most `@notGenerated` migrations on root and split-query fields.
 * xref:result-types.adoc[How-to: Result-type variants] covers the class-backed-parent migration path (accessor inference), including the reflected backing-class shapes the retired `@record` directive used to declare.

@@ -17,14 +17,6 @@ it delivers inline by default, or batched when `@splitQuery` is also present.
 directive @pivot(on: String!, value: String!, vocabulary: String) on FIELD_DEFINITION
 
 """
-Removed. `@notGenerated` is no longer supported. The directive stays declared here only so the
-GraphQL parser does not fail with an "unknown directive" error; the rewrite classifier rejects
-any application with a "no longer supported" message. Remove any use of this directive from your
-schema. Fields must be fully described by the schema.
-"""
-directive @notGenerated on FIELD_DEFINITION | ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION | INTERFACE | UNION
-
-"""
 Connect this type to a jOOQ table. All the containing fields will by default be assumed to be located there.
 
 Deprecated on `INPUT_OBJECT`, where it is accepted and then **ignored**: the `name:` argument is
@@ -282,24 +274,6 @@ directive @referenceFor(
   """Join path in the direction the generated join runs: from the parent type's table to this participant's table on an output field, from this participant's table to the @nodeId target's table on a decode leaf. Read as the same element grammar as @reference."""
   path: [ReferenceElement!]!
 ) repeatable on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
-
-"""
-Removed. `@multitableReference` is no longer supported. The directive stays declared here only so
-the GraphQL parser does not fail with an "unknown directive" error; the rewrite classifier rejects
-any application with a "no longer supported" message. Remove any use of this directive from your
-schema.
-"""
-directive @multitableReference(
-    routes: [ReferencesForType!]
-) on FIELD_DEFINITION
-
-input ReferencesForType {
-    "Name of the GraphQL type the reference path should apply to. This name is case sensitive."
-    typeName: String!
-
-    "The ordered list of reference elements composes the path from the table of this type to the table corresponding to the type specified in the typeName parameter."
-    path: [ReferenceElement!]!
-}
 
 """Adjust constraints for this field, argument or input field."""
 directive @condition(

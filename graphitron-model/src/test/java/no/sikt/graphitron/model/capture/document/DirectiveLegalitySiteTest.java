@@ -39,7 +39,7 @@ class DirectiveLegalitySiteTest {
     @CsvSource({
         "table,           OBJECT",
         "table,           INPUT_OBJECT",
-        "notGenerated,    FIELD_DEFINITION",
+        "splitQuery,      FIELD_DEFINITION",
         "lookupKey,       ARGUMENT_DEFINITION",
         "asFacet,         INPUT_FIELD_DEFINITION",
         "index,           ENUM_VALUE",

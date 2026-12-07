@@ -41,18 +41,13 @@ The rewrite generator declares and supports the following directives. Each is do
 * `@tenant`
 * `@tenantFanOut`
 
-=== Removed / rejected directives
-
-These directives are still declared so existing schemas parse, but the rewrite no longer supports them: applying one is a build error. Remove them from your schema (see the migration guide for replacements):
-
-* `@multitableReference`
-* `@notGenerated`
-
 === Legacy-only directives
 
 These directives existed in legacy graphitron but are removed in the rewrite. Drop them from your schema (or replace per the notes below) before migrating:
 
 * `@experimental_procedureCall`
+* `@multitableReference`
+* `@notGenerated`
 * `@tableMethod`
 
 === Argument-shape changes

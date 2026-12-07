@@ -2542,6 +2542,11 @@ class TenantBindingClassificationTest {
         type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
         """;
 
+    /** An argument the walk refuses, repeating @reference, so the field it sits on is rejected. */
+    private static final String REJECTING_ARGUMENT = "(rejected: String"
+        + " @reference(path: [{key: \"film_language_id_fkey\"}])"
+        + " @reference(path: [{key: \"film_language_id_fkey\"}]))";
+
     private static GraphitronSchema withRejectedField(String coordinate, String inventoriesDirectives,
                                                       String rest) {
         var schema = build(FILM_WITH_INVENTORIES.formatted(inventoriesDirectives) + rest);
@@ -2552,30 +2557,10 @@ class TenantBindingClassificationTest {
     }
 
     @Test
-    void aRejectedNodeRootBesideQueryNodeLeavesNodeTypesTheirContext() {
-        // The sis shape: one rejected root returning Node used to void every node type's context.
-        var schema = build("""
-            type Film implements Node @table(name: "film") @node(keyColumns: ["film_id"]) {
-                id: ID! @nodeId
-                inventories: [Inventory!]! @splitQuery
-            }
-            type Inventory @table(name: "inventory") { inventoryId: Int @field(name: "inventory_id") }
-            type Query {
-                node(id: ID!): Node
-                legacyNode(id: ID!): Node @notGenerated
-            }
-            """);
-
-        assertThat(schema.field("Query", "legacyNode")).isInstanceOf(GraphitronField.UnclassifiedField.class);
-        assertInherited(schema, "Film", "inventories");
-        assertThat(schema.tenantBindings().rejections()).isEmpty();
-    }
-
-    @Test
     void aRejectedListRootOverATenantScopedTableRejectsAlone() {
         var schema = withRejectedField("Query.films", "", """
-            type Query { films: [Film!]! @notGenerated }
-            """);
+            type Query { films%s: [Film!]! }
+            """.formatted(REJECTING_ARGUMENT));
 
         assertInherited(schema, "Film", "inventories");
         assertThat(schema.tenantBindings().rejections()).isEmpty();
@@ -2589,8 +2574,8 @@ class TenantBindingClassificationTest {
             type FilmConnection { edges: [FilmEdge!]! nodes: [Film!]! pageInfo: PageInfo! }
             type FilmEdge { node: Film! cursor: String! }
             type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
-            type Query { films: FilmConnection @notGenerated }
-            """);
+            type Query { films%s: FilmConnection }
+            """.formatted(REJECTING_ARGUMENT));
 
         assertInherited(schema, "Film", "inventories");
         assertThat(schema.tenantBindings().rejections()).isEmpty();
@@ -2603,8 +2588,8 @@ class TenantBindingClassificationTest {
         // consequential and kept because the walk does not pass through result types.
         var schema = withRejectedField("Query.report", "", """
             type Report { films: [Film!]! }
-            type Query { report: Report @notGenerated }
-            """);
+            type Query { report%s: Report }
+            """.formatted(REJECTING_ARGUMENT));
 
         assertRejects(schema, "Film.inventories", "no ancestor established a tenant context");
     }
@@ -2617,8 +2602,8 @@ class TenantBindingClassificationTest {
                 name: String
                 films: [Film!]! @reference(path: [{key: "film_language_id_fkey"}])
             }
-            type Query { languages: [Language!]! @notGenerated }
-            """);
+            type Query { languages%s: [Language!]! }
+            """.formatted(REJECTING_ARGUMENT));
 
         assertRejects(schema, "Language.films", "no ancestor established a tenant context");
     }
@@ -2627,15 +2612,15 @@ class TenantBindingClassificationTest {
     void aFanOutBelowARejectedTenantScopedRootSitsUnderABoundAncestor() {
         // Once the root classifies it binds a tenant, so the marker below it rejects then too.
         var schema = withRejectedField("Query.films", " @tenantFanOut", """
-            type Query { films: [Film!]! @notGenerated }
-            """);
+            type Query { films%s: [Film!]! }
+            """.formatted(REJECTING_ARGUMENT));
 
         assertFanOutRejects(schema, "Film.inventories", "sits under a tenant-bound ancestor");
     }
 
     @Test
     void aRejectedNestingFieldKeepsItsSubtreeErrorsAsAKnownUnderCount() {
-        // The @notGenerated child makes Language.nest the rejected field, so Nest.films has no
+        // The unresolved child makes Language.nest the rejected field, so Nest.films has no
         // site and only a field below Film can discriminate. Pins the stop, not the fixed build's
         // answer: with bad removed, Language.nest classifies as a nesting field, Nest.films
         // rejects on its own and Film.inventories inherits. The error is consequential and kept
@@ -2643,7 +2628,7 @@ class TenantBindingClassificationTest {
         var schema = withRejectedField("Language.nest", "", """
             type Language @table(name: "language") { nest: Nest }
             type Nest {
-                bad: String @notGenerated
+                bad: String @field(name: "no_such_column")
                 films: [Film!]! @reference(path: [{key: "film_language_id_fkey"}])
             }
             type Query { languages: [Language!]! }

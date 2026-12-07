@@ -19,7 +19,6 @@ class DirectiveSupportTypesTest {
     void derivedSetPinsTheDeclaredTypeNames() {
         assertThat(DirectiveSupportTypes.all()).containsExactlyInAnyOrder(
             "ErrorHandler",
-            "ReferencesForType",
             "FieldSort",
             "ExternalCodeReference",
             "ReferenceElement",

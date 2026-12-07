@@ -112,7 +112,7 @@ A bare field-level `@reference` on a multi-table interface/union child field is 
 
 * xref:reference.adoc[`@reference`] for the single-table FK-driven join and the concatenating chain rule.
 * xref:discriminate.adoc[`@discriminate`] / xref:discriminator.adoc[`@discriminator`] for single-table (row-discriminated) polymorphism; multi-table dispatch is defined by their absence.
-* xref:multitableReference.adoc[`@multitableReference`] is the retired predecessor; `@referenceFor` is its successor for per-route paths.
+* `@referenceFor` succeeds the legacy `@multitableReference` for per-route paths; xref:../../how-to/migrating-from-legacy.adoc[How-to: Migrating from the legacy generator] covers the migration.
 * xref:../../how-to/polymorphic-types.adoc[How-to: Polymorphic types] covers the supported multi-table-child shapes end-to-end.
 
 xref:../index.adoc[← Reference index]

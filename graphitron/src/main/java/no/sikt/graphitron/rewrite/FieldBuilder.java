@@ -137,7 +137,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.DIR_CONDITION;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_EXTERNAL_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_LOOKUP_KEY;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_MULTITABLE_REFERENCE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_MUTATION;
 import static no.sikt.graphitron.rewrite.BuildContext.NODE_INTERFACE_ID_FIELD;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_NODE_ID;
@@ -145,7 +144,6 @@ import static no.sikt.graphitron.rewrite.BuildContext.DIR_PIVOT;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_ON;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_VALUE;
 import static no.sikt.graphitron.rewrite.BuildContext.ARG_VOCABULARY;
-import static no.sikt.graphitron.rewrite.BuildContext.DIR_NOT_GENERATED;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_ORDER_BY;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE;
 import static no.sikt.graphitron.rewrite.BuildContext.DIR_REFERENCE_FOR;
@@ -2251,21 +2249,7 @@ class FieldBuilder {
             || (resolvedType instanceof GraphitronType.UnclassifiedType
                 && ctx.schema.getType(typeName) instanceof GraphQLInputObjectType);
         if (isInputLike) {
-            // The plain-input path's per-field errors are silently dropped by projectFilters
-            // unless paired with @condition / @lookupKey gates. @notGenerated is a hard policy
-            // violation, so reject the whole arg up front via UnclassifiedArg, which sets
-            // hadError in projectFilters and propagates as an UnclassifiedField on the
-            // surrounding query field.
             if (ctx.schema.getType(typeName) instanceof GraphQLInputObjectType iot) {
-                var rejected = iot.getFieldDefinitions().stream()
-                    .filter(f -> f.hasAppliedDirective(DIR_NOT_GENERATED))
-                    .findFirst();
-                if (rejected.isPresent()) {
-                    return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                        Rejection.directiveConflict(List.of(BuildContext.DIR_NOT_GENERATED),
-                        "input field '" + rejected.get().getName()
-                        + "': @notGenerated is no longer supported. Remove the directive; fields must be fully described by the schema."));
-                }
                 // Arg-level @lookupKey on a plain (non-@table) input: re-derive the input's fields
                 // against the consuming field's return table and build the lookup binding set from
                 // them, producing the same TableInputArg the @table bridge does. The table is the
@@ -3859,24 +3843,6 @@ class FieldBuilder {
         boolean isRoot = parentType instanceof RootType;
         boolean isQueryRoot = isRoot && parentTypeName.equals("Query");
         boolean isMutationRoot = isRoot && parentTypeName.equals("Mutation");
-
-        // @notGenerated is rejected outright, before conflict detection, so the user sees the
-        // retirement reason rather than a misleading "conflict with @service" message when both
-        // directives are present.
-        if (fieldDef.hasAppliedDirective(DIR_NOT_GENERATED)) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.directiveConflict(
-                List.of(DIR_NOT_GENERATED),
-                "@notGenerated is no longer supported. Remove the directive; fields must be fully described by the schema."));
-        }
-
-        // @multitableReference is rejected outright, before conflict detection, so the user sees
-        // the retirement reason rather than a misleading "conflict with @service" message when
-        // both directives are present.
-        if (fieldDef.hasAppliedDirective(DIR_MULTITABLE_REFERENCE)) {
-            return new UnclassifiedField(parentTypeName, name, location, Rejection.directiveConflict(
-                List.of(DIR_MULTITABLE_REFERENCE),
-                "@multitableReference is no longer supported. Remove the directive; the rewrite generates multi-table interface dispatch from @discriminate / @discriminator without an explicit multitable-reference path. For a per-participant join path that auto-discovery cannot derive, use @referenceFor(type:, path:) instead (one application per participant)."));
-        }
 
         // A @service field is the store's whole, at the root and under any parent: the store emits
         // its fetcher and its defects are the only refusals it has, so the walk resolves nothing of

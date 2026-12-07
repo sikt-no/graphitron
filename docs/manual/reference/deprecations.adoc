@@ -72,11 +72,9 @@ The GraphQL spec does not allow `@deprecated` on a directive definition, nor on 
 | Remove it. The backing Java class is now inferred from the producing field's reflected type: an xref:directives/service.adoc[`@service`] method return (or parameter, for inputs), a xref:directives/table.adoc[`@table`] resolution, or a parent-accessor chain. A reachable type still carrying `@record` emits a build warning (redundant, shadowed-by-`@table`, or disagrees-with-reflection). The directive stays declared so existing schemas keep parsing.
 |===
 
-== Rejected, not deprecated
+== Removed, not deprecated
 
-These directives parse but the rewrite refuses to generate against them. They are *not* deprecations (a deprecated surface still works); they are explicit rejections that fail the build with a structured diagnostic. Listed here because users sometimes confuse the categories:
-
-* xref:directives/notGenerated.adoc[`@notGenerated`] is rejected. Remove it from the schema; the rewrite has no equivalent escape hatch.
+The legacy `@notGenerated` and `@multitableReference` directives are not declared by the rewrite, so a schema applying either does not load: graphql-java refuses the undeclared directive. They are *not* deprecations (a deprecated surface still works). Listed here because users sometimes confuse the categories; xref:../how-to/migrating-from-legacy.adoc#hard-removals[How-to: Migrating from the legacy generator] says what replaces each.
 
 `@table` on an `INPUT_OBJECT` is *not* in this category: it is a live deprecation (the first row of the table above), accepted and ignored with a build warning, and only a future release will move it here.
 

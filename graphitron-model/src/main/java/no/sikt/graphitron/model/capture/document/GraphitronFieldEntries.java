@@ -36,13 +36,12 @@ import static org.jooq.impl.DSL.val;
  * how the walk this replaces routed them, and it follows from the key: an entry references the AST
  * row it decodes, and those rows are in different relations.
  *
- * <p>Seventeen directive names reach this site and six of them get a relation here.
+ * <p>Of the directive names that reach this site, six get a relation here.
  * {@code @service}'s is its transaction control alone, the code it names being the code-reference
  * decode's. {@code @externalField} and {@code @pivot} get none, nothing reading a decode of them:
  * each application and its arguments stand in the {@code graphql_ast_} relations. {@code @splitQuery} and {@code @tenantFanOut}
- * declare no argument, and {@code @multitableReference} is rejected before anything reads its one argument, so a row for
- * any of the three would carry its key and nothing else, which is what the applied-directive row
- * already says. {@code @reference} and {@code @referenceFor} are the path family's, written for
+ * declare no argument, so a row for either would carry its key and nothing else, which is what the
+ * applied-directive row already says. {@code @reference} and {@code @referenceFor} are the path family's, written for
  * every site at once by {@link GraphitronReferencePathEntries}, {@code @field} and
  * {@code @nodeId} by {@link GraphitronBindingEntries}, and {@code @defaultOrder} by
  * {@link GraphitronOrderEntries}, the decode it shares with {@code @order}.

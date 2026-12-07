@@ -1975,7 +1975,7 @@ class TypeBuilder {
         for (var f : fields) {
             // @table input column-coverage is deferred to consumption. The classifier
             // already lifts column-miss to InputField.UnboundField; non-column-miss failures
-            // (notGenerated, @reference path, NodeId resolution, circular nesting) remain
+            // (@reference path, NodeId resolution, circular nesting) remain
             // Unresolved and surface here.
             var resolution = ctx.classifyInputField(f, name, tableRef,
                 ClassifyContext.under(useSite), conditionFailures);

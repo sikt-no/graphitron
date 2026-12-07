@@ -100,8 +100,6 @@ class BuildContext {
     static final String DIR_RECORD              = "record";
     static final String DIR_DISCRIMINATE        = "discriminate";
     static final String DIR_NODE                = NodeDeclaration.DIR_NODE;
-    static final String DIR_NOT_GENERATED       = "notGenerated";
-    static final String DIR_MULTITABLE_REFERENCE = "multitableReference";
     static final String DIR_NODE_ID             = "nodeId";
     static final String DIR_FIELD               = "field";
     static final String DIR_REFERENCE           = "reference";
@@ -814,8 +812,8 @@ class BuildContext {
      */
     private static final java.util.Set<String> FORBIDDEN_CARRIER_DATA_FIELD_DIRECTIVES = java.util.Set.of(
         DIR_SERVICE, DIR_REFERENCE, DIR_AS_CONNECTION, DIR_SPLIT_QUERY,
-        DIR_EXTERNAL_FIELD, DIR_CONDITION, DIR_LOOKUP_KEY, DIR_NOT_GENERATED,
-        DIR_DEFAULT_ORDER, DIR_ORDER_BY, DIR_MULTITABLE_REFERENCE);
+        DIR_EXTERNAL_FIELD, DIR_CONDITION, DIR_LOOKUP_KEY,
+        DIR_DEFAULT_ORDER, DIR_ORDER_BY);
 
     // The @service-carrier scan tolerates @splitQuery on the data field. The carrier's
     // data-field emit already resolves through a PK-keyed follow-up SELECT off the producer's
@@ -3136,10 +3134,6 @@ class BuildContext {
             GraphQLInputObjectField field, String parentTypeName, TableRef resolvedTable,
             ClassifyContext ctx, List<InputFieldConditionFailure> conditionFailures) {
         String name = field.getName();
-        if (field.hasAppliedDirective(DIR_NOT_GENERATED)) {
-            return unresolved(field, name, Rejection.directiveConflict(List.of(DIR_NOT_GENERATED),
-                "@notGenerated is no longer supported. Remove the directive; fields must be fully described by the schema."));
-        }
         GraphQLType type = field.getType();
         boolean nonNull = type instanceof GraphQLNonNull;
         boolean list = GraphQLTypeUtil.unwrapNonNull(type) instanceof GraphQLList;
