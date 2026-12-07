@@ -225,19 +225,6 @@ class MultiTableOrderingLoweringTest {
     }
 
     @Test
-    void unequalIndexArity_rejectsNamingBothSidesColumns() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type EvA @table(name: "multischema_a.event") { name: String }
-            type EvB @table(name: "multischema_b.event") { code: String }
-            union AnyEvent = EvA | EvB
-            type Query { events: [AnyEvent!]! @defaultOrder(index: "event_order_idx") }
-            """, multiSchemaContext());
-        assertThat(schema.field("Query", "events")).isInstanceOf(GraphitronField.UnclassifiedField.class);
-        assertThat(participantDiagnostic(schema, "Query.events/EvB").message())
-            .contains("resolves 2 columns (code, event_id) here but 1 (name) on participant 'EvA'");
-    }
-
-    @Test
     void intAgainstBigint_rejectsOnTheTypePair() {
         var schema = TestSchemaHelper.buildSchema(SITES + """
             type Query { sites: [Site!]! @defaultOrder(fields: [{name: "campus_count"}]) }

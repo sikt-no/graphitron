@@ -1219,19 +1219,12 @@ class FieldBuilder {
         }
         var firstEntry = perParticipant.firstEntry();
         int arity = columnsOf(firstEntry.getValue()).size();
-        boolean rejected = false;
-        for (var e : perParticipant.entrySet()) {
-            var cols = columnsOf(e.getValue());
-            if (cols.size() != arity) {
-                failures.add(new ParticipantFailure(e.getKey().typeName(), Rejection.structural(
-                    label + " resolves " + cols.size() + " column" + (cols.size() == 1 ? "" : "s")
-                    + " (" + describeColumns(cols) + ") here but " + arity + " (" + describeColumns(columnsOf(firstEntry.getValue()))
-                    + ") on participant '" + firstEntry.getKey().typeName() + "'; a multitable interface/union"
-                    + " orders every participant branch by the same number of columns")));
-                rejected = true;
-            }
+        if (perParticipant.values().stream().anyMatch(spec -> columnsOf(spec).size() != arity)) {
+            throw new IllegalStateException(label + " resolves a different number of columns on the"
+                + " participants of a multitable interface/union, which the store refuses as"
+                + " ORDER_POSITIONS_DISAGREE before the walk reads it");
         }
-        if (rejected) return null;
+        boolean rejected = false;
         var firstCols = columnsOf(firstEntry.getValue());
         var entries = new ArrayList<PolymorphicOrdering.SlotEntry>();
         for (int i = 0; i < arity; i++) {
@@ -1289,10 +1282,6 @@ class FieldBuilder {
                 + " sort-key entry " + key.ordinal() + ", which the order resolver refuses at a"
                 + " participant");
         }).toList();
-    }
-
-    private static String describeColumns(List<OrderBySpec.ColumnOrderEntry> cols) {
-        return cols.stream().map(c -> c.column().sqlName()).collect(Collectors.joining(", "));
     }
 
     /**
