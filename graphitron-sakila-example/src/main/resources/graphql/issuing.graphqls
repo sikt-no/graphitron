@@ -2,8 +2,9 @@ extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["
 
 # Issuing fixture (VoucherIssueExecutionTest). A film below its language vouches for itself to
 # another subgraph: the voucher absorbs the film's id and title, the title being vouched for, and the
-# subgraph publishes FilmVoucher with the voucher alone. Kept out of the shared schemas, since a build
-# that vouches takes voucher keys on every runtime.
+# subgraph publishes FilmVoucher with the voucher alone. A language's films are reached as a list and
+# as a connection, whose every node carries a voucher as the list's elements do. Kept out of the shared
+# schemas, since a build that vouches takes voucher keys on every runtime.
 
 type Query {
   languages: [Language!]!
@@ -14,6 +15,7 @@ type Query {
 type Language @table(name: "language") {
   name: String
   films: [FilmVoucher!]! @reference(path: [{key: "film_language_id_fkey"}])
+  filmsPage: [FilmVoucher!]! @asConnection @reference(path: [{key: "film_language_id_fkey"}])
 }
 
 # A single, nullable reference to an issuing type: its object is the referenced row whenever there is
