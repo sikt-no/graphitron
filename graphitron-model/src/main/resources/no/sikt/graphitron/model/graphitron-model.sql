@@ -11946,27 +11946,6 @@ COMMENT ON COLUMN graphitron_accept_shape.field_name IS 'the field the vouched-f
 COMMENT ON COLUMN graphitron_accept_shape.type_name IS 'the accepting type, carried from the vouched-for field so the shape of the type every @accept is held to is found by its name';
 COMMENT ON COLUMN graphitron_accept_shape.binding_type IS 'the Java type jOOQ binds the column the field reads at its type''s table to, as sql_column.binding_type gives it; NULL where the field reads no one column there, which is refused on its own';
 
-CREATE TABLE graphitron_accept_reach (
-  graph_name  VARCHAR   NOT NULL,
-  accept_type VARCHAR   NOT NULL,
-  type_name   VARCHAR   NOT NULL,
-  depth       INT       NOT NULL,
-  PRIMARY KEY (graph_name, accept_type, type_name),
-  -- The accepting type and the type reached, so either going takes the row with it; the stage's
-  -- prune removes one a reading no longer reaches.
-  FOREIGN KEY (graph_name, accept_type)
-    REFERENCES graphql_type_element (graph_name, type_name) ON DELETE CASCADE,
-  FOREIGN KEY (graph_name, type_name)
-    REFERENCES graphitron_type (graph_name, type_name) ON DELETE CASCADE,
-  CHECK (depth >= 0),
-  CHECK ((depth = 0) = (accept_type = type_name))
-);
-COMMENT ON TABLE graphitron_accept_reach IS 'A type an accepting type reaches through the fields and members below it, stopping at a connection: one row per accepting type and type reached, the accepting type itself among them. For example a VgsResultat carrying @accept whose field fag returns Fag, an interface with the member Programfag, reaches VgsResultat at depth 0, Fag at depth 1 and Programfag at depth 2; a field @asConnection expands, or one returning a connection type, hands nothing on.';
-COMMENT ON COLUMN graphitron_accept_reach.graph_name IS 'the owning graph''s partition';
-COMMENT ON COLUMN graphitron_accept_reach.accept_type IS 'the type carrying @accept the reach starts from';
-COMMENT ON COLUMN graphitron_accept_reach.type_name IS 'the object, interface or union type reached: one a field of a reached type returns, unless the field is one @asConnection expands or the type a connection type, or a member of a reached interface or union; completing the key';
-COMMENT ON COLUMN graphitron_accept_reach.depth IS 'the fewest steps the type is from the accepting type, 0 for the accepting type itself: the stage states the reach a depth at a time. Not part of the key, a type being reached once from each accepting type';
-
 -- The defects of what an input object is built into and how its fields fill it, read off the built
 -- classes and member bindings occurrence-builds writes, by that stage: a rule of its own, as the
 -- outbox's and the entity keys' are.
@@ -15334,7 +15313,6 @@ INSERT INTO meta_stage_write VALUES
   ('entity-key-alternatives', 'graphitron_key_field_binding'),
   ('entity-key-alternatives', 'graphitron_entity_key'),
   ('entity-key-alternatives', 'graphitron_accept_key'),
-  ('entity-key-alternatives', 'graphitron_accept_reach'),
   ('entity-key-alternatives', 'graphitron_accept_shape'),
   ('nodes-served-by-id', 'graphitron_node_served_by_id'),
   ('outbox', 'graphitron_entry_defect'),
@@ -16220,9 +16198,6 @@ INSERT INTO meta_grain VALUES
   ('accept-shape',
    'one vouched-for field of one @accept on a table-bound type, by the field''s name, in one graph',
    'graph_name, source_name, source_line, source_column, field_name', 'sdl'),
-  ('accept-reach',
-   'one type one accepting type reaches through the fields and members below it, in one graph',
-   'graph_name, accept_type, type_name', 'sdl'),
   ('synthesized-node-type-id',
    'one node type whose wire type id the emitted schema publishes, in one graph',
    'graph_name, type_name', 'sdl'),
@@ -17381,8 +17356,6 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
    'A field @issue absorbs reads no column of the issuing type''s table: name its column with @field(name:).'),
   ('VOUCHER_ISSUE_ON_ROOT_TYPE', 'error', 'GRAPHITRON', 'GRAPHITRON_VOUCHER_ISSUE_ON_ROOT_TYPE',
    'A root operation field returns a type with @issue, and a voucher vouches for rows reached below a parent A''s own rules admitted: return it from a field below one.'),
-  ('VOUCHER_ACCEPT_NOT_GENERATED', 'error', 'UNSUPPORTED', 'GRAPHITRON_VOUCHER_ACCEPT_NOT_GENERATED',
-   '@accept is on a type with a connection below it, at any depth through the types its subtree reads, and a connection does not yet read on the vouched connection: read those rows as a list, in the entity''s SELECT, a split query or a @service.'),
   ('ROUTINE_ARGUMENT_PATH_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_ARGUMENT_PATH_UNSUPPORTED',
    'A root @routine parameter taking an array is bound along a path that reads through a list above its last name, and the call copies only the list the path ends on into the array: bind the list itself.'),
   ('ROUTINE_ENUM_ARRAY_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_ENUM_ARRAY_UNSUPPORTED',
@@ -18880,10 +18853,6 @@ INSERT INTO meta_relation VALUES
    'One field of the shape an @accept on a table-bound type vouches for, with the Java type of the column it reads at that type''s table: one row per such @accept and vouched-for field, the type NULL where the field reads no one column there.',
    'For example vouchesFor: "eierId" on a VgsResultat''s voucher, where eierId reads the column eier_id bound to java.lang.Long, gives the row (eierId, VgsResultat, java.lang.Long).',
    'The vouched-for defect rule asks it four times in one arm, an @accept''s fields against the first accepting type''s and back, and spelled it as a common table expression the rule files no longer hold. Written by entity-key-alternatives once the occurrence columns are, before the defects that read it. Keyed by the field''s name rather than its place in the field set, since two shapes are compared field by field by name.'),
-  ('graphitron_accept_reach', 'accept-reach', 'graphitron',
-   'A type an accepting type reaches through the fields and members below it, stopping at a connection: one row per accepting type and type reached, the accepting type itself among them.',
-   'For example a VgsResultat carrying @accept whose field fag returns Fag, an interface with the member Programfag, reaches VgsResultat at depth 0, Fag at depth 1 and Programfag at depth 2; a field @asConnection expands, or one returning a connection type, hands nothing on.',
-   'A closure the vouched-for defect rule spelled as a recursive common table expression with a path guarding cycles, to ask whether a connection lies below an accepting type at any depth. A closure is stepped a depth at a time, as the stepped relations are, and a type already reached at the depth above or nearer is not reached again, which ends a cycle as the path did. Written by entity-key-alternatives, a depth at a time from the accepting types at depth 0, each step reading the depth above alone, before the defects that read it.'),
   ('graphitron_accept_key', 'accept-key', 'graphitron',
    'The authored federation key one @accept''s vouchers decode to.',
    'For example voucher: String! @accept(scope: "results", vouchesFor: "ownerId") on a VgsResultat whose one authored key is @key(fields: "id") gives one row naming that key.',

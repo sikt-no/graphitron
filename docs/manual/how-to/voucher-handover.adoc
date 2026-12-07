@@ -85,7 +85,7 @@ To rotate, add the new public key to B under a new id and deploy B, then switch 
 
 == 4. B's connection source mounts the vouched-for set
 
-A vouched-for value never filters anything in B's SQL. Every value the request's vouchers carry goes into one set on the generated `ConnectionKey`, `key.vouchedFor()`: a set of `ConnectionKey.VouchedFor` rows, one per distinct value, with a component per vouched-for field, here `eierId()`. B reads every vouched entity of the request on the one connection its source leases for that key. Set the set where your policies read it:
+A vouched-for value never filters anything in B's SQL. Every value the request's vouchers carry goes into one set on the generated `ConnectionKey`, `key.vouchedFor()`: a set of `ConnectionKey.VouchedFor` rows, one per distinct value, with a component per vouched-for field, here `eierId()`. B reads every vouched entity of the request on the one connection its source leases for that key, and every field below them too: what the entity's SELECT reads, and a split query, a routine, a polymorphic field, a `@service` or a connection below it, a connection's `totalCount` and facets included. Set the set where your policies read it:
 
 [source,java]
 ----
@@ -193,7 +193,6 @@ What it means for you:
 
 == Limits for now
 
-* B reads the entity and every field below it on the vouched connection: a field its SELECT reads in the entity's own statement, and a split query, a routine, a polymorphic field or a `@service` below it on the connection the entity hands down. A connection-typed field below it is refused with `VOUCHER_ACCEPT_NOT_GENERATED` until it too reads on that connection.
 * B has no `<tenantColumn>`: a voucher is not yet paired with a tenant.
 
 xref:index.adoc[← How-to index]

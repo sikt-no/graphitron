@@ -250,7 +250,12 @@ public final class LauncherCommands {
                 }
             }
         }
+        // The producer's own dsl rides the carrier wherever a page may run on a connection other than
+        // the request's, which is wherever the connection key has parts: a build with tenant scopes,
+        // and one accepting vouchers, whose connections below a vouched entity page on the key it was
+        // read on. A connection's count and facets then read on the connection its page ran on.
         var carrierDsl = schema.tenantScopes() instanceof TenantScopes.Configured
+                || store != null && no.sikt.graphitron.emit.ConnectionKeyShape.read(store, null).hasParts()
             ? CarrierDsl.ROUTED
             : CarrierDsl.ENV_ACQUIRED;
         if (!dslProjections.isEmpty()) {

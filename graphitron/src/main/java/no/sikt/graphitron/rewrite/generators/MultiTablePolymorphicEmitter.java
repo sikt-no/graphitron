@@ -901,7 +901,8 @@ public final class MultiTablePolymorphicEmitter {
                 no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator.SCOPED_CLASS_NAME),
             CONNECTION_PAGES_LOCAL, DSL,
             no.sikt.graphitron.emit.ConnectionConstruction.closureDsl(connectionHelperClass,
-                TenantDslEmitter.isMultiTenant(ctx), no.sikt.graphitron.emit.ConnectionConstruction.COUNT_ENV)));
+                TenantDslEmitter.isMultiTenant(ctx) || TenantDslEmitter.readsHandedDownKey(ctx),
+                no.sikt.graphitron.emit.ConnectionConstruction.COUNT_ENV)));
         builder.addStatement("$T cr = $L", valueType, no.sikt.graphitron.emit.ConnectionConstruction.build(
             connectionHelperClass, connection, "payload", count, null));
         builder.addCode(returnSyncSuccess(valueType, "cr", tenantDsl.handDown()));
@@ -1754,7 +1755,8 @@ public final class MultiTablePolymorphicEmitter {
             no.sikt.graphitron.rewrite.generators.util.ConnectionHelperClassGenerator.TOTAL_COUNT_CLASS_NAME));
         var count = no.sikt.graphitron.emit.ConnectionConstruction.countOf(CodeBlock.of("pageCount.count($L)",
             no.sikt.graphitron.emit.ConnectionConstruction.closureDsl(connectionHelperClass,
-                TenantDslEmitter.isMultiTenant(ctx), no.sikt.graphitron.emit.ConnectionConstruction.COUNT_ENV)));
+                TenantDslEmitter.isMultiTenant(ctx) || TenantDslEmitter.readsHandedDownKey(ctx),
+                no.sikt.graphitron.emit.ConnectionConstruction.COUNT_ENV)));
         b.addStatement("out.add($L)", no.sikt.graphitron.emit.ConnectionConstruction.build(
             connectionHelperClass, connection, "pageRows", count, null));
         b.endControlFlow();

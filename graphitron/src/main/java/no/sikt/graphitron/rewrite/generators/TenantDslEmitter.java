@@ -376,7 +376,8 @@ final class TenantDslEmitter {
     /**
      * Whether this emission context is a multi-tenant build (configured tenant scopes on a
      * classified schema). Sites whose emitted shape forks on tenancy beyond the DSL declaration
-     * (a connection's count closure capturing the routed context) read this one predicate.
+     * read this predicate; a connection's count closure, which captures the producer's context, reads
+     * it beside {@link #readsHandedDownKey}, since a page below a vouched entity runs on its lease.
      */
     static boolean isMultiTenant(TypeFetcherEmissionContext ctx) {
         var schema = ctx.graphitronSchema();

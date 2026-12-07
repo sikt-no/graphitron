@@ -2,13 +2,15 @@ extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["
 
 # Accepting fixture (VoucherAcceptExecutionTest): the subgraph owning the results the issuing fixture
 # vouches for. A result and everything below it, the details its SELECT nests, the details a split query
-# and a child service read and the items a polymorphic child reads, are read on the operation's one
-# vouched connection, mounted for every owner its vouchers carry, where the policies testing membership
-# in app.vouched_owners admit them. Query.results
-# reads outside any vouched subtree, on the request's own connection, where the policies admit nothing.
+# and a child service read, the items a polymorphic child reads and the pages of details and items two
+# connections read, their counts among them, are read on the operation's one vouched connection, mounted
+# for every owner its vouchers carry, where the policies testing membership in app.vouched_owners admit
+# them. Query.results and Query.resultsPage read outside any vouched subtree, on the request's own
+# connection, where the policies admit nothing.
 
 type Query {
   results: [VgsResultat!]!
+  resultsPage: [VgsResultat!]! @asConnection
 }
 
 type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope: "vgs-resultater", vouchesFor: "eierId") {
@@ -18,6 +20,8 @@ type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope
   details: [Detail!]! @reference(path: [{key: "vouched_result_detail_result_id_fkey"}])
   splitDetails: [Detail!]! @splitQuery @reference(path: [{key: "vouched_result_detail_result_id_fkey"}])
   items: [VouchedItem!]!
+  detailsPage: [Detail!]! @asConnection @reference(path: [{key: "vouched_result_detail_result_id_fkey"}])
+  itemsPage: [VouchedItem!]! @asConnection
   servicedDetails: [Detail!]! @service(service: {className: "no.sikt.graphitron.rewrite.test.services.VouchedResultService",
     method: "servicedDetails"})
 }

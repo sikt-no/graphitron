@@ -45,23 +45,3 @@ SELECT e.graph_name, e.source_name, e.source_line, e.source_column, 'VOUCHER_ACC
                                      AND x.source_line = e.source_line AND x.source_column = e.source_column
                                      AND x.field_name = y.field_name
                                      AND x.binding_type IS NOT DISTINCT FROM y.binding_type)))
-UNION ALL
--- A connection below an accepting type, at any depth through the types its subtree reads, whether the
--- walk fetches its page or a @service returns it, does not yet read on the vouched connection: its
--- count and facets resolve the request's own. Refused at the @accept. Every other field below it, the
--- statement's own and a split query, a routine, a polymorphic field or a @service alike, reads on the
--- key the entity row hands down.
-SELECT d.graph_name, d.source_name, d.source_line, d.source_column, 'VOUCHER_ACCEPT_NOT_GENERATED' AS code,
-       d.coordinate AS detail, 'entity-key-alternatives' AS stage
-  FROM graphql_directive_application d
-  JOIN graphql_type_element i ON i.graph_name = d.graph_name AND i.type_name = d.coordinate
- WHERE d.graph_name = ?1 AND (d.directive_name = 'accept'
-   -- A connection is a field @asConnection expands or one returning a connection type.
-   AND EXISTS (SELECT 1 FROM graphitron_accept_reach r
-                 JOIN graphitron_field_target ft ON ft.graph_name = r.graph_name AND ft.type_name = r.type_name
-                WHERE r.graph_name = d.graph_name AND r.accept_type = i.type_name
-                  AND (EXISTS (SELECT 1 FROM graphitron_connection_carrier cc
-                                WHERE cc.graph_name = ft.graph_name AND cc.type_name = ft.type_name
-                                  AND cc.field_name = ft.field_name)
-                       OR EXISTS (SELECT 1 FROM graphitron_connection c
-                                   WHERE c.graph_name = ft.graph_name AND c.type_name = ft.target_type_name))))

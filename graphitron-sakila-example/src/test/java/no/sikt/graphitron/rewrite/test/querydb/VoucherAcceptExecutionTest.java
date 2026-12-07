@@ -294,6 +294,87 @@ class VoucherAcceptExecutionTest {
         assertThat(RELEASED).containsExactlyElementsOf(LEASED);
     }
 
+    /** The {@code totalCount} of the connection {@code field} names on {@code entity}. */
+    @SuppressWarnings("unchecked")
+    private static Object totalCount(Map<String, Object> entity, String field) {
+        return ((Map<String, Object>) entity.get(field)).get("totalCount");
+    }
+
+    /** The subjects of the page the connection {@code field} names on {@code entity}, sorted. */
+    @SuppressWarnings("unchecked")
+    private static List<Object> pageSubjects(Map<String, Object> entity, String field) {
+        return ((List<Map<String, Object>>) ((Map<String, Object>) entity.get(field)).get("nodes")).stream()
+            .map(d -> d.get("subject")).sorted().map(Object.class::cast).toList();
+    }
+
+    /**
+     * A connection below the vouched entity pages and counts on the lease the entity was read on: each
+     * count is every row the policies admit under the result, where the request's own connection, which
+     * the policies admit nothing on, would count none. A table connection and a connection over the
+     * interface both.
+     */
+    @Test
+    void aConnectionBelowTheVouchedEntityPagesAndCountsOnTheConnectionTheEntityHandsDown() {
+        var found = new ArrayList<>(entities(present(ENTITIES.replace("details {",
+                "detailsPage { totalCount nodes { subject } } itemsPage { totalCount nodes { subject } } details {"),
+            representations(vouchers(1)))));
+        found.sort(Comparator.comparing(e -> (String) e.get("id")));
+        assertThat(found).extracting(e -> totalCount(e, "detailsPage"), e -> pageSubjects(e, "detailsPage"))
+            .containsExactly(tuple(2, List.of("math", "norwegian")), tuple(1, List.of("english")));
+        assertThat(found).extracting(e -> totalCount(e, "itemsPage"), e -> pageSubjects(e, "itemsPage"))
+            .containsExactly(tuple(3, List.of("late", "math", "norwegian")), tuple(1, List.of("english")));
+        assertThat(LEASED).singleElement().isEqualTo(owners("olivia"));
+        assertThat(RELEASED).containsExactlyElementsOf(LEASED);
+    }
+
+    /**
+     * Connections below two owners' entities count on the one lease the operation takes for both, a
+     * selection of the count alone included, which runs the count without the page.
+     */
+    @Test
+    void connectionsBelowTwoOwnersEntitiesCountOnTheOneLease() {
+        var both = new ArrayList<>(vouchers(1));
+        both.addAll(vouchers(2));
+        var found = new ArrayList<>(entities(present("""
+                query ($representations: [_Any!]!) {
+                  _entities(representations: $representations) {
+                    ... on VgsResultat { id detailsPage { totalCount } itemsPage { totalCount } }
+                  }
+                }""", representations(both))));
+        found.sort(Comparator.comparing(e -> (String) e.get("id")));
+        assertThat(found).extracting(e -> e.get("id"), e -> totalCount(e, "detailsPage"), e -> totalCount(e, "itemsPage"))
+            .containsExactly(tuple("1", 2, 3), tuple("2", 1, 1), tuple("3", 1, 2));
+        assertThat(LEASED).singleElement().isEqualTo(owners("olivia", "peter"));
+        assertThat(RELEASED).containsExactlyElementsOf(LEASED);
+    }
+
+    /**
+     * A connection outside the vouched subtree, a root's, pages and counts on the request's own
+     * connection, where the policies admit nothing, beside the vouched entities' connections in the
+     * same request counting on their lease.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aConnectionOutsideTheVouchedSubtreeCountsOnTheRequestsOwnConnection() {
+        var result = present("""
+                query ($representations: [_Any!]!) {
+                  resultsPage { totalCount nodes { id } }
+                  _entities(representations: $representations) {
+                    ... on VgsResultat { id detailsPage { totalCount } }
+                  }
+                }""", representations(vouchers(1)));
+        assertThat(result.getErrors()).isEmpty();
+        var data = (Map<String, Object>) result.getData();
+        var page = (Map<String, Object>) data.get("resultsPage");
+        assertThat(page.get("totalCount")).isEqualTo(0);
+        assertThat((List<?>) page.get("nodes")).isEmpty();
+        var found = new ArrayList<>((List<Map<String, Object>>) data.get("_entities"));
+        found.sort(Comparator.comparing(e -> (String) e.get("id")));
+        assertThat(found).extracting(e -> totalCount(e, "detailsPage")).containsExactly(2, 1);
+        assertThat(LEASED).containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource());
+        assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
+    }
+
     /**
      * A root handed no key reads what it read before the walk read the handed-down key: the key with
      * no parts, the request's own, on one lease. The policies admit no row there, so nothing below it runs.
