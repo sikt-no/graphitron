@@ -1,7 +1,7 @@
 ---
 id: R1238
 title: "A sort key path: over a to-one key is refused as to-many when the target table name exists in another schema"
-status: Ready
+status: In Progress
 bucket: bug
 priority: 3
 theme: codegen-correctness
