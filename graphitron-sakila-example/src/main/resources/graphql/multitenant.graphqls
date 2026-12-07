@@ -71,8 +71,10 @@ input FilmActorFilter {
 
 # A federation entity whose key carries the tenant column beside inventory_id (unique within one
 # tenant's database only), so _entities resolves each representation on the tenant its filmId
-# names. film is a tenant-scoped batched child the resolved row hands its tenant.
-type Inventory @table(name: "inventory") @key(fields: "inventoryId filmId") {
+# names. film is a tenant-scoped batched child the resolved row hands its tenant. The second key
+# leaves the tenant column out, so a representation carrying only inventoryId names no tenant and
+# is read on the key whose tenant part is empty, the host's business.
+type Inventory @table(name: "inventory") @key(fields: "inventoryId filmId") @key(fields: "inventoryId") {
     inventoryId: Int @field(name: "inventory_id")
     filmId: Int @field(name: "film_id")
     film: Film @splitQuery @reference(path: [{key: "inventory_film_id_fkey"}])

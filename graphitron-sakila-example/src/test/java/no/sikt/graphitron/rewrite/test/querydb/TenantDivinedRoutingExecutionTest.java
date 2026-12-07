@@ -1787,6 +1787,25 @@ class TenantDivinedRoutingExecutionTest {
         assertThat(TENANT_2_OPENED.get()).as("no connection is taken for the refused tenant").isZero();
     }
 
+    @Test
+    void keyedEntity_aKeyWithoutTheTenantColumn_readsOnTheKeyWithNoTenant() {
+        var result = graphql.execute(Graphitron.newOwnedExecutionInput(source("{\"sub\":\"test-user\"}", List.of(1, 2)))
+            .query("query Q($reps: [_Any!]!) { _entities(representations: $reps) { __typename"
+                + " ... on Inventory { inventoryId } } }")
+            .variables(Map.of("reps", List.of(
+                Map.of("__typename", "Inventory", "inventoryId", 1),
+                inventoryRep(1, 1))))
+            .build());
+        var entities = (List<Map<String, Object>>) data(result, "_entities");
+        assertThat(entities).hasSize(2);
+        assertThat(entities.get(0)).as("the key names no tenant, so the default source answers")
+            .containsEntry("inventoryId", 1);
+        assertThat(entities.get(1)).containsEntry("inventoryId", 1);
+        assertThat(DEFAULT_OPENED.get()).as("the tenant-less key reads the default source").isEqualTo(1);
+        assertThat(TENANT_1_OPENED.get()).as("the keyed representation reads its own tenant").isEqualTo(1);
+        assertThat(TENANT_2_OPENED.get()).isZero();
+    }
+
     // ===== An empty list names no tenant: an empty answer, or a readable refusal =====
 
     private static void assertNoTenantOpened() {

@@ -329,6 +329,13 @@ public sealed interface TenantBinding {
              * of the alternative's decoded column tuple, so each representation names its own.
              */
             record KeyColumn(int decodedPosition) implements TenantSource {}
+
+            /**
+             * The key does not carry the tenant column, so a representation names no tenant: it is
+             * read on the key whose tenant part is empty, and what that serves is the host's
+             * business, as for a node whose key leaves the tenant column out.
+             */
+            enum NoTenant implements TenantSource { INSTANCE }
         }
     }
 

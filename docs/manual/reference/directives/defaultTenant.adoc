@@ -1,5 +1,5 @@
 = @defaultTenant
-:description: No longer supported: a federation key that cannot name its tenant is a build error.
+:description: No longer supported: a federation key that cannot name its tenant is read with no tenant.
 :!toc:
 
 *`@defaultTenant`* is no longer supported. The directive is still declared, so a schema that applies it parses, but every application is a build error.
@@ -13,14 +13,12 @@ directive @defaultTenant on OBJECT
 
 == Why it went
 
-The marker resolved a federation entity whose `@key` lacks the tenant column on a tenant the request named, its entity default tenant. A request no longer names any tenant: which tenants a request may reach is the connection source's to say, and global tables are read on the connection the source picks for a key with no tenant (see xref:../../how-to/tenant-scoping.adoc[How-to: Tenant scoping]). With no tenant named, a representation without the tenant column cannot name the tenant to fetch from.
+The marker resolved a federation entity whose `@key` lacks the tenant column on a tenant the request named, its entity default tenant. A request no longer names any tenant: which tenants a request may reach is the connection source's to say, and global tables are read on the connection the source picks for a key with no tenant (see xref:../../how-to/tenant-scoping.adoc[How-to: Tenant scoping]). With no tenant named, a representation without the tenant column is read on the connection the source gives a key with no tenant.
 
 == What to do instead
 
-Remove the directive, then either:
+Remove the directive. A key without the tenant column is then read with no tenant, and your source decides what that connection serves. To have each representation name its own tenant instead, add a field mapped to the tenant column to the key:
 
-* add a field mapped to the tenant column to the key, so each representation names its own tenant:
-+
 [source,graphql]
 ----
 type FeideBruker @table(name: "PERSON") @key(fields: "brukernavn institusjon") {
@@ -28,7 +26,6 @@ type FeideBruker @table(name: "PERSON") @key(fields: "brukernavn institusjon") {
   institusjon: Int @field(name: "INSTITUSJONSNR")
 }
 ----
-* or mark that key `resolvable: false`, so `_entities` does not resolve it.
 
 See xref:../../how-to/federation-keys.adoc[How-to: Federation key fields] for keys in general.
 

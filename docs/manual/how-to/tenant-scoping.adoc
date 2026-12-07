@@ -97,7 +97,7 @@ input FilmActorFilter {
 
 `filmActors(filter: { filmId: 1, actors: [...] })` reads tenant 1 when every listed actor belongs to tenant 1. Listing an actor of tenant 2 does not match nothing: the field fails with a client error naming the two tenants, before any SQL runs and before any tenant connection is taken. An optional id, an id whose predicate your own `@condition` takes over, and the ids of a write all take part alike.
 
-A federation key that cannot carry the tenant column, such as a username unique only within one institution, names no tenant to route on, and such an entity type is a build error: a request names no tenant to fetch it from. Add the tenant column to the key, or mark that key `resolvable: false`. (The `@defaultTenant` directive that once resolved such keys on a tenant the request named is no longer supported; see xref:../reference/directives/defaultTenant.adoc[`@defaultTenant`].)
+A federation key or `@node` key that leaves the tenant column out, such as a username unique only within one institution, names no tenant to route on. Its representations are read on the connection your source gives a key with no tenant, the one global tables are read on, and what that connection serves is yours to decide. Add the tenant column to the key when each representation should name its own tenant. (The `@defaultTenant` directive that once resolved such keys on a tenant the request named is no longer supported; see xref:../reference/directives/defaultTenant.adoc[`@defaultTenant`].)
 
 == 3. Fan a field out across tenants
 

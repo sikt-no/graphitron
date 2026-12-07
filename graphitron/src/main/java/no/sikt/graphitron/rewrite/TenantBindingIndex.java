@@ -187,10 +187,9 @@ public record TenantBindingIndex(
 
     /** Why an applied {@code @defaultTenant} is rejected: the directive is no longer supported. */
     private static String defaultTenantUnsupported(String coordinate) {
-        return "'" + coordinate + "' declares @defaultTenant, which is no longer supported: a request"
-            + " names no default tenant, so a representation without the tenant column cannot name the"
-            + " tenant to fetch from. Remove the directive and add the tenant column to the key, or mark"
-            + " the alternative resolvable: false.";
+        return "'" + coordinate + "' declares @defaultTenant, which is no longer supported. Remove the"
+            + " directive: a representation whose key leaves the tenant column out is read with no"
+            + " tenant, and the host decides what that serves.";
     }
 
     /**
@@ -1790,29 +1789,20 @@ public record TenantBindingIndex(
 
             /**
              * The entity entry routes each representation by its alternative's tenant source, the
-             * tenant column of its key.
+             * tenant column of its key, or no tenant where the key leaves the column out.
              */
             record Routed(TenantBinding.EntityRepBound binding) implements DispatchFact {}
 
             /**
-             * A tenant-scoped entity, rejected because a resolvable alternative lacks the tenant
-             * column. Read as routed: every fix that keeps the entry resolvable routes it, and the
-             * one that does not removes the entry, leaving the type to its field edges. Only a
-             * failing build carries one.
-             */
-            enum RoutedOnceFixed implements DispatchFact { INSTANCE }
-
-            /**
-             * A tenant-scoped node {@code Query.node} serves by id, read on the tenant its key names.
-             * The store refuses a node key without the tenant column, so a build that generates
-             * routes every one.
+             * A tenant-scoped node {@code Query.node} serves by id, read on the tenant its key names,
+             * or with no tenant where the key leaves the tenant column out.
              */
             enum RoutedByNodeId implements DispatchFact { INSTANCE }
 
             /** A global entity or node type, served from the default source. */
             enum ServedUntenanted implements DispatchFact { INSTANCE }
 
-            /** Whether the entry hands its type a tenant, now or once its rejection is fixed. */
+            /** Whether the entry hands its type a tenant. */
             default boolean handsDownTenant() {
                 return !(this instanceof ServedUntenanted);
             }
@@ -1866,9 +1856,10 @@ public record TenantBindingIndex(
         }
 
         /**
-         * Decides every resolvable entity's {@link DispatchFact}: global, routed by the tenant
-         * source of every resolvable alternative, or rejected and routed once fixed. An alternative
-         * lacking the tenant column is rejected: a request names no tenant to fetch it from.
+         * Decides every resolvable entity's {@link DispatchFact}: global, or routed by the tenant
+         * source of every resolvable alternative. An alternative whose key leaves the tenant column
+         * out names no tenant, so its representations read on the key whose tenant part is empty;
+         * what that serves is the host's business, as for a node whose key leaves it out.
          */
         private void classifyEntityDispatch() {
             for (var entry : entitiesByType.entrySet()) {
@@ -1880,37 +1871,17 @@ public record TenantBindingIndex(
                     continue;
                 }
                 var alternatives = new ArrayList<TenantBinding.EntityRepBound.AlternativeSlot>();
-                boolean routable = true;
                 var keyAlternatives = res.alternatives();
                 for (int i = 0; i < keyAlternatives.size(); i++) {
                     var alt = keyAlternatives.get(i);
                     if (!alt.resolvable()) continue;
                     int position = tenantIndex(alt.columns());
-                    if (position >= 0) {
-                        alternatives.add(new TenantBinding.EntityRepBound.AlternativeSlot(i,
-                            new TenantBinding.EntityRepBound.TenantSource.KeyColumn(position)));
-                        continue;
-                    }
-                    routable = false;
-                    boolean nodeKey = alt instanceof KeyAlternative.NodeId;
-                    rejections.add(new ValidationError(
-                        typeName,
-                        Rejection.noTenantBinding(
-                            typeName, res.table().tableName(),
-                            "its federation key alternative #" + i + " does not carry"
-                                + " tenant column '" + scopes.columnName()
-                                + "', so a representation cannot name the tenant to"
-                                + " fetch from. " + (nodeKey
-                                    ? "Add tenant column '" + scopes.columnName()
-                                        + "' to @node(keyColumns:)."
-                                    : "Add a field mapped to tenant column '" + scopes.columnName()
-                                        + "' to the key's fields, or mark the alternative"
-                                        + " resolvable: false.")),
-                        graphql.language.SourceLocation.EMPTY));
+                    alternatives.add(new TenantBinding.EntityRepBound.AlternativeSlot(i, position >= 0
+                        ? new TenantBinding.EntityRepBound.TenantSource.KeyColumn(position)
+                        : TenantBinding.EntityRepBound.TenantSource.NoTenant.INSTANCE));
                 }
-                entityFacts.put(typeName, routable
-                    ? new DispatchFact.Routed(new TenantBinding.EntityRepBound(alternatives))
-                    : DispatchFact.RoutedOnceFixed.INSTANCE);
+                entityFacts.put(typeName,
+                    new DispatchFact.Routed(new TenantBinding.EntityRepBound(alternatives)));
             }
         }
 
@@ -2026,8 +1997,8 @@ public record TenantBindingIndex(
          * {@code Query.node}, and neither has a {@link DispatchFact} on that surface. A surface that
          * does enter hands the type no tenant only when it serves it from the default source,
          * {@link DispatchFact.ServedUntenanted}: every global entity or node. A tenant-scoped entity
-         * whose key lacks the tenant column is rejected on its own and read as routed, so it voids no
-         * context below it.
+         * or node whose key lacks the tenant column is read as routed, so it voids no context below
+         * it.
          */
         private boolean unboundDispatchEntry(String typeName) {
             return entityFacts.get(typeName) instanceof DispatchFact.ServedUntenanted
@@ -2036,8 +2007,7 @@ public record TenantBindingIndex(
 
         /**
          * A dispatch surface that hands its type a tenant: on {@code _entities},
-         * {@link DispatchFact.Routed}, or {@link DispatchFact.RoutedOnceFixed}, which only a failing
-         * build carries; on {@code Query.node}, {@link DispatchFact.RoutedByNodeId}.
+         * {@link DispatchFact.Routed}; on {@code Query.node}, {@link DispatchFact.RoutedByNodeId}.
          * {@link DispatchFact.Routed} is what {@link #routedEntities} projects into the map the entity
          * dispatcher routes and stamps each resolved row from
          * ({@link no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator}),

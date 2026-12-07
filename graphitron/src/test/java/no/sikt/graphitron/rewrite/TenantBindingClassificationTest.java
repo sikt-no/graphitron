@@ -2383,24 +2383,25 @@ class TenantBindingClassificationTest {
     // ===== Any rejected field or dispatch entry that needs a tenant rejects alone =====
 
     @Test
-    void anEntityKeyMissingTheTenantColumnRejectsAloneNamingItsFix() {
+    void anEntityKeyMissingTheTenantColumnIsNoRejectionAndReadsWithNoTenant() {
+        // The key leaves the tenant column out, which is the author's choice, as for a node key:
+        // a representation names no tenant, and its subtree still inherits.
         var schema = build(KEY_DIRECTIVE + """
-            type Film @table(name: "film") @key(fields: "title") {
+            type Film @table(name: "film") @key(fields: "title") @key(fields: "filmId") {
                 title: String
+                filmId: Int @field(name: "film_id")
                 inventories: [Inventory!]! @splitQuery
             }
             type Inventory @table(name: "inventory") { inventoryId: Int }
             type Query { x: String }
             """);
 
-        assertThat(schema.tenantBindings().rejections()).singleElement()
-            .satisfies(e -> assertThat(e.rejection())
-                .isInstanceOfSatisfying(Rejection.AuthorError.NoTenantBinding.class, r -> {
-                    assertThat(r.coordinate()).isEqualTo("Film");
-                    assertThat(r.detail()).contains("federation key alternative #0")
-                        .endsWith("Add a field mapped to tenant column 'film_id' to the key's"
-                            + " fields, or mark the alternative resolvable: false.");
-                }));
+        assertThat(schema.tenantBindings().rejections()).isEmpty();
+        assertThat(schema.tenantBindings().byEntityType().get("Film").alternatives()).containsExactly(
+            new TenantBinding.EntityRepBound.AlternativeSlot(0,
+                TenantBinding.EntityRepBound.TenantSource.NoTenant.INSTANCE),
+            new TenantBinding.EntityRepBound.AlternativeSlot(1,
+                new TenantBinding.EntityRepBound.TenantSource.KeyColumn(0)));
         assertInherited(schema, "Film", "inventories");
     }
 
@@ -2473,12 +2474,12 @@ class TenantBindingClassificationTest {
                 && e.coordinate().equals(typeName)
                 && conflict.message().contains("'" + typeName + "' declares @defaultTenant, which is no"
                     + " longer supported")
-                && conflict.message().contains("Remove the directive and add the tenant column to the key,"
-                    + " or mark the alternative resolvable: false."));
+                && conflict.message().contains("Remove the directive: a representation whose key leaves"
+                    + " the tenant column out is read with no tenant"));
     }
 
     @Test
-    void aMarkedEntityWhoseKeyLacksTheTenantColumnRejectsBesideTheMissingBinding() {
+    void aMarkedEntityWhoseKeyLacksTheTenantColumnRejectsOnlyTheMarker() {
         var schema = build(KEY_DIRECTIVE + """
             type Film @table(name: "film") @key(fields: "title") @defaultTenant {
                 title: String
@@ -2487,12 +2488,7 @@ class TenantBindingClassificationTest {
             """);
 
         assertDefaultTenantRejection(schema, "Film");
-        assertThat(schema.tenantBindings().rejections())
-            .filteredOn(e -> e.rejection() instanceof Rejection.AuthorError.NoTenantBinding)
-            .singleElement()
-            .satisfies(e -> assertThat(((Rejection.AuthorError.NoTenantBinding) e.rejection()).detail())
-                .contains("federation key alternative #0").doesNotContain("@defaultTenant"));
-        assertThat(schema.tenantBindings().rejections()).hasSize(2);
+        assertThat(schema.tenantBindings().rejections()).hasSize(1);
     }
 
     @Test

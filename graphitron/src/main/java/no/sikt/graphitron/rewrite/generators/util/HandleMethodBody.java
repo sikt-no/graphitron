@@ -40,12 +40,13 @@ import java.util.Map;
  *       alternative's classified source, the decoded key at the tenant column's position
  *       (canonicalised through {@code OwnedConnections.tenantKeyOrNull}, a value that names no
  *       tenant leaving the rep ungrouped), so one batch spanning tenants splits into
- *       tenant-homogeneous groups instead of erroring or leaking.</li>
+ *       tenant-homogeneous groups instead of erroring or leaking. An alternative whose key leaves
+ *       the tenant column out groups its reps under {@code null}.</li>
  *   <li>For each group, dispatch to {@code select<TypeName>Alt<N>(bindings, groupEnv, dsl, result)}
  *       with the group's own {@code DSLContext}: per-tenant acquisition through
  *       {@code OwnedConnections.dslForIfPermitted} for a bound entity (a tenant the source
  *       refuses leaves its group's slots {@code null}), and the key whose tenant part is empty for
- *       a global entity.</li>
+ *       a global entity or the {@code null} group.</li>
  *   <li>Wrap each filled slot as a {@code DataFetcherResult<Record>}: a per-tenant group's rows
  *       carry the tenant the group was routed on as {@code localContext}, so the subtree below
  *       each row inherits it; a global entity's rows carry none.</li>
@@ -236,6 +237,9 @@ final class HandleMethodBody {
                     b.addStatement("if (tenantOfRep == null) continue");
                     yield CodeBlock.of("tenantOfRep");
                 }
+                // A key without the tenant column names no tenant: its reps group under null, read
+                // on the key whose tenant part is empty.
+                case TenantBinding.EntityRepBound.TenantSource.NoTenant ignored -> CodeBlock.of("null");
             };
             b.addStatement("groups.computeIfAbsent($L, k -> new $T<>())"
                 + ".computeIfAbsent($L, k -> new $T<>())"
@@ -274,6 +278,8 @@ final class HandleMethodBody {
         return switch (source) {
             case EntityTenantRouting.Source.KeyColumn key -> new TenantBinding.EntityRepBound.TenantSource.KeyColumn(
                 EntityTenantRouting.positionOf(entity.typeName(), key, EntityKeys.columns(alt)));
+            case EntityTenantRouting.Source.NoTenant ignored ->
+                TenantBinding.EntityRepBound.TenantSource.NoTenant.INSTANCE;
         };
     }
 
@@ -298,22 +304,36 @@ final class HandleMethodBody {
             // One tenant-homogeneous SELECT per group. The group key was canonicalised while
             // grouping, so a rep naming no tenant never reached a group.
             b.addStatement("$T tenantKey = ($T) tenantEntry.getKey()", routing.tenantKey(), routing.tenantKey());
+            boolean untenantedGroup = routing.bound().values().stream()
+                .anyMatch(source -> source instanceof EntityTenantRouting.Source.NoTenant);
             // A tenant the source refuses, now or earlier in the request: skip the group, so its
             // positions stay null, exactly how node/nodes/_entities answer an id that does not
             // exist. The other groups resolve normally. The carrier remembers the refusal, so a
             // refused tenant is never asked again; a refused id reads like a nonexistent one, so the
             // lookups cannot be used to probe tenants.
-            b.addStatement("$T dsl = $T.dslForIfPermitted(groupEnv, tenantKey)",
-                DSL_CONTEXT, routing.ownedConnections());
+            // The group of reps whose key names no tenant, keyed null, reads on the key whose
+            // tenant part is empty and hands nothing down.
+            if (untenantedGroup) {
+                b.addStatement("$T dsl = tenantKey == null ? $T.dslDefault(groupEnv)"
+                    + " : $T.dslForIfPermitted(groupEnv, tenantKey)",
+                    DSL_CONTEXT, routing.ownedConnections(), routing.ownedConnections());
+            } else {
+                b.addStatement("$T dsl = $T.dslForIfPermitted(groupEnv, tenantKey)",
+                    DSL_CONTEXT, routing.ownedConnections());
+            }
             b.beginControlFlow("if (dsl == null)");
             b.addStatement("continue");
             b.endControlFlow();
             emitAltSwitch(b, entity);
             // Each filled slot carries the tenant its group was routed on, so the row's subtree
             // (an Inherited child, a @splitQuery below it) reads that tenant back.
-            emitSlotWrap(b, CodeBlock.of("$T.$L($L, $L)", routing.ownedConnections(),
+            var handedDown = CodeBlock.of("$T.$L($L, $L)", routing.ownedConnections(),
                 ConnectionRuntimeClassGenerator.HAND_DOWN_METHOD,
-                CodeBlock.of("($T) result[slot]", RECORD), "tenantKey"));
+                CodeBlock.of("($T) result[slot]", RECORD), "tenantKey");
+            emitSlotWrap(b, untenantedGroup
+                ? CodeBlock.of("tenantKey == null ? $T.<$T>newResult().data(($T) result[slot]).build() : $L",
+                    DATA_FETCHER_RESULT, RECORD, RECORD, handedDown)
+                : handedDown);
             b.endControlFlow();
             b.endControlFlow();
             return;

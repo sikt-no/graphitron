@@ -85,6 +85,7 @@ final class SelectMethodBody {
         List<ColumnRef> columns = switch (source) {
             case null -> EntityKeys.columns(alt);
             case TenantBinding.EntityRepBound.TenantSource.KeyColumn ignored -> EntityKeys.columns(alt);
+            case TenantBinding.EntityRepBound.TenantSource.NoTenant ignored -> EntityKeys.columns(alt);
         };
         Function<ColumnRef, ColumnRef> column = Function.identity();
 

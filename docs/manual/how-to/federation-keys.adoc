@@ -157,7 +157,7 @@ For a request carrying an unknown type between two it resolves:
 
 == Keys without the tenant column
 
-In a database-per-tenant build (`<tenantColumn>`), `_entities` reads each representation's tenant out of its key, so a resolvable `@key` on a tenant-scoped type must include the tenant column. A request names no tenant of its own, so a key that cannot carry the column is a build error: add a field mapped to the tenant column to the key, or mark that key `resolvable: false`. The xref:../reference/directives/defaultTenant.adoc[`@defaultTenant`] marker that once resolved such keys is no longer supported.
+In a database-per-tenant build (`<tenantColumn>`), `_entities` reads each representation's tenant out of its key when the key includes the tenant column. A request names no tenant of its own, so a resolvable `@key` that leaves the column out names none: its representations are read on the connection your source gives a key with no tenant, and what that serves is yours to decide. Add a field mapped to the tenant column to the key when each representation should name its own tenant. The xref:../reference/directives/defaultTenant.adoc[`@defaultTenant`] marker that once resolved such keys on a tenant the request named is no longer supported.
 
 == Rows another subgraph vouches for
 
