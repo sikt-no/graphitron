@@ -20,7 +20,8 @@
 extend schema @withConfiguration(
   outputPackage: "no.sikt.graphitron.generated.facts.error_field_unreadable",
   outputJooqPackage: "no.sikt.graphitron.rewrite.test.jooq",
-  outputDirectory: "/build/generated")
+  outputDirectory: "/build/generated",
+  outputResourcesDirectory: "/build/resources")
 
 interface Node { id: ID! }
 

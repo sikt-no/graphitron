@@ -8,7 +8,8 @@
 extend schema @withConfiguration(tenantColumn: "film_id",
   outputPackage: "no.sikt.graphitron.generated.facts.node_served_by_id_tenant",
   outputJooqPackage: "no.sikt.graphitron.rewrite.test.jooq",
-  outputDirectory: "/build/generated")
+  outputDirectory: "/build/generated",
+  outputResourcesDirectory: "/build/resources")
 
 interface Node { id: ID! }
 

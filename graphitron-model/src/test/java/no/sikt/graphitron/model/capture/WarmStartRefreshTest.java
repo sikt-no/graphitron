@@ -445,7 +445,7 @@ class WarmStartRefreshTest {
     private static SubjectConfig withOutput(SubjectConfig config, String outputPackage) {
         return new SubjectConfig(config.recipe(), config.jooqPackage(), config.supergraph(),
             java.util.Optional.of(new no.sikt.graphitron.model.run.OutputCoordinates(outputPackage,
-                JOOQ_PACKAGE, Path.of("target", "generated"))),
+                JOOQ_PACKAGE, Path.of("target", "generated"), Path.of("target", "generated-resources"))),
             config.tenantColumn(), config.lint(), config.sessionState(), config.maxAllowedPageSize(),
             config.outbox());
     }

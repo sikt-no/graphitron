@@ -244,7 +244,7 @@ public record RunContext(
             return java.util.Optional.empty();
         }
         return java.util.Optional.of(
-            new OutputCoordinates(outputPackage, jooqPackage, outputDirectory));
+            new OutputCoordinates(outputPackage, jooqPackage, outputDirectory, outputResourcesDirectory));
     }
 
     /**

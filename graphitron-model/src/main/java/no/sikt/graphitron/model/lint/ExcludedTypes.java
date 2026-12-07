@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * The {@code excludedTypes} globs of a {@link LintConfig}, compiled once and asked by name.
+ * The {@code excludedTypes} globs of a graph's {@code <lint>} block, compiled once and asked by name.
  *
  * <p>One home for the matching rule rather than one per producer. The glob syntax is the
  * consumer-facing surface the {@code <lint>} block documents ({@code *} any run of characters,
@@ -37,11 +37,6 @@ public final class ExcludedTypes {
     public static ExcludedTypes of(List<String> globs) {
         return globs.isEmpty() ? NONE : new ExcludedTypes(globs.stream()
             .map(ExcludedTypes::globToPattern).toList());
-    }
-
-    /** The globs a config carries. */
-    public static ExcludedTypes of(LintConfig config) {
-        return of(config.excludedTypePatterns());
     }
 
     /** Whether {@code typeName} matches one of the configured globs. */

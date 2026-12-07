@@ -48,6 +48,7 @@ directive @withConfiguration(
   outputPackage: String,
   outputJooqPackage: String,
   outputDirectory: String,
+  outputResourcesDirectory: String,
   lintDisabledRules: [String!],
   lintExcludedTypes: [String!],
   sessionState: Boolean,

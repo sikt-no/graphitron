@@ -1299,6 +1299,17 @@ a stated fact rather than a value `generate` derives or is handed.
 * **The generator reads its configuration from the store** `open`. Each setting it still takes off
   `RunContext` or `BuildContext` (the tenant column, the lint configuration, the session hooks, the
   output coordinates) is read from the `store_graph_` relations, and `RunContext` stops carrying it.
+  The generator's own reads are the store's: where it writes (`store_graph_output`, which now
+  carries the resource root too), the page size its connection helper caps at, the disabled rule ids
+  it checks and filters by, the excluded types the reference fan-out skips, and whether a session is
+  supplied; each reader asks its own row, and on `RunContext` the lint and session settings are read
+  by capture alone. What is left: the walk's own copies (the tenant column, the page size and the
+  output package in `BuildContext`, `ConnectionPromoter`, `TypeBuilder` and `FieldBuilder`), which go
+  with the walk (R1228); the generator's tenant key type and representative column, which come off
+  the walk's tenant scopes, with `requireTenancyAgrees` holding the two tenancies to each other until
+  the walk's goes, a store-read representative needing a stated order that picks the table the walk
+  picks; and the unknown-id check and the session advisory becoming stored defects, which wait on the
+  locus the tenant column's defects wait on.
   * **The tenant column and the session hook signature are captured** `open`.
     `<tenantColumn>` is one pattern, matched against database names as jOOQ matches them: a Java
     regular expression, case-insensitive, whole-name against `column`, `table.column` or

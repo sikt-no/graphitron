@@ -162,14 +162,16 @@ CREATE TABLE store_graph_output (
   output_package   VARCHAR NOT NULL,
   jooq_package     VARCHAR NOT NULL,
   output_directory VARCHAR NOT NULL,
+  resources_directory VARCHAR NOT NULL,
   PRIMARY KEY (graph_name),
   FOREIGN KEY (graph_name) REFERENCES store_graph (graph_name)
 );
-COMMENT ON TABLE store_graph_output IS 'Where a generating run wrote: the three output coordinates travelling together, because they are present together on any generating run and jointly answer one question. A validate-only run has no row rather than a row carrying the inert package sentinel the validate goal substitutes to satisfy the context''s non-null contract: that sentinel is the run''s own admission that it had no output coordinates, and transcribing it would mint the derived fact that can disagree.';
+COMMENT ON TABLE store_graph_output IS 'Where a generating run wrote: the output coordinates travelling together, because they are present together on any generating run and jointly answer one question. A validate-only run has no row rather than a row carrying the inert package sentinel the validate goal substitutes to satisfy the context''s non-null contract: that sentinel is the run''s own admission that it had no output coordinates, and transcribing it would mint the derived fact that can disagree.';
 COMMENT ON COLUMN store_graph_output.graph_name IS 'the owning graph''s partition, anchored by store_graph';
 COMMENT ON COLUMN store_graph_output.output_package IS 'the root Java package generation wrote under, from <outputPackage>';
 COMMENT ON COLUMN store_graph_output.jooq_package IS 'the root Java package of the consumer''s jOOQ-generated catalog, from <jooqPackage>; what every @table and @field was resolved against';
 COMMENT ON COLUMN store_graph_output.output_directory IS 'the directory generation wrote sources into, absolute and normalized, from <outputDirectory> resolved against the base directory';
+COMMENT ON COLUMN store_graph_output.resources_directory IS 'the directory generation wrote resources into, the emitted schema file among them, resolved as output_directory is';
 
 CREATE TABLE store_graph_tenant_column (
   graph_name  VARCHAR NOT NULL,

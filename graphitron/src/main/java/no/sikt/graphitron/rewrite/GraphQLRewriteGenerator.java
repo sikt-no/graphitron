@@ -241,6 +241,7 @@ public class GraphQLRewriteGenerator {
      * {@link #runPipeline} converts it to the immutable {@link GenerationResult} it returns.
      */
     private static final class EmissionLog {
+        private final Path directory;
         private final Set<Path> emitted = new LinkedHashSet<>();
         private final Set<Path> changed = new LinkedHashSet<>();
         private final Map<String, TypeSpec> emittedUnits = new LinkedHashMap<>();
@@ -263,6 +264,11 @@ public class GraphQLRewriteGenerator {
                 changed.add(result.path());
                 changedUnits.add(fqcn);
             }
+        }
+
+        /** A log of the units written under {@code directory}, the run's source root. */
+        EmissionLog(Path directory) {
+            this.directory = directory;
         }
 
         /** Records an emitted path (e.g. the SDL resource) as present without touching the delta. */
@@ -485,7 +491,7 @@ public class GraphQLRewriteGenerator {
      * codes: an unknown id or an error's code fails the run before anything is judged.
      */
     private void checkLintConfig() {
-        ctx.lintConfig().check(EntryDefectVerdict.codes(store.dsl(), "warning"),
+        LintConfig.checkDisabled(GraphConfiguration.disabledRuleIds(store), EntryDefectVerdict.codes(store.dsl(), "warning"),
             EntryDefectVerdict.codes(store.dsl(), "error"));
     }
 
@@ -555,7 +561,10 @@ public class GraphQLRewriteGenerator {
         boolean federationLink = bundle.federationLink();
         var assembled = emittedSchema();
 
-        String outputPackage = ctx.outputPackage();
+        // Where the run writes, which a generating run's configuration states and a validating one's
+        // does not, so only a pass that emits asks.
+        var written = projection.emit() ? GraphConfiguration.written(store) : null;
+        String outputPackage = written == null ? null : written.outputPackage();
 
         // The store's detections feed the verdict, and the plan is produced only for a schema the
         // verdict accepts, before the per-type generators that read its launcher rows.
@@ -604,7 +613,7 @@ public class GraphQLRewriteGenerator {
         var fetcherBodies  = FetcherRegistrationsEmitter.emit(schema, outputPackage, plan.typeUnits().schemaShapes(),
             FetcherOwnership.of(services));
 
-        EmissionLog emittedThisRun = new EmissionLog();
+        EmissionLog emittedThisRun = new EmissionLog(written.sources());
         // The representative tenant column, rendered beside the key type: its DataType and
         // converter decide which tenant spellings are one key at runtime.
         var tenantColumn = schema.tenantScopes() instanceof no.sikt.graphitron.rewrite.model.TenantScopes.Configured representative
@@ -647,7 +656,7 @@ public class GraphQLRewriteGenerator {
         boolean entityDispatch = plan.globals().stream().anyMatch(GlobalCommand.EntityDispatch.class::isInstance);
         for (GlobalCommand command : plan.globals()) {
             writeCommand(command,
-                renderGlobal(command, schema, assembled, plan.typeUnits().schemaShapes(), tenantKeyType, tenantColumn,
+                renderGlobal(command, outputPackage, schema, assembled, plan.typeUnits().schemaShapes(), tenantKeyType, tenantColumn,
                     connectionKeyShape, federationLink, plan.errorChannels(), storeFacts.legacyKeyShapes(),
                     plan.sessionIdentity(), connections, vouchers, generatedScalars, generatedScalarNames,
                     voucherRoles,
@@ -732,8 +741,8 @@ public class GraphQLRewriteGenerator {
                 })
                 .toList(),
             emittedThisRun);
-        emittedThisRun.add(SchemaSdlEmitter.emit(assembled, ctx.outputResourcesDirectory(), outputPackage));
-        sweepOrphans(emittedThisRun.emitted);
+        emittedThisRun.add(SchemaSdlEmitter.emit(assembled, written.resources(), outputPackage));
+        sweepOrphans(written, emittedThisRun.emitted);
         var result = new GenerationResult(
             Collections.unmodifiableSet(emittedThisRun.emitted),
             Collections.unmodifiableSet(emittedThisRun.changed),
@@ -759,7 +768,8 @@ public class GraphQLRewriteGenerator {
      * so a new kind is a compile error here rather than a silently unrendered row. The generators
      * it dispatches to still take the model; they migrate family by family.
      */
-    private List<TypeSpec> renderGlobal(GlobalCommand command, GraphitronSchema schema, GraphQLSchema assembled,
+    private List<TypeSpec> renderGlobal(GlobalCommand command, String outputPackage, GraphitronSchema schema,
+                                        GraphQLSchema assembled,
                                         List<no.sikt.graphitron.command.TypeUnitCommand.SchemaShapeUnit> schemaShapeRows,
                                         TypeName tenantKeyType, CodeBlock tenantColumn,
                                         no.sikt.graphitron.emit.ConnectionKeyShape connectionKeyShape,
@@ -773,7 +783,6 @@ public class GraphQLRewriteGenerator {
                                         java.util.Set<String> generatedScalarNames,
                                         no.sikt.graphitron.emit.VoucherRuntime.Roles voucherRoles,
                                         boolean failureMessages, boolean entityDispatch) {
-        String outputPackage = ctx.outputPackage();
         boolean vouches = voucherRoles.any();
         return switch (command.kind()) {
             case GRAPHITRON_VALUES -> GraphitronValuesClassGenerator.generate();
@@ -788,7 +797,7 @@ public class GraphQLRewriteGenerator {
                     entityTenantRouting(schema, tenantKeyType, entities), connectionKeyShape, outputPackage);
             }
             case CONNECTION_HELPER -> ConnectionHelperClassGenerator.generate(outputPackage, tenantKeyType != null,
-                ctx.maxAllowedPageSize());
+                GraphConfiguration.maxPageSize(store));
             case PAGE_INFO -> no.sikt.graphitron.rewrite.generators.util.PageInfoClassGenerator.generate();
             case FACETS -> no.sikt.graphitron.rewrite.generators.util.FacetsClassGenerator.generate(
                 (GlobalCommand.Facets) command, outputPackage);
@@ -859,7 +868,7 @@ public class GraphQLRewriteGenerator {
             }
             try {
                 String source = JavaFile.builder(ref.packageName(), spec).indent("    ").build().toString();
-                emittedThisRun.record(ref.fqcn(), spec, IdempotentWriter.write(ctx.outputDirectory(), ref, source));
+                emittedThisRun.record(ref.fqcn(), spec, IdempotentWriter.write(emittedThisRun.directory, ref, source));
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
@@ -872,9 +881,9 @@ public class GraphQLRewriteGenerator {
         }
     }
 
-    private void sweepOrphans(Set<Path> emittedThisRun) {
-        String outputPackage = ctx.outputPackage();
-        Path outputDir = ctx.outputDirectory();
+    private void sweepOrphans(GraphConfiguration.Written written, Set<Path> emittedThisRun) {
+        String outputPackage = written.outputPackage();
+        Path outputDir = written.sources();
         for (String sub : OWNED_SUBPACKAGES) {
             String pkgName = sub.isEmpty() ? outputPackage : outputPackage + "." + sub;
             Path pkgDir = outputDir;
@@ -929,7 +938,6 @@ public class GraphQLRewriteGenerator {
      */
     private List<BuildWarning> storeWarnings(no.sikt.graphitron.model.read.StoreHandle store,
                                              List<EmittedRegistry.TagNarrowing> narrowings) {
-        LintConfig lintConfig = ctx.lintConfig();
         var all = new java.util.ArrayList<BuildWarning>();
         // The engine rules, read off this run's rows. Both things the walk was handed here are gone
         // rather than moved: excludedTypes is a relation the configuration gatherer writes and the
@@ -938,9 +946,9 @@ public class GraphQLRewriteGenerator {
         // injector's definitions never being in the corpus this reads.
         all.addAll(LintFindings.of(store));
         // Codegen-config advisories about the owned-connection runtime's identity posture, derived
-        // from the <sessionState> config. Folded in here so they ride the same suppression, LSP
-        // replay, and MCP projection as every other warning.
-        all.addAll(no.sikt.graphitron.rewrite.session.SessionStateWarnings.forConfig(ctx.sessionStateConfig()));
+        // from whether the graph's configuration supplies a session. Folded in here so they ride the
+        // same suppression, LSP replay, and MCP projection as every other warning.
+        all.addAll(no.sikt.graphitron.rewrite.session.SessionStateWarnings.forSupplied(GraphConfiguration.sessionSupplied(store)));
         // The dependency-currency nudge, derived from the resolved graphql-java / jOOQ versions the
         // mojo decoded off both dependency graphs. Same channel and same reason: a whole-build fact
         // with no SDL coordinate, suppressible by rule id like every other finding.
@@ -956,13 +964,12 @@ public class GraphQLRewriteGenerator {
         // field. It applies excludedTypes itself, through the engine's own matcher: the finding
         // lands at an SDL coordinate the consumer may have asked not to be linted, so the
         // asymmetry the comment below accepts for the classifier advisories would read as a bug.
-        all.addAll(no.sikt.graphitron.model.lint.ReferencePathFanout.findings(
-            store, no.sikt.graphitron.model.lint.ExcludedTypes.of(lintConfig)));
+        all.addAll(no.sikt.graphitron.model.lint.ReferencePathFanout.findings(store));
         return all;
     }
 
     private List<BuildWarning> suppressed(List<BuildWarning> warnings) {
-        LintConfig lintConfig = ctx.lintConfig();
+        var disabled = GraphConfiguration.disabledRuleIds(store);
         var all = new java.util.ArrayList<BuildWarning>(warnings);
         // Disabled-rule filter over the *combined* list: keying on the typed rule id after the
         // classifier advisories (schema.warnings()) and engine findings are concatenated means it
@@ -971,9 +978,8 @@ public class GraphQLRewriteGenerator {
         // apply it to: the engine before its walk and the fan-out producer at its coordinate. A
         // classifier advisory arrives with no structured owning type to match against, so one on
         // an excluded type still fires and is suppressible by rule id alone.
-        if (!lintConfig.disabledRuleIds().isEmpty()) {
-            all.removeIf(w -> w instanceof BuildWarning.LintFinding lf
-                && lintConfig.disabledRuleIds().contains(lf.rule().id()));
+        if (!disabled.isEmpty()) {
+            all.removeIf(w -> w instanceof BuildWarning.LintFinding lf && disabled.contains(lf.rule().id()));
         }
         return all;
     }

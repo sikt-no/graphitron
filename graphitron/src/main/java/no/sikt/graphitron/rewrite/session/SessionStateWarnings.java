@@ -4,14 +4,13 @@ import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.lint.LintRule;
 
 import java.util.List;
-import no.sikt.graphitron.model.config.SessionStateConfig;
 
 /**
  * The generation-time advisory about the owned-connection runtime's identity posture, derived
- * purely from the authored {@link SessionStateConfig}. Kept a pure decision (no schema, no
- * {@code RunContext}) so it is unit-testable directly; {@code GraphQLRewriteGenerator}
- * calls it with the config and folds the result into the build-warning channel, where lint
- * suppression (by rule id) applies uniformly.
+ * purely from whether the graph's configuration supplies a session. Kept a pure decision (no
+ * schema, no store) so it is unit-testable directly; {@code GraphQLRewriteGenerator} reads the
+ * graph's {@code store_graph_session_supplied} row and folds the result into the build-warning
+ * channel, where lint suppression (by rule id) applies uniformly.
  *
  * <p>One rule, {@code no-session-state}, because registering a hook is the only thing
  * graphitron can actually observe about identity: against a reflected method reference the
@@ -29,16 +28,15 @@ public final class SessionStateWarnings {
     private SessionStateWarnings() {}
 
     /**
-     * The advisories for this configuration: {@link SessionStateConfig.None} yields
-     * {@code no-session-state} (graphitron owns the connection boundary but was told no way to
-     * mount identity, so the generated API is unsecured at the database); a configured
-     * {@link SessionStateConfig.Callbacks} yields none.
+     * The advisories for a graph whose configuration does or does not supply a session, as the
+     * store states it: none where it does, {@code no-session-state} where it does not (graphitron
+     * owns the connection boundary but was told no way to mount identity, so the generated API is
+     * unsecured at the database).
      *
-     * @param config the authored session-state configuration
+     * @param supplied whether the graph's build declares a {@code <sessionState>} block
      */
-    public static List<BuildWarning> forConfig(SessionStateConfig config) {
-        return switch (config) {
-            case SessionStateConfig.None ignored -> List.of(BuildWarning.LintFinding.of(
+    public static List<BuildWarning> forSupplied(boolean supplied) {
+        return supplied ? List.of() : List.of(BuildWarning.LintFinding.of(
                 "No <sessionState> is configured: this build declares no per-request database identity, "
                     + "so the database cannot enforce per-caller row access for the generated API unless "
                     + "your connection source sets one. Add <sessionState/> and have the ConnectionSource "
@@ -49,7 +47,5 @@ public final class SessionStateWarnings {
                     + "Or silence this rule (no-session-state) if the API is intentionally "
                     + "unsecured or uses only the caller-owns-everything escape hatch.",
                 null, LintRule.NO_SESSION_STATE));
-            case SessionStateConfig.Callbacks ignored -> List.of();
-        };
     }
 }

@@ -371,7 +371,7 @@ class StoreEntriesTest {
 
     private static OutputCoordinates output() {
         return new OutputCoordinates("com.example.generated", "com.example.jooq",
-            Path.of("/build/generated"));
+            Path.of("/build/generated"), Path.of("/build/resources"));
     }
 
     /** The recipe's and the classpath's relations, which are this class's subject. */

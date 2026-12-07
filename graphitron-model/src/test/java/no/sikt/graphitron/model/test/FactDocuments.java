@@ -470,14 +470,19 @@ public final class FactDocuments {
             var outputPackage = string(directive, "outputPackage");
             var outputJooqPackage = string(directive, "outputJooqPackage");
             var outputDirectory = string(directive, "outputDirectory");
+            var outputResourcesDirectory = string(directive, "outputResourcesDirectory");
             Optional<OutputCoordinates> output = Optional.empty();
-            if (outputPackage.isPresent() || outputJooqPackage.isPresent() || outputDirectory.isPresent()) {
-                if (outputPackage.isEmpty() || outputJooqPackage.isEmpty() || outputDirectory.isEmpty()) {
+            if (outputPackage.isPresent() || outputJooqPackage.isPresent() || outputDirectory.isPresent()
+                    || outputResourcesDirectory.isPresent()) {
+                if (outputPackage.isEmpty() || outputJooqPackage.isEmpty() || outputDirectory.isEmpty()
+                        || outputResourcesDirectory.isEmpty()) {
                     throw new AssertionError("@" + DIRECTIVE + " states the output coordinates "
-                        + "together, outputPackage, outputJooqPackage and outputDirectory, or none");
+                        + "together, outputPackage, outputJooqPackage, outputDirectory and "
+                        + "outputResourcesDirectory, or none");
                 }
                 output = Optional.of(new OutputCoordinates(outputPackage.get(),
-                    outputJooqPackage.get(), Path.of(outputDirectory.get())));
+                    outputJooqPackage.get(), Path.of(outputDirectory.get()),
+                    Path.of(outputResourcesDirectory.get())));
             }
             var disabled = strings(directive, "lintDisabledRules");
             var excluded = strings(directive, "lintExcludedTypes");

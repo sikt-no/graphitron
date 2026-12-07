@@ -198,7 +198,7 @@ public final class StoreEntries {
         STORE_GRAPH_SUPERGRAPH.GRAPH_NAME, STORE_GRAPH_SUPERGRAPH.SUPERGRAPH_NAME);
     private static final Level OUTPUT = new Level(STORE_GRAPH_OUTPUT,
         STORE_GRAPH_OUTPUT.GRAPH_NAME, STORE_GRAPH_OUTPUT.OUTPUT_PACKAGE, STORE_GRAPH_OUTPUT.JOOQ_PACKAGE,
-        STORE_GRAPH_OUTPUT.OUTPUT_DIRECTORY);
+        STORE_GRAPH_OUTPUT.OUTPUT_DIRECTORY, STORE_GRAPH_OUTPUT.RESOURCES_DIRECTORY);
     private static final Level TENANT_COLUMN = new Level(STORE_GRAPH_TENANT_COLUMN,
         STORE_GRAPH_TENANT_COLUMN.GRAPH_NAME, STORE_GRAPH_TENANT_COLUMN.COLUMN_NAME);
     private static final Level MAX_ALLOWED_PAGE_SIZE = new Level(STORE_GRAPH_MAX_ALLOWED_PAGE_SIZE,
@@ -315,13 +315,14 @@ public final class StoreEntries {
     }
 
     /**
-     * The three output coordinates, which travel together: they are present together on a
+     * The output coordinates, which travel together: they are present together on a
      * generating run and absent together on a validating one. A validate-only run carries a
      * package sentinel to satisfy its context's non-null contract, and {@link SubjectConfig} has
      * already turned that into the absence it is, so there is nothing to strip here.
      */
     private static void output(Staged rows, OutputCoordinates output) {
-        rows.add(OUTPUT, output.outputPackage(), output.jooqPackage(), output.outputDirectory().toString());
+        rows.add(OUTPUT, output.outputPackage(), output.jooqPackage(), output.outputDirectory().toString(),
+            output.resourcesDirectory().toString());
     }
 
     /**

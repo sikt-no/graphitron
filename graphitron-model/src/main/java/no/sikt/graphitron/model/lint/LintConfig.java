@@ -42,13 +42,14 @@ public record LintConfig(Set<String> disabledRuleIds, List<String> excludedTypeP
     }
 
     /**
-     * Checks every disabled rule id against what may be disabled: a lint rule's id or a
+     * Checks every disabled rule id, as a graph's configuration states it, against what may be disabled: a lint rule's id or a
      * warning-severity defect's code, the codes being the store's ({@code graphitron_defect_type}),
      * so this runs once the store is open. An id naming neither is a typo the build must not silently
      * ignore, and the failure lists every id it accepts, so a retired id meets its successor there;
      * an error's code is refused on its own, an error never being silenced (Alf, 2026-11-19).
      */
-    public void check(Set<String> warningCodes, Set<String> errorCodes) {
+    public static void checkDisabled(Set<String> disabledRuleIds, Set<String> warningCodes,
+                                     Set<String> errorCodes) {
         var errors = disabledRuleIds.stream().filter(errorCodes::contains).sorted().toList();
         if (!errors.isEmpty()) {
             throw new IllegalArgumentException("<disabledRules> names error code(s) "

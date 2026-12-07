@@ -11,6 +11,7 @@ extend schema @withConfiguration(
   outputPackage: "com.example.generated",
   outputJooqPackage: "com.example.jooq",
   outputDirectory: "/build/generated",
+  outputResourcesDirectory: "/build/resources",
   lintExcludedTypes: ["Legacy*", "*Internal"],
   sessionState: true,
   sessionHandle: "com.example.Identity",
@@ -24,8 +25,8 @@ extend schema @expectEquals(relation: "store_graph_supergraph", rows: """
   """)
 
 extend schema @expectEquals(relation: "store_graph_output", rows: """
-  output_package,        jooq_package,     output_directory
-  com.example.generated, com.example.jooq, /build/generated
+  output_package,        jooq_package,     output_directory, resources_directory
+  com.example.generated, com.example.jooq, /build/generated, /build/resources
   """)
 
 extend schema @expectEquals(relation: "store_graph_tenant_column", rows: """

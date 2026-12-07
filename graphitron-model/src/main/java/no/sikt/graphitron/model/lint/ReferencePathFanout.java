@@ -28,6 +28,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_JOIN_PATH_STEP_ROUTINE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT;
 import static no.sikt.graphitron.model.Tables.SQL_CONSTRAINT_COLUMN;
+import static no.sikt.graphitron.model.Tables.STORE_GRAPH_LINT_EXCLUDED_TYPE;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.inline;
@@ -98,14 +99,16 @@ public final class ReferencePathFanout {
      * picks an arbitrary row rather than repeating one, which is a different defect with a
      * different remedy and not this rule's to word.
      *
-     * <p>{@code excluded} is the consumer's {@code excludedTypes} globs, applied here for the same
-     * reason the engine applies them before its walk: this finding lands at a coordinate on a type
-     * the consumer asked not to be linted, and firing there would read as a bug. The matching is
-     * {@link ExcludedTypes}', shared with the engine rather than restated.
+     * <p>The graph's {@code excludedTypes} globs are read off its configuration and applied here, for
+     * the same reason the engine applies them before its walk: this finding lands at a coordinate on
+     * a type the consumer asked not to be linted, and firing there would read as a bug. The matching
+     * is {@link ExcludedTypes}'.
      */
-    public static List<BuildWarning.LintFinding> findings(StoreHandle store, ExcludedTypes excluded) {
+    public static List<BuildWarning.LintFinding> findings(StoreHandle store) {
         Objects.requireNonNull(store, "store");
-        Objects.requireNonNull(excluded, "excluded");
+        var x = STORE_GRAPH_LINT_EXCLUDED_TYPE;
+        var excluded = ExcludedTypes.of(store.dsl().select(x.TYPE_PATTERN).from(x)
+            .where(x.GRAPH_NAME.eq(store.graphName())).orderBy(x.ORDINAL).fetch(x.TYPE_PATTERN));
         return intermediates(store).stream()
             .filter(Intermediate::list)
             .filter(row -> !excluded.matches(row.typeName()))

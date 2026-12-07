@@ -26,7 +26,7 @@ class LintConfigTest {
     @Test
     void check_unknownRuleId_failsAndListsLintIdsAndWarningCodes() {
         var config = new LintConfig(Set.of("no-such-rule"), List.of());
-        assertThatThrownBy(() -> config.check(WARNINGS, ERRORS))
+        assertThatThrownBy(() -> LintConfig.checkDisabled(config.disabledRuleIds(), WARNINGS, ERRORS))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("no-such-rule")
             // the message lists the valid namespace so a typo is self-correcting
@@ -37,7 +37,7 @@ class LintConfigTest {
     @Test
     void check_errorCode_isRefused() {
         var config = new LintConfig(Set.of("COLUMN_UNRESOLVED"), List.of());
-        assertThatThrownBy(() -> config.check(WARNINGS, ERRORS))
+        assertThatThrownBy(() -> LintConfig.checkDisabled(config.disabledRuleIds(), WARNINGS, ERRORS))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("COLUMN_UNRESOLVED")
             .hasMessageNotContaining("Unknown");
@@ -47,7 +47,7 @@ class LintConfigTest {
     void check_lintIdAndWarningCode_pass() {
         var config = new LintConfig(
             Set.of("input-object-name-suffix", "NODE_METADATA_UNREADABLE"), List.of("Legacy*"));
-        assertThatCode(() -> config.check(WARNINGS, ERRORS)).doesNotThrowAnyException();
+        assertThatCode(() -> LintConfig.checkDisabled(config.disabledRuleIds(), WARNINGS, ERRORS)).doesNotThrowAnyException();
         assertThat(config.excludedTypePatterns()).containsExactly("Legacy*");
         assertThat(config.isEmpty()).isFalse();
     }
@@ -63,6 +63,6 @@ class LintConfigTest {
     void check_excludedTypePatternsAreNotCheckedAgainstRuleIds() {
         // Only disabledRuleIds names a rule; an arbitrary type glob is a legal exclusion.
         var config = new LintConfig(Set.of(), List.of("Anything*", "Foo?"));
-        assertThatCode(() -> config.check(WARNINGS, ERRORS)).doesNotThrowAnyException();
+        assertThatCode(() -> LintConfig.checkDisabled(config.disabledRuleIds(), WARNINGS, ERRORS)).doesNotThrowAnyException();
     }
 }
