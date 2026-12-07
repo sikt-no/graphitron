@@ -116,8 +116,9 @@ included (8e.3, ahead of R876's node for connection fetchers); and both markers 
 with the voucher field minted (*Rulings*, 2026-11-18); and a lookup whose vouchers carry more than one
 vouched-for value resolves the first value's representations and fails each other one alone (8g); and
 the voucher field is nullable on both sides, a null voucher in a representation being no voucher (8h).
-What remains is what 8e.3 lists before Done: the composition check, the docs move, the issue-side audit
-line and the tenant-part ruling. See *Slices*.
+What remains is what 8e.3 lists before Done: the issue-side audit line and the tenant-part ruling. The
+composition check and the docs move went to R1207 (2026-12-07), which retires the form they would have
+checked and documented and checks its own with one real-router harness. See *Slices*.
 
 The *Implementation* text below the *Rulings* was written for the field markers and describes some
 mechanisms in that form (the membership's `issuing_field`, the claim read off a field-level
@@ -918,10 +919,9 @@ request's own `DSLContext`.
   result count every admitted row on the one lease; two owners' results count on one lease, a
   count-only selection included; a root connection outside the subtree counts on the request's own
   connection in the same request.
-* Before Done: the composition check against the fixture's two served SDLs, recorded in the item (see
-  *Tests*, Served SDL), and the first-client docs draft moved into `federation-keys.adoc` and the security
-  guide (the how-to with a worked connection source and policies shipped beside slice 8d.2, as
-  `voucher-handover.adoc`).
+* Moved to R1207 (2026-12-07): the composition check against the fixture's two served SDLs and the
+  first-client docs draft moved into `federation-keys.adoc` and the security guide. R1207 retires the
+  form both would cover, and checks and documents its own with one real-router harness.
 * Before Done, the rest of what the rulings ask that slice 8d left open (folded back from R1194 and R1195,
   2026-11-17):
   * the issue-side audit line: an issuing subgraph logs one line per operation and scope it signs, with

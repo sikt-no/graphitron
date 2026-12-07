@@ -96,6 +96,12 @@ absorbed here (see *Absorbed R1208*).
 * 2026-12-07, Alf, on a representation carrying a key and a `null` voucher at a guarded field: "Enig,
   da blir det null." Access never depends on the router's query plan.
 * 2026-12-07, Alf: "Vi absorberer R1208."
+* 2026-12-07, Alf, on Filip's 2026-11-24 ruling on which voucher section supplies each key field, which
+  retires with the lookup section: "Jeg er ikke kjent med at vi trenger dette enda og vi går bort i fra
+  bruk av @key for kommunikasjon av vouchers, så dette er trolig ikke lenger relevant."
+* 2026-12-07, Alf, on the dispatch not comparing the vouched-for values with the representation's key,
+  B's policies alone deciding which rows the values admit: "Jeg tror dette er ok, antagelsen om at det
+  er `id` som blir vouchet holder ikke uansett."
 
 The rulings entered `docs/architecture/explanation/fact-model.adoc` (the voucher passages) in this
 item's `docs(R1207)` commit. This item supersedes R1119's rejection of `@requires` (R1119's *Other
