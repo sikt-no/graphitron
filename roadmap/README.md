@@ -37,7 +37,6 @@ Tracks remaining generator work. For the model taxonomy, see [Code Generation Tr
 | `R1207` | @requiresVoucher marks a type or a field as read with the voucher's access, and a minted @requires carries the voucher to it, so an issuer can be an ordinary entity | In Progress | 2026-12-07 <sub>created 2026-11-23</sub> | [plan](vouched-fields-guarded-by-requires.md) |
 | `R454` | A routine write takes the shapes opptak's slice needs | In Progress | 2026-11-24 <sub>created 2026-07-09</sub> | [plan](routine-write-result-shapes.md) |
 | `R1119` | Signed voucher handover: one subgraph vouches, another grants through RLS | In Progress | 2026-12-07 <sub>created 2026-10-28</sub> | [plan](signed-reference-entities-across-subgraphs.md) |
-| `R1238` | A sort key path: over a to-one key is refused as to-many when the target table name exists in another schema | In Review | 2026-12-07 | [plan](sort-key-path-to-one-hop-refused-on-colliding-table-name.md) |
 | `R881` | No write carrier reads column nullability, so a clear or a write into a NOT NULL column is only the database's to refuse | Spec | 2026-11-19 <sub>created 2026-08-31</sub> | [plan](write-carriers-never-read-column-nullability.md) |
 | `R623` | Redirect Maven output to a log file in web sessions via .mvn/maven.config | Spec | 2026-08-11 <sub>created 2026-08-10</sub> | [plan](web-session-maven-build-log.md) |
 | `R842` | Refused patterns gather in one section instead of a residue in every table | Spec | 2026-08-26 | [plan](refused-patterns-gather-in-one-section.md) |
@@ -698,7 +697,6 @@ Cross-cutting view of every Active and Backlog item by `theme:`. Themes are a cl
 - `R679` [**A child lookup is rejected for a positional contract it does not have**](child-lookup-positional-rationale.md) — Backlog, bug
 - `R1074` [**A multi-table child connection pages and dispatches on the first column of a composite participant key**](multi-table-child-connection-truncates-composite-key.md) — Backlog, bug
 - `R1110` [**A single-valued field over a to-many path returns an arbitrary row, and @defaultOrder on it is silently ignored**](single-field-over-to-many-path-returns-arbitrary-row.md) — Backlog, bug
-- `R1238` [**A sort key path: over a to-one key is refused as to-many when the target table name exists in another schema**](sort-key-path-to-one-hop-refused-on-colliding-table-name.md) — In Review, bug
 - `R1092` [**An input field's @condition without override drops the field's implicit column predicate**](input-field-condition-drops-implicit-predicate.md) — Backlog, bug
 - `R935` [**Lower a client-supplied ordering onto an inline child list, or refuse the shape**](inline-child-list-orderby-argument-not-lowered.md) — Backlog, architecture
 - `R688` [**The emitter spells a nested backing class with its binary $ name, so generated fetchers for a nested result type do not compile**](nested-backing-class-binary-name-in-emit.md) — Backlog, bug
