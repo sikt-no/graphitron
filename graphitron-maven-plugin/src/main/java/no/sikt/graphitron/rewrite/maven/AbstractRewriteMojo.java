@@ -201,7 +201,8 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
      * name first, then SQL name, both case-insensitive). Configuring it classifies every
      * catalog table as tenant-scoped (carries the column) or global (does not) and computes a
      * per-field tenant binding from the schema's column mappings. Omit for single-tenant
-     * builds; no tenant machinery exists then.
+     * builds; no tenant machinery exists then. The store reads the value as a Java regular
+     * expression, so one that does not compile fails the goal.
      */
     @Parameter
     String tenantColumn;
@@ -281,7 +282,7 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
             resolveCompileSourceRoots(),
             buildLintConfig(),
             buildSessionStateConfig(),
-            tenantColumn,
+            effectiveTenantColumn(),
             resolveDependencyVersions(),
             resolveStoreDirectory(basedir),
             recipe,
@@ -305,6 +306,19 @@ public abstract class AbstractRewriteMojo extends AbstractMojo {
                 "<maxAllowedPageSize> must be at least 1 (was: " + maxAllowedPageSize + ")");
         }
         return OptionalInt.of(maxAllowedPageSize);
+    }
+
+    /**
+     * {@code <tenantColumn>} as the context carries it, refusing a value that is not a regular
+     * expression here so the author meets the parameter's name rather than the context's invariant:
+     * the store matches the value against the catalog's column names as a pattern.
+     */
+    String effectiveTenantColumn() throws MojoExecutionException {
+        try {
+            return RunContext.checkedTenantColumn(tenantColumn);
+        } catch (IllegalArgumentException e) {
+            throw new MojoExecutionException("<tenantColumn> " + e.getMessage(), e);
+        }
     }
 
     /**

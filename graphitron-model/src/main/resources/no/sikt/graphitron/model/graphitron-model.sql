@@ -179,7 +179,7 @@ CREATE TABLE store_graph_tenant_column (
 );
 COMMENT ON TABLE store_graph_tenant_column IS 'The database-per-tenant column declaration, from <tenantColumn>. Single-valued, optional and run-owned, so its own graph-keyed relation whose row presence is the fact; a single-tenant build has no row. Deliberately not a column beside store_graph''s base_dir and last_captured, even though it is single-valued and run-owned too: it is generation payload rather than a fact about how the partition groups or where it lives, and beside the anchor it would be the first brick of the key-value bag.';
 COMMENT ON COLUMN store_graph_tenant_column.graph_name IS 'the declaring graph''s partition, anchored by store_graph';
-COMMENT ON COLUMN store_graph_tenant_column.column_name IS 'the column name as configured; matched against catalog columns the way column lookups match, Java name first then SQL name, both case-insensitively';
+COMMENT ON COLUMN store_graph_tenant_column.column_name IS 'the value as configured, a pattern: a Java regular expression matched without regard to case against the whole of a column''s name, its table-qualified name or its schema-qualified name, so a plain name matches the column it names';
 
 CREATE TABLE store_graph_max_allowed_page_size (
   graph_name    VARCHAR   NOT NULL,
@@ -9485,12 +9485,12 @@ CREATE TABLE graphitron_tenant_column (
   FOREIGN KEY (source_name, table_schema, table_name, column_name)
     REFERENCES sql_column (source_name, table_schema, table_name, column_name) ON DELETE CASCADE
 );
-COMMENT ON TABLE graphitron_tenant_column IS 'One catalog table of one graph that carries the configured tenant column, naming the column it carries. For example <tenantColumn>film_id</tenantColumn> gives public.film and public.film_actor a row each, naming film_id, and public.language none.';
+COMMENT ON TABLE graphitron_tenant_column IS 'One catalog table of one graph on which the configured tenant column pattern names exactly one column, naming that column; a table on which it names two has no row. For example <tenantColumn>film_id</tenantColumn> gives public.film and public.film_actor a row each, naming film_id, and public.language none, and <tenantColumn>film\.film_id</tenantColumn> gives public.film alone.';
 COMMENT ON COLUMN graphitron_tenant_column.graph_name IS 'the configuring graph''s partition, anchored by store_graph_tenant_column, so a graph whose configuration stops naming a tenant column loses its rows';
 COMMENT ON COLUMN graphitron_tenant_column.source_name IS 'the catalog partition the table was read from, the first column of the sql_column key this row names';
 COMMENT ON COLUMN graphitron_tenant_column.table_schema IS 'the table''s SQL schema';
 COMMENT ON COLUMN graphitron_tenant_column.table_name IS 'the table''s SQL name';
-COMMENT ON COLUMN graphitron_tenant_column.column_name IS 'the column the configured name reaches on the table, as the catalog spells it; its Java type is read off sql_column rather than copied here';
+COMMENT ON COLUMN graphitron_tenant_column.column_name IS 'the column the configured pattern names on the table, as the catalog spells it; its Java type is read off sql_column rather than copied here';
 
 -- A foreign key that fans out by the parent row's tenant: one of its column pairs lands on the tenant
 -- column of the table a tenant column scopes, from a table none scopes, so the parent row's value in
@@ -18272,9 +18272,9 @@ INSERT INTO meta_relation VALUES
    'For example @outbox(event: "FilmCreated") on Mutation.createFilm is the SUCCESS message at ordinal 0 of Mutation.createFilm, with the event FilmCreated, and an @outbox(on: ERROR) beside it the ERROR message at ordinal 1, with the event Mutation.createFilm.failed.',
    'The application stated once as the message it is, so the outbox''s rules and its emitter read a row rather than joining the application, the field element and the decoded entry again, which the outbox views did three times over. Keyed by the application, the field and the repeat, since a message is what was written, so one written on a field no query reaches is still a message and its defects still land at its position; the field''s occurrence is referenced where there is one, the call whose producer writes the message, which is how placement is judged against the occurrence model rather than against a field-keyed producer. Written by the outbox stage from graphitron_outbox_message''s rule, staged.'),
   ('graphitron_tenant_column', 'graph-tenant-column', 'graphitron',
-   'One catalog table of one graph that carries the configured tenant column, naming the column it carries.',
-   'For example <tenantColumn>film_id</tenantColumn> gives public.film and public.film_actor a row each, naming film_id, and public.language none.',
-   'Which tables live in the per-tenant databases, stated once so a tenant slot, a call''s route and the entity dispatch each join a row rather than matching the configured name against the catalog again. Derived from the configuration and the catalog, both read before the graphitron gatherer anchors, through the graph''s own sources so a sibling graph''s tables never answer, with the store''s one column-match fold. The Java type is not copied: a reader joins sql_column for it. Written by the tenant-columns stage from graphitron_tenant_column''s rule, staged.'),
+   'One catalog table of one graph on which the configured tenant column pattern names exactly one column, naming that column; a table on which it names two has no row.',
+   'For example <tenantColumn>film_id</tenantColumn> gives public.film and public.film_actor a row each, naming film_id, and public.language none, and <tenantColumn>film\.film_id</tenantColumn> gives public.film alone.',
+   'Which tables live in the per-tenant databases, stated once so a tenant slot, a call''s route and the entity dispatch each join a row rather than matching the configured name against the catalog again. Derived from the configuration and the catalog, both read before the graphitron gatherer anchors, through the graph''s own sources so a sibling graph''s tables never answer, the configured value matched as a pattern against each column''s whole name, table-qualified name and schema-qualified name. The Java type is not copied: a reader joins sql_column for it. Written by the tenant-columns stage from graphitron_tenant_column''s rule, staged.'),
   ('graphitron_outbox_target', 'graph-outbox', 'graphitron',
    'The outbox table of one graph, resolved: the table the configuration names and the columns its two roles land in, the event''s type and its payload.',
    'For example <outbox><table>outbox</table></outbox> over a table with a primary key, a type and a payload column, and defaults for its other columns gives one row naming it and the two columns; a configuration that resolves to no one such table has no row and is a defect at each @outbox.',

@@ -1306,10 +1306,13 @@ a stated fact rather than a value `generate` derives or is handed.
     column, `graphitron_tenant_column`, anchored from `store_graph_tenant_column` and `sql_column`
     through the graph's sources; matched columns that disagree on type, and a pattern that matches
     nothing, are defects located in the build file the configuration was read from. The relation is
-    stated, matching the configured name as the store matches every column spelling
-    (`sql_column_spelling`, a name reaching two columns of one table resolving neither), and
-    `TenantColumnAgreementTest` holds it to `TenantScopeClassifier`; what is left is the pattern, the
-    two defects, whose locus is Alf's to decide. An argument or
+    stated, and `TenantColumnAgreementTest` holds it to `TenantScopeClassifier`. The pattern is how the
+    rule matches, a pattern naming two columns of one table resolving neither, and a value that does
+    not compile is refused before capture; the walk still matches the name literally, so a pattern
+    that is not a plain name is refused by it until it goes. What is left is the two defects and a
+    third, a table on which the pattern names two columns, which today stays global with no finding;
+    their locus is Alf's to decide (a place that always exists, unlike the build file a programmatic
+    run lacks, is the configuration parameter named under the graph). An argument or
     input field is a tenant field when its column joins a matched column, which needs the argument
     model; the walk's classifier goes with the walk (R1228) rather than learning the pattern, its tenant fold
     routing a tenant-keyed node's decode with it, resolvable or not. The session hook half, capturing

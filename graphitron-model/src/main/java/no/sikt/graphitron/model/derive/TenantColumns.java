@@ -10,8 +10,8 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_TENANT_FAN_OUT_KEY;
 import static org.jooq.impl.DSL.noCondition;
 
 /**
- * Writes {@code graphitron_tenant_column}: the catalog tables of the graph that carry the configured
- * tenant column, from the rule beside it, staged; and {@code graphitron_tenant_fan_out_key}, the
+ * Writes {@code graphitron_tenant_column}: the catalog tables of the graph on which the configured
+ * tenant column pattern names one column, from the rule beside it, staged; and {@code graphitron_tenant_fan_out_key}, the
  * foreign keys joining a table no tenant column scopes to a scoped table's tenant column, whose
  * parent row names the tenant.
  *

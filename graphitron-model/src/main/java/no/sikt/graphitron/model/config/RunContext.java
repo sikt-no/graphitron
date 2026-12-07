@@ -51,7 +51,8 @@ import java.util.Set;
  *                       column lookups already match (Java name first, then SQL name, both
  *                       case-insensitive). Configured through the Mojo's {@code <tenantColumn>}
  *                       element. {@code null} (the default) means single-tenant: no table
- *                       carries a tenant scope and no per-field tenant binding is computed.
+ *                       carries a tenant scope and no per-field tenant binding is computed. The
+ *                       store matches it as a pattern, see {@link #checkedTenantColumn}.
  * @param dependencyVersions the resolved graphql-java / jOOQ versions on both sides of the
  *                       currency nudge: the consumer's, decoded from the Maven project's
  *                       dependency graph, and graphitron's own, decoded from the plugin realm.
@@ -158,7 +159,7 @@ public record RunContext(
         compileSourceRoots = compileSourceRoots == null ? List.of() : List.copyOf(compileSourceRoots);
         lintConfig = lintConfig == null ? LintConfig.empty() : lintConfig;
         sessionStateConfig = sessionStateConfig == null ? SessionStateConfig.none() : sessionStateConfig;
-        tenantColumn = tenantColumn == null || tenantColumn.isBlank() ? null : tenantColumn.trim();
+        tenantColumn = checkedTenantColumn(tenantColumn);
         dependencyVersions = dependencyVersions == null ? DependencyVersions.empty() : dependencyVersions;
         supergraph = supergraph == null || supergraph.isBlank() ? null : supergraph.trim();
         maxAllowedPageSize = maxAllowedPageSize == null ? OptionalInt.empty() : maxAllowedPageSize;
@@ -167,6 +168,28 @@ public record RunContext(
             throw new IllegalArgumentException(
                 "maxAllowedPageSize must be at least 1 (was: " + maxAllowedPageSize.getAsInt() + ")");
         }
+    }
+
+    /**
+     * The configured tenant column as a context carries it: trimmed, {@code null} where blank, and
+     * refused where it is not a Java regular expression. The store matches it as one, whole-name and
+     * case-insensitive, against each column's name, table-qualified name and schema-qualified name,
+     * so a plain name matches the column it names.
+     *
+     * @throws IllegalArgumentException where the value does not compile as a regular expression
+     */
+    public static String checkedTenantColumn(String tenantColumn) {
+        if (tenantColumn == null || tenantColumn.isBlank()) {
+            return null;
+        }
+        var trimmed = tenantColumn.trim();
+        try {
+            java.util.regex.Pattern.compile(trimmed);
+        } catch (java.util.regex.PatternSyntaxException e) {
+            throw new IllegalArgumentException("'" + trimmed + "' is not a regular expression: "
+                + e.getDescription(), e);
+        }
+        return trimmed;
     }
 
     /** A context that declares no {@code <outbox>} block. */
