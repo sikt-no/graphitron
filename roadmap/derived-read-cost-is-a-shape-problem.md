@@ -718,13 +718,20 @@ static method needs no holder.
   `PARAMETER` binding in `graphitron_occurrence_binding_parameter`, written by the stage owning
   the call's kind (Alf, 2026-11-13), and the store-fed emitters read the argument off the binding.
   Which occurrence supplies a parameter is still stated twice, as the binding's coordinate and as
-  the fill's `landing_coordinate`, which the rules read, so the fill carries a subtype it does not
-  name: the landing, the record table, `extraction` and `value_class` are all `ARGUMENT`-only. The
-  fill rule stages one row set carrying them, `graphitron_occurrence_call_parameter` and the binding
-  both derived from it with the landing on the binding alone, and `extraction` and `value_class` go
-  where they restate `graphitron_occurrence_call_declared_parameter`'s. The bindings are staged
-  ahead of the pairs, the one in-stage reader before them today, so every rule reads the binding.
-  It waits on no flip; once the fill no longer cascades from its argument, only the binding does.
+  the fill's `landing_coordinate`, which some 25 rules read, and the fill carries columns only an
+  `ARGUMENT` fill fills. The binding already is that subtype, at the fill's grain, so no third
+  relation is added: the landing lives on the binding alone, and the rules read the binding by its
+  coordinate. `extraction` and `value_class` restate `graphitron_occurrence_call_declared_parameter`
+  and go, their reader reading the declaration; the record table is a fact of the declared parameter
+  and moves there beside `takes_table`, a write declaring its parameters as every call does (Alf,
+  2026-12-07). Each stage, and each rung of the condition ladder, stages one row set and merges both
+  the fill and the binding from it before the next reads the landing, so the hand-written binding
+  pre-delete goes. `graphitron_occurrence_value_place`'s parameter branch references the binding as
+  its member branch references `binding_member`, and the record tables a `@service` takes an
+  occurrence as, by parameter or bean member, re-spelled in a dozen rules, are stored once by
+  `occurrence-producers`. The walk's call classes are untouched: they go with the flips. Next of the
+  same tell: `context_key` and `session_member`, where the fill's kind still says which column is
+  null.
 * **What a filter means does not depend on where it is written** `open`, off the critical path.
   Today an empty list drops its predicate where a polymorphic participant's all-foreign ids answer
   `falseCondition()`, the lenient node-id decode drops a malformed id with one of another type, a
@@ -1844,6 +1851,11 @@ ceiling, at twelve today, and it falls a batch at a time, never by an exception.
 
 * **The rules twelve wide are six wide** `open`. The occurrence node id shape rule and the
   participant, routine write and service return entry-defect rules.
+  * **A root routine write over a function is stored with its target type** `open`. The routine
+    write entry-defect rule re-joins one chain in four arms, producer, occurrence, field, root
+    mutation, field target, element entry, the producer's routine, its result and the table-valued
+    function's table, for a fact nobody stored; it is stored on `graphitron_occurrence_producer_routine`
+    and the arms read it, rather than tables moving into `EXISTS` until each block passes.
 * **The rules nine to eleven wide are six wide** `open`. The 13 rules from the binding extraction
   and producer lift rules down to the path need argument member claim. The producer rule's input member
   arm, seven wide once it read the stored bound name, wants of a write slot what the call parameter
