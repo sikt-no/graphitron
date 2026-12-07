@@ -1,7 +1,7 @@
 ---
 id: R1207
 title: "@requiresVoucher marks a type or a field as read with the voucher's access, and a minted @requires carries the voucher to it, so an issuer can be an ordinary entity"
-status: Spec
+status: Ready
 bucket: feature
 priority: 3
 theme: service
@@ -870,3 +870,18 @@ Non-blocking:
 
   > Response: taken, in *Minting* and *Retired vocabulary*; B's voucher field keeps its `VOUCHER`
   > occurrence binding, a different relation.
+
+### Round 2: Spec → Ready, sign off (session_01WkW2JGrf27ThBhCLpdX5nu, 2026-12-07)
+
+Both round-1 findings are answered, and the two-mode plan answers both gate questions. The goal reads on its
+own. The plan extends shapes already in the tree: the split arm of `graphitron_producer_candidate_rule.sql`
+on the tenant fan-out's precedent, a `ROUTED` connection part beside `TENANT`, a stepped reach like
+`graphitron_type_schema_reach`. Every stage it names reads upstream only.
+
+Non-blocking, for the implementer:
+
+* *Emission* calls `ConnectionKeyHandDown` "the one writer of `localContext`". The generated `handDown`
+  in `ConnectionRuntimeClassGenerator` writes it too (`ConnectionKey.forTenant(tenantKey)`), and the
+  node and entity dispatchers' per-tenant groups call it. In a multi-tenant build, the field-marker
+  dispatch's slot and a tenant fan-out between the entity and a nested marker go through that writer.
+  It has to carry the voucher as well, or the voucher is dropped there.
