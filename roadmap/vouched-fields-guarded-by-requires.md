@@ -1,7 +1,7 @@
 ---
 id: R1207
 title: "@requiresVoucher marks a type or a field as read with the voucher's access, and a minted @requires carries the voucher to it, so an issuer can be an ordinary entity"
-status: Ready
+status: In Progress
 bucket: feature
 priority: 3
 theme: service
