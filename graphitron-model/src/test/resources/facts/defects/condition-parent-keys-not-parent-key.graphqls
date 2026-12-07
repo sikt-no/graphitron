@@ -31,6 +31,12 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site",
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "fill = 'SOURCE' AND call_kind = 'CONDITION'", rows: """
-  coordinate,                  parameter_name
-  Film.castCategoryFilmCounts, films
+  coordinate,                  position
+  Film.castCategoryFilmCounts, 1
+  """)
+
+# The parameter the SOURCE fill fills, as the condition's method declares it.
+extend schema @assertContains(relation: "graphitron_occurrence_call_declared_parameter", rows: """
+  coordinate,                  call_kind, position, parameter_name
+  Film.castCategoryFilmCounts, CONDITION, 1,        films
   """)

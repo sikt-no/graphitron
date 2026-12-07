@@ -7,7 +7,6 @@ SELECT w.graph_name,
        'producer' AS call,
        'WRITE' AS call_kind,
        a.ordinal AS position,
-       a.argument_name AS parameter_name,
        'ARGUMENT' AS fill,
        o.coordinate AS landing_coordinate
   FROM graphitron_occurrence_producer_write w

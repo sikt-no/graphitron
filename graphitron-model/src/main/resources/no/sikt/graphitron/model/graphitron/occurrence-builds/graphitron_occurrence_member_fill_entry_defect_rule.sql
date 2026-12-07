@@ -135,7 +135,8 @@ SELECT vp.graph_name, COALESCE(r.source_name, da.source_name), COALESCE(r.source
   JOIN graphitron_occurrence_value_slot vs
     ON vs.graph_name = vp.graph_name AND vs.coordinate = vp.coordinate AND vs.slot = vp.slot
    AND vs.kind = vp.kind AND vs.stated_by = vp.stated_by
-  JOIN graphitron_occurrence_call_parameter cp
+  -- The parameter as its call declares it, which names it.
+  JOIN graphitron_occurrence_call_declared_parameter cp
     ON cp.graph_name = vp.graph_name AND cp.coordinate = vp.call_coordinate AND cp.call = vp.call
    AND cp.position = vp.position
   JOIN graphitron_occurrence_call oc

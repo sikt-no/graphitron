@@ -97,14 +97,26 @@ type Query {
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "fill = 'SOURCE'", rows: """
-  coordinate,                         call_kind, parameter_name
-  Actor.categoryFilmCounts,           CONDITION, actors
-  Actor.categoryFilmCountsConnection, CONDITION, actors
-  Actor.categoryFilmCountsByRecords,  CONDITION, actors
-  Actor.categoryCounts.counts,        CONDITION, actors
-  FilmActor.categoryFilmCounts,       CONDITION, castEntries
-  FilmActor.categoryFilmCountsByRows, CONDITION, castEntries
-  Language.films,                     CONDITION, parents
+  coordinate,                         call_kind, position
+  Actor.categoryFilmCounts,           CONDITION, 1
+  Actor.categoryFilmCountsConnection, CONDITION, 1
+  Actor.categoryFilmCountsByRecords,  CONDITION, 1
+  Actor.categoryCounts.counts,        CONDITION, 1
+  FilmActor.categoryFilmCounts,       CONDITION, 1
+  FilmActor.categoryFilmCountsByRows, CONDITION, 1
+  Language.films,                     CONDITION, 1
+  """)
+
+# The parameter each SOURCE fill fills, as the condition's method declares it.
+extend schema @assertContains(relation: "graphitron_occurrence_call_declared_parameter", rows: """
+  coordinate,                         call_kind, position, parameter_name
+  Actor.categoryFilmCounts,           CONDITION, 1,        actors
+  Actor.categoryFilmCountsConnection, CONDITION, 1,        actors
+  Actor.categoryFilmCountsByRecords,  CONDITION, 1,        actors
+  Actor.categoryCounts.counts,        CONDITION, 1,        actors
+  FilmActor.categoryFilmCounts,       CONDITION, 1,        castEntries
+  FilmActor.categoryFilmCountsByRows, CONDITION, 1,        castEntries
+  Language.films,                     CONDITION, 1,        parents
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_condition_signature", rows: """

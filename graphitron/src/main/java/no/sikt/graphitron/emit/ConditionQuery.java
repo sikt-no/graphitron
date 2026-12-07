@@ -23,6 +23,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_EXTR
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_TABLE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CONDITION;
@@ -483,6 +484,7 @@ public final class ConditionQuery {
             .convertFrom(r -> r.map(Records.mapping(NodeIdShape::new)));
         var bp = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER.as("bp");
         var be = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION.as("be");
+        var cdp = GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER.as("cdp");
         var ocl = GRAPHITRON_OCCURRENCE_CALL.as("ocl");
         var cw = GRAPHITRON_CALL_WRITTEN_PARAMETER.as("cw");
         var csm = GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER.as("csm");
@@ -504,18 +506,21 @@ public final class ConditionQuery {
                 .from(mp)
                 .leftJoin(cp).on(cp.GRAPH_NAME.eq(cc.GRAPH_NAME), cp.COORDINATE.eq(cc.COORDINATE), cp.CALL.eq(cc.CALL),
                     cp.POSITION.eq(mp.POSITION))
-                // What the call's application writes for the parameter: the key a context key's fill
-                // reads, and the member a session member's pair names.
+                // The parameter as the call declares it, which names it; then what the call's
+                // application writes for that name: the key a context key's fill reads, and the member
+                // a session member's pair names.
+                .leftJoin(cdp).on(cdp.GRAPH_NAME.eq(cp.GRAPH_NAME), cdp.COORDINATE.eq(cp.COORDINATE),
+                    cdp.CALL.eq(cp.CALL), cdp.POSITION.eq(cp.POSITION))
                 .leftJoin(ocl).on(ocl.GRAPH_NAME.eq(cp.GRAPH_NAME), ocl.COORDINATE.eq(cp.COORDINATE),
                     ocl.CALL.eq(cp.CALL))
                 .leftJoin(cw).on(cw.GRAPH_NAME.eq(ocl.GRAPH_NAME), cw.COORDINATE.eq(ocl.APPLICATION_COORDINATE),
                     cw.DIRECTIVE_NAME.eq(ocl.APPLICATION_DIRECTIVE), cw.ORDINAL.eq(ocl.APPLICATION_ORDINAL),
-                    cw.OWNER.eq(ocl.APPLICATION_OWNER), cw.PARAMETER_NAME.eq(cp.PARAMETER_NAME),
+                    cw.OWNER.eq(ocl.APPLICATION_OWNER), cw.PARAMETER_NAME.eq(cdp.PARAMETER_NAME),
                     cp.FILL.eq("CONTEXT_KEY"))
                 .leftJoin(csm).on(csm.GRAPH_NAME.eq(ocl.GRAPH_NAME), csm.COORDINATE.eq(ocl.APPLICATION_COORDINATE),
                     csm.DIRECTIVE_NAME.eq(ocl.APPLICATION_DIRECTIVE), csm.ORDINAL.eq(ocl.APPLICATION_ORDINAL),
                     csm.OWNER.eq(ocl.APPLICATION_OWNER), csm.TARGET_KIND.eq("NAME"),
-                    csm.TARGET_NAME.eq(cp.PARAMETER_NAME), cp.FILL.eq("SESSION_MEMBER"))
+                    csm.TARGET_NAME.eq(cdp.PARAMETER_NAME), cp.FILL.eq("SESSION_MEMBER"))
                 // How an argument's value reaches the parameter, as the store states it for the binding.
                 .leftJoin(bp).on(bp.GRAPH_NAME.eq(cp.GRAPH_NAME), bp.CALL_COORDINATE.eq(cp.COORDINATE),
                     bp.CALL.eq(cp.CALL), bp.POSITION.eq(cp.POSITION))

@@ -74,10 +74,21 @@ extend schema @expectEquals(relation: "graphitron_occurrence_expression", rows: 
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter",
     where: "call_kind IN ('CONDITION', 'EXPRESSION')", rows: """
-  coordinate, call, position, parameter_name, fill
-  Actor.nameOfActor,  expression:public.actor, 0, table, TABLE
-  Film.keyedTitle,    expression:public.film,  0, table, TABLE
-  Film.titleOfFilm,   expression:public.film,  0, table, TABLE
-  Query.filmsByTitle, condition:public.film,   0, table, TABLE
-  Query.filmsByTitle, condition:public.film,   1, title, ARGUMENT
+  coordinate, call, position, fill
+  Actor.nameOfActor,  expression:public.actor, 0, TABLE
+  Film.keyedTitle,    expression:public.film,  0, TABLE
+  Film.titleOfFilm,   expression:public.film,  0, TABLE
+  Query.filmsByTitle, condition:public.film,   0, TABLE
+  Query.filmsByTitle, condition:public.film,   1, ARGUMENT
+  """)
+
+# The parameters those fills fill, as each method declares them.
+extend schema @expectEquals(relation: "graphitron_occurrence_call_declared_parameter",
+    where: "call_kind IN ('CONDITION', 'EXPRESSION')", rows: """
+  coordinate, call, position, parameter_name
+  Actor.nameOfActor,  expression:public.actor, 0, table
+  Film.keyedTitle,    expression:public.film,  0, table
+  Film.titleOfFilm,   expression:public.film,  0, table
+  Query.filmsByTitle, condition:public.film,   0, table
+  Query.filmsByTitle, condition:public.film,   1, title
   """)

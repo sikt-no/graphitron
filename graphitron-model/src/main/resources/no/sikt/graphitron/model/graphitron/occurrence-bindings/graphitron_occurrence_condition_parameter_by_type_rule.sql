@@ -7,7 +7,7 @@
 -- graphitron_occurrence_condition_reach's.
 -- Step one: one parameter and one element left, the element an input object or an enum, the
 -- parameter no scalar's class, and no field inside the element of the parameter's type.
-SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, mp.parameter_name, 'ARGUMENT' AS fill,
+SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, 'ARGUMENT' AS fill,
        e.slot_coordinate AS landing_coordinate
   FROM graphitron_occurrence_condition_open_parameter p
   JOIN graphitron_occurrence_call_declared_parameter mp
@@ -37,7 +37,7 @@ SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, mp.paramete
 UNION ALL
 -- Step two: a Java type once among the parameters and once among the elements, no field inside an
 -- element having it too.
-SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, mp.parameter_name, 'ARGUMENT',
+SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, 'ARGUMENT',
        e.slot_coordinate
   FROM graphitron_occurrence_condition_open_parameter p
   JOIN graphitron_occurrence_call_declared_parameter mp

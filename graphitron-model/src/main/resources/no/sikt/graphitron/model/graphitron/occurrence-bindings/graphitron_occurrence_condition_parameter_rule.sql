@@ -12,7 +12,7 @@
 (
 (
 -- A table parameter takes the table the condition is applied to, the call's bound table.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'TABLE' AS fill,
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'TABLE' AS fill,
        CAST(NULL AS VARCHAR) AS landing_coordinate
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call_declared_parameter p
@@ -24,7 +24,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
    AND pc.takes_table
 UNION ALL
 -- $session, or one member of it, named by a pair: a member where the pair's stored member, sm, is.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name,
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position,
        CASE WHEN sm.member_name IS NULL THEN 'SESSION' ELSE 'SESSION_MEMBER' END,
        CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_method m
@@ -50,7 +50,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
 UNION ALL
 (
 -- The argument path a pair names, where it lands under this occurrence of the condition.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'ARGUMENT',
        l.landing_coordinate
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
@@ -69,7 +69,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
    AND NOT pc.takes_table
 UNION ALL
 -- An element of the parameter's name, where nothing is written for it.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'ARGUMENT',
        e.argument_coordinate
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
@@ -95,7 +95,7 @@ UNION ALL
 (
 -- A contextArguments key of its name, where no pair is written for it: written, it outranks an
 -- element of its name.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'CONTEXT_KEY',
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'CONTEXT_KEY',
        CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc

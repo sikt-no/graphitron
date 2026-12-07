@@ -5,7 +5,6 @@ SELECT p.graph_name,
        p.call,
        p.call_kind,
        p.position,
-       p.parameter_name,
        'TABLE' AS fill,
        CAST(NULL AS VARCHAR) AS landing_coordinate
   FROM graphitron_occurrence_call_declared_parameter p

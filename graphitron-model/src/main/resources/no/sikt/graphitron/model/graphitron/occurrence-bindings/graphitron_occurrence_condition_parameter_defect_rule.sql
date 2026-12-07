@@ -31,9 +31,12 @@ SELECT DISTINCT cp.graph_name,
        cp.call,
        cp.call_kind,
        cp.position,
-       cp.parameter_name,
+       dp.parameter_name,
        'PARAMETER_TYPE_UNSPELLED' AS code
   FROM graphitron_occurrence_call_parameter cp
+  JOIN graphitron_occurrence_call_declared_parameter dp
+    ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate AND dp.call = cp.call
+   AND dp.position = cp.position
   JOIN graphitron_occurrence_call_declared_parameter_class d
     ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
    AND d.position = cp.position

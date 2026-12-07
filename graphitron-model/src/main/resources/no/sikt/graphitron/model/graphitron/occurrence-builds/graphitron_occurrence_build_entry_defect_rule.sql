@@ -88,7 +88,8 @@ SELECT s.graph_name, COALESCE(da.source_name, el.source_name), COALESCE(da.sourc
   FROM graphitron_occurrence_node_id_slot s
   LEFT JOIN graphitron_occurrence_node_id_slot_parameter sp
     ON sp.graph_name = s.graph_name AND sp.coordinate = s.coordinate AND sp.slot = s.slot
-  LEFT JOIN graphitron_occurrence_call_parameter cp
+  -- The parameter as its call declares it, which names it.
+  LEFT JOIN graphitron_occurrence_call_declared_parameter cp
     ON cp.graph_name = sp.graph_name AND cp.coordinate = sp.call_coordinate AND cp.call = sp.call
    AND cp.position = sp.position AND cp.call_kind = 'ROUTINE'
   LEFT JOIN graphitron_occurrence_node_id_slot_step_parameter ss
@@ -163,7 +164,7 @@ SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
           JOIN graphitron_occurrence so ON so.graph_name = k.graph_name AND so.element_coordinate = k.coordinate
           JOIN graphitron_occurrence_node_id_slot_service ss
             ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate
-          JOIN graphitron_occurrence_call_parameter cp
+          JOIN graphitron_occurrence_call_declared_parameter cp
             ON cp.graph_name = ss.graph_name AND cp.coordinate = ss.call_coordinate AND cp.call = ss.call
            AND cp.position = ss.position
          WHERE k.graph_name = ?1
@@ -175,7 +176,7 @@ SELECT v.graph_name, da.source_name, da.source_line, da.source_column, v.code,
             ON ss.graph_name = so.graph_name AND ss.coordinate = so.coordinate
           JOIN graphitron_occurrence_node_id_slot s
             ON s.graph_name = ss.graph_name AND s.coordinate = ss.coordinate AND s.slot = ss.slot
-          JOIN graphitron_occurrence_call_parameter cp
+          JOIN graphitron_occurrence_call_declared_parameter cp
             ON cp.graph_name = ss.graph_name AND cp.coordinate = ss.call_coordinate AND cp.call = ss.call
            AND cp.position = ss.position
          WHERE k.graph_name = ?1 AND s.slot_shape = 'MISMATCH') v

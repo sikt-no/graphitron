@@ -20,9 +20,12 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
    WHERE u.graph_name = ?1 AND u.directive_name = 'condition' AND u.owner = 'condition'
      AND u.target_kind = 'NAME' AND u.bound_to = '$parentKeys'
      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter cp
+                       JOIN graphitron_occurrence_call_declared_parameter dp
+                         ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate
+                        AND dp.call = cp.call AND dp.position = cp.position
                       WHERE cp.graph_name = o.graph_name AND cp.coordinate = o.coordinate
                         AND cp.call_kind = 'CONDITION' AND cp.fill = 'SOURCE'
-                        AND cp.parameter_name = u.target_name)
+                        AND dp.parameter_name = u.target_name)
      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer p
                       WHERE p.graph_name = o.graph_name AND p.coordinate = o.field_coordinate
                         AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP'))
@@ -43,9 +46,12 @@ SELECT d.graph_name, d.source_name, d.source_line, d.source_column, d.position, 
    WHERE u.graph_name = ?1 AND u.directive_name = 'condition' AND u.owner = 'condition'
      AND u.target_kind = 'NAME' AND u.bound_to = '$parentKeys'
      AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_call_parameter cp
+                       JOIN graphitron_occurrence_call_declared_parameter dp
+                         ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate
+                        AND dp.call = cp.call AND dp.position = cp.position
                       WHERE cp.graph_name = o.graph_name AND cp.coordinate = o.coordinate
                         AND cp.call_kind = 'CONDITION' AND cp.fill = 'SOURCE'
-                        AND cp.parameter_name = u.target_name)
+                        AND dp.parameter_name = u.target_name)
      AND (l.coordinate IS NULL OR l.read <> 'COLUMNS' OR l.key_constraint IS NULL
       OR NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source_table st
                       WHERE st.graph_name = l.graph_name AND st.coordinate = l.coordinate

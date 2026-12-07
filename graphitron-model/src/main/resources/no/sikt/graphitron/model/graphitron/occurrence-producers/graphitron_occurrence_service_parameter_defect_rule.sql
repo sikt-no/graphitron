@@ -19,7 +19,8 @@ SELECT DISTINCT vp.graph_name,
   JOIN graphitron_occurrence_value_slot vs
     ON vs.graph_name = vp.graph_name AND vs.coordinate = vp.coordinate AND vs.slot = vp.slot
    AND vs.kind = vp.kind AND vs.stated_by = vp.stated_by
-  JOIN graphitron_occurrence_call_parameter cp
+  -- The parameter as its call declares it, which names it.
+  JOIN graphitron_occurrence_call_declared_parameter cp
     ON cp.graph_name = vp.graph_name AND cp.coordinate = vp.call_coordinate AND cp.call = vp.call
    AND cp.position = vp.position
  WHERE vp.graph_name = ?1 AND vp.stated_by = 'SERVICE' AND NOT vs.fits
@@ -33,9 +34,12 @@ SELECT DISTINCT cp.graph_name,
        cp.call,
        cp.call_kind,
        cp.position,
-       cp.parameter_name,
+       dp.parameter_name,
        'PARAMETER_MISMATCH'
   FROM graphitron_occurrence_call_parameter cp
+  JOIN graphitron_occurrence_call_declared_parameter dp
+    ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate AND dp.call = cp.call
+   AND dp.position = cp.position
   JOIN graphitron_occurrence_call_declared_parameter_class d
     ON d.graph_name = cp.graph_name AND d.coordinate = cp.coordinate AND d.call = cp.call
    AND d.position = cp.position

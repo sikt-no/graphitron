@@ -81,16 +81,30 @@ type Mutation {
 
 # Each call's one parameter takes its argument whole; what the argument is built into is the build.
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter", rows: """
-  coordinate,                       position, parameter_name, fill
-  Query.countFilmDrafts,            0,        drafts,         ARGUMENT
-  Query.countFilmBundleDraft,       0,        bundle,         ARGUMENT
-  Query.countFilmRecordDrafts,      0,        drafts,         ARGUMENT
-  Query.countFilmRecordDatedDrafts, 0,        drafts,         ARGUMENT
-  Query.countFilmSurvey,            0,        survey,         ARGUMENT
-  Query.countFilmPanel,             0,        panel,          ARGUMENT
-  Query.consumeFilm,                0,        in,             ARGUMENT
-  Mutation.draftFilms,              0,        drafts,         ARGUMENT
-  Mutation.keyFilm,                 0,        in,             ARGUMENT
+  coordinate,                       position, fill
+  Query.countFilmDrafts,            0,        ARGUMENT
+  Query.countFilmBundleDraft,       0,        ARGUMENT
+  Query.countFilmRecordDrafts,      0,        ARGUMENT
+  Query.countFilmRecordDatedDrafts, 0,        ARGUMENT
+  Query.countFilmSurvey,            0,        ARGUMENT
+  Query.countFilmPanel,             0,        ARGUMENT
+  Query.consumeFilm,                0,        ARGUMENT
+  Mutation.draftFilms,              0,        ARGUMENT
+  Mutation.keyFilm,                 0,        ARGUMENT
+  """)
+
+# The parameter each fill fills, as its call declares it.
+extend schema @assertContains(relation: "graphitron_occurrence_call_declared_parameter", rows: """
+  coordinate,                       position, parameter_name
+  Query.countFilmDrafts,            0,        drafts
+  Query.countFilmBundleDraft,       0,        bundle
+  Query.countFilmRecordDrafts,      0,        drafts
+  Query.countFilmRecordDatedDrafts, 0,        drafts
+  Query.countFilmSurvey,            0,        survey
+  Query.countFilmPanel,             0,        panel
+  Query.consumeFilm,                0,        in
+  Mutation.draftFilms,              0,        drafts
+  Mutation.keyFilm,                 0,        in
   """)
 
 # Which argument each ARGUMENT fill takes is its binding's.

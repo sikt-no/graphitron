@@ -85,11 +85,20 @@ extend schema @expectEquals(relation: "graphitron_occurrence_call_method", where
   """)
 
 extend schema @expectEquals(relation: "graphitron_occurrence_call_parameter", where: "call_kind = 'EXPRESSION'", rows: """
-  coordinate, call, position, parameter_name, fill
-  Film.englishByLanguage, expression:public.film, 0, table, TABLE
-  Film.isEnglish,         expression:public.film, 0, table, TABLE
-  Film.labels.lowerTitle, expression:public.film, 0, table, TABLE
-  Film.titleByName,       expression:public.film, 0, table, TABLE
+  coordinate, call, position, fill
+  Film.englishByLanguage, expression:public.film, 0, TABLE
+  Film.isEnglish,         expression:public.film, 0, TABLE
+  Film.labels.lowerTitle, expression:public.film, 0, TABLE
+  Film.titleByName,       expression:public.film, 0, TABLE
+  """)
+
+# The parameter each TABLE fill fills, as the expression's method declares it.
+extend schema @expectEquals(relation: "graphitron_occurrence_call_declared_parameter", where: "call_kind = 'EXPRESSION'", rows: """
+  coordinate, call, position, parameter_name
+  Film.englishByLanguage, expression:public.film, 0, table
+  Film.isEnglish,         expression:public.film, 0, table
+  Film.labels.lowerTitle, expression:public.film, 0, table
+  Film.titleByName,       expression:public.film, 0, table
   """)
 
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", rows: """

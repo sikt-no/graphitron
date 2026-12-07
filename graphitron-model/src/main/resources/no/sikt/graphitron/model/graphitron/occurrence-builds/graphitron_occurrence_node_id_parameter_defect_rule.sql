@@ -32,7 +32,8 @@ SELECT sp.graph_name, sp.call_coordinate, sp.call, sp.position,
   FROM graphitron_occurrence_node_id_slot_parameter sp
   JOIN graphitron_occurrence_node_id_slot s
     ON s.graph_name = sp.graph_name AND s.coordinate = sp.coordinate AND s.slot = sp.slot
-  JOIN graphitron_occurrence_call_parameter cp
+  -- The parameter as its call declares it, which names it.
+  JOIN graphitron_occurrence_call_declared_parameter cp
     ON cp.graph_name = sp.graph_name AND cp.coordinate = sp.call_coordinate AND cp.call = sp.call
    AND cp.position = sp.position
   JOIN graphitron_occurrence_binding_parameter b

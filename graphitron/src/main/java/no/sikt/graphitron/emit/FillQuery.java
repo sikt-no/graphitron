@@ -23,6 +23,7 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_EXTR
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_ARGUMENT_STEP;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL;
+import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_METHOD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE;
@@ -149,6 +150,7 @@ public final class FillQuery {
         var o = GRAPHITRON_OCCURRENCE;
         var c = GRAPHITRON_OCCURRENCE_CALL_PARAMETER;
         var p = CODE_METHOD_PARAMETER;
+        var d = GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
         var oc = GRAPHITRON_OCCURRENCE_CALL;
         var w = GRAPHITRON_CALL_WRITTEN_PARAMETER;
         return store.dsl()
@@ -160,10 +162,12 @@ public final class FillQuery {
             .join(p).on(p.SOURCE_NAME.eq(s.METHOD_SOURCE_NAME), p.CLASS_NAME.eq(s.METHOD_CLASS_NAME),
                 p.METHOD_NAME.eq(s.METHOD_NAME), p.DESCRIPTOR.eq(s.METHOD_DESCRIPTOR),
                 p.POSITION.eq(c.POSITION))
+            .join(d).on(d.GRAPH_NAME.eq(c.GRAPH_NAME), d.COORDINATE.eq(c.COORDINATE), d.CALL.eq(c.CALL),
+                d.POSITION.eq(c.POSITION))
             .join(oc).on(oc.GRAPH_NAME.eq(c.GRAPH_NAME), oc.COORDINATE.eq(c.COORDINATE), oc.CALL.eq(c.CALL))
             .join(w).on(w.GRAPH_NAME.eq(oc.GRAPH_NAME), w.COORDINATE.eq(oc.APPLICATION_COORDINATE),
                 w.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), w.ORDINAL.eq(oc.APPLICATION_ORDINAL),
-                w.OWNER.eq(oc.APPLICATION_OWNER), w.PARAMETER_NAME.eq(c.PARAMETER_NAME))
+                w.OWNER.eq(oc.APPLICATION_OWNER), w.PARAMETER_NAME.eq(d.PARAMETER_NAME))
             .where(s.GRAPH_NAME.eq(store.graphName()), s.CALL_KIND.in("SERVICE", "CONDITION"),
                 c.FILL.eq("CONTEXT_KEY"))
             .orderBy(w.CONTEXT_KEY, p.PARAMETER_TYPE, o.ELEMENT_COORDINATE, s.METHOD_CLASS_NAME,
@@ -184,6 +188,7 @@ public final class FillQuery {
         var lt = GRAPHITRON_TYPE;
         var b = GRAPHITRON_OCCURRENCE_BINDING_PARAMETER;
         var e = GRAPHITRON_OCCURRENCE_BINDING_EXTRACTION;
+        var d = GRAPHITRON_OCCURRENCE_CALL_DECLARED_PARAMETER;
         var oc = GRAPHITRON_OCCURRENCE_CALL;
         var w = GRAPHITRON_CALL_WRITTEN_PARAMETER;
         var sm = GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER;
@@ -191,24 +196,27 @@ public final class FillQuery {
         var paths = landingPaths(store);
         var decodes = GeneratedScalarQuery.decodes(store);
         var fills = multiset(
-            select(c.POSITION, c.PARAMETER_NAME, p.PARAMETER_TYPE, p.ERASED_CLASS, c.FILL,
+            select(c.POSITION, d.PARAMETER_NAME, p.PARAMETER_TYPE, p.ERASED_CLASS, c.FILL,
                 w.CONTEXT_KEY, sm.MEMBER_NAME, b.COORDINATE, lt.KIND,
                 field(e.EXTRACTION.eq("NODE_ID_RECORD")), when(e.EXTRACTION.eq("SCALAR_COMPONENT"), e.COMPONENT))
                 .from(c)
                 .join(p).on(p.SOURCE_NAME.eq(s.METHOD_SOURCE_NAME), p.CLASS_NAME.eq(s.METHOD_CLASS_NAME),
                     p.METHOD_NAME.eq(s.METHOD_NAME), p.DESCRIPTOR.eq(s.METHOD_DESCRIPTOR),
                     p.POSITION.eq(c.POSITION))
+                // The parameter as the call declares it, which names it.
+                .join(d).on(d.GRAPH_NAME.eq(c.GRAPH_NAME), d.COORDINATE.eq(c.COORDINATE), d.CALL.eq(c.CALL),
+                    d.POSITION.eq(c.POSITION))
                 // What the call's application writes for the parameter: the key a context key's fill
                 // reads, and the member a session member's pair names.
                 .join(oc).on(oc.GRAPH_NAME.eq(c.GRAPH_NAME), oc.COORDINATE.eq(c.COORDINATE), oc.CALL.eq(c.CALL))
                 .leftJoin(w).on(w.GRAPH_NAME.eq(oc.GRAPH_NAME), w.COORDINATE.eq(oc.APPLICATION_COORDINATE),
                     w.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), w.ORDINAL.eq(oc.APPLICATION_ORDINAL),
-                    w.OWNER.eq(oc.APPLICATION_OWNER), w.PARAMETER_NAME.eq(c.PARAMETER_NAME),
+                    w.OWNER.eq(oc.APPLICATION_OWNER), w.PARAMETER_NAME.eq(d.PARAMETER_NAME),
                     c.FILL.eq("CONTEXT_KEY"))
                 .leftJoin(sm).on(sm.GRAPH_NAME.eq(oc.GRAPH_NAME), sm.COORDINATE.eq(oc.APPLICATION_COORDINATE),
                     sm.DIRECTIVE_NAME.eq(oc.APPLICATION_DIRECTIVE), sm.ORDINAL.eq(oc.APPLICATION_ORDINAL),
                     sm.OWNER.eq(oc.APPLICATION_OWNER), sm.TARGET_KIND.eq("NAME"),
-                    sm.TARGET_NAME.eq(c.PARAMETER_NAME), c.FILL.eq("SESSION_MEMBER"))
+                    sm.TARGET_NAME.eq(d.PARAMETER_NAME), c.FILL.eq("SESSION_MEMBER"))
                 // How the value reaches the parameter, as the store states it for the binding.
                 .leftJoin(b).on(b.GRAPH_NAME.eq(c.GRAPH_NAME), b.CALL_COORDINATE.eq(c.COORDINATE),
                     b.CALL.eq(c.CALL), b.POSITION.eq(c.POSITION))

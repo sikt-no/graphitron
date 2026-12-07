@@ -4,7 +4,7 @@
 -- the one field, one level inside an open input object element, of its name and its type. It reads the
 -- open parameter p, that parameter's declaration as the call states it, mp, the open element e and the
 -- field t inside it.
-SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, mp.parameter_name, 'ARGUMENT' AS fill,
+SELECT p.graph_name, p.coordinate, p.call, mp.call_kind, p.position, 'ARGUMENT' AS fill,
        t.coordinate AS landing_coordinate
   FROM graphitron_occurrence_condition_open_parameter p
   JOIN graphitron_occurrence_call_declared_parameter mp

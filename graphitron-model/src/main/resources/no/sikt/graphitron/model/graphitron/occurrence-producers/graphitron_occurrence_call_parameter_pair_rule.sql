@@ -13,6 +13,10 @@ SELECT c.graph_name,
        l.target_kind,
        l.target_name
   FROM graphitron_occurrence_call_parameter c
+  -- The parameter as the call declares it, whose name the pair binds.
+  JOIN graphitron_occurrence_call_declared_parameter d
+    ON d.graph_name = c.graph_name AND d.coordinate = c.coordinate AND d.call = c.call
+   AND d.position = c.position
   -- The argument the fill's binding takes.
   JOIN graphitron_occurrence_binding_parameter b
     ON b.graph_name = c.graph_name AND b.call_coordinate = c.coordinate AND b.call = c.call
@@ -23,6 +27,6 @@ SELECT c.graph_name,
     ON l.graph_name = oc.graph_name AND l.coordinate = oc.application_coordinate
    AND l.directive_name = oc.application_directive AND l.ordinal = oc.application_ordinal
    AND l.owner = oc.application_owner
-   AND l.target_kind = 'NAME' AND l.target_name = c.parameter_name AND l.call_coordinate = c.coordinate
+   AND l.target_kind = 'NAME' AND l.target_name = d.parameter_name AND l.call_coordinate = c.coordinate
    AND l.landing_coordinate = b.coordinate
  WHERE c.graph_name = ?1 AND c.call_kind = ?2

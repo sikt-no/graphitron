@@ -10731,12 +10731,13 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   call               VARCHAR   NOT NULL,
   call_kind          VARCHAR   NOT NULL,
   position           INT       NOT NULL,
-  parameter_name     VARCHAR,
   fill               VARCHAR   NOT NULL,
   PRIMARY KEY (graph_name, coordinate, call, position),
-  -- The call it fills, of whatever kind, so a fill cannot outlive it.
-  FOREIGN KEY (graph_name, coordinate, call, call_kind)
-    REFERENCES graphitron_occurrence_call (graph_name, coordinate, call, call_kind) ON DELETE CASCADE,
+  -- The parameter it fills as the call declares it, which names it, of the call's kind, so a fill
+  -- cannot outlive the declaration or the call.
+  FOREIGN KEY (graph_name, coordinate, call, position, call_kind)
+    REFERENCES graphitron_occurrence_call_declared_parameter (graph_name, coordinate, call, position, call_kind)
+    ON DELETE CASCADE,
   CHECK (fill IN ('DSL_CONTEXT', 'SESSION', 'SESSION_MEMBER', 'CONTEXT_KEY', 'ARGUMENT', 'SOURCE',
                   'TABLE')),
   -- The batch's keys fill only a call made in a producer's batch: a child @service's, or a
@@ -10753,9 +10754,8 @@ COMMENT ON TABLE graphitron_occurrence_call_parameter IS 'What fills one paramet
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.coordinate IS 'the occurrence making the call, at its nested coordinate: a call under a nested type is made once per parent and filled under each';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.call IS 'which of the occurrence''s calls, as graphitron_occurrence_call spells it';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.call_kind IS 'the call''s kind, carried so a fill only some calls take is a check';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.position IS 'the parameter''s position in the method the call resolved, completing the key';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.parameter_name IS 'the parameter''s name, NULL where the class was compiled without -parameters, which only a fill decided by type or shape can then reach';
+COMMENT ON COLUMN graphitron_occurrence_call_parameter.call_kind IS 'the call''s kind, carried so a fill only some calls take is a check and the foreign key holds the fill to a declared parameter of its call''s kind';
+COMMENT ON COLUMN graphitron_occurrence_call_parameter.position IS 'the parameter''s position in the method the call resolved, completing the key; with the three before it and the call''s kind, the graphitron_occurrence_call_declared_parameter it fills, whose name is the parameter''s';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.fill IS 'what supplies the value. Written: SESSION, the session handle; SESSION_MEMBER, one member of it; CONTEXT_KEY, a value the request context carries; ARGUMENT, an argument or input field a pair names. Inferred where nothing is written: DSL_CONTEXT, the jOOQ context, by the parameter''s type; ARGUMENT, the call''s own argument of the parameter''s name; SOURCE, the batch keys of the producer whose statement makes the call: inferred by a collection''s shape for a @service, the source''s keys or the target''s where the source states them, which the split decides and building judges; written as $parentKeys for a @condition, the parents'' primary keys; TABLE, on a @condition''s or an @externalField''s call, the table it is applied to, by a table parameter';
 
 -- The $parentKeys pairs the fill rule wrote a SOURCE fill for, by the parameter filled and the table
@@ -17473,7 +17473,7 @@ INSERT INTO meta_relation VALUES
   ('graphitron_occurrence_call_parameter', 'graph-occurrence-call-parameter', 'graphitron',
    'What fills one parameter of one call: one row per call and parameter position some fill reaches.',
    'For example Query.filmsByPath''s parameter ids takes an argument, Query.filmsByPath(input.ids:) as its binding says, and a DSLContext parameter takes the jOOQ context.',
-   'Stored because the call emitter reads it position by position. Which occurrence an ARGUMENT fill takes is its PARAMETER binding''s, graphitron_occurrence_binding_parameter, stated there alone, as what the parameter takes as a record and how an argument is coerced into it are its declaration''s. Likewise the key a CONTEXT_KEY fill reads is graphitron_call_written_parameter''s and the member a SESSION_MEMBER fill reads graphitron_argmapping_pair_session_member''s, which a reader reaches by the call''s application and the parameter''s name, the keys of both, rather than through a copy here. Keyed at the producer occurrence rather than the declared field, since a call under a nested type is made once per parent and its arguments are reached under each.'),
+   'Stored because the call emitter reads it position by position. Which occurrence an ARGUMENT fill takes is its PARAMETER binding''s, graphitron_occurrence_binding_parameter, stated there alone, as what the parameter takes as a record and how an argument is coerced into it are its declaration''s. Likewise the key a CONTEXT_KEY fill reads is graphitron_call_written_parameter''s and the member a SESSION_MEMBER fill reads graphitron_argmapping_pair_session_member''s, which a reader reaches by the call''s application and the parameter''s name, the keys of both, rather than through a copy here; and that name is the declared parameter''s, the fill''s own key referencing it. Keyed at the producer occurrence rather than the declared field, since a call under a nested type is made once per parent and its arguments are reached under each.'),
   ('graphitron_occurrence_call_parameter_defect', 'graph-occurrence-call-parameter-defect', 'graphitron',
    'A parameter of a call that nothing binds, that two fills bind, or that cannot take what fills it: one row per occurrence, call, parameter and code.',
    'For example a method taking String query on a field with no argument by that name and no pair naming it is PARAMETER_UNFILLED at that parameter, under each occurrence of the call.',

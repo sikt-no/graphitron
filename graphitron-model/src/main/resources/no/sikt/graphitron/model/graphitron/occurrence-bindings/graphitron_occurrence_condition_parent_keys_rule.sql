@@ -10,7 +10,6 @@ SELECT DISTINCT m.graph_name,
        m.call,
        m.call_kind,
        mp.position,
-       mp.parameter_name,
        'SOURCE' AS fill,
        CAST(NULL AS VARCHAR) AS landing_coordinate
   FROM graphitron_occurrence_call_method m

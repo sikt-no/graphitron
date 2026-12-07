@@ -11,7 +11,6 @@ SELECT oc.graph_name,
        oc.call,
        oc.call_kind,
        d.position,
-       d.parameter_name,
        'ARGUMENT' AS fill,
        COALESCE(l.landing_coordinate, a.argument_coordinate) AS landing_coordinate
   FROM graphitron_occurrence_call oc

@@ -7,7 +7,7 @@
 -- parameter written twice is PARAMETER_FILLED_TWICE, stored before the fills, and filled by neither.
 -- What is written for a parameter, by name, is graphitron_call_written_parameter's, w.
 -- $session, or one member of it, named by a pair: a member where the pair's stored member, sm, is.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name,
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position,
        CASE WHEN sm.member_name IS NULL THEN 'SESSION' ELSE 'SESSION_MEMBER' END AS fill,
        CAST(NULL AS VARCHAR) AS landing_coordinate
   FROM graphitron_occurrence_call_method m
@@ -30,7 +30,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
                       AND d.position = p.position AND d.code = 'PARAMETER_FILLED_TWICE')
 UNION
 -- An argument path a pair names, where it lands under this occurrence of the call.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'ARGUMENT',
        l.landing_coordinate
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
@@ -48,7 +48,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
                       AND d.position = p.position AND d.code = 'PARAMETER_FILLED_TWICE')
 UNION
 -- A context key, from a $context pair or a contextArguments element.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'CONTEXT_KEY',
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'CONTEXT_KEY',
        CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
@@ -69,7 +69,7 @@ UNION
 -- where the call has one. A parameter a pair names is the pair's to fill even where the pair fills
 -- nothing, so a pair whose path does not land is the pair's defect and no inference stands in. The
 -- method's own parameter, cp, says what its type is for and how it delivers.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name,
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position,
        CASE WHEN cp.role IN ('DSL_CONTEXT', 'CONFIGURATION') THEN 'DSL_CONTEXT'
             WHEN a.argument_coordinate IS NOT NULL THEN 'ARGUMENT'
             ELSE 'SOURCE' END,
@@ -108,7 +108,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
 UNION
 -- Last, by type: a parameter and an argument that are each other's only candidate at the method the
 -- call pinned.
-SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
+SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, 'ARGUMENT',
        c.argument_coordinate
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call_declared_parameter p
