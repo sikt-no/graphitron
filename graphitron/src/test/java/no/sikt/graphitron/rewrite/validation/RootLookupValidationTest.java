@@ -201,23 +201,9 @@ class RootLookupValidationTest {
             singleReturn(List.of(), new OrderBySpec.None()),
             List.of()),
 
-        CONNECTION_RETURN("connection return — never valid on lookup",
-            new QueryTableField("Query", "filmById", null,
-                new ReturnTypeRef.TableBoundReturnType("Film", TestFixtures.tableRef("film", "FILM", "Film", List.of()), new FieldWrapper.Connection(true, 100)),
-                List.of(), new OrderBySpec.None(), null, KEYED_LOOKUP, RoutineResolution.None.INSTANCE),
-            List.of("Field 'Query.filmById': lookup fields must not return a connection")),
-
         ORDERBY_ARG("@orderBy on a lookup field — not valid on lookup",
             singleReturn(List.of(), new OrderBySpec.Argument("order", "FilmOrder", false, List.of(), "sortField", "direction", new OrderBySpec.None())),
-            List.of("Field 'Query.filmById': @orderBy is not valid on a lookup field")),
-
-        CONNECTION_AND_ORDERBY("connection return AND @orderBy — two independent errors",
-            new QueryTableField("Query", "filmById", null,
-                new ReturnTypeRef.TableBoundReturnType("Film", TestFixtures.tableRef("film", "FILM", "Film", List.of()), new FieldWrapper.Connection(true, 100)),
-                List.of(), new OrderBySpec.Argument("order", "FilmOrder", false, List.of(), "sortField", "direction", new OrderBySpec.None()), null, KEYED_LOOKUP, RoutineResolution.None.INSTANCE),
-            List.of(
-                "Field 'Query.filmById': lookup fields must not return a connection",
-                "Field 'Query.filmById': @orderBy is not valid on a lookup field"));
+            List.of("Field 'Query.filmById': @orderBy is not valid on a lookup field"));
 
         private final String description;
         private final GraphitronField field;

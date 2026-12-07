@@ -942,10 +942,13 @@ public record TenantBindingIndex(
         /**
          * Whether the {@code @tenantFanOut} ladder would accept the marker on this field, asked of
          * the ladder itself rather than of a second list of its conditions. A nesting type's field
-         * is turned away from both marker ladders before either runs, so it never qualifies.
+         * is turned away from both marker ladders before either runs, so it never qualifies, and
+         * neither does a lookup, which the store refuses the marker on.
          */
         private boolean acceptsFanOut(Site site) {
-            return !site.nested() && fanOutArmOf(site) instanceof Verdict.Arm;
+            return !site.nested()
+                && !hasKind(site.members(), OperationMember.Kind.LOOKUP)
+                && fanOutArmOf(site) instanceof Verdict.Arm;
         }
 
         /**
@@ -1136,11 +1139,9 @@ public record TenantBindingIndex(
                         + " graphitron's to run per tenant. Remove one of the directives.");
             }
             if (hasKind(site.members(), OperationMember.Kind.LOOKUP)) {
-                return rejectFanOut(coordinate,
-                    List.of(BuildContext.DIR_TENANT_FAN_OUT, BuildContext.DIR_LOOKUP_KEY),
-                    "'" + coordinate + "' combines @tenantFanOut with @lookupKey: lookup enforces"
-                        + " one row per input key, and fanning yields up to one row per tenant per"
-                        + " key, silently breaking that invariant.");
+                throw new IllegalStateException("'" + coordinate + "' combines @tenantFanOut with"
+                    + " @lookupKey, which the store refuses as TENANT_FAN_OUT_ON_LOOKUP before the"
+                    + " walk reads it");
             }
             // Connection-ness is a target-axis fact, deliberately not the paginate member: the
             // member is gated on a carried window payload, and a connection-shaped coordinate

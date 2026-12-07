@@ -4,7 +4,6 @@ import no.sikt.graphitron.rewrite.model.FieldWrapper;
 import no.sikt.graphitron.model.diagnostics.Rejection;
 import no.sikt.graphitron.rewrite.model.ReturnTypeRef;
 
-import java.util.List;
 import no.sikt.graphitron.model.diagnostics.RejectionKind;
 
 /**
@@ -12,7 +11,7 @@ import no.sikt.graphitron.model.diagnostics.RejectionKind;
  * the caller switches on. {@link #resolveAtRoot} (from {@code classifyQueryField}) checks the
  * target-table invariant; the root site has no cardinality rejection (root {@code @lookupKey}
  * accepts both Single and List, and Connection is structurally absent there).
- * {@link #resolveAtChild} (from {@code classifyChildFieldOnTableType}) checks cardinality only.
+ * {@link #resolveAtChild} (from {@code classifyChildFieldOnTableType}) checks single cardinality only.
  *
  * <p>The record-sourced lookup-keyed construction (a
  * {@link no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField} carrying a keyed
@@ -52,15 +51,10 @@ final class LookupKeyDirectiveResolver {
      * Validates the child-site cardinality invariants for {@code @lookupKey} on a
      * {@code @table}-parent. The target-table invariant is gated by the call site (the
      * surrounding {@code instanceof TableBackedType} arm), so only cardinality is checked here.
+     * A connection is not refused here: the store refuses it as {@code LOOKUP_KEY_ON_CONNECTION}
+     * before the walk reads the field.
      */
     Resolved resolveAtChild(ReturnTypeRef.TableBoundReturnType returnType, boolean withSplitQuery) {
-        if (returnType.wrapper() instanceof FieldWrapper.Connection) {
-            return new Resolved.Rejected(Rejection.directiveConflict(
-                List.of("asConnection", "lookupKey"),
-                "@asConnection on @lookupKey fields is invalid: @lookupKey establishes a positional "
-                + "correspondence between the input key list and the output list (one entry per key), "
-                + "which pagination would break. Drop @asConnection or drop @lookupKey."));
-        }
         if (returnType.wrapper() instanceof FieldWrapper.Single) {
             String prefix = withSplitQuery ? "Single-cardinality @splitQuery @lookupKey" : "Single-cardinality @lookupKey";
             return new Resolved.Rejected(Rejection.invalidSchema(prefix + " is not supported; pass a list-returning field or drop @lookupKey"));

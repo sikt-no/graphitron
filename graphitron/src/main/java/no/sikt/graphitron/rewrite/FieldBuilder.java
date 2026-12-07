@@ -2340,12 +2340,8 @@ class FieldBuilder {
                     // silently to "no match"). The binding is Local: the resolver has verified the
                     // FK's targetColumns are the NodeType key columns as a multiset, so the decoded
                     // keys lift to a tuple on the field's own table and projectFilters emits a bare
-                    // BodyParam.In/Eq/RowIn/RowEq with no JOIN.
-                    if (arg.hasAppliedDirective(DIR_LOOKUP_KEY)) {
-                        return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                            Rejection.structural("@lookupKey is meaningless on an FK-target @nodeId arg; FK-target"
-                            + " @nodeId is a filter, not a lookup"));
-                    }
+                    // BodyParam.In/Eq/RowIn/RowEq with no JOIN. A @lookupKey beside it is the store's
+                    // LOOKUP_KEY_OFF_TABLE, refused before the walk reads the argument.
                     var extraction = nodeIdDecodeKeys(plan, name, direct.decodeMethod());
                     return new ArgumentRef.ScalarArg.ColumnBackedReferenceArg(
                         name, typeName, nonNull, list, direct.keyColumns(), direct.joinPath(),
@@ -2356,13 +2352,8 @@ class FieldBuilder {
                     // The FK targets columns other than the NodeType's key columns, so no column on
                     // this table holds the decoded value and the predicate has to visit the target
                     // table: a Remote binding, which projectFilters lowers to the same correlated
-                    // EXISTS a joined plain @reference filter uses. The @lookupKey guard is the
-                    // DirectFk one (FK-target is a filter, not a lookup) and applies unchanged.
-                    if (arg.hasAppliedDirective(DIR_LOOKUP_KEY)) {
-                        return new ArgumentRef.UnclassifiedArg(name, typeName, nonNull, list,
-                            Rejection.structural("@lookupKey is meaningless on an FK-target @nodeId arg; FK-target"
-                            + " @nodeId is a filter, not a lookup"));
-                    }
+                    // EXISTS a joined plain @reference filter uses. A @lookupKey beside it is refused
+                    // by the store as for the DirectFk arm.
                     var extraction = nodeIdDecodeKeys(plan, name, translated.decodeMethod());
                     return new ArgumentRef.ScalarArg.ColumnBackedReferenceArg(
                         name, typeName, nonNull, list, translated.keyColumns(), translated.joinPath(),
@@ -4262,27 +4253,15 @@ class FieldBuilder {
                     || routedByVoucher(parentTypeName, name);
                 // @splitQuery forces the batched keyed re-query anchor, which needs a key. A
                 // routine-headed chain's batch key is the routine's column-bound inputs (design
-                // note on deriveSplitQuerySource); an uncorrelated routine head has none, so the
-                // directive demands a key the field's shape cannot supply — a contradiction,
-                // not a capability gap. (Broadcast-to-all would be a different anchor than
-                // @splitQuery names; if ever wanted, that is a separate capability.)
-                boolean lateralHead = walk.steps().get(0) instanceof JoinStep.Hop h
-                    && h.on() instanceof On.Lateral;
+                // note on deriveSplitQuerySource); an uncorrelated routine head has none, which
+                // the store refuses as NO_KEY_FROM_PARENT before the walk reads the field.
                 // Build the step-0 correlation first; the split batch grain is a projection off
                 // it (ParentCorrelation.parentKeyColumns), so it must exist before the grain
-                // is derived and the uncorrelated-routine check below can read the derived key.
+                // is derived.
                 var pc = ctx.tableParentCorrelation(walk.steps(), tbt.table());
                 var splitSource = hasSplitQuery
                     ? deriveSplitQuerySource(pc, walk.tb().returnType())
                     : null;
-                if (hasSplitQuery && lateralHead && splitSource.sourceKey().columns().isEmpty()) {
-                    yield new UnclassifiedField(parentTypeName, name, location,
-                        Rejection.directiveConflict(List.of(DIR_SPLIT_QUERY, DIR_ROUTINE),
-                            "@splitQuery on an uncorrelated routine-backed field has nothing to "
-                            + "key the batch on (no parameter binds a parent column); every "
-                            + "parent would receive identical rows — drop @splitQuery or bind a "
-                            + "parent column via argMapping"));
-                }
                 // Read surface: filters and ordering resolve against the chain's terminus, the
                 // same call the ordinary child table arm makes, with the input elements the
                 // routine spends withheld at leaf grain. A routine terminus carries no primary key, so

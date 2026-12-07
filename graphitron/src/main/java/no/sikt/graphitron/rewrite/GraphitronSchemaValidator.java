@@ -740,44 +740,36 @@ public class GraphitronSchemaValidator {
     /** The lookup-gated rules of the root table read; reached only on a keyed resolution. */
     private void validateRootLookup(no.sikt.graphitron.rewrite.model.QueryField.QueryTableField field,
             no.sikt.graphitron.rewrite.model.LookupResolution.Keyed keyed, List<ValidationError> errors) {
-        if (field.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection) {
+        // Lookup cardinality is the key axis alone: one output row per key, so a list of
+        // keys returns a list. The mapping is the single source of that fact — non-key
+        // filterable arguments compose in the WHERE beside the VALUES join and narrow the
+        // rows a key matches, never the number of keys.
+        boolean anyKeyIsList = switch (keyed.mapping()) {
+            case no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping cm ->
+                cm.hasListArg();
+        };
+        boolean returnIsList = field.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.List;
+        if (anyKeyIsList != returnIsList) {
             errors.add(new ValidationError(
                 field.qualifiedName(),
-            Rejection.invalidSchema("Field '" + field.qualifiedName() + "': lookup fields must not return a connection"),
+        Rejection.invalidSchema("Field '" + field.qualifiedName() + "': result type does not match input cardinality"),
                 field.location()
             ));
-        } else {
-            // Lookup cardinality is the key axis alone: one output row per key, so a list of
-            // keys returns a list. The mapping is the single source of that fact — non-key
-            // filterable arguments compose in the WHERE beside the VALUES join and narrow the
-            // rows a key matches, never the number of keys.
-            boolean anyKeyIsList = switch (keyed.mapping()) {
-                case no.sikt.graphitron.rewrite.model.LookupMapping.ColumnMapping cm ->
-                    cm.hasListArg();
-            };
-            boolean returnIsList = field.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.List;
-            if (anyKeyIsList != returnIsList) {
-                errors.add(new ValidationError(
-                    field.qualifiedName(),
-            Rejection.invalidSchema("Field '" + field.qualifiedName() + "': result type does not match input cardinality"),
-                    field.location()
-                ));
-            }
-            // A list lookup answers one slot per key, and a key matching no row occupies its slot
-            // with null. Non-nullable elements make that unrepresentable: GraphQL propagates the
-            // null out of the list and the whole field returns null with an error, so a single
-            // unmatched key would discard every matched one. Rejected at build time, because the
-            // alternative is a schema that works until the first miss.
-            if (field.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.List list
-                    && !list.itemNullable()) {
-                errors.add(new ValidationError(
-                    field.qualifiedName(),
-            Rejection.invalidSchema("Field '" + field.qualifiedName() + "': a root lookup field's "
-                + "list elements must be nullable, since an unmatched key yields null at its output "
-                + "position; declare the element type without '!'"),
-                    field.location()
-                ));
-            }
+        }
+        // A list lookup answers one slot per key, and a key matching no row occupies its slot
+        // with null. Non-nullable elements make that unrepresentable: GraphQL propagates the
+        // null out of the list and the whole field returns null with an error, so a single
+        // unmatched key would discard every matched one. Rejected at build time, because the
+        // alternative is a schema that works until the first miss.
+        if (field.returnType().wrapper() instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.List list
+                && !list.itemNullable()) {
+            errors.add(new ValidationError(
+                field.qualifiedName(),
+        Rejection.invalidSchema("Field '" + field.qualifiedName() + "': a root lookup field's "
+            + "list elements must be nullable, since an unmatched key yields null at its output "
+            + "position; declare the element type without '!'"),
+                field.location()
+            ));
         }
         if (field.orderBy() instanceof OrderBySpec.Argument) {
             errors.add(new ValidationError(
@@ -906,30 +898,11 @@ public class GraphitronSchemaValidator {
 
     private void validateTableField(no.sikt.graphitron.rewrite.model.ChildField.TableField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
         validateReferencePath(field.qualifiedName(), field.location(), field.joinPath(), errors);
-        if (field.lookup().isKeyed()) {
-            rejectLookupConnection(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        }
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
     }
     private void validateBatchedTableField(no.sikt.graphitron.rewrite.model.ChildField.BatchedTableField field, Map<String, GraphitronType> types, List<ValidationError> errors) {
         validateReferencePath(field.qualifiedName(), field.location(), field.joinPath(), errors);
         validateCardinality(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        if (field.lookup().isKeyed()) {
-            // The lookup-gated branch owns the Connection verdict outright: one located rejection.
-            rejectLookupConnection(field.qualifiedName(), field.location(), field.returnType().wrapper(), errors);
-        }
-    }
-
-    /** The shared "lookup fields must not return a connection" verdict, on all lookup-keyed reads. */
-    private static void rejectLookupConnection(String qualifiedName, graphql.language.SourceLocation location,
-            FieldWrapper wrapper, List<ValidationError> errors) {
-        if (wrapper instanceof no.sikt.graphitron.rewrite.model.FieldWrapper.Connection) {
-            errors.add(new ValidationError(
-                qualifiedName,
-            Rejection.invalidSchema("Field '" + qualifiedName + "': lookup fields must not return a connection"),
-                location
-            ));
-        }
     }
     private void validateTableInterfaceField(no.sikt.graphitron.rewrite.model.ChildField.TableInterfaceField field, List<ValidationError> errors) {
         validateReferencePath(field.qualifiedName(), field.location(), field.joinPath(), errors);

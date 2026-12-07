@@ -85,7 +85,8 @@ public sealed interface ParentCorrelation
      *   <li>{@link OnLateralArgs}: the routine call's column-bound inputs (the
      *       {@link ParamSource.SourceColumn} argument bindings). A routine result is a pure
      *       function of its inputs, so the input tuple is the natural key; may be empty for an
-     *       uncorrelated routine, which the classifier rejects upstream as a directive conflict.</li>
+     *       uncorrelated routine, which the store refuses as {@code NO_KEY_FROM_PARENT} when the
+     *       field is fetched in a query of its own.</li>
      * </ul>
      *
      * <p>{@code deriveSplitQuerySource} reads entry columns off this accessor rather than

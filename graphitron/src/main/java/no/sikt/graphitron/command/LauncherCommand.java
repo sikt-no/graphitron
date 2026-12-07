@@ -123,8 +123,8 @@ public record LauncherCommand(
             }
             if (result instanceof ResultShape.Connection) {
                 throw new IllegalArgumentException(
-                    "a batched-lookup launcher never paginates; lookup fields must not return"
-                    + " a connection");
+                    "a batched-lookup launcher never paginates; a lookup returning a connection"
+                    + " is refused by the store as LOOKUP_KEY_ON_CONNECTION");
             }
         }
         // The batched pivot runs single-tenant and answers one record per key: the fan-out

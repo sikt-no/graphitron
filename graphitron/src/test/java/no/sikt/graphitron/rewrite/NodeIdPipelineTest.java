@@ -1274,20 +1274,6 @@ class NodeIdPipelineTest {
                 assertThat(arg.extraction()).isInstanceOf(CallSiteExtraction.ThrowOnMismatch.class);
             }),
 
-        FK_TARGET_LOOKUP_KEY_REJECTED(
-            "@nodeId @lookupKey on an FK-target arg → UnclassifiedField (FK-target @nodeId is a "
-                + "filter, not a lookup, so @lookupKey is meaningless)",
-            """
-            type Bar implements Node @table(name: "bar") @node { id: ID! }
-            type Baz implements Node @table(name: "baz") @node { id: ID! @nodeId }
-            type Query { barsByBaz(bazIds: [ID!]! @nodeId(typeName: "Baz") @lookupKey): [Bar!]! }
-            """,
-            schema -> {
-                var f = (GraphitronField.UnclassifiedField) schema.field("Query", "barsByBaz");
-                assertThat(f.reason())
-                    .contains("@lookupKey is meaningless on an FK-target @nodeId arg");
-            }),
-
         FIELD_DIRECTIVE_REJECTED(
             "@nodeId @field(name:) on the same arg → UnclassifiedField (the directives target "
                 + "different binding axes — key columns come from the resolved NodeType)",

@@ -380,7 +380,7 @@ type Actor @table(name: "actor") {
 
 The `@defaultOrder` is needed because `ActorFilm` is bound to no table, so the function's result has no primary key to fall back on, and the `orderBy` argument is nullable, so a client may leave it out.
 
-Because the batch is keyed by the routine's column-bound inputs, `@splitQuery` on an *uncorrelated* routine child (no parameter bound to a column) is rejected: there is nothing to key the batch on, and every parent would receive identical rows. Drop `@splitQuery` or bind a parent column. A child connection cannot drop the batch, so a routine child connection binding no parent column is refused as `NO_KEY_FROM_PARENT`, unless its path steps through a table before the routine; bind a parameter to a parent column with `$source.<column>`.
+Because the batch is keyed by the routine's column-bound inputs, `@splitQuery` on an *uncorrelated* routine child (no parameter bound to a column) is refused as `NO_KEY_FROM_PARENT`: there is nothing to key the batch on, and every parent would receive identical rows. Drop `@splitQuery` or bind a parent column. A child connection cannot drop the batch, so a routine child connection binding no parent column is refused the same way, unless its path steps through a table before the routine; bind a parameter to a parent column with `$source.<column>`.
 
 == Constraints
 

@@ -548,15 +548,15 @@ public sealed interface ChildField extends OutputField
                     throw new IllegalArgumentException(
                         "BatchedTableField with a lateral-headed path must key the batch on the "
                         + "routine's column-bound inputs; an empty sourceKey is the uncorrelated "
-                        + "shape, which the classifier rejects as DirectiveConflict");
+                        + "shape, which the store refuses as NO_KEY_FROM_PARENT before the walk reads it");
                 }
             } else {
                 // (4) no record-parent Connection mint exists for the plain read; the Connection
                 // emit arm and its ORDER-BY validator guard stay reachable only from the Table
                 // arm, by construction instead of by leaf identity. The keyed-lookup shape is
                 // deliberately exempt: a Connection-shaped lookup is an author-reachable schema
-                // (rejected by the validator's "lookup fields must not return a connection"
-                // check), not an unrepresentable generator state.
+                // (refused by the store as LOOKUP_KEY_ON_CONNECTION before the walk reads it),
+                // not an unrepresentable generator state.
                 if (lookup instanceof LookupResolution.None
                         && returnType.wrapper() instanceof FieldWrapper.Connection) {
                     throw new IllegalArgumentException(

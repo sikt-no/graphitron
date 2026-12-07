@@ -83,13 +83,7 @@ class InlineLookupValidationTest {
                 CONDITION_PATH,
                 List.of(), PK_ORDER, null, KEYED_LOOKUP,
                 TestFixtures.pcFor(CONDITION_PATH, TestFixtures.filmTable()), AliasOwner.shared(), no.sikt.graphitron.rewrite.model.AliasScope.rowOwner()),
-            List.of()),
-
-        CONNECTION_BLOCKED("connection return — not valid on lookup field (validator mirror of classifier rejection)",
-            new TableField("Language", "films", null, filmReturn(new FieldWrapper.Connection(true, 100)), FK_PATH, List.of(), new OrderBySpec.None(), null,
-                KEYED_LOOKUP,
-                TestFixtures.pcFor(FK_PATH, TestFixtures.languageTable()), AliasOwner.shared(), no.sikt.graphitron.rewrite.model.AliasScope.rowOwner()),
-            List.of("Field 'Language.films': lookup fields must not return a connection"));
+            List.of());
 
         private final String description;
         private final GraphitronField field;

@@ -69,26 +69,6 @@ class LookupPipelineTest {
     }
 
     @Test
-    void asConnectionOnInlineLookupKey_classifiesAsUnclassifiedField() {
-        var schema = TestSchemaHelper.buildSchema("""
-            type Actor @table(name: "actor") { name: String }
-            type Film @table(name: "film") {
-                actors(actor_id: [Int!]! @lookupKey, first: Int, after: String): ActorConnection @asConnection
-                    @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-            }
-            type ActorConnection { edges: [ActorEdge!]! }
-            type ActorEdge { node: Actor! cursor: String! }
-            type Query { film: Film }
-            """);
-
-        var field = schema.field("Film", "actors");
-        assertThat(field).isInstanceOf(GraphitronField.UnclassifiedField.class);
-        assertThat(((GraphitronField.UnclassifiedField) field).reason())
-            .contains("@asConnection on @lookupKey fields is invalid")
-            .contains("positional correspondence");
-    }
-
-    @Test
     void compositeKeyInputType_producesSwitchArmAndInputRowsHelper() {
         // Phase 3 — @table input type used as a @lookupKey-bearing arg (arg-level
         // @lookupKey drives the binding walk over every admissible input field). Emits inline

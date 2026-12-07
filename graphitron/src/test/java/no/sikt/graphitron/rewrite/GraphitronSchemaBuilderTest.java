@@ -757,28 +757,6 @@ class GraphitronSchemaBuilderTest {
                     .isInstanceOf(FieldWrapper.Connection.class);
             }),
 
-        AS_CONNECTION_LOOKUP_REJECTED(
-            "@asConnection + @lookupKey → UnclassifiedField: @lookupKey establishes a positional "
-            + "input-list↔output-list correspondence, which pagination breaks. Invalid schema, not "
-            + "a generator gap. Holds whether or not @splitQuery is also present.",
-            """
-            type Customer @table(name: "customer") { firstName: String }
-            type Store @table(name: "store") {
-                customersByKey(customer_id: [Int!]! @lookupKey): [Customer!]! @asConnection @splitQuery @defaultOrder(primaryKey: true)
-            }
-            type Query { store: Store }
-            """,
-            schema -> {
-                var rejected = (UnclassifiedField) schema.field("Store", "customersByKey");
-                assertThat(rejected).isInstanceOf(UnclassifiedField.class);
-                assertThat(rejected.reason())
-                    .contains("@asConnection on @lookupKey fields is invalid")
-                    .contains("positional correspondence");
-                // Ratchet: this rejection is a permanent schema-modeling error, not a generator
-                // gap. INVALID_SCHEMA must not drift back to DEFERRED.
-                assertThat(rejected.kind()).isEqualTo(RejectionKind.INVALID_SCHEMA);
-            }),
-
         // The bare `@splitQuery -> BatchedTableField` verdict lives in the spec-by-example corpus
         // (`child-table` corpus document, the minimal pair against the inline TableField).
         // This enum keeps the slot-asserting split cases below.
@@ -7256,24 +7234,6 @@ class GraphitronSchemaBuilderTest {
         assertThat(hop.target()).isInstanceOf(TableExpr.RoutineCall.class);
         assertThat(f.parentCorrelation()).isInstanceOf(ParentCorrelation.OnLateralArgs.class);
         assertThat(f.sourceKey().columns()).extracting(ColumnRef::sqlName).containsExactly("title");
-    }
-
-    @Test
-    void splitQueryOnUncorrelatedRoutineChildRejectsAsDirectiveConflict() {
-        // An uncorrelated routine has nothing to key the batch on: @splitQuery demands a key
-        // the field's shape cannot supply — a contradiction, not a capability gap.
-        var schema = build(TILGANG_TYPE + """
-            type Film @table(name: "film") {
-              title: String
-              tilganger(env: String!, serviceId: String!, feideId: String!): [Tilgang!] @splitQuery
-                @routine(name: "tilganger_for_feidebruker_med_fs_fiktivt_fnr",
-                         argMapping: "pEnv: env, pServiceId: serviceId, pFeideId: feideId")
-            }
-            type Query { film: Film }
-            """);
-        var f = (UnclassifiedField) schema.field("Film", "tilganger");
-        assertThat(f.rejection()).isInstanceOf(Rejection.InvalidSchema.DirectiveConflict.class);
-        assertThat(f.reason()).contains("nothing to key the batch on");
     }
 
     @Test

@@ -55,21 +55,14 @@ class BatchedLookupValidationTest {
 
     private static final ReturnTypeRef.TableBoundReturnType RT_SINGLE = filmReturn(new FieldWrapper.Single(true));
     private static final ReturnTypeRef.TableBoundReturnType RT_LIST = filmReturn(new FieldWrapper.List(true, true));
-    private static final ReturnTypeRef.TableBoundReturnType RT_CONN = filmReturn(new FieldWrapper.Connection(true, 100));
     private static final OrderBySpec.Fixed PK_ORDER = new OrderBySpec.Fixed(
         List.of(new OrderBySpec.ColumnOrderEntry(new ColumnRef("film_id", "FILM_ID", "java.lang.Integer"), null, OrderBySpec.SortDirection.ASC, false)), true);
-
-    // Table-sourced arm key/registration.
-    private static final SourceKey T_SOURCE_KEY_CONN = TestFixtures.splitSourceKey(PARENT_KEY_COLS);
-    private static final LoaderRegistration T_LR_CONN = TestFixtures.loaderRegistration(RT_CONN, false, false);
 
     // Record-sourced arm key/registration.
     private static final SourceKey R_SOURCE_KEY_SINGLE = TestFixtures.recordParentRowSourceKey(PARENT_KEY_COLS);
     private static final SourceKey R_SOURCE_KEY_LIST = TestFixtures.recordParentRowSourceKey(PARENT_KEY_COLS);
-    private static final SourceKey R_SOURCE_KEY_CONN = TestFixtures.recordParentRowSourceKey(PARENT_KEY_COLS);
     private static final LoaderRegistration R_LR_SINGLE = TestFixtures.loaderRegistration(RT_SINGLE, false, false);
     private static final LoaderRegistration R_LR_LIST = TestFixtures.loaderRegistration(RT_LIST, false, false);
-    private static final LoaderRegistration R_LR_CONN = TestFixtures.loaderRegistration(RT_CONN, false, false);
 
     // Single-cardinality @splitQuery @lookupKey is rejected at classifier time in
     // FieldBuilder; the emitter-level validator no longer carries a fallback check
@@ -94,12 +87,6 @@ class BatchedLookupValidationTest {
     enum Case implements ValidatorCase {
 
         // ---- Table-sourced arm ----
-
-        TABLE_CONNECTION_BLOCKED("Table arm: connection return — not valid on lookup field",
-            new BatchedTableField("Language", "films", null, RT_CONN, FK_PATH, List.of(), new OrderBySpec.None(), null,
-                SourceShape.Table, T_SOURCE_KEY_CONN, TestFixtures.fkColumnsLift(), T_LR_CONN, KEYED_LOOKUP,
-                TestFixtures.pcFor(FK_PATH, TestFixtures.filmTable())),
-            List.of("Field 'Language.films': lookup fields must not return a connection")),
 
         // ---- Record-sourced arm ----
 
@@ -131,13 +118,7 @@ class BatchedLookupValidationTest {
                 List.of(), PK_ORDER, null, SourceShape.Record, R_SOURCE_KEY_LIST,
                 TestFixtures.fkColumnsLift(), R_LR_LIST, KEYED_LOOKUP,
                 TestFixtures.pcFor(FK_PATH, TestFixtures.filmTable())),
-            List.of()),
-
-        RECORD_CONNECTION_BLOCKED("Record arm: connection return — lookup-field rejection",
-            new BatchedTableField("Language", "films", null, RT_CONN, List.of(), List.of(), new OrderBySpec.None(), null,
-                SourceShape.Record, R_SOURCE_KEY_CONN, TestFixtures.fkColumnsLift(), R_LR_CONN, KEYED_LOOKUP,
-                LIFTED_FILM_PK),
-            List.of("Field 'Language.films': lookup fields must not return a connection"));
+            List.of());
 
         private final String description;
         private final GraphitronField field;

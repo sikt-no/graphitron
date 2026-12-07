@@ -214,27 +214,6 @@ class TenantFanOutClassificationTest {
     }
 
     @Test
-    void markerOnAChildLookupFieldRejects() {
-        // Child lookups carry a lookup member like root lookups, so one rung covers both.
-        var schema = build("""
-            type Actor @table(name: "actor") { actorId: Int @field(name: "actor_id") }
-            type Film @table(name: "film") {
-                title: String
-                actorsByLookup(actor_id: [Int!] @lookupKey): [Actor!]! @reference(path: [
-                    {key: "film_actor_film_id_fkey"},
-                    {key: "film_actor_actor_id_fkey"}
-                ]) @tenantFanOut
-            }
-            type Query {
-                films(filmId: Int! @field(name: "film_id")): [Film!]!
-            }
-            """);
-
-        assertFanOutRejection(schema, "Film.actorsByLookup",
-            "lookup enforces one row per input key", "tenantFanOut", "lookupKey");
-    }
-
-    @Test
     void markerOnAFieldOfANestingParentRejects_v1SupportsRootsAndTableParents() {
         // A nesting type's members never reach the fold as classified OutputField coordinates,
         // so the marker sweep (the completeness backstop) is what turns this into a rejection:
@@ -255,19 +234,6 @@ class TenantFanOutClassificationTest {
 
         assertFanOutRejection(schema, "FilmMeta.inventories",
             "never reached the fan-out classification", "tenantFanOut");
-    }
-
-    @Test
-    void markerOnLookupFieldRejects() {
-        var schema = build("""
-            type Film @table(name: "film") { title: String }
-            type Query {
-                films(filmId: [Int!] @lookupKey @field(name: "film_id")): [Film!]! @tenantFanOut
-            }
-            """);
-
-        assertFanOutRejection(schema, "Query.films",
-            "lookup enforces one row per input key", "tenantFanOut", "lookupKey");
     }
 
     @Test
