@@ -113,7 +113,7 @@ Two things the implementer has to establish, not assume:
 
 Removing the refusal takes no help from an author. Its message, with the candidate keys, is one the store's verdict already pre-empts wherever the route is owed.
 
-R876's node "The classifier reads its routes from the store, the @nodeId filter first" deletes the resolver's route search. This commit leaves it less to delete and adds nothing for it to migrate.
+R1228's node "The generator builds no schema" deletes the resolver's route search with the walk. This commit leaves it less to delete and adds nothing for it to migrate.
 
 **Docs**, in the commit whose rule they state:
 
@@ -155,7 +155,7 @@ That reads as one rule with one exception list, which is the test this section i
 
 * **R1202** (done) made an `argMapping` entry naming a key column past a list of node ids build at a `@condition`. Its probes all had a route, and its scenario rows carry the paths this item removes. With both landed the issue 583 schema builds with `override: true`, entries naming the key column, and no paths.
 * **R1213** (done) has an argument's or input field's own `@condition` called on the table its `@reference` path reaches, and under its own override needing no column. It and `f50625c` settle what the leaf's *own* method is applied to, with a path and without one. Neither touches an id that has no method of its own and sits under somebody else's override, which is this item.
-* **R876.** The store's commit is what survives, and the walk's is a subtraction ahead of the node "The classifier reads its routes from the store, the @nodeId filter first", whose list of what goes loses the refusal and the flag when this lands. That node also takes the two findings named above: the arm's overlap with `COMPARED`, and what the decode ledger records for a decode the store emits. No `depends-on`: nothing here waits on a node.
+* **R876.** The store's commit is what survives, and the walk's is a subtraction ahead of R1228's node "The generator builds no schema", which deletes the walk, the refusal and the flag with it. The two findings named above stay with R876: the arm's overlap with `COMPARED`, and what the decode ledger records for a decode the store emits. No `depends-on`: nothing here waits on a node.
 * **R1139** asks for the same exemption for an argument matching no column, and the 2026-11-25 staleness audit reads it as delivered. This item is the `@nodeId` case that remains; if R1139 is discarded its changelog line points here. Nothing of it is folded in.
 
 ## Other solutions we've considered

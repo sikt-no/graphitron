@@ -94,11 +94,10 @@ subtract's prerequisite, and a node that adds says which line it retires.
   "`code_type` and `code_type_element` are gone".
 * `CodeCapture` sweeping by instant beside the class-file sweep. Ends at "A single changed class re-reads only itself, swept at the class file".
 * An argument's or input field's `@nodeId` route in `NodeIdLeafResolver`'s walk and in the store's
-  inferred and written paths. Ends at "The classifier reads its routes from the store, the @nodeId filter first".
+  inferred and written paths. Ends at R1228's "The generator builds no schema", which deletes the walk.
 * `graphitron_node` and `NodeDeclaration.isNodeType`, each saying what a node is, held to one set
   by `NodeTypeShadowTest`. Ends at R1228's "The shadow tests go with their walk side", the predicate's
-  readers going at "The classifier reads its routes from the store, the @nodeId filter first" and
-  R1228's "The generator builds no schema".
+  readers going at R1228's "The generator builds no schema".
 * Walk derivations and their store replacements, pinned by the shadow tests. Ends at R1228's "The shadow tests go with their walk side".
 * The vocabulary listed twice, by the editor from `graphitron_directive` and by MCP from
   `graphql_directive`. Ends at "The MCP lists the composed vocabulary".
@@ -1912,14 +1911,6 @@ occurrence, the node type, the rule that decided it and the node's key columns o
   The encode is an emitter of its own with its own query over `graphitron_occurrence_node_id`,
   written when the store emits output selections; the walk dissolves into store emitters this way
   (Alf, 2026-11-06), and the decode already has, in `NodeIdDecodeQuery` and `NodeIdDecodeEmitter`.
-  * **The classifier reads its routes from the store, the @nodeId filter first** `open`, F's.
-    The classifier (`GraphitronSchemaBuilder.buildBundle`, `BuildContext`) takes an optional store
-    handle, `TestSchemaHelper` capturing a store per distinct schema text as `emittedSchema` is
-    cached, and the `@nodeId` filter's route becomes a store query owned by the resolver, so
-    `NodeIdLeafResolver`'s `selectRoute`, `resolveFkJoinPath`, `walkExplicit` and `landKeyColumns`
-    go. Meanwhile the walk's auto-discovery counts the one key in both directions, as the store
-    does, an interim (Alf, 2026-11-07). An `id` argument on a field returning a node, resolvable or
-    not, decodes as its node id in the walk as in the store, and the walk's reading goes here too.
 * **An overload accepts a member by two spellings** `open`. Its parameter is the member's own
   record or one of `Object`, `Record`, `TableRecord<?>` and `UpdatableRecord<?>`, most specific
   first.
@@ -1955,8 +1946,7 @@ here with a document that shows it.
   The name is the `NODE_ID` claim's target: under a table source a column, under an object source a
   member, and its type, a column's generated `Field<T>` or the member's, matches the shape the encode
   or decode needs, a mismatch the defect (Alf, 2026-11-05).
-* **A `@nodeId` argument walking its own path decodes the type it arrives at** `blocked`, on
-  "The classifier reads its routes from the store, the @nodeId filter first". On the field below
+* **A `@nodeId` argument walking its own path decodes the type it arrives at** `blocked`, on R1228's "The generator builds no schema", which deletes the walk's classifier. On the field below
   the store resolves `Actor` from the table the path arrives at, while the generator infers `Film`
   from the field's table and emits `actor.FILM_ID`, which does not compile. The generator never
   supported the shape and is not patched for it: reading the store's target type is the fix. When

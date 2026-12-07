@@ -94,7 +94,7 @@ The walk must not refuse what the store accepts, or the author still sees "multi
 - `BuildContext.resolveRecordFkTargetColumns`, the deduced arm (`directional.size() != 1`);
 - `NodeIdLeafResolver.resolveFkJoinPath`, the `Route.AutoDiscover` arm (`between.size() != 1`). This is where the issue's message comes from.
 
-This is interim by construction. R876's node "The classifier reads its routes from the store, the @nodeId filter first" deletes `resolveFkJoinPath` and its siblings, and the lookup goes with them. R282 (Spec) edits the message on `resolveRecordFkTargetColumns`' failure arm. The two items touch neighbouring lines, so whichever lands second rebases.
+This is interim by construction. R1228's node "The generator builds no schema" deletes `resolveFkJoinPath` and its siblings with the walk, and the lookup goes with them. R282 (Spec) edits the message on `resolveRecordFkTargetColumns`' failure arm. The two items touch neighbouring lines, so whichever lands second rebases.
 
 ### Dead code
 
