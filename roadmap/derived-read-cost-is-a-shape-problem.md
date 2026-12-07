@@ -714,24 +714,10 @@ static method needs no holder.
   written and the slots bind no column. Deferred past the flip: no FS-plattform graph uses `@pivot`,
   so the flip states it as a deferral, a stored defect of basis `UNSUPPORTED`, until this lands
   (Alf, 2026-11-13).
-* **An argument binds the call parameter it supplies** `open`. Each `ARGUMENT` fill is also a
-  `PARAMETER` binding in `graphitron_occurrence_binding_parameter`, written by the stage owning
-  the call's kind (Alf, 2026-11-13), and the store-fed emitters read the argument off the binding.
-  Which occurrence supplies a parameter is still stated twice, as the binding's coordinate and as
-  the fill's `landing_coordinate`, which some 25 rules read, and the fill carries columns only an
-  `ARGUMENT` fill fills. The binding already is that subtype, at the fill's grain, so no third
-  relation is added: the landing lives on the binding alone, and the rules read the binding by its
-  coordinate. `extraction` and `value_class` restate `graphitron_occurrence_call_declared_parameter`
-  and go, their reader reading the declaration; the record table is a fact of the declared parameter
-  and moves there beside `takes_table`, a write declaring its parameters as every call does (Alf,
-  2026-12-07). Each stage, and each rung of the condition ladder, stages one row set and merges both
-  the fill and the binding from it before the next reads the landing, so the hand-written binding
-  pre-delete goes. `graphitron_occurrence_value_place`'s parameter branch references the binding as
-  its member branch references `binding_member`, and the record tables a `@service` takes an
-  occurrence as, by parameter or bean member, re-spelled in a dozen rules, are stored once by
-  `occurrence-producers`. The walk's call classes are untouched: they go with the flips. Next of the
-  same tell: `context_key` and `session_member`, where the fill's kind still says which column is
-  null.
+* **A fill's context key and session member are subtypes of their own** `open`.
+  `graphitron_occurrence_call_parameter` still carries `context_key` and `session_member`, columns
+  the fill's kind decides are null; under the fact model's rule on null-by-kind columns each becomes
+  a subtype at the fill's key, as `graphitron_occurrence_binding_parameter` is for an `ARGUMENT` fill.
 * **What a filter means does not depend on where it is written** `open`, off the critical path.
   Today an empty list drops its predicate where a polymorphic participant's all-foreign ids answer
   `falseCondition()`, the lenient node-id decode drops a malformed id with one of another type, a

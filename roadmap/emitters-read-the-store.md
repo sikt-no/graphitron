@@ -60,7 +60,6 @@ utdanningsregisteret generate again. Additive, flip, subtract; the critical path
 The walk's read path is gone
 └── The projection units are rendered from the store
     ├── A projection unit is emitted from the store, censused
-    ├── An argument binds the call parameter it supplies (R876)
     ├── The root query fetchers are emitted from the store
     ├── A child read inline is emitted from the store
     │   ├── An inline list is emitted from the store in its stated or chosen order
