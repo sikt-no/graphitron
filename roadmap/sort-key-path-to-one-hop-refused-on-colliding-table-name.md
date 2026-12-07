@@ -1,7 +1,7 @@
 ---
 id: R1238
 title: "A sort key path: over a to-one key is refused as to-many when the target table name exists in another schema"
-status: In Progress
+status: In Review
 bucket: bug
 priority: 3
 theme: codegen-correctness
@@ -65,6 +65,18 @@ No user-documentation change: `order.adoc` states the rule this restores. It nam
 - **Fact document.** Beside `defects/sort-key-path-refusals.graphqls`, a near-miss document over the same collision, claiming the `graphitron_order_sort_key_hop` row (`note_event_fk`, `FORWARD`, `to_schema` `multischema_a`, `to_table` `event`, `to_one` `TRUE`) and no `SORT_KEY_PATH_TO_MANY` or `SORT_KEY_COLUMN_OFF_PATH`. It pins that the store keeps getting this right when the walk is gone. `docs/architecture/how-to/testing.adoc` § "What a test is built out of" governs the folder; if `defects/` reads wrong for a document asserting an absence, `scenarios/` beside `name-matched-key-across-schemas.graphqls`.
 - **Unit.** In `JooqCatalogMultiSchemaTest`: the new class-identity lookup finds `multischema_a.event` and `multischema_b.event` as two entries from refs carrying the same bare name; `MatchedKeys.candidates` on each returns that table's own primary key; a ref whose class names no generated table throws.
 - **Messages.** `SortKeyOrderPipelineTest`'s `.contains("method:")` assertions change to the new remedy. That family retires with the walk and takes no new cases, so the regression lives in the execution test above, not there.
+
+## Implementation notes
+
+Shipped at `9a4dbf837`, as planned, with these specifics and deviations for the reviewer:
+
+- The class-identity lookup is `JooqCatalog.findTable(TableRef)`, an overload beside `findTable(String)` and `findTable(schema, table)`: the parameter type is what keeps a caller holding a ref off the bare-name route. `MatchedKeys.candidates` throws on a miss, pinned in `JooqCatalogMultiSchemaTest`.
+- The walker tests build the walked table from the catalog. The decode helper's node table (`HelperRef.Decode`'s table, which the walkers carry and never resolve) stays a hand-built placeholder, `DECODED_NODE_TABLE`; no fallback was added for it.
+- The fact document went to `scenarios/sort-key-path-to-one-across-schemas.graphqls`, not `defects/`: it stores no defect and generates, which is the `scenarios` claim. It pins the hop row and asserts with `@assertEmpty` that no `SORT_KEY_PATH_TO_MANY` or `SORT_KEY_COLUMN_OFF_PATH` is stored.
+- The new seed (`multischema_a.event` 11 `kickoff-a`, `multischema_a.note` 201) changed three existing expectations: `MultiSchemaQueryTest.eventsResolveAgainstQualifiedSchemaASegment`, `BuiltInScalarRegistrationExecutionTest` (`eventsA` totals 2), and `OrderMethodEmitterTest.twoTablesOfOneNameInTwoSchemasAreEachReadThroughTheirOwnSchemasUnit`.
+- Red before green for the execution test was not re-run on the pre-fix tree; the unit case on `MatchedKeys.candidates` is the one that read empty for both `event` refs before the fix.
+
+The architect, consulted before handover, raised no change. It agreed with the overload and with the decode placeholder, and placed the deferred ruling ("a `TableRef` is never re-resolved by bare name") in `development-principles.adoc` § "The capture boundary is a containment invariant", for Alf and Filip. One note for the walk's retirement under R1228 and R876: `findTable(TableRef)`'s only caller is `MatchedKeys`, whose only callers are walk-side (`OrderByResolver.fansOut` and the two row walkers), so the method belongs in that sweep's deletion set.
 
 ## Out of scope
 
