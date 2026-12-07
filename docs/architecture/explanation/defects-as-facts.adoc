@@ -12,7 +12,11 @@ A defect is stored, not computed on each read. It sits at a written position, a 
 column that `graphql_ast_entry` holds, so an editor can underline it and the row goes when the
 document stops writing that position. A defect no document wrote has no such position: a workspace
 module the build read stale sits at the classpath entry that was read, and the row goes when the
-configuration stops naming the entry. Everything that reports defects reads one relation,
+configuration stops naming the entry. A defect in a graph's configuration, a tenant column pattern
+that matches nothing or a disabled lint rule id that names no rule, sits at the configuration
+parameter that states it, named under its graph: every run has that place, where a build file is
+one only a Maven run reads from, and the row goes when the parameter stops stating the value.
+Everything that reports defects reads one relation,
 `graphitron_entry_defect_site`, which adds the coordinate, type and field the position is about:
 
 * the editor, through the `diagnostic` view;
