@@ -29,9 +29,11 @@ documents and the tests in other modules that pin the same behaviours, grouped b
 is that a duplicate is seen as one cluster before any site in it is ruled on: rule on sites one at a
 time and the second copy of a behaviour looks like a fresh case.
 
-The keystone report helps here: `FactExpectationTest` writes
-`graphitron-model/target/facts-report/keystones.txt`, naming the behaviours each page shows, the ones
-no page shows by how many documents pin them, and the documents that pin no family.
+No test compares documents: each fact document group is self-contained, and finding a duplicate is
+this stage's reading, not a gate's. Start from the keystones, the documents a manual page's examples
+select with `@factDocument(path:)` under each page's `examples/` folder, showing rows with
+`@factRows(relation:)`; then search the documents for claims on the same relation in the same
+shape.
 
 ### 2. Triage (agents in parallel, read-only)
 
@@ -83,8 +85,8 @@ replacement is judged.
 ### 6. Verify (one build-running agent at a time)
 
 One agent runs builds at a time, per `delegate-to-subagents`. When the batch lands, lower the
-module's `InlineCaptureGateTest` ceiling to the new count, and, where documents merged, the duplicate
-pins `FactExpectationTest` holds. A ceiling is lowered in the commit that earns it and never raised.
+module's `InlineCaptureGateTest` ceiling to the new count. A ceiling is lowered in the commit that
+earns it and never raised.
 
 ## What the commit reports
 
