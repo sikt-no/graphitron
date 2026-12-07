@@ -362,16 +362,36 @@ class StoreEmittedFederationSchemaPipelineTest {
 
         assertThat(keys(emitted, "Film"))
             .containsExactly("@key(fields: \"id\", resolvable: true)");
-        // The printer puts the link on the schema definition, however the composition held it.
+        assertThat(federationImports(emitted)).isEqualTo("[\"@key\", \"@tag\"]");
+    }
+
+    /**
+     * An author's link that does not import what graphitron applies is rewritten to import it, and
+     * the published schema carries the rewritten one, not the one the author wrote.
+     */
+    @Test
+    @DisplayName("an authored link is published importing what graphitron applies beside it")
+    void anAuthoredLinkImportsWhatGraphitronApplies(@TempDir Path tmp) throws IOException {
+        var authored = """
+            extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+            """;
+        var ctx = context(tmp, input(tmp, "stable.graphqls", authored + NODE, "stable"));
+
+        var emitted = generate(ctx);
+
+        assertThat(federationImports(emitted)).isEqualTo("[\"@key\", \"@tag\"]");
+    }
+
+    /** The one federation link's import list, printed; the printer puts it on the schema definition, however the composition held it. */
+    private static String federationImports(TypeDefinitionRegistry emitted) {
         var links = java.util.stream.Stream.concat(
                 emitted.schemaDefinition().stream().flatMap(d -> d.getDirectives("link").stream()),
                 emitted.getSchemaExtensionDefinitions().stream()
                     .flatMap(e -> e.getDirectives("link").stream()))
             .filter(link -> AstPrinter.printAst(link.getArgument("url").getValue()).contains("federation"))
             .toList();
-        assertThat(links).singleElement()
-            .satisfies(link -> assertThat(AstPrinter.printAst(link.getArgument("import").getValue()))
-                .isEqualTo("[\"@key\", \"@tag\"]"));
+        assertThat(links).hasSize(1);
+        return AstPrinter.printAst(links.getFirst().getArgument("import").getValue());
     }
 
     // ---------------------------------------------------------------------------------------

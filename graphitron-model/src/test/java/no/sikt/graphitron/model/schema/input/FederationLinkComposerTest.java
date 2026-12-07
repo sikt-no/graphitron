@@ -5,6 +5,7 @@ import graphql.language.AstPrinter;
 import graphql.language.Directive;
 import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
+import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.model.schema.federation.FederationSpec;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,12 @@ class FederationLinkComposerTest {
         assertThat(registry.types()).containsKey("Film");
         assertThat(registry.objectTypeExtensions().get("Film")).hasSize(1);
         assertThat(registry.scalars()).containsKey("String");
+        var replayed = SchemaLoader.merge(List.of(registry)).registry();
+        assertThat(replayed.getSchemaExtensionDefinitions()).singleElement()
+            .as("a reduce replays the parse order, which holds the rewritten link, not the author's")
+            .satisfies(extension -> assertThat(AstPrinter.printAst(
+                    extension.getDirectives("link").getFirst().getArgument("import").getValue()))
+                .isEqualTo("[\"@key\", {name : \"@shareable\", as : \"@fedShareable\"}, \"@tag\"]"));
     }
 
     @Test

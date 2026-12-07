@@ -5,15 +5,18 @@ import graphql.language.ArrayValue;
 import graphql.language.Directive;
 import graphql.language.ObjectField;
 import graphql.language.ObjectValue;
+import graphql.language.SDLDefinition;
 import graphql.language.SchemaDefinition;
 import graphql.language.SchemaExtensionDefinition;
 import graphql.language.SourceLocation;
 import graphql.language.StringValue;
 import graphql.schema.idl.ScalarInfo;
+import graphql.schema.idl.SchemaParseOrder;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import no.sikt.graphitron.model.schema.federation.FederationSpec;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
@@ -140,19 +143,36 @@ public final class FederationLinkComposer {
      * on whichever schema definition or extension carries it. The registry offers no way to remove a
      * schema extension, so this one is rebuilt with every other definition carried across as it
      * stands; the built-in scalars its own reading adds are left out, the registry supplying them.
+     * The parse order is rebuilt too, with the rewritten definition where the old one stood: a
+     * registry is reduced again by replaying its parse order ({@link no.sikt.graphitron.model.schema.SchemaLoader#merge}),
+     * so an order still holding the author's definition would bring the author's imports back.
      */
     private static TypeDefinitionRegistry replacing(TypeDefinitionRegistry registry, Directive old,
                                                     Directive replacement) {
+        var rewritten = new IdentityHashMap<SDLDefinition<?>, SDLDefinition<?>>();
         var extensions = registry.getSchemaExtensionDefinitions().stream()
-            .map(extension -> extension.getDirectives().stream().anyMatch(d -> d == old)
-                ? extension.transformExtension(builder -> builder.directives(swap(extension.getDirectives(), old, replacement)))
-                : extension)
+            .map(extension -> {
+                if (extension.getDirectives().stream().noneMatch(d -> d == old)) {
+                    return extension;
+                }
+                var swapped = extension.transformExtension(builder -> builder.directives(swap(extension.getDirectives(), old, replacement)));
+                rewritten.put(extension, swapped);
+                return swapped;
+            })
             .toList();
         SchemaDefinition schema = registry.schemaDefinition()
-            .map(definition -> definition.getDirectives().stream().anyMatch(d -> d == old)
-                ? definition.transform(builder -> builder.directives(swap(definition.getDirectives(), old, replacement)))
-                : definition)
+            .map(definition -> {
+                if (definition.getDirectives().stream().noneMatch(d -> d == old)) {
+                    return definition;
+                }
+                var swapped = definition.transform(builder -> builder.directives(swap(definition.getDirectives(), old, replacement)));
+                rewritten.put(definition, swapped);
+                return swapped;
+            })
             .orElse(null);
+        var order = new SchemaParseOrder();
+        registry.getParseOrder().getInOrder().values().forEach(definitions -> definitions
+            .forEach(definition -> order.addDefinition(rewritten.getOrDefault(definition, definition))));
         var scalars = new LinkedHashMap<>(registry.scalars());
         ScalarInfo.GRAPHQL_SPECIFICATION_SCALARS_DEFINITIONS.forEach(scalars::remove);
         return new TypeDefinitionRegistry(
@@ -160,7 +180,7 @@ public final class FederationLinkComposer {
             registry.unionTypeExtensions(), registry.enumTypeExtensions(),
             registry.scalarTypeExtensions(), registry.inputObjectTypeExtensions(),
             registry.types(), scalars, registry.getDirectiveDefinitions(),
-            new ArrayList<>(extensions), schema, registry.getParseOrder()) {};
+            new ArrayList<>(extensions), schema, order) {};
     }
 
     private static List<Directive> swap(List<Directive> directives, Directive old, Directive replacement) {
