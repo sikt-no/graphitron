@@ -20,9 +20,7 @@ SELECT DISTINCT m.graph_name,
        CAST(NULL AS VARCHAR) AS record_table,
        CAST(NULL AS VARCHAR) AS record_source_ref,
        CAST(NULL AS VARCHAR) AS record_schema_ref,
-       CAST(NULL AS VARCHAR) AS record_table_ref,
-       CAST(NULL AS VARCHAR) AS extraction,
-       CAST(NULL AS VARCHAR) AS value_class
+       CAST(NULL AS VARCHAR) AS record_table_ref
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence o ON o.graph_name = m.graph_name AND o.coordinate = m.coordinate
   JOIN graphitron_occurrence_call oc

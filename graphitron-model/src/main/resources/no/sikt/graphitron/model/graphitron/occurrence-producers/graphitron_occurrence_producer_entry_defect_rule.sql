@@ -80,8 +80,8 @@ SELECT DISTINCT it.graph_name,
 UNION ALL
 -- A GraphQL enum value a service or root routine parameter takes as a constant of a Java enum that
 -- declares none of its name, at the parameter's field: the value is handed Enum.valueOf of its
--- bound name, its @field(name:) or else its own, which throws. The call parameter states that it
--- takes the value so and the class it takes, for a service from the method parameter and for a
+-- bound name, its @field(name:) or else its own, which throws. The declared parameter states that
+-- it takes the value so and the class it takes, for a service from the method parameter and for a
 -- routine where the parameter's class is an enum the graph read. Judged only where the graph read
 -- the enum class and it declares constants, so a class the census did not read flags nothing. The
 -- detail is the first such value, by coordinate.
@@ -93,18 +93,22 @@ SELECT el.graph_name,
        MIN(v.coordinate),
        'occurrence-producers'
   FROM graphitron_occurrence_call_parameter cp
+  JOIN graphitron_occurrence_call_declared_parameter dp
+    ON dp.graph_name = cp.graph_name AND dp.coordinate = cp.coordinate AND dp.call = cp.call
+   AND dp.position = cp.position AND dp.extraction = 'ENUM_VALUE_OF'
   JOIN graphitron_occurrence_input_type it
     ON it.graph_name = cp.graph_name AND it.coordinate = cp.landing_coordinate AND it.type_kind = 'ENUM'
-  JOIN code_classpath_class g ON g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1) AND g.class_name = cp.value_class
   JOIN graphitron_enum_value v ON v.graph_name = it.graph_name AND v.type_name = it.type_name
   JOIN graphitron_occurrence co ON co.graph_name = cp.graph_name AND co.coordinate = cp.coordinate
   JOIN graphql_ast_element_entry el ON el.graph_name = co.graph_name AND el.coordinate = co.element_coordinate
- WHERE cp.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'ROUTINE') AND cp.fill = 'ARGUMENT' AND cp.extraction = 'ENUM_VALUE_OF'
-   AND EXISTS (SELECT 1 FROM code_enum_constant k0
-                WHERE k0.source_name = g.source_name AND k0.class_name = g.class_name)
-   AND NOT EXISTS (SELECT 1 FROM code_enum_constant k
-                    WHERE k.source_name = g.source_name AND k.class_name = g.class_name
-                      AND k.constant_name = v.runtime_name)
+ WHERE cp.graph_name = ?1 AND cp.call_kind IN ('SERVICE', 'ROUTINE') AND cp.fill = 'ARGUMENT'
+   AND EXISTS (SELECT 1 FROM code_classpath_class g
+                 JOIN code_enum_constant k0 ON k0.source_name = g.source_name AND k0.class_name = g.class_name
+                WHERE g.classpath_id = (SELECT classpath_id FROM code_graph_classpath WHERE graph_name = ?1)
+                  AND g.class_name = dp.element_class
+                  AND NOT EXISTS (SELECT 1 FROM code_enum_constant k
+                                   WHERE k.source_name = g.source_name AND k.class_name = g.class_name
+                                     AND k.constant_name = v.runtime_name))
  GROUP BY el.graph_name, el.source_name, el.source_line, el.source_column
 UNION ALL
 -- The same at an input member a service's input object takes as a Java enum, at the input field.

@@ -17,9 +17,7 @@ SELECT w.graph_name,
        CASE WHEN it.type_kind = 'INPUT_OBJECT' THEN w.table_name END AS record_table,
        CASE WHEN it.type_kind = 'INPUT_OBJECT' THEN w.table_source_name END AS record_source_ref,
        CASE WHEN it.type_kind = 'INPUT_OBJECT' THEN w.table_schema END AS record_schema_ref,
-       CASE WHEN it.type_kind = 'INPUT_OBJECT' THEN w.table_name END AS record_table_ref,
-       CAST(NULL AS VARCHAR) AS extraction,
-       CAST(NULL AS VARCHAR) AS value_class
+       CASE WHEN it.type_kind = 'INPUT_OBJECT' THEN w.table_name END AS record_table_ref
   FROM graphitron_occurrence_producer_write w
   JOIN graphitron_occurrence_call_argument ca
     ON ca.graph_name = w.graph_name AND ca.coordinate = w.coordinate AND ca.call_kind = 'WRITE'

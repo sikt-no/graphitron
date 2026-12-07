@@ -3,8 +3,7 @@
 -- takes an open element, graphitron_occurrence_condition_open_slot's, only where nothing else could be
 -- meant. Each arm reads the open parameter p of the call whose pinned method is m, that parameter's
 -- declaration as the call states it, mp, and the open element e with its input type ei; the fill carries the table whose
--- generated record the parameter takes, graphitron_call_parameter_table's RECORD fit, and how the
--- argument is coerced. An element's Java type is graphitron_occurrence_input_type.java_type, and the
+-- generated record the parameter takes, graphitron_call_parameter_table's RECORD fit. An element's Java type is graphitron_occurrence_input_type.java_type, and the
 -- input objects inside it a search may enter are graphitron_occurrence_condition_reach's.
 -- Step one: one parameter and one element left, the element an input object or an enum, the
 -- parameter no scalar's class, and no field inside the element of the parameter's type.
@@ -13,8 +12,7 @@ SELECT p.graph_name, p.coordinate, p.call, m.call_kind, p.position, mp.parameter
        CAST(NULL AS VARCHAR) AS session_member, rt.table_source_name AS record_source_name,
        rt.table_schema AS record_schema, rt.table_name AS record_table,
        rt.table_source_name AS record_source_ref, rt.table_schema AS record_schema_ref,
-       rt.table_name AS record_table_ref, mp.extraction,
-       mp.element_class AS value_class
+       rt.table_name AS record_table_ref
   FROM graphitron_occurrence_condition_open_parameter p
   JOIN graphitron_occurrence_call_method m
     ON m.graph_name = p.graph_name AND m.coordinate = p.coordinate AND m.call = p.call
@@ -49,7 +47,7 @@ UNION ALL
 SELECT p.graph_name, p.coordinate, p.call, m.call_kind, p.position, mp.parameter_name, 'ARGUMENT',
        e.slot_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        rt.table_source_name, rt.table_schema, rt.table_name, rt.table_source_name, rt.table_schema,
-       rt.table_name, mp.extraction, mp.element_class
+       rt.table_name
   FROM graphitron_occurrence_condition_open_parameter p
   JOIN graphitron_occurrence_call_method m
     ON m.graph_name = p.graph_name AND m.coordinate = p.coordinate AND m.call = p.call

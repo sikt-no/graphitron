@@ -3,7 +3,7 @@
 -- the method the call pinned, m, the call itself, oc, whose application's key finds what the author
 -- wrote, and the call's declared parameters, p; an argument's fill carries the table whose generated
 -- record the parameter takes, itself or as its element type, graphitron_call_parameter_table's RECORD
--- fit, and how the argument is coerced.
+-- fit; how the argument is coerced is the declared parameter's.
 -- What an author writes for a parameter fills it where it is the one thing written for it: a
 -- parameter written twice is PARAMETER_FILLED_TWICE, stored before the fills, and filled by neither.
 -- What is written for a parameter, by name, is graphitron_call_written_parameter's, w.
@@ -14,8 +14,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
        CASE WHEN w.bound_to <> '$session' THEN SUBSTRING(w.bound_to, 10) END AS session_member,
        CAST(NULL AS VARCHAR) AS record_source_name, CAST(NULL AS VARCHAR) AS record_schema,
        CAST(NULL AS VARCHAR) AS record_table, CAST(NULL AS VARCHAR) AS record_source_ref,
-       CAST(NULL AS VARCHAR) AS record_schema_ref, CAST(NULL AS VARCHAR) AS record_table_ref,
-       CAST(NULL AS VARCHAR) AS extraction, CAST(NULL AS VARCHAR) AS value_class
+       CAST(NULL AS VARCHAR) AS record_schema_ref, CAST(NULL AS VARCHAR) AS record_table_ref
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -35,7 +34,7 @@ UNION
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
        l.landing_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        rt.table_source_name, rt.table_schema, rt.table_name, rt.table_source_name, rt.table_schema,
-       rt.table_name, p.extraction, p.element_class
+       rt.table_name
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -59,7 +58,7 @@ UNION
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'CONTEXT_KEY',
        CAST(NULL AS VARCHAR), k.context_key, CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -86,11 +85,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
        CASE WHEN p.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION') THEN a.argument_coordinate END,
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        rt.table_source_name, rt.table_schema, rt.table_name, rt.table_source_name, rt.table_schema,
-       rt.table_name,
-       CASE WHEN p.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION') AND a.argument_coordinate IS NOT NULL
-            THEN p.extraction END,
-       CASE WHEN p.role NOT IN ('DSL_CONTEXT', 'CONFIGURATION') AND a.argument_coordinate IS NOT NULL
-            THEN p.element_class END
+       rt.table_name
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -133,7 +128,7 @@ UNION
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
        c.argument_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        rt.table_source_name, rt.table_schema, rt.table_name, rt.table_source_name, rt.table_schema,
-       rt.table_name, p.extraction, p.element_class
+       rt.table_name
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call

@@ -6,7 +6,7 @@
 -- open, which no arm here fills. Each arm reads the method each CONDITION call pinned, m, the call
 -- itself, oc, whose application's key finds what the author wrote, and the call's declared
 -- parameters, p; an argument's fill carries the table whose generated record the parameter takes,
--- graphitron_call_parameter_table's RECORD fit, and how the argument is coerced. What is written for
+-- graphitron_call_parameter_table's RECORD fit. What is written for
 -- a parameter, by name, is graphitron_call_written_parameter's, w.
 -- The arms of its union are bracketed as a balanced tree, about log2 n deep rather than one level
 -- an arm: H2 keeps a parsed copy of a union at every level of its nesting.
@@ -18,8 +18,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
        CAST(NULL AS VARCHAR) AS session_member, CAST(NULL AS VARCHAR) AS record_source_name,
        CAST(NULL AS VARCHAR) AS record_schema, CAST(NULL AS VARCHAR) AS record_table,
        CAST(NULL AS VARCHAR) AS record_source_ref, CAST(NULL AS VARCHAR) AS record_schema_ref,
-       CAST(NULL AS VARCHAR) AS record_table_ref, CAST(NULL AS VARCHAR) AS extraction,
-       CAST(NULL AS VARCHAR) AS value_class
+       CAST(NULL AS VARCHAR) AS record_table_ref
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call_declared_parameter p
     ON p.graph_name = m.graph_name AND p.coordinate = m.coordinate AND p.call = m.call
@@ -32,7 +31,7 @@ SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        CASE WHEN w.bound_to <> '$session' THEN SUBSTRING(w.bound_to, 10) END,
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -52,7 +51,7 @@ UNION ALL
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
        l.landing_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        rt.table_source_name, rt.table_schema, rt.table_name, rt.table_source_name, rt.table_schema,
-       rt.table_name, p.extraction, p.element_class
+       rt.table_name
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -74,7 +73,7 @@ UNION ALL
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'ARGUMENT',
        e.argument_coordinate, CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
        rt.table_source_name, rt.table_schema, rt.table_name, rt.table_source_name, rt.table_schema,
-       rt.table_name, p.extraction, p.element_class
+       rt.table_name
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call
@@ -103,7 +102,7 @@ UNION ALL
 SELECT m.graph_name, m.coordinate, m.call, m.call_kind, p.position, p.parameter_name, 'CONTEXT_KEY',
        CAST(NULL AS VARCHAR), k.context_key, CAST(NULL AS VARCHAR),
        CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR),
-       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
+       CAST(NULL AS VARCHAR), CAST(NULL AS VARCHAR)
   FROM graphitron_occurrence_call_method m
   JOIN graphitron_occurrence_call oc
     ON oc.graph_name = m.graph_name AND oc.coordinate = m.coordinate AND oc.call = m.call

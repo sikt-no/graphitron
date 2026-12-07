@@ -7,8 +7,7 @@
 -- states at the slot, and never the id as sent (Alf, 2026-11-26);
 -- an input object built into the class graphitron_occurrence_built_class states; a list copied into
 -- the array a routine's parameter takes; a value as the constant of its name where the parameter
--- is a Java enum, a method's by its stated extraction and a routine's where the class its binding
--- type names in the graph declares constants; and as it arrives otherwise. In that order, the first
+-- is a Java enum, as the declared parameter's extraction states it; and as it arrives otherwise. In that order, the first
 -- that holds.
 SELECT b.graph_name,
        b.coordinate,
@@ -18,8 +17,8 @@ SELECT b.graph_name,
             WHEN it.type_kind = 'INPUT_OBJECT'
              AND EXISTS (SELECT 1 FROM graphitron_occurrence_built_class bc
                           WHERE bc.graph_name = b.graph_name AND bc.coordinate = b.coordinate) THEN 'BUILT'
-            WHEN sp.delivery = 'MANY' THEN 'LIST_TO_ARRAY'
-            WHEN cp.extraction = 'ENUM_VALUE_OF' THEN 'ENUM_CONSTANT'
+            WHEN b.call_kind = 'ROUTINE' AND dp.takes_many THEN 'LIST_TO_ARRAY'
+            WHEN dp.extraction = 'ENUM_VALUE_OF' THEN 'ENUM_CONSTANT'
             ELSE 'AS_SENT' END AS extraction,
        COALESCE(al.trailing_name, kn.column_name) AS component
   FROM graphitron_occurrence_binding_parameter b
@@ -45,15 +44,10 @@ SELECT b.graph_name,
   LEFT JOIN graphitron_occurrence_node_id kn
     ON kn.graph_name = lk.graph_name AND kn.coordinate = lk.landing_coordinate AND kn.bound = lk.bound
    AND kn.position = lk.position
-  -- How the call parameter takes its argument, as the stage writing it stated.
-  LEFT JOIN graphitron_occurrence_call_parameter cp
-    ON cp.graph_name = b.graph_name AND cp.coordinate = b.call_coordinate AND cp.call = b.call
-   AND cp.position = b.position
-  LEFT JOIN graphitron_occurrence_producer_routine pr
-    ON pr.graph_name = b.graph_name AND pr.coordinate = b.call_coordinate AND b.call_kind = 'ROUTINE'
-  LEFT JOIN sql_routine_parameter sp
-    ON sp.source_name = pr.routine_source_name AND sp.table_schema = pr.table_schema
-   AND sp.routine_name = pr.routine_name AND sp.position = b.position
+  -- How the call parameter takes its argument, as the call declares it.
+  LEFT JOIN graphitron_occurrence_call_declared_parameter dp
+    ON dp.graph_name = b.graph_name AND dp.coordinate = b.call_coordinate AND dp.call = b.call
+   AND dp.position = b.position
  -- A node id reaches its parameter only where a decode shape fits the slot: the named column's value
  -- where the pair names one, else the record or a tuple of the key taken whole. One no shape fits
  -- has no row, and its refusal is the build defect rule's, which runs after this in the stage.

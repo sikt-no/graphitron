@@ -5,7 +5,7 @@
 -- falls back to no name; only the call's own application can name it, a pair under another
 -- @routine on the field binding that routine's parameter and not this one's. A root has no row for
 -- $source, so an argument is all a parameter can take.
--- How the argument is coerced, and into what, is the declared parameter's.
+-- How the argument is coerced, and into what, is the declared parameter's, which no fill restates.
 SELECT oc.graph_name,
        oc.coordinate,
        oc.call,
@@ -21,9 +21,7 @@ SELECT oc.graph_name,
        CAST(NULL AS VARCHAR) AS record_table,
        CAST(NULL AS VARCHAR) AS record_source_ref,
        CAST(NULL AS VARCHAR) AS record_schema_ref,
-       CAST(NULL AS VARCHAR) AS record_table_ref,
-       d.extraction,
-       d.element_class AS value_class
+       CAST(NULL AS VARCHAR) AS record_table_ref
   FROM graphitron_occurrence_call oc
   JOIN graphitron_occurrence_call_declared_parameter d
     ON d.graph_name = oc.graph_name AND d.coordinate = oc.coordinate AND d.call = oc.call

@@ -10659,8 +10659,6 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   record_source_ref  VARCHAR,
   record_schema_ref  VARCHAR,
   record_table_ref   VARCHAR,
-  extraction         VARCHAR,
-  value_class        VARCHAR,
   PRIMARY KEY (graph_name, coordinate, call, position),
   -- The call it fills, of whatever kind, so a fill cannot outlive it.
   FOREIGN KEY (graph_name, coordinate, call, call_kind)
@@ -10689,10 +10687,6 @@ CREATE TABLE graphitron_occurrence_call_parameter (
   CHECK (record_source_ref IS NULL OR record_source_ref = record_source_name),
   CHECK (record_schema_ref IS NULL OR record_schema_ref = record_schema),
   CHECK (record_table_ref IS NULL OR record_table_ref = record_table),
-  -- How an argument is coerced into the parameter is stated for an argument only, the two together.
-  CHECK (extraction IN ('DIRECT', 'ENUM_VALUE_OF')),
-  CHECK (extraction IS NULL OR fill = 'ARGUMENT'),
-  CHECK ((extraction IS NULL) = (value_class IS NULL)),
   -- What a PARAMETER binding references, so only a parameter an argument supplies can be bound.
   UNIQUE (graph_name, coordinate, call, position, call_kind, fill)
 );
@@ -10713,8 +10707,6 @@ COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_table IS 'on ARGUM
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_source_ref IS 'the catalog half of the record table''s sql_table key, nullable so the table''s removal sets the reference null rather than cascading';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_schema_ref IS 'the schema half of the record table''s key, equal to record_schema while the table stands';
 COMMENT ON COLUMN graphitron_occurrence_call_parameter.record_table_ref IS 'the table half of the record table''s key, equal to record_table while the table stands';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.extraction IS 'how the argument an ARGUMENT fill takes is coerced into the parameter: ENUM_VALUE_OF where the parameter takes a Java enum and the value is handed Enum.valueOf of its bound name, DIRECT otherwise. Stated once, by the rule the fill is written from: from the method parameter the call pinned (code_method_parameter.extraction), or, for a root routine, where the parameter takes one value of a class the graph read that declares enum constants. occurrence-builds'' binding extraction rule and the enum defect read it here. NULL for every other fill, and for a write''s arguments, which no Java parameter receives';
-COMMENT ON COLUMN graphitron_occurrence_call_parameter.value_class IS 'the class the argument is coerced into, beside extraction: the method parameter''s element class where it takes many, else its erased class, else its declared type for a primitive, or a routine parameter''s element class. For example a parameter declared List<Mood> has value_class Mood';
 
 -- The $parentKeys pairs the fill rule wrote a SOURCE fill for, by the parameter filled and the table
 -- the batch is keyed on, which the stage's pair defect rule judges in three arms.

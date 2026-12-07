@@ -4,15 +4,13 @@
 -- the one field, one level inside an open input object element, of its name and its type. It reads the
 -- open parameter p of the call whose pinned method is m, that parameter's declaration as the call
 -- states it, mp, the open element e and the field t inside it; the fill carries the table whose
--- generated record the parameter takes, graphitron_call_parameter_table's RECORD fit, and how the
--- argument is coerced.
+-- generated record the parameter takes, graphitron_call_parameter_table's RECORD fit.
 SELECT p.graph_name, p.coordinate, p.call, m.call_kind, p.position, mp.parameter_name, 'ARGUMENT' AS fill,
        t.coordinate AS landing_coordinate, CAST(NULL AS VARCHAR) AS context_key,
        CAST(NULL AS VARCHAR) AS session_member, rt.table_source_name AS record_source_name,
        rt.table_schema AS record_schema, rt.table_name AS record_table,
        rt.table_source_name AS record_source_ref, rt.table_schema AS record_schema_ref,
-       rt.table_name AS record_table_ref, mp.extraction,
-       mp.element_class AS value_class
+       rt.table_name AS record_table_ref
   FROM graphitron_occurrence_condition_open_parameter p
   JOIN graphitron_occurrence_call_method m
     ON m.graph_name = p.graph_name AND m.coordinate = p.coordinate AND m.call = p.call

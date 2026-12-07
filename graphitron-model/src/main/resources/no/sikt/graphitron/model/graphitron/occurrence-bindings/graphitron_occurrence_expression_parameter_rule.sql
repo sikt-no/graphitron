@@ -15,8 +15,6 @@ SELECT p.graph_name,
        CAST(NULL AS VARCHAR) AS record_table,
        CAST(NULL AS VARCHAR) AS record_source_ref,
        CAST(NULL AS VARCHAR) AS record_schema_ref,
-       CAST(NULL AS VARCHAR) AS record_table_ref,
-       CAST(NULL AS VARCHAR) AS extraction,
-       CAST(NULL AS VARCHAR) AS value_class
+       CAST(NULL AS VARCHAR) AS record_table_ref
   FROM graphitron_occurrence_call_declared_parameter p
  WHERE p.graph_name = ?1 AND p.call_kind = 'EXPRESSION'
