@@ -276,6 +276,14 @@ away flags every reading of it rather than silently deleting them, and the owner
 deliberately on its next pass. Review a foreign key against this: cascade downstream, set null
 from an anchor.
 
+An emptied reference does not outlive the reading. A row whose anchor reference was set null
+is deleted by the next sweep, unless the reading re-establishes the reference before the sweep
+runs, so no row stands with a reference it once had and no longer has.
+
+Every row at the schema's level names the source it was read from. What Graphitron adds to a
+schema itself, a minted type or an injected declaration, is read as a file of its own, so no
+schema-level row is without a source and its source name references `store_source`.
+
 == A record of reading commits after what it vouches for
 
 A source's stamp says that the store's rows of it are derived from these bytes, so a later reading
