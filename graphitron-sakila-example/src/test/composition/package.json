@@ -1,0 +1,10 @@
+{
+  "name": "graphitron-sakila-example-composition",
+  "private": true,
+  "description": "Composes the issuing and accepting fixtures' federation SDL with Apollo's composition library.",
+  "type": "module",
+  "dependencies": {
+    "@apollo/composition": "2.14.5",
+    "graphql": "16.15.0"
+  }
+}

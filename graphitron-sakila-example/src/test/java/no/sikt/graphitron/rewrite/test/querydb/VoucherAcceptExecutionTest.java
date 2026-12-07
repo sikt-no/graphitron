@@ -192,10 +192,9 @@ class VoucherAcceptExecutionTest {
     }
 
     /** A voucher the accepting side's own codec signs with the shared key, for the checks a router cannot reach. */
-    private static String forge(String typeName, String scope, Instant expires, Map<String, ?> vouchedFor,
-                                Map<String, ?> lookup) {
+    private static String forge(String typeName, String scope, Instant expires, Map<String, ?> vouchedFor) {
         return VoucherCodec.issuer(acceptingKeys, UUID.randomUUID(), scope, expires)
-            .sign(typeName, vouchedFor, lookup);
+            .sign(typeName, vouchedFor);
     }
 
     /** The representation the router sends for an issued voucher: the key it was fetched beside, and it. */
@@ -455,7 +454,7 @@ class VoucherAcceptExecutionTest {
             .build();
         var later = Instant.now().plus(Duration.ofMinutes(5));
         var olivia = vouchers(1);
-        var quinn = voucherRep("5", forge("VgsResultat", SCOPE, later, Map.of("eierId", "quinn"), Map.of()));
+        var quinn = voucherRep("5", forge("VgsResultat", SCOPE, later, Map.of("eierId", "quinn")));
         // olivia, peter, quinn, olivia, quinn: the cap of two admits olivia and peter, the first two in order.
         var representations = new ArrayList<Map<String, Object>>();
         representations.add(voucherRep(olivia.get(0)));
@@ -503,18 +502,15 @@ class VoucherAcceptExecutionTest {
     void everyFailedCheckRejectsTheRequestAndTakesNoConnection() {
         var now = Instant.now();
         var owner = Map.of("eierId", "olivia");
-        Map<String, Object> lookup = Map.of();
         var cases = Map.of(
             VoucherRejectedException.Reason.EXPIRED,
-            forge("VgsResultat", SCOPE, now.minus(Duration.ofMinutes(5)), owner, lookup),
+            forge("VgsResultat", SCOPE, now.minus(Duration.ofMinutes(5)), owner),
             VoucherRejectedException.Reason.SCOPE,
-            forge("VgsResultat", "another-scope", now.plus(Duration.ofMinutes(5)), owner, lookup),
+            forge("VgsResultat", "another-scope", now.plus(Duration.ofMinutes(5)), owner),
             VoucherRejectedException.Reason.SIGNATURE,
-            forge("Detail", SCOPE, now.plus(Duration.ofMinutes(5)), owner, lookup),
+            forge("Detail", SCOPE, now.plus(Duration.ofMinutes(5)), owner),
             VoucherRejectedException.Reason.VOUCHED_FOR,
-            forge("VgsResultat", SCOPE, now.plus(Duration.ofMinutes(5)), Map.of("owner", "olivia"), lookup),
-            VoucherRejectedException.Reason.KEY,
-            forge("VgsResultat", SCOPE, now.plus(Duration.ofMinutes(5)), owner, Map.of("id", "1")),
+            forge("VgsResultat", SCOPE, now.plus(Duration.ofMinutes(5)), Map.of("owner", "olivia")),
             VoucherRejectedException.Reason.MALFORMED, "not a voucher");
         cases.forEach((reason, voucher) -> {
             LEASED.clear();
@@ -536,8 +532,7 @@ class VoucherAcceptExecutionTest {
 
     /** A report voucher for {@code owner}, signed with the shared key. */
     private static String reportVoucher(String owner) {
-        return forge("VgsRapport", REPORT_SCOPE, Instant.now().plus(Duration.ofMinutes(5)), Map.of("eierId", owner),
-            Map.of());
+        return forge("VgsRapport", REPORT_SCOPE, Instant.now().plus(Duration.ofMinutes(5)), Map.of("eierId", owner));
     }
 
     /** A report representation, the key and the voucher its entries require; a null voucher is left out. */

@@ -231,7 +231,7 @@ Verified in Apollo Router's source (`apollo-federation`, branch `dev`, read 2026
   column. Grain: "the author marked this type or field as read only with a voucher's access". It is
   definition-keyed and names no accepting type: which voucher governs a marked field is a fact of how
   the field is reached, a use, and comes from the reach below and, from `occurrences` (28) on, from the
-  occurrence's entity ancestor. Written by the `vouchers` stage (ordinal 9 in `meta_stage`), which runs
+  occurrence's entity ancestor. Written by the `vouchers` stage (ordinal 11 in `meta_stage`), which runs
   after `macro-expansion` (2), the writer of `graphitron_element` and `graphitron_field`, and before
   `directive-applications` (12). Its readers are all downstream: `directive-applications` for the
   transport (*Minting*), `producer-claims` (22), `fetchers` (32) and `occurrence-depth-defects` (45)
@@ -243,7 +243,7 @@ Verified in Apollo Router's source (`apollo-federation`, branch `dev`, read 2026
   and each object, interface or union type reached through it, keyed `(graph_name, type_name,
   field_name, reached_type_name)` with `depth` as an attribute, foreign keys to `graphitron_field` (the
   entry field) and `graphitron_type`. Grain: "following this field of an accepting type leads to this
-  type". A stepped fixpoint written by `vouchers` (9), as `graphitron_type_schema_reach` is stepped: depth
+  type". A stepped fixpoint written by `vouchers` (11), as `graphitron_type_schema_reach` is stepped: depth
   0 is each accepting type's own fields' named types, and each step follows `graphitron_field.named_type`
   and `graphitron_type_member` (both written by `macro-expansion`, 2) from the types at the depth above.
   It does not step into an accepting type, whose own guard and voucher govern below it. It reads
@@ -293,7 +293,7 @@ Verified in Apollo Router's source (`apollo-federation`, branch `dev`, read 2026
   * an `@accept` on a type with no resolvable authored key, which is what `VOUCHER_ACCEPT_WITHOUT_KEY`
     becomes: the router needs a key of B's own to jump by;
   * an `@accept` with no guard, type or field, which would publish an `@external` field nothing requires
-    (Federation's `EXTERNAL_UNUSED`; confirmed in the router proof).
+    (Federation's `EXTERNAL_UNUSED`; confirmed by the composition check).
 * *A side.* `graphitron_voucher_vouched_for` keeps only the field reference: a foreign key to
   `graphitron_field` (written at ordinal 2, upstream of `vouchers`) instead of to a member, and no
   column. A vouched-for field now publishes like any field, so it has an occurrence and a binding, and
@@ -355,8 +355,8 @@ representation with no voucher field, or a `null` one, carries none. B's voucher
 A consequence the first form did not have: under field markers the voucher grants nothing to the row,
 so a caller whose own row-level security does not admit B's row gets no entity, and none of its marked
 fields. Where that is not what the author wants, the type marker is the answer; the migration section
-of the how-to says which to choose, and kreg's accepting type is checked against it before step 3 of
-*Migration*.
+of the how-to says which to choose, and kreg's accepting type is checked against it when it moves
+(*Migration*).
 
 ### Type marker
 
@@ -551,9 +551,9 @@ the overlap on R1228's graph before starting.
 voucher carries the `vouchesFor` fields' values, read off the row; the type's fields publish as usual,
 and A writes its own `@key` where it shares the entity with B. That key must be resolvable wherever
 B has a root field returning the type: a guarded field reached from it needs the router to jump to A
-for the voucher, and with A's key `resolvable: false` that jump does not exist and composition likely
-refuses the supergraph as unsatisfiable. Graphitron builds each side alone and cannot refuse it; the
-router proof checks it and the how-to says it. `graphitron_voucher_member`,
+for the voucher, and with A's key `resolvable: false` that jump does not exist and composition refuses
+the supergraph as unsatisfiable. Graphitron builds each side alone and cannot refuse it; the
+composition check confirmed it and the how-to says it. `graphitron_voucher_member`,
 its rule and the member anti-join that withheld absorbed fields go. `VoucherIssueQuery` and
 `VoucherBindingQuery` lose their member joins; `VoucherBindingQuery.Rows` keeps its shape, so
 `ProjectionCommands` is untouched.
@@ -578,57 +578,55 @@ replaced, not patched: the entity-guard step that keeps the rest of it reads the
 
 ## Migration
 
-The first form is in use: in fs-plattform, opptak issues from a dedicated type
-(`VgsKompetanseoppnaelserForSokerGittNasjonalId`, every field absorbed and withheld) and kreg accepts
-representations carrying only `{__typename, internalGraphitronVoucher}`. The order below is the only
-one that composes at every step, and the router proof checks it:
+The two subgraphs move together, in one deploy. The voucher no longer keys B's entity, so an old B
+cannot reach the row by a new A's representation, and the token loses its lookup section, so neither
+side's codec reads the other's vouchers. A split deploy fails every request presenting a voucher for
+as long as a voucher lives, its `ttl`. The first form has no production use (Alf, 2026-12-07), so no
+ordering that composes step by step is owed; the order that would have been, with B moving to an empty
+lookup part first, is not kept, since it would hold the lookup section on the wire for one migration.
 
-1. kreg moves to R1199's shape on the current Graphitron: `vouchesFor` names the key, the lookup part is
-   empty. A `VouchedFor` component is named for its vouched-for field
-   (`ConnectionKeyShape.VouchedForPart.name`), so kreg's connection source changes with it, once.
-2. opptak upgrades: its issuing type becomes an ordinary entity publishing the shared key and the voucher
-   field. The old kreg is still keyed by the voucher, which the new opptak publishes.
-3. kreg upgrades: adds `@requiresVoucher` to its guarded fields and drops the voucher key.
-
-The reverse order cannot compose: a new kreg needs a key it shares with A, which the old opptak
-withholds. `docs/manual/how-to/voucher-handover.adoc` carries this as its migration section, and the
-`feat!` commit's `BREAKING-CHANGE:` footer says what each side changes.
+What each side changes is in `docs/manual/how-to/voucher-handover.adoc`'s migration section, and the
+`feat!` commit's `BREAKING-CHANGE:` footer says the same. kreg chooses its marker against the how-to's
+guidance on type and field markers when it moves.
 
 ## R1119's remaining work
 
 R1119 is In Progress; before its Done it lists the composition check against the fixture's two served
 SDLs and the first-client docs move into `federation-keys.adoc` and the security guide. Both would
-describe the form this item retires. This item takes them over: one real-router harness serves as R1119's
-composition check and this item's router proof, and the docs move lands in this item's prose. R1119
+describe the form this item retires. This item takes them over: one composition check serves as R1119's
+and this item's, and the docs move lands in this item's prose. R1119
 keeps the issue-side audit line and the tenant-part ruling, and its body is updated to say so when this
 item is taken up.
 
-## Router proof
+## Composition check
 
-Before implementation starts, two small subgraphs composed and served by a real router (Rover and the
-router cannot be downloaded in the agent sandbox, so this runs in CI or on a developer machine), in both
-modes:
+What Graphitron publishes is checked against the federation spec, not against a router: the issuing
+and accepting fixtures in `graphitron-sakila-example` are two subgraphs of one supergraph, and CI
+composes the federation service SDL the build writes for each with Apollo's composition library (the
+check Rover runs; `src/test/composition/compose.mjs`). A router run would test the router's query
+planning, which is the router's to get right (Alf, 2026-12-07: "We program against the spec. The
+router should handle the rest."). What composition settled:
 
-* the two subgraphs compose, and the composition's behaviour on an `@external` field nothing requires
-  (`EXTERNAL_UNUSED`) is checked, which settles the refusal above;
-* field marker on the entity: for `sak { hendelser }`, one sak and a list, B receives
-  `{__typename, id, internalGraphitronVoucher}`;
-* field marker on a nested type, the Goal's example: for `sak { detaljer { hendelser } }` the voucher
-  arrives in the representation B receives for `detaljer`, the field the transport put `@requires` on;
-  and for `sak { detaljer { opprettet } }` it arrives too, the cost of a transport at entity-field grain;
-* an unmarked field reached by `id` receives no voucher, and reads under the caller's own row-level
-  security;
-* type marker: every fetch to B for `Sak` carries the voucher, a client selecting only `status`
-  included, and a client selecting only `id` makes no fetch to B;
-* with B holding a root field returning `Sak`, `Query.sak { hendelser }` (and, under a type marker,
-  `Query.sak { status }`) in B composes when A's key is resolvable, and composition's answer when it is
-  `resolvable: false` is recorded for the how-to;
-* the three migration steps compose in order.
+* the two fixtures compose, a type marker and a field marker side by side;
+* an `@external` field nothing requires is refused (`EXTERNAL_UNUSED`), which settles
+  `VOUCHER_ACCEPT_UNGUARDED`;
+* `@inaccessible` on the accepting side's `@external` voucher field is refused
+  (`MERGED_DIRECTIVE_APPLICATION_ON_EXTERNAL`): only the issuing side's voucher field is marked, and
+  that hides the field from the supergraph;
+* the link must import every federation directive Graphitron mints: the composed import list was lost
+  on the way to the emitted schema, and is now carried through;
+* a vouched-for field both subgraphs publish outside the key, and a `PageInfo` both page connections
+  with, are `@shareable` on both sides (`INVALID_FIELD_SHARING`); the first is the author's, the how-to
+  says it, and the second is R1240's;
+* `@requires` on a field only a `resolvable: false` key selects composes, so such a field takes the
+  voucher like any other;
+* with A's key `resolvable: false`, every guarded field is unsatisfiable, from B's root fields and from
+  A's alike (`SATISFIABILITY_ERROR`): A's key is resolvable, as the how-to says.
 
-Whether the router puts an unmarked field in the fetch that carries the voucher is no longer asked:
-under field markers the entity's row and its unmarked fields read on the caller's own connection in
-every fetch, and under a type marker every non-key field carries the voucher, so the answer changes
-nothing Graphitron does.
+What a router does at query time, which representation carries the voucher, is federation's
+`@requires` contract and not tested here. The fetchers that read the voucher are tested under the
+compiled engine with `_entities` driven directly, and a token of another format version is refused
+(`UNKNOWN_VERSION`), which is what a split deploy meets (*Migration*).
 
 ## Tests
 
@@ -664,6 +662,9 @@ nothing Graphitron does.
   under the caller's own access; under a type marker, a row the caller's own access does not admit
   read with a voucher, and a `null` entity without one; a voucher failing verification rejecting the
   request; an unmarked field in the same request reading under the caller's own access.
+* The token's format version: `VoucherCodecTest` hands the compiled verifier a token whose version
+  byte is 2, a token an issuing side of the previous format signs, and asserts `UNKNOWN_VERSION`, which
+  is what a split deploy meets (*Migration*).
 
 ## Prose owed in the implementing change
 
@@ -711,7 +712,7 @@ nothing Graphitron does.
   add nothing, everything below the row already reading on the vouched connection; the combination is
   refused so the schema states one mode per type.
 * *Two forms with a transition release.* B is built without A's schema, so every reader would fork on a
-  form it cannot see; and the three-step migration composes without one.
+  form it cannot see; and with no production use, the two sides move together without one.
 * *Keeping the lookup part as a check* against the representation's key. It repeats the navigation the
   key already does, keeps `graphitron_accept_key`, the key refusals and the codec's lookup section, and
   the access decision is the vouched-for values either way.
@@ -774,9 +775,15 @@ Where the implementation departs from the plan above, as landed:
   derived by each of its readers as "the first accepting type by name"; storing it once at graph grain
   is left open. The issuing side signs in `graphitron_voucher_vouched_for.position`; the codec writes
   its sections as name-sorted maps, so the wire format depends on neither.
-* *The codec's lookup section stays until the emit-side retirement step*, every verification passing
-  an empty lookup set so a token carrying one is rejected (`KEY`). The steps ship as one breaking change
-  on trunk; a release cut between them would see the token format change twice.
+* *R1119's docs move lands in `federation-keys.adoc` and the voucher how-to.* The manual has no
+  security guide, so the first-client paragraph is a section of `federation-keys.adoc`, in this item's
+  form, and points to `voucher-handover.adoc`, which already walks both subgraphs.
+* *The token's format moves to version 3*, the lookup section gone from the wire as well as from the
+  codec's methods, so a version-2 token is refused as `UNKNOWN_VERSION` rather than failing on the
+  bytes after its vouched-for section. Keeping an empty section at version 2 would have let an old and
+  a new side read each other's vouchers, which only a step-by-step migration needs; the two sides move
+  together instead (*Migration*; Alf, 2026-12-07). `Reason.KEY` goes with the section. The steps ship
+  as one breaking change on trunk.
 * *The issuing fixtures carry the shared key.* The issuing scenarios and the sakila `issuing` schema give
   the issuing type the accepting entity's key, resolvable, since every accepting fixture has a root field
   returning the type (*A side*). The model neither requires nor checks this; composition does.
@@ -813,6 +820,19 @@ Where the implementation departs from the plan above, as landed:
   `RootPaged` and `RootRelayed` refusal cases with it; the connection and its execution tests stay,
   reading each node's film id beside its voucher instead of off a lookup section, and the test that an
   absorbed field is withheld on the connection's nodes goes, nothing being absorbed.
+* *The fields a representation carries are the resolvable keys' fields* (found reviewing the type
+  marker, 2026-12-07). The transport left out every field of an authored key, so a field only a
+  `resolvable: false` key selects, which no representation carries, went without `@requires`, and a
+  node's `id`, keyed by the key Graphitron mints beside the author's, took `@requires` though every
+  representation by that key carries it. The transport and `VOUCHER_GUARD_ON_KEY_FIELD` now read one
+  predicate: a field of a resolvable authored key or of a resolvable minted one. `vouchers` moves after
+  `minted-keys` to read the minted key itself rather than restate its rule; nothing in `minted-keys`
+  reads a voucher relation. Composition confirms `@requires` on a field only a `resolvable: false` key
+  selects (*Composition check*). The predicate is spelled inline in the two minted views and the
+  refusal, as `graphitron_entity_key_entry_defect_rule.sql` spells its own; a stored relation at the
+  grain "a representation by one of this type's resolvable keys carries this field", written by
+  `minted-keys`, would state it once for all four readers. Left inline here, the relation being a
+  ruling to propose (architect, pre-handover).
 
 ## Retired vocabulary
 
@@ -835,7 +855,7 @@ Code: `EntityKeyQuery.Alternative.Voucher`, `EntityKeyQuery.KeySource` (`Vouched
 `EntityKeys.voucherHasNoSelect` and `SelectMethodBody`'s voucher check; in `HandleMethodBody`, the
 voucher-first comparator in `priorityOrder`, `VoucherArm`, `NO_VOUCHERS` and the voucher-arm overload of
 `emitAlternativeCascade`; in `emitVoucherArm`, the lookup section, the `cols` filled from it and the
-name-order `VouchedFor` construction; the codec's lookup section in `VoucherRuntime`; the member joins in
+name-order `VouchedFor` construction; the codec's lookup section and `Reason.KEY` in `VoucherRuntime`; the member joins in
 `VoucherIssueQuery` and `VoucherBindingQuery`.
 
 Not retired, though round 1's revision listed them: the rest of `emitVoucherArm` (verification, the

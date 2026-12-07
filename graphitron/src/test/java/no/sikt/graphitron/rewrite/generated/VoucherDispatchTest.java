@@ -124,13 +124,12 @@ class VoucherDispatchTest {
             .build());
     }
 
-    private static String voucher(String typeName, String scope, Instant expires, Map<String, ?> vouchedFor,
-                                  Map<String, ?> lookup) {
-        return VoucherCodec.issuer(keys, UUID.randomUUID(), scope, expires).sign(typeName, vouchedFor, lookup);
+    private static String voucher(String typeName, String scope, Instant expires, Map<String, ?> vouchedFor) {
+        return VoucherCodec.issuer(keys, UUID.randomUUID(), scope, expires).sign(typeName, vouchedFor);
     }
 
     private static String valid(String owner) {
-        return voucher(TYPE, SCOPE, Instant.now().plus(Duration.ofMinutes(5)), Map.of("eierId", owner), Map.of());
+        return voucher(TYPE, SCOPE, Instant.now().plus(Duration.ofMinutes(5)), Map.of("eierId", owner));
     }
 
     /** A representation as the router sends it: the key, and the voucher the guarded fields require. */
@@ -182,7 +181,7 @@ class VoucherDispatchTest {
     @Test
     void aVoucherJustPastItsExpiryIsAcceptedWithinTheSkew() {
         var result = present(List.of(rep("1", voucher(TYPE, SCOPE, Instant.now().minusSeconds(10),
-            Map.of("eierId", "olivia"), Map.of()))));
+            Map.of("eierId", "olivia")))));
         assertThat(result.getErrors()).isEmpty();
         assertThat(asked).singleElement().isEqualTo(owners("olivia"));
     }
@@ -205,15 +204,14 @@ class VoucherDispatchTest {
         var good = valid("olivia");
         var tampered = good.substring(0, good.length() - 4) + "AAAA";
         var cases = new LinkedHashMap<Object, VoucherRejectedException.Reason>();
-        cases.put(voucher(TYPE, SCOPE, Instant.now().minus(Duration.ofMinutes(5)), owner, Map.of()),
+        cases.put(voucher(TYPE, SCOPE, Instant.now().minus(Duration.ofMinutes(5)), owner),
             VoucherRejectedException.Reason.EXPIRED);
-        cases.put(voucher(TYPE, "another-scope", later, owner, Map.of()), VoucherRejectedException.Reason.SCOPE);
-        cases.put(voucher("Detail", SCOPE, later, owner, Map.of()), VoucherRejectedException.Reason.SIGNATURE);
+        cases.put(voucher(TYPE, "another-scope", later, owner), VoucherRejectedException.Reason.SCOPE);
+        cases.put(voucher("Detail", SCOPE, later, owner), VoucherRejectedException.Reason.SIGNATURE);
         cases.put(tampered, VoucherRejectedException.Reason.SIGNATURE);
-        cases.put(voucher(TYPE, SCOPE, later, Map.of("owner", "olivia"), Map.of()),
+        cases.put(voucher(TYPE, SCOPE, later, Map.of("owner", "olivia")),
             VoucherRejectedException.Reason.VOUCHED_FOR);
-        cases.put(voucher(TYPE, SCOPE, later, Map.of(), Map.of()), VoucherRejectedException.Reason.VOUCHED_FOR);
-        cases.put(voucher(TYPE, SCOPE, later, owner, Map.of("id", "1")), VoucherRejectedException.Reason.KEY);
+        cases.put(voucher(TYPE, SCOPE, later, Map.of()), VoucherRejectedException.Reason.VOUCHED_FOR);
         cases.put("not a voucher", VoucherRejectedException.Reason.MALFORMED);
         cases.put(42, VoucherRejectedException.Reason.MALFORMED);
         cases.forEach((bad, reason) -> {

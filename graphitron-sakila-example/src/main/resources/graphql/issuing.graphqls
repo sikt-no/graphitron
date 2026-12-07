@@ -1,4 +1,4 @@
-extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@shareable"])
 
 # Issuing fixture (VoucherIssueExecutionTest). A film below its language vouches for itself to
 # another subgraph: the voucher carries the title it vouches for, and the subgraph publishes FilmVoucher
@@ -10,6 +10,7 @@ type Query {
   languages: [Language!]!
   inventories: [Inventory!]!
   applications: [Application!]!
+  vouchedReports: [VgsRapport!]!
 }
 
 type Language @table(name: "language") {
@@ -40,5 +41,21 @@ type Application @table(name: "vouched_application") {
 
 type VgsResultat @table(name: "vouched_application_result") @key(fields: "id") @issue(scope: "vgs-resultater", ttl: "PT5M", vouchesFor: "eierId") {
   id: ID! @field(name: "result_id")
-  eierId: String! @field(name: "owner_id")
+  eierId: String! @field(name: "owner_id") @shareable
+}
+
+# The issuing side of the accepting fixture's field marker: a report vouches for its owner, so the router
+# fetches the voucher here beside the key when a reader selects the report's entries.
+type VgsRapport @table(name: "vouched_report") @key(fields: "id") @issue(scope: "vgs-rapporter", ttl: "PT5M", vouchesFor: "eierId") {
+  id: ID! @field(name: "report_id")
+  eierId: String! @field(name: "owner_id") @shareable
+}
+
+# Both subgraphs page connections, so the PageInfo they share is shareable, as composition requires of a
+# type two subgraphs resolve.
+type PageInfo @shareable {
+  hasPreviousPage: Boolean!
+  hasNextPage: Boolean!
+  startCursor: String
+  endCursor: String
 }

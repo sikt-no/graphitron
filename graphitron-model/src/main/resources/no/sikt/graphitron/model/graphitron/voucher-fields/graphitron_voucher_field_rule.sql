@@ -10,7 +10,7 @@ SELECT d.graph_name,
   FROM graphql_directive_application d
   JOIN graphql_type_element t ON t.graph_name = d.graph_name AND t.type_name = d.coordinate
  WHERE d.graph_name = ?1 AND (d.directive_name IN ('issue', 'accept')
-   -- A type marked both, refused at each marker, is given the issuing one, which absorbs its fields.
+   -- A type marked both, refused at each marker, is given one field, the issuing one's.
    AND (d.directive_name = 'issue'
         OR NOT EXISTS (SELECT 1 FROM graphql_directive_application o
                         WHERE o.graph_name = d.graph_name AND o.coordinate = d.coordinate

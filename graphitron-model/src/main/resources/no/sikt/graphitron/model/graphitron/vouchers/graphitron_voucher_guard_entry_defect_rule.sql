@@ -37,7 +37,9 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
    AND s.directive_name = 'requiresVoucher' AND s.ordinal = 0
  WHERE g.graph_name = ?1
 UNION ALL
--- A field marker on a field of its accepting type's authored @key, which the representation carries.
+-- A field marker on a field of one of its accepting type's resolvable keys, which the representation
+-- carries: a field of an authored key or of one graphitron mints. A field only a resolvable: false key
+-- selects is not in the representation.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUARD_ON_KEY_FIELD' AS code,
        g.coordinate AS detail, 'vouchers' AS stage
   FROM graphitron_voucher_guard g
@@ -49,13 +51,20 @@ SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUA
    AND EXISTS (SELECT 1 FROM graphitron_voucher_marker m
                 WHERE m.graph_name = f.graph_name AND m.coordinate = f.type_name
                   AND m.directive_name = 'accept')
-   AND EXISTS (SELECT 1 FROM graphql_directive_application k
-                 JOIN graphitron_ast_federation_key_segment_entry ks
-                   ON ks.graph_name = k.graph_name AND ks.source_name = k.source_name
-                  AND ks.source_line = k.source_line AND ks.source_column = k.source_column
-                  AND ks.segment_position = 0
-                WHERE k.graph_name = f.graph_name AND k.coordinate = f.type_name
-                  AND k.directive_name = 'key' AND ks.segment_name = f.field_name)
+   AND (EXISTS (SELECT 1 FROM graphql_directive_application k
+                  JOIN graphitron_ast_federation_key_entry ke
+                    ON ke.graph_name = k.graph_name AND ke.source_name = k.source_name
+                   AND ke.source_line = k.source_line AND ke.source_column = k.source_column
+                  JOIN graphitron_ast_federation_key_segment_entry ks
+                    ON ks.graph_name = ke.graph_name AND ks.source_name = ke.source_name
+                   AND ks.source_line = ke.source_line AND ks.source_column = ke.source_column
+                   AND ks.segment_position = 0
+                 WHERE k.graph_name = f.graph_name AND k.coordinate = f.type_name
+                   AND k.directive_name = 'key' AND (ke.resolvable IS NULL OR ke.resolvable = TRUE)
+                   AND ks.segment_name = f.field_name)
+        OR EXISTS (SELECT 1 FROM graphitron_minted_key mk
+                    WHERE mk.graph_name = f.graph_name AND mk.type_name = f.type_name
+                      AND mk.resolvable AND mk.fields = f.field_name))
 UNION ALL
 -- A non-null field marker, whose null answer would carry up to its entity.
 SELECT s.graph_name, s.source_name, s.source_line, s.source_column, 'VOUCHER_GUARD_NON_NULL' AS code,

@@ -16,7 +16,7 @@ type VgsResultat
     @key(fields: "id")
     @issue(scope: "vgs-resultater", ttl: "PT5M", vouchesFor: "eierId") {
   id: ID! @field(name: "result_id")
-  eierId: String! @field(name: "owner_id")
+  eierId: String! @field(name: "owner_id") @shareable
 }
 # end::IssuingHandover[]
 
@@ -32,7 +32,7 @@ type VgsResultat
     @accept(scope: "vgs-resultater", vouchesFor: "eierId")
     @requiresVoucher {
   id: ID! @field(name: "result_id")
-  eierId: String! @field(name: "owner_id") @inaccessible
+  eierId: String! @field(name: "owner_id") @inaccessible @shareable
   grade: Int!
   details: [Detail!]! @reference(path: [{key : "vouched_result_detail_result_id_fkey"}])
 }

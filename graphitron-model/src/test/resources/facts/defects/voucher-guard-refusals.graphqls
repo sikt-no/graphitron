@@ -22,6 +22,18 @@ type KeyMarked @table(name: "film") @key(fields: "filmId") @accept(scope: "s", v
   language: Tongue @reference(path: [{key: "film_language_id_fkey"}]) @requiresVoucher
 }
 
+# A node's id is a key field whether its author keys it or graphitron mints the key beside the
+# author's, as here.
+type NodeMarked implements Node @table(name: "actor") @node @key(fields: "actorId") @accept(scope: "s", vouchesFor: "title") {
+  id: ID! @requiresVoucher
+  actorId: Int! @field(name: "actor_id")
+  title: String @field(name: "first_name")
+}
+
+interface Node {
+  id: ID!
+}
+
 # A field marker on a scalar read off the entity's own row, which no query of its own reads; the key
 # field marked above is one too, and is refused for both.
 type OwnRow @table(name: "film") @key(fields: "filmId") @accept(scope: "s", vouchesFor: "title") {
@@ -57,6 +69,7 @@ type Query {
   stranded: [Stranded!]!
   whole: [Whole!]!
   keyMarked: [KeyMarked!]!
+  nodeMarked: [NodeMarked!]!
   nonNull: [NonNull!]!
   ownRow: [OwnRow!]!
   split: [Split!]!
@@ -70,6 +83,8 @@ extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "co
   VOUCHER_GUARD_BOTH_MODES,     Whole,     Whole.description
   VOUCHER_GUARD_ON_KEY_FIELD,   KeyMarked, KeyMarked.filmId
   VOUCHER_GUARD_NOT_SPLITTABLE, KeyMarked, KeyMarked.filmId
+  VOUCHER_GUARD_ON_KEY_FIELD,   NodeMarked, NodeMarked.id
+  VOUCHER_GUARD_NON_NULL,       NodeMarked, NodeMarked.id
   VOUCHER_GUARD_NON_NULL,       NonNull,   NonNull.description
   VOUCHER_GUARD_NOT_SPLITTABLE, OwnRow,    OwnRow.description
   VOUCHER_ACCEPT_UNGUARDED,     Unguarded, Unguarded
@@ -84,6 +99,7 @@ extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """
   Whole.description
   KeyMarked.filmId
   KeyMarked.language
+  NodeMarked.id
   NonNull.description
   OwnRow.description
   Split.language

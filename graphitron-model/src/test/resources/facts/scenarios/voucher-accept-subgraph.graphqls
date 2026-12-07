@@ -1,4 +1,4 @@
-extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible"])
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible", "@shareable"])
 
 "Subgraph B: the results themselves, resolved by their own key, each guarded whole by the voucher A signs: the row and the details are read in the same SELECT on the connection your source leases for the vouched-for owner."
 type Query {
@@ -9,7 +9,7 @@ type Query {
 
 type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope: "vgs-resultater", vouchesFor: "eierId") @requiresVoucher {
   id: ID! @field(name: "result_id")
-  eierId: String! @field(name: "owner_id") @inaccessible
+  eierId: String! @field(name: "owner_id") @inaccessible @shareable
   grade: Int!
   details: [Detail!]! @reference(path: [{key: "vouched_result_detail_result_id_fkey"}])
   splitDetails: [Detail!]! @splitQuery @reference(path: [{key: "vouched_result_detail_result_id_fkey"}])
@@ -29,7 +29,6 @@ extend schema @assertEmpty(relation: "graphitron_minted_key")
 
 extend schema @expectEquals(relation: "graphitron_directive_application", where: "origin = 'MINTED' AND directive_name IN ('inaccessible', 'external', 'requires')", rows: """
   coordinate,                            directive_name, ordinal
-  VgsResultat.internalGraphitronVoucher, inaccessible,   0
   VgsResultat.internalGraphitronVoucher, external,       0
   VgsResultat.eierId,                    requires,       0
   VgsResultat.grade,                     requires,       0

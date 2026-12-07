@@ -177,11 +177,14 @@ its arms are the build's:
   a check. Its `reason()` names the check, and its message carries nothing from
   the token.
 
-A representation whose voucher vouches for a value past the cap on the request's
-vouched-for set is not a request rejection: it fails alone, at its own index, as a
-client error naming the limit and no value, and the rest of the request is answered. Nor is a representation
-whose voucher is `null`, which an issuing subgraph gives a row it cannot sign: it
-carries no voucher, and its slot is `null`.
+A voucher that vouches for a value past the cap on the request's vouched-for set is
+not a request rejection: it fails alone, as a client error naming the limit and no
+value, and the rest of the request is answered. Under a type marker that is the
+representation's slot, at its own index; under field markers it is the marked field
+of the entity that presented it. Nor is a voucher that is `null`, which an issuing
+subgraph gives a row it cannot sign: under a type marker the entity's slot is
+`null`, and under field markers the marked field is, the entity and its unmarked
+fields read under the caller's own access.
 
 [source,java]
 ----
@@ -201,9 +204,11 @@ What you can rely on:
 * *One rejection per request.* The first rejection is remembered for the
   operation, and once there is one Graphitron acquires nothing more: every
   later field that needs a connection, on any key, gets the same exception
-  without asking the source again. A voucher is checked while the entity
-  dispatch registers its representations, before any connection is taken, so
-  a failed check takes none.
+  without asking the source again. Under a type marker a voucher is
+  checked in the entity dispatch, once the representation's key alternative is
+  chosen; under field markers it is checked at the marked field, as its fetcher
+  admits each parent's voucher. Either way it is checked before the vouched
+  connection is taken, so a failed check takes none.
 * *Nothing is logged per field.* The rejection never reaches the
   `FetcherErrorLog`, mints no reference and is never claimed by an `@error`
   channel, whatever its handlers match, and a list slot does not redact it.

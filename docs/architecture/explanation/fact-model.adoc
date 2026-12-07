@@ -510,8 +510,8 @@ The first iteration kept a router from reaching an accepting type without its vo
 issuer: an issuing type absorbed and withheld every authored field, and could be no node, carry no
 authored key and be returned by no root field, and both types were keyed by the voucher field. Those
 refusals were scoping for that iteration. The guard sits where the access is granted: the author marks
-what needs the voucher's access with `@requiresVoucher`, either the accepting type itself or a field at
-or below it, a field of a type the accepting type's fields lead to included. Which types and fields are
+what needs the voucher's access with `@requiresVoucher`, either the accepting type itself or one of
+its own fields. Which types and fields are
 guarded is the author's statement, written where they are, not something graphitron works out: an
 unmarked field is read under the caller's own row-level security, so a field that should carry the
 marker and does not answers a quiet `null`, never more access.
@@ -521,8 +521,7 @@ fields of the accepting type and publishes the voucher field `@external`, so the
 voucher from the issuing subgraph and sends it in the representation beside whichever key it jumped
 by. That is the means of carrying the voucher, a separate fact from the marker and derived from it:
 federation honours `@requires` on an entity's own fields only, so under a type marker it sits on every
-field outside the type's keys, and under a field marker on the entity field the marked field is reached
-through, which is the marked field itself where it sits on the entity. An accepting type needs a
+field outside the type's keys, and under a field marker on the marked field. An accepting type needs a
 resolvable key of its own for the router to jump by. The type states its scope and `vouchesFor` once,
 on `@accept`, so it accepts one voucher. The voucher therefore keys neither type: it is a field
 `@requires` names, and an issuing type is an ordinary entity, a node keyed by its id and returned by a
@@ -541,12 +540,13 @@ access; a representation with a `null` voucher, or none, answers a `null` entity
 representation is read on is the dispatch's own choice, made per representation, the choice that in a
 multi-tenant build reads each representation's tenant: under a type marker the voucher is one more
 thing that choice reads, so the `_entities` entrance needs no stated connection of its own. Under a
-field marker the row is read on the caller's own connection, and so is every field between the entity
-and the marked field, so `_entities` needs no vouched connection there; the need arises where the
+field marker the row and its unmarked fields are read on the caller's own connection, so `_entities`
+needs no vouched connection there; the need arises where the
 marked field is split from its parent. The voucher grants nothing to the row, so a caller whose own
 access does not admit it gets no entity and nothing below it. The dispatch verifies nothing there; it
-carries the voucher onto the entity it answers, as it carries any value `@requires` names, and the fields between hand it down.
-The marked field is read in a query of its own, split from its parent's as `@splitQuery` splits a
+carries the voucher onto the entity it answers, as it carries any value `@requires` names, and only
+a field of that entity reads it: a marked field reached any other way answers `null`.
+The marked field is read in a query of its own, so it reads a table's rows, split from its parent's as `@splitQuery` splits a
 field, whether `@splitQuery` is written or not; its producer verifies the voucher each parent carries
 and reads the field for every parent whose voucher verified on one connection mounted for their
 vouched-for values, which the fields below it inherit. A voucher that fails any check fails the request

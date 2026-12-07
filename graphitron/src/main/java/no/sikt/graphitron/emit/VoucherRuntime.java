@@ -47,9 +47,9 @@ import static no.sikt.graphitron.model.Tables.GRAPHITRON_VOUCHER_FIELD;
  * whether a build writes them is the store's question, answered by {@link #roles}: a build that issues or
  * accepts writes them.
  *
- * <p>The format, version 2: base64url without padding over the version byte, the 16-byte vouch id, the
- * scope, the expiry in epoch seconds, the key id, the vouched-for section, the lookup section,
- * and then the signature. A string is its UTF-8 length as an {@code int} and its bytes. A section is
+ * <p>The format, version 3: base64url without padding over the version byte, the 16-byte vouch id, the
+ * scope, the expiry in epoch seconds, the key id, the vouched-for section, and then the signature. A
+ * string is its UTF-8 length as an {@code int} and its bytes. The section is
  * its entry count and its entries in strictly ascending name order, each the field name, a tag naming
  * the JSON kind of the value the field's scalar serialized ({@code S} string, {@code I} integer,
  * {@code F} decimal, {@code B} boolean) and the value's text, so the accepting side's scalar parses
@@ -83,7 +83,7 @@ public final class VoucherRuntime {
             + "one request reads";
 
     /** The token format version this runtime writes and the only one it reads. */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     /** How far past its expiry a voucher is still accepted, absorbing clock skew between the subgraphs. */
     public static final Duration CLOCK_SKEW = Duration.ofSeconds(30);
@@ -168,7 +168,6 @@ public final class VoucherRuntime {
             .addEnumConstant("EXPIRED", constant("the voucher has expired"))
             .addEnumConstant("SCOPE", constant("the voucher was issued for another scope"))
             .addEnumConstant("VOUCHED_FOR", constant("the voucher's vouched-for section names other fields than the accepting type's vouchesFor"))
-            .addEnumConstant("KEY", constant("the voucher's lookup part names other fields than the entity's key fields it does not vouch for"))
             .addEnumConstant("VALUE", constant("a value in the voucher is not a value of its field's column"))
             .addField(String.class, "check", Modifier.PRIVATE, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder()
@@ -366,16 +365,15 @@ public final class VoucherRuntime {
             .build();
         var tokenRecord = TypeSpec.recordBuilder("Token")
             .addModifiers(Modifier.PUBLIC)
-            .addJavadoc("A voucher's content. Each section maps a field name to the value its scalar serialized, as\n"
-                + "a {@code String}, a {@code Boolean}, an {@code Integer}, {@code Long} or {@code BigInteger} by\n"
-                + "fit, or a {@code Double}; the sections iterate in name order.\n")
+            .addJavadoc("A voucher's content. The vouched-for section maps a field name to the value its scalar\n"
+                + "serialized, as a {@code String}, a {@code Boolean}, an {@code Integer}, {@code Long} or\n"
+                + "{@code BigInteger} by fit, or a {@code Double}; it iterates in name order.\n")
             .recordConstructor(MethodSpec.constructorBuilder()
                 .addParameter(UUID.class, "vouchId")
                 .addParameter(String.class, "scope")
                 .addParameter(Instant.class, "expires")
                 .addParameter(String.class, "keyId")
                 .addParameter(OBJECT_MAP, "vouchedFor")
-                .addParameter(OBJECT_MAP, "lookup")
                 .build())
             .addMethod(MethodSpec.compactConstructorBuilder()
                 .addModifiers(Modifier.PUBLIC)
@@ -384,7 +382,6 @@ public final class VoucherRuntime {
                 .addStatement("$T.requireNonNull(expires, $S)", Objects.class, "expires")
                 .addStatement("$T.requireNonNull(keyId, $S)", Objects.class, "keyId")
                 .addStatement("vouchedFor = $T.unmodifiableMap(new $T<>(vouchedFor))", Collections.class, TreeMap.class)
-                .addStatement("lookup = $T.unmodifiableMap(new $T<>(lookup))", Collections.class, TreeMap.class)
                 .build())
             .build();
 
@@ -415,13 +412,11 @@ public final class VoucherRuntime {
                     + "    {@link VoucherCodec#MAX_TOKEN}\n")
                 .addParameter(String.class, "typeName")
                 .addParameter(WIRE_MAP, "vouchedFor")
-                .addParameter(WIRE_MAP, "lookup")
                 .addStatement("$T bytes = new $T()", ByteArrayOutputStream.class, ByteArrayOutputStream.class)
                 .addStatement("$T out = new $T(bytes)", DataOutputStream.class, DataOutputStream.class)
                 .beginControlFlow("try")
                 .addStatement("out.write(head)")
                 .addStatement("writeSection(out, vouchedFor)")
-                .addStatement("writeSection(out, lookup)")
                 .addStatement("byte[] signature = keys.sign(signed(bytes.toByteArray(), typeName))")
                 .addStatement("out.writeInt(signature.length)")
                 .addStatement("out.write(signature)")
@@ -500,9 +495,8 @@ public final class VoucherRuntime {
             .returns(token)
             .addJavadoc("Decodes and checks a voucher presented for an entity of {@code typeName}: its signature\n"
                 + "with the type name, its expiry within {@link VoucherCodec#CLOCK_SKEW}, its scope,\n"
-                + "that its vouched-for section names exactly {@code vouchedForFields} and its lookup part exactly\n"
-                + "{@code lookupFields}, the fields of the entity's key it does not vouch for: each key field is\n"
-                + "supplied by one section. Each voucher is checked on its own; the vouch id is an audit handle\n"
+                + "and that its vouched-for section names exactly {@code vouchedForFields}. Each voucher is\n"
+                + "checked on its own; the vouch id is an audit handle\n"
                 + "and agrees with nothing. Needs no connection.\n"
                 + "\n"
                 + "<p>Until the signature verifies, the token is only taken apart: a token over\n"
@@ -517,7 +511,6 @@ public final class VoucherRuntime {
             .addParameter(String.class, "voucher")
             .addParameter(String.class, "scope")
             .addParameter(STRING_SET, "vouchedForFields")
-            .addParameter(STRING_SET, "lookupFields")
             .beginControlFlow("if (voucher.length() > MAX_TOKEN)")
             .addStatement("throw new $T($T.MALFORMED)", rejected, reason)
             .endControlFlow()
@@ -533,7 +526,6 @@ public final class VoucherRuntime {
             .addStatement("long expiresAt")
             .addStatement("$T keyId", String.class)
             .addStatement("$T vouchedForRaw", rawSection)
-            .addStatement("$T lookupRaw", rawSection)
             .addStatement("byte[] body")
             .addStatement("byte[] signature")
             .beginControlFlow("try")
@@ -545,7 +537,6 @@ public final class VoucherRuntime {
             .addStatement("expiresAt = buffer.getLong()")
             .addStatement("keyId = readString(buffer)")
             .addStatement("vouchedForRaw = readSection(buffer)")
-            .addStatement("lookupRaw = readSection(buffer)")
             .addStatement("body = new byte[buffer.position()]")
             .addStatement("buffer.get(0, body)")
             .addStatement("signature = new byte[length(buffer)]")
@@ -566,7 +557,7 @@ public final class VoucherRuntime {
             .addStatement("$T decoded", token)
             .beginControlFlow("try")
             .addStatement("decoded = new $T(vouchId, tokenScope, $T.ofEpochSecond(expiresAt), keyId,"
-                + " section(vouchedForRaw), section(lookupRaw))", token, Instant.class)
+                + " section(vouchedForRaw))", token, Instant.class)
             .nextControlFlow("catch ($T | $T e)", java.time.DateTimeException.class, IllegalArgumentException.class)
             .addStatement("throw new $T($T.MALFORMED)", rejected, reason)
             .endControlFlow()
@@ -578,9 +569,6 @@ public final class VoucherRuntime {
             .endControlFlow()
             .beginControlFlow("if (!decoded.vouchedFor().keySet().equals(vouchedForFields))")
             .addStatement("throw new $T($T.VOUCHED_FOR)", rejected, reason)
-            .endControlFlow()
-            .beginControlFlow("if (!decoded.lookup().keySet().equals(lookupFields))")
-            .addStatement("throw new $T($T.KEY)", rejected, reason)
             .endControlFlow()
             .addStatement("return decoded")
             .build();

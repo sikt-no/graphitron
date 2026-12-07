@@ -6757,7 +6757,9 @@ SELECT t.graph_name, t.type_name, 'nodeType',
    AND EXISTS (SELECT 1 FROM graphitron_ast_compose_directive_entry c
                 WHERE c.graph_name = t.graph_name AND c.directive_name = '@nodeType')
 UNION ALL
--- The voucher field is kept from the client schema, after every authored @inaccessible on it.
+-- The issuing side's voucher field is kept from the client schema, after every authored @inaccessible
+-- on it. The accepting side's is @external, which composition refuses @inaccessible on: the issuing
+-- side's hides the field from the supergraph.
 SELECT v.graph_name, v.coordinate, 'inaccessible',
        CAST((SELECT COUNT(*) FROM graphql_directive_application d
               WHERE d.graph_name = v.graph_name AND d.coordinate = v.coordinate
@@ -6765,10 +6767,11 @@ SELECT v.graph_name, v.coordinate, 'inaccessible',
        'MINTED', CAST(NULL AS VARCHAR), CAST(NULL AS INT), CAST(NULL AS INT)
   FROM graphitron_voucher_field v
   JOIN graphitron_element e ON e.graph_name = v.graph_name AND e.coordinate = v.coordinate
+ WHERE v.role = 'ISSUE'
 UNION ALL
 -- On an accepting type, the transport: @external on its voucher field, which another subgraph resolves,
 -- and @requires(fields: "internalGraphitronVoucher") on each field the router hands the voucher to,
--- every field outside the authored keys under a type marker and each marked field under field
+-- every field outside the type's resolvable keys under a type marker and each marked field under field
 -- markers. Each after every authored application of the same directive on the field.
 SELECT f.graph_name, f.coordinate, CASE WHEN f.field_name = v.field_name THEN 'external' ELSE 'requires' END,
        CAST((SELECT COUNT(*) FROM graphql_directive_application d
@@ -6790,14 +6793,23 @@ SELECT f.graph_name, f.coordinate, CASE WHEN f.field_name = v.field_name THEN 'e
                     WHERE g.graph_name = f.graph_name AND g.coordinate = f.coordinate)
         OR (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
                      WHERE g.graph_name = v.graph_name AND g.coordinate = v.type_name)
-            -- A field of an authored key is in every representation, never fetched through @requires.
+            -- A field of a resolvable key is in every representation, never fetched through @requires;
+            -- a field only a resolvable: false key selects is not, so it is fetched like any other.
             AND NOT EXISTS (SELECT 1 FROM graphql_directive_application k
+                              JOIN graphitron_ast_federation_key_entry ke
+                                ON ke.graph_name = k.graph_name AND ke.source_name = k.source_name
+                               AND ke.source_line = k.source_line AND ke.source_column = k.source_column
                               JOIN graphitron_ast_federation_key_segment_entry s
-                                ON s.graph_name = k.graph_name AND s.source_name = k.source_name
-                               AND s.source_line = k.source_line AND s.source_column = k.source_column
+                                ON s.graph_name = ke.graph_name AND s.source_name = ke.source_name
+                               AND s.source_line = ke.source_line AND s.source_column = ke.source_column
                                AND s.segment_position = 0
                              WHERE k.graph_name = f.graph_name AND k.coordinate = f.type_name
-                               AND k.directive_name = 'key' AND s.segment_name = f.field_name)));
+                               AND k.directive_name = 'key' AND (ke.resolvable IS NULL OR ke.resolvable = TRUE)
+                               AND s.segment_name = f.field_name)
+            -- A field of a resolvable key graphitron mints, a node's id where its author keyed it otherwise.
+            AND NOT EXISTS (SELECT 1 FROM graphitron_minted_key mk
+                             WHERE mk.graph_name = f.graph_name AND mk.type_name = f.type_name
+                               AND mk.resolvable AND mk.fields = f.field_name)));
 COMMENT ON VIEW graphitron_directive_application_minted IS 'One of the three sets graphitron_directive_application is the union of: an application macro expansion adds. For example @key(fields: "id") on a node type in a federation-linked graph whose author declared no id key, or the @tag a minted Connection inherits from its carrier.';
 -- COMMENT ON COLUMN graphitron_directive_application_minted.graph_name IS 'the owning graph''s partition';
 -- COMMENT ON COLUMN graphitron_directive_application_minted.coordinate IS 'the coordinate the macro applies the directive to';
@@ -6879,12 +6891,20 @@ SELECT f.graph_name, f.coordinate, 'requires',
         OR (EXISTS (SELECT 1 FROM graphitron_voucher_guard g
                      WHERE g.graph_name = v.graph_name AND g.coordinate = v.type_name)
             AND NOT EXISTS (SELECT 1 FROM graphql_directive_application k
+                              JOIN graphitron_ast_federation_key_entry ke
+                                ON ke.graph_name = k.graph_name AND ke.source_name = k.source_name
+                               AND ke.source_line = k.source_line AND ke.source_column = k.source_column
                               JOIN graphitron_ast_federation_key_segment_entry s
-                                ON s.graph_name = k.graph_name AND s.source_name = k.source_name
-                               AND s.source_line = k.source_line AND s.source_column = k.source_column
+                                ON s.graph_name = ke.graph_name AND s.source_name = ke.source_name
+                               AND s.source_line = ke.source_line AND s.source_column = ke.source_column
                                AND s.segment_position = 0
                              WHERE k.graph_name = f.graph_name AND k.coordinate = f.type_name
-                               AND k.directive_name = 'key' AND s.segment_name = f.field_name)));
+                               AND k.directive_name = 'key' AND (ke.resolvable IS NULL OR ke.resolvable = TRUE)
+                               AND s.segment_name = f.field_name)
+            -- A field of a resolvable key graphitron mints, a node's id where its author keyed it otherwise.
+            AND NOT EXISTS (SELECT 1 FROM graphitron_minted_key mk
+                             WHERE mk.graph_name = f.graph_name AND mk.type_name = f.type_name
+                               AND mk.resolvable AND mk.fields = f.field_name)));
 COMMENT ON VIEW graphitron_directive_application_arg_minted IS 'One of the three sets graphitron_directive_application_arg is the union of: an argument macro expansion passes to an application it adds. For example the fields: "id" and resolvable: true of a synthesised @key are two rows here.';
 -- COMMENT ON COLUMN graphitron_directive_application_arg_minted.graph_name IS 'the owning graph''s partition';
 -- COMMENT ON COLUMN graphitron_directive_application_arg_minted.coordinate IS 'the owning application''s coordinate';
@@ -9870,7 +9890,7 @@ COMMENT ON TABLE graphitron_occurrence_binding IS 'One place an occurrence binds
 COMMENT ON COLUMN graphitron_occurrence_binding.graph_name IS 'the owning graph''s partition';
 COMMENT ON COLUMN graphitron_occurrence_binding.coordinate IS 'the binding occurrence, at its nested coordinate';
 COMMENT ON COLUMN graphitron_occurrence_binding.bound IS 'the place bound, spelled from names: the schema-qualified table for TABLE, COLUMN, NODE_ID and FOREIGN_NODE_ID, one row per table a forked end reaches; the table the method takes for EXPRESSION, the method for RESULT_EXPRESSION; the class and member for VALUE. With the coordinate the key, since one occurrence can bind several places';
-COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; FOREIGN_NODE_ID, the identity of a node another subgraph owns, packed from key columns of the parent''s own row, bound at that row''s table; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its members'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; TENANT, the tenant of a call an argument or input field names, bound at the call. The column identifying the binding''s subtype, and the column its writing stages split ownership by, MEMBER and PARAMETER further by their subtype''s stated_by and call_kind';
+COMMENT ON COLUMN graphitron_occurrence_binding.kind IS 'what is taken there: COLUMN, a column at the path''s end; TABLE, the table an inline object or list joins to; NODE_ID, a node identity unpacked into key columns; FOREIGN_NODE_ID, the identity of a node another subgraph owns, packed from key columns of the parent''s own row, bound at that row''s table; VALUE, a member''s value off the parent''s object; MEMBER, a member of the class an input object is built into, which the value fills; EXPRESSION, a value the producer computes in its query; RESULT_EXPRESSION, one a method computes over the result the producer produced. Each kind''s subtype carries what the kind needs; VOUCHER, the voucher the minted voucher field carries, computed from its vouched-for fields'' columns and bound at the issuing table, with no subtype; PARAMETER, a call parameter an argument or input field supplies, bound at the parameter; TENANT, the tenant of a call an argument or input field names, bound at the call. The column identifying the binding''s subtype, and the column its writing stages split ownership by, MEMBER and PARAMETER further by their subtype''s stated_by and call_kind';
 
 CREATE TABLE graphitron_occurrence_binding_value (
   graph_name       VARCHAR   NOT NULL,
@@ -14773,9 +14793,9 @@ INSERT INTO meta_stage VALUES
   ('call-context-keys', 'graphitron', 6, 'no.sikt.graphitron.model.capture.document.GraphitronCallContextKeys'),
   ('table-types', 'graphitron', 7, 'no.sikt.graphitron.model.derive.TableTypes'),
   ('nodes', 'graphitron', 8, 'no.sikt.graphitron.model.derive.Nodes'),
-  ('vouchers', 'graphitron', 9, 'no.sikt.graphitron.model.derive.Vouchers'),
-  ('federation-link', 'graphitron', 10, 'no.sikt.graphitron.model.capture.document.FederationLinks'),
-  ('minted-keys', 'graphitron', 11, 'no.sikt.graphitron.model.derive.MintedKeys'),
+  ('federation-link', 'graphitron', 9, 'no.sikt.graphitron.model.capture.document.FederationLinks'),
+  ('minted-keys', 'graphitron', 10, 'no.sikt.graphitron.model.derive.MintedKeys'),
+  ('vouchers', 'graphitron', 11, 'no.sikt.graphitron.model.derive.Vouchers'),
   ('directive-applications', 'graphitron', 12, 'no.sikt.graphitron.model.capture.document.MacroExpansion'),
   ('federation-imports', 'graphitron', 13, 'no.sikt.graphitron.model.capture.document.FederationLinks'),
   ('federation-vocabulary', 'graphitron', 14, 'no.sikt.graphitron.model.capture.document.FederationVocabulary'),
@@ -15312,6 +15332,7 @@ INSERT INTO meta_stage_dependency VALUES
   ('type-backings', 'table-types'),
   ('type-backings', 'type-claims'),
   ('vouchers', 'macro-expansion'),
+  ('vouchers', 'minted-keys'),
   ('vouchers', 'table-types'),
   ('argmapping-landings', 'argmapping-pairs'),
   ('argmapping-landings', 'argmapping-sites'),

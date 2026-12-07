@@ -1,0 +1,33 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible"])
+
+"Which fields of an accepting type the router hands the voucher to is decided by the keys a representation carries: the fields of the type's resolvable keys are in every representation, the id of a resolvable node among them, whose key graphitron mints where the author wrote none spelling id; a field only a resolvable: false key selects is in none, so it is fetched like any other field."
+interface Node { id: ID! }
+
+type Sprak implements Node @table(name: "language") @node @key(fields: "languageId") @accept(scope: "sprak", vouchesFor: "eier") @requiresVoucher {
+  id: ID!
+  languageId: Int! @field(name: "language_id")
+  eier: String @field(name: "name") @inaccessible
+}
+
+type Byen @table(name: "city") @key(fields: "cityId") @key(fields: "navn", resolvable: false) @accept(scope: "byen", vouchesFor: "eier") @requiresVoucher {
+  cityId: Int! @field(name: "city_id")
+  navn: String @field(name: "city")
+  eier: String @field(name: "city") @inaccessible
+}
+
+type Query {
+  sprak: [Sprak!]!
+  byen: [Byen!]!
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
+
+# The node's id is a key field, its key minted beside the author's, so it takes no @requires; Byen.navn
+# is selected by a resolvable: false key alone, so the voucher reaches it through @requires.
+extend schema @expectEquals(relation: "graphitron_directive_application", where: "origin = 'MINTED' AND directive_name IN ('key', 'requires')", rows: """
+  coordinate,  directive_name, ordinal
+  Sprak,       key,            1
+  Sprak.eier,  requires,       0
+  Byen.navn,   requires,       0
+  Byen.eier,   requires,       0
+  """)

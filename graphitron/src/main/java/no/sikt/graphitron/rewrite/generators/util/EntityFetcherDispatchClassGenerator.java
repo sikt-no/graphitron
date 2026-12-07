@@ -734,8 +734,8 @@ public final class EntityFetcherDispatchClassGenerator {
             b.beginControlFlow("if (!(presented instanceof String voucher))");
             b.addStatement("throw new $T($T.MALFORMED)", rejected, reason);
             b.endControlFlow();
-            b.addStatement("token = $T.of(env).voucherVerifier().verify($S, voucher, $S, $T.of($L), $T.of())",
-                ownedConnections, entity.typeName(), accept.scope(), SET, vouchedForNames, SET);
+            b.addStatement("token = $T.of(env).voucherVerifier().verify($S, voucher, $S, $T.of($L))",
+                ownedConnections, entity.typeName(), accept.scope(), SET, vouchedForNames);
             b.nextControlFlow("catch ($T failed)", rejected);
             b.addStatement("throw rejectVoucher(env, $S, null, failed)", accept.scope());
             b.endControlFlow();

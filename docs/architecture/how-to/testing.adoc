@@ -359,6 +359,20 @@ Banned: assertions on the text of the SQL that generated code sends, whether one
 
 *Rows the database visited (Filip, 2026-12-03).* A change whose whole effect is less work in the database, such as a qualifier that is redundant by construction and so cannot change a row, may be pinned by the plan Postgres ran. The test captures the statement the generated method sends, with its binds, runs it under `EXPLAIN (ANALYZE, FORMAT JSON)`, and asserts on the plan's row counts: how many rows a scan of a named relation returned. It reads numbers off the plan, never the statement's text, so the ban above still holds. Rows and round trips stay the behaviour; this pins the one effect they cannot show. The language server module's scan-count and statement-count tests are the precedent.
 
+== Composition check
+
+Federated output is checked against the federation spec, never against a router. `graphitron-sakila-example`'s issuing and accepting fixtures are two subgraphs of one supergraph, and the CI build composes the federation service SDL the build writes for each (`target/generated-resources/graphitron/.../schema.graphqls`) with Apollo's composition library, the check Rover runs. A composition error fails the build: a federation directive the link does not import, an `@external` field nothing requires, a field two subgraphs resolve that is not shareable, a guarded field no query plan can satisfy. How a router plans and routes a query is the router's to get right, so no test here starts one; what the subgraph does with the representation it receives is the execution tier's.
+
+The check needs Node, which the verification build does not, so it runs in CI after the reactor build rather than in Maven. To run it locally after a build of `graphitron-sakila-example`:
+
+[source,bash]
+----
+cd graphitron-sakila-example/src/test/composition
+npm ci
+g=../../../target/generated-resources/graphitron/no/sikt/graphitron/generated
+node compose.mjs issuing=$g/issuing/schema.graphqls accepting=$g/accepting/schema.graphqls
+----
+
 == Module location vs. tier (`graphitron-sakila-example`)
 
 Several tests live in `graphitron-sakila-example` for module-dependency reasons but classify by assertion, not module.

@@ -25,7 +25,6 @@ extend schema @expectEquals(relation: "graphitron_voucher_guard", rows: """
 # The voucher is required by the marked field alone; the key and the unmarked field need none.
 extend schema @expectEquals(relation: "graphitron_directive_application", where: "origin = 'MINTED' AND directive_name IN ('inaccessible', 'external', 'requires')", rows: """
   coordinate,                    directive_name, ordinal
-  Sak.internalGraphitronVoucher, inaccessible,   0
   Sak.internalGraphitronVoucher, external,       0
   Sak.hendelser,                 requires,       0
   """)

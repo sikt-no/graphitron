@@ -18,7 +18,6 @@ extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
 # in every representation.
 extend schema @expectEquals(relation: "graphitron_directive_application", where: "origin = 'MINTED' AND directive_name IN ('inaccessible', 'external', 'requires')", rows: """
   coordinate,                          directive_name, ordinal
-  Enrolment.internalGraphitronVoucher, inaccessible,   0
   Enrolment.internalGraphitronVoucher, external,       0
   Enrolment.personId,                  requires,       0
   Enrolment.status,                    requires,       0

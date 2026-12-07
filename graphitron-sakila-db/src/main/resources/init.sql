@@ -1498,8 +1498,7 @@ CREATE POLICY vouched_case_event_vouched ON public.vouched_case_event
     USING (case_id IN (SELECT unnest(coalesce(nullif(current_setting('app.vouched_cases', true), ''), '{}')::int[])));
 
 -- A voucher with two vouched-for fields, the organisation and the person, one of which is also a field of
--- the key it decodes to (org_id, case_id): the key's org_id is supplied by the vouched-for section and
--- its case_id by the lookup section. The policy tests the row's (org, person) pair against the set the
+-- the entity's key (org_id, case_id), which the representation carries whole. The policy tests the row's (org, person) pair against the set the
 -- source writes as a JSON array of objects (app.vouched_pairs), which keeps each voucher's pair whole.
 CREATE TABLE public.vouched_enrolment (
     org_id    INTEGER NOT NULL,

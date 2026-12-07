@@ -75,18 +75,17 @@ extend schema @expectEquals(relation: "graphitron_minted_key", rows: """
   Store,     NODE, id,     TRUE,       1
   """)
 
-# Every voucher field is kept from clients. The guarded type's voucher field is another subgraph's to
-# resolve, and every field outside its authored key requires it.
+# The guarded type's voucher field is another subgraph's to resolve, so @external, and never
+# @inaccessible, which composition refuses on an @external field; every field outside its authored key
+# requires it. Store, guarding nothing, mints no voucher application.
 extend schema @expectEquals(relation: "graphitron_directive_application", where: """
   origin = 'MINTED' AND directive_name IN ('key', 'inaccessible', 'external', 'requires')
   """, rows: """
   coordinate,                      directive_name, ordinal
-  Film.internalGraphitronVoucher,  inaccessible,   0
   Film.internalGraphitronVoucher,  external,       0
   Film.languageId,                 requires,       0
   Film.title,                      requires,       0
   Store,                           key,            1
-  Store.internalGraphitronVoucher, inaccessible,   0
   """)
 
 extend schema @expectEquals(relation: "graphitron_directive_application_arg", where: """

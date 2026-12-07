@@ -45,10 +45,6 @@
 | ordinal
 
 | `VgsResultat.internalGraphitronVoucher`
-| `inaccessible`
-| `0`
-
-| `VgsResultat.internalGraphitronVoucher`
 | `external`
 | `0`
 

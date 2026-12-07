@@ -10,7 +10,7 @@ This page wires both halves end to end. The reference pages for the directives a
 
 == 1. Subgraph A issues
 
-Mark the type `@issue`. Graphitron gives it the voucher field `internalGraphitronVoucher`, which signs the values of the fields `vouchesFor` names. Give the type B's key, here `id`, so the router can fetch the voucher beside it. Keep the key resolvable on A wherever B has a root field returning the type, as here: a guarded field reached from B's root needs the router to come to A for the voucher.
+Mark the type `@issue`. Graphitron gives it the voucher field `internalGraphitronVoucher`, which signs the values of the fields `vouchesFor` names. Give the type B's key, here `id`, so the router can fetch the voucher beside it. Keep the key resolvable on A: the router reaches A by it for the voucher, whichever subgraph the query starts in, and with the key `resolvable: false` composition refuses every guarded field as unsatisfiable.
 
 [source,graphql]
 ----
@@ -38,7 +38,7 @@ include::examples/_voucher-handover.adoc[tag=AcceptingEntity-graphitron_voucher_
 
 include::examples/_voucher-handover.adoc[tag=AcceptingEntity-graphitron_directive_application]
 
-Name and type the key and the vouched-for fields on A exactly as on B: a mismatch shows up as composition failing, or every voucher being rejected on B.
+Name and type the key and the vouched-for fields on A exactly as on B: a mismatch shows up as composition failing, or every voucher being rejected on B. A vouched-for field both subgraphs publish outside the key, `eierId` here, is `@shareable` on both, since composition refuses a field two subgraphs resolve otherwise; so is a `PageInfo` both subgraphs page connections with.
 
 == 3. Keys
 
@@ -191,7 +191,7 @@ What it means for you:
 
 == Migrating from the voucher key
 
-An earlier form keyed B's entity by `@key(fields: "internalGraphitronVoucher")`: A absorbed every field of its type into the voucher and published the voucher alone, and B reached the row through the voucher's lookup section and read it, and everything below it, on the vouched connection. To move both subgraphs, together, since a voucher of one form is no key of the other:
+An earlier form keyed B's entity by `@key(fields: "internalGraphitronVoucher")`: A absorbed every field of its type into the voucher and published the voucher alone, and B reached the row through the voucher's lookup section and read it, and everything below it, on the vouched connection. Move both subgraphs in one deploy: a voucher of one form is no key of the other, and the token's format changed with it, so neither side reads the other's vouchers. A split deploy fails every request presenting a voucher for as long as a voucher lives, its `ttl`. On each side:
 
 . On A, the fields you wrote are published again; mark any the supergraph should not see `@inaccessible`. Give the issuing type B's key. A type with a key, a node and a type a root field returns can now issue.
 . On B, drop `key:` from `@accept`, and add `@requiresVoucher` to the type to keep reading the entity and everything below it with the voucher's access, or to the fields that need it.

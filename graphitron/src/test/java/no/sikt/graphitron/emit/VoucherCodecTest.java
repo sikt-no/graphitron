@@ -75,9 +75,9 @@ class VoucherCodecTest {
         accepting = keysType.getMethod("accepting", Map.class);
         issuer = codec.getMethod("issuer", keysType, UUID.class, String.class, Instant.class);
         verifier = codec.getMethod("verifier", keysType, Instant.class);
-        sign = harness.load(PACKAGE + ".schema.VoucherCodec$Issuer").getMethod("sign", String.class, Map.class, Map.class);
+        sign = harness.load(PACKAGE + ".schema.VoucherCodec$Issuer").getMethod("sign", String.class, Map.class);
         verify = harness.load(PACKAGE + ".schema.VoucherCodec$Verifier")
-            .getMethod("verify", String.class, String.class, String.class, Set.class, Set.class);
+            .getMethod("verify", String.class, String.class, String.class, Set.class);
         var generator = KeyPairGenerator.getInstance("Ed25519");
         pair = generator.generateKeyPair();
         other = generator.generateKeyPair();
@@ -101,12 +101,12 @@ class VoucherCodecTest {
     }
 
     private static String issue(Object keys, UUID vouch, String scope, Instant expires, String typeName,
-                                Map<String, ?> vouchedFor, Map<String, ?> lookup) throws Throwable {
-        return (String) call(sign, call(issuer, null, keys, vouch, scope, expires), typeName, vouchedFor, lookup);
+                                Map<String, ?> vouchedFor) throws Throwable {
+        return (String) call(sign, call(issuer, null, keys, vouch, scope, expires), typeName, vouchedFor);
     }
 
     private static String voucher() throws Throwable {
-        return issue(keys(), VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", 42), Map.of("id", "r-7"));
+        return issue(keys(), VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", "o-7"));
     }
 
     private static Object verifierAt(Object keys, Instant now) throws Throwable {
@@ -114,12 +114,12 @@ class VoucherCodecTest {
     }
 
     private static Object check(Object verifier, String typeName, String voucher, String scope,
-                                Set<String> vouchedFor, Set<String> key) throws Throwable {
-        return call(verify, verifier, typeName, voucher, scope, vouchedFor, key);
+                                Set<String> vouchedFor) throws Throwable {
+        return call(verify, verifier, typeName, voucher, scope, vouchedFor);
     }
 
     private static Object check(String voucher) throws Throwable {
-        return check(verifierAt(keys(), ISSUED), "Result", voucher, "results", Set.of("ownerId"), Set.of("id"));
+        return check(verifierAt(keys(), ISSUED), "Result", voucher, "results", Set.of("ownerId"));
     }
 
     private static Object accessor(Object record, String name) throws Exception {
@@ -156,42 +156,41 @@ class VoucherCodecTest {
 
     @Test
     void aVoucherRoundTripsWithItsValuesInTheKindTheirScalarSerialized() throws Throwable {
-        var vouchedFor = Map.of("ownerId", 42, "region", "north", "active", true);
-        var lookup = Map.<String, Object>of("id", 7L << 40, "big", new BigInteger("123456789012345678901234567890"),
-            "uuid", "6f1c2b0e-0000-4000-8000-000000000001", "weight", 1.5);
-        var voucher = issue(keys(), VOUCH, "results", EXPIRES, "Result", vouchedFor, lookup);
-        var token = check(verifierAt(keys(), ISSUED), "Result", voucher, "results", vouchedFor.keySet(), lookup.keySet());
+        var vouchedFor = Map.<String, Object>of("ownerId", 42, "region", "north", "active", true, "id", 7L << 40,
+            "big", new BigInteger("123456789012345678901234567890"), "uuid", "6f1c2b0e-0000-4000-8000-000000000001",
+            "weight", 1.5);
+        var voucher = issue(keys(), VOUCH, "results", EXPIRES, "Result", vouchedFor);
+        var token = check(verifierAt(keys(), ISSUED), "Result", voucher, "results", vouchedFor.keySet());
         assertThat(accessor(token, "vouchId")).isEqualTo(VOUCH);
         assertThat(accessor(token, "scope")).isEqualTo("results");
         assertThat(accessor(token, "expires")).isEqualTo(EXPIRES);
         assertThat(accessor(token, "keyId")).isEqualTo("k1");
-        assertThat(accessor(token, "vouchedFor")).isEqualTo(Map.of("active", true, "ownerId", 42, "region", "north"));
-        assertThat(List.copyOf(((Map<?, ?>) accessor(token, "vouchedFor")).keySet())).isEqualTo(List.of("active", "ownerId", "region"));
-        assertThat(accessor(token, "lookup")).isEqualTo(lookup);
+        assertThat(accessor(token, "vouchedFor")).isEqualTo(vouchedFor);
+        assertThat(List.copyOf(((Map<?, ?>) accessor(token, "vouchedFor")).keySet()))
+            .isEqualTo(List.of("active", "big", "id", "ownerId", "region", "uuid", "weight"));
         assertThat(((Map<?, ?>) accessor(token, "vouchedFor")).get("ownerId")).isInstanceOf(Integer.class);
     }
 
     @Test
-    void aKeyOfTwoFieldsSignsTheSameVoucherWhicheverOrderItsFieldsComeIn() throws Throwable {
+    void twoVouchedForFieldsSignTheSameVoucherWhicheverOrderTheyComeIn() throws Throwable {
         var forward = new LinkedHashMap<String, Object>();
         forward.put("a", 1);
         forward.put("b", "two");
         var backward = new LinkedHashMap<String, Object>();
         backward.put("b", "two");
         backward.put("a", 1);
-        var vouchedFor = Map.of("ownerId", 42);
-        assertThat(issue(keys(), VOUCH, "results", EXPIRES, "Result", vouchedFor, forward))
-            .isEqualTo(issue(keys(), VOUCH, "results", EXPIRES, "Result", vouchedFor, backward));
-        check(verifierAt(keys(), ISSUED), "Result", issue(keys(), VOUCH, "results", EXPIRES, "Result", vouchedFor, backward),
-            "results", Set.of("ownerId"), Set.of("b", "a"));
+        assertThat(issue(keys(), VOUCH, "results", EXPIRES, "Result", forward))
+            .isEqualTo(issue(keys(), VOUCH, "results", EXPIRES, "Result", backward));
+        check(verifierAt(keys(), ISSUED), "Result", issue(keys(), VOUCH, "results", EXPIRES, "Result", backward),
+            "results", Set.of("b", "a"));
     }
 
     @Test
     void aVoucherIsAcceptedWithinTheClockSkewPastItsExpiryAndRefusedBeyondIt() throws Throwable {
         var voucher = voucher();
-        check(verifierAt(keys(), EXPIRES.plusSeconds(30)), "Result", voucher, "results", Set.of("ownerId"), Set.of("id"));
+        check(verifierAt(keys(), EXPIRES.plusSeconds(30)), "Result", voucher, "results", Set.of("ownerId"));
         assertRejected(() -> check(verifierAt(keys(), EXPIRES.plusSeconds(31)), "Result", voucher, "results",
-            Set.of("ownerId"), Set.of("id")), "EXPIRED");
+            Set.of("ownerId")), "EXPIRED");
     }
 
     @Test
@@ -200,25 +199,23 @@ class VoucherCodecTest {
         var keys = keys();
         assertRejected(() -> check("not a voucher!"), "MALFORMED");
         assertRejected(() -> check(voucher.substring(0, voucher.length() - 20)), "MALFORMED");
-        assertRejected(() -> check(tamper(voucher, b -> { b[0] = 3; return b; })), "UNKNOWN_VERSION");
+        // The version before this one carried a lookup section; a token of it is refused, never misread.
+        assertRejected(() -> check(tamper(voucher, b -> { b[0] = 2; return b; })), "UNKNOWN_VERSION");
         assertRejected(() -> check(tamper(voucher, b -> { b[b.length - 1] ^= 1; return b; })), "SIGNATURE");
-        assertRejected(() -> check(tamper(voucher, b -> replaceLast(b, "r-7", "r-8"))), "SIGNATURE");
+        assertRejected(() -> check(tamper(voucher, b -> replaceLast(b, "o-7", "o-8"))), "SIGNATURE");
         assertRejected(() -> check(verifierAt(call(accepting, null, Map.of("k2", pair.getPublic())), ISSUED), "Result",
-            voucher, "results", Set.of("ownerId"), Set.of("id")), "UNKNOWN_KEY");
+            voucher, "results", Set.of("ownerId")), "UNKNOWN_KEY");
         assertRejected(() -> check(verifierAt(call(accepting, null, Map.of("k1", other.getPublic())), ISSUED), "Result",
-            voucher, "results", Set.of("ownerId"), Set.of("id")), "SIGNATURE");
-        assertRejected(() -> check(verifierAt(keys, ISSUED), "Document", voucher, "results", Set.of("ownerId"),
-            Set.of("id")), "SIGNATURE");
-        assertRejected(() -> check(verifierAt(keys, ISSUED), "Result", voucher, "documents", Set.of("ownerId"),
-            Set.of("id")), "SCOPE");
-        assertRejected(() -> check(verifierAt(keys, ISSUED), "Result", voucher, "results", Set.of("tenantId"),
-            Set.of("id")), "VOUCHED_FOR");
-        assertRejected(() -> check(verifierAt(keys, ISSUED), "Result", voucher, "results", Set.of("ownerId", "tenantId"),
-            Set.of("id")), "VOUCHED_FOR");
-        assertRejected(() -> check(verifierAt(keys, ISSUED), "Result", voucher, "results", Set.of(),
-            Set.of("id")), "VOUCHED_FOR");
-        assertRejected(() -> check(verifierAt(keys, ISSUED), "Result", voucher, "results", Set.of("ownerId"),
-            Set.of("resultId")), "KEY");
+            voucher, "results", Set.of("ownerId")), "SIGNATURE");
+        assertRejected(() -> check(verifierAt(keys, ISSUED), "Document", voucher, "results", Set.of("ownerId")),
+            "SIGNATURE");
+        assertRejected(() -> check(verifierAt(keys, ISSUED), "Result", voucher, "documents", Set.of("ownerId")),
+            "SCOPE");
+        assertRejected(() -> check(verifierAt(keys, ISSUED), "Result", voucher, "results", Set.of("tenantId")),
+            "VOUCHED_FOR");
+        assertRejected(() -> check(verifierAt(keys, ISSUED), "Result", voucher, "results", Set.of("ownerId", "tenantId")),
+            "VOUCHED_FOR");
+        assertRejected(() -> check(verifierAt(keys, ISSUED), "Result", voucher, "results", Set.of()), "VOUCHED_FOR");
     }
 
     @Test
@@ -226,23 +223,21 @@ class VoucherCodecTest {
         // The vouch id is an audit handle: vouchers carrying one need not agree on scope or expiry.
         var keys = keys();
         var vouchedFor = Set.of("ownerId");
-        var key = Set.of("id");
-        var first = issue(keys, VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", 42), Map.of("id", "r-1"));
-        var otherScope = issue(keys, VOUCH, "documents", EXPIRES, "Result", Map.of("ownerId", 42), Map.of("id", "r-2"));
-        var otherExpiry = issue(keys, VOUCH, "results", EXPIRES.plusSeconds(1), "Result", Map.of("ownerId", 42),
-            Map.of("id", "r-3"));
+        var first = issue(keys, VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", 41));
+        var otherScope = issue(keys, VOUCH, "documents", EXPIRES, "Result", Map.of("ownerId", 42));
+        var otherExpiry = issue(keys, VOUCH, "results", EXPIRES.plusSeconds(1), "Result", Map.of("ownerId", 43));
 
         var verifier = verifierAt(keys, ISSUED);
-        check(verifier, "Result", first, "results", vouchedFor, key);
-        check(verifier, "Result", otherScope, "documents", vouchedFor, key);
-        check(verifier, "Result", otherExpiry, "results", vouchedFor, key);
+        check(verifier, "Result", first, "results", vouchedFor);
+        check(verifier, "Result", otherScope, "documents", vouchedFor);
+        check(verifier, "Result", otherExpiry, "results", vouchedFor);
     }
 
     @Test
     void aRejectionNamesTheCheckAndNothingFromTheToken() throws Throwable {
         Throwable thrown = null;
         try {
-            check(verifierAt(keys(), ISSUED), "Result", voucher(), "documents", Set.of("ownerId"), Set.of("id"));
+            check(verifierAt(keys(), ISSUED), "Result", voucher(), "documents", Set.of("ownerId"));
         } catch (Throwable t) {
             thrown = t;
         }
@@ -251,8 +246,7 @@ class VoucherCodecTest {
 
     @Test
     void aValueThatIsNoSerializedScalarIsRefusedAtIssue() {
-        assertThatThrownBy(() -> issue(keys(), VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", Map.of()),
-                Map.of("id", 1)))
+        assertThatThrownBy(() -> issue(keys(), VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", Map.of())))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("ownerId");
     }
@@ -260,13 +254,13 @@ class VoucherCodecTest {
     @Test
     void keysHoldOnlyTheSideTheyWereGiven() throws Throwable {
         var issuingOnly = call(issuing, null, "k1", pair.getPrivate());
-        var voucher = issue(issuingOnly, VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", 42), Map.of("id", "r-7"));
-        assertRejected(() -> check(verifierAt(issuingOnly, ISSUED), "Result", voucher, "results", Set.of("ownerId"),
-            Set.of("id")), "UNKNOWN_KEY");
+        var voucher = issue(issuingOnly, VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", 42));
+        assertRejected(() -> check(verifierAt(issuingOnly, ISSUED), "Result", voucher, "results", Set.of("ownerId")),
+            "UNKNOWN_KEY");
         var acceptingOnly = call(accepting, null, Map.of("k1", pair.getPublic()));
-        check(verifierAt(acceptingOnly, ISSUED), "Result", voucher, "results", Set.of("ownerId"), Set.of("id"));
-        assertThatThrownBy(() -> issue(acceptingOnly, VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", 42),
-            Map.of("id", "r-7"))).isInstanceOf(IllegalStateException.class);
+        check(verifierAt(acceptingOnly, ISSUED), "Result", voucher, "results", Set.of("ownerId"));
+        assertThatThrownBy(() -> issue(acceptingOnly, VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", 42)))
+            .isInstanceOf(IllegalStateException.class);
         var rsa = KeyPairGenerator.getInstance("RSA").generateKeyPair();
         assertThatThrownBy(() -> call(issuing, null, "k1", rsa.getPrivate()))
             .isInstanceOf(IllegalArgumentException.class);
@@ -276,24 +270,20 @@ class VoucherCodecTest {
     private record Raw(String name, char tag, String text) {}
 
     /**
-     * A version-2 token written byte by byte, so a test can say what no issuer would: its expiry, a
+     * A token written byte by byte, so a test can say what no issuer would: its expiry, a vouched-for
      * value's text whatever its tag. Signed with {@code signer} over the body and {@code typeName}.
      */
-    private static String forge(KeyPair signer, long expiresAt, List<Raw> lookup) throws Exception {
+    private static String forge(KeyPair signer, long expiresAt, List<Raw> vouchedFor) throws Exception {
         var bytes = new ByteArrayOutputStream();
         var out = new DataOutputStream(bytes);
-        out.writeByte(2);
+        out.writeByte(VoucherRuntime.VERSION);
         out.writeLong(VOUCH.getMostSignificantBits());
         out.writeLong(VOUCH.getLeastSignificantBits());
         writeString(out, "results");
         out.writeLong(expiresAt);
         writeString(out, "k1");
-        out.writeInt(1);
-        writeString(out, "ownerId");
-        out.writeByte('I');
-        writeString(out, "42");
-        out.writeInt(lookup.size());
-        for (Raw entry : lookup) {
+        out.writeInt(vouchedFor.size());
+        for (Raw entry : vouchedFor) {
             writeString(out, entry.name());
             out.writeByte(entry.tag());
             writeString(out, entry.text());
@@ -323,14 +313,14 @@ class VoucherCodecTest {
     void aForgedTokenIsTheSameAsAnIssuedOne() throws Throwable {
         // The forge writes the format the codec does: anything below that it refuses, it refuses for
         // what the test changed.
-        assertThat(forge(pair, EXPIRES_AT, List.of(new Raw("id", 'S', "r-7")))).isEqualTo(voucher());
-        check(forge(pair, EXPIRES_AT, List.of(new Raw("id", 'I', "7"))));
+        assertThat(forge(pair, EXPIRES_AT, List.of(new Raw("ownerId", 'S', "o-7")))).isEqualTo(voucher());
+        check(forge(pair, EXPIRES_AT, List.of(new Raw("ownerId", 'I', "7"))));
     }
 
     @Test
     void aMultiMegabyteTokenIsMalformedBeforeAnyOfItIsDecoded() throws Throwable {
         // A huge integer would cost the accepting side seconds of CPU to parse; the length alone refuses it.
-        String huge = forge(other, EXPIRES_AT, List.of(new Raw("id", 'I', "9".repeat(4_000_000))));
+        String huge = forge(other, EXPIRES_AT, List.of(new Raw("ownerId", 'I', "9".repeat(4_000_000))));
         assertThat(huge.length()).isGreaterThan(5_000_000);
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertRejected(() -> check(huge), "MALFORMED"));
         String justOver = "A".repeat(VoucherRuntime.MAX_TOKEN + 1);
@@ -339,13 +329,13 @@ class VoucherCodecTest {
 
     @Test
     void aNumberLongerThanTheCapIsMalformedWhetherOrNotItIsSigned() throws Throwable {
-        var tooLong = List.of(new Raw("id", 'I', "1".repeat(VoucherRuntime.MAX_NUMBER_TEXT + 1)));
+        var tooLong = List.of(new Raw("ownerId", 'I', "1".repeat(VoucherRuntime.MAX_NUMBER_TEXT + 1)));
         assertRejected(() -> check(forge(other, EXPIRES_AT, tooLong)), "MALFORMED");
         assertRejected(() -> check(forge(pair, EXPIRES_AT, tooLong)), "MALFORMED");
-        var decimal = List.of(new Raw("id", 'F', "1".repeat(VoucherRuntime.MAX_NUMBER_TEXT + 1)));
+        var decimal = List.of(new Raw("ownerId", 'F', "1".repeat(VoucherRuntime.MAX_NUMBER_TEXT + 1)));
         assertRejected(() -> check(forge(pair, EXPIRES_AT, decimal)), "MALFORMED");
-        var atCap = List.of(new Raw("id", 'I', "1".repeat(VoucherRuntime.MAX_NUMBER_TEXT)));
-        assertThat(((Map<?, ?>) accessor(check(forge(pair, EXPIRES_AT, atCap)), "lookup")).get("id"))
+        var atCap = List.of(new Raw("ownerId", 'I', "1".repeat(VoucherRuntime.MAX_NUMBER_TEXT)));
+        assertThat(((Map<?, ?>) accessor(check(forge(pair, EXPIRES_AT, atCap)), "vouchedFor")).get("ownerId"))
             .isInstanceOf(BigInteger.class);
     }
 
@@ -353,35 +343,34 @@ class VoucherCodecTest {
     void noValueIsReadUntilTheSignatureVerifies() throws Throwable {
         // Text no tag reads is a forger's: refused for the signature, so nothing read it first.
         for (char tag : new char[] {'I', 'F', 'B'}) {
-            var unreadable = List.of(new Raw("id", tag, "not a value"));
+            var unreadable = List.of(new Raw("ownerId", tag, "not a value"));
             assertRejected(() -> check(forge(other, EXPIRES_AT, unreadable)), "SIGNATURE");
             assertRejected(() -> check(forge(pair, EXPIRES_AT, unreadable)), "MALFORMED");
         }
-        assertRejected(() -> check(forge(pair, EXPIRES_AT, List.of(new Raw("id", 'X', "1")))), "MALFORMED");
+        assertRejected(() -> check(forge(pair, EXPIRES_AT, List.of(new Raw("ownerId", 'X', "1")))), "MALFORMED");
     }
 
     @Test
     void anExpiryNoInstantHoldsIsARejectionNeverAnotherException() throws Throwable {
         for (long expiresAt : new long[] {Long.MAX_VALUE, Long.MIN_VALUE, Instant.MAX.getEpochSecond() + 1}) {
-            assertRejected(() -> check(forge(other, expiresAt, List.of(new Raw("id", 'S', "r-7")))), "SIGNATURE");
-            assertRejected(() -> check(forge(pair, expiresAt, List.of(new Raw("id", 'S', "r-7")))), "MALFORMED");
+            assertRejected(() -> check(forge(other, expiresAt, List.of(new Raw("ownerId", 'S', "o-7")))), "SIGNATURE");
+            assertRejected(() -> check(forge(pair, expiresAt, List.of(new Raw("ownerId", 'S', "o-7")))), "MALFORMED");
         }
         // The furthest expiry an instant holds: past it by the clock skew is no instant, and no overflow.
-        var furthest = check(forge(pair, Instant.MAX.getEpochSecond(), List.of(new Raw("id", 'S', "r-7"))));
+        var furthest = check(forge(pair, Instant.MAX.getEpochSecond(), List.of(new Raw("ownerId", 'S', "o-7"))));
         assertThat(accessor(furthest, "expires")).isEqualTo(Instant.ofEpochSecond(Instant.MAX.getEpochSecond()));
-        assertRejected(() -> check(forge(pair, Instant.MIN.getEpochSecond(), List.of(new Raw("id", 'S', "r-7")))),
+        assertRejected(() -> check(forge(pair, Instant.MIN.getEpochSecond(), List.of(new Raw("ownerId", 'S', "o-7")))),
             "EXPIRED");
     }
 
     @Test
     void theIssuerSignsNothingTheVerifierWouldRefuseForItsLength() {
         var longNumber = new BigInteger("1".repeat(VoucherRuntime.MAX_NUMBER_TEXT + 1));
-        assertThatThrownBy(() -> issue(keys(), VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", 42),
-                Map.of("id", longNumber)))
+        assertThatThrownBy(() -> issue(keys(), VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", longNumber)))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("'id'");
-        assertThatThrownBy(() -> issue(keys(), VOUCH, "results", EXPIRES, "Result", Map.of("ownerId", 42),
-                Map.of("id", "r".repeat(VoucherRuntime.MAX_TOKEN))))
+            .hasMessageContaining("'ownerId'");
+        assertThatThrownBy(() -> issue(keys(), VOUCH, "results", EXPIRES, "Result",
+                Map.of("ownerId", "r".repeat(VoucherRuntime.MAX_TOKEN))))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("MAX_TOKEN");
     }

@@ -28,7 +28,7 @@ directive @accept(scope: String!, vouchesFor: String!) on OBJECT
 
 | `vouchesFor`
 | `String!`
-| The fields of this type the voucher's vouched-for values parse into, a field set as `@key(fields:)` spells one: whose rows are vouched for. Names the same fields as the issuing subgraph's `@issue(vouchesFor:)`. A vouched-for field may be a key field. A vouched-for field may be `@inaccessible`, so the owner is not published to clients.
+| The fields of this type the voucher's vouched-for values parse into, a field set as `@key(fields:)` spells one: whose rows are vouched for. Names the same fields as the issuing subgraph's `@issue(vouchesFor:)`. A vouched-for field may be a key field. A vouched-for field may be `@inaccessible`, so the owner is not published to clients. A field both subgraphs publish outside a key, the owner where the issuing type publishes it too, is `@shareable` on both sides, as composition requires of any field two subgraphs resolve.
 |===
 
 == Canonical example
@@ -68,9 +68,9 @@ Every redemption and rejection is logged at `INFO` on the logger `no.sikt.graphi
 
 == What the subgraph publishes
 
-* The voucher field, `internalGraphitronVoucher: String`, marked `@external` and `@inaccessible`: the router fetches it from the issuing subgraph, and clients never see it. You do not write it; its name is the same in every subgraph, so the issuing and accepting sides cannot disagree on it.
+* The voucher field, `internalGraphitronVoucher: String`, marked `@external`: the router fetches it from the issuing subgraph. Clients never see it, since the issuing subgraph marks it `@inaccessible`; composition refuses `@inaccessible` on an `@external` field, so this side does not repeat it. You do not write it; its name is the same in every subgraph, so the issuing and accepting sides cannot disagree on it.
 * `@requires(fields: "internalGraphitronVoucher")` on each field of the type the voucher guards: on an entity-guarded type every field outside its keys, and under field markers each marked field. This is how the router knows to fetch the voucher and hand it over beside the key.
-* No key of Graphitron's making: the type is reached by the keys you write. The link imports `@external`, `@requires` and `@inaccessible` for you.
+* No key of Graphitron's making: the type is reached by the keys you write. The link imports `@external` and `@requires` for you.
 
 == Constraints
 
@@ -119,7 +119,7 @@ The refusals of a misplaced `@requiresVoucher` are listed on its own page.
 [[migrating]]
 == Migrating from the voucher key
 
-An earlier form keyed the accepting type by `@key(fields: "internalGraphitronVoucher")`, reached the row through the voucher's lookup section, and read the entity and everything below it on the vouched connection. To move:
+An earlier form keyed the accepting type by `@key(fields: "internalGraphitronVoucher")`, reached the row through the voucher's lookup section, and read the entity and everything below it on the vouched connection. Move both subgraphs in one deploy: the voucher's format changed with it, so neither side reads the other's vouchers, and a split deploy fails every request presenting one for as long as a voucher lives, its `ttl`. To move:
 
 . Drop `key:` from `@accept`; the argument is gone. The router now reaches the type by its own key.
 . Add `@requiresVoucher` to the type to keep what it did: the entity and everything below it read on the vouched connection. Or put it on the fields that need the voucher's access, and the rest is read under the caller's own.

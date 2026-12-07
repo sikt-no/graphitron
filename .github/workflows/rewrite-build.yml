@@ -145,6 +145,24 @@ jobs:
         timeout-minutes: 90
         shell: bash .github/scripts/stall-dumps.sh bash -e {0}
         run: mvn install -Plocal-db -Pcoverage --batch-mode -T 1C
+      - name: Set up Node for the composition check
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: graphitron-sakila-example/src/test/composition/package-lock.json
+      - name: Compose the voucher fixtures' subgraphs
+        # The issuing and accepting fixtures are two subgraphs of one supergraph. Composing the
+        # federation service SDL the reactor build just wrote, with Apollo's composition library
+        # (what Rover runs), fails the build on anything federation refuses in what graphitron
+        # publishes or mints: a directive the link does not import, an @external nothing requires,
+        # a field two subgraphs resolve that is not shareable. Composition only: how a router plans
+        # and routes a query is the router's to test, not ours.
+        working-directory: graphitron-sakila-example/src/test/composition
+        run: |
+          npm ci --no-audit --no-fund
+          generated=../../../target/generated-resources/graphitron/no/sikt/graphitron/generated
+          node compose.mjs issuing=$generated/issuing/schema.graphqls accepting=$generated/accepting/schema.graphqls
       - name: Regenerate leaf-coverage report
         # Trunk-push only, since only a trunk push publishes the site. It reads the classifier
         # traces this job's reactor run left in the workspace and writes

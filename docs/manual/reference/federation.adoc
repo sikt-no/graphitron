@@ -19,9 +19,9 @@ In a federation-linked graph, every resolvable node type is given `@key(fields: 
 
 A node whose `id` carries `@field(name:)` encodes no node id, so neither `Query.node` nor a representation's `id` is decoded for it; it is resolved only through the keys its author writes.
 
-A type marked xref:directives/issue.adoc[`@issue`] is given the voucher field `internalGraphitronVoucher: String`, marked `@inaccessible`, and `@key(fields: "internalGraphitronVoucher", resolvable: false)` after the keys its author wrote: the type is keyed by its voucher and not resolved here, so a router reaches the other subgraph's entity from this one only through the voucher.
+A type marked xref:directives/issue.adoc[`@issue`] is given the voucher field `internalGraphitronVoucher: String`, marked `@inaccessible`, and no key: the voucher keys nothing. The type shares the accepting entity's authored key, so a router fetching the voucher reaches it by that key.
 
-A type marked xref:directives/accept.adoc[`@accept`] is given the same voucher field, marked `@inaccessible`, and `@key(fields: "internalGraphitronVoucher")`, resolvable, after the keys its author wrote and the node key: a router hands this subgraph the voucher it fetched from the issuing one, and the voucher decodes to the authored key `@accept(key:)` names. The authored keys are untouched.
+A type marked xref:directives/accept.adoc[`@accept`] is given the same voucher field, marked `@external`, since the issuing subgraph computes it and its `@inaccessible` hides the field from the supergraph, and is resolved by its authored keys as any entity is. Each field the voucher guards, as xref:directives/requiresVoucher.adoc[`@requiresVoucher`] says, is given `@requires(fields: "internalGraphitronVoucher")`, which is how a router knows to fetch the voucher and hand it over beside the key. The authored keys are untouched.
 
 == What a key may select
 

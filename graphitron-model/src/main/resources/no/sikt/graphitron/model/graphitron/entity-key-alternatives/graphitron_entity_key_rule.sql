@@ -28,8 +28,7 @@ SELECT a.graph_name,
    AND k.source_line = a.source_line AND k.source_column = a.source_column
  WHERE a.graph_name = ?1 AND (a.directive_name = 'key' AND a.origin = 'AUTHORED')
 UNION ALL
--- A minted key's resolvable is its minting rule's, and its one field, at position 0, binds or not: an
--- @issue's voucher key never does, being resolved by the subgraph the voucher is accepted in.
+-- A minted key's resolvable is its minting rule's, and its one field, at position 0, binds or not.
 SELECT a.graph_name,
        a.coordinate AS type_name,
        a.directive_name,

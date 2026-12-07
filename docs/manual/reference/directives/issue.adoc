@@ -89,7 +89,7 @@ Each refusal below is reported at the `@issue`, or at the field it is about.
 
 == Migrating from the voucher key
 
-An earlier form of `@issue` absorbed every field of the type into the voucher, withheld them from the published schema and keyed the type by the voucher alone. It was refused on a type with a key, on a node, and on a type a root field returns. None of that holds now:
+An earlier form of `@issue` absorbed every field of the type into the voucher, withheld them from the published schema and keyed the type by the voucher alone. It was refused on a type with a key, on a node, and on a type a root field returns. None of that holds now. Move both subgraphs in one deploy: the voucher's format changed with it, so neither side reads the other's vouchers, and a split deploy fails every request presenting one for as long as a voucher lives, its `ttl`.
 
 * The fields you write are published. Mark any the supergraph should not see `@inaccessible` yourself.
 * The voucher carries the vouched-for values only, no lookup part. If the accepting side reached its entity through the voucher, give the issuing type the accepting entity's key, and mark the accepting side as xref:accept.adoc#migrating[`@accept`'s migration section] says.

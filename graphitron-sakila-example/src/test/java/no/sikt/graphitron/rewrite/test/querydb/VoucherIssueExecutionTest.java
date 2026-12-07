@@ -33,8 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * The issuing side end to end, over the {@code issuing} package: every film a language returns gets a
  * voucher that the codec verifies for {@code FilmVoucher} under the field's scope, carrying the film's
- * title as vouched for, in the form the field's scalar serializes it, and no lookup part, the voucher
- * keying nothing; all of one operation's vouchers share one vouch id and expire the
+ * title as vouched for, in the form the field's scalar serializes it; all of one operation's vouchers share one vouch id and expire the
  * field's lifetime after the operation started, and another operation mints another vouch id. A
  * connection of films mints a voucher for each node it pages as the list does, under the same vouch id.
  */
@@ -96,7 +95,7 @@ class VoucherIssueExecutionTest {
     }
 
     private static VoucherCodec.Token verify(VoucherCodec.Verifier verifier, String voucher) {
-        return verifier.verify("FilmVoucher", voucher, "films", Set.of("title"), Set.of());
+        return verifier.verify("FilmVoucher", voucher, "films", Set.of("title"));
     }
 
     /** The last of sakila's seeded film ids, 1 to 5; other execution tests write films of their own above it. */
@@ -116,7 +115,6 @@ class VoucherIssueExecutionTest {
         for (var film : films) {
             var token = verify(verifier, (String) film.get("internalGraphitronVoucher"));
             assertThat(token.keyId()).isEqualTo("k1");
-            assertThat(token.lookup()).isEmpty();
             var filmId = (String) film.get("filmId");
             if (Integer.valueOf(filmId) <= LAST_SEEDED_FILM) {
                 assertThat(token.vouchedFor())
@@ -165,7 +163,7 @@ class VoucherIssueExecutionTest {
                 .map(java.lang.reflect.RecordComponent::getName))
             .doesNotContain("caller");
         assertThatThrownBy(() -> VoucherCodec.verifier(keys, Instant.now())
-                .verify("Film", voucher, "films", Set.of("title"), Set.of()))
+                .verify("Film", voucher, "films", Set.of("title")))
             .isInstanceOfSatisfying(VoucherRejectedException.class,
                 e -> assertThat(e.reason()).isEqualTo(VoucherRejectedException.Reason.SIGNATURE));
     }
@@ -214,7 +212,7 @@ class VoucherIssueExecutionTest {
 
     /**
      * Each node a connection of an issuing type pages gets a voucher that verifies as the list's do,
-     * carrying the film's title as vouched for and no lookup part. English holds the seeded
+     * carrying the film's title as vouched for. English holds the seeded
      * films, the lowest ids, so its first page is films 1 and 2 by the key the connection orders on;
      * films other tests write are English too, so its count is at least the seeded five. Italian and
      * Japanese have no films, and their pages are empty, counting none.
@@ -228,7 +226,6 @@ class VoucherIssueExecutionTest {
         var verifier = VoucherCodec.verifier(keys, Instant.now());
         var tokens = edgeVouchers(english).stream().map(voucher -> verify(verifier, voucher)).toList();
         assertThat(edgeFilmIds(english)).containsExactly("1", "2");
-        assertThat(tokens).allSatisfy(token -> assertThat(token.lookup()).isEmpty());
         assertThat(tokens).extracting(VoucherCodec.Token::vouchedFor)
             .containsExactly(Map.<String, Object>of("title", titles.get(1)), Map.<String, Object>of("title", titles.get(2)));
         assertThat((Integer) english.get("totalCount")).isGreaterThanOrEqualTo(LAST_SEEDED_FILM);

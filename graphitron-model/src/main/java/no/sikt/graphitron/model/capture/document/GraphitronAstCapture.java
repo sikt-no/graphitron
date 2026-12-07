@@ -191,15 +191,15 @@ public final class GraphitronAstCapture {
             NodeTables.write(dsl, graph);
             EntryDefects.derive(dsl, graph, EntryDefects.NODES);
         }),
-        // Each vouched-for field, the guard, the voucher's reach and the federation applications it
-        // mints, read over the expanded schema, with the markers' refusals.
-        new AnchorStage("vouchers", Vouchers.class, Vouchers::derive),
         // Whether the graph opts in to federation, which the key mint below reads.
         new AnchorStage("federation-link", FederationLinks.class,
             (dsl, graph, readAt) -> FederationLinks.link(dsl, graph)),
         // The keys federation's rules mint, from the nodes and the link just written, ahead of the
         // emitted population whose minted applications render them.
         new AnchorStage("minted-keys", MintedKeys.class, MintedKeys::derive),
+        // Each vouched-for field and the guard, read over the expanded schema, with the markers'
+        // refusals; after the minted keys, whose fields a representation carries.
+        new AnchorStage("vouchers", Vouchers.class, Vouchers::derive),
         // The directives applied across the expanded schema, whose minted applications render the
         // nodes and the keys just written.
         new AnchorStage("directive-applications", MacroExpansion.class, MacroExpansion::directives),

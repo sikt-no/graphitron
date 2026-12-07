@@ -31,8 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the type marker requires, whose vouched-for values decide access. {@code voucher-accept-per-entity}
  * vouches for its own key, a case's id, so every representation presents a vouched-for value of its
  * own; {@code voucher-accept-mixed-key} vouches for part of its key, the organisation, and for the
- * person, whose pair the policy tests. The refusal of a voucher carrying a lookup section needs no row,
- * so it is {@code VoucherKeyFieldDispatchTest}'s.
+ * person, whose pair the policy tests.
  *
  * <p>Every read runs as a role of its own, which the fixture's row-level security applies to (the
  * tables' owner bypasses it): the connection source sets the role and the set of vouched-for values on
@@ -128,15 +127,15 @@ class VoucherKeyFieldExecutionTest {
             (connection, key) -> {});
     }
 
-    private static String caseVoucher(Map<String, ?> vouchedFor, Map<String, ?> lookup) {
+    private static String caseVoucher(Map<String, ?> vouchedFor) {
         return no.sikt.graphitron.generated.facts.voucher_accept_per_entity.schema.VoucherCodec
             .issuer(caseKeys, UUID.randomUUID(), "case-events", Instant.now().plus(Duration.ofMinutes(5)))
-            .sign("Case", vouchedFor, lookup);
+            .sign("Case", vouchedFor);
     }
 
     private static Map<String, Object> caseRep(int caseId) {
         return Map.of("__typename", "Case", "caseId", caseId,
-            "internalGraphitronVoucher", caseVoucher(Map.of("caseId", caseId), Map.of()));
+            "internalGraphitronVoucher", caseVoucher(Map.of("caseId", caseId)));
     }
 
     private static ExecutionResult presentCases(GraphQL engine, List<Map<String, Object>> representations) {
@@ -240,15 +239,15 @@ class VoucherKeyFieldExecutionTest {
             (connection, key) -> {});
     }
 
-    private static String enrolmentVoucher(Map<String, ?> vouchedFor, Map<String, ?> lookup) {
+    private static String enrolmentVoucher(Map<String, ?> vouchedFor) {
         return no.sikt.graphitron.generated.facts.voucher_accept_mixed_key.schema.VoucherCodec
             .issuer(enrolmentKeys, UUID.randomUUID(), "enrolments", Instant.now().plus(Duration.ofMinutes(5)))
-            .sign("Enrolment", vouchedFor, lookup);
+            .sign("Enrolment", vouchedFor);
     }
 
     private static Map<String, Object> enrolmentRep(int org, int person, int caseId) {
         return Map.of("__typename", "Enrolment", "orgId", org, "caseId", caseId, "internalGraphitronVoucher",
-            enrolmentVoucher(Map.of("orgId", org, "personId", person), Map.of()));
+            enrolmentVoucher(Map.of("orgId", org, "personId", person)));
     }
 
     private static ExecutionResult presentEnrolments(List<Map<String, Object>> representations) {

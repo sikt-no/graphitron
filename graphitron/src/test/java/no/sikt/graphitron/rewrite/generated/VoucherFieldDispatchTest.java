@@ -177,7 +177,7 @@ class VoucherFieldDispatchTest {
     }
 
     private static String voucher(String typeName, String scope, Instant expires, Map<String, ?> vouchedFor) {
-        return VoucherCodec.issuer(keys, UUID.randomUUID(), scope, expires).sign(typeName, vouchedFor, Map.of());
+        return VoucherCodec.issuer(keys, UUID.randomUUID(), scope, expires).sign(typeName, vouchedFor);
     }
 
     private static String valid(String name) {

@@ -159,6 +159,14 @@ For a request carrying an unknown type between two it resolves:
 
 In a database-per-tenant build (`<tenantColumn>`), `_entities` reads each representation's tenant out of its key, so a resolvable `@key` on a tenant-scoped type must include the tenant column. A request names no tenant of its own, so a key that cannot carry the column is a build error: add a field mapped to the tenant column to the key, or mark that key `resolvable: false`. The xref:../reference/directives/defaultTenant.adoc[`@defaultTenant`] marker that once resolved such keys is no longer supported.
 
+== Rows another subgraph vouches for
+
+A key finds a row; it grants nothing. When the caller's own access does not cover a row a subgraph owns, but another subgraph that does see it may vouch for it, the two subgraphs share the entity's key and pass a voucher beside it.
+
+On the subgraph that may see the row, mark the type `@issue(scope:, ttl:, vouchesFor:)`, `vouchesFor` naming whose rows these are, the owner say, and give it the owning subgraph's key, resolvable. Graphitron adds the voucher field, which signs the `vouchesFor` values of each row your own rules let the caller see. On the subgraph that owns the row, mark the entity `@accept(scope:, vouchesFor:)` and mark with `@requiresVoucher` what may be read only with the voucher's access: the type, when the row itself needs it, or the fields of it that do. The router fetches the voucher beside the key and hands it over; Graphitron verifies it and asks your connection source for a connection whose key carries the vouched-for values, and your row-level security decides what they unlock.
+
+Name and type the `vouchesFor` fields alike on both sides. Neither subgraph can check the other, and a mismatch shows up as every voucher being rejected. xref:voucher-handover.adoc[How-to: Voucher handover] walks both subgraphs, the keys and the connection source.
+
 == Wiring federation: `@link`, `<schemaInput tag>`, custom fetchers
 
 Three wiring concerns surface once `@key` is in play. xref:apollo-federation.adoc[How-to: Apollo Federation transport] covers them in full; the operational summary:

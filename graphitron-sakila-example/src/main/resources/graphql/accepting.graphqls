@@ -1,4 +1,4 @@
-extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible"])
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key", "@inaccessible", "@shareable"])
 
 # Accepting fixture (VoucherAcceptExecutionTest): the subgraph owning the results the issuing fixture
 # vouches for. A result and everything below it, the details its SELECT nests, the details a split query
@@ -18,7 +18,7 @@ type Query {
 
 type VgsResultat @table(name: "vouched_result") @key(fields: "id") @accept(scope: "vgs-resultater", vouchesFor: "eierId") @requiresVoucher {
   id: ID! @field(name: "result_id")
-  eierId: String! @field(name: "owner_id") @inaccessible
+  eierId: String! @field(name: "owner_id") @inaccessible @shareable
   grade: Int!
   details: [Detail!]! @reference(path: [{key: "vouched_result_detail_result_id_fkey"}])
   splitDetails: [Detail!]! @splitQuery @reference(path: [{key: "vouched_result_detail_result_id_fkey"}])
@@ -45,11 +45,20 @@ type Note implements VouchedItem @table(name: "vouched_result_note") {
 # report with its entries null.
 type VgsRapport @table(name: "vouched_report") @key(fields: "id") @accept(scope: "vgs-rapporter", vouchesFor: "eierId") {
   id: ID! @field(name: "report_id")
-  eierId: String! @field(name: "owner_id") @inaccessible
+  eierId: String! @field(name: "owner_id") @inaccessible @shareable
   title: String!
   entries: [RapportLinje!] @reference(path: [{key: "vouched_report_entry_report_id_fkey"}]) @requiresVoucher
 }
 
 type RapportLinje @table(name: "vouched_report_entry") {
   line: String!
+}
+
+# Both subgraphs page connections, so the PageInfo they share is shareable, as composition requires of a
+# type two subgraphs resolve.
+type PageInfo @shareable {
+  hasPreviousPage: Boolean!
+  hasNextPage: Boolean!
+  startCursor: String
+  endCursor: String
 }

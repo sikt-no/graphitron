@@ -74,11 +74,11 @@ class VoucherPublishedShapeTest {
     }
 
     @Test
-    @DisplayName("the accepting voucher is external, and each guarded field outside the key requires it")
+    @DisplayName("the accepting voucher is external and not inaccessible, which composition refuses on it, and each guarded field outside the key requires it")
     void theAcceptingTransport() {
         var type = (GraphQLObjectType) accepting.getType("VgsResultat");
         var voucher = type.getFieldDefinition("internalGraphitronVoucher");
-        assertThat(voucher.getAppliedDirectives("inaccessible")).hasSize(1);
+        assertThat(voucher.getAppliedDirectives("inaccessible")).isEmpty();
         assertThat(voucher.getAppliedDirectives("external")).hasSize(1);
         assertThat(type.getFieldDefinition("id").getAppliedDirectives("requires")).isEmpty();
         for (var field : new String[] {"eierId", "grade", "details", "servicedDetails"}) {

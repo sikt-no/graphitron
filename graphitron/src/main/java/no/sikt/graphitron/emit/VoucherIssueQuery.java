@@ -71,11 +71,8 @@ public final class VoucherIssueQuery {
         }
     }
 
-    /**
-     * One value a voucher carries: the vouched-for field's name, its column and its scalar. Every value
-     * is vouched for; {@code vouchedFor} stays for the runtime's lookup section, which no voucher fills.
-     */
-    public record Component(String fieldName, ColumnRef column, ScalarConstant scalar, boolean vouchedFor) {
+    /** One value a voucher vouches for: the vouched-for field's name, its column and its scalar. */
+    public record Component(String fieldName, ColumnRef column, ScalarConstant scalar) {
         public Component {
             Objects.requireNonNull(fieldName, "fieldName");
             Objects.requireNonNull(column, "column");
@@ -193,7 +190,7 @@ public final class VoucherIssueQuery {
                 r.get(c.FIELD_NAME),
                 new ColumnRef(r.get(col.COLUMN_NAME), r.get(col.JOOQ_NAME), r.get(col.BINDING_TYPE),
                     r.get(col.DATABASE_TYPE)),
-                scalar, true));
+                scalar));
             tableByIssue.putIfAbsent(coordinate, new Table(r.get(s.TABLES_CLASS_FQN), r.get(t.JOOQ_NAME)));
         }
 

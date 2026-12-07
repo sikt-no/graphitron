@@ -390,8 +390,8 @@ A field nothing reaches has no producer and no fetcher, whatever is written on i
 included (Alf, 2026-11-19). Nothing reaches a field when nothing in the schema leads to its type: the
 type is no entrance, and no field of a reached type returns it, itself or as a member of a union or
 interface the field returns. An entrance is an operation root, or an entity a federation router enters
-through _entities by a resolvable key, the author's @key or the one graphitron mints for a node or an
-accepting type, whether or not any field returns it. Reach is a fact of the types, `graphitron_type_schema_reach`, stored before the
+through _entities by a resolvable key, the author's @key or the one graphitron mints for a node,
+whether or not any field returns it; an accepting type is reached by its author's key. Reach is a fact of the types, `graphitron_type_schema_reach`, stored before the
 results flow; a field's producer is a candidate only, a row of `graphitron_producer_candidate`, and
 `graphitron_producer` keeps the candidates on a type the schema reaches. This is not the same as a
 result arriving. Given
@@ -606,6 +606,13 @@ Or its tenant part is
 empty, for a table no tenant column scopes; which connection that is, the consumer's connection
 hook decides (Alf, 2026-11-14). The author never writes a split to make routing work;
 the facts already say where a query fans out.
+
+Beside a child routed by its parent row's tenant sits one routed by its parent entity's voucher: a
+field `@requiresVoucher` marks on an accepting type is a producer of its own, its occurrence `ROUTED`
+with a vouched-for part, and it reads its rows on the vouched connection its parents' vouchers key,
+whether or not the field is written `@splitQuery`. Below it, every producer inherits that connection.
+A type `@requiresVoucher` marks routes nothing by the voucher: the entity dispatch reads the row on
+the vouched connection and hands it down, so every producer below the type inherits it.
 
 A root's tenant is the input that binds its table's tenant column, and that input is the `$tenant`
 whether or not the author names it (Alf, 2026-11-15). The store derives it, from an argument or input
