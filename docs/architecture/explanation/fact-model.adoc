@@ -494,13 +494,19 @@ The first iteration kept a router from reaching an accepting type without its vo
 issuer: an issuing type absorbed and withheld every authored field, and could be no node, carry no
 authored key and be returned by no root field, and both types were keyed by the voucher field. Those
 refusals were scoping for that iteration. The guard sits where the access is granted: the author marks
-each field of an accepting type the voucher guards with `@requiresVoucher`, and graphitron mints
-`@requires(fields: "internalGraphitronVoucher")` on it and publishes the voucher field `@external`, so
-the router fetches the voucher and sends it in the representation beside whichever key it jumped by.
-Which fields are guarded is the author's statement, written where the field is, not something
-graphitron works out: an unguarded field is reached by any key and read under the caller's own
-row-level security, so a field that should carry the marker and does not answers a quiet `null`, never
-more access. A key field carries no `@requires`, so it is never guarded, and an accepting type needs a
+what needs the voucher's access with `@requiresVoucher`, either the accepting type itself or a field at
+or below it, a field of a type the accepting type's fields lead to included. Which types and fields are
+guarded is the author's statement, written where they are, not something graphitron works out: an
+unmarked field is read under the caller's own row-level security, so a field that should carry the
+marker and does not answers a quiet `null`, never more access.
+
+The marker is not the transport. Graphitron mints `@requires(fields: "internalGraphitronVoucher")` on
+fields of the accepting type and publishes the voucher field `@external`, so the router fetches the
+voucher from the issuing subgraph and sends it in the representation beside whichever key it jumped
+by. That is the means of carrying the voucher, a separate fact from the marker and derived from it:
+federation honours `@requires` on an entity's own fields only, so under a type marker it sits on every
+field outside the type's keys, and under a field marker on the entity field the marked field is reached
+through, which is the marked field itself where it sits on the entity. An accepting type needs a
 resolvable key of its own for the router to jump by. The type states its scope and `vouchesFor` once,
 on `@accept`, so it accepts one voucher. The voucher therefore keys neither type: it is a field
 `@requires` names, and an issuing type is an ordinary entity, a node keyed by its id and returned by a
@@ -508,13 +514,29 @@ root field among them, whose voucher vouches for its `vouchesFor` fields while i
 usual.
 
 A voucher carries its vouched-for values and nothing that finds a row. The representation carries the
-accepting type's key, and the key finds the row as it does for any entity; the voucher decides only
-the connection the row and the fields below it are read on, whose policies admit what they admit for
-those values under whichever key was presented. So a voucher is not bound to one row. A representation
-carrying a voucher has it verified before a key alternative is chosen, and a voucher that fails any
-check still fails the request. A `null` voucher is no voucher: a guarded field reached with a key and a
-`null` voucher answers `null`, as it does with no voucher at all, and is never read under the caller's
-own access instead, so what a caller may read does not depend on the plan the router chose.
+accepting type's key, and the key finds the row as it does for any entity; the voucher decides only the
+connection what it guards is read on, whose policies admit what they admit for those values under
+whichever key was presented, so a voucher is not bound to one row. The entity dispatch chooses the key
+alternative before it looks at a voucher, and a voucher is never an alternative. Under a type marker
+the row itself needs the voucher: the dispatch verifies it once the alternative is chosen and reads the
+row on one connection mounted for the vouched-for values of every representation it was handed, and
+the row and everything below it read on that connection, no field of the type under the caller's own
+access; a representation with a `null` voucher, or none, answers a `null` entity. Which connection a
+representation is read on is the dispatch's own choice, made per representation, the choice that in a
+multi-tenant build reads each representation's tenant: under a type marker the voucher is one more
+thing that choice reads, so the `_entities` entrance needs no stated connection of its own. Under a
+field marker the row is read on the caller's own connection, and so is every field between the entity
+and the marked field, so `_entities` needs no vouched connection there; the need arises where the
+marked field is split from its parent. The voucher grants nothing to the row, so a caller whose own
+access does not admit it gets no entity and nothing below it. The dispatch verifies nothing there; it
+carries the voucher onto the entity it answers, as it carries any value `@requires` names, and the fields between hand it down.
+The marked field is read in a query of its own, split from its parent's as `@splitQuery` splits a
+field, whether `@splitQuery` is written or not; its producer verifies the voucher each parent carries
+and reads the field for every parent whose voucher verified on one connection mounted for their
+vouched-for values, which the fields below it inherit. A voucher that fails any check fails the request
+in either mode. A `null` voucher is no voucher: a marked field whose parent carries a `null` voucher
+answers `null`, as it does with no voucher at all, and is never read under the caller's own access
+instead, so what a caller may read does not depend on the plan the router chose.
 
 A case fold is a stored column, and it is minted only where an authored spelling meets a catalog name. That crossing is the whole reason one exists: an author types a GraphQL or SDL identifier, the catalog holds a SQL one, and the two namespaces disagree about case, so each side of the comparison carries an `_upper` companion the database computes and nobody writes. Two consequences follow and both are load-bearing. A comparison between two values of one family mints nothing, because there is no boundary to bridge; where such a comparison does want folded operands it joins the relation that owns the spelling on its key and reads the fold there, which `sql_name_matched_key_column` does. And a derived view never forwards a fold to its readers, for the same reason it does not forward anything else it merely carried: the fold is a property of the relation that owns the spelling, and a reader wanting it re-joins rather than having a column threaded through every view between. What that buys is one rule with no list attached, and views that hold no per-row case fold on any comparison the rule reaches. What survives it is the one comparison the rule declines to serve: the defect view over node-identity metadata matches a generated table class's stated key-column name against the catalog's own column names, and both of those are values the crawler produced, so the fold there is a hedge rather than a semantic. That is not a fold this rule owes a column to; it is a fold nothing owes anything to, and it goes away by becoming exact rather than by being stored.
 
