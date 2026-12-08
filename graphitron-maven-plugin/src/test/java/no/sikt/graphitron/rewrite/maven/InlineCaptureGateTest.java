@@ -21,10 +21,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class InlineCaptureGateTest {
 
     /** Inline capture call sites at the ceiling's last lowering. */
-    private static final int CEILING = 18;
+    private static final int CEILING = 0;
 
     /** Where the arms are defined rather than called. */
-    private static final Set<String> HARNESSES = Set.of("StoreBackedBuild.java", "BuiltStoreFixture.java", "InlineCaptureGateTest.java");
+    private static final Set<String> HARNESSES = Set.of("InlineCaptureGateTest.java");
 
     @Test
     @DisplayName("no test starts capturing a schema it could state as a fact document")
