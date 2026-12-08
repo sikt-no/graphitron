@@ -16,6 +16,29 @@ extend schema @expectEquals(relation: "graphql_ast_directive_application_entry",
   asFacet,   29
   """)
 
+# None of the decode relations keyed at an application holds a row at any of them. The table-step
+# relation is keyed at a path element, which a directive without arguments has none of.
+extend schema @assertEmpty(relation: "graphitron_ast_binding_entry", where: """
+  (source_name, source_line, source_column) IN (SELECT a.source_name, a.source_line, a.source_column
+    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_binding_entry.graph_name
+    AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
+  """)
+extend schema @assertEmpty(relation: "graphitron_ast_input_value_condition_entry", where: """
+  (source_name, source_line, source_column) IN (SELECT a.source_name, a.source_line, a.source_column
+    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_input_value_condition_entry.graph_name
+    AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
+  """)
+extend schema @assertEmpty(relation: "graphitron_ast_reference_for_entry", where: """
+  (source_name, source_line, source_column) IN (SELECT a.source_name, a.source_line, a.source_column
+    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_reference_for_entry.graph_name
+    AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
+  """)
+extend schema @assertEmpty(relation: "graphitron_ast_node_id_entry", where: """
+  (source_name, source_line, source_column) IN (SELECT a.source_name, a.source_line, a.source_column
+    FROM graphql_ast_directive_application_entry a WHERE a.graph_name = graphitron_ast_node_id_entry.graph_name
+    AND a.name IN ('orderBy', 'lookupKey', 'asFacet'))
+  """)
+
 # One path element, as many rows as the author made claims: Query.actorsByAgency(agencyId:)'s second
 # element names a table, a key and a condition, and writes into the three step relations at the one
 # position the element was written at, while the first names a table alone. Each relation stays

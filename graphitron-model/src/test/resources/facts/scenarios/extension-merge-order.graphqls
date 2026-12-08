@@ -107,6 +107,15 @@ extend schema @expectEquals(relation: "graphql_poly_member", where: """
 # A repeatable type directive numbers across the sites, the base's application first though an
 # extension carrying one is written above it.
 extend schema @expectEquals(relation: "graphql_directive_application_arg", where: """
+  coordinate = 'Film' AND directive_name = 'label'
+  """, rows: """
+  ordinal, directive_argument_name
+  0,       name
+  1,       name
+  2,       name
+  """)
+
+extend schema @expectEquals(relation: "graphql_directive_application_arg", where: """
   coordinate = 'Film' AND directive_name = 'label' AND value_sdl = '"base"'
   """, rows: """
   ordinal, directive_argument_name

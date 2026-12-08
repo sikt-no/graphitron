@@ -54,6 +54,18 @@ extend schema @expectEquals(relation: "graphitron_configured_tag", where: """
   MpaaRating.R
   """)
 
+extend schema @expectEquals(relation: "graphitron_configured_tag", where: """
+  value_sdl = '"enrolment"'
+  """, rows: """
+  coordinate
+  Customer.firstName
+  Customer.lastName
+  Query.customers
+  Query.films
+  Query.filmsByRating
+  Query.filmsByRating(rating:)
+  """)
+
 # Descriptions: the tagged file's stand as written, the noted file's take the note after a blank line
 # where they have one and alone where they have none, and the file both tags and notes takes the note
 # alone on the enum and on every value. Multi-line text is stated in the predicate.

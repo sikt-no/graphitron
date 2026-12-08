@@ -89,6 +89,13 @@ class ClaimConflictsTest {
             .as("a type's conflict is located at the declaration it was written on")
             .isNotNull();
         assertThat(failure.location().getSourceName()).endsWith("claims-conflict.graphqls");
+
+        var field = violations.stream()
+            .filter(v -> v.coordinate().equals("Film.serviceAndReader")).findFirst().orElseThrow();
+        assertThat(field.location())
+            .as("a field's conflict is located at the field it was written on")
+            .isNotNull();
+        assertThat(field.location().getSourceName()).endsWith("claims-conflict.graphqls");
     }
 
     @Test
