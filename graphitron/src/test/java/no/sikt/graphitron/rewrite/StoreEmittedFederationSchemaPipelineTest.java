@@ -1,467 +1,110 @@
 package no.sikt.graphitron.rewrite;
 
-import graphql.language.AstPrinter;
-import graphql.language.ObjectTypeDefinition;
 import graphql.schema.GraphQLDirectiveContainer;
 import graphql.schema.GraphQLEnumType;
 import graphql.schema.GraphQLInputObjectType;
 import graphql.schema.GraphQLObjectType;
-import graphql.schema.idl.SchemaParser;
-import graphql.schema.idl.TypeDefinitionRegistry;
+import graphql.schema.GraphQLSchemaElement;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
-import no.sikt.graphitron.model.lint.LintConfig;
 import no.sikt.graphitron.model.lint.LintRule;
-import no.sikt.graphitron.model.test.CapturedGraphs;
-import no.sikt.graphitron.model.schema.input.SchemaInput;
-import no.sikt.graphitron.model.schema.input.SchemaSource;
-import no.sikt.graphitron.rewrite.test.compile.EmittedCodeHarness;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The federation schema a run publishes, read off the file {@link GraphQLRewriteGenerator#generate()}
- * writes over a captured store, which is the path a build takes.
+ * The federation schema a build publishes, as the schema classes it writes carry it, and the
+ * narrowing it reports.
  *
- * <p>{@link ConnectionFederationTagPipelineTest} covers tag inheritance through the walk's own
- * assembly, which never reaches the store; the emitted registry is derived from the store, so the
- * cases here are the ones that see what a consumer's gateway sees. Two inputs tagged differently, the
- * shape a feature-file layout produces: a node type with no authored {@code @key} gets the
- * synthesised one exactly once, a {@code PageInfo} its author declared keeps the author's
- * declaration untagged, and the connection types nobody declared take the carrier's tag. And a graph
- * federated only through a configured tag, with no {@code @link} in any document, still gets its
- * synthesised key, which is the opt-in arm no document states.
- *
- * <p>The types several carriers share carry the tags every carrier carries, which is Apollo's
- * contract rule that a type's tags appear on every field returning it: a contract excluding one
- * carrier's tag keeps the shared type for the others. {@code @shareable} is the other way round,
- * a shared type being shareable when any carrier is. Where carriers disagree on a tag the build
- * says so, under a rule an exclude-based subgraph disables.
- *
- * <p>The schema classes a run writes carry what the published schema carries, configured tags
- * and notes included: they are compiled and loaded, and the types they build are read.
+ * <p>What each type is minted and inherits is the store's, claimed by the documents
+ * ({@code scenarios/minted-tag-*}, {@code scenarios/configured-tag}, {@code scenarios/configured-note},
+ * {@code scenarios/federation-key-configured}) and derived into a registry by
+ * {@code EmittedRegistry}, which the model module tests. What stands here is the build's half: the
+ * schema classes the documents were generated into carry those rows, and the narrowing reaches the
+ * report, located at a carrier, unless its rule is disabled.
  */
 @PipelineTier
 class StoreEmittedFederationSchemaPipelineTest {
 
-    private static final String LINK = """
-        extend schema @link(url: "https://specs.apollo.dev/federation/v2.10",
-          import: ["@key", "@shareable", "@tag"])
-        """;
-
-    private static final String NODE = """
-        interface Node { id: ID! }
-
-        type Query { film: Film }
-
-        type Film implements Node @table(name: "film") @node {
-          id: ID! @nodeId
-          title: String
-        }
-        """;
-
-    private static final String DECLARED_PAGE_INFO = """
-        type PageInfo @shareable {
-          hasPreviousPage: Boolean!
-          hasNextPage: Boolean!
-          startCursor: String
-          endCursor: String
-        }
-        """;
-
-    private static final String CONNECTION = """
-        extend type Query {
-          films: [Film!]! @asConnection @defaultOrder(primaryKey: true)
-        }
-        """;
-
-    /** The reporter's shape: one carrier per feature file, each tagged by its input, and no declared PageInfo. */
-    private static final String STABLE_CARRIER = """
-        extend type Query {
-          stableFilms: [Film!]! @asConnection @defaultOrder(primaryKey: true)
-        }
-        """;
-
-    private static final String EXPERIMENTAL_CARRIER = """
-        extend type Query {
-          experimentalFilms: [Film!]! @asConnection @defaultOrder(primaryKey: true)
-        }
-        """;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
-    @DisplayName("a stable node, a declared PageInfo and an experimental connection emit as written")
-    void theStableFileEmitsAsWritten(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp,
-            input(tmp, "stable.graphqls", LINK + NODE + DECLARED_PAGE_INFO, "stable"),
-            input(tmp, "experimental.graphqls", CONNECTION, "experimental"));
-
-        var emitted = generate(ctx);
-
-        assertThat(keys(emitted, "Film"))
+    @DisplayName("carriers tagged apart publish each connection under its carrier's tag, and the PageInfo they share under neither")
+    void theSchemaClassesCarryTheMintedTags() {
+        assertThat(tagNames(no.sikt.graphitron.generated.facts.minted_tag_narrowed.schema
+                .QueryStableFilmsConnectionType.type())).containsExactly("stable");
+        assertThat(tagNames(no.sikt.graphitron.generated.facts.minted_tag_narrowed.schema
+                .QueryExperimentalFilmsConnectionEdgeType.type())).containsExactly("experimental");
+        assertThat(tagNames(no.sikt.graphitron.generated.facts.minted_tag_narrowed.schema
+                .PageInfoType.type())).isEmpty();
+        assertThat(no.sikt.graphitron.generated.facts.minted_tag_narrowed.schema.FilmType.type()
+                .getAppliedDirectives("key"))
             .as("the synthesised key, once")
-            .containsExactly("@key(fields: \"id\", resolvable: true)");
-        assertThat(typeDirectives(emitted, "PageInfo"))
-            .as("the author's PageInfo takes no type-level tag from the experimental carrier")
-            .containsExactly("@shareable");
-        assertThat(tags(emitted, "QueryFilmsConnection")).containsExactly("experimental");
-        assertThat(tags(emitted, "QueryFilmsConnectionEdge")).containsExactly("experimental");
-    }
-
-    /**
-     * Composing {@code @nodeType} is the only opt-in, and federation spells the directive two ways
-     * depending on the author's own {@code @link}: plain where the import list carries it, and
-     * namespaced where it does not. Both reach the same published schema, the definition and one
-     * application on the node type, and the namespaced spelling is the case the library supplies a
-     * definition for only when the name is not imported.
-     */
-    @Test
-    @DisplayName("a graph composing @nodeType, however it spells the directive, publishes each node type's id")
-    void composingNodeTypePublishesTheId(@TempDir Path tmp) throws IOException {
-        var imported = """
-            extend schema @link(url: "https://specs.apollo.dev/federation/v2.10",
-              import: ["@key", "@composeDirective"]) @composeDirective(name: "@nodeType")
-            """;
-        var namespaced = """
-            extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
-              @federation__composeDirective(name: "@nodeType")
-            """;
-        for (var spelling : List.of(imported, namespaced)) {
-            var dir = Files.createTempDirectory(tmp, "spelling");
-            var emitted = generate(context(dir,
-                input(dir, "schema.graphqls", spelling + NODE, null)));
-
-            assertThat(emitted.getDirectiveDefinition("nodeType"))
-                .as("the definition, which federation-jvm cannot supply").isPresent();
-            assertThat(typeDirectives(emitted, "Film"))
-                .as("the application carries the id the generator encodes, the type's own name here")
-                .contains("@nodeType(typeId: \"Film\")");
-        }
+            .hasSize(1);
     }
 
     @Test
-    @DisplayName("a federated graph that does not compose @nodeType publishes none")
-    void notComposingNodeTypePublishesNothing(@TempDir Path tmp) throws IOException {
-        var emitted = generate(context(tmp, input(tmp, "schema.graphqls", LINK + NODE, null)));
-
-        assertThat(emitted.getDirectiveDefinition("nodeType")).isEmpty();
-        assertThat(typeDirectives(emitted, "Film")).noneMatch(d -> d.startsWith("@nodeType"));
+    @DisplayName("the schema classes carry the configured tags the published schema does, and never on a type declaration")
+    void theSchemaClassesCarryTheConfiguredTags() {
+        var query = no.sikt.graphitron.generated.facts.configured_tag.schema.QueryType.type();
+        assertThat(tagNames(query.getFieldDefinition("filmsByFilter").getArgument("filter")))
+            .containsExactly("catalog");
+        var film = no.sikt.graphitron.generated.facts.configured_tag.schema.FilmType.type();
+        assertThat(tagNames(film.getFieldDefinition("title"))).containsExactly("catalog");
+        assertThat(tagNames(film.getFieldDefinition("releaseYear")))
+            .as("an element tagging itself keeps its own tag alone")
+            .containsExactly("own");
+        assertThat(tagNames(film)).as("a type declaration is never tagged").isEmpty();
+        assertThat(tagNames(no.sikt.graphitron.generated.facts.configured_tag.schema
+                .QueryFilmsConnectionConnectionType.type()))
+            .as("inherited from the carrier")
+            .containsExactly("public");
+        GraphQLEnumType rating = no.sikt.graphitron.generated.facts.configured_tag.schema.MpaaRatingType.type();
+        assertThat(tagNames(rating.getValue("G"))).containsExactly("catalog");
+        GraphQLInputObjectType filter = no.sikt.graphitron.generated.facts.configured_tag.schema.FilmFilterType.type();
+        assertThat(tagNames(filter.getFieldDefinition("title"))).containsExactly("catalog");
     }
 
     @Test
-    @DisplayName("a PageInfo nobody declared is minted and inherits the carrier's tag")
-    void aMintedPageInfoStillInherits(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp,
-            input(tmp, "stable.graphqls", LINK + NODE, "stable"),
-            input(tmp, "experimental.graphqls", CONNECTION, "experimental"));
-
-        var emitted = generate(ctx);
-
-        assertThat(tags(emitted, "PageInfo")).containsExactly("experimental");
+    @DisplayName("the schema classes carry the configured note the published schema does")
+    void theSchemaClassesCarryTheConfiguredNote() {
+        var note = "Part of cinema.";
+        GraphQLObjectType film = no.sikt.graphitron.generated.facts.configured_note.schema.FilmType.type();
+        assertThat(film.getDescription()).isEqualTo("A film.\n\n" + note);
+        assertThat(film.getFieldDefinition("releaseYear").getDescription()).isEqualTo(note);
+        GraphQLEnumType rating = no.sikt.graphitron.generated.facts.configured_note.schema.MpaaRatingType.type();
+        assertThat(rating.getValue("G").getDescription()).isEqualTo(note);
+        GraphQLInputObjectType filter = no.sikt.graphitron.generated.facts.configured_note.schema.FilmFilterType.type();
+        assertThat(filter.getFieldDefinition("title").getDescription()).isEqualTo(note);
     }
 
     @Test
-    @DisplayName("a PageInfo two differently tagged carriers share is untagged, and each connection keeps its own tag")
-    void aSharedPageInfoCarriesNoDisagreeingTag(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp,
-            input(tmp, "stable.graphqls", LINK + NODE + STABLE_CARRIER, "stable"),
-            input(tmp, "experimental.graphqls", EXPERIMENTAL_CARRIER, "experimental"));
-
-        var emitted = generate(ctx);
-
-        assertThat(tags(emitted, "PageInfo"))
-            .as("a contract excluding either tag keeps PageInfo for the other carrier")
-            .isEmpty();
-        assertThat(tags(emitted, "QueryStableFilmsConnection")).containsExactly("stable");
-        assertThat(tags(emitted, "QueryStableFilmsConnectionEdge")).containsExactly("stable");
-        assertThat(tags(emitted, "QueryExperimentalFilmsConnection")).containsExactly("experimental");
-        assertThat(tags(emitted, "QueryExperimentalFilmsConnectionEdge")).containsExactly("experimental");
+    @DisplayName("carriers disagreeing on a tag raise one shared-type-tags-narrowed finding, at a carrier, unless the rule is disabled")
+    void disagreeingCarriersAreReportedUnlessTheRuleIsDisabled(@TempDir Path tmp) {
+        assertThat(narrowedFindings(tmp, "scenarios/minted-tag-narrowed")).singleElement()
+            .satisfies(finding -> assertThat(finding.location().getSourceName())
+                .as("located at a carrier")
+                .endsWith("-carrier.graphqls"));
+        assertThat(narrowedFindings(tmp, "scenarios/minted-tag-narrowed-disabled")).isEmpty();
     }
 
-    @Test
-    @DisplayName("a connection shared through connectionName carries the tag its carriers agree on, and only that")
-    void aSharedConnectionCarriesTheTagsItsCarriersAgreeOn(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp,
-            input(tmp, "stable.graphqls", LINK + NODE + """
-                extend type Query {
-                  stableFilms: [Film!]! @asConnection(connectionName: "FilmConnection")
-                    @defaultOrder(primaryKey: true) @tag(name: "public")
-                }
-                """, "stable"),
-            input(tmp, "experimental.graphqls", """
-                extend type Query {
-                  experimentalFilms: [Film!]! @asConnection(connectionName: "FilmConnection")
-                    @defaultOrder(primaryKey: true) @tag(name: "public")
-                }
-                """, "experimental"));
-
-        var emitted = generate(ctx);
-
-        assertThat(tags(emitted, "FilmConnection")).containsExactly("public");
-        assertThat(tags(emitted, "FilmConnectionEdge")).containsExactly("public");
-        assertThat(tags(emitted, "PageInfo")).containsExactly("public");
-    }
-
-    /**
-     * A declared Connection with no {@code pageInfo} field returns no {@code PageInfo}, so its tag
-     * has no say in the minted one's: {@code PageInfo} takes the {@code @asConnection} carrier's
-     * tag alone.
-     */
-    @Test
-    @DisplayName("a declared connection with no pageInfo field leaves PageInfo to the generated connection's carrier")
-    void aDeclaredConnectionWithoutPageInfoDoesNotNarrowIt(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp,
-            input(tmp, "stable.graphqls", LINK + NODE + STABLE_CARRIER, "stable"),
-            input(tmp, "experimental.graphqls", """
-                type FilmLinkConnection @tag(name: "experimental") {
-                  edges: [FilmLinkEdge!]!
-                  nodes: [Film]!
-                  totalCount: Int
-                }
-                type FilmLinkEdge {
-                  cursor: String!
-                  node: Film
-                }
-                extend type Query {
-                  linkedFilms: FilmLinkConnection! @defaultOrder(primaryKey: true)
-                }
-                """, "experimental"));
-
-        var emitted = generate(ctx);
-
-        assertThat(tags(emitted, "PageInfo")).containsExactly("stable");
-        assertThat(tags(emitted, "FilmLinkConnection"))
-            .as("the declared connection, as written")
-            .containsExactly("experimental");
-    }
-
-    @Test
-    @DisplayName("@shareable on a carrier reaches its connection, its edge and the shared PageInfo")
-    void aShareableCarrierMakesItsGeneratedTypesShareable(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp,
-            input(tmp, "stable.graphqls", LINK + NODE + """
-                extend type Query {
-                  stableFilms: [Film!]! @asConnection @defaultOrder(primaryKey: true) @shareable
-                }
-                """, "stable"),
-            input(tmp, "experimental.graphqls", EXPERIMENTAL_CARRIER, "experimental"));
-
-        var emitted = generate(ctx);
-
-        assertThat(shareable(emitted, "QueryStableFilmsConnection")).isTrue();
-        assertThat(shareable(emitted, "QueryStableFilmsConnectionEdge")).isTrue();
-        assertThat(shareable(emitted, "PageInfo"))
-            .as("shareable when any carrier is")
-            .isTrue();
-        assertThat(shareable(emitted, "QueryExperimentalFilmsConnection")).isFalse();
-        assertThat(shareable(emitted, "QueryExperimentalFilmsConnectionEdge")).isFalse();
-    }
-
-    // ===== The narrowing warning =====
-
-    @Test
-    @DisplayName("carriers disagreeing on a tag raise one shared-type-tags-narrowed finding, at a carrier")
-    void disagreeingCarriersAreReported(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp,
-            input(tmp, "stable.graphqls", LINK + NODE + STABLE_CARRIER, "stable"),
-            input(tmp, "experimental.graphqls", EXPERIMENTAL_CARRIER, "experimental"));
-
-        assertThat(narrowedFindings(ctx)).singleElement().satisfies(finding -> {
-            assertThat(finding.message()).contains("'PageInfo'");
-            assertThat(finding.location()).as("located at a carrier").isNotNull();
-            assertThat(finding.location().getSourceName()).endsWith(".graphqls");
-        });
-    }
-
-    @Test
-    @DisplayName("the narrowing finding is suppressed by disabling its rule")
-    void theNarrowingFindingIsSuppressible(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp,
-            input(tmp, "stable.graphqls", LINK + NODE + STABLE_CARRIER, "stable"),
-            input(tmp, "experimental.graphqls", EXPERIMENTAL_CARRIER, "experimental"))
-            .withLintConfig(new LintConfig(
-                Set.of(LintRule.SHARED_TYPE_TAGS_NARROWED.id()), List.of()));
-
-        assertThat(narrowedFindings(ctx)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("a single carrier narrows nothing and raises no finding")
-    void aSingleCarrierIsNotReported(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp,
-            input(tmp, "stable.graphqls", LINK + NODE, "stable"),
-            input(tmp, "experimental.graphqls", CONNECTION, "experimental"));
-
-        assertThat(narrowedFindings(ctx)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("the schema classes carry the configured tags and notes the published schema does")
-    void theSchemaClassesCarryTheConfiguredTags(@TempDir Path tmp) throws Exception {
-        var stable = input(tmp, "stable.graphqls", LINK + NODE + """
-                enum Rating { G PG }
-                input FilmFilter { title: String }
-                """, "stable");
-        var note = "Stable since 2.0.";
-        var ctx = context(tmp,
-            new SchemaInput(stable.source(), stable.tag(), Optional.of(note)),
-            input(tmp, "experimental.graphqls", """
-                extend type Query {
-                  films(filter: FilmFilter, rating: Rating): [Film!]!
-                    @asConnection @defaultOrder(primaryKey: true)
-                }
-                """, "experimental"));
-
-        try (var classes = schemaClasses(ctx)) {
-            var query = (GraphQLObjectType) classes.type("QueryType");
-            assertThat(tagNames(query.getFieldDefinition("films").getArgument("filter")))
-                .containsExactly("experimental");
-            var film = (GraphQLObjectType) classes.type("FilmType");
-            assertThat(tagNames(film.getFieldDefinition("title"))).containsExactly("stable");
-            assertThat(film.getFieldDefinition("title").getDescription()).isEqualTo(note);
-            assertThat(film.getDescription()).isEqualTo(note);
-            assertThat(tagNames(film)).as("a type declaration is never tagged").isEmpty();
-            var connection = (GraphQLObjectType) classes.type("QueryFilmsConnectionType");
-            assertThat(tagNames(connection)).as("inherited from the carrier")
-                .containsExactly("experimental");
-            var rating = (GraphQLEnumType) classes.type("RatingType");
-            assertThat(tagNames(rating.getValue("G"))).containsExactly("stable");
-            assertThat(rating.getValue("G").getDescription()).isEqualTo(note);
-            var filter = (GraphQLInputObjectType) classes.type("FilmFilterType");
-            assertThat(tagNames(filter.getFieldDefinition("title"))).containsExactly("stable");
-            assertThat(filter.getFieldDefinition("title").getDescription()).isEqualTo(note);
-        }
-    }
-
-    /**
-     * A graph federated only through a configured tag, its author having written no link and
-     * declared no federation directive. The link graphitron adds imports what graphitron applies,
-     * the key its node type is minted and the tags its configuration applies, so the build refuses
-     * none of graphitron's own output and no author has to declare {@code @key} to leave federation
-     * while tags are configured.
-     */
-    @Test
-    @DisplayName("a graph federated only through a configured tag imports the key it is minted")
-    void aTagOnlyGraphImportsItsKey(@TempDir Path tmp) throws IOException {
-        var ctx = context(tmp, input(tmp, "stable.graphqls", NODE, "stable"));
-
-        var emitted = generate(ctx);
-
-        assertThat(keys(emitted, "Film"))
-            .containsExactly("@key(fields: \"id\", resolvable: true)");
-        assertThat(federationImports(emitted)).isEqualTo("[\"@key\", \"@tag\"]");
-    }
-
-    /**
-     * An author's link that does not import what graphitron applies is rewritten to import it, and
-     * the published schema carries the rewritten one, not the one the author wrote.
-     */
-    @Test
-    @DisplayName("an authored link is published importing what graphitron applies beside it")
-    void anAuthoredLinkImportsWhatGraphitronApplies(@TempDir Path tmp) throws IOException {
-        var authored = """
-            extend schema @link(url: "https://specs.apollo.dev/federation/v2.10", import: ["@key"])
-            """;
-        var ctx = context(tmp, input(tmp, "stable.graphqls", authored + NODE, "stable"));
-
-        var emitted = generate(ctx);
-
-        assertThat(federationImports(emitted)).isEqualTo("[\"@key\", \"@tag\"]");
-    }
-
-    /** The one federation link's import list, printed; the printer puts it on the schema definition, however the composition held it. */
-    private static String federationImports(TypeDefinitionRegistry emitted) {
-        var links = java.util.stream.Stream.concat(
-                emitted.schemaDefinition().stream().flatMap(d -> d.getDirectives("link").stream()),
-                emitted.getSchemaExtensionDefinitions().stream()
-                    .flatMap(e -> e.getDirectives("link").stream()))
-            .filter(link -> AstPrinter.printAst(link.getArgument("url").getValue()).contains("federation"))
-            .toList();
-        assertThat(links).hasSize(1);
-        return AstPrinter.printAst(links.getFirst().getArgument("import").getValue());
-    }
-
-    // ---------------------------------------------------------------------------------------
-
-    private static SchemaInput input(Path dir, String name, String sdl, String tag) throws IOException {
-        Files.createDirectories(dir);
-        Path file = dir.resolve(name);
-        Files.writeString(file, sdl);
-        return new SchemaInput(SchemaSource.file(file), Optional.ofNullable(tag), Optional.empty());
-    }
-
-    private static RunContext context(Path dir, SchemaInput... inputs) throws IOException {
-        Files.createDirectories(dir);
-        return new RunContext(List.of(inputs), dir, "StoreEmittedFederationSchemaPipelineTest",
-            dir.resolve("out"), DEFAULT_OUTPUT_PACKAGE, DEFAULT_JOOQ_PACKAGE);
-    }
-
-    /** Runs the generator over a store captured from {@code ctx} and parses the schema it wrote. */
-    private static TypeDefinitionRegistry generate(RunContext ctx) throws IOException {
-        GraphQLRewriteGenerator.GenerationResult result;
-        result = CapturedGraphs.read(ctx, store -> new GraphQLRewriteGenerator(ctx, store.handle(), store.schema())
-                .generate());
-        Path schema = result.emitted().stream()
-            .filter(path -> path.getFileName().toString().equals("schema.graphqls"))
-            .findFirst().orElseThrow();
-        return new SchemaParser().parse(Files.readString(schema, StandardCharsets.UTF_8));
-    }
-
-    /** The schema classes a run over {@code ctx} wrote, compiled with everything else it wrote. */
-    private static SchemaClasses schemaClasses(RunContext ctx) {
-        GraphQLRewriteGenerator.GenerationResult result;
-        result = CapturedGraphs.read(ctx, store -> new GraphQLRewriteGenerator(ctx, store.handle(), store.schema()).generate());
-        var sources = result.emitted().stream()
-            .filter(path -> path.getFileName().toString().endsWith(".java"))
-            .toList();
-        return new SchemaClasses(EmittedCodeHarness.compileFiles(sources), sources,
-            ctx.outputDirectory());
-    }
-
-    private record SchemaClasses(EmittedCodeHarness harness, List<Path> sources, Path root)
-            implements AutoCloseable {
-
-        /** What the named class's {@code type()} builds. */
-        Object type(String simpleName) throws ReflectiveOperationException {
-            var source = sources.stream()
-                .filter(path -> path.getFileName().toString().equals(simpleName + ".java"))
-                .findFirst().orElseThrow(() -> new AssertionError("no " + simpleName + " written"));
-            var relative = root.relativize(source).toString();
-            var fqcn = relative.substring(0, relative.length() - ".java".length())
-                .replace(source.getFileSystem().getSeparator(), ".");
-            return harness.load(fqcn).getMethod("type").invoke(null);
-        }
-
-        @Override
-        public void close() {
-            harness.close();
-        }
-    }
-
-    private static List<String> tagNames(GraphQLDirectiveContainer element) {
-        return element.getAppliedDirectives("tag").stream()
-            .map(d -> (String) d.getArgument("name").getValue())
-            .toList();
-    }
-
-    /** The {@code shared-type-tags-narrowed} findings in the report the build assembles. */
-    private static List<BuildWarning.LintFinding> narrowedFindings(RunContext ctx) {
-        ValidationReport report;
-        report = CapturedGraphs.read(ctx, store -> new GraphQLRewriteGenerator(ctx, store.handle(), store.schema())
-                .buildOutput().report());
+    /** The {@code shared-type-tags-narrowed} findings in the report the build assembles over {@code path}. */
+    private static List<BuildWarning.LintFinding> narrowedFindings(Path tmp, String path) {
+        var ctx = new RunContext(List.of(), tmp, "StoreEmittedFederationSchemaPipelineTest", tmp,
+            DEFAULT_OUTPUT_PACKAGE, DEFAULT_JOOQ_PACKAGE);
+        ValidationReport report = FACTS.read(path,
+            graph -> new GraphQLRewriteGenerator(ctx, graph.handle(), graph.schema()).buildOutput().report());
         return report.warnings().stream()
             .filter(BuildWarning.LintFinding.class::isInstance)
             .map(BuildWarning.LintFinding.class::cast)
@@ -469,25 +112,9 @@ class StoreEmittedFederationSchemaPipelineTest {
             .toList();
     }
 
-    private static boolean shareable(TypeDefinitionRegistry registry, String type) {
-        return typeDirectives(registry, type).contains("@shareable");
-    }
-
-    private static List<String> typeDirectives(TypeDefinitionRegistry registry, String type) {
-        var definition = registry.getTypeOrNull(type, ObjectTypeDefinition.class);
-        assertThat(definition).as(type).isNotNull();
-        return definition.getDirectives().stream().map(AstPrinter::printAst).toList();
-    }
-
-    private static List<String> keys(TypeDefinitionRegistry registry, String type) {
-        return typeDirectives(registry, type).stream().filter(d -> d.startsWith("@key")).toList();
-    }
-
-    private static List<String> tags(TypeDefinitionRegistry registry, String type) {
-        var definition = registry.getTypeOrNull(type, ObjectTypeDefinition.class);
-        assertThat(definition).as(type).isNotNull();
-        return definition.getDirectives("tag").stream()
-            .map(d -> ((graphql.language.StringValue) d.getArgument("name").getValue()).getValue())
+    private static List<String> tagNames(GraphQLSchemaElement element) {
+        return ((GraphQLDirectiveContainer) element).getAppliedDirectives("tag").stream()
+            .map(d -> (String) d.getArgument("name").getValue())
             .toList();
     }
 }

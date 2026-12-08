@@ -4,6 +4,7 @@ import graphql.schema.FieldCoordinates;
 import no.sikt.graphitron.plan.EmitPlan;
 import no.sikt.graphitron.render.CatalogRefs;
 import no.sikt.graphitron.rewrite.GraphitronSchema;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.Scenario;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.model.JoinStep;
@@ -12,9 +13,8 @@ import no.sikt.graphitron.rewrite.model.On;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -31,8 +31,9 @@ import static org.assertj.core.api.Assertions.tuple;
  * <p>One schema carries every mutation shape so membership is tested against a live non-member: a
  * one-hop chain write, a two-hop chain write (which states the lift's hop and its keying a one-hop
  * chain leaves unstated), an object-result write, and a DML insert. It is the
- * {@code scenarios/routine-write} fact document's, read as text: the comparison is between the store
- * and the classified model, which the shared fact graphs do not build, so it goes with the walk.
+ * {@code scenarios/routine-write} fact document's: the plan is read off the document's graph in the
+ * shared population, and the classified model it is compared with is the walk over the schema the
+ * document composes, which the shared fact graphs do not build.
  */
 @PipelineTier
 class RoutineWriteQueryTest {
@@ -40,16 +41,16 @@ class RoutineWriteQueryTest {
     /** The schema the {@code scenarios/routine-write} fact document composes. */
     private static final String SDL = Scenario.load("scenarios/routine-write").composed();
 
-    @TempDir
-    static Path tmp;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static GraphitronSchema model;
     private static EmitPlan plan;
 
     @BeforeAll
     static void readRows() {
-        model = TestSchemaHelper.buildBundle(SDL).model();
-        plan = TestSchemaHelper.storeBackedPlan(tmp, SDL);
+        model = TestSchemaHelper.walkBundle(SDL).model();
+        plan = TestSchemaHelper.documentPlan(FACTS, "scenarios/routine-write");
     }
 
     @Test

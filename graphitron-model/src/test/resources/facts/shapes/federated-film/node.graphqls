@@ -1,0 +1,12 @@
+# A federation-linked graph with one node type, the base the federated-film carriers extend.
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.10",
+  import: ["@key", "@shareable", "@tag"])
+
+interface Node { id: ID! }
+
+type Query { film: Film }
+
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+}

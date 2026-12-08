@@ -3,17 +3,14 @@ package no.sikt.graphitron.rewrite;
 import com.palantir.javapoet.TypeSpec;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.derive.EntryDefectVerdict;
-import no.sikt.graphitron.model.lint.LintConfig;
 import no.sikt.graphitron.model.read.StoreHandle;
 import no.sikt.graphitron.model.test.CapturedGraphs;
-import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
 import no.sikt.graphitron.rewrite.generators.schema.ConstraintViolationsClassGenerator;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -30,25 +27,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * A VALIDATION channel over a {@code @service} parameter bound to a jOOQ record: the record is a
  * validation target, the pre-step's {@code ConstraintViolations.Paths} constant is declared for it,
  * and a column the store found no getter for is the stored warning {@code VALIDATION_COLUMN_UNCHECKED},
- * whose message names it. That column is renamed_getter_draft.description, whose getter the fixture
- * catalog's codegen renames; {@code defects/validation-column-unchecked} pins the defect and its column
- * rows, and the run here reads its message. Structural assertions only; the generated method body is
- * pinned at the execution tier.
+ * which does not refuse the service. That column is renamed_getter_draft.description, whose getter the
+ * fixture catalog's codegen renames; {@code defects/validation-column-unchecked} pins the defect, its
+ * detail and its column rows, and the run here pins that a generating run emits the validating call
+ * and keeps the warning. Structural assertions only; the generated method body is pinned at the
+ * execution tier.
  */
 @PipelineTier
 class RecordValidationPipelineTest {
-
-    @RegisterExtension
-    static final FactGraphs.Reader FACTS = FactGraphs.reader();
-
-    /** saveDrafts over renamed_getter_draft's records, under a VALIDATION channel. */
-    private static final String RENAMED_GETTER_DOCUMENT = "defects/validation-column-unchecked";
-
-    private static final String CHANNEL = """
-        type ValidationErr @error(handlers: [{handler: VALIDATION}]) { path: [String!]! message: String! }
-        union SakError = ValidationErr
-        type SakPayload { data: String errors: [SakError] }
-        """;
 
     private static final String NO_VALIDATION_CHANNEL = """
         type DbErr @error(handlers: [{handler: DATABASE, sqlState: "23503"}]) { path: [String!]! message: String! }
@@ -100,21 +86,7 @@ class RecordValidationPipelineTest {
         assertThat(pathsFields(TestSchemaHelper.storeBackedFetchers(tmp, NO_VALIDATION_CHANNEL + FIELDS))).isEmpty();
     }
 
-    @Test
-    void everyColumnWithAGetterIsCheckedSoNothingIsReported(@TempDir Path tmp) throws IOException {
-        assertThat(unchecked(tmp, CHANNEL + FIELDS)).isEmpty();
-    }
 
-    @Test
-    void aColumnWithNoGetterIsAStoredWarningNamingIt() {
-        FACTS.read(RENAMED_GETTER_DOCUMENT, graph -> {
-            assertThat(unchecked(graph.handle()))
-                .singleElement()
-                .satisfies(row -> assertThat(EntryDefectVerdict.error(row).message())
-                    .contains("Mutation.saveDrafts", "columns with no getter: description"));
-            return null;
-        });
-    }
 
     /**
      * A generating run over a record with a column it cannot check emits the validating call, the
@@ -128,8 +100,7 @@ class RecordValidationPipelineTest {
             var pass = new GraphQLRewriteGenerator(run, opened.handle(), opened.schema()).runPass();
             assertThat(pass.output().report().errors()).as("nothing refuses the service").isEmpty();
             assertThat(pass.generation()).as("the round generates").isPresent();
-            assertThat(unchecked(opened.handle())).singleElement()
-                .satisfies(row -> assertThat(row.detail()).isEqualTo("description"));
+            assertThat(unchecked(opened.handle())).as("the warning is kept").hasSize(1);
             return null;
         });
     }
@@ -143,12 +114,6 @@ class RecordValidationPipelineTest {
             .flatMap(t -> t.fieldSpecs().stream())
             .filter(f -> f.type().equals(paths))
             .toList();
-    }
-
-    /** The stored VALIDATION_COLUMN_UNCHECKED warnings of the graph {@code sdl} captures. */
-    private static List<EntryDefectVerdict.Row> unchecked(Path tmp, String sdl) throws IOException {
-        var run = context(tmp, sdl, LintConfig.empty());
-        return CapturedGraphs.read(run, opened -> unchecked(opened.handle()));
     }
 
     private static List<EntryDefectVerdict.Row> unchecked(StoreHandle store) {
@@ -176,16 +141,5 @@ class RecordValidationPipelineTest {
             List.of(new SchemaInput(SchemaSource.file(schema), Optional.empty(), Optional.empty())),
             tmp, "RecordValidationPipelineTest", tmp,
             DEFAULT_OUTPUT_PACKAGE, DEFAULT_JOOQ_PACKAGE, List.of(services));
-    }
-
-    private static RunContext context(Path tmp, String sdl, LintConfig lint) throws IOException {
-        Path schema = Files.createTempFile(tmp, "schema", ".graphqls");
-        // A run reads the file as written, without the test helper's prelude declaring Node.
-        Files.writeString(schema, "interface Node { id: ID! }\n" + sdl);
-        return new RunContext(
-            List.of(new SchemaInput(SchemaSource.file(schema), Optional.empty(), Optional.empty())),
-            tmp, "RecordValidationPipelineTest", tmp,
-            DEFAULT_OUTPUT_PACKAGE, DEFAULT_JOOQ_PACKAGE
-        ).withLintConfig(lint);
     }
 }

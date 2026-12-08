@@ -106,7 +106,7 @@ class DunderFreeEmissionPipelineTest {
         emitted.addAll(ProjectionRenderTestSupport.renderProjections(referenceSchema, DEFAULT_OUTPUT_PACKAGE));
 
         // Its producer catches into an outcome, whose table the catch arm names from the store.
-        var validatorBundle = TestSchemaHelper.buildBundle(VALIDATOR_INPUT_SDL);
+        var validatorBundle = TestSchemaHelper.walkBundle(VALIDATOR_INPUT_SDL);
         emitted.addAll(TestSchemaHelper.storeBackedFetchers(tmp, VALIDATOR_INPUT_SDL));
         emitted.addAll(InputRecordRenderTestSupport.renderInputRecords(
             VALIDATOR_INPUT_SDL, validatorBundle.model(), DEFAULT_OUTPUT_PACKAGE));

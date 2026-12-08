@@ -250,7 +250,7 @@ class ListOfInputFilterPipelineTest {
             type Query { filmActors(filter: PairFilter): [FilmActor!]! }
             """;
         build(sdl);
-        var bundle = TestSchemaHelper.buildBundle(sdl);
+        var bundle = TestSchemaHelper.walkBundle(sdl);
         var table = ((TableType) bundle.model().type("FilmActor")).table();
         var slots = bundle.columnBindings().slotsAt(FieldCoordinates.coordinates("Query", "filmActors"), table);
         assertThat(slots).extracting(ColumnBindingLedger.ColumnBoundSlot::slotName)
@@ -427,7 +427,7 @@ class ListOfInputFilterPipelineTest {
             type Query { filmActors(filter: NameFilter): [FilmActor!]! }
             """;
         build(sdl);
-        var bundle = TestSchemaHelper.buildBundle(sdl);
+        var bundle = TestSchemaHelper.walkBundle(sdl);
         var table = ((TableType) bundle.model().type("FilmActor")).table();
         var slots = bundle.columnBindings().slotsAt(FieldCoordinates.coordinates("Query", "filmActors"), table);
         assertThat(slots).extracting(ColumnBindingLedger.ColumnBoundSlot::slotName)

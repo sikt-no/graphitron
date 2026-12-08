@@ -1,6 +1,8 @@
 package no.sikt.graphitron.rewrite;
 
 import no.sikt.graphitron.model.test.CapturedGraphs;
+import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.lint.ReferencePathFanout;
 import no.sikt.graphitron.model.config.RunContext;
 import no.sikt.graphitron.model.diagnostics.BuildWarning;
 import no.sikt.graphitron.model.lint.LintConfig;
@@ -9,6 +11,7 @@ import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.model.schema.input.SchemaSource;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -16,28 +19,29 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_JOOQ_PACKAGE;
 import static no.sikt.graphitron.common.configuration.TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * That the fan-out advisory reaches the report at an author's coordinate, and stays away from the
- * three places it has no business being.
+ * That the fan-out advisory reaches the build's report, and that a run reads its own schema's rows
+ * from a store an earlier run left behind.
  *
- * <p>The model module's suite proves the rule answers the pair-coverage question over a captured
- * graph; it does not say a warning arrives at a field the author wrote, with the
- * position of the hop that multiplies in it. A rule nobody is shown is a rule nobody is subject to.
+ * <p>The model module's suite proves which intermediates fan out and which fields are worded; it does
+ * not say a warning arrives in the report a build reads. A rule nobody is shown is a rule nobody is
+ * subject to.
  *
- * <p>{@code film -> inventory -> store} is the fixture, and it is a real fan-out rather than a
- * contrived one: {@code inventory} is keyed on its own surrogate {@code inventory_id}, which
- * neither hop binds, so one film holds many copies at one store and the store list repeats it once
- * per copy. {@code film -> film_actor -> actor} beside it is the negative: that table's key is
- * exactly the two columns the hops bind, so each actor arrives once.
+ * <p>The second-run guard keeps its own store, its subject being the store a run leaves behind:
+ * {@code film -> inventory -> store} fans out, {@code inventory} keyed on its own surrogate
+ * {@code inventory_id} which neither hop binds, and {@code film -> film_actor -> actor} beside it does
+ * not, that table's key being exactly the two columns the hops bind.
  */
 @PipelineTier
 class ReferencePathFanoutPipelineTest {
+
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /** The fan-out shape: a junction keyed on something neither hop binds. */
     private static final String FANNING = """
@@ -62,98 +66,32 @@ class ReferencePathFanoutPipelineTest {
         """;
 
     /**
-     * The warning arrives at the field, names the table that multiplies and which element of the
-     * path it is, and suggests a relation with set semantics rather than a flag. Emitted SQL is
-     * untouched: this rule says what the declared path does, it does not change it.
+     * The warning arrives in the report at each list field over a fanning intermediate of the
+     * {@code scenarios/field-path-fanout} document, at the {@code @reference} application's own
+     * position so an editor underlines what was written, with its remedy beside it. Which fields draw
+     * one, and which types the configuration keeps them off, is the model module's
+     * {@code ReferencePathFanoutTest}; whether a disabled rule leaves the report is
+     * {@code LintSuppressionPipelineTest}'s.
      */
     @Test
-    void theFanningPathWarnsAtTheFieldNamingTheHopThatMultiplies(@TempDir Path tmp) throws IOException {
-        var findings = fanoutFindings(report(tmp, FANNING, LintConfig.empty()));
-
-        assertThat(findings).hasSize(1);
-        assertThat(findings.getFirst().message())
-            .contains("Film.stores")
-            .contains("public.inventory")
-            .contains("at element 0");
-        assertThat(findings.getFirst().fix())
-            .as("the remedy travels with the finding, for an editor to offer")
-            .isPresent();
-        assertThat(findings.getFirst().location())
-            .as("the @reference application's own position, so an editor underlines what was"
-                + " written")
-            .isNotNull();
-    }
-
-    /**
-     * A pure join table stays quiet, which is the property the whole rule rests on: this is the
-     * most canonical {@code @reference} shape there is, and a rule that warned here would be
-     * warning about every schema that has one.
-     */
-    @Test
-    void aPureJoinTableStaysQuiet(@TempDir Path tmp) throws IOException {
-        assertThat(fanoutFindings(report(tmp, COVERED, LintConfig.empty()))).isEmpty();
-    }
-
-    /**
-     * A field returning one value over the same fanning hops is not this rule's to word. It lowers
-     * to a capped correlated subselect, one row however many the hops reach, so fan-out there
-     * picks an arbitrary row rather than repeating one: a different defect with a different remedy.
-     */
-    @Test
-    void aSingleValuedFieldOverTheSameHopsIsNotThisRulesToWord(@TempDir Path tmp) throws IOException {
-        assertThat(fanoutFindings(report(tmp, """
-            type Store @table(name: "store") { storeId: Int @field(name: "store_id") }
-            type Film @table(name: "film") {
-              title: String
-              store: Store @reference(path: [
-                {key: "inventory_film_id_fkey"}, {key: "inventory_store_id_fkey"}])
-            }
-            type Query { film: Film }
-            """, LintConfig.empty())))
-            .isEmpty();
-    }
-
-    /**
-     * The same fanning hops written as a filter produce nothing, and the reason is semantic rather
-     * than a gap in the substrate. A filter path lowers to a correlated {@code EXISTS} semi-join,
-     * so however many rows the path reaches, each parent row is matched once and there is no
-     * multiset to warn about. Warning here would be a false positive by construction.
-     */
-    @Test
-    void aFilterPathOverTheSameHopsStaysQuiet(@TempDir Path tmp) throws IOException {
-        assertThat(fanoutFindings(report(tmp, """
-            type Film @table(name: "film") { title: String }
-            type Query {
-              filmsInStore(storeId: Int @field(name: "store_id") @reference(path: [
-                {key: "inventory_film_id_fkey"}, {key: "inventory_store_id_fkey"}])): [Film!]!
-            }
-            """, LintConfig.empty())))
-            .isEmpty();
-    }
-
-    /**
-     * The rule id in {@code disabledRules} removes the finding from the report, which is the list
-     * every downstream surface reads: the suppression filter runs last over the combined warnings,
-     * and the store copy in {@code lint_finding}, the editor replay and the MCP projection are all
-     * written from what survives it, so a finding dropped here reaches none of them.
-     */
-    @Test
-    void theRuleIdSuppressesTheFinding(@TempDir Path tmp) throws IOException {
-        assertThat(fanoutFindings(report(tmp, FANNING,
-            new LintConfig(Set.of("reference-path-fans-out"), List.of()))))
-            .isEmpty();
-    }
-
-    /**
-     * A type the consumer excluded by name is not linted by this rule either, which the engine's
-     * own findings have always done and a finding minted outside the walk has not. The asymmetry
-     * stays where it was for the classifier advisories, which carry no owning type to match.
-     */
-    @Test
-    void anExcludedTypeIsNotLintedByThisRuleEither(@TempDir Path tmp) throws IOException {
-        assertThat(fanoutFindings(report(tmp, FANNING,
-            new LintConfig(Set.of(), List.of("Fi*m")))))
-            .isEmpty();
+    void eachFanningListFieldWarnsInTheReportWithItsRemedy(@TempDir Path tmp) {
+        var ctx = new RunContext(List.of(), tmp, "ReferencePathFanoutPipelineTest", tmp,
+            DEFAULT_OUTPUT_PACKAGE, DEFAULT_JOOQ_PACKAGE);
+        FACTS.read("scenarios/field-path-fanout", graph -> {
+            var findings = fanoutFindings(new GraphQLRewriteGenerator(ctx, graph.handle(), graph.schema())
+                .buildOutput().report());
+            var fanning = ReferencePathFanout.intermediates(graph.handle()).stream()
+                .filter(row -> row.typeName().equals("Film") && row.fieldName().equals("credits")
+                    || row.typeName().equals("StintPerson") && row.fieldName().equals("crews"))
+                .map(ReferencePathFanout.Intermediate::location)
+                .distinct()
+                .toList();
+            assertThat(findings).extracting(BuildWarning.LintFinding::location)
+                .containsExactlyInAnyOrderElementsOf(fanning);
+            assertThat(findings).allSatisfy(finding -> assertThat(finding.fix())
+                .as("the remedy travels with the finding, for an editor to offer").isPresent());
+            return null;
+        });
     }
 
     /**
@@ -171,8 +109,7 @@ class ReferencePathFanoutPipelineTest {
 
         assertThat(fanoutFindings(report(tmp, FANNING, LintConfig.empty(), store)))
             .as("the first run's schema fans out")
-            .singleElement()
-            .satisfies(f -> assertThat(f.message()).contains("Film.stores"));
+            .hasSize(1);
 
         assertThat(fanoutFindings(report(tmp, COVERED, LintConfig.empty(), store)))
             .as("the second run reads its own rows, not the rows the first left behind")
@@ -187,10 +124,6 @@ class ReferencePathFanoutPipelineTest {
             .map(BuildWarning.LintFinding.class::cast)
             .filter(f -> f.rule() == LintRule.REFERENCE_PATH_FANS_OUT)
             .toList();
-    }
-
-    private static ValidationReport report(Path tmp, String sdl, LintConfig lint) throws IOException {
-        return report(tmp, sdl, lint, null);
     }
 
     private static ValidationReport report(Path tmp, String sdl, LintConfig lint, Path store)

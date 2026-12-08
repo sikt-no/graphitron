@@ -20,6 +20,9 @@
         <!-- The tests' heap, the one CI's forks get, so a local build judges what CI does and a
              growth fails here first, as graphitron-model's does. The root's surefire argLine reads it. -->
         <graphitron.test.heap>4g</graphitron.test.heap>
+        <!-- Whether the generator run over the scenario documents goes uncounted; -Pcoverage
+             counts it (prepare-generate-agent below). -->
+        <graphitron.generate.coverage.skip>true</graphitron.generate.coverage.skip>
     </properties>
 
     <dependencies>
@@ -268,6 +271,52 @@
                     </execution>
                 </executions>
             </plugin>
+            <!-- Coverage of the generator run below. GenerateTestSchemas forks a JVM of its own, so
+                 the agent the root's coverage profile hands surefire never sees it, and the code that
+                 run exercises (its output compiled and read by this module's tests) would report as
+                 uncovered. Under -Pcoverage the fork takes an agent of its own through
+                 JDK_JAVA_OPTIONS, writing to a file of its own because the surefire agent does not
+                 append, and the two are merged into jacoco.exec before the root's report reads it.
+                 Outside the profile both executions skip, and a skipped prepare-agent leaves the
+                 property empty. The property is named in no pom's properties, so it resolves when
+                 the exec goal runs, after prepare-agent set it. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>prepare-generate-agent</id>
+                        <goals><goal>prepare-agent</goal></goals>
+                        <configuration>
+                            <skip>${graphitron.generate.coverage.skip}</skip>
+                            <propertyName>graphitron.generate.agent</propertyName>
+                            <destFile>${project.build.directory}/jacoco-generate.exec</destFile>
+                            <append>false</append>
+                            <includes>
+                                <include>no.sikt.*</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>merge-generate-coverage</id>
+                        <phase>post-integration-test</phase>
+                        <goals><goal>merge</goal></goals>
+                        <configuration>
+                            <skip>${graphitron.generate.coverage.skip}</skip>
+                            <fileSets>
+                                <fileSet>
+                                    <directory>${project.build.directory}</directory>
+                                    <includes>
+                                        <include>jacoco.exec</include>
+                                        <include>jacoco-generate.exec</include>
+                                    </includes>
+                                </fileSet>
+                            </fileSets>
+                            <destFile>${project.build.directory}/jacoco.exec</destFile>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- The generated code under test: each fact scenario, graphitron-model's
                  facts/scenarios, generated into its own package before the test sources compile, by
                  GenerateTestSchemas, compiled just above, without the Maven plugin and so without the
@@ -284,6 +333,11 @@
                         <phase>generate-test-sources</phase>
                         <goals><goal>exec</goal></goals>
                         <configuration>
+                            <!-- Empty unless -Pcoverage: then the agent prepare-generate-agent set,
+                                 which the java launcher reads from this variable. -->
+                            <environmentVariables>
+                                <JDK_JAVA_OPTIONS>${graphitron.generate.agent}</JDK_JAVA_OPTIONS>
+                            </environmentVariables>
                             <executable>${java.home}/bin/java</executable>
                             <workingDirectory>${project.basedir}</workingDirectory>
                             <classpathScope>test</classpathScope>
@@ -358,6 +412,14 @@
                     </plugin>
                 </plugins>
             </build>
+        </profile>
+        <!-- Coverage counts the generator run over every scenario document: see the
+             prepare-generate-agent execution in the main build. -->
+        <profile>
+            <id>coverage</id>
+            <properties>
+                <graphitron.generate.coverage.skip>false</graphitron.generate.coverage.skip>
+            </properties>
         </profile>
     </profiles>
 </project>

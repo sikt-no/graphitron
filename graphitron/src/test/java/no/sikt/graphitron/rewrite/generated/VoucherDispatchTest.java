@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import graphql.ExecutionResult;
 import graphql.GraphQL;
+import no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator;
 import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.Graphitron;
 import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.schema.ConnectionKey;
 import no.sikt.graphitron.generated.facts.voucher_accept_subgraph.schema.ConnectionSource;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.slf4j.LoggerFactory;
 
 import java.security.KeyPair;
@@ -50,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * asks for nothing: the guarded row is read only with the voucher's access.
  */
 @UnitTier
+@ResourceLock(EntityFetcherDispatchClassGenerator.VOUCHER_AUDIT_LOGGER)
 class VoucherDispatchTest {
 
     private static final String SCOPE = "vgs-resultater";

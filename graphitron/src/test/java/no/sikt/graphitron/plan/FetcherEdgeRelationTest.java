@@ -71,7 +71,7 @@ class FetcherEdgeRelationTest {
 
     @BeforeAll
     static void producePlan() {
-        var bundle = TestSchemaHelper.buildBundle(SDL);
+        var bundle = TestSchemaHelper.walkBundle(SDL);
         model = bundle.model();
         plan = EmitPlan.produceWithoutStore(model, bundle.federationLink(), bundle.usesOneOf(),
             DEFAULT_OUTPUT_PACKAGE);

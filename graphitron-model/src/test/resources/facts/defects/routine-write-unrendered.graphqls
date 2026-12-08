@@ -45,3 +45,10 @@ extend schema @expectEquals(relation: "graphitron_defect_detail", where: "code I
   ROUTINE_WRITE_NODE_ID_FROM_KEYS_UNSUPPORTED, rentalId
   ROUTINE_WRITE_NON_NULL_RE_READ_UNSUPPORTED,  rental
   """)
+
+# The node id beside the re-read is refused too: the node-id rule does not yet take a routine
+# result's name-matched keys as the path to the node's table.
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  code,                   coordinate
+  NODE_ID_LANDS_ON_TABLE, RentalWithId.rentalId
+  """)

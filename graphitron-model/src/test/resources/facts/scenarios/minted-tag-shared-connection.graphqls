@@ -1,0 +1,32 @@
+# Two carriers sharing one connection through connectionName, each tagged public. The connection,
+# its edge and the PageInfo are minted by both, so each keeps the tag both carry, and only that.
+#
+# @tag is declared by the document, the graph linking no federation that would declare it.
+directive @tag(name: String!) repeatable on FIELD_DEFINITION | OBJECT | INTERFACE | UNION | ARGUMENT_DEFINITION | SCALAR | ENUM | ENUM_VALUE | INPUT_OBJECT | INPUT_FIELD_DEFINITION
+
+type Query {
+  stableFilms: [Film!]! @asConnection(connectionName: "FilmConnection")
+    @defaultOrder(primaryKey: true) @tag(name: "public")
+  experimentalFilms: [Film!]! @asConnection(connectionName: "FilmConnection")
+    @defaultOrder(primaryKey: true) @tag(name: "public")
+}
+
+type Film @table(name: "film") {
+  title: String
+}
+
+extend schema @expectEquals(relation: "graphitron_inherited_directive", rows: """
+  type_name,          directive_name, ordinal
+  FilmConnection,     tag,            0
+  FilmConnectionEdge, tag,            0
+  PageInfo,           tag,            0
+  """)
+
+extend schema @expectEquals(relation: "graphitron_inherited_directive", where: """
+  value_sdl = '"public"'
+  """, rows: """
+  type_name
+  FilmConnection
+  FilmConnectionEdge
+  PageInfo
+  """)

@@ -1,0 +1,20 @@
+# Roots the store states over several tables or as a node fetcher: a union root with a column
+# filter whose branches call a condition class, an interface root over the same two tables, and the
+# node lookup serving both as nodes.
+
+interface Node { id: ID! }
+interface Person { lastName: String }
+type Customer implements Node & Person @table(name: "customer") @node {
+  id: ID!
+  lastName: String @field(name: "last_name")
+}
+type Staff implements Node & Person @table(name: "staff") @node {
+  id: ID!
+  lastName: String @field(name: "last_name")
+}
+union Occupant = Customer | Staff
+type Query {
+  occupants(lastName: String @field(name: "last_name")): [Occupant!]!
+  people: [Person!]!
+  node(id: ID!): Node
+}

@@ -1,0 +1,19 @@
+# A connection over several tables pages by a cursor encoding the columns its order sorts by: with no
+# order stated, the participants' keys; with a @defaultOrder, that column per participant; and with an
+# @orderBy argument choosing among a key, one column, and two columns in mixed directions.
+
+type Customer @table(name: "customer") { lastName: String @field(name: "last_name") }
+type Staff @table(name: "staff") { lastName: String @field(name: "last_name") }
+union Occupant = Customer | Staff
+enum OccupantSort {
+  OCCUPANT_ID @order(primaryKey: true)
+  LAST_NAME @order(fields: [{name: "last_name"}])
+  STORE_THEN_NAME_DESC @order(fields: [{name: "store_id"}, {name: "last_name", direction: DESC}])
+}
+input OccupantOrderBy { field: OccupantSort!  direction: SortDirection }
+type Query {
+  occupants: [Occupant!]! @asConnection
+  occupantsByName: [Occupant!]! @asConnection @defaultOrder(fields: [{name: "last_name"}])
+  occupantsChosen(orderBy: OccupantOrderBy @orderBy): [Occupant!]! @asConnection
+    @defaultOrder(fields: [{name: "last_name"}])
+}

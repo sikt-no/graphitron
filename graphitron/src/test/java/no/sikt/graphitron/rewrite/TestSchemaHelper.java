@@ -244,23 +244,32 @@ public final class TestSchemaHelper {
     }
 
     /**
-     * The compile-dependency graph a run projects for {@code schemaText}: its store-backed plan and the
-     * fixed runtime classes, projected inside the capture window, since the projection reads the store as
-     * the emitters do.
+     * The store-backed plan a run produces for the fact document at {@code path}: the walk over the
+     * schema the document composes, and the plan read off the document's graph in the population.
      */
-    public static no.sikt.graphitron.rewrite.compile.PlanCompileGraph.Projection storeBackedCompileGraph(
-            java.nio.file.Path directory, String schemaText) {
+    public static no.sikt.graphitron.plan.EmitPlan documentPlan(FactGraphs.Reader facts, String path) {
         var ctx = TestConfiguration.testContext();
-        var bundle = buildBundle(schemaText, ctx);
-        return FactGraphs.inline().read(STEM, schemaText,
-            no.sikt.graphitron.model.test.CatalogInput.of(ctx), testClasspath(),
-            no.sikt.graphitron.model.run.SubjectConfig.none(),
-            graph -> no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(
-                no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
-                    bundle.usesOneOf(), ctx.outputPackage(),
-                    no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections.empty(), graph.handle()),
-                no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(ctx.outputPackage()),
-                bundle.model(), graph.handle()));
+        var bundle = walkBundle(no.sikt.graphitron.model.test.Scenario.load(path).composed(), ctx);
+        return facts.read(path, graph -> no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(),
+            bundle.federationLink(), bundle.usesOneOf(), ctx.outputPackage(),
+            no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections.empty(), graph.handle()));
+    }
+
+    /**
+     * The compile-dependency graph a run projects for the fact document at {@code path}: its
+     * store-backed plan and the fixed runtime classes, projected inside the read, since the projection
+     * reads the store as the emitters do.
+     */
+    public static no.sikt.graphitron.rewrite.compile.PlanCompileGraph.Projection documentCompileGraph(
+            FactGraphs.Reader facts, String path) {
+        var ctx = TestConfiguration.testContext();
+        var bundle = walkBundle(no.sikt.graphitron.model.test.Scenario.load(path).composed(), ctx);
+        return facts.read(path, graph -> no.sikt.graphitron.rewrite.compile.PlanCompileGraph.project(
+            no.sikt.graphitron.plan.EmitPlan.produce(bundle.model(), bundle.federationLink(),
+                bundle.usesOneOf(), ctx.outputPackage(),
+                no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections.empty(), graph.handle()),
+            no.sikt.graphitron.rewrite.generators.schema.FixedRuntimeEmitter.render(ctx.outputPackage()),
+            bundle.model(), graph.handle()));
     }
 
     /** A store-backed plan and the store's record accessors, read in the one capture window. */
@@ -270,7 +279,7 @@ public final class TestSchemaHelper {
 
     private static StoreBacked storeBacked(java.nio.file.Path directory, String schemaText, RunContext ctx,
             no.sikt.graphitron.model.derive.ResolvedKeyProjections.Projections projections) {
-        var bundle = buildBundle(schemaText, ctx);
+        var bundle = walkBundle(schemaText, ctx);
         // The run's outbox block, and the session handle its payload may read a member of, are the
         // configuration this capture carries over; everything else a context holds stays as the plan
         // tests have always seen it.

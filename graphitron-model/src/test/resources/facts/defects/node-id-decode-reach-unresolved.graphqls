@@ -4,7 +4,9 @@
 # toward film is discovered against its direction, a hop that departs film's referenced column and so
 # lands no key position on film. An authored chain carries the hops it
 # reached and no more, an input field's own path walked from its use site's table. A node type whose
-# table name two schemas hold has no arrival at all.
+# table name two schemas hold has no arrival at all. An input field is judged at each use site:
+# FilmFilter.languageId reaches language from film where Query.filmsFiltered takes it, and from
+# actor, where Actor.firstName takes it, no key departs.
 
 interface Node { id: ID! }
 
@@ -28,6 +30,14 @@ type Event implements Node @table(name: "event") @node {
   id: ID!
 }
 
+input FilmFilter {
+  languageId: ID @nodeId(typeName: "Language") @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+type Actor @table(name: "actor") {
+  firstName(pick: FilmFilter): String @field(name: "first_name")
+}
+
 input FilmInput {
   inCategory: ID @nodeId(typeName: "Category") @reference(path: [{key: "film_category_film_id_fkey"}])
 }
@@ -39,6 +49,8 @@ type Query {
     inCategory: ID @nodeId(typeName: "Category") @reference(path: [{key: "film_category_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}]),
     atEvent: ID @nodeId(typeName: "Event")
   ): [Film]
+  filmsFiltered(filter: FilmFilter): [Film]
+  actors: [Actor]
 }
 
 type Mutation {
@@ -52,6 +64,7 @@ extend schema @expectEquals(relation: "graphitron_occurrence_node_id", where: "c
   Query.films(castEntryId:),           public.film_actor, 1,        FilmActor,      film_id
   Query.films(inCategory:),            public.category,   0,        Category,       category_id
   Query.films(languageId:),            public.language,   0,        Language,       language_id
+  Query.filmsFiltered(filter.languageId:), public.language, 0,   Language,       language_id
   """)
 
 extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coordinate LIKE 'Query.%' OR coordinate LIKE 'Mutation.%'", rows: """
@@ -59,6 +72,7 @@ extend schema @expectEquals(relation: "graphitron_join_path_step", where: "coord
   Mutation.updateFilm(in.inCategory:), 0,        film,       film_category
   Query.films(castEntryId:),           0,        film,       film_actor
   Query.films(inCategory:),            0,        film,       film_category
+  Query.filmsFiltered(filter.languageId:), 0,     film,       language
   """)
 
 # Each reach resolving short is refused, and so is the node whose table two schemas hold.
@@ -68,4 +82,5 @@ extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: ""
   NODE_ID_LANDS_ON_TABLE,  FilmInput.inCategory
   NODE_ID_LANDS_ON_TABLE,  Query.films(languageId:)
   NO_ROUTE_FROM_DEPARTURE, Query.films(inCategory:)
+  NO_ROUTE_FROM_DEPARTURE, FilmFilter.languageId
   """)

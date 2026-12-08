@@ -1,8 +1,7 @@
 package no.sikt.graphitron.rewrite.derive;
 
-import no.sikt.graphitron.model.test.FactGraphs;
-import no.sikt.graphitron.model.test.CatalogInput;
-import no.sikt.graphitron.rewrite.TestSchemaHelper;
+import no.sikt.graphitron.rewrite.GraphitronSchema;
+import no.sikt.graphitron.rewrite.SakilaExampleSchema;
 import no.sikt.graphitron.rewrite.model.ConditionFilter;
 import no.sikt.graphitron.rewrite.model.FkTargetConditionFilter;
 import no.sikt.graphitron.rewrite.model.ParticipantFilterField;
@@ -13,17 +12,13 @@ import no.sikt.graphitron.rewrite.model.ParamSource;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-import static no.sikt.graphitron.common.configuration.TestConfiguration.testContext;
 import static no.sikt.graphitron.model.Tables.CODE_METHOD_PARAMETER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_ARGMAPPING_PAIR_SESSION_MEMBER;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_CALL_WRITTEN_PARAMETER;
@@ -48,8 +43,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @PipelineTier
 class CallParameterFillPinTest {
 
-    @RegisterExtension
-    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /**
      * Fields whose conditions the classifier and the store disagree on, each for a reason outside the
@@ -64,11 +57,8 @@ class CallParameterFillPinTest {
 
     @Test
     void theStoreFillsEachConditionAsTheClassifierBindsIt() throws Exception {
-        String sdl = Files.readString(Path.of("..", "graphitron-sakila-example", "src", "main",
-            "resources", "graphql", "schema.graphqls"));
-        var walkedConditions = walkedConditions(sdl);
-        var storedConditions = FACTS.readInline("call-parameter-fill-pin", sdl, CatalogInput.of(testContext()),
-            TestSchemaHelper.sakilaExampleClasspath(),
+        var walkedConditions = walkedConditions(SakilaExampleSchema.walked());
+        var storedConditions = SakilaExampleSchema.read(
             graph -> storedConditions(graph.handle().dsl(), graph.handle().graphName()));
         assertThat(walkedConditions).as("the classifier builds this many fields with a @condition, so the pin"
             + " is not vacuous").hasSizeGreaterThanOrEqualTo(20);
@@ -158,8 +148,7 @@ class CallParameterFillPinTest {
     }
 
     /** The classifier's conditions per field, each a method and its fills by position. */
-    private static Map<String, TreeSet<String>> walkedConditions(String sdl) {
-        var schema = TestSchemaHelper.buildSchema(sdl);
+    private static Map<String, TreeSet<String>> walkedConditions(GraphitronSchema schema) {
         var out = new TreeMap<String, TreeSet<String>>();
         for (var f : schema.fields().values()) {
             var filters = new ArrayList<WhereFilter>();

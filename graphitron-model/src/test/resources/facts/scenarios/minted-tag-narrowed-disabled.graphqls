@@ -1,0 +1,18 @@
+# minted-tag-narrowed with shared-type-tags-narrowed disabled, the rule an exclude-based subgraph
+# turns off: the store states the same narrowing, and the build reports none of it.
+extend schema @withConfiguration(
+  lintDisabledRules: ["shared-type-tags-narrowed"],
+  fileAnnotations: [
+    {file: "shapes/federated-film/node", tag: "stable"},
+    {file: "shapes/federated-film/stable-carrier", tag: "stable"},
+    {file: "shapes/federated-film/experimental-carrier", tag: "experimental"}])
+
+extend schema @withFacts(docs: [
+  {path: "shapes/federated-film/node"},
+  {path: "shapes/federated-film/stable-carrier"},
+  {path: "shapes/federated-film/experimental-carrier"}])
+
+# The narrowing is the store's all the same: the PageInfo both carriers mint keeps no tag.
+extend schema @assertEmpty(relation: "graphitron_inherited_directive", where: """
+  type_name = 'PageInfo' AND directive_name = 'tag'
+  """)

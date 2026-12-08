@@ -3,6 +3,9 @@
 # columns the two bind. The steps state how each joins, by a key, by a method alone, or by names
 # matched out of a routine's result; the verdicts are the advisory's own and its tests'. A root
 # field's @routine is its producer's call and no step, so its first step is the element after it.
+# What a fanning intermediate is worded as a finding for is a list field only: Film.creditOne reads
+# one row over the same steps as Film.credits, and Query.filmsInStore filters by a path through
+# inventory, which repeats a film per copy, as a semi-join that matches each film once.
 
 type Film @table(name: "film") {
   title: String
@@ -13,6 +16,12 @@ type Film @table(name: "film") {
   ])
   # film_actor_credit carries lang_code in its key, which neither step binds.
   credits: [Actor] @reference(path: [
+    {key: "film_actor_film_id_fkey"},
+    {key: "film_actor_credit_pair_fkey"},
+    {key: "film_actor_credit_actor_id_fkey"}
+  ])
+  # One value over the steps credits fans out through.
+  creditOne: Actor @reference(path: [
     {key: "film_actor_film_id_fkey"},
     {key: "film_actor_credit_pair_fkey"},
     {key: "film_actor_credit_actor_id_fkey"}
@@ -67,6 +76,8 @@ type Language @table(name: "language") {
 
 type Query {
   films: [Film]
+  filmsInStore(storeId: Int @field(name: "store_id") @reference(path: [
+    {key: "inventory_film_id_fkey"}, {key: "inventory_store_id_fkey"}])): [Film]
   casts: [Cast]
   stintPeople: [StintPerson]
   # A routine's result reaches film by matching the key's columns by name, a step no key states.
@@ -91,8 +102,13 @@ extend schema @expectEquals(relation: "graphitron_join_path_step", rows: """
   Film.credits,            Actor,       0,        film,              film_actor,        0
   Film.credits,            Actor,       1,        film_actor,        film_actor_credit, 1
   Film.credits,            Actor,       2,        film_actor_credit, actor,             2
+  Film.creditOne,          Actor,       0,        film,              film_actor,        0
+  Film.creditOne,          Actor,       1,        film_actor,        film_actor_credit, 1
+  Film.creditOne,          Actor,       2,        film_actor_credit, actor,             2
   Query.searchCasts,       Cast,        0,        films_for_actor,   film,              1
   Query.searchCasts,       Cast,        1,        film,              film_actor,        2
+  Query.filmsInStore(storeId:), Film, 0,        film,              inventory,         0
+  Query.filmsInStore(storeId:), Film, 1,        inventory,         store,             1
   Query.searchLanguages,   Language,    0,        films_for_actor,   film,              1
   Query.searchLanguages,   Language,    1,        film,              language,          2
   StintPerson.crews,       StintCrew,   0,        stint_person,      stint,             0

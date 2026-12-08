@@ -1,0 +1,22 @@
+# A schema the linters have something to say about on more than one type, for the configuration that
+# disables a rule or excludes a type to be stated beside it: snake_case fields on film, language and
+# actor trip field-names-camel-case, nothing carries a description, and @splitQuery on a discriminated
+# interface child is a classifier advisory at Film.splitContents.
+
+interface Content @table(name: "content") @discriminate(on: "CONTENT_TYPE") {
+  title: String @field(name: "TITLE")
+}
+type FilmContent implements Content @table(name: "content") @discriminator(value: "FILM") {
+  title: String @field(name: "TITLE")
+}
+type Film @table(name: "film") {
+  original_language_id: Int
+  splitContents: [Content!]! @splitQuery @reference(path: [{key: "content_film_id_fkey"}])
+}
+type Language @table(name: "language") {
+  last_update: String
+}
+type Actor @table(name: "actor") {
+  first_name: String
+}
+type Query { films: [Film!]! languages: [Language!]! actors: [Actor!]! }

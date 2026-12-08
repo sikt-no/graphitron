@@ -117,3 +117,20 @@ extend schema @expectEquals(relation: "intent_argmapping_projection_defect", row
   Film.rentals(byInventory:), condition,      0,       0,        p,            byInventory,                      BARE_NODE_ID,             ARGUMENT,    FilmActor,     ,               ID,              ,
   Query.films,                service,        0,       0,        javaParam,    input.inventoryId,                BARE_NODE_ID,             INPUT_FIELD, FilmActor,     ,               ID,              ,
   """)
+
+# Each verdict is refused at its field under a code of its own: a bare binding with nothing to infer
+# names no column, a named column the node's key does not hold is unresolved, and a key column the
+# parameter cannot take disagrees in type. A binding that resolves is refused for nothing but the
+# routine parameter the fixture leaves unfilled.
+extend schema @assertContains(relation: "graphitron_entry_defect_site", rows: """
+  coordinate,             code
+  Mutation.bare,          NODE_ID_COLUMN_UNNAMED
+  Mutation.bareArgument,  NODE_ID_COLUMN_UNNAMED
+  Mutation.unknownColumn, ARGMAPPING_KEY_COLUMN_UNRESOLVED
+  Mutation.mismatch,      NODE_ID_KEY_COLUMN_TYPE_DISAGREEMENT
+  """)
+
+extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "coordinate = 'Mutation.resolves'", rows: """
+  coordinate,         code
+  Mutation.resolves,  PARAMETER_UNFILLED
+  """)

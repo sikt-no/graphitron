@@ -4,6 +4,7 @@ import no.sikt.graphitron.plan.ConditionCommands;
 import no.sikt.graphitron.plan.LauncherCommands;
 import no.sikt.graphitron.rewrite.GraphitronSchemaValidator;
 import no.sikt.graphitron.model.diagnostics.RejectionKind;
+import no.sikt.graphitron.rewrite.GraphitronSchema;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
@@ -35,9 +36,11 @@ class LauncherMethodNameValidationTest {
         }
         """;
 
+    /** The fixture, walked once for the class. */
+    private static final GraphitronSchema schema = TestSchemaHelper.buildSchema(COLLIDING_SDL);
+
     @Test
     void theMirrorRejectsTheCollisionAsDeferred_namingTheMethodTheGeneratorWouldMint() {
-        var schema = TestSchemaHelper.buildSchema(COLLIDING_SDL);
 
         var collisions = new GraphitronSchemaValidator().validate(schema).stream()
             .filter(e -> e.message().contains("generated launcher method"))
@@ -58,7 +61,6 @@ class LauncherMethodNameValidationTest {
 
     @Test
     void theRelationConstructorIsTheBackstopBehindTheMirror() {
-        var schema = TestSchemaHelper.buildSchema(COLLIDING_SDL);
         var conditions = ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE);
 
         assertThatThrownBy(() -> LauncherCommands.produce(schema, conditions, DEFAULT_OUTPUT_PACKAGE, null))
