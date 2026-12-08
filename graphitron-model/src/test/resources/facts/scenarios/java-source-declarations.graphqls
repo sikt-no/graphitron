@@ -1,0 +1,76 @@
+# The Java a graph's code names, read from its sources beside the graph: the corpus's services and
+# the catalog's generated classes, each declared where its file declares it. An editor jumps from a
+# table, a key or a service method in the schema to these declarations, and hovers their javadoc.
+# Film is bound to film, whose generated class declares its columns, and reaches language by a key
+# the generated Keys class declares. The roots are read whole, so a service the corpus carries, such
+# as PriceService, is declared here whether or not the schema names it.
+#
+# The schema's own declarations reach the same sources, one per way a name can be backed: Actor is a
+# second table type, over a table the database declares no comment on, so its generated class's
+# javadoc is jOOQ's own. FilmCard and FilmBeanView are grounded by producers on a record and on a
+# bean, whose components and getters back their fields. Film.titleUppercase names a service method
+# and Film.titleUpper an @externalField method named unlike the field. Query.filmsForActor names a
+# routine, whose generated call is overloaded on Routines.
+
+extend schema @withConfiguration(sourceRoots: [
+  "graphitron-sakila-service/src/main/java",
+  "graphitron-sakila-db/target/generated-sources/jooq"
+])
+
+type Query {
+  films: [Film]
+  actors: [Actor!]!
+  card: FilmCard @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "titleRecord"})
+  bean: FilmBeanView @service(service: {className: "no.sikt.graphitron.rewrite.test.backing.FilmService", method: "titleBean"})
+  filmsForActor(actorId: Int!, minLength: Int!): [ActorFilm!]!
+    @routine(name: "films_for_actor", argMapping: "pActorId: actorId, pMinLength: minLength")
+}
+
+type Film @table(name: "film") {
+  title: String
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  titleUppercase: String @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmService", method: "titleUppercase"})
+  titleUpper: String
+    @externalField(reference: {className: "no.sikt.graphitron.rewrite.test.extensions.FilmFields", method: "title"})
+}
+
+type Language @table(name: "language") { name: String }
+
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+
+type ActorFilm @table(name: "film") { title: String }
+
+type FilmCard { filmId: Int, title: String }
+
+type FilmBeanView { filmId: Int, title: String }
+
+# The generated table classes and the service, each a declaration of its file.
+extend schema @assertContains(relation: "java_class_declaration",
+    where: "class_name IN ('no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film', 'no.sikt.graphitron.rewrite.test.jooq.public_.Keys', 'no.sikt.graphitron.rewrite.test.services.PriceService')",
+    rows: """
+  class_name
+  no.sikt.graphitron.rewrite.test.jooq.public_.Keys
+  no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film
+  no.sikt.graphitron.rewrite.test.services.PriceService
+  """)
+
+# A record's components are field declarations of the record, which is what a field read off one
+# jumps to; a bean's members are its getters, method declarations like any other.
+extend schema @assertContains(relation: "java_field_declaration",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.backing.TitleRecord'", rows: """
+  field_name
+  filmId
+  title
+  """)
+
+# The routine's generated call is declared three times under one name: with a Configuration before
+# the routine's two parameters, then at those two by value and by field. The routine's own parameter
+# count picks the first of the two-parameter pair.
+extend schema @assertContains(relation: "java_method_declaration",
+    where: "class_name = 'no.sikt.graphitron.rewrite.test.jooq.public_.Routines' AND method_name = 'filmsForActor'",
+    rows: """
+  method_name,   ordinal, parameter_count
+  filmsForActor, 0,       3
+  filmsForActor, 1,       2
+  filmsForActor, 2,       2
+  """)

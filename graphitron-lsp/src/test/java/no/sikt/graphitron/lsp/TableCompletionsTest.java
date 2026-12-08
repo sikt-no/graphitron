@@ -26,8 +26,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and nothing a sibling module wrote.
  *
  * <p>The census is captured from the fixture module's real generated jOOQ model, which is what makes
- * the class FQN the description arm joins on a real one. The cases that parse a generated class into
- * the {@code java_} family hold a store of their own, that family not being partitioned by graph.
+ * the class FQN the description arm joins on a real one. The description reads
+ * {@code scenarios/java-source-declarations}, whose graph names the generated catalog's source root,
+ * so a candidate's Javadoc is the generated class's own. The table grain's precedence holds a store
+ * of its own, for the reason its case gives.
  */
 class TableCompletionsTest {
 
@@ -36,8 +38,12 @@ class TableCompletionsTest {
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    /** The schema the two cases parsing sources into a store of their own capture. */
-    private static final String SDL = "type Query { placeholder: Int }\n";
+    /** A graph naming the generated catalog's source root. */
+    private static final String PARSED = "scenarios/java-source-declarations";
+
+    /** The generated actor table's source. */
+    private static final JavaSource ACTOR =
+        JavaSource.of(JavaSource.CATALOG, "no.sikt.graphitron.rewrite.test.jooq.public_.tables.Actor");
 
     @Test
     void tableNameCompletionReturnsTheCatalogsTables() {
@@ -97,29 +103,20 @@ class TableCompletionsTest {
      * untestable through it. The precedence itself is the case below.
      */
     @Test
-    void theGeneratedClassJavadocDocumentsTheCandidate(@TempDir Path tmp) {
+    void theGeneratedClassJavadocDocumentsTheCandidate() {
         String source = """
-            type Foo @table(name: "") {
-                bar: Int
+            type Film @table(name: "") {
+                title: String
             }
             """;
         Point cursor = new Point(0, source.indexOf('"') + 1);
 
-        try (var fixture = StoreFixture.held().ofCatalog(tmp, SDL)) {
-            var items = items(fixture.handle(), source, cursor);
-            assertThat(documentationOf(items, "actor"))
-                .as("no source has been parsed yet, and the database declares no comment on actor")
-                .isEmpty();
+        assertThat(documentationOf(items(StoreFixture.CENSUS, source, cursor), "actor"))
+            .as("no source is parsed beside this graph, and the database declares no comment on actor")
+            .isEmpty();
 
-            fixture.withJavaSource(tmp.resolve("generated"), fixture.tableClassFqn("actor"), """
-                /** People who appear in films. */
-                public class Actor {
-                }
-                """);
-
-            assertThat(documentationOf(items(fixture.handle(), source, cursor), "actor"))
-                .isEqualTo("People who appear in films.");
-        }
+        assertThat(documentationOf(items(PARSED, source, cursor), "actor"))
+            .isEqualTo(ACTOR.doc("class Actor "));
     }
 
     /**
@@ -128,6 +125,11 @@ class TableCompletionsTest {
      * the table back at the reader, while the comment is what somebody wrote on purpose, so a
      * commented table documents itself with the comment even once its class has been parsed. The
      * column grain inverts this, for the reason {@code FieldCompletions} states.
+     *
+     * <p>Its own store, with a stand-in for the generated class: jOOQ writes a commented table's
+     * comment as its class's Javadoc, so no real generated file disagrees with its table and the
+     * precedence is observable only on a class out of step with its database, a stand-in here, and
+     * the parse writes {@code java_} rows, which no graph keys.
      */
     @Test
     void theDatabaseCommentWinsOverTheGeneratedClassJavadoc(@TempDir Path tmp) {
@@ -138,7 +140,7 @@ class TableCompletionsTest {
             """;
         Point cursor = new Point(0, source.indexOf('"') + 1);
 
-        try (var fixture = StoreFixture.held().ofCatalog(tmp, SDL)) {
+        try (var fixture = StoreFixture.held().ofCatalog(tmp, "type Query { placeholder: Int }\n")) {
             assertThat(documentationOf(items(fixture.handle(), source, cursor), "film"))
                 .as("the comment answers before anything has parsed the generated class")
                 .isEqualTo("One film in the rental catalogue.");
@@ -179,6 +181,11 @@ class TableCompletionsTest {
             .orElseThrow(() -> new AssertionError("no candidate labelled " + label));
         var documentation = item.getDocumentation();
         return documentation == null ? "" : documentation.getRight().getValue();
+    }
+
+    /** The candidates offered over {@code path}'s graph. */
+    private static List<CompletionItem> items(String path, String source, Point cursor) {
+        return FACTS.read(path, graph -> items(graph.handle(), source, cursor));
     }
 
     /** The labels offered over the census document's graph. */

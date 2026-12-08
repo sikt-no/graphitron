@@ -4,14 +4,12 @@ import io.github.treesitter.jtreesitter.Point;
 import no.sikt.graphitron.lsp.definition.DeclarationDefinitions;
 import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
-import no.sikt.graphitron.model.read.StoreHandle;
-import no.sikt.graphitron.model.test.ClasspathCorpus;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
+import no.sikt.graphitron.model.test.FactGraphs;
+import org.eclipse.lsp4j.Location;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Path;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,75 +31,22 @@ import static org.assertj.core.api.Assertions.assertThat;
  * workspace that has captured its schema and never run a build navigates on the store alone, and it is
  * the gate this number replaced.
  *
- * <p>The store is this class's own: a jump needs a positioned declaration, which only a parse written
- * into the {@code java_} family supplies, and that family is scoped to no graph.
+ * <p>Every jump reads {@code scenarios/java-source-declarations}, whose graph names the corpus's and
+ * the generated catalog's source roots: a jump needs a positioned declaration, which only a parse of
+ * the sources supplies, and that document's graph holds one for every coordinate below. It has one
+ * coordinate per shape the count must hold for: a type bound to a table ({@code Film}), a column on it
+ * ({@code Film.title}), a type a producer's return backs ({@code FilmCard}), a member on that type
+ * ({@code FilmCard.title}), a field whose own {@code @service} names a method the census holds
+ * ({@code Film.titleUppercase}), and one whose {@code @routine} names a generated call the catalog
+ * census holds ({@code Query.filmsForActor}).
  */
 class DeclarationDefinitionStatementCountTest {
 
-    private static final String BACKING_SERVICE = "no.sikt.graphitron.rewrite.test.backing.FilmService";
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    /**
-     * One coordinate per shape the count must hold for: a type bound to a table, a column on it, a type
-     * a producer's return backs, a member on that type, a field whose own {@code @service} names a
-     * method the census holds, and one whose {@code @routine} names a generated call the catalog
-     * census holds.
-     */
-    private static final String SDL = """
-        type Query {
-            films: [Film]
-            card: FilmCard @service(service: {className: "%1$s", method: "titleRecord"})
-            called: [Film] @routine(name: "films_for_actor")
-        }
-
-        type Film @table(name: "film") {
-            title: String
-            rating: String @service(service: {className: "%1$s", method: "titleRecord"})
-        }
-
-        type FilmCard {
-            title: String
-        }
-        """.formatted(BACKING_SERVICE);
-
-    @TempDir
-    static Path tmp;
-
-    private static StoreFixture store;
-
-    private static final String BACKING_RECORD = "no.sikt.graphitron.rewrite.test.backing.TitleRecord";
-    private static final String ROUTINES_FQN = "no.sikt.graphitron.rewrite.test.jooq.public_.Routines";
-
-    @BeforeAll
-    static void capture() {
-        store = StoreFixture.held().ofCatalog(tmp, SDL, ClasspathCorpus.entries());
-        // A jump needs a positioned declaration, so every target below has a source on disk. Their
-        // contents are beside the point here: what is counted is how many statements it takes to get
-        // from a coordinate to one of them.
-        store.withJavaSource(tmp, store.tableClassFqn("film"), """
-            public class Film {
-                public final Object TITLE = null;
-            }
-            """);
-        store.withJavaSource(tmp, BACKING_RECORD, """
-            public record TitleRecord(Integer filmId, String title) {
-            }
-            """);
-        store.withJavaSource(tmp, BACKING_SERVICE, """
-            public final class FilmService {
-                public static TitleRecord titleRecord() { return null; }
-            }
-            """);
-        store.withJavaSource(tmp, ROUTINES_FQN, """
-            public class Routines {
-                public static Object filmsForActor(Object a, Object b) { return null; }
-            }
-            """);
-    }
-
-    @AfterAll
-    static void closeStore() {
-        store.close();
-    }
+    /** A document whose graph reads the corpus's and the catalog's sources. */
+    private static final String PARSED = "scenarios/java-source-declarations";
 
     @Test
     void aTableBoundTypeNameCostsOneStatement() {
@@ -141,10 +86,10 @@ class DeclarationDefinitionStatementCountTest {
     void aProducerBackedFieldCostsOneStatement() {
         var file = file("""
             type Film @table(name: "film") {
-                rating: String
+                titleUppercase: String
             }
             """);
-        assertThat(statementsForJumpAt(file, 1, "    ratin".length())).isEqualTo(1);
+        assertThat(statementsForJumpAt(file, 1, "    titleUpper".length())).isEqualTo(1);
     }
 
     /**
@@ -156,10 +101,10 @@ class DeclarationDefinitionStatementCountTest {
     void aRoutineBackedFieldCostsOneStatement() {
         var file = file("""
             type Query {
-                called: [Film]
+                filmsForActor: [ActorFilm!]!
             }
             """);
-        assertThat(statementsForJumpAt(file, 1, "    calle".length())).isEqualTo(1);
+        assertThat(statementsForJumpAt(file, 1, "    filmsFor".length())).isEqualTo(1);
     }
 
     @Test
@@ -172,7 +117,8 @@ class DeclarationDefinitionStatementCountTest {
             }
             """);
         var counted = new AtomicInteger();
-        assertThat(jump(counting(counted), file, 1, "    myster".length())).isEmpty();
+        Optional<Location> location = jump(counted, file, 1, "    myster".length());
+        assertThat(location).isEmpty();
         assertThat(counted.get()).isEqualTo(1);
     }
 
@@ -184,19 +130,15 @@ class DeclarationDefinitionStatementCountTest {
      */
     private static int statementsForJumpAt(FileSnapshot file, int line, int column) {
         var counted = new AtomicInteger();
-        assertThat(jump(counting(counted), file, line, column)).isPresent();
+        Optional<Location> location = jump(counted, file, line, column);
+        assertThat(location).isPresent();
         return counted.get();
     }
 
-    /** The fixture's own store, seen through a handle that counts the statements it executes. */
-    private static StoreHandle counting(AtomicInteger counted) {
-        return StoreFixture.counting(store.handle(), counted);
-    }
-
-    private static java.util.Optional<org.eclipse.lsp4j.Location> jump(
-        StoreHandle handle, FileSnapshot file, int line, int column
-    ) {
-        return DeclarationDefinitions.compute(file, handle, new Point(line, column));
+    /** The jump over the document's graph, seen through a handle that counts its statements. */
+    private static Optional<Location> jump(AtomicInteger counted, FileSnapshot file, int line, int column) {
+        return FACTS.read(PARSED, graph -> DeclarationDefinitions.compute(file,
+            StoreFixture.counting(graph.handle(), counted), new Point(line, column)));
     }
 
     private static FileSnapshot file(String source) {

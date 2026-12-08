@@ -168,7 +168,17 @@ public final class FactGraphs implements AutoCloseable {
     private final Path stores;
     private final Map<ShardKey, Shard> shards = new ConcurrentHashMap<>();
 
-    private record ShardKey(Optional<String> catalog, Optional<String> classpath, int index) {}
+    /**
+     * One store's key: its catalog, its classpath, the Java source roots it read at boot, and its
+     * index among the stores of those three.
+     */
+    private record ShardKey(Optional<String> catalog, Optional<String> classpath, List<String> sources,
+                            int index) {
+
+        private ShardKey(Optional<String> catalog, Optional<String> classpath, int index) {
+            this(catalog, classpath, List.of(), index);
+        }
+    }
 
 
     private FactGraphs() {
@@ -323,7 +333,8 @@ public final class FactGraphs implements AutoCloseable {
     /** The store {@code path}'s graph is captured into: its catalog's and classpath's, then its name's. */
     private static ShardKey keyOf(String path, CorpusDocuments.Document document, CatalogInput fixture) {
         return new ShardKey(FactDocuments.catalogPackage(document, fixture),
-            FactDocuments.classpathFixture(document), Math.floorMod(path.hashCode(), SHARDS_PER_CATALOG));
+            FactDocuments.classpathFixture(document), FactDocuments.sourceRoots(document),
+            Math.floorMod(path.hashCode(), SHARDS_PER_CATALOG));
     }
 
     /**
@@ -786,6 +797,12 @@ public final class FactGraphs implements AutoCloseable {
             }
             home = storeHome();
             store = FactStores.fileBacked(home, StoreUse.POPULATION);
+            if (!key.sources().isEmpty()) {
+                // The roots a classpath's documents read beside it, read once for the store as its
+                // classpath is: java_ rows are keyed by file, and every graph here names these roots.
+                FactWriters.refreshJavaSources(store.dsl(),
+                    key.sources().stream().map(FactDocuments::sourceRoot).toList());
+            }
             BOOTS.incrementAndGet();
             bootsByKey.computeIfAbsent(key, ignored -> new AtomicLong()).incrementAndGet();
         }

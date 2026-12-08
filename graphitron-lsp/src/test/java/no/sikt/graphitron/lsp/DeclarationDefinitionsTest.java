@@ -9,6 +9,7 @@ import no.sikt.graphitron.lsp.state.FileSnapshot;
 import no.sikt.graphitron.lsp.state.WorkspaceFileTestSupport;
 import no.sikt.graphitron.lsp.parsing.DeclTarget;
 import no.sikt.graphitron.model.test.FactGraphs;
+import org.assertj.core.groups.Tuple;
 import org.eclipse.lsp4j.Location;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -17,10 +18,10 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * Goto-definition from an SDL declaration name (a type name or a field / input-value name, not a
@@ -29,193 +30,160 @@ import static org.assertj.core.api.Assertions.assertThat;
  * java-source family, joined by the census's structural keys, exactly like {@code Definitions} does
  * for the directive-argument half. Covers one case per scope per axis.
  *
- * <p>Every position asserted here came from parsing a real {@code .java} file written to disk: the
- * sources below are the fixture, and their line numbers are the expectations. That matters for a
- * provider whose whole job is a position, since a hand-built substrate can assert a declaration the
- * parse would not produce, which is how a record component's doc comment went unnoticed for a while.
- * The census is captured for the same reason, the fixture module's real generated catalog for the
- * table arms and a real class list for the rest: it says which names are references, and the parse
- * says where they are declared, and the join between the two is only ever a name.
- *
- * <p>The store holding the parsed sources is this class's own, since it writes the {@code java_}
- * family, which no graph scopes. The source-absent arms read {@code scenarios/field-key-row}, whose
- * store holds no parse: its {@code FilmKeySummary} is grounded on a class and its
+ * <p>The jumps read {@code scenarios/java-source-declarations}, whose graph names the corpus's and the
+ * generated catalog's source roots: every position asserted here is a parse of a real file, and every
+ * expected line is found in that file. That matters for a provider whose whole job is a position,
+ * since a hand-built substrate can assert a declaration the parse would not produce, which is how a
+ * record component's doc comment went unnoticed for a while. The census is the document's too: it
+ * says which names are references, the parse says where they are declared, and the join between the
+ * two is only ever a name. The source-absent arms read {@code scenarios/field-key-row}, whose graph
+ * names no source root: its {@code FilmKeySummary} is grounded on a class and its
  * {@code Film.titleUppercase} names a {@code @service} method.
+ *
+ * <p>One store is this class's own, for the shapes no real file and no scenario states: a class a
+ * type is grounded on whose members no census entry holds, a method a source declares and the census
+ * lacks, and a coordinate two producer directives contest, which the generator refuses. Each needs a
+ * source that disagrees with the classpath, or a refused coordinate, and the sources it parses write
+ * {@code java_} rows, which no graph keys.
  */
 class DeclarationDefinitionsTest {
-
-    /** The sources' root. */
-    @TempDir
-    static Path sourceRoot;
-
-    private static StoreFixture store;
 
     @RegisterExtension
     static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
-    private static final String RECORD_FQN = "no.sikt.graphitron.rewrite.test.services.NamedRecord";
-    private static final String POJO_FQN = "no.sikt.graphitron.rewrite.test.services.NamedBean";
+    /** A document whose graph reads the corpus's and the catalog's sources. */
+    private static final String PARSED = "scenarios/java-source-declarations";
+
+    private static final String ROUTINES_FQN = "no.sikt.graphitron.rewrite.test.jooq.public_.Routines";
+
+    private static final JavaSource FILM =
+        JavaSource.of(JavaSource.CATALOG, "no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film");
+    private static final JavaSource ACTOR =
+        JavaSource.of(JavaSource.CATALOG, "no.sikt.graphitron.rewrite.test.jooq.public_.tables.Actor");
+    private static final JavaSource ROUTINES = JavaSource.of(JavaSource.CATALOG, ROUTINES_FQN);
+    /** What backs FilmCard, a record. */
+    private static final JavaSource TITLE_RECORD =
+        JavaSource.of(JavaSource.SERVICES, "no.sikt.graphitron.rewrite.test.backing.TitleRecord");
+    /** What backs FilmBeanView, a bean. */
+    private static final JavaSource TITLE_BEAN =
+        JavaSource.of(JavaSource.SERVICES, "no.sikt.graphitron.rewrite.test.backing.TitleBean");
+    /** The producers of FilmCard and FilmBeanView. */
+    private static final JavaSource BACKING_SERVICE =
+        JavaSource.of(JavaSource.SERVICES, "no.sikt.graphitron.rewrite.test.backing.FilmService");
+    /** Film.titleUppercase's service. */
+    private static final JavaSource FILM_SERVICE =
+        JavaSource.of(JavaSource.SERVICES, "no.sikt.graphitron.rewrite.test.services.FilmService");
+    /** Film.titleUpper's {@code @externalField} class. */
+    private static final JavaSource FILM_FIELDS =
+        JavaSource.of(JavaSource.SERVICES, "no.sikt.graphitron.rewrite.test.extensions.FilmFields");
+
+    /** The generated call's declarations, in the order Routines declares them. */
+    private static final String CALL_WITH_CONFIGURATION = "Result<FilmsForActorRecord> filmsForActor(";
+    private static final String CALL_BY_VALUE = "public static FilmsForActor filmsForActor(";
+
+    /** The store of the shapes the class comment names; its sources are stand-ins. */
+    @TempDir
+    static Path tmp;
+
+    private static StoreFixture standIns;
+
+    private static final String SVC_FQN = "no.sikt.graphitron.rewrite.test.services.NamedMemberService";
     /**
      * A class a type is grounded on that no entry the graph reads declares, so the reading holds
      * none of its members: the type name still names the class, and a member name inside it names
      * nothing.
      */
     private static final String STD_FQN = "java.time.LocalDate";
-    private static final String SVC_FQN = "no.sikt.graphitron.rewrite.test.services.NamedMemberService";
-    /** The generated convenience class a {@code @routine} field's call surface lives on. */
-    private static final String ROUTINES_FQN = "no.sikt.graphitron.rewrite.test.jooq.public_.Routines";
 
     /**
-     * The captured graph, which is what says what each buffer's type resolves against: one
-     * {@code @table} binding, and three types a producer of the census's own grounds on a class. The
-     * subject of every case is still the {@code .java} files, but the scope a coordinate resolves in is
-     * the store's answer now, so a schema saying so has to exist.
-     *
-     * <p>Every method-backed coordinate is captured here, which is what the resolution reads for them:
-     * {@code price} and {@code discount} name their method through {@code @service}, {@code computed}
-     * through {@code @externalField} with a method name that deliberately differs from the field's, so
-     * a case answering it cannot be an echo of the coordinate, and {@code viaRoutine} through
-     * {@code @routine}, whose call surface the catalog census resolves out of the fixture module's own
-     * generated model.
+     * {@code greeted} names {@code greet}, which the stand-in source declares and the census lacks;
+     * {@code contested} names two methods through two producer directives, a refused coordinate.
      */
-    private static final String CAPTURED_SDL = """
+    private static final String STAND_IN_SDL = """
         type Query {
-            table: FilmTable
-            dto: FilmRecord @service(service: {className: "%1$s", method: "makeRecord"})
-            pojo: FilmPojo @service(service: {className: "%1$s", method: "makeBean"})
             std: FilmStd @service(service: {className: "%1$s", method: "makeUnread"})
-            price: Int @service(service: {className: "%1$s", method: "price"})
             greeted: Int @service(service: {className: "%1$s", method: "greet"})
-            twinned: Int @service(service: {className: "%1$s", method: "twin"})
-            viaRoutine: FilmTable @routine(name: "films_for_actor")
         }
         type FilmTable @table(name: "film") {
             title: String
-            discount: Int @service(service: {className: "%1$s", method: "discount"})
-            computed: Int @externalField(reference: {className: "%1$s", method: "computeCol"})
             contested: Int @service(service: {className: "%1$s", method: "price"})
                            @externalField(reference: {className: "%1$s", method: "discount"})
         }
-        type FilmRecord { firstName: String }
-        type FilmPojo { firstName: String }
         type FilmStd { value: String }
         """.formatted(SVC_FQN);
 
-    // 0-based lines, as LSP counts them, in the sources written below; line 0 is the package
-    // declaration every one of them opens with.
-    private static final int TABLE_CLASS_LINE = 1;
-    private static final int COLUMN_LINE = 2;
-    private static final int COMPONENT_LINE = 2;
-    private static final int ACCESSOR_LINE = 2;
-    private static final int PRICE_LINE = 2;
-    private static final int DISCOUNT_LINE = 3;
-    private static final int COMPUTED_LINE = 4;
-    private static final int GREET0_LINE = 5;
-    private static final int GREET2_LINE = 6;
-    private static final int TWIN_FIRST_LINE = 7;
-    private static final int ROUTINE_CALL_LINE = 3;
-
-    /** The generated table class the census recorded, read back rather than spelled out. */
-    private static String filmFqn;
+    // 0-based line, as LSP counts it, in the stand-in service below; line 0 is its package.
+    private static final int GREET_LINE = 4;
 
     @BeforeAll
-    static void parseSources() {
-        store = StoreFixture.held().ofCatalog(sourceRoot, CAPTURED_SDL, ClasspathCorpus.entries());
-        filmFqn = store.tableClassFqn("film");
-        // The column constant is the census's own spelling of it, which is what the class declares
-        // and what the resolution keys the position lookup by.
-        // The class's doc comment shares its declaration's line, so the line asserted is the class's.
-        store.withJavaSource(sourceRoot, filmFqn, """
-            /** The film table. */ public class Film {
-                public final Object TITLE = null;
-            }
-            """);
-        store.withJavaSource(sourceRoot, RECORD_FQN, """
-            public record NamedRecord(
-                String firstName
-            ) {
-            }
-            """);
-        store.withJavaSource(sourceRoot, POJO_FQN, """
-            public class NamedBean {
-                public String getFirstName() { return null; }
-            }
-            """);
-        store.withJavaSource(sourceRoot, STD_FQN, """
+    static void parseStandIns() {
+        standIns = StoreFixture.held().ofCatalog(tmp, STAND_IN_SDL, ClasspathCorpus.entries());
+        Path sourceRoot = tmp.resolve("src");
+        standIns.withJavaSource(sourceRoot, STD_FQN, """
             public class LocalDate {
             }
             """);
-        // The service's methods are laid out one per line so each line number below names one
-        // declaration; greet is arity-overloaded and twin is a same-arity pair.
-        store.withJavaSource(sourceRoot, SVC_FQN, """
+        standIns.withJavaSource(sourceRoot, SVC_FQN, """
             public class NamedMemberService {
                 public Object price(Object ctx) { return null; }
                 public Object discount(Object ctx) { return null; }
-                public Object computeCol(Object ctx) { return null; }
                 public Object greet() { return null; }
-                public Object greet(Object a, Object b) { return null; }
-                public Object twin(Object a) { return null; }
-                public Object twin(String b) { return null; }
-            }
-            """);
-        // jOOQ generates several overloads per routine and the census names one of them by its
-        // arity, so the two are laid out here for the resolution to choose between.
-        store.withJavaSource(sourceRoot, ROUTINES_FQN, """
-            public class Routines {
-                public static Object filmsForActor(Object a) { return null; }
-                public static Object filmsForActor(Object a, Object b) { return null; }
             }
             """);
     }
 
     @AfterAll
     static void closeStores() {
-        store.close();
+        standIns.close();
     }
 
     // ---- Type name -> backing class ----
 
     @Test
     void typeNameOnTableJumpsToTableClass() {
-        var file = file("type FilmTable @table(name: \"film\") { title: String }");
-        var loc = compute(file, pointAt(file, 0, "FilmTable")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("Film.java");
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(TABLE_CLASS_LINE);
+        var file = file("type Film @table(name: \"film\") { title: String }");
+        var loc = compute(file, pointAt(file, 0, "Film")).orElseThrow();
+        assertThat(loc.getUri()).endsWith(FILM.relative());
+        assertThat(startOf(loc)).isEqualTo(FILM.at("class Film "));
     }
 
     /**
      * The same declaration name, hovered: the hover states what the store holds about the type, which
-     * a parsed doc comment is no part of, a class's doc comment being no key lookup.
+     * a parsed doc comment is no part of, a class's doc comment being no key lookup. Asserted on
+     * {@code actor}, which the database declares no comment on, so the generated class's doc comment
+     * is text the store could only have read from the parse.
      */
     @Test
     void typeNameHoverStatesTheStoreAndNotTheClassDocComment() {
-        var file = file("type FilmTable @table(name: \"film\") { title: String }");
-        var hover = Hovers.compute(BundledVocabulary.get(), file, Optional.of(store.handle()),
-                pointAt(file, 0, "FilmTable"), true)
-            .orElseThrow().getContents().getRight().getValue();
+        var file = file("type Actor @table(name: \"actor\") { firstName: String }");
+        String hover = FACTS.read(PARSED, graph -> Hovers.compute(BundledVocabulary.get(), file,
+                Optional.of(graph.handle()), pointAt(file, 0, "Actor"), true)
+            .orElseThrow().getContents().getRight().getValue());
         assertThat(hover)
-            .contains("**Is read from** a row of `public.film`")
-            .doesNotContain("The film table.");
+            .contains("**Is read from** a row of `public.actor`")
+            .doesNotContain(ACTOR.doc("class Actor "));
     }
 
     @Test
     void typeNameOnRecordJumpsToBackingClass() {
-        var file = file("type FilmRecord { firstName: String }");
-        var loc = compute(file, pointAt(file, 0, "FilmRecord")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("NamedRecord.java");
+        var file = file("type FilmCard { title: String }");
+        var loc = compute(file, pointAt(file, 0, "FilmCard")).orElseThrow();
+        assertThat(loc.getUri()).endsWith(TITLE_RECORD.relative());
+        assertThat(startOf(loc)).isEqualTo(TITLE_RECORD.at("record TitleRecord("));
     }
 
     @Test
     void typeNameOnPojoJumpsToBackingClass() {
-        var file = file("type FilmPojo { firstName: String }");
-        var loc = compute(file, pointAt(file, 0, "FilmPojo")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("NamedBean.java");
+        var file = file("type FilmBeanView { title: String }");
+        var loc = compute(file, pointAt(file, 0, "FilmBeanView")).orElseThrow();
+        assertThat(loc.getUri()).endsWith(TITLE_BEAN.relative());
+        assertThat(startOf(loc)).isEqualTo(TITLE_BEAN.at("class TitleBean "));
     }
 
     @Test
     void typeNameOnAClassWithNoMembersInTheCensusStillJumpsToIt() {
         var file = file("type FilmStd { value: String }");
-        var loc = compute(file, pointAt(file, 0, "FilmStd")).orElseThrow();
+        var loc = standIn(file, pointAt(file, 0, "FilmStd")).orElseThrow();
         assertThat(loc.getUri()).endsWith("LocalDate.java");
     }
 
@@ -233,37 +201,38 @@ class DeclarationDefinitionsTest {
 
     @Test
     void fieldNameOnTableColumnJumpsToColumn() {
-        var file = file("type FilmTable @table(name: \"film\") { title: String }");
+        var file = file("type Film @table(name: \"film\") { title: String }");
         var loc = compute(file, pointAt(file, 0, "title")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("Film.java");
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(COLUMN_LINE);
+        assertThat(loc.getUri()).endsWith(FILM.relative());
+        assertThat(startOf(loc)).isEqualTo(FILM.at("> TITLE ="));
     }
 
     @Test
     void fieldNameWithFieldDirectiveOverrideResolvesColumn() {
         // The bound column is named by @field(name:), not the SDL field name.
-        var file = file("type FilmTable @table(name: \"film\") { renamed: String @field(name: \"title\") }");
+        var file = file("type Film @table(name: \"film\") { renamed: String @field(name: \"title\") }");
         var loc = compute(file, pointAt(file, 0, "renamed")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("Film.java");
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(COLUMN_LINE);
+        assertThat(loc.getUri()).endsWith(FILM.relative());
+        assertThat(startOf(loc)).isEqualTo(FILM.at("> TITLE ="));
     }
 
     @Test
     void fieldNameOnPojoJumpsToAccessorMethod() {
-        var file = file("type FilmPojo { firstName: String }");
-        var loc = compute(file, pointAt(file, 0, "firstName")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("NamedBean.java");
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(ACCESSOR_LINE);
+        var file = file("type FilmBeanView { title: String }");
+        var loc = compute(file, pointAt(file, 0, "title")).orElseThrow();
+        assertThat(loc.getUri()).endsWith(TITLE_BEAN.relative());
+        assertThat(startOf(loc)).isEqualTo(TITLE_BEAN.at(" getTitle()"));
     }
 
     @Test
     void fieldNameOnRecordComponentJumpsToComponent() {
         // Member-precise: the parse reads a record component as a field declaration (the implicit
-        // accessor is synthesised later), so the component name is its own field row.
-        var file = file("type FilmRecord { firstName: String }");
-        var loc = compute(file, pointAt(file, 0, "firstName")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("NamedRecord.java");
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(COMPONENT_LINE);
+        // accessor is synthesised later), so the component name is its own field row. The record
+        // declares its components on its own line, so the column is what tells the two apart.
+        var file = file("type FilmCard { title: String }");
+        var loc = compute(file, pointAt(file, 0, "title")).orElseThrow();
+        assertThat(loc.getUri()).endsWith(TITLE_RECORD.relative());
+        assertThat(startOf(loc)).isEqualTo(TITLE_RECORD.token("String title"));
     }
 
     /**
@@ -275,12 +244,12 @@ class DeclarationDefinitionsTest {
     @Test
     void fieldNameOnAClassWithNoMembersInTheCensusJumpsNowhere() {
         var file = file("type FilmStd { value: String }");
-        assertThat(compute(file, pointAt(file, 0, "value"))).isEmpty();
+        assertThat(standIn(file, pointAt(file, 0, "value"))).isEmpty();
     }
 
     @Test
     void fieldNameUnknownMemberReturnsEmpty() {
-        var file = file("type FilmRecord { missing: String }");
+        var file = file("type FilmCard { missing: String }");
         assertThat(compute(file, pointAt(file, 0, "missing"))).isEmpty();
     }
 
@@ -288,41 +257,43 @@ class DeclarationDefinitionsTest {
 
     @Test
     void rootServiceFieldNameJumpsToServiceMethod() {
-        var file = file("type Query { price: Int }");
-        var loc = compute(file, pointAt(file, 0, "price")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("NamedMemberService.java");
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(PRICE_LINE);
+        var file = file("type Query { card: FilmCard }");
+        var loc = compute(file, pointAt(file, 0, "card")).orElseThrow();
+        assertThat(loc.getUri()).endsWith(BACKING_SERVICE.relative());
+        assertThat(startOf(loc)).isEqualTo(BACKING_SERVICE.at(" titleRecord()"));
     }
 
     @Test
     void fieldLevelServiceFieldNameJumpsToServiceMethod() {
         // The field is bound to its @service method, not to a column on the parent table: the
         // classification takes precedence over the TableBacking.
-        var file = file("type FilmTable @table(name: \"film\") { discount: Int }");
-        var loc = compute(file, pointAt(file, 0, "discount")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("NamedMemberService.java");
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(DISCOUNT_LINE);
+        var file = file("type Film @table(name: \"film\") { titleUppercase: String }");
+        var loc = compute(file, pointAt(file, 0, "titleUppercase")).orElseThrow();
+        assertThat(loc.getUri()).endsWith(FILM_SERVICE.relative());
+        assertThat(startOf(loc)).isEqualTo(FILM_SERVICE.at(" titleUppercase("));
     }
 
     @Test
     void externalFieldNameJumpsToComputedMethod() {
-        var file = file("type FilmTable @table(name: \"film\") { computed: Int }");
-        var loc = compute(file, pointAt(file, 0, "computed")).orElseThrow();
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(COMPUTED_LINE);
+        // The method is named unlike the field, so the jump cannot be an echo of the coordinate.
+        var file = file("type Film @table(name: \"film\") { titleUpper: String }");
+        var loc = compute(file, pointAt(file, 0, "titleUpper")).orElseThrow();
+        assertThat(loc.getUri()).endsWith(FILM_FIELDS.relative());
+        assertThat(startOf(loc)).isEqualTo(FILM_FIELDS.at(" title(Film film)"));
     }
 
     /**
      * A reference the classpath census never matched still names a declaration. {@code greet} is in
-     * the service's source and deliberately absent from the census, which is the ordinary shape of a
+     * the stand-in service's source and absent from the census, which is the ordinary shape of a
      * class the scan skipped rather than an exotic one, so the reference resolves at no arity and the
      * name-level fallback lands the jump. Resolving only what the census matched would decline here.
      */
     @Test
     void aProducerMethodTheCensusDoesNotHoldStillJumpsByName() {
         var file = file("type Query { greeted: Int }");
-        var loc = compute(file, pointAt(file, 0, "greeted")).orElseThrow();
+        var loc = standIn(file, pointAt(file, 0, "greeted")).orElseThrow();
         assertThat(loc.getUri()).endsWith("NamedMemberService.java");
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(GREET0_LINE);
+        assertThat(loc.getRange().getStart().getLine()).isEqualTo(GREET_LINE);
     }
 
     /**
@@ -334,48 +305,48 @@ class DeclarationDefinitionsTest {
     @Test
     void twoProducerDirectivesNamingDifferentMethodsJumpNowhere() {
         var file = file("type FilmTable @table(name: \"film\") { contested: Int }");
-        assertThat(compute(file, pointAt(file, 0, "contested"))).isEmpty();
+        assertThat(standIn(file, pointAt(file, 0, "contested"))).isEmpty();
     }
 
     /**
      * A {@code @routine} field jumps to the generated call its emitted FROM clause makes, and it
      * picks the overload by the arity the census holds for that routine. Two parameters here, which
-     * the routine's own parameter list says and no classpath entry does: the consumer's generated
-     * sources are not ordinarily scanned, so a count over the class census would answer 0 and land
-     * on the wrong overload.
+     * the routine's own parameter list says and no classpath entry does: a count over the class
+     * census would not say which of the generated overloads the FROM clause calls.
      */
     @Test
     void routineBackedFieldNameJumpsToTheGeneratedCall() {
-        var file = file("type Query { viaRoutine: FilmTable }");
-        var loc = compute(file, pointAt(file, 0, "viaRoutine")).orElseThrow();
-        assertThat(loc.getUri()).endsWith("Routines.java");
-        assertThat(loc.getRange().getStart().getLine()).isEqualTo(ROUTINE_CALL_LINE);
+        var file = file("type Query { filmsForActor: [ActorFilm!]! }");
+        var loc = compute(file, pointAt(file, 0, "filmsForActor")).orElseThrow();
+        assertThat(loc.getUri()).endsWith(ROUTINES.relative());
+        assertThat(startOf(loc)).isEqualTo(ROUTINES.at(CALL_BY_VALUE));
     }
 
     @Test
     void arityDistinguishableOverloadResolvesToCorrectOverload() {
         // The bound arity selects the right overload; the precision is not lost to the name-level
         // fallback, which would land on the first declaration for both.
-        assertThat(locate("greeted", new DeclTarget.SourceMethod(SVC_FQN, "greet", 0)).orElseThrow()
-            .getRange().getStart().getLine()).isEqualTo(GREET0_LINE);
-        assertThat(locate("greeted", new DeclTarget.SourceMethod(SVC_FQN, "greet", 2)).orElseThrow()
-            .getRange().getStart().getLine()).isEqualTo(GREET2_LINE);
+        assertThat(startOf(locate(new DeclTarget.SourceMethod(ROUTINES_FQN, "filmsForActor", 3))))
+            .isEqualTo(ROUTINES.at(CALL_WITH_CONFIGURATION));
+        assertThat(startOf(locate(new DeclTarget.SourceMethod(ROUTINES_FQN, "filmsForActor", 2))))
+            .isEqualTo(ROUTINES.at(CALL_BY_VALUE));
     }
 
     @Test
     void sameArityOverloadPairJumpsToTheFirstDeclaration() {
-        // Two declarations of one arity are two rows under their own ordinals, so the arity tier
-        // resolves rather than having to be abandoned; the first of them wins the slot.
-        assertThat(locate("twinned", new DeclTarget.SourceMethod(SVC_FQN, "twin", 1)).orElseThrow()
-            .getRange().getStart().getLine()).isEqualTo(TWIN_FIRST_LINE);
+        // Two declarations of one arity, by value and by field, are two rows under their own
+        // ordinals, so the arity tier resolves rather than having to be abandoned; the first of them
+        // wins the slot.
+        assertThat(startOf(locate(new DeclTarget.SourceMethod(ROUTINES_FQN, "filmsForActor", 2))))
+            .isEqualTo(ROUTINES.at(CALL_BY_VALUE));
     }
 
     @Test
     void anUndeclaredArityFallsBackToTheDeclarationOfTheName() {
         // The census can name an arity the source does not declare (an overload it saw in bytecode
         // this source has since dropped); jumping to the name is better than declining.
-        assertThat(locate("greeted", new DeclTarget.SourceMethod(SVC_FQN, "greet", 7)).orElseThrow()
-            .getRange().getStart().getLine()).isEqualTo(GREET0_LINE);
+        assertThat(startOf(locate(new DeclTarget.SourceMethod(ROUTINES_FQN, "filmsForActor", 7))))
+            .isEqualTo(ROUTINES.at(CALL_WITH_CONFIGURATION));
     }
 
     @Test
@@ -398,15 +369,15 @@ class DeclarationDefinitionsTest {
 
     @Test
     void noBackingFieldNameReturnsEmpty() {
-        var file = file("type Query { films: String }");
-        assertThat(compute(file, pointAt(file, 0, "films"))).isEmpty();
+        var file = file("type Query { unbound: String }");
+        assertThat(compute(file, pointAt(file, 0, "unbound"))).isEmpty();
     }
 
     @Test
     void cursorOnDirectiveArgumentIsNotADeclarationTrigger() {
         // "film" sits in @table(name:), not on a declaration name, so this provider declines (the
         // directive-arg half owns that coordinate).
-        var file = file("type FilmTable @table(name: \"film\") { title: String }");
+        var file = file("type Film @table(name: \"film\") { title: String }");
         assertThat(compute(file, pointAt(file, 0, "film"))).isEmpty();
     }
 
@@ -414,25 +385,37 @@ class DeclarationDefinitionsTest {
     void aSessionWithNoStoreAccessJumpsNowhere() {
         // The positions live in the store, so a language server nobody handed store access to has
         // nowhere to jump from, and says so once rather than per arm.
-        var file = file("type FilmRecord { firstName: String }");
+        var file = file("type FilmCard { title: String }");
         assertThat(DeclarationDefinitions.compute(
-            file, Optional.empty(), pointAt(file, 0, "FilmRecord")))
+            file, Optional.empty(), pointAt(file, 0, "FilmCard")))
             .isEmpty();
     }
 
+    /** The jump over the document whose graph reads the real sources. */
     private static Optional<Location> compute(FileSnapshot file, Point pos) {
-        return DeclarationDefinitions.compute(file, store.handle(), pos);
+        return FACTS.read(PARSED, graph -> DeclarationDefinitions.compute(file, graph.handle(), pos));
+    }
+
+    /** The jump over the stand-in store, for the shapes the class comment names. */
+    private static Optional<Location> standIn(FileSnapshot file, Point pos) {
+        return DeclarationDefinitions.compute(file, standIns.handle(), pos);
     }
 
     /**
-     * The jump for a hand-built target, over the rows the coordinate {@code fieldName} names brings
-     * back. A coordinate rather than a bare store because the family's declarations are admitted by
-     * what a coordinate could bind to, so a case about the arity rule has to say which coordinate is
-     * asking; each one below names its method through the {@code @service} the captured schema carries.
+     * The jump for a hand-built target, over the rows {@code Query.filmsForActor} brings back. A
+     * coordinate rather than a bare store because the family's declarations are admitted by what a
+     * coordinate could bind to, so a case about the arity rule has to say which coordinate is asking;
+     * this one names the generated call through the {@code @routine} the document carries.
      */
-    private static Optional<Location> locate(String fieldName, DeclTarget target) {
-        var coord = new DeclarationFacts.Coord.Member("Query", fieldName);
-        return DeclarationDefinitions.locate(target, DeclarationFacts.of(store.handle(), coord));
+    private static Location locate(DeclTarget target) {
+        var coord = new DeclarationFacts.Coord.Member("Query", "filmsForActor");
+        Optional<Location> location = FACTS.read(PARSED, graph ->
+            DeclarationDefinitions.locate(target, DeclarationFacts.of(graph.handle(), coord)));
+        return location.orElseThrow();
+    }
+
+    private static Tuple startOf(Location location) {
+        return tuple(location.getRange().getStart().getLine(), location.getRange().getStart().getCharacter());
     }
 
     private static Point pointAt(FileSnapshot file, int line, String token) {

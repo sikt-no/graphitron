@@ -274,6 +274,33 @@ public final class FactDocuments {
     }
 
     /**
+     * The Java source roots a document's graph is read beside: the ones its first configuration names
+     * with {@code sourceRoots:}, each a directory relative to the reactor root, or none. Graphs share a
+     * store only when they name the same roots, as they share a classpath, since the {@code java_}
+     * rows a store holds are keyed by file and by no graph. A root that is no directory is refused.
+     */
+    public static List<String> sourceRoots(CorpusDocuments.Document document) {
+        return StatedConfiguration.first(document.sdl())
+            .map(directive -> StatedConfiguration.sourceRoots(directive))
+            .orElse(List.of());
+    }
+
+    /** The directory the reactor-relative source root {@code name} is. */
+    public static Path sourceRoot(String name) {
+        return reactorRoot().resolve(name);
+    }
+
+    /** The reactor's root: the nearest directory up from the working directory holding graphitron-model. */
+    private static Path reactorRoot() {
+        for (var dir = Path.of("").toAbsolutePath(); dir != null; dir = dir.getParent()) {
+            if (Files.isDirectory(dir.resolve("graphitron-model")) && Files.isRegularFile(dir.resolve("pom.xml"))) {
+                return dir;
+            }
+        }
+        throw new IllegalStateException("no reactor root above " + Path.of("").toAbsolutePath());
+    }
+
+    /**
      * The classpath a reading of the scenario {@code path} runs over, under {@code configuration},
      * the {@code extend schema @withConfiguration(...)} text a {@link Scenario} hands its capture:
      * the entries of the fixture it names, or {@code fallback} where it names none. A scenario keeps
@@ -361,6 +388,21 @@ public final class FactDocuments {
                         + " classpath corpus");
                 }
             });
+            return named;
+        }
+
+        static final String SOURCE_ROOTS = "sourceRoots";
+
+        /** The source roots {@code directive} names, sorted, each refused unless it is a directory. */
+        static List<String> sourceRoots(Directive directive) {
+            var named = strings(directive, SOURCE_ROOTS).stream().sorted().distinct().toList();
+            for (var name : named) {
+                if (!Files.isDirectory(sourceRoot(name))) {
+                    throw new IllegalArgumentException("@" + DIRECTIVE + "(" + SOURCE_ROOTS + ":) names '"
+                        + name + "', which is no directory under the reactor root; a source root is"
+                        + " named as the reactor states it, as graphitron-sakila-service/src/main/java");
+                }
+            }
             return named;
         }
 

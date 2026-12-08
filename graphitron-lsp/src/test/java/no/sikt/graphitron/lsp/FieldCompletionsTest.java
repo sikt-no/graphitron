@@ -10,12 +10,10 @@ import no.sikt.graphitron.model.test.FactGraphs;
 import org.eclipse.lsp4j.CompletionItem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.junit.jupiter.api.io.TempDir;
 import io.github.treesitter.jtreesitter.Parser;
 import io.github.treesitter.jtreesitter.Point;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,6 +45,20 @@ class FieldCompletionsTest {
     private static final String SPELLING = "defects/entry-defect-table-spelling";
     /** Film's object fields with no written path, and a written path that arrives nowhere. */
     private static final String COLUMN_TABLE = "undecided/field-column-table";
+    /** Film bound to film, in a graph naming the generated catalog's source root. */
+    private static final String PARSED = "scenarios/java-source-declarations";
+
+    /** The generated film table's source, whose column constants carry the Javadoc. */
+    private static final JavaSource FILM =
+        JavaSource.of(JavaSource.CATALOG, "no.sikt.graphitron.rewrite.test.jooq.public_.tables.Film");
+
+    /** A buffer naming Film, with its cursor inside an empty {@code @field(name:)}. */
+    private static final String FILM_COLUMN = """
+        type Film @table(name: "film") {
+            title: String @field(name: "")
+        }
+        """;
+    private static final Point FILM_COLUMN_CURSOR = new Point(1, FILM_COLUMN.split("\n")[1].indexOf('"') + 1);
 
     @Test
     void columnNameCompletionReturnsTableColumns() {
@@ -399,44 +411,23 @@ class FieldCompletionsTest {
      * catalog walk captured. This is the arm the FQN capture exists for: the generated package is
      * outside the class census by design, so nothing else in the store reaches these declarations.
      *
-     * <p>Its own store, because it parses sources into the family the other cases leave empty.
-     *
      * <p>Both halves of the column grain's precedence land here, and it inverts the table grain's:
      * the database comment is the fallback and the generated field's Javadoc displaces it once
      * parsed. That ordering is deliberate, because a generated field's Javadoc carries the qualified
      * column name <em>and</em> the database comment where one exists, so it is the richer of the two;
-     * jOOQ writes {@code film_id}'s as "The column public.film.film_id. Surrogate key, stable across
-     * catalogue imports." The fixture's hand-written stand-in below carries only the first sentence,
-     * which is what makes the displacement observable at all.
+     * jOOQ opens {@code film_id}'s with "The column public.film.film_id.", which the comment does not
+     * say, and that is what makes the displacement observable. Before is a graph naming no source
+     * root, after one naming the generated catalog's.
      */
     @Test
-    void theGeneratedFieldJavadocDocumentsTheColumn(@TempDir Path tmp) {
-        String source = """
-            type Foo @table(name: "film") {
-                bar: Int @field(name: "")
-            }
-            """;
-        int line = 1;
-        Point cursor = new Point(line, source.split("\n")[line].indexOf('"') + 1);
+    void theGeneratedFieldJavadocDocumentsTheColumn() {
+        assertThat(documentationOf(read(BACKING, FILM_COLUMN, FILM_COLUMN_CURSOR), "FILM_ID"))
+            .as("nothing parsed, so the database comment is what documents the column")
+            .isEqualTo("Surrogate key, stable across catalogue imports.");
 
-        try (var fixture = StoreFixture.held().ofCatalog(tmp, source)) {
-            assertThat(documentationOf(
-                run(fixture.handle(), source, cursor), "FILM_ID"))
-                .as("nothing parsed yet, so the database comment is what documents the column")
-                .isEqualTo("Surrogate key, stable across catalogue imports.");
-
-            fixture.withJavaSource(tmp.resolve("generated"), fixture.tableClassFqn("film"), """
-                public class Film {
-                    /** The column <code>public.film.film_id</code>. */
-                    public final Object FILM_ID = null;
-                }
-                """);
-
-            assertThat(documentationOf(
-                run(fixture.handle(), source, cursor), "FILM_ID"))
-                .as("the generated field's Javadoc displaces the comment, inverting the table grain")
-                .isEqualTo("The column <code>public.film.film_id</code>.");
-        }
+        assertThat(documentationOf(read(PARSED, FILM_COLUMN, FILM_COLUMN_CURSOR), "FILM_ID"))
+            .as("the generated field's Javadoc displaces the comment, inverting the table grain")
+            .contains(FILM.doc(" FILM_ID ="));
     }
 
     /**
@@ -446,20 +437,12 @@ class FieldCompletionsTest {
      * being genuinely empty rather than a precedence quietly answering.
      */
     @Test
-    void aCommentlessColumnDocumentsNothingUntilItsFieldIsParsed(@TempDir Path tmp) {
-        String source = """
-            type Foo @table(name: "film") {
-                bar: Int @field(name: "")
-            }
-            """;
-        int line = 1;
-        Point cursor = new Point(line, source.split("\n")[line].indexOf('"') + 1);
+    void aCommentlessColumnDocumentsNothingUntilItsFieldIsParsed() {
+        assertThat(documentationOf(read(BACKING, FILM_COLUMN, FILM_COLUMN_CURSOR), "RELEASE_YEAR"))
+            .isEmpty();
 
-        try (var fixture = StoreFixture.held().ofCatalog(tmp, source)) {
-            assertThat(documentationOf(
-                run(fixture.handle(), source, cursor), "RELEASE_YEAR"))
-                .isEmpty();
-        }
+        assertThat(documentationOf(read(PARSED, FILM_COLUMN, FILM_COLUMN_CURSOR), "RELEASE_YEAR"))
+            .contains(FILM.doc(" RELEASE_YEAR ="));
     }
 
     private static String detailOf(List<CompletionItem> items, String label) {
