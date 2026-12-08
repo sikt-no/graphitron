@@ -95,6 +95,39 @@ is inside the run-to-run noise, and nothing was deleted or turned into claims. W
 point below on this branch, then replace this section with a new handover that answers each one by
 number.
 
+
+## 0. The goal, and how it is measured (read before every other point)
+
+The goal is fewer and cheaper tests with the same coverage. Not faster tests that keep every test.
+
+**Each module tests its own code.** docs/architecture/how-to/testing.adoc, "What each module tests":
+the model carries the heaviest testing, since most of the business logic is there; the generator
+tests the code it generates, not the model; the LSP tests its queries and its editor logic; the MCP
+its queries and its MCP logic. A test in graphitron, graphitron-lsp, graphitron-mcp or the plugin
+that asserts what the model states (store rows, defects, claims, classification) is testing another
+module's code: it is deleted, its behaviour pinned by a fact document in graphitron-model if it is
+not already. A test that pins a module's own behaviour stays and is made cheap.
+
+**Coverage is measured, not argued.** The repo has JaCoCo behind `-Pcoverage` (testing.adoc,
+"Coverage measurement"; it instruments `no.sikt.*` only, and per-tier runs need
+`-Dleaf-coverage.skip`).
+1. Baseline, per module you touch: line and branch coverage from `-Pcoverage`, the test count, and
+   the module's time in the reactor summary of a full `mvnd install -Plocal-db -T 1C`.
+2. Per test class: what it covers that no other test in its module covers (coverage with and without
+   the class). A class with no unique coverage is a deletion candidate. Coverage measures what runs,
+   not what is asserted: before deleting, check that no assertion in the class is the only one
+   pinning a behaviour; if one is, keep that assertion (move it next to the covering test) and delete
+   the rest.
+3. Delete or merge first. Make what remains cheap second.
+4. Acceptance, stated in the handover with the numbers: each module's line and branch coverage is not
+   lower than the baseline; the test count and the module's full-build time go down. Report all
+   three before and after, two full-build runs each.
+
+No new mechanism that makes an inline capture or a private store cheaper to keep using; inline reads
+are deprecated and move to fact documents.
+
+## The points from the review
+
 1. **The hands-off list is lifted.** The configuration-defects branch has landed on trunk
    (f918801f7a). Rebase, then take the plugin's largest suspects: DiagnosticsAggregateTest
    (8 builds of one schema to one per class), BuildBackedDiagnosticsTest (6 builds to about 3;
