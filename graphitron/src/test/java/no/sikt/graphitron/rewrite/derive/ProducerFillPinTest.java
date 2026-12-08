@@ -1,23 +1,18 @@
 package no.sikt.graphitron.rewrite.derive;
 
-import no.sikt.graphitron.model.test.CatalogInput;
-import no.sikt.graphitron.model.test.FactGraphs;
-import no.sikt.graphitron.rewrite.TestSchemaHelper;
+import no.sikt.graphitron.rewrite.GraphitronSchema;
+import no.sikt.graphitron.rewrite.SakilaExampleSchema;
 import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.GraphitronType;
 import no.sikt.graphitron.rewrite.model.KeyLift;
 import no.sikt.graphitron.rewrite.model.SourceShape;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import static no.sikt.graphitron.common.configuration.TestConfiguration.testContext;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_FIELD;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE;
 import static no.sikt.graphitron.model.Tables.GRAPHITRON_OCCURRENCE_PRODUCER;
@@ -46,16 +41,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @PipelineTier
 class ProducerFillPinTest {
 
-    @RegisterExtension
-    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     @Test
     void theStoreTakesKeysAsTheClassifierLiftsThem() throws Exception {
-        String sdl = Files.readString(Path.of("..", "graphitron-sakila-example", "src", "main",
-            "resources", "graphql", "schema.graphqls"));
-        var walked = walked(sdl);
-        var stored = FACTS.readInline("producer-fill-pin", sdl, CatalogInput.of(testContext()),
-                TestSchemaHelper.sakilaExampleClasspath(), graph -> {
+        var walked = walked(SakilaExampleSchema.walked());
+        var stored = SakilaExampleSchema.read(graph -> {
             var dsl = graph.handle().dsl();
             var k = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT;
             var a = GRAPHITRON_OCCURRENCE_PRODUCER_LIFT_ACCESSOR;
@@ -100,8 +90,7 @@ class ProducerFillPinTest {
     }
 
 
-    private static Map<String, String> walked(String sdl) {
-        var schema = TestSchemaHelper.buildSchema(sdl);
+    private static Map<String, String> walked(GraphitronSchema schema) {
         var out = new TreeMap<String, String>();
         for (var f : schema.fields().values()) {
             if (!(f instanceof ChildField cf)

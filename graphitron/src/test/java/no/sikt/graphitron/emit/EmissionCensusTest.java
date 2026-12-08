@@ -11,13 +11,11 @@ import javax.lang.model.element.Modifier;
 import java.util.ArrayList;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.CatalogInput;
+import no.sikt.graphitron.rewrite.SakilaExampleSchema;
 import no.sikt.graphitron.rewrite.TestSchemaHelper;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -43,8 +41,6 @@ class EmissionCensusTest {
         (member, coordinate) -> com.palantir.javapoet.CodeBlock.of("null"),
         new NodeIdDecodeEmitter.Runtime(ClassName.get("census.util", NodeIdEncoderClassGenerator.CLASS_NAME), "census"));
 
-    @RegisterExtension
-    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     /** What each census reads of the sakila example's schema, captured once for all of them. */
     private static ConnectionsQuery.Shapes connections;
@@ -64,10 +60,7 @@ class EmissionCensusTest {
 
     @BeforeAll
     static void capture() throws Exception {
-        String sdl = Files.readString(Path.of("..", "graphitron-sakila-example", "src", "main",
-            "resources", "graphql", "schema.graphqls"));
-        FACTS.readInline("sakila-example", sdl, CatalogInput.of(testContext()),
-            TestSchemaHelper.sakilaExampleClasspath(), graph -> {
+        SakilaExampleSchema.read(graph -> {
                 var handle = graph.handle();
                 connections = ConnectionsQuery.read(handle);
                 conditions = ConditionQuery.read(handle);
@@ -82,9 +75,7 @@ class EmissionCensusTest {
             });
         // Under the tenant column the example's multi-tenant build sets in its pom.
         var tenantContext = testContext().withTenantColumn("film_id");
-        String tenantSdl = Files.readString(Path.of("..", "graphitron-sakila-example", "src", "main", "resources",
-            "graphql", "multitenant.graphqls"));
-        FactGraphs.inline().read("sakila-multitenant", tenantSdl, CatalogInput.of(tenantContext),
+        FactGraphs.inline().read("sakila-multitenant", SakilaExampleSchema.multitenantSdl(), CatalogInput.of(tenantContext),
             TestSchemaHelper.sakilaExampleClasspath(),
             no.sikt.graphitron.model.run.SubjectConfig.of(tenantContext), graph -> {
                 tenantRoots = RootQuery.read(graph.handle());
