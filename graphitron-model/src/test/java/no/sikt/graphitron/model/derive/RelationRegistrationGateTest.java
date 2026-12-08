@@ -195,8 +195,8 @@ class RelationRegistrationGateTest {
             // built from a corpus that made a schema, so it has nothing to say about one that did
             // not. The family's only verdict relation, and unshadowed for that reason rather than
             // by exemption: the walk's own two verdict relations are retired, so there is no
-            // oracle arm left here to agree with. GraphQLSchemaProblemsTest pins it, over a corpus
-            // that provokes each stage in turn.
+            // oracle arm left here to agree with. The defect documents pin it, one stage each:
+            // type-redefined-across-files, type-reference-missing and imported-directive-declared.
             "graphql_schema_problem")) {
             registrations.put(relation, Arm.UNSHADOWED);
         }
