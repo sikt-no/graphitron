@@ -474,7 +474,9 @@ final class TenantDslEmitter {
      * The voucher step a fetcher of a field the voucher routes runs per parent, ahead of its key
      * extraction: the voucher the entity dispatch carried onto the slot of {@code parentTypeName}'s row,
      * none answering {@code null} without a loader or a connection, otherwise admitted through the
-     * dispatch's shared admission, which throws on a failed check or a value past the cap.
+     * dispatch's shared admission, which throws on a failed check or a value past the cap. The set the
+     * value joined is taken into {@value #VOUCHED_SET_LOCAL}, whose key {@link #vouchedKeyHandDown}
+     * hands down.
      */
     static CodeBlock voucherAdmission(String parentTypeName, String outputPackage) {
         var ownedConnections = ownedConnectionsClass(outputPackage);
@@ -488,12 +490,22 @@ final class TenantDslEmitter {
             .addStatement("$T.$L(env, voucher)", dispatch,
                 no.sikt.graphitron.rewrite.generators.util.EntityFetcherDispatchClassGenerator
                     .admitVoucherMethodName(parentTypeName))
+            .addStatement("$T $L = $T.of(env).vouchedSet()",
+                ownedConnections.nestedClass(
+                    no.sikt.graphitron.rewrite.generators.util.ConnectionRuntimeClassGenerator.VOUCHED_SET_CLASS_NAME),
+                VOUCHED_SET_LOCAL, ownedConnections)
             .build();
     }
 
-    /** The hand-down of a field the voucher routes: the vouched key its batch read on. */
+    /** The local a routed field's fetcher holds the vouched-for set its parent's value joined in. */
+    static final String VOUCHED_SET_LOCAL = "vouchedSet";
+
+    /**
+     * The hand-down of a field the voucher routes: the vouched key its batch read on, the key of the set
+     * {@link #voucherAdmission} took.
+     */
     static ConnectionKeyHandDown vouchedKeyHandDown(String outputPackage) {
-        return ConnectionKeyHandDown.ofVouchedKey(ownedConnectionsClass(outputPackage));
+        return ConnectionKeyHandDown.ofVouchedSet(VOUCHED_SET_LOCAL);
     }
 
     private static Resolution inheritedRead(ClassName ownedConnections) {

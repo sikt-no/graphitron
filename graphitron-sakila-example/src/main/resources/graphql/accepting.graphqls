@@ -50,8 +50,15 @@ type VgsRapport @table(name: "vouched_report") @key(fields: "id") @accept(scope:
   entries: [RapportLinje!] @reference(path: [{key: "vouched_report_entry_report_id_fkey"}]) @requiresVoucher
 }
 
+# Below the marked field, every producer reads on the vouched key the field's batch read on: the
+# entries of the same report again, split into a query of their own and as a page with its count, each
+# under the policy only that key's owners pass.
 type RapportLinje @table(name: "vouched_report_entry") {
   line: String!
+  sameReport: [RapportLinje!] @splitQuery
+    @reference(path: [{key: "vouched_report_entry_report_id_fkey"}, {key: "vouched_report_entry_report_id_fkey"}])
+  sameReportPage: [RapportLinje!]! @asConnection
+    @reference(path: [{key: "vouched_report_entry_report_id_fkey"}, {key: "vouched_report_entry_report_id_fkey"}])
 }
 
 # Both subgraphs page connections, so the PageInfo they share is shareable, as composition requires of a

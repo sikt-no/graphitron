@@ -694,4 +694,29 @@ class VoucherAcceptExecutionTest {
             .containsExactly("autumn", List.of("passed art"));
         assertThat(LEASED).containsExactlyInAnyOrder(owners("olivia"), ConnectionKey.defaultSource(), owners("peter"));
     }
+    @Test
+    @SuppressWarnings("unchecked")
+    void belowAMarkedField_aSplitChildAndACountedPageReadOnTheKeyTheFieldsBatchReadOn() {
+        var found = entities(present("""
+                query ($representations: [_Any!]!) {
+                  _entities(representations: $representations) {
+                    ... on VgsRapport {
+                      id
+                      entries { line sameReport { line } sameReportPage { totalCount nodes { line } } }
+                    }
+                  }
+                }""", List.of(reportRep("1", reportVoucher("olivia")))));
+        var entries = (List<Map<String, Object>>) found.get(0).get("entries");
+        assertThat(entries).hasSize(2).allSatisfy(entry -> {
+            assertThat(((List<Map<String, Object>>) entry.get("sameReport"))).extracting(l -> l.get("line"))
+                .containsExactlyInAnyOrder("passed math", "passed english");
+            var page = (Map<String, Object>) entry.get("sameReportPage");
+            assertThat(page.get("totalCount")).isEqualTo(2);
+            assertThat(((List<Map<String, Object>>) page.get("nodes"))).extracting(l -> l.get("line"))
+                .containsExactlyInAnyOrder("passed math", "passed english");
+        });
+        assertThat(LEASED).as("the report's row on the caller's own, every producer below it on the field's key")
+            .containsExactlyInAnyOrder(ConnectionKey.defaultSource(), owners("olivia"));
+        assertThat(RELEASED).containsExactlyInAnyOrderElementsOf(LEASED);
+    }
 }

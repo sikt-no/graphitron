@@ -157,6 +157,8 @@ public final class ConnectionRuntimeClassGenerator {
      * {@link #BATCH_SIZE_LIMIT_CLASS_NAME} and asked by the per-operation carrier at its first admission.
      */
     public static final String VOUCHED_VALUE_LIMIT_CLASS_NAME = "VouchedValueLimit";
+    /** The carrier's nested handle on one vouched-for set, which a routed field hands down the key of. */
+    public static final String VOUCHED_SET_CLASS_NAME = "VouchedSet";
     /** What a vouched-for set admits without a {@code VouchedValueLimit}, or where the one given throws. */
     public static final int DEFAULT_VOUCHED_VALUE_LIMIT = 1000;
 
@@ -1389,10 +1391,11 @@ public final class ConnectionRuntimeClassGenerator {
                 + "{@code VouchedValueLimit} at the first admission and held for the operation; {@code -1}\n"
                 + "until then. Guarded by this carrier's lock.\n")
             .build();
-        var vouchedKeyField = FieldSpec.builder(keyType, "vouchedKey", Modifier.PRIVATE)
-            .addJavadoc("The current vouched-for set's key, the admitted set as a {@code ConnectionKey}, set when\n"
-                + "the set closes ({@link #closeVouched}) and {@code null} while it is open. Guarded by this\n"
-                + "carrier's lock.\n")
+        var vouchedSetType = self.nestedClass(VOUCHED_SET_CLASS_NAME);
+        var vouchedKeyField = FieldSpec.builder(vouchedSetType, "vouchedSet", Modifier.PRIVATE)
+            .initializer("new $T()", vouchedSetType)
+            .addJavadoc("The operation's current vouched-for set, whose key is set when it closes\n"
+                + "({@link #closeVouched}) and {@code null} while it is open. Guarded by this carrier's lock.\n")
             .build();
         var vouchedKeysField = FieldSpec.builder(ParameterizedTypeName.get(SET, keyType), "vouchedKeys",
                 Modifier.PRIVATE, Modifier.FINAL)
@@ -1807,9 +1810,40 @@ public final class ConnectionRuntimeClassGenerator {
                 .addField(capField)
                 .addField(vouchedKeyField)
                 .addField(vouchedKeysField)
-                .addMethod(admitVouched(vouchedForType))
+                .addMethod(admitVouched(vouchedForType, vouchedSetType))
                 .addMethod(vouchedValueCap(runtime, vouchedValueLimit, errorRouter))
-                .addMethod(closeVouched(keyType));
+                .addMethod(closeVouched(keyType))
+                .addMethod(MethodSpec.methodBuilder("vouchedSet")
+                    .addModifiers(Modifier.PUBLIC, Modifier.SYNCHRONIZED)
+                    .returns(vouchedSetType)
+                    .addStatement("return vouchedSet")
+                    .addJavadoc("The operation's current vouched-for set: the one a value admitted just now joined.\n"
+                        + "A field the voucher routes takes it after admitting its parent's voucher and hands\n"
+                        + "down its key once the load completes, the key its batch read on, whatever set the\n"
+                        + "operation has started since.\n")
+                    .build())
+                .addType(TypeSpec.classBuilder(VOUCHED_SET_CLASS_NAME)
+                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
+                    .addJavadoc("One vouched-for set of an operation: its key once it closes.\n")
+                    .addField(FieldSpec.builder(keyType, "key", Modifier.PRIVATE, Modifier.VOLATILE)
+                        .addJavadoc("The set's key, set once by {@link $L#closeVouched}; {@code null} while open.\n",
+                            OWNED_CONNECTIONS_CLASS_NAME)
+                        .build())
+                    .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build())
+                    .addMethod(MethodSpec.methodBuilder("key")
+                        .addModifiers(Modifier.PUBLIC)
+                        .returns(keyType)
+                        .addStatement("$T closed = key", keyType)
+                        .beginControlFlow("if (closed == null)")
+                        .addStatement("throw new $T($S)", IllegalStateException.class,
+                            "The vouched-for set was read before the batch that reads on it closed it")
+                        .endControlFlow()
+                        .addStatement("return closed")
+                        .addJavadoc("The key this set closed into, which every load it admitted read on.\n"
+                            + "@return the set's vouched key\n"
+                            + "@throws IllegalStateException while the set is open\n")
+                        .build())
+                    .build());
         }
         if (voucherCodec != null) {
             var verifier = voucherCodec.nestedClass("Verifier");
@@ -2617,18 +2651,18 @@ public final class ConnectionRuntimeClassGenerator {
      * a routed field's fetcher once per parent, so which values are admitted never depends on loader
      * dispatch order.
      */
-    private static MethodSpec admitVouched(ClassName vouchedForType) {
+    private static MethodSpec admitVouched(ClassName vouchedForType, ClassName vouchedSetType) {
         return MethodSpec.methodBuilder("admitVouched")
             .addModifiers(Modifier.PUBLIC, Modifier.SYNCHRONIZED)
             .returns(boolean.class)
             .addParameter(vouchedForType, "value")
             .addParameter(DATA_FETCHING_ENVIRONMENT, "env")
             .addStatement("$T.requireNonNull(value, $S)", OBJECTS, "value")
-            .beginControlFlow("if (vouchedKey != null)")
+            .beginControlFlow("if (vouchedSet.key != null)")
             .addComment("The current set closed before this admission: its loads keep its key, and this value")
             .addComment("starts the next set.")
             .addStatement("admittedVouchedFor.clear()")
-            .addStatement("vouchedKey = null")
+            .addStatement("vouchedSet = new $T()", vouchedSetType)
             .endControlFlow()
             .beginControlFlow("if (admittedVouchedFor.contains(value))")
             .addStatement("return true")
@@ -2688,16 +2722,16 @@ public final class ConnectionRuntimeClassGenerator {
         return MethodSpec.methodBuilder("closeVouched")
             .addModifiers(Modifier.PUBLIC, Modifier.SYNCHRONIZED)
             .returns(keyType)
-            .beginControlFlow("if (vouchedKey == null)")
+            .beginControlFlow("if (vouchedSet.key == null)")
             .beginControlFlow("if (admittedVouchedFor.isEmpty())")
             .addStatement("throw new $T($S)", IllegalStateException.class,
                 "The vouched-for set was closed with nothing admitted; a lookup that admitted no voucher"
                     + " leaves it open")
             .endControlFlow()
-            .addStatement("vouchedKey = $T.forVouchedFor(admittedVouchedFor)", keyType)
-            .addStatement("vouchedKeys.add(vouchedKey)")
+            .addStatement("vouchedSet.key = $T.forVouchedFor(admittedVouchedFor)", keyType)
+            .addStatement("vouchedKeys.add(vouchedSet.key)")
             .endControlFlow()
-            .addStatement("return vouchedKey")
+            .addStatement("return vouchedSet.key")
             .addJavadoc("Closes the operation's current vouched-for set, if open, and answers its vouched key:\n"
                 + "every value it admitted, as one {@code ConnectionKey}. A later admission starts the next\n"
                 + "set rather than joining this one, since the key is a value the admitted loads already read\n"

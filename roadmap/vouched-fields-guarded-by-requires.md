@@ -1030,6 +1030,14 @@ evidence, and docs that contradict what shipped.
    handing down the key the batch read on; per-level dispatch keeps it safe today, but the key should be
    captured. *Satisfied by:* a fixture with a child and a count below a marked field, executed, and the
    hand-down taking the batch's key.
+
+   > Response: the routed field's fetcher now takes the vouched-for set its parent's value joined
+   > (`OwnedConnections.vouchedSet()`, right after the admission) and hands down that set's key once the
+   > load completes, rather than asking the carrier again; the carrier holds a `VouchedSet` handle per set,
+   > its key set when the set closes. In `accepting.graphqls`, `RapportLinje` below the marked
+   > `VgsRapport.entries` gains a `@splitQuery` child and an `@asConnection` page over the same report's
+   > entries, which only the vouched key's owners pass; `VoucherAcceptExecutionTest` reads both with a
+   > `totalCount` and finds every row, on the report's default key and the field's one vouched key alone.
 3. **A issuing from a root-returned keyed entity is not executed (question 2).** The Tests section lists
    it; `issuing.graphqls` declares `vouchedReports` and no test runs it, no test has A's `_entities`
    answer `internalGraphitronVoucher` (the `@requires` hop itself), and the field-marker accept tests forge

@@ -70,14 +70,14 @@ public final class ConnectionKeyHandDown {
     }
 
     /**
-     * Hands down the vouched key a field the voucher routes read on: the current vouched-for set's key,
-     * which its batch closed before reading, asked of the carrier once the load completed, so its rows'
-     * subtree reads on the same key.
+     * Hands down the vouched key a field the voucher routes read on: the key of the vouched-for set its
+     * parent's value joined, which its batch closed before reading, so its rows' subtree reads on the
+     * same key whatever set the operation has started since.
      *
-     * @param ownedConnections the build's generated {@code OwnedConnections} carrier
+     * @param vouchedSetLocal the local holding the carrier's {@code VouchedSet} the fetcher took
      */
-    public static ConnectionKeyHandDown ofVouchedKey(ClassName ownedConnections) {
-        return new ConnectionKeyHandDown(CodeBlock.of(".localContext($T.of(env).closeVouched())", ownedConnections));
+    public static ConnectionKeyHandDown ofVouchedSet(String vouchedSetLocal) {
+        return new ConnectionKeyHandDown(CodeBlock.of(".localContext($L.key())", vouchedSetLocal));
     }
 
     /** The {@code DataFetcherResult} builder call this hand-down appends; empty for {@link #none()}. */
