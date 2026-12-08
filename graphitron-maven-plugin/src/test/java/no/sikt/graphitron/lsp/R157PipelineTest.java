@@ -4,7 +4,6 @@ import no.sikt.graphitron.lsp.completions.FieldCompletions;
 import no.sikt.graphitron.lsp.diagnostics.Diagnostics;
 import no.sikt.graphitron.lsp.fixtures.R157FilmPojo;
 import no.sikt.graphitron.lsp.fixtures.R157FilmRecord;
-import no.sikt.graphitron.lsp.hover.Hovers;
 import no.sikt.graphitron.lsp.parsing.Directives;
 import no.sikt.graphitron.lsp.parsing.GraphqlLanguage;
 import no.sikt.graphitron.lsp.parsing.LspVocabulary;
@@ -23,15 +22,15 @@ import java.nio.file.Paths;
 import java.util.List;
 import java.util.Optional;
 
-import static no.sikt.graphitron.model.Tables.GRAPHITRON_TYPE_BACKING;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Primary tier for @field member completion over classes another module compiled: real backing
  * classes ({@link R157FilmRecord}, {@link R157FilmPojo}) in the LSP module's test output, read by
- * capture as a classpath entry of this one. Each case asks the store which class backs the type,
- * then exercises {@link FieldCompletions}, {@link Diagnostics} and {@link Hovers} against the same
- * store, so the backing and what it offers come off one reading.
+ * capture as a classpath entry of this one. Each case exercises {@link FieldCompletions} and
+ * {@link Diagnostics} against a store over its schema, so the backing and what it offers come off
+ * one reading. Which class a producer's return type backs is the store's rule, claimed by the fact
+ * document {@code scenarios/type-backing-sweep}.
  */
 class R157PipelineTest {
 
@@ -49,9 +48,6 @@ class R157PipelineTest {
                 x: FilmCard @service(service: {className: "no.sikt.graphitron.lsp.fixtures.R157Service", method: "makeFilmRecord"})
             }
             """;
-
-        assertThat(backingOf(sdl, "FilmCard"))
-            .containsExactly("no.sikt.graphitron.lsp.fixtures.R157FilmRecord");
 
         var completions = completionsAt(sdl,
             "type FilmCard {\n"
@@ -81,8 +77,6 @@ class R157PipelineTest {
             }
             """;
 
-        assertThat(backingOf(sdl, "FilmPojoView"))
-            .containsExactly("no.sikt.graphitron.lsp.fixtures.R157FilmPojo");
         // The bean rule itself is the store's; that this class's accessors reach the author as member
         // names is what the completion leg of the record case pins, over the same census.
         assertThat(completionsAt(sdl,
@@ -94,18 +88,6 @@ class R157PipelineTest {
     }
 
     // ---- Pipeline helpers ----
-
-    /** The classes the store says back {@code typeName}, captured over this test's schema. */
-    private static List<String> backingOf(String sdl, String typeName) {
-        try (var store = storeOver(sdl)) {
-            var handle = store.handle();
-            var b = GRAPHITRON_TYPE_BACKING;
-            return handle.dsl().select(b.CLASS_NAME).from(b)
-                .where(b.GRAPH_NAME.eq(handle.graphName()))
-                .and(b.TYPE_NAME.eq(typeName))
-                .fetch(b.CLASS_NAME);
-        }
-    }
 
     private static Path testClassesRoot() {
         try {
