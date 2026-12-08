@@ -27,12 +27,9 @@ import no.sikt.graphitron.model.test.CapturedGraphs;
  * A fact store filled by a real generator run: the build-level population, for the tests whose
  * subject is the dev loop's own wiring or which projection of the pipeline was invoked.
  *
- * <p><b>Two arms, named for the entry point each runs.</b> {@link #run} runs
- * {@link GraphQLRewriteGenerator#buildOutput()}, which is the arm a test wanting the run's products
- * beside its store takes. {@link #captured} runs {@link GraphQLRewriteGenerator#capture()}, which
- * fills the store and stops; it has no products, and that is its subject rather than a limitation.
- * The two build the identical context and differ only in the entry point, so a test comparing their
- * stores is comparing the projections and nothing else.
+ * <p>{@link #run} runs {@link GraphQLRewriteGenerator#buildOutput()}, for a test wanting the run's
+ * products beside its store. A capture alone, with no pass after it, is what the fact population
+ * does for every document, so it has no arm here.
  *
  * <p><b>Which harness is this.</b> A test whose subject is a crawler or a relation capture writes
  * lives in graphitron-model, beside the capture it tests. This one runs the whole generator,
@@ -75,18 +72,6 @@ public final class BuiltStore implements AutoCloseable {
     }
 
     /**
-     * Captures {@code sdl} under {@code graphName} and stops, which is what {@code graphitron:capture}
-     * does: the gatherers fill the store and no generator is constructed. The fixture a test about
-     * the capture-only command takes, and the one to compare a {@link #run} fixture's store against
-     * when the question is whether a pass writes anything a capture does not.
-     *
-     * <p>{@link #output()} on this arm throws, there being no products for it to return.
-     */
-    public static BuiltStore captured(Path tmp, String graphName, String sdl, String jooqPackage) {
-        return build(tmp, graphName, sdl, LintConfig.empty(), jooqPackage, List.of(), null);
-    }
-
-    /**
      * The full arity. {@code lintConfig} is what a case whose subject is a suppression needs;
      * {@code classpathRoots} is what a case reading the {@code code_} family needs, a run with no
      * roots capturing no classes at all because the walk's fallback is a {@code target/classes} a
@@ -99,10 +84,8 @@ public final class BuiltStore implements AutoCloseable {
     }
 
     /**
-     * The one body both arms run: it lays the fixture out, builds the context, captures, and hands
-     * a generator to {@code pass} where there is one, which is the entry point the arm is named for.
-     * One body rather than two, so the two arms cannot come to differ in anything but that call. A
-     * null pass is the capture-only arm, which constructs no generator at all.
+     * The one body every arity runs: it lays the fixture out, builds the context, captures, and
+     * hands a generator to {@code pass}.
      */
     private static BuiltStore build(Path tmp, String graphName, String sdl, LintConfig lintConfig,
                                     String jooqPackage, List<Path> classpathRoots,
@@ -130,25 +113,15 @@ public final class BuiltStore implements AutoCloseable {
             // property of what its code happens to call. The store lives under storeHome and is
             // the fixture's own, so close() closes it.
             var captured = CapturedGraphs.own(ctx);
-            var output = pass == null ? null
-                : pass.apply(new GraphQLRewriteGenerator(ctx, captured));
+            var output = pass.apply(new GraphQLRewriteGenerator(ctx, captured));
             return new BuiltStore(captured.store(), graphName, schemaFile, storeHome, output);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    /**
-     * What the run produced: the artifacts, the report, and the two pre-fuse lists. Present on a
-     * {@link #run} fixture; a {@link #captured} one produces none, so asking is a mistake rather
-     * than a question with an empty answer.
-     */
+    /** What the run produced: the artifacts, the report, and the two pre-fuse lists. */
     public GraphQLRewriteGenerator.BuildOutput output() {
-        if (output == null) {
-            throw new IllegalStateException(
-                "a capture-only fixture has no build output: it runs the projection that produces "
-                    + "a store and nothing else. Take run(...) for a fixture with products.");
-        }
         return output;
     }
 

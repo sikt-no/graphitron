@@ -12,10 +12,11 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Unit-tier coverage of {@link DataLoaderFetcherEmitter#build} — the unified DataFetcher
- * outer dance. Pins the loader-name paste-through, the loader-factory choice (positional
- * vs mapped), the key-extraction paste-through, the load-vs-loadMany dispatch (read off
- * {@link LoaderRegistration#dispatch()}), and the async-wrap tail paste-through.
+ * The one guard of {@link DataLoaderFetcherEmitter#build} nothing else pins: a synchronous throw out
+ * of the key extraction is caught and routed rather than escaping {@code DataFetcher.get()}
+ * unredacted. The rest of the method runs at the execution tier. This reads the rendered method,
+ * which the testing page bans, and stays only until an execution-tier case throws out of a key
+ * extraction and sees the error routed.
  */
 @UnitTier
 class DataLoaderFetcherEmitterTest {
@@ -35,98 +36,12 @@ class DataLoaderFetcherEmitterTest {
     private static final CodeBlock KEY_EXTRACTION = CodeBlock.builder()
         .addStatement("$T key = ((org.jooq.Record) env.getSource()).get($S)", Integer.class, "language_id")
         .build();
-    private static final CodeBlock KEYS_EXTRACTION = CodeBlock.builder()
-        .addStatement("$T<Integer> keys = java.util.List.of()", LIST)
-        .build();
     private static final CodeBlock TRIVIAL_TAIL = CodeBlock.of(".thenApply(java.util.function.Function.identity())");
     private static final CodeBlock LOADER_NAME = CodeBlock.builder()
         .addStatement("$T name = $T.join($S, env.getExecutionStepInfo().getPath().getKeysOnly()) + $S",
             String.class, String.class, "/", "@Film")
         .build();
     private static final CodeBlock CATCH_BODY = CodeBlock.of("return $T.completedFuture(null);\n", CF);
-
-    @Test
-    void positionalList_loadOne_emitsNewDataLoaderAndLoadKeyEnv() {
-        var reg = new LoaderRegistration(
-            true, LoaderRegistration.Container.POSITIONAL_LIST, LoaderRegistration.Dispatch.LOAD_ONE);
-
-        MethodSpec spec = DataLoaderFetcherEmitter.build(
-            "films",
-            KEY, LIST_OF_RECORD, ASYNC_RESULT,
-            reg,
-            LAMBDA, CodeBlock.of(""), KEY_EXTRACTION, TRIVIAL_TAIL, CATCH_BODY, LOADER_NAME, ROUTER);
-
-        String src = spec.toString();
-        assertThat(src).contains("public static java.util.concurrent.CompletableFuture<graphql.execution.DataFetcherResult<java.util.List<org.jooq.Record>>> films(");
-        assertThat(src).contains("graphql.schema.DataFetchingEnvironment env");
-        assertThat(src).contains("name = java.lang.String.join(\"/\", env.getExecutionStepInfo().getPath().getKeysOnly()) + \"@Film\"");
-        assertThat(src).contains("org.dataloader.DataLoaderFactory.newDataLoader(");
-        assertThat(src).contains("return loader.load(key, env)");
-    }
-
-    @Test
-    void mappedSet_loadOne_emitsNewMappedDataLoader() {
-        var reg = new LoaderRegistration(
-            true, LoaderRegistration.Container.MAPPED_SET, LoaderRegistration.Dispatch.LOAD_ONE);
-
-        MethodSpec spec = DataLoaderFetcherEmitter.build(
-            "filmsByActor",
-            KEY, LIST_OF_RECORD, ASYNC_RESULT,
-            reg,
-            LAMBDA, CodeBlock.of(""), KEY_EXTRACTION, TRIVIAL_TAIL, CATCH_BODY, LOADER_NAME, ROUTER);
-
-        String src = spec.toString();
-        assertThat(src).contains("org.dataloader.DataLoaderFactory.newMappedDataLoader(");
-        assertThat(src).contains("return loader.load(key, env)");
-    }
-
-    @Test
-    void loadMany_emitsLoaderLoadManyWithDuplicatedContexts() {
-        var reg = new LoaderRegistration(
-            false, LoaderRegistration.Container.MAPPED_SET, LoaderRegistration.Dispatch.LOAD_MANY);
-
-        MethodSpec spec = DataLoaderFetcherEmitter.build(
-            "films",
-            KEY, RECORD, ASYNC_RESULT,
-            reg,
-            LAMBDA, CodeBlock.of(""), KEYS_EXTRACTION, TRIVIAL_TAIL, CATCH_BODY, LOADER_NAME, ROUTER);
-
-        String src = spec.toString();
-        assertThat(src).contains("return loader.loadMany(keys, java.util.Collections.nCopies(keys.size(), env))");
-    }
-
-    @Test
-    void loaderTypeReflectsKeyAndValueGenericArgs() {
-        var reg = new LoaderRegistration(
-            true, LoaderRegistration.Container.POSITIONAL_LIST, LoaderRegistration.Dispatch.LOAD_ONE);
-
-        MethodSpec spec = DataLoaderFetcherEmitter.build(
-            "films",
-            KEY, LIST_OF_RECORD, ASYNC_RESULT,
-            reg,
-            LAMBDA, CodeBlock.of(""), KEY_EXTRACTION, TRIVIAL_TAIL, CATCH_BODY, LOADER_NAME, ROUTER);
-
-        // DataLoader<Integer, List<Record>> — first generic = key, second = loader's per-key V.
-        assertThat(spec.toString())
-            .contains("org.dataloader.DataLoader<java.lang.Integer, java.util.List<org.jooq.Record>> loader");
-    }
-
-    @Test
-    void asyncWrapTail_isPastedAfterDispatchCall() {
-        var reg = new LoaderRegistration(
-            true, LoaderRegistration.Container.POSITIONAL_LIST, LoaderRegistration.Dispatch.LOAD_ONE);
-        CodeBlock customTail = CodeBlock.of(".thenApply(payload -> payload).exceptionally(t -> null)");
-
-        MethodSpec spec = DataLoaderFetcherEmitter.build(
-            "films",
-            KEY, LIST_OF_RECORD, ASYNC_RESULT,
-            reg,
-            LAMBDA, CodeBlock.of(""), KEY_EXTRACTION, customTail, CATCH_BODY, LOADER_NAME, ROUTER);
-
-        String src = spec.toString();
-        assertThat(src).contains("return loader.load(key, env)");
-        assertThat(src).contains(".thenApply(payload -> payload).exceptionally(t -> null);");
-    }
 
     @Test
     void keyExtractionAndDispatch_areWrappedInTryCatchRoutingSyncCatchBody() {

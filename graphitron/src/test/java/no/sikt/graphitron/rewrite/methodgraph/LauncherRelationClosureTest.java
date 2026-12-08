@@ -1,6 +1,7 @@
 package no.sikt.graphitron.rewrite.methodgraph;
 
-import no.sikt.graphitron.model.test.CapturedGraphs;
+import no.sikt.graphitron.model.test.FactGraphs;
+import no.sikt.graphitron.model.test.Scenario;
 import no.sikt.graphitron.command.Invocation;
 import no.sikt.graphitron.command.LaunchSource;
 import no.sikt.graphitron.command.LauncherCommand;
@@ -16,41 +17,38 @@ import no.sikt.graphitron.rewrite.model.ChildField;
 import no.sikt.graphitron.rewrite.model.DmlReturnExpression;
 import no.sikt.graphitron.rewrite.model.MutationField;
 import no.sikt.graphitron.rewrite.model.OutputField;
-import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The level-2 bidirectional closure oracle over the launcher relation. The level-1 oracle
- * ({@link MethodClosureOracleTest}) proves every callee name resolves to an emitted method;
- * this oracle adds the relation direction: joining the relation the run rendered from (read off
- * the {@code GenerationResult}'s carried plan, {@code plan().launchers()}, never a re-derivation)
- * against the same emit walk and against the classified model, it asserts that
+ * The closure oracle over the launcher relation: joining the relation the store-backed plan carries
+ * ({@code plan().launchers()}, as the generator produces it over the document's graph) against the
+ * classified model, it asserts that
  *
  * <ul>
  *   <li><b>model → row</b>: every schema coordinate the covered families claim (derived
  *       per-family from the model's leaf kinds, never a hand tag) has exactly one relation
  *       row, but for a root the store reads whole, which is covered and launches through no
  *       row; RootReadEmitter renders it;</li>
- *   <li><b>row → emit</b>: every row's {@code (owner, method)} ref is a method the run
- *       actually declared (a row with no method behind it is production that bypassed the
- *       render);</li>
  *   <li><b>exactly-one</b>: no two rows claim the same emitted method (enforced by the
  *       relation constructor's census over the minted method ref; pinned here at the run
  *       level, on the same unfolded {@code fqcn#method} key).</li>
  * </ul>
+ *
+ * <p>That a row's method is emitted, and is the coordinate's entry point, is the compiler's to
+ * say: the document is generated and compiled with every other scenario, and the schema wiring
+ * names each entry method.
  *
  * <p>The covered families are the producer's minting arms, read off the producer's declared
  * membership data ({@link LauncherCommands#covers}), never a hand-maintained restatement. The
@@ -66,74 +64,19 @@ class LauncherRelationClosureTest {
 
     private static final String OUTPUT_PACKAGE = TestConfiguration.DEFAULT_OUTPUT_PACKAGE;
 
-    private static final String SCHEMA = """
-        type Query {
-          film: Film
-          city: City
-          externalFilm: Film
-            @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "getFilm"})
-        }
+    /** One coordinate per launcher family, and the two deliberate absences. */
+    private static final String DOCUMENT = "scenarios/launcher-relation";
 
-        interface Node { id: ID! }
-        type Film implements Node @table(name: "film") @node {
-          id: ID! @nodeId
-          title: String
-          language: Language @reference(path: [{key: "film_language_id_fkey"}])
-          actors: [Actor!]! @splitQuery
-              @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-        }
-        type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
-
-        type Language @table(name: "language") {
-          name: String
-          filmsViaService: [Film!]! @service(
-            service: {className: "no.sikt.graphitron.rewrite.generators.TestFilmService", method: "getFilmsMapped"}
-          )
-        }
-
-        interface Named { name: String }
-        type Address implements Named @table(name: "address") { name: String @field(name: "ADDRESS") }
-        type City @table(name: "city") {
-          namedPlaces: [Named!]!
-        }
-
-        type FilmPayload { film: Film }
-        input FilmInput { title: String }
-        input FilmKeyInput { filmId: Int! @field(name: "film_id") }
-
-        type Mutation {
-          createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
-          deleteFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
-          runFilm: FilmPayload
-            @service(service: {className: "no.sikt.graphitron.rewrite.TestServiceStub", method: "runFilm"})
-        }
-        """;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static GraphitronSchema model;
-    private static EmittedMethodClosure walk;
     private static LauncherRelation launchers;
-    private static Map<String, com.palantir.javapoet.TypeSpec> emittedUnits;
-    private static no.sikt.graphitron.emit.ServiceEmission services;
 
     @BeforeAll
-    static void generateAndWalk(@TempDir Path workDir) throws Exception {
-        model = TestSchemaHelper.buildSchema(SCHEMA);
-        Path schemaFile = workDir.resolve("schema.graphqls");
-        Files.writeString(schemaFile, SCHEMA);
-        RunContext ctx = new RunContext(
-            List.of(SchemaInput.file(schemaFile)),
-            workDir, "LauncherRelationClosureTest",
-            workDir.resolve("generated-sources"),
-            OUTPUT_PACKAGE,
-            TestConfiguration.DEFAULT_JOOQ_PACKAGE)
-            .withClasspathRoots(TestSchemaHelper.testClasspath());
-        var result = CapturedGraphs.read(ctx, store -> {
-            services = no.sikt.graphitron.emit.ServiceEmission.read(store.handle());
-            return new GraphQLRewriteGenerator(ctx, store.handle(), store.schema()).generate();
-        });
-        walk = EmittedMethodClosure.walk(result.emittedUnits());
-        launchers = result.plan().launchers();
-        emittedUnits = result.emittedUnits();
+    static void plan() {
+        model = TestSchemaHelper.buildSchema(Scenario.load(DOCUMENT).composed());
+        launchers = TestSchemaHelper.documentPlan(FACTS, DOCUMENT).launchers();
     }
 
     /**
@@ -194,27 +137,6 @@ class LauncherRelationClosureTest {
     }
 
     /**
-     * Row → emit: every row's {@code (owner, method)} ref names a method the run declared. A
-     * service the store owns keeps its row in the relation but is rendered from the store, with no
-     * launcher behind it, so its row is not asked for one.
-     */
-    @Test
-    void everyRowResolvesToAnEmittedMethod() {
-        for (LauncherCommand row : launchers.rows()) {
-            if (services.owns(coordinateOf(row))) continue;
-            String unitFqcn = row.unit().owner().fqcn();
-            Map<String, Set<String>> byPath = walk.declaredMethods().get(unitFqcn);
-            assertThat(byPath)
-                .as("row %s claims unit %s, which the run did not emit", coordinateOf(row), unitFqcn)
-                .isNotNull();
-            assertThat(byPath.get(""))
-                .as("row %s: emitted top-level methods of %s", coordinateOf(row), unitFqcn)
-                .isNotNull()
-                .contains(row.unit().methodName());
-        }
-    }
-
-    /**
      * The invocation determination, pinned at the generator-run relation: every produced row's
      * delivery arm equals the arm {@link LauncherCommands#INVOCATION_BY_SOURCE} declares for its
      * source arm.
@@ -231,38 +153,6 @@ class LauncherRelationClosureTest {
                 .map(r -> r.unit().owner().fqcn() + "#" + r.unit().methodName())
                 .distinct().count())
             .isEqualTo(launchers.rows().size());
-    }
-
-    /**
-     * The entry-point identity pin, derived from the relation rather than a roster: for every
-     * row, the owner fetchers class declares a DataFetcher entry method named exactly the
-     * coordinate's field name, taking exactly one {@code DataFetchingEnvironment} parameter.
-     * This is the falsifiable form of the formula-derived decision (the entry method's
-     * identity IS the coordinate; the schema wiring rebinds the same accessor): signature
-     * structure only, no body assertions, so body thinness stays with the render-sites pin
-     * (composition can only live in the launcher renderer) and the write entries' deliberate
-     * non-thinness (the {@code Reentry}-sourced rows) needs no carve-out here.
-     */
-    @Test
-    void everyRowsEntryPointIsTheCoordinateNamedEnvMethod() {
-        for (LauncherCommand row : launchers.rows()) {
-            String unitFqcn = row.unit().owner().fqcn();
-            var unit = emittedUnits.get(unitFqcn);
-            assertThat(unit).as("emitted unit %s", unitFqcn).isNotNull();
-            String entryName = row.coordinate().getFieldName();
-            var entries = unit.methodSpecs().stream()
-                .filter(m -> m.name().equals(entryName))
-                .toList();
-            assertThat(entries)
-                .as("row %s: entry method '%s' on %s", coordinateOf(row), entryName, unitFqcn)
-                .hasSize(1);
-            assertThat(entries.get(0).parameters())
-                .as("row %s: the entry method takes exactly (DataFetchingEnvironment env)",
-                    coordinateOf(row))
-                .singleElement()
-                .satisfies(p -> assertThat(p.type().toString())
-                    .isEqualTo("graphql.schema.DataFetchingEnvironment"));
-        }
     }
 
     /**

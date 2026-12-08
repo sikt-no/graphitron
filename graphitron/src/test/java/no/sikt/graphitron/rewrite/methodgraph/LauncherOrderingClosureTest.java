@@ -1,6 +1,6 @@
 package no.sikt.graphitron.rewrite.methodgraph;
 
-import no.sikt.graphitron.model.test.CapturedGraphs;
+import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.command.Arity;
 import no.sikt.graphitron.command.CallWrap;
 import no.sikt.graphitron.command.Contribution;
@@ -9,7 +9,6 @@ import no.sikt.graphitron.command.LauncherCommand;
 import no.sikt.graphitron.command.ResultShape;
 import no.sikt.graphitron.common.configuration.TestConfiguration;
 import no.sikt.graphitron.model.config.RunContext;
-import no.sikt.graphitron.model.schema.input.SchemaInput;
 import no.sikt.graphitron.plan.EmitPlan;
 import no.sikt.graphitron.plan.LauncherCommands;
 import no.sikt.graphitron.plan.LauncherRelation;
@@ -20,9 +19,9 @@ import no.sikt.graphitron.rewrite.model.OrderBySpec;
 import no.sikt.graphitron.rewrite.test.tier.PipelineTier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,9 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The ordering closure over the plan a generator run rendered from: an ordering the model resolved
- * reaches a command that can render it. Read off the {@code GenerationResult}'s carried plan, never
- * a re-derivation, on {@link LauncherRelationClosureTest}'s own rule.
+ * The ordering closure over the plan the store-backed producers make of a document's graph: an
+ * ordering the model resolved reaches a command that can render it.
  *
  * <p>The production fold this pins lives in {@link LauncherCommands}, and the test is the second
  * artifact rather than the mechanism: an invariant whose value is the schemas nobody has written yet
@@ -65,60 +63,21 @@ class LauncherOrderingClosureTest {
 
     /**
      * A corpus carrying one coordinate per launcher family that can return a list, so no leg below
-     * passes for want of rows: an ordered root, a batched child with a
-     * client-supplied ordering, a batched child with a fixed one, and a DML insert whose reentry
-     * companion re-selects a list of written rows.
+     * passes for want of rows.
      */
-    private static final String SCHEMA = """
-        type Query {
-          films: [Film!]! @defaultOrder(primaryKey: true)
-          filmsOrdered(order: FilmOrderBy @orderBy): [Film!]! @defaultOrder(primaryKey: true)
-        }
+    private static final String DOCUMENT = "scenarios/launcher-ordering";
 
-        type Film @table(name: "film") {
-          title: String
-          actorsSplit: [Actor!]! @splitQuery @defaultOrder(primaryKey: true)
-              @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-          actorsOrderedSplit(order: ActorOrderBy @orderBy): [Actor!]! @splitQuery
-              @defaultOrder(primaryKey: true)
-              @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-          actorsLookupSplit(actor_id: [Int!] @lookupKey): [Actor!]! @splitQuery
-              @defaultOrder(primaryKey: true)
-              @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-          actorsInline: [Actor!]! @defaultOrder(primaryKey: true)
-              @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
-        }
-        type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
-
-        enum FilmSort { FILM_ID @order(primaryKey: true) }
-        input FilmOrderBy { field: FilmSort!  direction: SortDirection }
-        enum ActorSort { FIRST_NAME @order(fields: [{name: "first_name"}]) }
-        input ActorOrderBy { field: ActorSort!  direction: SortDirection }
-
-        input FilmInput { title: String }
-        type Mutation {
-          createFilms(in: [FilmInput!]!): [Film!]! @mutation(typeName: INSERT)
-        }
-        """;
+    @RegisterExtension
+    static final FactGraphs.Reader FACTS = FactGraphs.reader();
 
     private static LauncherRelation launchers;
     private static ProjectionRelation projections;
 
     @BeforeAll
-    static void generate(@TempDir Path workDir) throws Exception {
-        Path schemaFile = workDir.resolve("schema.graphqls");
-        Files.writeString(schemaFile, SCHEMA);
-        var ctx = new RunContext(
-            List.of(SchemaInput.file(schemaFile)),
-            workDir, "LauncherOrderingClosureTest",
-            workDir.resolve("generated-sources"),
-            OUTPUT_PACKAGE,
-            TestConfiguration.DEFAULT_JOOQ_PACKAGE);
-        GraphQLRewriteGenerator.GenerationResult result;
-        result = CapturedGraphs.read(ctx, store -> new GraphQLRewriteGenerator(ctx, store.handle(), store.schema())
-                .generate());
-        launchers = result.plan().launchers();
-        projections = result.plan().projections();
+    static void plan() {
+        var plan = TestSchemaHelper.documentPlan(FACTS, DOCUMENT);
+        launchers = plan.launchers();
+        projections = plan.projections();
     }
 
     /**

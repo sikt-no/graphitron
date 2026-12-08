@@ -94,6 +94,9 @@ class LauncherMembershipTest {
         "Mutation.createFilm", "Mutation.createFilms",
         "Mutation.createContent", "Mutation.createContents");
 
+    /** The fixture, walked once for the class. */
+    private static final GraphitronSchema schema = TestSchemaHelper.buildSchema(SDL);
+
     private static LauncherRelation produce(GraphitronSchema schema) {
         var conditions = ConditionCommands.produce(schema, DEFAULT_OUTPUT_PACKAGE);
         return LauncherCommands.produce(schema, conditions, DEFAULT_OUTPUT_PACKAGE, null);
@@ -108,7 +111,6 @@ class LauncherMembershipTest {
      */
     @Test
     void censusMatchesObservedMintingInBothDirections() {
-        var schema = TestSchemaHelper.buildSchema(SDL);
         var relation = produce(schema);
 
         var covered = schema.fields().values().stream()
@@ -150,7 +152,6 @@ class LauncherMembershipTest {
      */
     @Test
     void relationCoordinateSetEqualsTheAccessorDerivedCoveredSet() {
-        var schema = TestSchemaHelper.buildSchema(SDL);
         var relation = produce(schema);
 
         var covered = schema.fields().values().stream()
@@ -186,7 +187,6 @@ class LauncherMembershipTest {
      */
     @Test
     void produceWithoutSchemaServesExactlyTheCoveredNonDmlCoordinates() {
-        var schema = TestSchemaHelper.buildSchema(SDL);
         List<GraphitronField> fields = List.copyOf(schema.fields().values());
         var relation = LauncherCommands.produceWithoutSchema(fields, DEFAULT_OUTPUT_PACKAGE,
             no.sikt.graphitron.command.CarrierDsl.ENV_ACQUIRED);

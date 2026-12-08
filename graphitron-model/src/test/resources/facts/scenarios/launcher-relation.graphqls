@@ -1,0 +1,46 @@
+# Each launcher family once: plain roots the store reads whole, a root and a child @service, a
+# @splitQuery child, a record-sourced carrier under a @service payload, an inserting and a deleting
+# DML write, and an interface-typed child list over a table-bound participant, the batched
+# polymorphic pair no launcher row is minted for.
+type Query {
+  film: Film
+  city: City
+  externalFilm: Film
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+}
+
+interface Node { id: ID! }
+type Film implements Node @table(name: "film") @node {
+  id: ID! @nodeId
+  title: String
+  language: Language @reference(path: [{key: "film_language_id_fkey"}])
+  actors: [Actor!]! @splitQuery
+      @reference(path: [{key: "film_actor_film_id_fkey"}, {key: "film_actor_actor_id_fkey"}])
+}
+type Actor @table(name: "actor") { firstName: String @field(name: "first_name") }
+
+type Language @table(name: "language") {
+  name: String
+  filmsViaService: [Film!]! @service(
+    service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmsByLanguageRow"}
+  )
+}
+
+interface Named { name: String }
+type Address implements Named @table(name: "address") { name: String @field(name: "ADDRESS") }
+type City @table(name: "city") {
+  namedPlaces: [Named!]!
+}
+
+type FilmPayload { film: Film }
+input FilmInput { title: String }
+input FilmKeyInput { filmId: Int! @field(name: "film_id") }
+
+type Mutation {
+  createFilm(in: FilmInput!): Film @mutation(typeName: INSERT)
+  deleteFilm(in: FilmKeyInput!): ID @mutation(typeName: DELETE, table: "film")
+  runFilm: FilmPayload
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmReturnShapeService", method: "filmForPayload"})
+}
+
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site")
