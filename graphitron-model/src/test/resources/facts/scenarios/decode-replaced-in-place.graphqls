@@ -1,0 +1,40 @@
+# A directive application replaced by another at the same position, read in two steps. The position
+# survives the edit, so the application's census row is rewritten rather than deleted and no cascade
+# reaches what was decoded under it: only the decode's own sweep finds the @condition it left behind.
+# Film is the table the argument filters; Query.films(title:) is the argument whose directive changes.
+
+extend schema @withFacts(docs: [
+  {path: "shapes/decode-replaced-in-place/r-t0", as: "decode-replaced-in-place.r"}])
+
+extend schema @expectEquals(relation: "graphql_ast_directive_application_entry", where: """
+  source_name LIKE '%decode-replaced-in-place.r.graphqls' AND source_line = 7
+  """, rows: """
+  name,      source_line, source_column
+  condition, 7,           23
+  """)
+
+extend schema @expectEquals(relation: "graphitron_ast_input_value_condition_entry", rows: """
+  source_line, source_column, method
+  7,           23,            filmTitlePrefixCondition
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/decode-replaced-in-place/r-t60", as: "decode-replaced-in-place.r"}])
+
+# One application at the argument, at the position the @condition had.
+extend schema @expectEquals(relation: "graphql_ast_directive_application_entry", where: """
+  source_name LIKE '%decode-replaced-in-place.r.graphqls' AND source_line = 7
+  """, rows: """
+  name,  source_line, source_column
+  field, 7,           23
+  """)
+
+# The condition it replaced is not a fact any more, and what the author wrote instead is.
+extend schema @assertEmpty(relation: "graphitron_ast_input_value_condition_entry")
+
+extend schema @expectEquals(relation: "graphitron_ast_binding_entry", rows: """
+  source_line, source_column
+  7,           23
+  """)

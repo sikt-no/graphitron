@@ -1,0 +1,8 @@
+# The first reading: an argument filtered by a @condition naming the method that owns its predicate.
+# The second rewrites the file with a @field at the same line and column.
+
+type Film @table(name: "film") { title: String }
+
+type Query {
+  films(title: String @condition(condition: {className: "no.sikt.graphitron.rewrite.test.conditions.InputFieldConditionFixtures", method: "filmTitlePrefixCondition"}, override: true)): [Film!]!
+}
