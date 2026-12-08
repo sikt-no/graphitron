@@ -1,0 +1,5 @@
+Reported at the marker, the detail naming the field.
+
+A marked field is read in a query of its own, on the connection the parent entity's voucher keys. Two kinds of field are not read that way yet. A field returning a union or an interface reads each participant in a statement of its own, and graphitron does not run those statements on that connection. A field a `@service` of its own answers makes a call the voucher does not reach. Either is refused rather than read on the caller's own connection. The schema is valid; the refusal goes when graphitron reads such a field with the voucher.
+
+*Next step.* Mark the type `@requiresVoucher` to read its row, and every field outside its key, with the voucher's access, or mark a field returning a table-bound object type. See xref:directives/requiresVoucher.adoc[`@requiresVoucher`].

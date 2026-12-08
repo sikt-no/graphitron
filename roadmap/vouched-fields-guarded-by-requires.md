@@ -1014,7 +1014,7 @@ evidence, and docs that contradict what shipped.
 
    > Response: refused, as a deferral. The guard's split arm in `graphitron_producer_candidate_rule.sql`
    > now asks for a table-bound *object* target, so a single-table interface no longer slips into it,
-   > and a guarded field returning a union or an interface draws `VOUCHER_GUARD_POLYMORPHIC_UNSUPPORTED`,
+   > and a guarded field returning a union or an interface draws `VOUCHER_GUARD_POLYMORPHIC_UNSUPPORTED` (since renamed `VOUCHER_GUARD_TARGET_UNSUPPORTED`, which takes a `@service` field too),
    > basis `UNSUPPORTED`, in the fetchers stage; `VOUCHER_GUARD_NOT_SPLITTABLE` keeps the rule it names.
    > `voucher-guard-refusals` holds a union, a multi-table interface and a single-table interface, with
    > `Split.language` as the near miss. The route rule is left keyed on the guard: a refused graph is never
@@ -1080,12 +1080,19 @@ where the vouchers stage refuses nothing else is wrong (the key-field case draws
 
 **Rulings on round 3 (Alf, 2026-12-08).**
 
-* *The cap bounds a request.* "Taket gjelder per forespørsel." The vouched-value limit counts every
-  value admitted in one request, across the sets the next-set ruling starts; a value past it fails as
-  past the cap whichever set it would have opened. Finding 4 is settled this way: `admitVouched`, the
-  `VouchedValueLimit` javadoc and `voucher-handover.adoc` state the per-request bound, and a test pins
-  it across two sets (two aliased `_entities` fields, and a type marker with a field marker in one
-  fetch).
+* *The cap bounds what one connection key admits.* Alf first ruled "Taket gjelder per forespørsel", then
+  settled what that means once the sets were on the table: "To aliaserte _entities-felt i samme operasjon
+  skal bli to forskjellige connectionkey-verdier. De lever side ved side og ser ikke hverandre. Taket
+  gjelder hva som slippes inn i en connectionkey." And for a type-marked and a field-marked type in one
+  fetch: "Vi splitter og håndterer de forskjellige typene hver for seg." Each vouched-for set closes into
+  one `ConnectionKey` and is capped on its own, as shipped. Finding 4 is settled by saying so:
+  `admitVouched`, the `VouchedValueLimit` javadoc and `voucher-handover.adoc` state the per-key bound,
+  and a test pins two sets in one request each taking the full cap (two aliased `_entities` fields, and
+  a type-marked and a field-marked type in one fetch).
+* *A field marker graphitron cannot yet read with the voucher is a deferral.* "Enig med arkitekten. Vi
+  flytter det." A marked field returning a union or an interface, and one a `@service` answers, draw
+  `VOUCHER_GUARD_TARGET_UNSUPPORTED`, basis `UNSUPPORTED`; `VOUCHER_GUARD_NOT_SPLITTABLE` keeps the
+  scalar read off the entity's own row.
 * *The rework is the implementing agent's.* "Det er skyagenten som gjør rework." Finding 1 goes first,
   since it is on trunk and reads open: a guarded union or interface field is refused or given the
   voucher step before anything else in this round, and lands on its own.
