@@ -1,0 +1,7 @@
+# The third reading: the applied argument's value changed in place, every position standing
+# where it was.
+
+type Widget {
+  id: ID!
+  name: Int    @deprecated(reason: "new")
+}

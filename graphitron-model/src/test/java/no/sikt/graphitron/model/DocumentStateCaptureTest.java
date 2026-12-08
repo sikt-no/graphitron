@@ -9,8 +9,13 @@ import no.sikt.graphitron.model.run.SubjectConfig;
 import no.sikt.graphitron.model.diagnostics.SchemaParseException;
 import no.sikt.graphitron.model.schema.SchemaLoader;
 import no.sikt.graphitron.model.schema.input.SchemaRecipe;
+import no.sikt.graphitron.model.test.CapturedStore;
+import no.sikt.graphitron.model.test.CatalogInput;
+import no.sikt.graphitron.model.test.ClasspathCorpus;
 import no.sikt.graphitron.model.test.FactGraphs;
 import no.sikt.graphitron.model.test.RelationWrites;
+import no.sikt.graphitron.model.test.Scenario;
+import no.sikt.graphitron.model.test.TestRunContext;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,14 +27,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
 import static no.sikt.graphitron.model.Tables.GRAPHQL_AST_ENTRY;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_DIRECTIVE_APPLICATION;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_ELEMENT;
-import static no.sikt.graphitron.model.Tables.GRAPHQL_FIELD;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_SOURCE;
 import static no.sikt.graphitron.model.Tables.STORE_SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -212,7 +215,7 @@ class DocumentStateCaptureTest {
         });
     }
 
-    /** A widget whose last field carries an application with an argument, the edits below' subject. */
+    /** A widget whose last field carries an application with an argument, read again unchanged below. */
     private static final String EDITED = """
         type Widget {
           id: ID!
@@ -251,82 +254,54 @@ class DocumentStateCaptureTest {
     /**
      * An edit in place writes the rows it changed and no other: a field's type is its entry and its
      * anchor, and an applied argument's value is its entry, its value and the application's
-     * argument. The document not opened keeps its rows, written by no statement.
+     * argument. The document not opened again, the anchor's, is written by no statement. What the
+     * store holds after each reading is claimed by {@code scenarios/edit-in-place}; this counts what
+     * each reading of that document wrote, which no claim can state.
      */
     @Test
-    @DisplayName("an edit in place writes only the rows it changed, and a document not opened keeps its own")
+    @DisplayName("an edit in place writes only the rows it changed, and a document not opened writes none")
     void anEditInPlaceWritesOnlyItsRows() {
-        run(dsl -> {
-            Path directory = temporaryDirectory();
-            write(directory, "widget.graphqls", EDITED);
-            write(directory, "query.graphqls", QUERY);
-            read(dsl, directory, FIRST);
-            var query = positions(dsl, directory, "query.graphqls");
-            var writes = new RelationWrites("GRAPHQL_");
-
-            write(directory, "widget.graphqls", EDITED.replace("name: String", "name: Bigint"));
-            read(writes.counting(dsl), directory, SECOND);
-            assertThat(rewritten(writes))
-                .as("rows a field's type changed in place wrote")
-                .isEqualTo(Map.of("MERGE GRAPHQL_AST_FIELD_DEFINITION_ENTRY", 1L, "MERGE GRAPHQL_FIELD", 1L));
-            assertThat(dsl.select(GRAPHQL_FIELD.NAMED_TYPE).from(GRAPHQL_FIELD)
-                    .where(GRAPHQL_FIELD.GRAPH_NAME.eq(graph), GRAPHQL_FIELD.TYPE_NAME.eq("Widget"),
-                        GRAPHQL_FIELD.FIELD_NAME.eq("name"))
-                    .fetch(GRAPHQL_FIELD.NAMED_TYPE))
-                .as("and the anchor says what the document says now").containsExactly("Bigint");
-
-            write(directory, "widget.graphqls", EDITED.replace("name: String", "name: Bigint")
-                .replace("\"old\"", "\"new\""));
-            read(writes.counting(dsl), directory, THIRD);
-            assertThat(rewritten(writes))
-                .as("rows an applied argument's value changed in place wrote")
-                .isEqualTo(Map.of("MERGE GRAPHQL_AST_APPLIED_ARGUMENT_ENTRY", 1L,
-                    "MERGE GRAPHQL_AST_VALUE_ENTRY", 1L, "MERGE GRAPHQL_DIRECTIVE_APPLICATION_ARG", 1L));
-            assertThat(positions(dsl, directory, "query.graphqls"))
-                .as("the document not opened keeps its rows").isEqualTo(query);
-            assertThat(dsl.fetchCount(GRAPHQL_FIELD, GRAPHQL_FIELD.GRAPH_NAME.eq(graph)
-                    .and(GRAPHQL_FIELD.TYPE_NAME.eq("Query"))))
-                .as("and its anchors").isOne();
-        });
+        var written = readingsOf("scenarios/edit-in-place");
+        assertThat(written.get(1))
+            .as("rows a field's type changed in place wrote")
+            .isEqualTo(Map.of("MERGE GRAPHQL_AST_FIELD_DEFINITION_ENTRY", 1L, "MERGE GRAPHQL_FIELD", 1L));
+        assertThat(written.get(2))
+            .as("rows an applied argument's value changed in place wrote")
+            .isEqualTo(Map.of("MERGE GRAPHQL_AST_APPLIED_ARGUMENT_ENTRY", 1L,
+                "MERGE GRAPHQL_AST_VALUE_ENTRY", 1L, "MERGE GRAPHQL_DIRECTIVE_APPLICATION_ARG", 1L));
     }
 
     /**
-     * A field the author removed goes, and what was written at or under it goes with it: its entry,
-     * its application and the argument and value under that, its coordinate and every anchor keyed
-     * at it. Only deletes are written, the field beside it standing.
+     * A field the author removed goes with what was written at or under it, which
+     * {@code scenarios/removed-field-cascade} claims; the reading removing it writes deletes alone,
+     * the rest going by cascade, which this counts.
      */
     @Test
-    @DisplayName("a removed field goes with its dependents, and the reading only deletes")
+    @DisplayName("the reading removing a field only deletes")
     void aRemovedFieldGoesWithItsDependents() {
-        run(dsl -> {
-            Path directory = temporaryDirectory();
-            write(directory, "widget.graphqls", EDITED);
-            write(directory, "query.graphqls", QUERY);
-            read(dsl, directory, FIRST);
-            var widget = positions(dsl, directory, "widget.graphqls");
+        assertThat(readingsOf("scenarios/removed-field-cascade").get(1))
+            .as("what the reading removing a field wrote: deletes alone")
+            .containsKey("DELETE GRAPHQL_AST_ENTRY")
+            .allSatisfy((statement, rows) -> assertThat(statement).startsWith("DELETE "));
+    }
+
+    /**
+     * The rows each reading of the document at {@code path} wrote into the {@code graphql_}
+     * relations, by statement and relation, in reading order: its scenario run into a lent store as
+     * the population runs it, under the lent graph's name, each reading after the first counted.
+     */
+    private static List<Map<String, Long>> readingsOf(String path) {
+        var catalog = CatalogInput.of(TestRunContext.of());
+        var classpath = ClasspathCorpus.entries();
+        return FACTS.lend(catalog, classpath, lent -> {
             var writes = new RelationWrites("GRAPHQL_");
-
-            write(directory, "widget.graphqls", EDITED.replace(
-                "  name: String @deprecated(reason: \"old\")\n", ""));
-            read(writes.counting(dsl), directory, SECOND);
-
-            assertThat(rewritten(writes))
-                .as("what the reading removing a field wrote: deletes alone")
-                .containsKey("DELETE GRAPHQL_AST_ENTRY")
-                .allSatisfy((statement, rows) -> assertThat(statement).startsWith("DELETE "));
-            assertThat(positions(dsl, directory, "widget.graphqls"))
-                .as("the field, its application, the argument and its value")
-                .isEqualTo(widget - 4);
-            assertThat(dsl.select(GRAPHQL_ELEMENT.COORDINATE).from(GRAPHQL_ELEMENT)
-                    .where(GRAPHQL_ELEMENT.GRAPH_NAME.eq(graph), GRAPHQL_ELEMENT.COORDINATE.startsWith("Widget"))
-                    .fetch(GRAPHQL_ELEMENT.COORDINATE))
-                .as("the coordinates the document still declares").containsExactlyInAnyOrder("Widget", "Widget.id");
-            assertThat(dsl.fetchCount(GRAPHQL_DIRECTIVE_APPLICATION, GRAPHQL_DIRECTIVE_APPLICATION.GRAPH_NAME.eq(graph)
-                    .and(GRAPHQL_DIRECTIVE_APPLICATION.COORDINATE.eq("Widget.name"))))
-                .as("and no application at the removed one").isZero();
-            assertThat(dsl.fetchCount(GRAPHQL_FIELD, GRAPHQL_FIELD.GRAPH_NAME.eq(graph)
-                    .and(GRAPHQL_FIELD.TYPE_NAME.eq("Widget"))))
-                .as("the field beside it stands").isOne();
+            var written = new ArrayList<Map<String, Long>>();
+            Scenario.load(path).run(lent.directory(), (folder, at, first, stated) -> {
+                CapturedStore.captureFolder(first ? lent.dsl() : writes.counting(lent.dsl()), folder,
+                    lent.graphName(), catalog, classpath, SubjectConfig.none(), List.of(), at, !first);
+                written.add(writes.take());
+            }, claim -> { });
+            return written;
         });
     }
 

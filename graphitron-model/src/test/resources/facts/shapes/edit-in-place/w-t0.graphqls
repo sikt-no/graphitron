@@ -1,0 +1,7 @@
+# The first reading: a field whose type and an applied argument the readings after it edit in place.
+# The second changes the field's type, the third the argument's value; no position moves.
+
+type Widget {
+  id: ID!
+  name: String @deprecated(reason: "old")
+}

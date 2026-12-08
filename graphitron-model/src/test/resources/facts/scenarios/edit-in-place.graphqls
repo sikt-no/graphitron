@@ -1,0 +1,89 @@
+# edit-in-place, read in steps: an edit that moves no position rewrites what the document now says at
+# the positions it had, and keeps every position. Widget.name is the field edited, its type at the
+# second reading and its @deprecated application's argument at the third; Widget.id stands beside it.
+# The anchor's file is the document never opened again, whose rows stand. Each @withFacts writes the
+# files of one reading, the clock moving between readings, and the claims after it check what that
+# reading left.
+
+extend schema @withFacts(docs: [
+  {path: "layouts/anchor"},
+  {path: "shapes/edit-in-place/w-t0", as: "edit-in-place.w"}])
+
+extend schema @expectEquals(relation: "graphql_ast_entry", where: """
+  source_name LIKE '%edit-in-place.w.graphqls'
+  """, rows: """
+  entry_kind,       source_line, source_column
+  TYPE_DECLARATION, 4,           1
+  FIELD_DEFINITION, 5,           3
+  FIELD_DEFINITION, 6,           3
+  FIELD_DIRECTIVE,  6,           16
+  APPLIED_ARGUMENT, 6,           28
+  VALUE,            6,           36
+  """)
+
+extend schema @expectEquals(relation: "graphql_field", where: "type_name = 'Widget'", rows: """
+  field_name, named_type
+  id,         ID
+  name,       String
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/edit-in-place/w-t60", as: "edit-in-place.w"}])
+
+# Every position stands, and the field's anchor says what the document says now.
+extend schema @expectEquals(relation: "graphql_ast_entry", where: """
+  source_name LIKE '%edit-in-place.w.graphqls'
+  """, rows: """
+  entry_kind,       source_line, source_column
+  TYPE_DECLARATION, 4,           1
+  FIELD_DEFINITION, 5,           3
+  FIELD_DEFINITION, 6,           3
+  FIELD_DIRECTIVE,  6,           16
+  APPLIED_ARGUMENT, 6,           28
+  VALUE,            6,           36
+  """)
+
+extend schema @expectEquals(relation: "graphql_field", where: "type_name = 'Widget'", rows: """
+  field_name, named_type
+  id,         ID
+  name,       Int
+  """)
+
+extend schema @tick(ms: 60000)
+
+extend schema @withFacts(docs: [
+  {path: "shapes/edit-in-place/w-t120", as: "edit-in-place.w"}])
+
+extend schema @expectEquals(relation: "graphql_ast_entry", where: """
+  source_name LIKE '%edit-in-place.w.graphqls'
+  """, rows: """
+  entry_kind,       source_line, source_column
+  TYPE_DECLARATION, 4,           1
+  FIELD_DEFINITION, 5,           3
+  FIELD_DEFINITION, 6,           3
+  FIELD_DIRECTIVE,  6,           16
+  APPLIED_ARGUMENT, 6,           28
+  VALUE,            6,           36
+  """)
+
+# The application's argument says the new value, quotes and all, which a CSV cell would unquote, so
+# it is stated in the predicate: a wrong value drops the row.
+extend schema @expectEquals(relation: "graphql_directive_application_arg", where: """
+  coordinate LIKE 'Widget.%' AND value_sdl = '"new"'
+  """, rows: """
+  coordinate,  directive_name, directive_argument_name
+  Widget.name, deprecated,     reason
+  """)
+
+extend schema @assertEmpty(relation: "graphql_directive_application_arg", where: """
+  value_sdl = '"old"'
+  """)
+
+# The document never opened again keeps its rows.
+extend schema @expectEquals(relation: "graphql_field", where: "type_name IN ('Query', 'FactAnchor')", rows: """
+  type_name,  field_name
+  FactAnchor, paymentId
+  Query,      anchor
+  """)

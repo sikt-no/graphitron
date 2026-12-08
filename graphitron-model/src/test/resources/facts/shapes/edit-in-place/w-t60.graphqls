@@ -1,0 +1,7 @@
+# The second reading: the field's type changed in place, its application padded to keep its
+# column, so every position stands where it was.
+
+type Widget {
+  id: ID!
+  name: Int    @deprecated(reason: "old")
+}
