@@ -1,14 +1,10 @@
 package no.sikt.graphitron.model.sink;
 
-import no.sikt.graphitron.model.config.ClasspathEntry;
-import no.sikt.graphitron.model.test.CatalogInput;
 import no.sikt.graphitron.model.test.FactGraphs;
-import no.sikt.graphitron.model.test.TestRunContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
-import java.util.List;
 
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_PROGRESS;
 import static no.sikt.graphitron.model.Tables.STORE_GRAPH_READ;
@@ -20,9 +16,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * A finished capture replaces the graph's timing rows whole, so a graph read again and again keeps
  * its latest capture's rows alone.
  *
- * <p>On a store lent from the pool: a capture is timed by the wall clock rather than the scenario
- * clock, so which capture a graph's rows came from is no row a document can claim. The stepped
- * scenario is read here in its three readings, one after another, as its claims see them.
+ * <p>Read off the population's own graph of the stepped scenario: a capture is timed by the wall
+ * clock rather than the scenario clock, so which capture a graph's rows came from is no row a
+ * document can claim, but the graph its three readings left is the one this asserts on.
  */
 class WriteTimesTest {
 
@@ -32,10 +28,9 @@ class WriteTimesTest {
     @Test
     @DisplayName("a graph read three times keeps the latest capture's rows alone")
     void theLatestCaptureReplacesTheRows() {
-        var jooq = CatalogInput.of(TestRunContext.of());
-        FACTS.lend(jooq, List.<ClasspathEntry>of(), lent -> {
-            String graph = lent.document("scenarios/minted-element-sweep", "write-times", jooq, List.of());
-            var dsl = lent.dsl();
+        FACTS.read("scenarios/minted-element-sweep", fact -> {
+            var dsl = fact.handle().dsl();
+            String graph = fact.handle().graphName();
             var p = STORE_GRAPH_PROGRESS;
             var latest = dsl.select(p.LAST_STARTED).from(p)
                 .where(p.GRAPH_NAME.eq(graph), p.GATHERER_NAME.eq(Progress.CAPTURE))
