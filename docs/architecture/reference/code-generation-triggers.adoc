@@ -99,8 +99,22 @@ A table source of a field also states its *basis*: `SELECTED` where graphitron s
 `HANDED` where a `@service`, a write or an `@externalField` handed them over as records, which
 guarantee only their primary key. A field nested in a plain type takes its parent's basis, so a
 field under a plain type a service handed back reads a handed record however deep it sits, and is
-lifted as one, keyed on that record's primary key (Alf, 2026-12-01). An argument's or input field's
+lifted as one, keyed on that record's primary key. An argument's or input field's
 source is `HANDED` too: the caller hands its values in, and graphitron never selects them.
+
+The basis decides who cut the query, and never which paths a field can take. A split is where
+graphitron cuts: the parent query stops there and decides what it carries, projecting whatever key
+columns the path needs. A lift is the keyed continuation behind every cut: it starts from what the
+parent carries, keyed on the first key on the path whose columns the parent holds, and walks the
+path. A split query is a split followed by a lift. A record handed over is a lift with no split of
+graphitron's: the service or the write did the cutting, and a table record is sure to hold its
+primary key and nothing else. So a path off a handed table record is reached and inferred as one off a selected
+row is, whatever key its first step rides, written or inferred, carrying a condition or none, back to
+the record's own table included, and it is keyed on the record's primary key with source origin. A
+path that takes no step is the records' re-fetch, with target origin, the key being the target's own.
+A field fetching its own rows under an object is refused as `NO_KEY_FROM_PARENT` only where no primary
+key is in hand: the object is no record of the table and no member of its class returns one. A record
+of a table with no primary key is `KEY_TABLE_WITHOUT_PRIMARY_KEY`.
 
 A type can be reached both ways, nested in a table's row and handed back as an object by a
 producer. That mix is served where the object's class is read by accessor, each field dispatching on
@@ -295,7 +309,7 @@ to emit the `INSERT`, `UPDATE` and `DELETE` statements directly, which is more p
 through a record. A `@routine` producer composes with filters: an argument its call does not
 bind filters its result, as on any field. A `@service` cannot: an argument it does not bind has
 nowhere to go and is a defect. A child `@routine` is never a producer
-but a join, at least for now: the field's producer is the load that starts a query from the
+but a join, at least for now: the field's producer is the lift that starts a query from the
 parent's key, as for `@splitQuery`, and the routine is a step on that query's path, first or after a
 table, its arguments stated on the step. Only a root `@routine` is a call.
 
@@ -435,16 +449,16 @@ An output occurrence's source is the value its parent holds, as the parent's pro
 row of a table-bound parent's table, a table record as rows of its table, any other class as an
 instance of it, and for a field of a root write's payload the written rows, as jOOQ records (Alf,
 2026-11-10). It is never the table the occurrence's own query starts on. Restarting a child
-producer's query from a batch of its parents' keys is the producer's _load_, and it belongs to the
-producer. _Lift_ names only the re-read after a `@service` or a write hands back records or keys
-(Alf, 2026-12-03). Neither is a kind or a relation of its own: they are the source's basis,
-`SELECTED` for a load and `HANDED` for a lift, on `graphitron_occurrence_producer_lift`, whose name
-is older than this vocabulary.
+producer's query from its parents' keys is a _lift_: the keyed continuation behind every cut,
+whether graphitron cut there, a split, or a `@service` or a write cut by handing back records or
+keys. A lift means the same wherever it runs, and it belongs to the producer. The _load_ is only
+the batching: the DataLoader collects a child's keys across its parents, and the lift runs once over
+them. Who cut is the source's basis, `SELECTED` where graphitron split and `HANDED` where a result
+was handed over, on `graphitron_occurrence_producer_lift`; neither is a kind or a relation of its
+own.
 
-A restart's _origin_ is whose key its batch holds, the target's or the source's, and a load and a
-lift each have one. Where its query starts is a separate fact, stated beside it. A restart has _target origin_ in one of two cases. The source hands over the
-target's own records, directly or through a member of its class matching the producer field, which
-makes it a lift. Or its path is one hop with no condition on it and the source is a row graphitron
+A lift's _origin_ is whose key its batch holds, the target's or the source's. Where its query starts is a separate fact, stated beside it. A restart has _target origin_ in one of two cases. The source hands over the
+target's own records, directly or through a member of its class matching the producer field. Or its path is one hop with no condition on it and the source is a row graphitron
 selected that holds the hop's foreign key to the target, so the batch holds the key that foreign key
 references. A single hop skips no table, so a dangling or null key finds nothing exactly as the join
 would, whether the key is enforced or not. A `@condition` on the field reads only the target and
@@ -453,8 +467,9 @@ source's primary key. That covers a path of several hops, a hop carrying a condi
 key read off a record a `@service` or a write handed over, which guarantees only its primary key, a
 lift with source origin (Alf, 2026-11-10). A list whose path is one hop with no condition on it,
 where the target's foreign key references the source's key, has source origin too: the batch is
-keyed on that key, the source's, and each key's rows are its own. A child `@service`'s load and its lift
-each have their own origin. Its load has source origin and starts no query: the batch holds the parent's keys, which its keys argument takes, even where the service's source and
+keyed on that key, the source's, and each key's rows are its own. A child `@service`'s call and the
+lift after it each have their own origin. Its call has source origin and starts no query: its batch
+holds the parent's keys, which its keys argument takes, even where the service's source and
 target are one table. A service returning the target's records,
 directly or in a slot named for the field, gives a lift with target origin, and one returning another
 table's records a lift with source origin.
@@ -462,7 +477,7 @@ table's records a lift with source origin.
 A restart's query starts at the path's first hop when the producer has one need, the hop carries no
 condition, and the hop's columns on the key's side, the arrival's for target origin and the
 departure's for source origin, are exactly the key: the hop's rows are then found by the key alone,
-and the key's table adds nothing. So a target-origin load over one hop starts at that hop, and so
+and the key's table adds nothing. So a target-origin lift over one hop starts at that hop, and so
 does a list keyed on the source's key its target's foreign key references. Otherwise the query starts
 at the key's own table, the source's for source origin, and walks the whole path. A condition can
 read the source's table, so a conditioned first hop starts the query at the source's table, as does
@@ -470,14 +485,14 @@ a first hop whose columns on the source's side are a foreign key rather than the
 self-referencing key both sides of the hop are one table, so it is the side the columns are on that
 decides, never the key's name.
 
-The key a load states is always a primary or unique key, never a foreign key: where a foreign key
+The key a lift states is always a primary or unique key, never a foreign key: where a foreign key
 is followed, the key it references (Alf, 2026-11-14). For a list whose target's foreign key
 references the source, as `Language.films` over `film.language_id`, that is the source's key the
 foreign key points at; which of the target's foreign keys the rows are matched through, when two
 reference one key as `film.language_id` and `film.original_language_id` do, is the path step's fact.
 
 Source origin needs the source's table to have a primary key, and a key spanning several columns is
-read whole and in key order. A polymorphic producer has one load: which participant each fetched row
+read whole and in key order. A polymorphic producer has one lift: which participant each fetched row
 is, `graphitron_occurrence_participant` decides once the rows are fetched. The participants of a
 multi-table read, an interface or union whose participants are told apart by their own tables, must
 agree on the type of each primary key column, and the store refuses them otherwise as

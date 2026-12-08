@@ -6354,7 +6354,10 @@ class FieldBuilder {
             ? tbt.table().tableName() : null;
         TableRef targetTableRef = resolvedReturnType instanceof ReturnTypeRef.TableBoundReturnType tbt
             ? tbt.table() : null;
-        var objectPath = ctx.parsePath(fieldDef, name, parentSqlTableName, targetSqlTableName, targetTableRef);
+        // Parsed as a path off a table's row is: whatever the parent, the path is reached and inferred
+        // alike, self-references and primary-key steps included.
+        var objectPath = ctx.parsePath(fieldDef, name, parentSqlTableName, targetSqlTableName, targetTableRef,
+            buildWrapper(fieldDef).isList(), /*admitPrimaryKey=*/true, /*inferSelfKey=*/true);
         if (objectPath.hasError()) {
             return new UnclassifiedField(parentTypeName, name, location, Rejection.structural(objectPath.errorMessage()));
         }

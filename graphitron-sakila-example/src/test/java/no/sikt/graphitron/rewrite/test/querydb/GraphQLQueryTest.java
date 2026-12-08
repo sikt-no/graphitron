@@ -4094,6 +4094,31 @@ class GraphQLQueryTest {
         assertThat(byId.get(3)).extracting(a -> a.get("actorId")).contains(1).isSubsetOf(1, 3);
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void handedRecord_inferredFirstHop_readsWhatTheSelectedTwinReads() {
+        // FilmDetailsCarrier.inventories names only the table, so its one step rides
+        // inventory_film_id_fkey as an inferred key. Off a handed film record it is reached and keyed
+        // as Film.Length, the same key written, is off a selected film row: each film's inventory is
+        // the same, and the three carriers' inventories are one batched round trip after the
+        // service's.
+        QUERY_COUNT.set(0);
+        Map<String, Object> handed = execute(
+            "{ filmDetailsBatch(ids: [1, 2, 3]) { filmId inventories { inventoryId } } }");
+        assertThat(QUERY_COUNT.get()).isEqualTo(2);
+        Map<String, Object> selected = execute(
+            "{ filmById(film_id: [\"1\", \"2\", \"3\"]) { filmId Length { inventoryId } } }");
+
+        var handedById = ((List<Map<String, Object>>) handed.get("filmDetailsBatch")).stream()
+            .collect(java.util.stream.Collectors.toMap(f -> (Integer) f.get("filmId"),
+                f -> ((List<Map<String, Object>>) f.get("inventories")).stream().map(i -> i.get("inventoryId")).toList()));
+        var selectedById = ((List<Map<String, Object>>) selected.get("filmById")).stream()
+            .collect(java.util.stream.Collectors.toMap(f -> (Integer) f.get("filmId"),
+                f -> ((List<Map<String, Object>>) f.get("Length")).stream().map(i -> i.get("inventoryId")).toList()));
+        assertThat(handedById).hasSize(3).isEqualTo(selectedById);
+        assertThat(handedById.get(1)).contains(1);
+    }
+
     @Test
     void handedRecordHoldingOnlyItsKey_pathIsKeyedOnThePrimaryKey() {
         // filmKeysBatch hands back film records holding film_id and nothing else, all a handed table
@@ -4108,6 +4133,27 @@ class GraphQLQueryTest {
                 .singleElement(as(MAP))
                 .extractingByKey("name", as(STRING))
                 .satisfies(name -> assertThat(name.trim()).isEqualTo("English")));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void handedRecord_selfReferencingKey_followedBothWays() {
+        // categoryKeys hands back category records holding category_id alone. children follows
+        // category_parent_category_id_fkey back to the categories naming each as their parent, parent
+        // forward to the one it names: Genre (1) parents Action, Animation and Comedy (2, 3, 4), and
+        // Action parents Thriller (5).
+        Map<String, Object> data = execute(
+            "{ categoryKeys(ids: [1, 2, 5]) { categoryId parent { categoryId } children { categoryId } } }");
+        var byId = ((List<Map<String, Object>>) data.get("categoryKeys")).stream()
+            .collect(java.util.stream.Collectors.toMap(c -> (Integer) c.get("categoryId"), c -> c));
+        assertThat(byId.get(1).get("parent")).isNull();
+        assertThat((List<Map<String, Object>>) byId.get(1).get("children"))
+            .extracting(c -> c.get("categoryId")).containsExactly(2, 3, 4);
+        assertThat(byId.get(2).get("parent")).asInstanceOf(MAP).containsEntry("categoryId", 1);
+        assertThat((List<Map<String, Object>>) byId.get(2).get("children"))
+            .extracting(c -> c.get("categoryId")).containsExactly(5);
+        assertThat(byId.get(5).get("parent")).asInstanceOf(MAP).containsEntry("categoryId", 2);
+        assertThat((List<Map<String, Object>>) byId.get(5).get("children")).isEmpty();
     }
 
     @Test

@@ -141,10 +141,11 @@ extend schema @assertAbsent(relation: "graphitron_entry_defect_site", rows: """
   NO_KEY_FROM_PARENT, Film.castFilms
   """)
 
-# A plain type a service hands film records for is lifted off the record where its field's path leaves
-# film by a key written on its first step: FilmCarrier.language names film_language_id_fkey and draws
-# nothing. FilmCarrier.inventories names only the table, so its one step rides inventory_film_id_fkey
-# as an inferred key, not a written one, and nothing the record holds keys it.
+# A plain type a service hands film records for holds their primary key, and that is all it is
+# sure to hold, so every path off the record is keyed on film_pkey, whatever key its first step
+# rides: FilmCarrier.language names film_language_id_fkey, and FilmCarrier.inventories names only
+# the table, so its one step rides inventory_film_id_fkey as an inferred key. Neither draws the
+# defect; field-key-row states the keys they take.
 
 type Inventory @table(name: "inventory") { inventoryId: Int! @field(name: "inventory_id") }
 type FilmCarrier {
@@ -164,8 +165,5 @@ extend schema @expectEquals(relation: "graphitron_join_path_step_key",
   Query.filmCarriers.language,       0,        WRITTEN,  film_language_id_fkey
   """)
 
-extend schema @expectEquals(relation: "graphitron_entry_defect_site",
-    where: "code = 'NO_KEY_FROM_PARENT' AND coordinate LIKE 'FilmCarrier.%'", rows: """
-  code,               coordinate
-  NO_KEY_FROM_PARENT, FilmCarrier.inventories
-  """)
+extend schema @assertEmpty(relation: "graphitron_entry_defect_site",
+    where: "code = 'NO_KEY_FROM_PARENT' AND coordinate LIKE 'FilmCarrier.%'")

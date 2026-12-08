@@ -82,12 +82,15 @@ SELECT DISTINCT p.graph_name, el.source_name, el.source_line, el.source_column,
  WHERE p.graph_name = ?1 AND p.kind = 'SERVICE' AND f.is_list AND df.is_list
    AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype tt
                     WHERE tt.graph_name = f.graph_name AND tt.type_name = f.named_type)
-   -- The payload's field re-reads the records themselves, its type bound to their table; a field
-   -- following a path off each record to another table is a field of the record, not the payload's.
+   -- The payload's field re-reads the records themselves, its type bound to their table and taking
+   -- no step; a field following a path off each record is a field of the record, not the payload's,
+   -- whatever table the path reaches, the record's own included.
    AND EXISTS (SELECT 1 FROM graphitron_tabletype dt
                 WHERE dt.graph_name = df.graph_name AND dt.type_name = df.named_type
                   AND dt.table_source_name = r.table_source_name AND dt.table_schema = r.table_schema
                   AND dt.table_name = r.table_name)
+   AND NOT EXISTS (SELECT 1 FROM graphitron_join_path_step s
+                    WHERE s.graph_name = child.graph_name AND s.coordinate = child.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_node_id n
                     WHERE n.graph_name = child.graph_name AND n.coordinate = child.coordinate)
    AND NOT EXISTS (SELECT 1 FROM graphitron_producer_outcome po

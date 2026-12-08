@@ -16979,7 +16979,7 @@ INSERT INTO graphitron_defect_type (code, severity, basis, lsp_code, statement) 
   ('MANY_KEYS_INTO_ONE', 'error', 'GRAPHITRON', 'GRAPHITRON_MANY_KEYS_INTO_ONE',
    'A field takes many rows off what its parent holds, a write yielding many or a member delivering a collection, and declares one: declare a list. A @service batches one key per parent, so one taking its keys through a member delivering a collection of them is refused whatever its field declares: give the parent''s class a member returning one record.'),
   ('NO_KEY_FROM_PARENT', 'error', 'GRAPHITRON', 'GRAPHITRON_NO_KEY_FROM_PARENT',
-   'A field fetches its own rows in a query of its own, and nothing the parent holds keys those rows: under a parent holding an object, no column of a record and no member returning one; under a parent''s table row, a routine none of whose parameters is bound to one of its columns.'),
+   'A field fetches its own rows in a query of its own, and nothing the parent holds keys those rows: under a parent holding an object, no primary key, the object being no table''s record and no member returning one; under a parent''s table row, a routine none of whose parameters is bound to one of its columns.'),
   ('SERVICE_PAYLOAD_IN_A_LIST', 'error', 'GRAPHITRON', 'GRAPHITRON_SERVICE_PAYLOAD_IN_A_LIST',
    'A @service hands back a list of table records, or of the class a payload''s data field is read off, under a list of payloads whose field taking them is a list too, and each element fills one payload: make the payload''s field a single one, return one payload, or hand back the payloads themselves.'),
   ('ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED', 'error', 'UNSUPPORTED', 'GRAPHITRON_ROUTINE_WRITE_LIFT_WITHOUT_STEP_UNSUPPORTED',

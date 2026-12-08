@@ -1,11 +1,12 @@
 -- Lift handed rule: the rows the occurrence-bindings stage writes into graphitron_occurrence_producer_lift
 -- for a child selection under rows its parent handed over rather than selected: a re-fetch of the
--- source's own rows, a selection whose path leaves the handed record's table by its first key, and a
--- re-read of the target's rows out of a routine's result. Each is keyed on a primary key; a key table
--- with no primary key gives a row with no constraint, which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at
--- the field. The query starts at the first hop where the hop's columns on the key's side, the
--- arrival for the target's key and the departure for the source's, are exactly that key; else at
--- the key's own table.
+-- source's own rows, a selection whose path takes any step off the handed record, and a re-read of
+-- the target's rows out of a routine's result. A handed table record is sure to hold its primary key
+-- and nothing else, so a path off it is reached as one off a selected row is and keyed on that key.
+-- Each is keyed on a primary key; a key table with no primary key gives a row with no constraint,
+-- which KEY_TABLE_WITHOUT_PRIMARY_KEY refuses at the field. The query starts at the first hop where
+-- the hop's columns on the key's side, the arrival for the target's key and the departure for the
+-- source's, are exactly that key; else at the key's own table.
 --
 -- A re-fetch: every need's path is empty, the target's rows being the source's, a record or a
 -- payload's rows of the field's own table under a type bound to no table; keyed on its primary key,
@@ -55,10 +56,10 @@ SELECT p.graph_name,
                     WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate
                       AND (pa.origin IS NULL OR pa.origin <> 'EMPTY'))
 UNION ALL
--- A selection under a record handed over whose path leaves the record's table by its first key, or
--- whose target is a union or an interface: keyed on the record table's primary key, the source's,
--- read off it. Under a write's payload the write says how many rows a parent holds, as for a
--- re-fetch.
+-- A selection under a record handed over whose path takes a step, whatever key it rides, or whose
+-- target is a union or an interface: keyed on the record table's primary key, the source's, read
+-- off it, the one key the record is sure to hold. Under a write's payload the write says how many
+-- rows a parent holds, as for a re-fetch.
 SELECT p.graph_name,
        p.coordinate,
        'COLUMNS' AS read,
@@ -87,15 +88,11 @@ SELECT p.graph_name,
                 WHERE fh.graph_name = ck.graph_name AND fh.coordinate = ck.coordinate
                   AND fh.target_type = ck.target_type AND fh.position = ck.position)
  WHERE p.graph_name = ?1 AND p.start = 'CHILD' AND p.kind IN ('SELECT', 'LOOKUP')
-   -- Not where every need's path is empty: that is the re-fetch above.
-   AND (NOT EXISTS (SELECT 1 FROM graphitron_path_need n
-                     WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)
-        OR EXISTS (SELECT 1 FROM graphitron_path_need n
-                     LEFT JOIN graphitron_path pa
-                       ON pa.graph_name = n.graph_name AND pa.coordinate = n.coordinate
-                      AND pa.target_type = n.target_type
-                    WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate
-                      AND (pa.origin IS NULL OR pa.origin <> 'EMPTY')))
+   -- The field is declared on a type bound to no table.
+   AND EXISTS (SELECT 1 FROM graphitron_field f
+                WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+                  AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
+                                   WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name))
    -- The rows are a record handed over, by a service, a write or an @externalField's Field, the
    -- source's basis says, or a routine's; a plain type under a table-bound one passes a selected row.
    AND (st.basis = 'HANDED'
@@ -105,24 +102,39 @@ SELECT p.graph_name,
    AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_source os
                     WHERE os.graph_name = st.graph_name AND os.coordinate = st.coordinate
                       AND os.tables = 'MANY')
-   -- The field is declared on a type bound to no table, and its target is not of the record's table
-   -- but a union or an interface, or reached by a path whose first step rides a key written on it.
-   AND EXISTS (SELECT 1 FROM graphitron_field f
-                 JOIN graphitron_field_target ft
-                   ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name
-                  AND ft.field_name = f.field_name
-                 JOIN graphitron_type tt ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
-                WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
-                  AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype dt
-                                   WHERE dt.graph_name = f.graph_name AND dt.type_name = f.type_name)
-                  AND NOT EXISTS (SELECT 1 FROM graphitron_tabletype b
-                                   WHERE b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
-                                     AND b.table_source_name = st.table_source_name
-                                     AND b.table_schema = st.table_schema AND b.table_name = st.table_name)
-                  AND (tt.kind IN ('INTERFACE', 'UNION')
-                       OR EXISTS (SELECT 1 FROM graphitron_join_path_step_key sk
-                                   WHERE sk.graph_name = p.graph_name AND sk.coordinate = p.coordinate
-                                     AND sk.position = 0 AND sk.kind = 'WRITTEN')))
+   -- Not a routine's rows reaching a target of another table: those are its function's rows, not a
+   -- table's records, and the re-read below keys them.
+   AND NOT EXISTS (SELECT 1 FROM graphitron_occurrence_producer pp
+                     JOIN graphitron_field f
+                       ON f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+                     JOIN graphitron_field_target ft
+                       ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name
+                      AND ft.field_name = f.field_name
+                     JOIN graphitron_tabletype b
+                       ON b.graph_name = ft.graph_name AND b.type_name = ft.target_type_name
+                    WHERE pp.graph_name = o.graph_name AND pp.coordinate = o.parent_coordinate
+                      AND pp.kind = 'ROUTINE'
+                      AND NOT (b.table_source_name = st.table_source_name
+                               AND b.table_schema = st.table_schema AND b.table_name = st.table_name))
+   -- A path that takes a step, whatever the step and whatever key it rides, the record's own table
+   -- again included, or, with no need, a union or an interface. Not where every need's path is
+   -- empty: that is the re-fetch above.
+   AND (EXISTS (SELECT 1 FROM graphitron_path_need n
+                  LEFT JOIN graphitron_path pa
+                    ON pa.graph_name = n.graph_name AND pa.coordinate = n.coordinate
+                   AND pa.target_type = n.target_type
+                 WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate
+                   AND (pa.origin IS NULL OR pa.origin <> 'EMPTY'))
+        OR (NOT EXISTS (SELECT 1 FROM graphitron_path_need n
+                         WHERE n.graph_name = p.graph_name AND n.coordinate = p.coordinate)
+            AND EXISTS (SELECT 1 FROM graphitron_field f
+                          JOIN graphitron_field_target ft
+                            ON ft.graph_name = f.graph_name AND ft.type_name = f.type_name
+                           AND ft.field_name = f.field_name
+                          JOIN graphitron_type tt
+                            ON tt.graph_name = ft.graph_name AND tt.type_name = ft.target_type_name
+                         WHERE f.graph_name = o.graph_name AND f.coordinate = o.element_coordinate
+                           AND tt.kind IN ('INTERFACE', 'UNION'))))
 UNION ALL
 -- A re-read under a routine: the routine's result rows are its function's, not the target's, so the
 -- target's own key is matched out of them by name and the field re-reads its table, as many keys per

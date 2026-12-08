@@ -65,10 +65,25 @@ type Category @table(name: "category") {
 type Staff @table(name: "staff") { firstName: String @field(name: "first_name") }
 union AddressOccupant = Customer | Staff
 
-# Backed by FilmRecord: a path departs from film by its first key.
+# Backed by FilmRecord: a path departs from film, keyed on the film's primary key.
 type FilmDetailsCarrier {
   filmId: Int @field(name: "film_id")
   language: [Language!]! @reference(path: [{key: "film_language_id_fkey"}])
+  # The record holds its primary key and nothing else it is sure to, so whatever the first step
+  # rides, a key inferred from the table alone or one carrying a condition, the path is keyed on
+  # film_pkey.
+  inventories: [Inventory!]! @reference(path: [{table: "inventory"}])
+  conditionedActors: [Actor!]! @reference(path: [{key: "film_actor_film_id_fkey", condition: {
+      className: "no.sikt.graphitron.rewrite.test.conditions.ReferencePathConditionFixtures",
+      method: "filmToFilmActor"}}, {table: "actor"}])
+}
+
+# Backed by CategoryRecord, holding only its key: a path back to category itself is keyed on
+# category_pkey as any other path off a handed record is.
+type CategoryCarrier {
+  categoryId: Int @field(name: "category_id")
+  parent: Category @reference(path: [{key: "category_parent_category_id_fkey"}])
+  children: [Category!]! @reference(path: [{key: "category_parent_category_id_fkey"}])
 }
 
 # A plain class whose films() returns a list of FilmRecord.
@@ -181,6 +196,8 @@ type Query {
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService", method: "filmById"})
   handedReferredFilm: HandedReferredFilm
     @service(service: {className: "no.sikt.graphitron.rewrite.test.services.HandedFilmService", method: "make"})
+  categoryKeys(ids: [Int!]!): [CategoryCarrier!]!
+    @service(service: {className: "no.sikt.graphitron.rewrite.test.services.CategoryRecordService", method: "categoryKeysByIds"})
 }
 
 type Mutation {
@@ -190,7 +207,9 @@ type Mutation {
 
 # The key each child producer is filled with from its source, per occurrence: a member handing over
 # the key's records, a re-fetch of the target's own record, a selection under a record handed over
-# whose path leaves the record's table by its first key, a re-read of the target's rows matched out
+# whose path takes any step at all, keyed on the record's primary key, the one key a handed record is
+# sure to hold (Query.filmDetailsBatch.inventories, .conditionedActors, Query.categoryKeys.children),
+# a re-read of the target's rows matched out
 # of a routine's result, and a service keyed on the table of the row or record its parent holds,
 # whether a record handed over or a row graphitron selected, whatever its own result is of
 # (Film.titleUppercase, Film.languageByService, Film.castMembers). A selection under a row graphitron
@@ -210,6 +229,10 @@ type Mutation {
 extend schema @expectEquals(relation: "graphitron_occurrence_producer_lift", rows: """
   coordinate,                              read,     arity, key_table, key_constraint, origin, start_target_type, start_position
   Query.filmDetailsBatch.language,         COLUMNS,  ONE,   film,      film_pkey,      SOURCE, ,
+  Query.filmDetailsBatch.inventories,      COLUMNS,  ONE,   film,      film_pkey,      SOURCE, Inventory,         0
+  Query.filmDetailsBatch.conditionedActors, COLUMNS, ONE,   film,      film_pkey,      SOURCE, ,
+  Query.categoryKeys.parent,               COLUMNS,  ONE,   category,  category_pkey,  SOURCE, ,
+  Query.categoryKeys.children,             COLUMNS,  ONE,   category,  category_pkey,  SOURCE, Category,          0
   Query.recentlyCreatedFilmsBatched.films, ACCESSOR, MANY,  film,      film_pkey,      TARGET, ,
   Query.nestedRecentlyCreatedFilms.films,  ACCESSOR, MANY,  film,      film_pkey,      TARGET, ,
   Query.serviceFilmById.film,              COLUMNS,  ONE,   film,      film_pkey,      TARGET, ,
@@ -272,7 +295,10 @@ extend schema @expectEquals(relation: "graphitron_occurrence_first_hop", rows: "
   Film.languageSplit,               Language,    0,        1
   Language.films,                   Film,        0,        1
   Mutation.rentFilmPayload.rental,  Rental,      0,        1
+  Query.categoryKeys.children,      Category,    0,        1
+  Query.categoryKeys.parent,        Category,    0,        1
   Query.filmBox.details.language,   Language,    0,        1
+  Query.filmDetailsBatch.inventories, Inventory, 0,        1
   Query.filmDetailsBatch.language,  Language,    0,        1
   """)
 

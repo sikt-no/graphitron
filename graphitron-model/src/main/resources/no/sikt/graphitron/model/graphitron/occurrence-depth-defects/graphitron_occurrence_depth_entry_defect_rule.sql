@@ -14,7 +14,7 @@ SELECT DISTINCT l.graph_name, el.source_name, el.source_line, el.source_column,
  WHERE l.graph_name = ?1 AND l.arity = 'MANY' AND NOT f.is_list AND ft.wrapper_type_name IS NULL
 UNION ALL
 -- A field fetching its own rows under an object with no key to take off it, at the field: its
--- parent holds an object, and nothing it holds, no column of a record and no member returning one,
+-- parent holds an object, and nothing it holds, no primary key of a record and no member returning one,
 -- keys the rows the field reads. Judged only where the store has read the parent's class and its
 -- members, what it holds being unknown otherwise, and a field that class offers a member for reads
 -- that member's value instead, even where its type is a table's, so it fetches nothing. Not where

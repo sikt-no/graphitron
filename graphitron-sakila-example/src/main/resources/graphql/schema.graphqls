@@ -325,6 +325,11 @@ type Query {
         className: "no.sikt.graphitron.rewrite.test.services.FilmCarrierService",
         method: "filmKeysByIds"
     })
+    # Category records holding only their key, for a path off a handed record back to its own table.
+    categoryKeys(ids: [Int!]!): [CategoryCarrier!]! @service(service: {
+        className: "no.sikt.graphitron.rewrite.test.services.CategoryRecordService",
+        method: "categoryKeysByIds"
+    })
     films(
         rating: MpaaRating @field(name: "RATING"),
         textRating: TextRating @field(name: "TEXT_RATING"),
@@ -2879,6 +2884,9 @@ type FilmDetailsCarrier {
         {key: "film_actor_film_id_fkey"},
         {key: "film_actor_actor_id_fkey"}
     ])
+    # A path naming only the table: its one step rides inventory_film_id_fkey, inferred, and is
+    # keyed on the handed film's primary key as a written key's path is.
+    inventories: [Inventory!]! @reference(path: [{table: "inventory"}]) @defaultOrder(primaryKey: true)
 }
 
 # Backed by a FilmRecord holding its key alone: language rides film_language_id_fkey, whose columns on
@@ -2886,6 +2894,14 @@ type FilmDetailsCarrier {
 type FilmKeyCarrier {
     filmId: Int @field(name: "film_id")
     language: [Language!]! @reference(path: [{key: "film_language_id_fkey"}])
+}
+
+# Backed by a CategoryRecord holding its key alone: the self-referencing key is followed both ways off
+# it, keyed on category_id.
+type CategoryCarrier {
+    categoryId: Int @field(name: "category_id")
+    parent: Category @reference(path: [{key: "category_parent_category_id_fkey"}])
+    children: [Category!]! @reference(path: [{key: "category_parent_category_id_fkey"}]) @defaultOrder(primaryKey: true)
 }
 
 # Batch-key accessor arm: a class-backed parent (a Java record) that hosts a batched child @service by
