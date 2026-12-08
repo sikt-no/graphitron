@@ -1303,6 +1303,29 @@ parallelises a module's tests is priced against that before it is tried.
     - `LONG_LIVED` keeps 4,096 statements a session, as `POPULATION` does, raised without a
       measurement on step 42's evidence that a cached statement now costs a store far less.
 
+44. **FactExpectationTest no longer holds the population for six minutes.** Open, filed 2026-12-08
+    from the quiet profiled build of `47d66c85d2` (24:03 wall, graphitron-model 10:29). With
+    `CapturedGraphInvariantsTest` gone the captures of every fact document run inside
+    `FactExpectationTest`: 364 s for 600 cases, against 450 s plus 15 s for the two classes in the
+    build before. The capture moved rather than grew, but one class now sets the length of the
+    model's test phase, which by Alf's ruling of 2026-12-05 is a test broken by design. First ask
+    what each case still checks that a document's own claims and the schema's keys do not, and drop
+    what is covered; then make a case cost one document's capture, taken from the pool, so no case
+    waits on another document's. The measure is the class's wall time and the module's, quiet.
+45. **RulePlanGateTest does not grow with every rule.** Open, filed 2026-12-08. Five tests, 132 s on
+    2026-12-07 and 178 s on 2026-12-08, about 36 s a test and rising as rules land, since each test
+    sweeps every rule's plan. First ask which of its five checks a rule's own capture or a cheaper
+    gate already enforces, and drop those; for what remains, check a rule's plan where the rule is
+    staged, or per rule as its own case, so a new rule adds its own cost and no more. The measure is
+    the class's wall time, quiet, before and after.
+46. **TypeBackingPartitionTest is priced and dissolved where it can be.** Open, filed 2026-12-08.
+    Four tests, 31 s in the profiled baseline of 2026-12-07 and 49 s now. Find what grew, ask whether
+    the partition it checks is now a key or a claim in the store, and drop or shrink it accordingly.
+
+Steps 44 to 46 dissolve before they speed up ("The best performance improvement is a dissolution",
+Alf, 2026-12-05): a check another place enforces is deleted, which *Not in scope* does not forbid,
+since the goal's coverage is kept.
+
 A question for production rather than a step here: a bounded `ReadBudget` installs itself with
 `SET QUERY_TIMEOUT` when a reader is minted, and that setting empties the statement cache of every
 session on the database, the writer's included. The model suite runs it four times, so it costs the
