@@ -1,0 +1,37 @@
+# A table-bound child of a payload a service hands back re-reads by the keys the service's record
+# carries, so it is a producer of its own with nothing authored at it. Query.payload is the service,
+# HandedFilmService.make, handing back a HandedFilm; Payload is the type that record backs, its name
+# a scalar read off the record and its film the table child; Film is the table the child re-reads.
+# The payload's backing is the premise rather than the scenery: it is what the producer rule joins
+# to, so it is claimed as the writer's row it is.
+
+type Query {
+  payload: Payload @service(service: {
+      className: "no.sikt.graphitron.rewrite.test.services.HandedFilmService", method: "make"})
+}
+
+type Payload {
+  name: String
+  film: Film
+}
+
+type Film @table(name: "film") { title: String }
+
+# The premise: the backing the rule joins to, written by the service's producer.
+extend schema @expectEquals(relation: "graphitron_type_backing", where: "type_name = 'Payload'", rows: """
+  type_name, class_name,                                          declared_via
+  Payload,   no.sikt.graphitron.rewrite.test.services.HandedFilm, PRODUCER
+  """)
+
+# The table child is a producer of its own, a lookup by the record's keys, with nothing authored at it.
+extend schema @expectEquals(relation: "graphitron_producer", where: "type_name = 'Payload'", rows: """
+  type_name, field_name, kind
+  Payload,   film,       LOOKUP
+  """)
+
+# At its occurrence under the service, the child is a lookup started from its parent.
+extend schema @expectEquals(relation: "graphitron_occurrence_producer", rows: """
+  coordinate,         kind,    start
+  Query.payload,      SERVICE, ROOT
+  Query.payload.film, LOOKUP,  CHILD
+  """)
