@@ -5,3 +5,8 @@
 type Kept {
   name: String
 }
+
+# The table binding this reading writes in place of GoneFilm's, which went with its type.
+type KeptActor @table(name: "actor") {
+  firstName: String @field(name: "first_name")
+}
