@@ -408,7 +408,7 @@ rows, one component per vouched-for field, so a voucher's grant stays whole wher
 fields, and the database's policies test membership in the set.
 
 Each root field of an operation admits into sets of its own, by its result key, so two aliased `_entities`
-fields get two sets on two connection keys and neither sees the other (Alf, 2026-12-08). A value admitted
+fields get two sets on two connection keys and neither sees the other. A value admitted
 after its field's set closed starts that field's next set, on a vouched connection of its own. Within one
 `_entities` field the dispatch closes the set it
 admits for a type marker before its rows load, while a field the voucher routes admits its parents'
@@ -426,7 +426,7 @@ The set is bounded by a runtime hook, not by the schema (Filip, 2026-11-24). How
 vouched-for values one set admits is asked of a limit the consumer gives the runtime
 (`withVouchedValueLimit`), a hook shaped like `BatchSizeLimit` and taking the environment of the first
 field presenting a value, once per operation; each set, and so each connection key, is capped by its
-answer on its own (Alf, 2026-12-08). Without one the limit is 1000, sized to a list, since a voucher per entity presents one
+answer on its own. Without one the limit is 1000, sized to a list, since a voucher per entity presents one
 value per row. It bounds what one connection key admits and grants nothing, since every admitted
 value was vouched for to the same caller. Unlike `BatchSizeLimit` it fails closed: an answer below 1
 admits no value.
