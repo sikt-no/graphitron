@@ -139,16 +139,22 @@ type Query {
   written: [Written!]!
 }
 
+# One mistake may draw more than one defect: a marker the vouchers stage refuses that no split can take
+# draws NOT_SPLITTABLE from the fetchers stage too, each stage stating its own rule.
 extend schema @expectEquals(relation: "graphitron_entry_defect_site", where: "code LIKE 'VOUCHER_%'", rows: """
   code,                         type_name, detail
   VOUCHER_GUARD_WITHOUT_ACCEPT, Unmarked,  Unmarked
   VOUCHER_GUARD_WITHOUT_ACCEPT, Stranded,  Stranded.name
+  VOUCHER_GUARD_NOT_SPLITTABLE, Stranded,  Stranded.name
   VOUCHER_GUARD_BOTH_MODES,     Whole,     Whole.description
+  VOUCHER_GUARD_NOT_SPLITTABLE, Whole,     Whole.description
   VOUCHER_GUARD_ON_KEY_FIELD,   KeyMarked, KeyMarked.filmId
   VOUCHER_GUARD_NOT_SPLITTABLE, KeyMarked, KeyMarked.filmId
   VOUCHER_GUARD_ON_KEY_FIELD,   NodeMarked, NodeMarked.id
   VOUCHER_GUARD_NON_NULL,       NodeMarked, NodeMarked.id
+  VOUCHER_GUARD_NOT_SPLITTABLE, NodeMarked, NodeMarked.id
   VOUCHER_GUARD_NON_NULL,       NonNull,   NonNull.description
+  VOUCHER_GUARD_NOT_SPLITTABLE, NonNull,   NonNull.description
   VOUCHER_GUARD_NOT_SPLITTABLE, OwnRow,    OwnRow.description
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic, Polymorphic.occupants
   VOUCHER_GUARD_TARGET_UNSUPPORTED, Polymorphic, Polymorphic.residents
